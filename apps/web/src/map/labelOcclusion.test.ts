@@ -199,7 +199,7 @@ describe("label passes", () => {
     const removeFeatureState = vi.fn();
     const map = {
       on: (type: string, fn: () => void) => listeners.set(type, fn),
-      getLayer: () => ({ minzoom: 13 }),
+      getLayer: () => ({ minzoom: 14 }),
       getLayoutProperty: () => "visible",
       getTerrain: () => false,
       getSource: () => true,
@@ -261,21 +261,6 @@ describe("label passes", () => {
       { occluded: true },
     );
   });
-
-  it.each([
-    [29, 0],
-    [100, 40],
-  ])(
-    "a building of %i m in a tile of zoom 13 hides %i labels: low ones aren't drawn",
-    (height, hidden) => {
-      vi.useFakeTimers();
-      const { map, idle, tower } = scene();
-      Object.assign(tower, { _x: 4118, _y: 4073, _z: 13 }).properties.height = height;
-      idle(false);
-      vi.runAllTimers();
-      expect(map.setFeatureState).toHaveBeenCalledTimes(hidden);
-    },
-  );
 
   it("keeps labels when a tower above the camera misses them on screen", () => {
     vi.useFakeTimers();

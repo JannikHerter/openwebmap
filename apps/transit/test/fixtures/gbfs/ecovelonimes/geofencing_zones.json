@@ -1,0 +1,12 @@
+{
+  "data": {
+    "geofencing_zones": {
+      "features": [],
+      "type": "FeatureCollection"
+    },
+    "global_rules": []
+  },
+  "last_updated": "2026-12-25T09:21:23+01:00",
+  "ttl": 300,
+  "version": "3.0"
+}

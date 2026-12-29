@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefreshRoute } from "./directions/RefreshRoute.tsx";
+import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { takeOverSearch } from "./first/handover.ts";
@@ -12,6 +12,7 @@ import { readStored, useStored } from "./lib/storage.ts";
 import {
   type HistorySnapshot,
   pageKey,
+  SHARING_PAGE,
   snapshotOf,
   stateFromUrl,
   urlFromState,
@@ -27,14 +28,15 @@ import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
 import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
 import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-import { placeOnly } from "./place/saved.ts";
-import { useSaved } from "./place/savedStore.ts";
+import { placeOnly, withResolved } from "./place/saved.ts";
+import { changeSaved, readSaved, useSaved } from "./place/savedStore.ts";
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import {
@@ -48,6 +50,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -73,6 +76,7 @@ const DirectionsPanel = lazyNamed(
 );
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
+const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
 const CategoryPanel = lazyNamed(() => import("./ui/CategoryPanel.tsx"), "CategoryPanel");
 const ReachPanel = lazyNamed(() => import("./reach/ReachPanel.tsx"), "ReachPanel");
 const HikesPanel = lazyNamed(() => import("./outing/HikesPanel.tsx"), "HikesPanel");
@@ -82,7 +86,9 @@ const SavedPanel = lazyNamed(() => import("./place/SavedPanel.tsx"), "SavedPanel
 const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "MeasureTool");
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
+const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
+const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
 const Navigation = lazyNamed(() => import("./nav/Navigation.tsx"), "Navigation");
 
@@ -130,6 +136,8 @@ function UrlSync() {
   const dispatch = useDispatch();
   const lastPage = useRef<string | undefined>(undefined);
   const lastPlace = useRef<LngLat | undefined>(undefined);
+  /** The number of the entry shown, one more for each page: whether a popstate went forward. */
+  const nth = useRef((window.history.state as { nth?: number } | null)?.nth ?? 0);
   const stateRef = useRef(state);
   stateRef.current = state;
   // beside a small card the page is still the trip's, for the address and the title
@@ -187,14 +195,18 @@ function UrlSync() {
       state.place !== undefined &&
       lastPlace.current !== undefined &&
       distanceM(lastPlace.current, state.place.lngLat) < 60;
+    const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    const pushes = newPage && !sameSpot && !replacesCopy;
+    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
+    const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
     const under =
       pushes || replacesCopy
         ? lastPage.current
         : lastPage.current && (window.history.state as { under?: string } | null)?.under;
-    const entry = { owm: snapshotOf(state), ...(under ? { under } : {}) };
+    if (pushes) nth.current++;
+    const entry = { owm: snapshotOf(state), nth: nth.current, ...(under ? { under } : {}) };
     if (pushes) {
       window.history.pushState(entry, "", url);
     } else {
@@ -220,25 +232,41 @@ function UrlSync() {
         return;
       }
       onCopy.current = false;
-      const entry = e.state as { owm?: HistorySnapshot; under?: string } | null;
+      const entry = e.state as { owm?: HistorySnapshot; nth?: number; under?: string } | null;
+      const forward = (entry?.nth ?? 0) > nth.current;
+      nth.current = entry?.nth ?? 0;
       let restored = entry?.owm ?? snapshotOf(stateFromUrl(window.location.search));
+      // Form numbers start over on reload. Replace a stale entry with the map so Back
+      // can continue past it without reopening an old note as an unsent form.
+      if (restored.view === "addPlace" && restored.addPlaceForm?.page !== performance.timeOrigin)
+        restored = { ...restored, view: "home" };
       const before = { ...initialState, ...restored } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them.)
+      // opened after the card go too: that entry is the one under them. Likewise the list with
+      // shared vehicles.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
-        (!now.rentals || entry?.under === "directions:rentals")
+        (!now.rentals || entry?.under === "directions:rentals") &&
+        (now.atSharing === undefined || before.atSharing !== undefined)
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        lastPage.current = pageKey({ ...now, view: "directions" });
+        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // it may have been left beside the card)
+        const from =
+          forward && now.sharing && now.itineraries.some(usesSharing)
+            ? before.atSharing
+            : undefined;
+        lastPage.current =
+          from === undefined ? pageKey({ ...now, view: "directions" }) : SHARING_PAGE;
         dispatch({ type: "closePlace" });
+        if (from !== undefined) dispatch({ type: "showSharing", from });
         return;
       }
       // Likewise among the pages over one trip (a whole card, a list around it): the trip as it
@@ -246,11 +274,21 @@ function UrlSync() {
       // a phone the trip can't be changed beside a card: there the entry's own is the newer one.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
       const sameTrip =
-        restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
-      if (overTrip && sameTrip && !isMobile())
+        overTrip &&
+        (restored.overTrip ||
+          (restored.view === "directions" && entry?.under !== lastPage.current));
+      const startRequest = sameTrip ? now.startRequest : undefined;
+      if (sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
+      // On a phone only the shortcut's GPS fix can have arrived behind the card.
+      else if (startRequest && waypoints[0] && !restored.waypoints[0])
+        restored = { ...restored, waypoints: [waypoints[0], ...restored.waypoints.slice(1)] };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({
+        type: "restore",
+        snapshot: restored,
+        startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -258,8 +296,16 @@ function UrlSync() {
   return null;
 }
 
+type TerminalPicker = React.RefObject<HTMLDialogElement | null>;
+
 /** `opening`: the site has just been opened, on the home page. */
-function SearchBar({ opening }: { opening: boolean }) {
+function SearchBar({
+  opening,
+  terminalPicker,
+}: {
+  opening: boolean;
+  terminalPicker: TerminalPicker;
+}) {
   const state = useAppState();
   const { view, place, anchor, areaFrom, searched } = state;
   const dispatch = useDispatch();
@@ -378,12 +424,14 @@ function SearchBar({ opening }: { opening: boolean }) {
               title={t("directions")}
               onPointerEnter={DirectionsPanel.preload}
               onFocus={DirectionsPanel.preload}
-              onClick={() =>
-                dispatch({
-                  type: "openDirections",
-                  ...(view === "place" && place ? { to: place } : {}),
-                })
-              }
+              onClick={() => {
+                if (terminalPicker.current) terminalPicker.current.showModal();
+                else
+                  dispatch({
+                    type: "openDirections",
+                    ...(view === "place" && place ? { to: place } : {}),
+                  });
+              }}
             >
               <Icon name="directions" />
             </button>
@@ -509,7 +557,7 @@ function LabelCard({ label }: { label: Place }) {
 }
 
 /** On a shared link or reload, look up the details while the card's code downloads. */
-function PlaceView({ place }: { place: Place }) {
+function PlaceView({ place, terminalPicker }: { place: Place; terminalPicker: TerminalPicker }) {
   const dispatch = useDispatch();
   const [lookupFailed, setLookupFailed] = useState(false);
   useEffect(() => {
@@ -541,7 +589,24 @@ function PlaceView({ place }: { place: Place }) {
     return () => controller.abort();
   }, [place, dispatch]);
 
-  return <PlaceCard place={place} lookupFailed={lookupFailed} />;
+  // Imported from another app's file, which has no more than a name and a position: the place of
+  // the index that it is, with its opening hours, takes the bookmark over.
+  useEffect(() => {
+    if (!place.id.startsWith("pin:") || place.isPin || place.osm) return;
+    if (!readSaved().some((p) => p.id === place.id)) return;
+    const controller = new AbortController();
+    void import("./importer/locate.ts")
+      .then(({ indexed }) => indexed(place, controller.signal))
+      .then((found) => {
+        if (!found || controller.signal.aborted) return;
+        changeSaved((saved) => withResolved(saved, place.id, found));
+        dispatch({ type: "showPlace", place: found, resolves: place.id });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [place, dispatch]);
+
+  return <PlaceCard place={place} lookupFailed={lookupFailed} terminalPicker={terminalPicker} />;
 }
 
 /**
@@ -555,12 +620,14 @@ function Panel({
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  const { place, pendingLabel, rentals } = useAppState();
+  const { place, pendingLabel, rentals, atSharing } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
   /** The directions body is scrolled: a line under the header shows where its content goes. */
   const [scrolled, setScrolled] = useState(false);
+  // Both Directions buttons for an open airport use the card's terminal list.
+  const terminalPicker = useRef<HTMLDialogElement>(null);
   const sheetSwipe = useSheetSwipe(expanded, setExpanded);
   // The search bar also appears later, e.g. when directions close.
   const opened = useRef(false);
@@ -592,7 +659,14 @@ function Panel({
               type="button"
               className="icon-button"
               aria-label={t("back")}
-              onClick={() => (rentals ? window.history.back() : dispatch({ type: "home" }))}
+              onClick={() => {
+                const { under } = (window.history.state ?? {}) as { under?: string };
+                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                const trip = under === "directions" || under === TRIP_CARD;
+                const sharing = atSharing !== undefined;
+                if (rentals || (sharing && trip)) window.history.back();
+                else dispatch({ type: sharing ? "leaveSharing" : "home" });
+              }}
             >
               <Icon name="back" />
             </button>
@@ -625,8 +699,10 @@ function Panel({
   const body =
     view === "place" && pendingLabel ? (
       <LabelCard label={pendingLabel} />
+    ) : view === "place" && place?.id === PARKED_ID ? (
+      <ParkedCard place={place} />
     ) : view === "place" && place ? (
-      <PlaceView place={place} />
+      <PlaceView place={place} terminalPicker={terminalPicker} />
     ) : view === "reach" ? (
       <ReachPanel />
     ) : view === "hikes" ? (
@@ -647,7 +723,7 @@ function Panel({
 
   return (
     <main className={`panel${view === "home" ? " home-panel" : ""}${expanded ? "" : " collapsed"}`}>
-      <SearchBar opening={!opened.current && view === "home"} />
+      <SearchBar opening={!opened.current && view === "home"} terminalPicker={terminalPicker} />
       {view === "home" ? <MapFailure /> : null}
       <SearchChips />
       <button
@@ -673,6 +749,16 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
+/** The parked car on the map: its code and style are loaded when there is one. */
+function ParkedOnMap() {
+  const [spot] = useParked();
+  return spot ? (
+    <ErrorBoundary>
+      <ParkedMarker />
+    </ErrorBoundary>
+  ) : null;
+}
+
 /** Sun and shade on the streets: its code is loaded when it is first switched on. */
 function StreetSky() {
   const [{ sky }] = useMapLayers();
@@ -696,6 +782,7 @@ export function App() {
   const [driving3d, setDriving3d] = useState(false);
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
+  const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -740,6 +827,7 @@ export function App() {
           <PlaceOutline />
           <SavedLayer />
           <SharedListMarkers />
+          <ParkedOnMap />
           <Markers />
           <QuietPois />
           <MapInteractions />
@@ -757,6 +845,9 @@ export function App() {
           <ErrorBoundary>
             <StreetPhotosLayer browsing={!watchingLive && view !== "navigating"} />
           </ErrorBoundary>
+          <ErrorBoundary>
+            {speedSigns && !watchingLive && view !== "navigating" ? <SignChecks /> : null}
+          </ErrorBoundary>
           <IndoorLevels />
           <ErrorBoundary>
             <StyleLegends />
@@ -770,7 +861,9 @@ export function App() {
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
-          <Panel expanded={expanded} setExpanded={setExpanded} />
+          <RefreshRouteProvider>
+            <Panel expanded={expanded} setExpanded={setExpanded} />
+          </RefreshRouteProvider>
           <UrlSync />
           <PreloadViews />
         </SheetExpanded.Provider>

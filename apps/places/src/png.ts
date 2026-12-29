@@ -157,9 +157,9 @@ function paeth(a: number, b: number, c: number): number {
  * are mostly from palette PNGs (Baden-Württemberg's, Rheinland-Pfalz's), which filters make
  * 40 % larger, and true-colour photos only gain ~10 % from them (at twice the time).
  */
-export function encodePng(image: Rgba): Buffer {
+export function encodePng(image: Rgba, level = 6): Buffer {
   const { head, rows } = plainRows(image);
-  return assemble([head], deflateSync(rows, { level: 6 }));
+  return assemble([head], deflateSync(rows, { level }));
 }
 
 /** The same bytes, deflated on zlib's threads instead of the event loop: for big images. */
@@ -274,10 +274,14 @@ const COLLAR_BLEND = 2;
  * inside a photo stay: they have no such squares (docs/data-sources/imagery.md#collars).
  * Says whether it changed anything.
  */
-export function clearCollar({ width, height, data }: Rgba, colour: "white" | "black"): boolean {
+export function clearCollar(
+  { width, height, data }: Rgba,
+  colour: "white" | "black" | "both",
+): boolean {
   /** 0: the pure colour. */
   const distance = (p: number) => {
     const [r = 0, g = 0, b = 0] = [data[p * 4], data[p * 4 + 1], data[p * 4 + 2]];
+    if (colour === "both") return Math.min(255 - Math.min(r, g, b), Math.max(r, g, b));
     return colour === "white" ? 255 - Math.min(r, g, b) : Math.max(r, g, b);
   };
   const isVoid = (left: number, top: number) => {

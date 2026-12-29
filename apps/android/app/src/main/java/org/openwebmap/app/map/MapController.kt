@@ -8,7 +8,9 @@ import androidx.core.graphics.drawable.toBitmap
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.driveCamera
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.core.graphics.createBitmap
@@ -75,6 +77,7 @@ import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
+import org.openwebmap.app.core.model.AIR_SENSOR_COLOR
 import org.openwebmap.app.core.model.isOldReading
 import org.openwebmap.app.core.model.mapAirStations
 import org.openwebmap.app.core.model.SAVED_MIN_ZOOM
@@ -100,8 +103,6 @@ import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeOpacity
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
-import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionBase
-import org.maplibre.android.style.layers.PropertyFactory.fillExtrusionHeight
 import org.maplibre.android.style.layers.PropertyFactory.iconAllowOverlap
 import org.maplibre.android.style.layers.PropertyFactory.iconIgnorePlacement
 import org.maplibre.android.style.layers.PropertyFactory.iconImage
@@ -117,6 +118,7 @@ import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.TransitionOptions
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPolygon
@@ -199,9 +201,9 @@ internal fun withArchiveTokens(json: String, token: (String) -> String): String 
     }
 
 /** Layer that our overlays (traffic, routes) are inserted below, so labels stay readable. */
-private const val LABELS_START_LAYER = "water_waterway_label"
+internal const val LABELS_START_LAYER = "water_waterway_label"
 internal const val BUILDINGS_3D_LAYER = "owm-buildings-3d"
-private const val SRC_OVERLAYS = "owm-overlays"
+internal const val SRC_OVERLAYS = "owm-overlays"
 
 /** The name of the street photos' legend: folded once a photo was opened from the map. */
 internal const val STREET_LEGEND = "street-photos"
@@ -237,17 +239,6 @@ const val INDOOR_MIN_ZOOM = 17.0
 /** Tilted beyond this = 3D: buildings stand up. */
 private const val TILT_3D = 20.0
 
-/** How much of their height buildings keep on a trip, so that they don't hide the streets behind them (web: style.ts `buildings3d`). */
-private const val LOW_BUILDINGS = 0.4
-
-/** The exported style's heights (web: style.ts `buildings3d`), times `share`. */
-private fun buildingHeights(share: Double) = arrayOf(
-    fillExtrusionHeight(
-        Expression.raw("""["case",["boolean",["feature-state","hasParts"],false],0,["*",$share,["coalesce",["get","height"],8]]]"""),
-    ),
-    fillExtrusionBase(Expression.raw("""["*",$share,["coalesce",["get","min_height"],0]]""")),
-)
-
 /** How far the 3D button tilts (web: VIEW_3D_PITCH, 61°; MapLibre Native stops at 60°). */
 private const val VIEW_3D_TILT = 60.0
 
@@ -255,9 +246,12 @@ private const val SRC_FLOW = "owm-flow"
 private const val LAYER_FLOW_CASING = "owm-flow-casing"
 private const val SRC_EVENTS = "owm-events"
 private const val SRC_ROUTES = "owm-routes"
+private const val SRC_TURN = "owm-turn-arrow"
 private const val SRC_ROUTE_TRAFFIC = "owm-route-traffic"
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 private const val SRC_ROUTE_TRAVELED = "owm-route-traveled"
+/** Dots from where the route ends to the place itself, where no way of the trip leads there. */
+private const val SRC_ROUTE_GAP = "owm-route-gap"
 private const val SRC_ROUTE_PREFIX = "owm-route-prefix"
 private const val SRC_TRANSIT = "owm-transit"
 private const val SRC_MARKERS = "owm-markers"
@@ -318,6 +312,13 @@ const val LAYER_ROUTE_ALT = "owm-route-alt"
 const val LAYER_MARKERS = "owm-markers"
 const val LAYER_SAVED = "owm-saved"
 const val LAYER_SAVED_NAMES = "owm-saved-names"
+
+// The turn banner already names the street. Keep its arrow legible on
+// the road and put the names back when looking around (web: driving3d).
+private val GUIDANCE_HIDE = arrayOf(
+    "address_label", "roads_labels_minor", "roads_labels_major", "roads_oneway",
+    "roads_shields", "roads_shields_1", "roads_shields_2", "roads_shields_3", "places_subplace",
+)
 
 /** The labels of towns, parts of them, regions and countries (as the web app's PLACE_LABELS). */
 private val PLACE_LABELS = arrayOf("places_locality", "places_subplace", "places_region", "places_country")
@@ -405,6 +406,27 @@ fun NavState.navigationPuck(heading: Double? = null): MePuck? {
     return MePuck(at, null, progress?.bearingDeg ?: fix?.bearingDeg ?: 0.0, compass, icon)
 }
 
+/** Convert the fix time to the frame clock once, also for simulated fixes with no timestamp. */
+internal fun Fix?.rideTimeMs(): Long {
+    val now = SystemClock.elapsedRealtime()
+    return SystemClock.uptimeMillis() - (now - (this?.elapsedMs ?: now)).coerceAtLeast(0)
+}
+
+/** What the phone and Android Auto follow, even when the nearest point stays at a missed turn. */
+internal fun NavState.rideView(takenMs: Long, missedTurn: MissedTurn, northUp: Boolean, tilted: Boolean): RideView? {
+    val at = position ?: return null
+    // A simulated drive is faster than its displayed speed. Use the distance between its fixes instead.
+    val speed = fix?.speedMps?.takeUnless { simulated }
+    val course = fix?.bearingDeg?.takeIf { (speed ?: 0.0) >= 3 }
+    val snap = progress?.takeIf { it.onRoute }?.snap?.takeUnless { fix != null && missedTurn.at(fix.lngLat, it, route.shape, course) }
+    val camera = driveCamera(tilted)
+    return RideView(
+        if (snap == null && fix != null) fix.lngLat else at,
+        course?.takeIf { snap == null } ?: progress?.bearingDeg ?: fix?.bearingDeg, northUp,
+        camera.zoom, camera.tilt, snap, takenMs, speed, course,
+    )
+}
+
 /**
  * Our layers on a MapLibre map: live traffic, routes, markers and the position. Used by the
  * phone's map and the car's. Everything set here survives a style change (light/dark,
@@ -414,7 +436,7 @@ class MapController(
     private val context: Context,
     val map: MapLibreMap,
     private val archives: ArchiveVersions,
-    /** Draws the vehicle while the camera rides along (none on the car's screen: [ride] is [follow] there). */
+    /** Draws the vehicle while the camera rides along, on the phone and the car's display. */
     private val vehicle: VehicleView? = null,
 ) {
     private val scope = MainScope()
@@ -438,6 +460,8 @@ class MapController(
     private var flow: List<FlowSegment> = emptyList()
     private var events: List<TrafficEvent> = emptyList()
     private var routes: List<Route> = emptyList()
+    private var turn: List<LngLat> = emptyList()
+    private var routeGaps: List<List<LngLat>> = emptyList()
     private var transitLegs: List<TransitLeg> = emptyList()
     private var selectedRoute = 0
     private var congestion: List<CongestionSpan> = emptyList()
@@ -456,7 +480,10 @@ class MapController(
     private var trafficVisible = true
     private var backdropShown = false
     private var buildingsShown = false
-    private var buildingsLow = false
+    private var cutaway = false
+    private var groundAllowed = false
+    private var groundShown = false
+    private var groundOnline = false
     /** The countries whose shields the style works out itself; null: it reads them from tiles. */
     private var shieldsFor: List<String>? = null
 
@@ -473,6 +500,7 @@ class MapController(
         map.addOnCameraIdleListener {
             rested = restCounts()
             if (rested) {
+                writeForecast()
                 syncBackdrop()
                 syncBuildings()
                 syncShields()
@@ -630,22 +658,28 @@ class MapController(
     }
 
     /**
-     * Loads the style for a server, look and label language. Does nothing if that is what is
-     * shown already.
+     * Loads the style for a server, look and label language. A connection change can
+     * switch ground colours on or off without replacing the style.
      */
     fun setStyle(
         kind: MapStyleKind, serverUrl: String, language: String, offlineMap: String? = null,
         layers: MapLayers = MapLayers(), offline: Boolean = false,
     ) {
-        // (the street photos, contours and air quality are our own layers, not the style's: no reload for them)
+        // (the street photos, contours, air quality and weather warnings are our own layers, not the style's: no reload for them)
         restyle = { setStyle(kind, serverUrl, language, offlineMap, layers, offline) }
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
-        val region = servedRegion.value.bounds
+        val region = servedRegion.value.boxes
         syncMinZoom()
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
-        if (key == styleKey) return
+        val online = !offline && offlineMap == null && serverUrl.isNotEmpty()
+        val networkChanged = groundOnline != online
+        groundOnline = online
+        if (key == styleKey) {
+            if (networkChanged) syncBuildings()
+            return
+        }
         // When opening offline, draw the signs from the roads in the cache or download.
         val localShields = if (offline || offlineMap != null || missingShields) shieldCountriesAround(center, style?.let { visibleBounds }) else null
         shieldsFor = localShields
@@ -688,15 +722,19 @@ class MapController(
                 // Both groups start hidden in every export.
                 backdropShown = false
                 buildingsShown = false
-                buildingsLow = false
+                cutaway = false
+                groundShown = false
+                loaded.getSource("owm-imagery")?.takeIf { loaded.getLayer("owm-ground") != null }?.prefetchZoomDelta = 0
                 buildingParts.onNewStyle()
                 addOverlays(loaded)
+                syncTurn(loaded)
                 poisFilters = emptyMap()
                 poisFiltered = false
                 if (layers.indoor) syncIndoor(loaded)
                 if (radar != null) syncRadar(loaded)
                 if (airStations != null) syncAir(loaded)
                 if (warnings != null) syncWarnings(loaded)
+                if (forecast != null) syncForecast(loaded)
                 if (streetServer != null) syncStreetPhotos(loaded)
                 if (contourTiles != null) syncContours(loaded)
                 syncLayerStates(fresh = true)
@@ -846,11 +884,8 @@ class MapController(
         style?.let(::syncIndoor)
     }
 
-    private fun syncIndoor(style: Style) {
-        // below or above the street, the street map recedes
-        val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
-        style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
-        if (indoorHidden.isNotEmpty() || poisFiltered) {
+    private fun syncPois(style: Style) {
+        if (cutaway || indoorHidden.isNotEmpty() || poisFiltered) {
             // Ask MapLibre to convert the two large POI filters only when we first change
             // them for a building with several floors, then keep the originals to restore.
             if (poisFilters.isEmpty()) {
@@ -859,10 +894,23 @@ class MapController(
             for (id in POI_LAYERS) {
                 val pois = style.getLayer(id) as? SymbolLayer ?: continue
                 val base = poisFilters[id] ?: literal(true)
-                pois.setFilter(if (indoorHidden.isEmpty()) base else Expression.all(base, Expression.not(Expression.raw(indoorHidden))))
+                // Keep both sources loaded for spoken landmarks while the
+                // street ahead is clear of shop names and pins.
+                pois.setFilter(when {
+                    cutaway -> literal(false)
+                    indoorHidden.isEmpty() -> base
+                    else -> Expression.all(base, Expression.not(Expression.raw(indoorHidden)))
+                })
             }
-            poisFiltered = indoorHidden.isNotEmpty()
+            poisFiltered = cutaway || indoorHidden.isNotEmpty()
         }
+    }
+
+    private fun syncIndoor(style: Style) {
+        // below or above the street, the street map recedes
+        val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
+        style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
+        syncPois(style)
         val level = indoorLevel ?: return
         // features on the level, those tagged with a list ("0;1") included
         val quoted = Json.encodeToString(String.serializer(), level)
@@ -917,7 +965,7 @@ class MapController(
                 Point.fromLngLat(s.lon, s.lat),
                 JsonObject().apply {
                     addProperty("id", s.id)
-                    addProperty("index", s.index)
+                    addProperty("color", s.index?.let { AIR_COLORS[it] } ?: AIR_SENSOR_COLOR)
                     addProperty("old", isOldReading(s, airNowMs))
                 },
             )
@@ -938,7 +986,7 @@ class MapController(
         // an old reading (over two hours) faded: still there, but not as sure as the rest
         val opacity = Expression.switchCase(get("old"), literal(0.4f), literal(1f))
         val layer = CircleLayer(LAYER_AIR, SRC_AIR).withProperties(
-            circleColor(match(get("index"), literal("#888888"), *AIR_COLORS.mapIndexed { i, c -> stop(i, c) }.toTypedArray())),
+            circleColor(get("color")),
             circleRadius(interpolate(linear(), zoom(), stop(5, 3.5f), stop(9, 6f), stop(14, 9f))),
             // the light colours (very good, good) need an edge on a light map, very poor on a dark one
             circleStrokeColor(if (dark) "rgba(255, 255, 255, 0.75)" else "rgba(17, 24, 39, 0.55)"),
@@ -952,6 +1000,26 @@ class MapController(
             style.getLayer(LABELS_START_LAYER) != null -> style.addLayerBelow(layer, LABELS_START_LAYER)
             else -> style.addLayer(layer)
         }
+    }
+
+    private var forecast: ForecastPicture? = null
+
+    /** The wind or temperature layer (ForecastOverlay.kt). Null: off. */
+    fun setForecast(picture: ForecastPicture?) {
+        if (picture === forecast) return
+        forecast = picture
+        style?.let(::syncForecast)
+    }
+
+    private fun syncForecast(style: Style) {
+        val picture = forecast ?: return ForecastOverlay.remove(style)
+        ForecastOverlay.draw(style, picture, dark = styleKind == MapStyleKind.DARK)
+        writeForecast()
+    }
+
+    /** The numbers of the view, when the map has come to rest. */
+    private fun writeForecast() {
+        ForecastOverlay.write(style ?: return, forecast ?: return, visibleBounds, zoom)
     }
 
     private var warnings: WarningShapes? = null
@@ -1219,6 +1287,19 @@ class MapController(
             ).apply { minZoom = 9f },
         )
 
+        // Round, zero-length dashes make dots, the same distance apart in widths of each line.
+        // Below the routes, so they seem to go on from where a route ends.
+        val gap = overlay(SRC_ROUTE_GAP, gapFeatures())
+        for (casing in listOf(true, false)) {
+            gap.below(
+                LineLayer(if (casing) "$SRC_ROUTE_GAP-casing" else SRC_ROUTE_GAP, SRC_ROUTE_GAP).withProperties(
+                    lineCap(Property.LINE_CAP_ROUND),
+                    lineColor(if (casing) "#ffffff" else "#475569"),
+                    lineWidth(if (casing) 7f else 4f),
+                    lineDasharray(arrayOf(0f, if (casing) 12 / 7f else 3f)),
+                ),
+            )
+        }
         val route = overlay(SRC_ROUTES, routeFeatures())
         route.below(
             LineLayer(LAYER_ROUTE_ALT, SRC_ROUTES).withProperties(
@@ -1338,18 +1419,23 @@ class MapController(
         )
         // what a tool draws: a route's traffic lights, a measured line, the reachable area
         val drawing = overlay(SRC_SKETCH, sketchFeatures())
+        val dark = styleKind == MapStyleKind.DARK || styleKind == MapStyleKind.SATELLITE_DARK
+        val isReach = eq(get("kind"), literal("reach"))
         drawing.below(
             FillLayer("owm-sketch-fill", SRC_SKETCH).withProperties(
                 PropertyFactory.fillColor(get("color")),
-                PropertyFactory.fillOpacity(get("opacity")),
+                PropertyFactory.fillOpacity(if (dark) Expression.switchCase(isReach, Expression.product(get("opacity"), literal(1.4f)), get("opacity")) else get("opacity")),
             ).withFilter(eq(Expression.geometryType(), literal("Polygon"))),
         )
         drawing.above(
             LineLayer("owm-sketch-line", SRC_SKETCH).withProperties(
                 lineCap(Property.LINE_CAP_ROUND),
                 lineJoin(Property.LINE_JOIN_ROUND),
-                lineColor(Expression.coalesce(get("outline"), get("color"))),
-                lineWidth(get("width")),
+                lineColor(
+                    Expression.coalesce(get("outline"), get("color")).let { if (dark) Expression.switchCase(isReach, literal("#4ade80"), it) else it },
+                ),
+                // (many small areas far away: their edges would hide them)
+                lineWidth(interpolate(linear(), zoom(), stop(7, Expression.switchCase(isReach, Expression.product(get("width"), literal(0.35f)), get("width"))), stop(11, get("width")))),
             ).withFilter(Expression.neq(get("kind"), literal("measure"))),
         )
         // the measured line: dashed and dark, in a white casing that keeps it seen on the dark map and on imagery
@@ -1377,7 +1463,21 @@ class MapController(
                 circleRadius(6f),
                 circleStrokeColor(get("color")),
                 circleStrokeWidth(3f),
-            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")))),
+            ).withFilter(Expression.all(eq(Expression.geometryType(), literal("Point")), Expression.neq(get("kind"), literal("signal")), Expression.not(Expression.has("label")))),
+        )
+        drawing.above(
+            SymbolLayer("owm-sketch-labels", SRC_SKETCH).withProperties(
+                PropertyFactory.textField(get("label")),
+                PropertyFactory.textFont(arrayOf("Noto Sans Medium")),
+                PropertyFactory.textSize(14f),
+                // (beside its point where another label is above it)
+                PropertyFactory.textVariableAnchor(arrayOf(Property.TEXT_ANCHOR_BOTTOM, Property.TEXT_ANCHOR_RIGHT, Property.TEXT_ANCHOR_LEFT, Property.TEXT_ANCHOR_TOP)),
+                PropertyFactory.textRadialOffset(0.3f),
+                PropertyFactory.textPadding(4f),
+                PropertyFactory.textColor(if (dark) "#bbf7d0" else "#14532d"),
+                PropertyFactory.textHaloColor(if (dark) "#111418" else "#ffffff"),
+                PropertyFactory.textHaloWidth(2f),
+            ).withFilter(Expression.has("label")),
         )
         // traffic lights as the web app's: small traffic-light icons, from zoom 13
         style.addImage(IMG_SIGNAL, signalBitmap())
@@ -1399,9 +1499,10 @@ class MapController(
                         stop("charge", "#15803d"), stop("live", "#2563eb"), stop("meet", "#7c3aed"), stop("shared", "#7c3aed"),
                         // not the destination's red beside it (web: .marker.pin.over-trip)
                         stop("overTrip", "#2563eb"),
+                        stop("parked", "#1d4ed8"),
                     ),
                 ),
-                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f))),
+                circleRadius(match(get("role"), literal(9f), stop("result", 7f), stop("start", 7f), stop("along", 7f), stop("charge", 10f), stop("live", 10f), stop("meet", 10f), stop("shared", 8f), stop("parked", 11f))),
                 circleStrokeColor(match(get("role"), literal("#ffffff"), stop("start", "#1e40af"))),
                 circleStrokeWidth(3f),
             ),
@@ -1607,6 +1708,43 @@ class MapController(
         },
     )
 
+    /** A white direction on the actual road surface, above roofs and
+     * labels, below the vehicle. Allocate its source only at the first
+     * junction and reuse it across GPS fixes and subsequent turns. */
+    fun setTurn(points: List<LngLat>) {
+        if (points === turn) return
+        turn = points
+        style?.let { syncTurn(it) }
+    }
+
+    private fun syncTurn(style: Style) {
+        val existing = overlays[SRC_TURN]
+        if (existing == null && turn.isEmpty()) return
+        val data = FeatureCollection.fromFeatures(if (turn.isEmpty()) emptyList() else listOf(
+            Feature.fromGeometry(Polygon.fromLngLats(listOf(turn.map { Point.fromLngLat(it.lon, it.lat) }))),
+        ))
+        if (existing != null) {
+            existing.setGeoJson(data)
+            return
+        }
+        val overlay = MapOverlay(SRC_TURN, data, enabled = cutaway, synchronous = true,
+            options = GeoJsonOptions().withMaxZoom(18).withTolerance(0f))
+        overlays[SRC_TURN] = overlay
+        style.addSource(overlay.source)
+        fun add(layer: Layer) {
+            layer.minZoom = 16.5f
+            overlay.attach(layer)
+            style.addLayerBelow(layer, "owm-me-accuracy")
+        }
+        add(LineLayer("$SRC_TURN-rim", SRC_TURN).withProperties(
+            lineColor("#133880"), lineWidth(4f), lineJoin(Property.LINE_JOIN_ROUND),
+            PropertyFactory.lineTranslate(arrayOf(0f, 1f)), PropertyFactory.lineTranslateAnchor(Property.LINE_TRANSLATE_ANCHOR_VIEWPORT),
+        ))
+        add(FillLayer(SRC_TURN, SRC_TURN).withProperties(PropertyFactory.fillColor("#ffffff")))
+    }
+
+    private fun gapFeatures() = FeatureCollection.fromFeatures(routeGaps.map { Feature.fromGeometry(line(it)) })
+
     private fun transitFeatures(): FeatureCollection {
         val features = ArrayList<Feature>()
         for (leg in transitLegs) {
@@ -1637,8 +1775,8 @@ class MapController(
         return FeatureCollection.fromFeatures(features)
     }
 
-    private fun traveledFeatures(part: List<LngLat>) = FeatureCollection.fromFeatures(
-        listOfNotNull(part.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) }),
+    private fun traveledFeatures(parts: List<List<LngLat>>) = FeatureCollection.fromFeatures(
+        parts.map { Feature.fromGeometry(line(it)) },
     )
 
     private fun congestionFeatures() = FeatureCollection.fromFeatures(
@@ -1674,6 +1812,7 @@ class MapController(
                     addProperty("id", place.id)
                     addProperty("role", role)
                     if (role == "charge" || role == "meet") addProperty("n", counts.merge(role, 1, Int::plus).toString())
+                    if (role == "parked") addProperty("n", "P")
                 },
             )
         })
@@ -1687,12 +1826,13 @@ class MapController(
             }
             when (item) {
                 is Sketch.Dot -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props)
+                is Sketch.Label -> Feature.fromGeometry(Point.fromLngLat(item.at.lon, item.at.lat), props.apply { addProperty("label", item.text) })
                 is Sketch.Path -> Feature.fromGeometry(line(item.points), props.apply { addProperty("width", item.width) })
                 is Sketch.Area -> Feature.fromGeometry(
                     Polygon.fromLngLats(item.rings.map { ring -> ring.map { Point.fromLngLat(it.lon, it.lat) } }),
                     props.apply {
                         addProperty("opacity", item.opacity)
-                        addProperty("width", 2f)
+                        addProperty("width", item.width)
                         item.outline?.let { addProperty("outline", it) }
                     },
                 )
@@ -1813,6 +1953,13 @@ class MapController(
         if (!same) overlays[SRC_ROUTES]?.setGeoJson(routeFeatures())
     }
 
+    /** What is left from where the route ends to its places, in straight lines (`missedStops`). */
+    fun setRouteGaps(gaps: List<List<LngLat>>) {
+        if (gaps == routeGaps) return
+        routeGaps = gaps
+        overlays[SRC_ROUTE_GAP]?.setGeoJson(gapFeatures())
+    }
+
     /** The legs of a public transport connection (none: nothing drawn). */
     fun setTransit(legs: List<TransitLeg>) {
         if (legs === transitLegs) return
@@ -1836,7 +1983,6 @@ class MapController(
         driven = shape to snap
         // (while riding, the line ends under the vehicle: [lead])
         if (path == null || changed) drawTraveled(snap)
-        if (changed) syncBuildings()
     }
 
     private fun drawTraveled(snap: Snap?) {
@@ -1866,6 +2012,7 @@ class MapController(
         if (puck == me) return
         val before = me
         me = puck
+        if (puck?.icon != before?.icon) syncBuildings()
         if (path != null) {
             if (puck.rides()) {
                 puck?.icon?.let { vehicle?.show(it) }
@@ -1915,14 +2062,18 @@ class MapController(
     private val hideVehicle = Runnable { vehicle?.hide() }
 
     /** Follow a vehicle along the [shape] of its route, to where it is by now ([RidePath]), without a stop at each position. */
-    internal fun ride(to: RideView, shape: List<LngLat>) {
+    internal fun ride(to: RideView, shape: List<LngLat>, animate: Boolean = true) {
         val bearing = if (to.northUp) 0.0 else to.heading
         if (vehicle == null || !me.rides()) return follow(to.at, bearing, to.zoom, to.tilt)
         val now = SystemClock.uptimeMillis()
         // after a long time without positions the way there is not a drive
         if (path?.let { !it.moving && distanceM(it.at(now.toDouble()).at, to.at) > FAR_M } == true) stopRiding()
         val path = path
-        if (path == null) {
+        if (path == null && !animate) {
+            // A new car display opens on the vehicle without a flight across the map.
+            follow(to.at, bearing, to.zoom, to.tilt, durationMs = 0)
+            startRiding(to, shape)
+        } else if (path == null) {
             // (a position that comes on the way there doesn't start the way anew)
             val left = if (intent != null && intent === followed) catchUpUntilMs - now else null
             if (left == null || left <= -SOON_MS) catchUpUntilMs = now + CATCH_UP_MS
@@ -1995,6 +2146,7 @@ class MapController(
     fun stopFollowing() {
         if (intent === followed) intent = null
         followed = null
+        if (cutaway) syncBuildings()
         stopRiding()
     }
 
@@ -2016,7 +2168,7 @@ class MapController(
      */
     private fun syncBackdrop() {
         val style = style ?: return
-        val show = !servedRegion.value.bounds.contains(visibleBounds)
+        val show = !servedRegion.value.contains(visibleBounds)
         if (show == backdropShown) return
         backdropShown = show
         val value = if (show) Property.VISIBLE else Property.NONE
@@ -2035,20 +2187,56 @@ class MapController(
         restyle?.invoke()
     }
 
-    /** Extruded buildings only while the map is tilted (flat, the outlines are enough), low ones on a trip. */
-    private fun syncBuildings() {
+    /** Only the browsing phone map opts in. Navigation, Auto and offline maps
+     * need no raster tiles, and every new style starts with this layer hidden. */
+    fun setGroundColours(allowed: Boolean) {
+        if (groundAllowed == allowed) return
+        groundAllowed = allowed
+        syncBuildings()
+    }
+
+    /** Both the phone and Android Auto use this camera. Change the layer
+     * properties only at the crossings, never on every location fix.
+     * A false vertical gradient on our opaque walls selects the junction
+     * cutaway in MapLibre, without rebuilding a tile or a second style. */
+    private fun syncBuildings(entering: Boolean = false) {
+        if (styleLoading) return
         val style = style ?: return
         val tilted = map.cameraPosition.tilt > TILT_3D
-        // (other heights lay all loaded tiles out again, also of a hidden layer: not on a flat map)
-        val low = driven.first != null
-        if (tilted && low != buildingsLow) {
-            buildingsLow = low
-            style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(*buildingHeights(if (low) LOW_BUILDINGS else 1.0))
+        val driving = (tilted || entering) && followed != null && intent === followed && me?.icon != null &&
+            styleKind != MapStyleKind.SATELLITE && styleKind != MapStyleKind.SATELLITE_DARK
+        if (tilted != buildingsShown || driving != cutaway) {
+            // A shadow of a wall that has faded away still looks like an obstacle.
+            style.getLayer("owm-shadow")?.setProperties(visibility(if (tilted && !driving) Property.VISIBLE else Property.NONE))
         }
-        if (tilted == buildingsShown) return
-        buildingsShown = tilted
-        if (!tilted) buildingParts.stop()
-        style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(visibility(if (tilted) Property.VISIBLE else Property.NONE))
+        if (tilted != buildingsShown) {
+            buildingsShown = tilted
+            if (!tilted) buildingParts.stop()
+            val value = if (tilted) Property.VISIBLE else Property.NONE
+            for (id in listOf("owm-canopy", BUILDINGS_3D_LAYER, "owm-transport-3d", "owm-shore", "owm-water_stream", "owm-water_river")) {
+                style.getLayer(id)?.setProperties(visibility(value))
+            }
+            if (style.getLayer("owm-canopy") != null) {
+                for (id in listOf("buildings", "water_stream", "water_river")) {
+                    style.getLayer(id)?.setProperties(visibility(if (tilted) Property.NONE else Property.VISIBLE))
+                }
+                style.getLayer(POI_LAYER)?.setProperties(PropertyFactory.iconPadding(if (tilted) 18f else 1f))
+            }
+        }
+        val ground = groundAllowed && groundOnline && tilted && me?.icon == null
+        if (ground != groundShown) {
+            groundShown = ground
+            style.getLayer("owm-ground")?.setProperties(visibility(if (ground) Property.VISIBLE else Property.NONE))
+        }
+        if (driving != cutaway) {
+            cutaway = driving
+            overlays[SRC_TURN]?.enable(driving)
+            style.getLayer(BUILDINGS_3D_LAYER)?.setProperties(PropertyFactory.fillExtrusionVerticalGradient(!driving))
+            style.getLayer("owm-canopy")?.setProperties(PropertyFactory.fillExtrusionVerticalGradient(!driving))
+            val labels = if (driving) Property.NONE else Property.VISIBLE
+            for (id in GUIDANCE_HIDE) style.getLayer(id)?.setProperties(visibility(labels))
+            syncPois(style)
+        }
     }
 
     val center: LngLat get() = map.cameraPosition.target?.let { LngLat(it.longitude, it.latitude) } ?: LngLat(10.0, 51.0)
@@ -2082,6 +2270,7 @@ class MapController(
     /** The user moved the map by hand: the camera is theirs now. */
     fun onUserMoved() {
         intent = null
+        if (cutaway) syncBuildings()
         zoomStep = null
         stopRiding()
     }
@@ -2236,6 +2425,9 @@ class MapController(
         }
         followed = go
         intent = go
+        // Set the paint before the camera starts its flight. Waiting for
+        // idle can leave the first frames after recentering behind a roof.
+        if (tilt > TILT_3D && me?.icon != null && !cutaway) syncBuildings(entering = true)
         go(true)
     }
 

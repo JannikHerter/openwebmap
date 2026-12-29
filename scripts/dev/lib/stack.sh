@@ -60,7 +60,8 @@ stack_state() {
 # stack_behind <git dir> <commit> <target>: how many commits after <commit> up to <target>
 # change STACK_PATHS
 stack_behind() {
-  git -C "$1" rev-list --count "$2..$3" -- "${STACK_PATHS[@]}"
+  # (:/ from the top of the repository: <git dir> is scripts/dev for stack-version.sh)
+  git -C "$1" rev-list --count "$2..$3" -- "${STACK_PATHS[@]/#/:/}"
 }
 
 # age <unix time>: "3 days", "5 hours", "12 minutes"
@@ -98,7 +99,7 @@ stack_notice() {
   n=$(stack_behind "$git_dir" "$STACK_VERSION" "$target" 2>/dev/null) || return 0
   ((n > 0)) || return 0
   # the oldest change the stack lacks: how long it has been behind
-  first=$(git -C "$git_dir" rev-list "$STACK_VERSION..$target" -- "${STACK_PATHS[@]}" | tail -n 1)
+  first=$(git -C "$git_dir" rev-list "$STACK_VERSION..$target" -- "${STACK_PATHS[@]/#/:/}" | tail -n 1)
   when=$(git -C "$git_dir" log -1 --format=%ct "$first")
   {
     echo "notice: the Docker stack is behind origin/main: it runs $(git -C "$git_dir" log -1 \
@@ -106,5 +107,30 @@ stack_notice() {
     local paths="${STACK_PATHS[*]}"
     echo "  and $n newer commits change ${paths// /, } (the first $(stack_age "$when") ago)."
     echo "$fix"
+  } >&2
+}
+
+# stack_motis_notice <git dir>: a notice on stderr when the running MOTIS is our own build
+# (localhost/…, scripts/data/build-transit-motis.sh) and older than the newest of its patches on
+# origin/main. update-stack.sh doesn't change that image: no CI job publishes it. By the time it
+# was built, so one built later from an old checkout isn't noticed, and one built
+# just before its patches were committed is. (nigiri-compact is off by default.) Never fails.
+stack_motis_notice() {
+  local git_dir=$1 id name image built patched
+  command -v docker >/dev/null || return 0
+  id=$(timeout 20 docker ps -q --filter "label=com.docker.compose.project=$STACK_PROJECT" \
+    --filter "label=com.docker.compose.service=motis" 2>/dev/null | head -n 1)
+  [[ -n $id ]] || return 0
+  read -r name image < <(docker inspect --format '{{.Config.Image}} {{.Image}}' "$id" 2>/dev/null)
+  [[ $name == localhost/* ]] || return 0
+  built=$(docker image inspect --format '{{.Created}}' "$image" 2>/dev/null) || return 0
+  built=$(date -d "$built" +%s 2>/dev/null) || return 0
+  patched=$(git -C "$git_dir" log -1 --format=%ct origin/main -- \
+    ':/scripts/data/transit-motis/*.patch' ':(top,exclude)scripts/data/transit-motis/nigiri-compact.patch' 2>/dev/null)
+  [[ -n $patched ]] && ((built < patched)) || return 0
+  {
+    echo "notice: the MOTIS image is $(stack_age "$built") old, its patches on origin/main changed $(stack_age "$patched") ago:"
+    echo "  its speed and memory aren't those of main. update-stack.sh doesn't change it."
+    echo "  Build it with scripts/data/build-transit-motis.sh (docs/development.md#the-docker-stack)."
   } >&2
 }

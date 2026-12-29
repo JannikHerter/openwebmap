@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { mergePlaces, parsePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
+import { withUndone } from "./lists.ts";
 import {
   MAX_SAVED,
   namesOnePlace,
@@ -17,6 +19,37 @@ import {
 
 const dom: Place = { id: "w1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
+
+describe("a saved OSM place", () => {
+  const link: SavedPlace = { ...dom, osm: { type: "way", id: 1 }, note: "Meet here" };
+  const search = { ...link, id: "W1", note: "Other note" };
+  const pin = { ...dom, id: "pin:6.958,50.941" };
+
+  it("keeps its stored id on save and when a pin resolves to it", () => {
+    const saved = [link];
+    expect(withSaved(saved, search)).toBe(saved);
+    expect(withResolved([link, { ...pin, list: "Trip" }], pin.id, search)).toEqual([
+      { ...link, list: "Trip" },
+    ]);
+    expect(withResolved(saved, link.id, search)).toBe(saved);
+  });
+
+  it("keeps old duplicates separately editable", () => {
+    expect(withOwnLabel([link, search], search, "Tower")).toEqual([
+      link,
+      { ...search, ownLabel: "Tower" },
+    ]);
+    expect(withUndone([link], [link, search], [link])).toEqual([link, search]);
+  });
+
+  it("stays distinct from a pin or a node with the same number at the same spot", () => {
+    const node: Place = { ...dom, id: "N1", osm: { type: "node", id: 1 } };
+    expect(withSaved([link], node)).toEqual([node, link]);
+    expect(withSaved([link], pin)).toEqual([pin, link]);
+    const kiosk = { ...pin, id: "poi:Kiosk", name: "Kiosk" };
+    expect(withSaved([pin], kiosk)).toEqual([kiosk, pin]);
+  });
+});
 
 describe("withLabel", () => {
   it("saves the place, keeps one home and takes the label back on a second tap", () => {
@@ -57,7 +90,6 @@ describe("export and import", () => {
     const mine: SavedPlace[] = [{ ...dom, note: "Tower", list: "Trip", label: "home" }];
     const back = parsePlaces(toGeoJSON(mine));
     expect(back[0]).toMatchObject({ note: "Tower", list: "Trip", label: "home" });
-    expect(parsePlaces(toGPX(mine))[0]?.note).toBe("Tower");
     const merged = mergePlaces([{ ...office, label: "home" }], back).saved;
     expect(merged.filter((p) => p.label === "home")).toHaveLength(1);
     expect(merged[1]?.label).toBeUndefined();

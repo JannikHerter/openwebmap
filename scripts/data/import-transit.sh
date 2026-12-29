@@ -100,20 +100,16 @@ write_gbfs() { # the gbfs: section (TRANSIT_GBFS_FEEDS), empty when there are no
   done
 }
 
-# The shared-vehicle feeds for the transit service (apps/transit polls them): [{id, url}].
-# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice.
-write_gbfs_feeds() { # file
-  local out=$1
+# The shared-vehicle feeds for the transit service (apps/transit polls them), with whom to credit.
+# Empty when MOTIS polls them itself (TRANSIT_STREET_GRAPH=1): never poll a feed twice. Those that
+# need a header are in a file of their own (sharing-feeds.py says why).
+write_gbfs_feeds() { # folder
   if [[ "${TRANSIT_GBFS:-1}" == 0 || $STREET_GRAPH == 1 ]]; then
-    echo "[]" >"$out"
+    echo "[]" | tee "$1/gbfs-feeds.json" >"$1/gbfs-header-feeds.json"
     return
   fi
-  # JSON from python (escaping), one "id|url|licence|publisher" line per feed
-  printf '%s\n' "${TRANSIT_GBFS_FEEDS[@]}" | python3 -I -c '
-import json, sys
-feeds = [dict(zip(("id", "url"), l.rstrip("\n").split("|")[:2])) for l in sys.stdin if l.strip()]
-json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
-print()' >"$out"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json >"$1/gbfs-feeds.json"
+  python3 -I "$ROOT/scripts/data/sharing-feeds.py" json-header >"$1/gbfs-header-feeds.json"
 }
 
 # The realtime feeds the transit service relays to MOTIS: [{id, url}], ids "<feed>-<n>" as
@@ -147,9 +143,11 @@ feeds, n = [], {}
 for l in sys.stdin:
     if not l.strip():
         continue
-    tag, url = l.rstrip("\n").split("|")[:2]
+    tag, url, gap, adapter, *_ = [*l.rstrip("\n").split("|"), "", ""]
     n[tag] = n.get(tag, 0) + 1
     feeds.append({"id": f"{tag}-{n[tag]}", "url": url})
+    if adapter:
+        feeds[-1]["adapter"] = adapter
 json.dump(feeds, sys.stdout, ensure_ascii=False, indent=1)
 print()' >"$out"
 }
@@ -208,9 +206,11 @@ prepare_feed() { # feed id
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
-  rm -rf "$out" "$out.from"
+  rm -rf "$out" "$out.from" "$out.misplaced"
   python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${own[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
+    # (for the report: the publisher can put these right)
+    sed -n "s/^ *\(.* stops in a wrong place: \)/- **$id**: \1/p" "$out.log" >"$out.misplaced" || true
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
@@ -227,7 +227,7 @@ prepare_feed() { # feed id
   fi
 }
 
-# Unpacks the feeds, as many at once as there are cores (a core and up to 2 GB each, for Finland), each
+# Unpacks the feeds, as many at once as there are cores (a core each, and memory: 3.4 GB for Germany, 2 GB for Finland), each
 # with its log in one piece. A feed that fails is broken (transit-feeds.py): its older file is
 # unpacked instead, or it is left out. Fails when a required one can't be replaced, or when
 # the disk is full.
@@ -269,6 +269,8 @@ prepare_feeds() {
       done < <(printf '%s\n' "${again[@]}" | sort -u)
     fi
   done
+  # (the folders are gone when transit-feeds.py writes the day's report)
+  find "$T/build/feeds" -maxdepth 1 -name '*.misplaced' -size +0 -print0 | sort -z | xargs -0r cat >"$T/build/misplaced.md"
 }
 
 # A full disk is no feed's fault: every feed would seem broken, one after the other.
@@ -375,7 +377,7 @@ timetable:
   max_footpath_length: 15
   datasets:
 YAML
-    local line id url rt rt_id rt_url n
+    local line id url rt rt_id rt_url adapter n
     CONFIG_DATASETS=()
     for line in "${TRANSIT_FEEDS[@]}"; do
       IFS='|' read -r id url _ <<<"$line"
@@ -392,8 +394,9 @@ YAML
       n=0
       if [[ "${TRANSIT_RT:-1}" != 0 ]]; then
         for rt_line in "${TRANSIT_RT_FEEDS[@]}"; do
-          IFS='|' read -r rt_id rt_url _ <<<"$rt_line"
+          IFS='|' read -r rt_id rt_url _ adapter <<<"$rt_line"
           [[ $rt_id == "$id" ]] || continue
+          [[ $RT_RELAY == 1 || -z $adapter ]] || continue
           n=$((n + 1))
           # the same ids as write_rt_feeds
           if [[ $RT_RELAY == 1 ]]; then rt_url="$RT_RELAY_URL/internal/gtfs-rt/$id-$n"; fi
@@ -560,12 +563,13 @@ build() {
     failed="$(feed_that_failed)"
     id="${failed%% *}"
     if [[ -z $id ]]; then
-      # not in one feed (e.g. while joining them): once more with every file of the last import
-      new=("$T"/feeds/*.gtfs.zip.prev)
-      [[ -e ${new[0]} ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
-      for id in "${new[@]}"; do
-        id="${id##*/}"
-        feed_broken "${id%.gtfs.zip.prev}" "the import failed after loading the feeds" || exit 1
+      # not in one feed (e.g. while joining them): once more with today's files alone where the next
+      # ones were joined with them, and then with every file of the last import
+      new="$(find "$T/feeds" -maxdepth 1 -name '*.gtfs.zip.alone' -printf '%f\n' | sort)"
+      [[ -n $new ]] || new="$(find "$T/feeds" -maxdepth 1 -name '*.gtfs.zip.prev' -printf '%f\n' | sort)"
+      [[ -n $new ]] || { echo "the import failed, and not in a feed" >&2; exit 1; }
+      for id in $new; do
+        feed_broken "${id%%.*}" "the import failed after loading the feeds" || exit 1
       done
       continue
     fi
@@ -574,8 +578,18 @@ build() {
   done
   python3 -I "$ROOT/scripts/data/transit-feeds.py" imported
   echo "$feeds_used" >"$T/build/data/.feeds"
-  write_gbfs_feeds "$T/build/data/gbfs-feeds.json"
+  write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
+  python3 -I "$ROOT/scripts/data/transit-short-transfers.py" "$T/build" "${CONFIG_DATASETS[@]}"
+  # Match live predictions and notices only to this import. A failed index loses
+  # those updates, never a timetable or a day of other publishers' predictions.
+  local calls="$T/build/data/gtfsrt.sqlite"
+  rm -f "$calls"
+  if grep -q '"adapter"' "$T/build/data/gtfsrt-feeds.json" &&
+     ! python3 -I "$ROOT/scripts/data/transit-realtime.py" "$T/build" "$FIRST_DAY"; then
+    echo "    realtime index unavailable" >&2
+    rm -f "$calls"
+  fi
   # Only the DELFI folder used for this import. No stale exits on a build without it.
   local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
   rm -f "$exits"
@@ -609,6 +623,8 @@ build() {
   # doesn't read them, and tomorrow's window differs. (the folder itself stays: it may be a disk
   # of its own, scripts/ci/runner-disk.sh)
   rm -rf "$T/build/feeds"/*
+  # our times to change, for the publishers whose portal asks for them (never fails the import)
+  python3 -I "$ROOT/scripts/data/transit-feeds.py" transfers "$T/build/data/transfer-times" || true
   # the day's report, the credits page's feeds and what the monitor should alert about
   python3 -I "$ROOT/scripts/data/transit-feeds.py" report "$T/build/data" || true
   date -Is >"$T/build/data/.import-done"

@@ -157,6 +157,16 @@ describe("prepare_feeds", () => {
     expect(calls).toEqual(["broken long", "broken short", "long", "short"]);
   });
 
+  it("never takes a feed with options of its own from its zip as it is", () => {
+    // (they may leave out what we have no licence for)
+    files();
+    const calls = prepare(`
+        python3() { return 1; }
+        seated_transfers() { return 1; }
+        feed_broken() { echo "broken $1" >>"$T/calls"; rm "$T/feeds/$1.gtfs.zip"; }`);
+    expect(calls).toEqual(["broken short"]);
+  });
+
   it("makes the folder anew when the other file has changed", () => {
     files();
     const stub = `
@@ -169,6 +179,72 @@ describe("prepare_feeds", () => {
       "long.gtfs.zip",
       "short.gtfs.zip",
       "short.gtfs.zip",
+    ]);
+  });
+
+  it("keeps the stops in a wrong place for the report, also of a folder it uses again", () => {
+    files();
+    const stub = `
+        python3() {
+          mkdir -p "$4"; echo x >>"$T/calls"
+          [[ $3 != *short* ]] || echo "    2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t"
+        }`;
+    const line =
+      "- **short**: 2 of 9 calls left out, at 1 stops in a wrong place: A (1) 72 km from B, trip t\n";
+    prepare(stub);
+    expect(readFileSync(join(dir, "build/misplaced.md"), "utf8")).toBe(line);
+    expect(prepare(stub)).toHaveLength(2);
+    expect(readFileSync(join(dir, "build/misplaced.md"), "utf8")).toBe(line);
+  });
+});
+
+describe("build", () => {
+  const build = script.match(/^build\(\) \{\n[\s\S]*?\n\}\n/m)?.[0] ?? "";
+  /** Which feeds it goes back with when the import fails `fails` times without blaming one. */
+  const goesBack = (fails: number, ...names: string[]) => {
+    mkdirSync(join(dir, "feeds"), { recursive: true });
+    for (const name of names) writeFileSync(join(dir, "feeds", name), "");
+    return spawnSync(
+      "bash",
+      [
+        "-euo",
+        "pipefail",
+        "-c",
+        `T="$1" ROOT=x WALKS="$1/walks" WALKS_WANTED="$1/wanted" STREET_GRAPH=0 KILLED=0 n=0
+        mkdir -p "$T/build"
+        python3() { [[ \${!#} != imported ]] || { echo imported; exit 0; }; }
+        prepare_feeds() { :; }; disk_full() { false; }; feed_that_failed() { :; }
+        write_config() { echo "    a:" >"$1"; }
+        run_import() { ((++n > ${fails})); }
+        # (as transit-feeds.py does: today's file first, then the one of the last import)
+        feed_broken() {
+          for kept in alone prev; do
+            [[ -e $T/feeds/$1.gtfs.zip.$kept ]] || continue
+            echo "$1 $kept"; rm "$T/feeds/$1.gtfs.zip.$kept"; return
+          done
+        }
+        ${build}build 2>&1`,
+        "_",
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+      .stdout.split("\n")
+      .filter((line) => /^(\w+ (alone|prev)|imported|the import failed.*)$/.test(line));
+  };
+
+  it("goes back with the joined files first when the import fails and blames none", () => {
+    const files = ["a.gtfs.zip", "a.gtfs.zip.alone", "b.gtfs.zip", "b.gtfs.zip.alone"];
+    const prev = ["b.gtfs.zip.prev", "c.gtfs.zip", "c.gtfs.zip.prev"];
+    expect(goesBack(1, ...files, ...prev)).toEqual(["a alone", "b alone", "imported"]);
+    // (it wasn't the joining: every new file)
+    expect(goesBack(1)).toEqual(["b prev", "c prev", "imported"]);
+    expect(goesBack(9, ...files, ...prev)).toEqual([
+      "a alone",
+      "b alone",
+      "b prev",
+      "c prev",
+      "the import failed, and not in a feed",
     ]);
   });
 });

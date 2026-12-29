@@ -1,4 +1,4 @@
-import { createExpression, featureFilter } from "@maplibre/maplibre-gl-style-spec";
+import { diff, featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import type { FilterSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
@@ -8,6 +8,7 @@ import {
   CONTOUR_SOURCE,
   carryOverOverlays,
   DEM_SOURCE,
+  GROUND_LAYER,
   HILLSHADE_LAYER,
   IMAGERY_LAYER,
   IMAGERY_SOURCE,
@@ -22,9 +23,13 @@ beforeAll(() => {
   vi.stubGlobal("window", { location: { origin: "https://owm.test" } });
 });
 
-const base: StyleOptions = { dark: false, base: "map", terrain: false, terrain3d: false };
+const base: StyleOptions = { dark: false, base: "map", terrain: false, tilted: false };
 const ids = (s: StyleSpecification) => s.layers.map((l) => l.id);
-const index = (s: StyleSpecification, id: string) => ids(s).indexOf(id);
+function index(s: StyleSpecification, id: string) {
+  const at = ids(s).indexOf(id);
+  expect(at, id).toBeGreaterThanOrEqual(0);
+  return at;
+}
 
 describe("buildStyle", () => {
   it("plain map: no imagery, terrain or contours", () => {
@@ -41,6 +46,62 @@ describe("buildStyle", () => {
     expect(style.terrain).toBeUndefined();
     expect(ids(style)).toContain("buildings");
     expect(index(style, BUILDINGS_3D_LAYER)).toBeLessThan(index(style, LABELS_START_LAYER));
+  });
+
+  it("keeps ordinary buildings when the 3D shader is unavailable offline", () => {
+    const style = buildStyle({ ...base, tilted: true }, false);
+    expect(ids(style)).not.toContain("owm-canopy");
+    expect(ids(style)).not.toContain("owm-transport-3d");
+    expect(style.sources[IMAGERY_SOURCE]).toBeUndefined();
+    expect(style.layers.find((l) => l.id === BUILDINGS_3D_LAYER)).toMatchObject({
+      layout: { visibility: "visible" },
+      paint: { "fill-extrusion-opacity": 0.9 },
+    });
+  });
+
+  it("the tilted map's skyline starts at zoom 13, the other buildings at 15", () => {
+    const layer = buildStyle({ ...base, tilted: true }).layers.find(
+      (l) => l.id === BUILDINGS_3D_LAYER,
+    );
+    expect(layer?.minzoom).toBe(13);
+    const { filter } = featureFilter((layer as { filter: FilterSpecification }).filter, "test");
+    const drawn = (zoom: number, height: number) =>
+      filter({ zoom }, { type: 3, properties: { kind: "building", height } } as never);
+    expect([drawn(13, 24), drawn(13, 23), drawn(15, 23)]).toEqual([true, false, true]);
+  });
+
+  it("only requests ground colours for the full tilted map on a suitable connection", () => {
+    const tilted = { ...base, tilted: true };
+    const style = buildStyle(tilted);
+    expect(style.sources[IMAGERY_SOURCE]).toMatchObject({
+      type: "raster",
+      tileSize: 2048,
+      minzoom: 15,
+      maxzoom: 17,
+      tiles: ["https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11&ground=1"],
+    });
+    expect(index(style, GROUND_LAYER)).toBeGreaterThan(index(style, "landuse_pitch"));
+    expect(index(style, GROUND_LAYER)).toBeLessThan(index(style, "water"));
+    expect(index(style, GROUND_LAYER)).toBeLessThan(index(style, "roads_major"));
+    expect(style.layers.find((l) => l.id === GROUND_LAYER)?.minzoom).toBe(16.5);
+    for (const options of [{ lite: true }, { driving3d: true }]) {
+      expect(buildStyle({ ...tilted, ...options }).sources[IMAGERY_SOURCE]).toBeUndefined();
+    }
+    const satellite = buildStyle({ ...tilted, base: "satellite" });
+    expect(ids(satellite)).not.toContain(GROUND_LAYER);
+    expect(satellite.sources[IMAGERY_SOURCE]).toMatchObject({ tileSize: 256, maxzoom: 19 });
+    const original = navigator;
+    for (const connection of [{ saveData: true }, { effectiveType: "3g" }]) {
+      vi.stubGlobal("navigator", { connection });
+      try {
+        const economical = buildStyle(tilted);
+        expect(economical.sources[IMAGERY_SOURCE]).toBeUndefined();
+        expect(ids(economical)).toContain("owm-canopy");
+        expect(ids(economical)).toContain(BUILDINGS_3D_LAYER);
+      } finally {
+        vi.stubGlobal("navigator", original);
+      }
+    }
   });
 
   it("the extra POIs: from our overlays, right below the basemap's, in every look", () => {
@@ -65,7 +126,7 @@ describe("buildStyle", () => {
     const imagery = style.sources[IMAGERY_SOURCE];
     expect(imagery?.type).toBe("raster");
     expect(imagery && "tiles" in imagery ? imagery.tiles : []).toEqual([
-      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=5",
+      "https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11",
     ]);
     const at = index(style, IMAGERY_LAYER);
     expect(at).toBeGreaterThan(index(style, "water"));
@@ -144,9 +205,26 @@ describe("buildStyle", () => {
     expect(attribution).toContain('href="/legal-notice#terrain"');
     expect(index(flat, HILLSHADE_LAYER)).toBeLessThan(index(flat, "roads_major"));
     expect(flat.terrain).toBeUndefined();
-    const tilted = buildStyle({ ...base, terrain: true, terrain3d: true });
+    const tilted = buildStyle({ ...base, terrain: true, tilted: true });
     expect(tilted.terrain).toEqual({ source: TERRAIN_SOURCE, exaggeration: 1.3 });
     expect(tilted.sources[TERRAIN_SOURCE]).toBeDefined();
+    const relief = tilted.layers.find((l) => l.type === "color-relief");
+    expect(relief?.source).toBe(DEM_SOURCE);
+    expect(index(tilted, relief?.id ?? "")).toBeLessThan(index(tilted, "water"));
+    // A ground layer between the 3D layers costs a second terrain pass.
+    expect(index(tilted, "owm-transport-3d")).toBe(index(tilted, BUILDINGS_3D_LAYER) + 1);
+    expect(index(tilted, "owm-canopy")).toBe(index(tilted, BUILDINGS_3D_LAYER) - 1);
+    expect(flat.layers.some((l) => l.type === "color-relief")).toBe(false);
+    expect(index(tilted, "water_river")).toBeLessThan(index(tilted, "water"));
+    expect(index(tilted, "owm-bridge-deck")).toBeGreaterThan(index(tilted, "water"));
+    expect(index(tilted, "owm-bridge-deck")).toBeLessThan(index(tilted, "roads_path_cycle"));
+    expect(ids(flat)).not.toContain("owm-bridge-deck");
+    for (const options of [{ tilted: false }, { lite: true }, { base: "satellite" as const }]) {
+      const style = buildStyle({ ...base, tilted: true, ...options });
+      expect(ids(style)).not.toContain("owm-canopy");
+      expect(ids(style)).not.toContain("owm-transport-3d");
+      expect(ids(style)).not.toContain("owm-shore");
+    }
   });
 
   it("public transport: its own tiles, a dimmed map under the lines, labels on top", () => {
@@ -198,52 +276,40 @@ describe("transit badge", () => {
   });
 });
 
-describe("3D buildings", () => {
-  type Buildings = Extract<LayerSpecification, { type: "fill-extrusion" }>;
-  const buildings = (options: Partial<StyleOptions> = {}) =>
-    buildStyle({ ...base, ...options }).layers.find(
-      (l) => l.id === BUILDINGS_3D_LAYER,
-    ) as Buildings;
-
-  it("draws only towers from the coarser tiles, and every building from 14", () => {
-    const { filter } = featureFilter(buildings().filter as FilterSpecification, "test");
-    const drawn = (zoom: number, properties: object) =>
-      filter({ zoom }, { type: 3, properties: { kind: "building", ...properties } } as never);
-    expect(drawn(13, { height: 120 })).toBe(true);
-    expect(drawn(13, { height: 12 })).toBe(false);
-    expect(drawn(13, {})).toBe(false);
-    expect(drawn(14, { height: 12 })).toBe(true);
-    expect(drawn(14, {})).toBe(true);
-    expect(drawn(14, { height: 120, kind: "address" })).toBe(false);
-  });
-
-  it("are low while driving, parts on a roof too", () => {
-    const metres = (driving3d: boolean, key: "height" | "base") => {
-      const value = buildings({ driving3d }).paint?.[`fill-extrusion-${key}`];
-      const parsed = createExpression(value, `fill-extrusion-${key}`);
-      if (parsed.result === "error") throw new Error(JSON.stringify(parsed.value));
-      const feature = { type: 3, properties: { height: 100, min_height: 20 } } as never;
-      return parsed.value.evaluate({ zoom: 17 }, feature, {});
-    };
-    expect([metres(false, "height"), metres(false, "base")]).toEqual([100, 20]);
-    expect([metres(true, "height"), metres(true, "base")]).toEqual([40, 8]);
-  });
-});
-
 describe("carryOverOverlays", () => {
-  it("keeps the active projection and building visibility while adding terrain", () => {
+  for (const look of ["map", "satellite"] as const) {
+    it.each([false, true])(
+      `turning off the globe restores ${look} below zoom 6 (lite=%s)`,
+      (lite) => {
+        const options = { ...base, base: look, lite };
+        const globe = buildStyle({ ...options, globe: true });
+        const flat = carryOverOverlays(globe, buildStyle(options));
+        const ranges = diff(globe, flat)
+          .filter((op) => op.command === "setLayerZoomRange")
+          .map((op) => op.args);
+        // MapLibre keeps the globe's minimum when the new one is missing.
+        expect(ranges.find(([id]) => id === "earth")).toEqual([
+          "earth",
+          0,
+          look === "satellite" ? 5 : 24,
+        ]);
+        for (const [id, min] of ranges) expect(min, id).toBeDefined();
+      },
+    );
+  }
+
+  it("keeps the active projection and takes building visibility from the next style", () => {
     const globe = { ...base, globe: true, terrain: true };
-    const previous = buildStyle(globe);
+    const previous = buildStyle({ ...globe, terrain: false, tilted: true });
     previous.projection = { type: "globe" };
     const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
     if (buildings?.type !== "fill-extrusion") throw new Error("Missing buildings");
-    buildings.layout = { visibility: "visible" };
+    expect(buildings.layout?.visibility).toBe("visible");
 
-    const tilted = carryOverOverlays(previous, buildStyle({ ...globe, terrain3d: true }));
-    expect(tilted.projection).toEqual(previous.projection);
-    expect(tilted.terrain?.source).toBe(TERRAIN_SOURCE);
-    expect(tilted.layers.find((l) => l.id === BUILDINGS_3D_LAYER)).toEqual(buildings);
-    const lite = carryOverOverlays(tilted, buildStyle({ ...globe, lite: true }));
+    const flat = carryOverOverlays(previous, buildStyle(globe));
+    expect(flat.projection).toEqual(previous.projection);
+    expect(flat.layers.find((l) => l.id === BUILDINGS_3D_LAYER)?.layout?.visibility).toBe("none");
+    const lite = carryOverOverlays(previous, buildStyle({ ...globe, lite: true }));
     expect(ids(lite)).not.toContain(BUILDINGS_3D_LAYER);
   });
 
@@ -266,7 +332,7 @@ describe("carryOverOverlays", () => {
         id: "owm-flow-line",
         type: "line",
         source: "owm-flow",
-        metadata: { "owm:below-labels": true },
+        metadata: { "owm:below-labels": true, "owm:ground": true },
       },
       { id: "owm-route-label", type: "symbol", source: "owm-flow" },
     );
@@ -278,11 +344,35 @@ describe("carryOverOverlays", () => {
     expect(next.sources["owm-flow"]).toBeDefined();
     expect(index(next, "owm-flow-line")).toBe(index(next, LABELS_START_LAYER) - 1);
     expect(ids(next).at(-1)).toBe("owm-route-label");
+    // Keep a planned route above buildings and below street names.
+    next.layers.push({
+      id: "owm-route",
+      type: "line",
+      source: "owm-flow",
+      metadata: { "owm:below-labels": true },
+    });
+    const terrain = carryOverOverlays(next, buildStyle({ ...base, tilted: true, terrain: true }));
+    expect(index(terrain, "owm-route")).toBeGreaterThan(index(terrain, BUILDINGS_3D_LAYER));
+    expect(index(terrain, "owm-route")).toBeLessThan(index(terrain, "roads_labels_major"));
+    // Traffic alone must not make MapLibre draw the terrain a second time.
+    expect(index(terrain, "owm-flow-line")).toBeLessThan(index(terrain, "owm-canopy"));
+    // At a blind corner the driver must still see the route and lane guidance.
+    for (const relief of [false, true]) {
+      const driving = carryOverOverlays(
+        next,
+        buildStyle({ ...base, tilted: true, terrain: relief, driving3d: true }),
+        true,
+      );
+      expect(index(driving, "owm-route")).toBeGreaterThan(index(driving, "owm-transport-3d"));
+      expect(index(driving, "owm-transport-3d")).toBeGreaterThan(
+        index(driving, BUILDINGS_3D_LAYER),
+      );
+    }
   });
 });
 
 describe("lite style for software WebGL", () => {
-  const options = { dark: false, base: "map", terrain: false, terrain3d: false } as const;
+  const options = { dark: false, base: "map", terrain: false, tilted: false } as const;
 
   it("turns off polygon antialiasing and leaves the normal style alone", () => {
     const fills = (lite: boolean) =>

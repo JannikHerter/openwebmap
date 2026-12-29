@@ -10,6 +10,7 @@
  *   --out <file>         write the metrics, as a baseline for others
  *   --all                every budget must be measured (CI)
  *   --without <metric>   leave this budget out (CI: the APK's, when the android job skipped)
+ *   --without-web-build  skip bundle sizes only, still measure the map style
  *
  * Fails (exit 1) when a metric is over its budget plus the tolerance, or has no budget.
  */
@@ -163,6 +164,15 @@ export function markdownTable(rows: Row[]): string {
   ].join("\n");
 }
 
+export function withoutWebBuild(budgets: Budgets): Budgets {
+  return {
+    ...budgets,
+    metrics: Object.fromEntries(
+      Object.entries(budgets.metrics).filter(([name]) => !name.startsWith("web.")),
+    ),
+  };
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -172,17 +182,23 @@ async function main() {
       out: { type: "string" },
       all: { type: "boolean", default: false },
       without: { type: "string" },
+      "without-web-build": { type: "boolean" },
     },
   });
-  const budgets = JSON.parse(readFileSync(BUDGETS_FILE, "utf8")) as Budgets;
+  let budgets = JSON.parse(readFileSync(BUDGETS_FILE, "utf8")) as Budgets;
   if (values.without) delete budgets.metrics[values.without];
   // imported here: the tests of this file don't need the web app's style
   const { styleMetrics, webMetrics } = await import("../../apps/web/scripts/size-metrics.ts");
-  if (!existsSync(`${values.dist}/index.html`))
-    throw new Error(
-      `no web build in ${values.dist} (in CI: did the check job fail?). Locally: pnpm --filter @openwebmap/web build`,
-    );
-  const metrics: Metrics = { ...webMetrics(values.dist), ...styleMetrics() };
+  const metrics: Metrics = styleMetrics();
+  if (values["without-web-build"]) {
+    budgets = withoutWebBuild(budgets);
+  } else {
+    if (!existsSync(`${values.dist}/index.html`))
+      throw new Error(
+        `no web build in ${values.dist} (in CI: did the check job fail?). Locally: pnpm --filter @openwebmap/web build`,
+      );
+    Object.assign(metrics, webMetrics(values.dist));
+  }
   const apk = values["apk-bytes"];
   // empty when the android job failed: --all then reports it below the table
   if (apk) {

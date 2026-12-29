@@ -593,8 +593,9 @@ impl Write for OffsetWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pmtiles::{zoom_of, zoom_start, zxy};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::pmtiles::{tile_id, zoom_of, zoom_start, zxy};
+    use crate::remote::Remote;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     struct Dir(PathBuf);
     impl Dir {
@@ -672,6 +673,10 @@ mod tests {
             (19078479, (12, 3423, 1763)),
         ] {
             assert_eq!(zxy(id), want);
+        }
+        for id in (0..zoom_start(6)).chain((zoom_start(6)..zoom_start(16)).step_by(999_983)) {
+            let (z, x, y) = zxy(id);
+            assert_eq!(tile_id(z, x, y), id);
         }
         assert_eq!(zoom_of(zoom_start(12) - 1), 11);
     }
@@ -834,11 +839,14 @@ mod tests {
     struct Server {
         url: String,
         file: Mutex<(String, Vec<u8>)>,
+        /// Replaces the file before closing the next cut connection.
+        after_cut: Mutex<Option<(String, Vec<u8>)>>,
+        ignore_if_match: AtomicBool,
         /// Bytes after which every answer is cut.
         cut: AtomicU64,
         /// Every how many requests one gets no answer.
         silent: AtomicU64,
-        asked: Mutex<Vec<std::ops::Range<usize>>>,
+        asked: Mutex<Vec<(std::ops::Range<usize>, Option<String>)>>,
     }
     impl Server {
         fn new(etag: &str, file: Vec<u8>) -> std::sync::Arc<Server> {
@@ -846,6 +854,8 @@ mod tests {
             let server = std::sync::Arc::new(Server {
                 url: format!("http://{}/a.pmtiles", listener.local_addr().unwrap()),
                 file: Mutex::new((etag.into(), file)),
+                after_cut: Mutex::default(),
+                ignore_if_match: false.into(),
                 cut: u64::MAX.into(),
                 silent: u64::MAX.into(),
                 asked: Mutex::default(),
@@ -870,29 +880,29 @@ mod tests {
                 let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
                 let (from, to) = field("range: bytes=")?.split_once('-')?;
                 let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
+                let expected = field("if-match: ");
                 let nth = {
                     let mut asked = self.asked.lock().unwrap();
-                    asked.push(range.clone());
+                    asked.push((range.clone(), expected.map(str::to_owned)));
                     asked.len()
                 };
                 if nth as u64 % self.silent.load(Ordering::Relaxed) == 0 {
                     continue;
                 }
                 let (etag, file) = self.file.lock().unwrap().clone();
-                if field("if-match: ").is_some_and(|e| e != etag) {
+                if !self.ignore_if_match.load(Ordering::Relaxed) && expected.is_some_and(|e| e != etag) {
                     write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok()?;
                     continue;
                 }
-                write!(
-                    client,
-                    "HTTP/1.1 206 Part\r\netag: {etag}\r\ncontent-length: {}\r\n\r\n",
-                    range.len()
-                )
-                .ok()?;
+                let tag = if etag.is_empty() { String::new() } else { format!("etag: {etag}\r\n") };
+                write!(client, "HTTP/1.1 206 Part\r\n{tag}content-length: {}\r\n\r\n", range.len()).ok()?;
                 let part = &file[range];
                 let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64) as usize;
                 client.write_all(&part[..cut]).ok()?;
                 if cut < part.len() {
+                    if let Some(next) = self.after_cut.lock().unwrap().take() {
+                        *self.file.lock().unwrap() = next;
+                    }
                     return client.shutdown(std::net::Shutdown::Both).ok();
                 }
             }
@@ -900,7 +910,47 @@ mod tests {
         /// Requests and bytes asked for since the last call.
         fn asked(&self) -> (usize, usize) {
             let asked = std::mem::take(&mut *self.asked.lock().unwrap());
-            (asked.len(), asked.iter().map(|r| r.len()).sum())
+            (asked.len(), asked.iter().map(|(r, _)| r.len()).sum())
+        }
+    }
+
+    fn changes_after_four_bytes(first: &str, next: &str) -> std::sync::Arc<Server> {
+        let server = Server::new(first, b"abcdefgh".to_vec());
+        server.cut.store(4, Ordering::Relaxed);
+        *server.after_cut.lock().unwrap() = Some((next.into(), b"ABCDEFGH".to_vec()));
+        server
+    }
+
+    #[test]
+    fn a_cut_open_never_joins_two_versions() {
+        // A 412, or a 206 with a different ETag from a server that ignores If-Match.
+        for ignore in [false, true] {
+            let server = changes_after_four_bytes("\"one\"", "\"two\"");
+            server.ignore_if_match.store(ignore, Ordering::Relaxed);
+            match Remote::open(&server.url, 8) {
+                Ok((remote, head)) => {
+                    panic!("opened {:?} as {}", String::from_utf8_lossy(&head), remote.etag())
+                }
+                Err(e) => assert!(e.to_string().contains("has changed meanwhile"), "{e}"),
+            }
+            assert_eq!(*server.asked.lock().unwrap(), [(0..8, None), (4..8, Some("\"one\"".into()))]);
+
+            // Opening again still needs two requests, both for the new version.
+            let (remote, head) = Remote::open(&server.url, 8).unwrap();
+            assert_eq!(head, b"ABCDEFGH");
+            assert_eq!(remote.etag(), "\"two\"");
+            assert_eq!(remote.traffic(), (2, 8));
+        }
+    }
+
+    #[test]
+    fn a_cut_open_needs_a_strong_etag_on_each_part() {
+        for (first, next, requests) in [("", "\"two\"", 1), ("W/\"one\"", "\"two\"", 1), ("\"one\"", "", 2)] {
+            let server = changes_after_four_bytes(first, next);
+            server.ignore_if_match.store(true, Ordering::Relaxed);
+            let e = Remote::open(&server.url, 8).err().expect("unvalidated bytes");
+            assert!(e.to_string().contains("ETag"), "{e}");
+            assert_eq!(server.asked().0, requests);
         }
     }
 
@@ -953,29 +1003,53 @@ mod tests {
         let (whole, want) = both_ways(&d, "tile");
         let (size, output) = (whole.len(), d.0.join("direct"));
         let server = Server::new("\"one\"", whole);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         let (requests, bytes) = server.asked();
         assert!(requests < 40 && bytes < size / 2, "{requests} requests, {bytes} of {size} bytes");
 
         // answers that break off: goes on from the byte reached
         server.cut.store(2000, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
 
         // that never come, also on a connection that brought one before: asks again
         server.cut.store(u64::MAX, Ordering::Relaxed);
         server.silent.store(8, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
         server.silent.store(u64::MAX, Ordering::Relaxed);
 
         // that bring nothing at all: gives up
         server.cut.store(0, Ordering::Relaxed);
-        assert!(Reader::open_remote(&server.url, AREA).is_err());
+        assert!(Reader::open_remote(&server.url, &[AREA]).is_err());
         assert_eq!(server.asked().0, 7);
+    }
+
+    #[test]
+    fn several_areas_are_one_archive_without_what_lies_between() {
+        let d = Dir::new("areas");
+        let (whole, _) = both_ways(&d, "tile");
+        let server = Server::new("\"one\"", whole);
+        // (an island far out, and one inside the first area)
+        let areas = [AREA, [-170., -50., -160., -45.], [0., 50., 5., 55.]];
+        let output = d.0.join("direct");
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &areas).unwrap(), mark).unwrap();
+        let ids = |areas: &[pmtiles::Area]| -> std::collections::BTreeSet<u64> {
+            areas.iter().flat_map(|a| pmtiles::areas_ids(&[*a], 0, 6)).flatten().collect()
+        };
+        let made = Reader::open(&output).unwrap();
+        let has: std::collections::BTreeSet<u64> = made
+            .entries()
+            .map(|e| e.unwrap())
+            .flat_map(|e| e.tile_id..e.tile_id + u64::from(e.run_length))
+            .collect();
+        assert!(has == ids(&areas));
+        assert!(has.len() > ids(&[AREA]).len() && has.len() < 1000, "{}", has.len());
+        let side = |at: usize| i32::from_le_bytes(made.header().0[at..at + 4].try_into().unwrap());
+        assert_eq!([102, 106, 110, 114].map(side), [-1_700_000_000, -500_000_000, 200_000_000, 600_000_000]);
     }
 
     #[test]
@@ -987,7 +1061,7 @@ mod tests {
         let server = Server::new("\"one\"", whole);
         let last = world("")[1].last().unwrap().0;
         let once = |stop: u64| {
-            let reader = Reader::open_remote(&server.url, AREA).unwrap();
+            let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
             // (one thread before a cut: then all tiles before it are in the journal)
             let threads = if stop == last { 1 } else { 3 };
             run(&Job { threads, ..job(&output, "a") }, &reader, |z, x, y, b| {
@@ -1011,7 +1085,7 @@ mod tests {
 
         // changed while it is read
         assert!(once(last).is_err());
-        let reader = Reader::open_remote(&server.url, AREA).unwrap();
+        let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
         *server.file.lock().unwrap() = ("\"two\"".into(), whole2);
         let e = run(&job(&output, "a"), &reader, mark).unwrap_err().to_string();
         assert!(e.contains("has changed meanwhile"), "{e}");

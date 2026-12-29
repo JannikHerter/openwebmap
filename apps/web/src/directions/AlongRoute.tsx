@@ -6,7 +6,8 @@ import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import { extraParams, parseQuery } from "../search/intent.ts";
 import type { AlongQuery } from "../search/photon.ts";
-import { type CategoryId, useAppState, useDispatch } from "../state.tsx";
+import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
+import { type CategoryId, type ListedId, useAppState, useDispatch } from "../state.tsx";
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -31,13 +32,15 @@ const BY_MODE: Record<StreetMode, CategoryId[]> = {
   pedestrian: ["cafe", "restaurant", "supermarket", "toilets", "pharmacy", "hotel", "sights"],
 };
 
-const tagsOf = (id: CategoryId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
+const tagsOf = (id: ListedId) => CATEGORIES.find((c) => c.id === id)?.osmTags ?? [];
 
 /** "Tankstelle" and "pizza" are kinds of place, anything else a chain or a name. */
-export function alongQuery(text: string): AlongQuery {
-  const { intent, searchText } = parseQuery(text);
-  if (!intent || intent.location) return { name: searchText };
-  return { osmTags: intent.categories.flatMap(tagsOf), extra: extraParams(intent) };
+function alongQuery(text: string, table: PlaceKinds | null): AlongQuery {
+  const { intent, searchText } = parseQuery(text, table?.words);
+  if (!intent) return { name: searchText };
+  if (intent.location) return { name: text.trim() };
+  const osmTags = intent.categories.flatMap((id) => table?.kinds.get(id)?.osmTags ?? tagsOf(id));
+  return { osmTags, extra: extraParams(intent) };
 }
 
 function useAlongLayer(places: AlongPlace[] | undefined) {
@@ -120,6 +123,9 @@ export function AlongRoute({ route }: { route: Route }) {
   const [answer, setAnswer] = useState<AlongAnswer | "loading" | Failure>("loading");
   const [detours, setDetours] = useState<ReadonlyMap<string, number | null>>(new Map());
   const category = asked && "category" in asked ? asked.category : undefined;
+  const table = usePlaceKinds(!!text);
+  // A chip neither waits for the dictionary nor repeats its search when it arrives.
+  const kinds = category ? null : table;
   const found = asked && typeof answer === "object" ? answer : undefined;
   useAlongLayer(found?.places);
 
@@ -136,9 +142,10 @@ export function AlongRoute({ route }: { route: Route }) {
     if (!asked) return;
     setAnswer("loading");
     setDetours(new Map());
+    if (kinds === undefined) return;
     const { signal, abort } = controllerOf();
     const query =
-      "category" in asked ? { osmTags: tagsOf(asked.category) } : alongQuery(asked.text);
+      "category" in asked ? { osmTags: tagsOf(asked.category) } : alongQuery(asked.text, kinds);
     searchAlongRoute(shape, query, signal).then(
       (result) => {
         if (signal.aborted) return;
@@ -159,7 +166,7 @@ export function AlongRoute({ route }: { route: Route }) {
       },
     );
     return abort;
-  }, [asked, shape, maneuvers, mode, options, live]);
+  }, [asked, shape, maneuvers, mode, options, live, kinds]);
 
   const full = waypoints.length >= MAX_WAYPOINTS;
   const addStop = (p: AlongPlace) => {

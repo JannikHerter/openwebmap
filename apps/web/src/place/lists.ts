@@ -39,8 +39,8 @@ export const listsOf = (p: Pick<SavedPlace, "list" | "moreLists">): string[] => 
   ...new Set([...(p.list ? [p.list] : []), ...(p.moreLists ?? [])]),
 ];
 
-/** The place on exactly these lists. */
-export function withLists(p: SavedPlace, lists: string[]): SavedPlace {
+/** The place (or its imported fields) on exactly these lists. */
+export function withLists<T extends Partial<SavedPlace>>(p: T, lists: string[]) {
   const { list: _list, moreLists: _more, ...rest } = p;
   const [list, ...moreLists] = [...new Set(lists)].slice(0, MAX_LISTS);
   return { ...rest, ...(list ? { list } : {}), ...(moreLists.length ? { moreLists } : {}) };
@@ -72,20 +72,33 @@ export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places:
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
  * Undefined for an empty name.
  */
-export function listNamed(names: string[], typed: string): string | undefined {
-  const name = cleanName(typed);
-  if (!name) return undefined;
-  if (names.includes(name)) return name;
-  const { emoji, text } = splitEmoji(name);
-  const same = names.find((n) => {
-    const other = splitEmoji(n);
-    return (
-      text !== "" &&
-      other.text.toLowerCase() === text.toLowerCase() &&
-      (!emoji || !other.emoji || emoji === other.emoji)
-    );
-  });
-  return same ?? name;
+export const listNamed = (names: string[], typed: string): string | undefined =>
+  listFinder(names)(typed);
+
+/** `listNamed` for the names of a whole file: each new one is known to the next. */
+export function listFinder(names: string[]): (typed: string) => string | undefined {
+  const known = new Set<string>();
+  const byText = new Map<string, Array<{ emoji?: string; name: string }>>();
+  const add = (name: string) => {
+    if (known.has(name)) return;
+    known.add(name);
+    const { emoji, text } = splitEmoji(name);
+    const key = text.toLowerCase();
+    const same = byText.get(key);
+    if (same) same.push({ emoji, name });
+    else byText.set(key, [{ emoji, name }]);
+  };
+  names.forEach(add);
+  return (typed) => {
+    const name = cleanName(typed);
+    if (!name || known.has(name)) return name || undefined;
+    const { emoji, text } = splitEmoji(name);
+    const same = text
+      ? byText.get(text.toLowerCase())?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
+      : undefined;
+    if (!same) add(name);
+    return same?.name ?? name;
+  };
 }
 
 /** Puts a saved place on a list, or takes it off. */
@@ -150,10 +163,24 @@ export function withoutList(saved: SavedPlace[], list: string, andPlaces: boolea
   return saved.flatMap((p) => (listsOf(p).includes(list) ? offList(p, list, andPlaces) : [p]));
 }
 
+/** A deletion or merge takes one name off a place that stays saved. Only a merge can add one. */
+function undoLists(now: string[], before: string[], after: string[]): string[] {
+  const added = after.find((name) => !before.includes(name));
+  const lists = now.filter((name) => name !== added);
+  const removed = before.find((name) => !after.includes(name));
+  if (!removed || lists.includes(removed) || lists.length >= MAX_LISTS) return lists;
+
+  // A merge can move a list the place was already on. Restore the order too if all that
+  // happened since was adding more lists. Otherwise keep any renames and removals in place.
+  if (after.every((name, i) => now[i] === name)) return [...before, ...now.slice(after.length)];
+  lists.splice(before.indexOf(removed), 0, removed);
+  return lists;
+}
+
 /**
  * Takes back what a change made of the places (`before` → `after`), and only that: what was saved
- * or changed since (`now`) stays. A removed place goes back where it was, a changed one gets its
- * lists back. One that was saved again meanwhile gets back what it has none of now. A Home or
+ * or changed since (`now`) stays. A removed place goes back where it was. A place that stayed
+ * saved gets back just the list it lost. One saved again gets back what it lacks now. A Home or
  * Work given to another place meanwhile stays there.
  */
 export function withUndone(
@@ -163,23 +190,35 @@ export function withUndone(
 ): SavedPlace[] {
   const kept = new Map(after.map((p) => [p.id, p]));
   const next = new Map(now.map((p) => [p.id, p]));
+  // Saved again from a link instead of search ("w1" for "W1"). Only a new id can be
+  // a re-save: if both spellings existed before, Undo must bring back the missing one.
+  const was = new Set(before.map((p) => p.id));
+  const osmKey = ({ type, id }: NonNullable<SavedPlace["osm"]>) => `${type}/${id}`;
+  const added = new Map<string, SavedPlace>();
+  for (const p of now) {
+    if (p.osm && !was.has(p.id)) added.set(osmKey(p.osm), p);
+  }
   const labels = new Set(now.flatMap((p) => p.label ?? []));
   const removed: Array<{ at: number; place: SavedPlace }> = [];
   for (const [at, p] of before.entries()) {
-    const current = next.get(p.id);
     const changed = kept.get(p.id);
+    const current = next.get(p.id) ?? (!changed && p.osm ? added.get(osmKey(p.osm)) : undefined);
     if (changed) {
-      if (current && changed !== p) next.set(p.id, withLists(current, listsOf(p)));
+      if (current && changed !== p) {
+        const lists = undoLists(listsOf(current), listsOf(p), listsOf(changed));
+        next.set(p.id, withLists(current, lists));
+      }
       continue;
     }
     const { label, ...rest } = p;
     const old = label && labels.has(label) ? rest : p;
     if (!current) removed.push({ at, place: old });
     else {
+      if (current.id !== p.id && p.osm) added.delete(osmKey(p.osm));
       const { label: _label, ownLabel: _own, ...unlabelled }: SavedPlace = old;
       const lists = listsOf(current);
       const both = { ...(current.label || current.ownLabel ? unlabelled : old), ...current };
-      next.set(p.id, withLists(both, lists.length ? lists : listsOf(p)));
+      next.set(current.id, withLists(both, lists.length ? lists : listsOf(p)));
     }
   }
   const places = [...next.values()];

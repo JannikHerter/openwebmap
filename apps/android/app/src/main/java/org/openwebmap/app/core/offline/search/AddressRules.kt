@@ -24,35 +24,67 @@ data class CountryRules(
     val flats: List<String> = emptyList(),
     val numbered: List<String> = emptyList(),
     val quarters: List<String> = emptyList(),
+    val letters: List<String> = emptyList(),
     val languages: List<String> = emptyList(),
 )
 
 /** The words of a folded query and what stands before each: ' ', ',', '/', '-' or '.'. */
-data class QueryWords(val words: List<String>, val seps: List<Char>) {
-    fun take(n: Int) = QueryWords(words.take(n), seps.take(n))
+data class QueryWords(
+    val words: List<String>,
+    val seps: List<Char>,
+    // "13-AE" can mean house "13-ae", while the town in "5-Koeln" must still match "Köln".
+    val numberWords: List<String> = words,
+) {
+    fun take(n: Int) = if (words.size <= n) this else filter { it < n }
 
     /** Which words are kept, by index. */
-    inline fun filter(keep: (Int) -> Boolean): QueryWords {
-        val at = words.indices.filter(keep)
-        return QueryWords(at.map { words[it] }, at.map { seps[it] })
+    fun filter(keep: (Int) -> Boolean): QueryWords {
+        val out = Builder()
+        for (i in words.indices) if (keep(i)) out.appendFrom(this, i)
+        return out.build()
+    }
+
+    /** Keep a word's spelling with it when a rewrite drops or inserts other words. */
+    internal class Builder {
+        val words = ArrayList<String>()
+        private val seps = ArrayList<Char>()
+        private var numbers: ArrayList<String>? = null
+
+        fun append(word: String, sep: Char, number: String = word) {
+            if (number != word && numbers == null) numbers = ArrayList(words)
+            words += word
+            seps += sep
+            numbers?.add(number)
+        }
+
+        fun appendFrom(q: QueryWords, i: Int) = append(q.words[i], q.seps[i], q.numberWords[i])
+
+        fun joinLast(word: String) {
+            words[words.lastIndex] += word
+            numbers?.let { it[it.lastIndex] += word }
+        }
+
+        fun build() = QueryWords(words, seps, numbers ?: words)
     }
 
     companion object {
         fun of(raw: String): QueryWords {
-            val folded = fold(raw)
-            val words = wordsFolded(folded, false)
-            val seps = ArrayList<Char>(words.size)
+            val folded = foldLetters(raw).toString()
+            val terms = wordsFolded(folded, false)
+            val out = Builder()
             var at = 0
-            for (w in words) {
+            for ((i, w) in terms.withIndex()) {
                 val start = folded.indexOf(w, at).let { if (it < 0) at else it }
                 val gap = folded.substring(at, start)
                 var sep = SEPARATORS.firstOrNull { it in gap } ?: ' '
                 // ("ul. Długa": a dot and a space separate words like a space does)
                 if (sep != ',' && gap.any { it.isWhitespace() }) sep = ' '
-                seps += sep
+                val name = if ('e' in w) germanDigraphs(StringBuilder(w)) else w
+                val number = name != w && (w.first() in '0'..'9' || (i > 0 && sep in "-/" && isHnWord(out.words[i - 1])))
+                out.append(name, sep, if (number) w else name)
                 at = start + w.length
             }
-            return QueryWords(words, seps)
+            return out.build()
         }
 
         /** Words with spaces between them. */
@@ -124,7 +156,8 @@ internal typealias SameWords = Map<String, List<String>>
 /**
  * A query rewritten for a second search; [country]: only in this one, which the query named
  * ("Lizbon, Portekiz"); [whole]: "35/5" is one house's number, not number 35 (or 5) with a flat;
- * [quarter]: left out of the words, only houses in this quarter.
+ * [quarter]: left out of the words, only houses in this quarter; [postcode]: the town is left out
+ * of the words, only houses with this postcode (in one word).
  */
 data class Rewrite(
     val query: QueryWords,
@@ -132,7 +165,11 @@ data class Rewrite(
     val country: String? = null,
     val whole: Boolean = false,
     val quarter: List<String> = emptyList(),
+    val postcode: String? = null,
 )
+
+/** Whether one of the words may be a street's name: no number and no single letter. */
+private fun hasName(words: List<String>) = words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }
 
 /** Whether word [i] is the second half of a number written with a slash or dash ("35/5", "94-90"). */
 internal fun isNumberPair(q: QueryWords, i: Int) =
@@ -151,6 +188,8 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     private val flats = countries.values.flatMap { it.flats }
     private val numbered = countries.values.flatMapTo(HashSet()) { it.numbered.map(::fold) }
     private val quarters = countries.values.flatMapTo(HashSet()) { it.quarters.map(::fold) }
+    /** "ag" → "aargau": the letters of a canton or the country behind a town, only this way round. */
+    private val letters = HashMap<String, ArrayList<String>>()
     private val twoNumbers = countries.filterValues { it.two_numbers }.keys
 
     init {
@@ -159,6 +198,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
             c.postcodes.mapTo(all, PostcodePattern::of)
             c.glued.mapTo(glued, ::fold)
             c.blocks.mapTo(blocks, ::fold)
+            for (l in c.letters) {
+                if (' ' in l) letters.getOrPut(fold(l.substringBefore(' '))) { ArrayList() } += fold(l.substringAfter(' '))
+            }
             val own = c.omit.map(::fold)
             omit += own
             for (group in c.kinds + c.same) {
@@ -188,6 +230,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
 
     /** "бл" of "бл. 62": part of the house number. */
     fun isBlock(w: String): Boolean = w in blocks
+
+    /** Whether a word only says that something is a street ("ulica", "Street"), and names may lack it. */
+    fun isStreetWord(w: String): Boolean = w in omit
 
     /**
      * Which words are a street's own number: the 1974 of "1974. Sokak 22", 641 and 1 in "641/1 Sk.",
@@ -257,11 +302,16 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     }
 
     private fun rewritesIn(typed: QueryWords, q: QueryWords, country: String?, out: ArrayList<Rewrite>) {
-        fun add(w: QueryWords, whole: Boolean, quarter: List<String> = emptyList()) {
+        fun add(w: QueryWords, whole: Boolean, quarter: List<String> = emptyList(), postcode: String? = null) {
             val others = LinkedHashMap<String, List<String>>()
-            for (x in w.words) same[x]?.let { others.putIfAbsent(x, it) }
+            for ((i, x) in w.words.withIndex()) {
+                // (behind a town: not "AG Weser" or "Hauptstrasse 10 ge")
+                val behind = if (i > 0 && isLetters(w.words[i - 1])) letters[x].orEmpty() else emptyList()
+                val all = same[x].orEmpty() + behind
+                if (all.isNotEmpty()) others.putIfAbsent(x, all)
+            }
             val new = w.words != typed.words || others.isNotEmpty()
-            if (new && out.none { it.query.words == w.words && it.country == country && it.whole == whole }) out += Rewrite(w, others, country, whole, quarter)
+            if (new && out.none { it.query.words == w.words && it.country == country && it.whole == whole }) out += Rewrite(w, others, country, whole, quarter, postcode)
         }
         // "ul. Kutina 21/9", "Calle de Mercedes 16-14": a house of that number before number 21,
         // flat 9 (the postcode "31-000" is none)
@@ -270,20 +320,19 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
         for (whole in if (pair) listOf(true, false) else listOf(false)) {
             val plain = withoutExtras(q, whole)
             add(plain, whole)
-            val short = plain.filter { plain.words[it] !in omit }
-            if (short.words.any { it.codePointCount(0, it.length) > 1 && isLetters(it) }) add(short, whole)
-            val words = ArrayList<String>()
-            val seps = ArrayList<Char>()
+            val short = plain.filter { plain.words[it] !in omit }.takeIf { hasName(it.words) }
+            if (short != null) add(short, whole)
+            val joined = QueryWords.Builder()
             for ((i, w) in plain.words.withIndex()) {
                 if (i > 0 && isLetters(plain.words[i - 1]) && plain.seps[i] == ' ' && w in glued) {
-                    words[words.size - 1] += w
+                    joined.joinLast(w)
                 } else {
-                    words += w
-                    seps += plain.seps[i]
+                    joined.appendFrom(plain, i)
                 }
             }
-            add(QueryWords(words, seps), whole)
+            add(joined.build(), whole)
             withoutQuarter(plain)?.let { (rest, quarter) -> add(rest, whole, quarter) }
+            for (w in listOfNotNull(plain, short)) withoutTown(w)?.let { (rest, postcode) -> add(rest, whole, postcode = postcode) }
         }
     }
 
@@ -299,23 +348,49 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     }
 
     /**
+     * "Hospitaalstraat 31, 9940 Sleidinge": the address without its town, and the postcode. The
+     * post's town is often a village that the map only knows as part of a municipality.
+     */
+    private fun withoutTown(q: QueryWords): Pair<QueryWords, String>? {
+        val pc = postcodes(q).lastOrNull() ?: return null
+        val size = q.words.size
+        // behind the postcode, up to a comma or a number ("9940 Sleidinge, Hospitaalstraat 31")
+        val behind = pc.last + 1 until ((pc.last + 1 until size).firstOrNull { q.seps[it] == ',' || digit(q.words[it]) } ?: size)
+        // or before it, from the comma behind the house number, or right behind that if the street
+        // is before it ("31 High Street, Sleidinge 9940", "Hospitaalstraat 31 Sleidinge 9940")
+        val town = if (behind.isEmpty()) {
+            val number = (0 until pc.first).lastOrNull { digit(q.words[it]) } ?: return null
+            val between = number + 1 until pc.first
+            val comma = between.firstOrNull { q.seps[it] == ',' }
+            // (the "a" of "31 a" is the number's)
+            val word = between.firstOrNull { q.words[it].codePointCount(0, q.words[it].length) > 1 }.takeIf { number > 0 }
+            (comma ?: word ?: return null) until pc.first
+        } else {
+            behind
+        }
+        val street = q.filter { it !in town && it !in pc }.words
+        if (town.isEmpty() || street.none(::isHnWord) || !hasName(street)) return null
+        return q.filter { it !in town } to q.words.slice(pc).joinToString("")
+    }
+
+    /**
      * Without what an address says besides street, house number, postcode and town; with
      * [whole], "12/3" stays the house's number.
      */
     private fun withoutExtras(q: QueryWords, whole: Boolean): QueryWords {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
-        val words = ArrayList<String>()
-        val seps = ArrayList<Char>()
+        val joined = QueryWords.Builder()
         for ((i, x) in q.words.withIndex()) {
-            val one = if (q.seps[i] in "./-" && words.isNotEmpty()) words.last() + x else null
+            val one = if (q.seps[i] in "./-") joined.words.lastOrNull()?.plus(x) else null
             if (one != null && (one == "sn" || one in NUMBER_WORDS || one in same)) {
-                words[words.size - 1] = one
+                joined.joinLast(x)
             } else {
-                words += x
-                seps += q.seps[i]
+                joined.appendFrom(q, i)
             }
         }
-        val w = QueryWords(words, seps)
+        val w = joined.build()
+        val words = w.words
+        val seps = w.seps
         val pcs = postcodes(w)
         val streets = streetNumbers(w)
         fun inPc(i: Int) = pcs.any { i in it }

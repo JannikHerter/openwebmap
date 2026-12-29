@@ -13,6 +13,7 @@ import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
+import { maplibreBuildings } from "./maplibre-buildings.ts";
 import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
@@ -302,9 +303,12 @@ export default defineConfig({
       ),
     },
   },
+  // Allow the tile worker to import the 3D geometry only on the tilted map.
+  worker: { format: "es", plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
     maplibreLabelDirection(),
+    maplibreBuildings(),
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),
@@ -339,7 +343,7 @@ export default defineConfig({
       ...(transitPlan || transit
         ? {
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
-            "^/api/transit/(v6/plan|v1/credits|v1/carparks|v1/tour-starts|v1/hikes)": {
+            "^/api/transit/(v6/plan|v1/credits|v1/carparks|v1/tour-starts|v1/reach|v1/hikes)": {
               target: transitPlan ?? gateway,
               changeOrigin: true,
               ...(transitPlan
@@ -386,7 +390,12 @@ export default defineConfig({
     },
   },
   // per checkout too; strictPort comes from `server`
-  preview: { port: previewPort },
+  preview: {
+    port: previewPort,
+    // Like production, serve scripts without Vary: Origin. A module request sends Origin
+    // but the service worker's fetch to fill the offline cache may not.
+    cors: false,
+  },
   // only default imports of JSON (the dictionaries): `JSON.parse("…")`, about 40 % smaller
   // gzipped than an object with a named export per key, and faster to parse
   json: { namedExports: false, stringify: true },

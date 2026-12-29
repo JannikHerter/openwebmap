@@ -3,6 +3,7 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
+import { editParked, isMovingParked, parkHere } from "../parking/parked.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
 import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
@@ -13,10 +14,9 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { tapWarnings } from "../weather/warningsTap.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
-import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -31,6 +31,13 @@ const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "pl
 export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
   if (!map.getLayer("owm-events-icon")) return false;
   return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
+}
+
+/** A dot at the point that opens something of its own: the lines and areas around it yield. */
+export function dotAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  if (trafficReportAt(map, point)) return true;
+  if (!map.getLayer("owm-signs-hit")) return false;
+  return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-signs-hit"] }).length > 0;
 }
 
 // MapLibre hit-tests the full line, including gaps between walking dots.
@@ -48,6 +55,8 @@ export const OVERLAY_LAYERS = [
   "owm-street-tile-pictures",
   "owm-street-tile-picture-hit",
   "owm-street-hit",
+  // it opens the question about the sign
+  "owm-signs-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
@@ -94,6 +103,7 @@ function namedPin(pin: Place, nearest: Place | undefined): Place {
     name: nearest.name,
     namedNear: true,
     ...(nearest.address ? { address: nearest.address } : {}),
+    ...(nearest.country ? { country: nearest.country } : {}),
   };
 }
 
@@ -210,11 +220,11 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
+  const { picking, waypoints, view, place, measure, pendingLabel, gpxPreview } = useAppState();
   const panelView = usePanelView();
   const dispatch = useDispatch();
-  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel });
-  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel };
+  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel, gpxPreview });
+  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel, gpxPreview };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -270,7 +280,7 @@ export function MapInteractions() {
         routePin(lngLat, dispatch, fn);
       };
       const { waypoints: wps, view: v, panelView: panel } = stateRef.current;
-      const inDirections = panel === "directions";
+      const inDirections = panel === "directions" && !stateRef.current.gpxPreview;
       // as a click on an empty spot: the card at once (it takes keyboard focus: MapKeyboard
       // looks for data-opens-card)
       const whatsHere = menuButton(t("whatsHere"), () => {
@@ -304,10 +314,14 @@ export function MapInteractions() {
           close();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
-        // (not while driving: the form would end the navigation)
+        // (not while driving: a card or the form would end the navigation)
         ...(v === "navigating"
           ? []
           : [
+              menuButton(t("parkedHere"), () => {
+                close();
+                dispatch({ type: "showPlace", place: parkHere(lngLat) });
+              }),
               menuButton(t("addPlaceMapMenu"), () => {
                 close();
                 dispatch({ type: "openAddPlace", lngLat });
@@ -343,6 +357,11 @@ export function MapInteractions() {
         dispatch({ type: "moveAddPlace", lngLat });
         return;
       }
+      // "Move" on the parked car's card: its pin goes there
+      if (isMovingParked()) {
+        editParked({ lngLat });
+        return;
+      }
       const pick = activePick.current;
       if (pick) {
         const set = (place: Place): Action => ({ type: "setWaypoint", index: pick.index, place });
@@ -372,7 +391,7 @@ export function MapInteractions() {
 
       // Directions: a click fills the next empty field (start, then destination). With all of
       // them filled it shows what is there, as elsewhere: the trip stays, under the card.
-      if (currentView === "directions" && wps.includes(null)) {
+      if (currentView === "directions" && !stateRef.current.gpxPreview && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
         if (mine) {
           dispatch(set(mine));
@@ -438,7 +457,8 @@ export function MapInteractions() {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
         tapWarnings(lngLat, true);
-        await showPin(lngLat, buildingAt(map, e.point));
+        const building = buildingAt(map, e.point, lngLat);
+        await showPin(building?.lngLat ?? lngLat, building?.outline);
         return;
       }
       if (poi) {
@@ -518,7 +538,7 @@ export function MapInteractions() {
     // mouse move. One query covers all the clickable layers, including overlaps.
     const canvas = map.getCanvas();
     const onMove = ({ point }: MapMouseEvent) => {
-      if (activePick.current || stateRef.current.measure) return;
+      if (activePick.current || stateRef.current.measure || isMovingParked()) return;
       const layers = POINTER_LAYERS.filter((id) => map.getLayer(id));
       const hits = map.queryRenderedFeatures(point, { layers });
       const clickable = hits.some((f) => !POI_LAYERS.includes(f.layer.id) || !occluded(f));

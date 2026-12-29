@@ -150,6 +150,26 @@ const PLACES: Fixture[] = [
     at: [6.9201, 50.9501],
     hierarchy: ["automotive", "automotive_repair", "tire_shop"],
   },
+  // A shop inside a former Real, and a restaurant named for the theatre next door.
+  {
+    id: "ov-locksmith",
+    name: "Schlüsseldienst im Realkauf",
+    at: [6.91, 50.95],
+    hierarchy: ["key_and_locksmith"],
+  },
+  {
+    id: "ov-restaurant",
+    name: "Paulaner am Kom(m)ödchen",
+    at: [6.9, 50.95],
+    hierarchy: ["restaurant"],
+  },
+  // The other direction: only a fragment of a closed shop's old_name.
+  { id: "ov-sun", name: "Sonne", at: [6.89, 50.95], hierarchy: ["cafe"] },
+  // Containment still counts for either part of a semicolon-separated current name.
+  // A second OSM object also matches by alias alone.
+  { id: "ov-current", name: "Bäckerei im Blaupark", at: [6.88, 50.95], hierarchy: ["bakery"] },
+  // An old name with a spelling difference still identifies the same shop.
+  { id: "ov-spelling", name: "Schuhhaus Kleiner", at: [6.975, 50.955], hierarchy: ["shoe_store"] },
   // not taken: unsure (the one confidence all of Foursquare's places have), closed, abroad, a
   // dropped and an unlisted category
   {
@@ -214,6 +234,20 @@ const PLACES: Fixture[] = [
     at: [6.967, 50.952],
     hierarchy: ["food_and_drink", "restaurant", "food_delivery_service"],
   },
+  {
+    id: "ov-render",
+    name: "Rosen Apotheke",
+    at: [6.982, 50.96],
+    hierarchy: ["pharmacy"],
+    dataset: "RenderSEO",
+  },
+  {
+    id: "ov-bird",
+    name: "Bäckerei Morgen",
+    at: [6.985, 50.96],
+    hierarchy: ["bakery"],
+    dataset: "Birdeye",
+  },
   // a source whose licence we haven't checked
   {
     id: "ov-unknown",
@@ -257,6 +291,26 @@ const PLACES: Fixture[] = [
 // as overture-osm.ts writes them
 const OSM = [
   osmPlace({
+    geometry: { type: "Point", coordinates: [6.9101, 50.95] },
+    properties: { name: "Kaufland", old_name: "Real" },
+  }),
+  osmPlace({
+    geometry: { type: "Point", coordinates: [6.9001, 50.95] },
+    properties: { name: "Kabarett", alt_name: "Kom(m)ödchen" },
+  }),
+  osmPlace({
+    geometry: { type: "Point", coordinates: [6.8901, 50.95] },
+    properties: { old_name: "Einkaufszentrum Sonnenblick" },
+  }),
+  osmPlace({
+    geometry: { type: "Point", coordinates: [6.8801, 50.95] },
+    properties: { name: "Atlas; Blau" },
+  }),
+  osmPlace({
+    geometry: { type: "Point", coordinates: [6.8802, 50.95] },
+    properties: { name: "Markthalle", old_name: "Bäckerei im Blaupark" },
+  }),
+  osmPlace({
     geometry: { type: "Point", coordinates: [7.03, 50.941] },
     properties: {
       name: "Autohaus Schmidt",
@@ -297,15 +351,17 @@ const OSM = [
     lon: 6.975,
     lat: 50.9565,
     name: "Laufwerk Sneakers",
-    names: ["Laufwerk Sneakers", "Schuhhaus Kleinert"],
+    names: ["Laufwerk Sneakers"],
+    aliases: ["Schuhhaus Kleinert"],
   },
-  { lon: 6.985, lat: 50.9565, names: ["Kamps Bäckerei Bahnhof West"], brand: "Kamps" },
+  { lon: 6.985, lat: 50.9565, aliases: ["Kamps Bäckerei Bahnhof West"], brand: "Kamps" },
   // alt_name=Pizzakurier Ehrenfeld: a word its neighbour has too, which doesn't make it OSM's
   {
     lon: 6.92,
     lat: 50.95,
     name: "Pizzeria Roma",
-    names: ["Pizzeria Roma", "Pizzakurier Ehrenfeld"],
+    names: ["Pizzeria Roma"],
+    aliases: ["Pizzakurier Ehrenfeld"],
   },
 ];
 
@@ -324,19 +380,21 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     dir = mkdtempSync(join(tmpdir(), "owm-overture-"));
     execFileSync("mkdir", ["-p", out(), more()]);
     const parquet = join(dir, "places.parquet");
-    const fixtures = `COPY (SELECT * FROM (VALUES ${PLACES.map(row).join(",\n")}) AS t(id, names,
+    const limits = "SET threads = 1; SET memory_limit = '256MB';";
+    const fixtures = `${limits} COPY (SELECT * FROM (VALUES ${PLACES.map(row).join(",\n")}) AS t(id, names,
       brand, bbox, taxonomy, confidence, websites, phones, addresses, sources, operating_status))
       TO '${parquet}' (FORMAT parquet);`;
     execFileSync(DUCKDB, ["-no-agent", "-bail"], { input: fixtures });
     writeFileSync(join(dir, "osm.jsonl"), `${OSM.map((o) => JSON.stringify(o)).join("\n")}\n`);
     writeFileSync(join(dir, "categories.csv"), categoriesCsv());
-    const query = (folder: string, countries: string, bounds: string) => {
+    const query = (folder: string, countries: string, ...boxes: string[]) => {
       const vars = [
+        limits,
         `SET VARIABLE places = '${parquet}';`,
         `SET VARIABLE osm = '${join(dir, "osm.jsonl")}';`,
         `SET VARIABLE categories = '${join(dir, "categories.csv")}';`,
         `SET VARIABLE countries = [${countries}];`,
-        `SET VARIABLE bbox = [${bounds}];`,
+        `SET VARIABLE boxes = [[${boxes.join("],[")}]];`,
         `SET VARIABLE out = '${folder}';`,
       ].join("\n");
       return execFileSync(DUCKDB, ["-no-agent", "-bail"], {
@@ -345,7 +403,7 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
       });
     };
     warnings = query(out(), "'DE','NL'", "2.5,45.8,17.2,55.1");
-    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,58.1");
+    query(more(), "'DE','NL','DK','RS'", "-7.0,41.2,24.2,55.1", "8.0,55.2,15.3,58.1");
   });
   afterAll(() => {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -355,17 +413,22 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     const names = lines("places.geojsonl").map((f) => f.properties.name);
     expect(names.sort()).toEqual([
       "Auto Blau",
+      "Bäckerei Morgen",
       "Elektro Funke",
       "Friseur Haarscharf",
+      "Paulaner am Kom(m)ödchen",
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
+      "Rosen Apotheke",
+      "Schlüsseldienst im Realkauf",
+      "Sonne",
       "Volksbank Mitte",
       "Werbeagentur Blau",
       "Zahnarztpraxis Dr. Mehring",
     ]);
   });
 
-  it("finds the same place up to 200 m away at the north of a larger region", () => {
+  it("finds the same place up to 200 m away at the north of a larger region, in a box of its own", () => {
     const danish = lines("places.jsonl", more()).filter(
       (line) => line.content[0].country_code === "dk",
     );
@@ -386,11 +449,16 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     const search = lines("places.jsonl").map((l) => l.content[0]);
     expect(search.map((c) => c.name.name).sort()).toEqual([
       "Auto Blau",
+      "Bäckerei Morgen",
       "Elektro Funke",
       "Friseur Haarscharf",
       "Maschinenbau Fabrik GmbH",
+      "Paulaner am Kom(m)ödchen",
       "Pizzeria Bella",
       "Reifendienst Ehrenfeld",
+      "Rosen Apotheke",
+      "Schlüsseldienst im Realkauf",
+      "Sonne",
       "Volksbank Mitte",
       "Werbeagentur Blau",
       "Zahnarztpraxis Dr. Mehring",
@@ -464,13 +532,17 @@ describe.skipIf(!existsSync(DUCKDB))("overture-places.sql", () => {
     );
   });
 
-  it("counts per source", () => {
+  it("counts only matches that depend on an alias, once per listing and source", () => {
     const csv = readFileSync(join(out(), "stats.csv"), "utf8").trim().split("\n");
-    expect(csv[0]).toBe("dataset,candidates,in_osm,doubles,added,search_only");
-    expect(csv).toContain("meta,15,6,2,7,1");
-    expect(csv).toContain("BrightQuery,1,0,0,1,0");
-    expect(csv).toContain("Foursquare,3,2,0,1,0");
-    expect(csv).toContain("NewSource,1,0,0,0,0");
+    expect(csv[0]).toBe(
+      "dataset,candidates,in_osm,doubles,added,search_only,alias_only,alias_fragment_only",
+    );
+    // Both Schuhhaus spellings match an alias. The three fragments stay. The bakery
+    // matches both a current name and an alias, so it counts only in in_osm.
+    expect(csv).toContain("meta,20,8,2,10,1,2,3");
+    expect(csv).toContain("BrightQuery,1,0,0,1,0,0,0");
+    expect(csv).toContain("Foursquare,3,2,0,1,0,0,0");
+    expect(csv).toContain("NewSource,1,0,0,0,0,0,0");
   });
 });
 

@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { weekHour } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
 import { type Feed, feedOf, type OnDemand } from "../feeds.ts";
-import { inBounds, region, regionWithMargin } from "../region.ts";
+import { inRegion, region } from "../region.ts";
+import { unzipFirst } from "../zip.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 import type { MetnoForecasts } from "./metno.ts";
 
@@ -31,7 +31,6 @@ const FAILED_TTL_MS = 15 * 60_000;
 const RECENT_FAILURE = new Error("MOSMIX station failed recently");
 /** About 2.5 kB each (hours.ts). */
 const MAX_CACHED = 1500;
-const MAX_KML_BYTES = 8 * 1024 * 1024;
 
 type Station = [id: string, name: string, lon: number, lat: number, elevationM: number];
 let stations: Station[] | undefined;
@@ -133,36 +132,6 @@ export function valhallaHeight(baseUrl: string, fetchImpl: typeof fetch = fetch)
       return undefined;
     }
   };
-}
-
-/** The first file of a ZIP archive, still packed (`method` 8: deflate, 0: as it is). */
-export function firstEntry(zip: Buffer, maxBytes: number): { data: Buffer; method: number } {
-  // end of central directory: at least 22 bytes from the end (more with a comment)
-  let eocd = -1;
-  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--)
-    if (zip.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  if (eocd < 0) throw new Error("not a zip file");
-  const central = zip.readUInt32LE(eocd + 16);
-  if (zip.readUInt32LE(central) !== 0x02014b50) throw new Error("bad zip directory");
-  const method = zip.readUInt16LE(central + 10);
-  const size = zip.readUInt32LE(central + 20);
-  const unpacked = zip.readUInt32LE(central + 24);
-  const local = zip.readUInt32LE(central + 42);
-  if (unpacked > maxBytes) throw new Error("zip entry too large");
-  if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error("bad zip entry");
-  const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-  if (method !== 0 && method !== 8) throw new Error(`zip method ${method}`);
-  return { data: zip.subarray(start, start + size), method };
-}
-
-/** The first file of a ZIP archive (a KMZ holds one KML). */
-export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
-  const { data, method } = firstEntry(zip, maxBytes);
-  if (method === 0) return Buffer.from(data);
-  return inflateRawSync(data, { maxOutputLength: maxBytes });
 }
 
 /** Values of one MOSMIX element, one per time step (undefined where DWD has "-"). */
@@ -305,7 +274,7 @@ export class ForecastService {
   /** How to ask each source once (feeds.ts `askIdle`): any of the region's stations, its middle. */
   onDemand(): OnDemand[] {
     const ask = async () => {
-      const inside = allStations().filter(([, , lon, lat]) => inBounds(region(), lat, lon));
+      const inside = allStations().filter(([, , lon, lat]) => inRegion(lat, lon));
       const any = inside[Math.floor(Math.random() * inside.length)];
       if (any) await this.station(any[0]);
     };
@@ -378,7 +347,7 @@ export class ForecastService {
     lat: number,
     { credit = ["dwd"], now = Date.now() }: { credit?: string[]; now?: number } = {},
   ): Promise<ForecastResponse | undefined> {
-    if (!inBounds(regionWithMargin(MARGIN), lat, lon)) return undefined;
+    if (!inRegion(lat, lon, MARGIN)) return undefined;
     const placeM = await this.heightAt?.(lon, lat);
     const timeZone = zoneAt([lon, lat]);
     const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);

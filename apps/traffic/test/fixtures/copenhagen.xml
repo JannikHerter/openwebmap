@@ -1,0 +1,153 @@
+<payload type="SituationPublication" lang="da-dk" modelBaseVersion="3">
+  <publicationTime>2026-12-26T13:55:02+01:00</publicationTime>
+  <situation id="01f7338d-d696-49db-a2a2-1062f7cfc14e_R828707">
+    <headerInformation>
+      <confidentiality>noRestriction</confidentiality>
+      <informationStatus>real</informationStatus>
+    </headerInformation>
+    <situationRecord type="MaintenanceWorks" id="01f7338d-d696-49db-a2a2-1062f7cfc14e_R828707.1" version="2">
+      <situationRecordVersionTime>2026-12-15T10:53:38+01:00</situationRecordVersionTime>
+      <probabilityOfOccurrence>certain</probabilityOfOccurrence>
+      <validity>
+        <validityStatus>definedByValidityTimeSpec</validityStatus>
+        <validityTimeSpecification>
+          <overallStartTime>2026-12-15T07:00:00+01:00</overallStartTime>
+          <overallEndTime>2027-01-22T18:00:00+01:00</overallEndTime>
+        </validityTimeSpecification>
+      </validity>
+      <impact>
+        <numberOfOperationalLanes>0</numberOfOperationalLanes>
+      </impact>
+      <generalPublicComment>
+        <comment>
+          <values>
+            <value lang="da-dk">kloakforingslastbil på vejen, følg skiltning </value>
+          </values>
+        </comment>
+      </generalPublicComment>
+      <locationReference type="LinearLocation">
+        <supplementaryPositionalDescription>
+          <locationDescription>
+            <values>
+              <value lang="da-dk">Dyblandsvangen mod/fra krydset Mellemvangen/Dyblandsvangen </value>
+            </values>
+          </locationDescription>
+        </supplementaryPositionalDescription>
+        <gmlLineString srsDimension="2" srsName="EPSG:4258">
+          <posList>55.710117232669894 12.511244850236752 55.71029040108745 12.511055813874506</posList>
+        </gmlLineString>
+      </locationReference>
+      <roadMaintenanceType>roadworks</roadMaintenanceType>
+    </situationRecord>
+    <situationRecord type="RoadOrCarriagewayOrLaneManagement" id="01f7338d-d696-49db-a2a2-1062f7cfc14e_R828707.2" version="2">
+      <situationRecordVersionTime>2026-12-15T10:53:38+01:00</situationRecordVersionTime>
+      <probabilityOfOccurrence>certain</probabilityOfOccurrence>
+      <validity>
+        <validityStatus>definedByValidityTimeSpec</validityStatus>
+        <validityTimeSpecification>
+          <overallStartTime>2026-12-15T07:00:00+01:00</overallStartTime>
+          <overallEndTime>2027-01-22T18:00:00+01:00</overallEndTime>
+        </validityTimeSpecification>
+      </validity>
+      <impact>
+        <numberOfOperationalLanes>0</numberOfOperationalLanes>
+      </impact>
+      <generalPublicComment>
+        <comment>
+          <values>
+            <value lang="da-dk">kloakforingslastbil på vejen, følg skiltning </value>
+          </values>
+        </comment>
+      </generalPublicComment>
+      <locationReference type="LinearLocation">
+        <supplementaryPositionalDescription>
+          <locationDescription>
+            <values>
+              <value lang="da-dk">Dyblandsvangen mod/fra krydset Mellemvangen/Dyblandsvangen </value>
+            </values>
+          </locationDescription>
+        </supplementaryPositionalDescription>
+        <gmlLineString srsDimension="2" srsName="EPSG:4258">
+          <posList>55.710117232669894 12.511244850236752 55.71029040108745 12.511055813874506</posList>
+        </gmlLineString>
+      </locationReference>
+      <complianceOption>mandatory</complianceOption>
+      <roadOrCarriagewayOrLaneManagementType>roadClosed</roadOrCarriagewayOrLaneManagementType>
+    </situationRecord>
+  </situation>
+  <situation id="3fc6a271-c5f3-44a9-91ea-a32d41758fe8_G821108">
+    <headerInformation>
+      <confidentiality>noRestriction</confidentiality>
+      <informationStatus>real</informationStatus>
+    </headerInformation>
+    <situationRecord type="MaintenanceWorks" id="3fc6a271-c5f3-44a9-91ea-a32d41758fe8_G821108.1" version="4">
+      <situationRecordVersionTime>2026-11-16T10:02:28+01:00</situationRecordVersionTime>
+      <probabilityOfOccurrence>certain</probabilityOfOccurrence>
+      <validity>
+        <validityStatus>definedByValidityTimeSpec</validityStatus>
+        <validityTimeSpecification>
+          <overallStartTime>2026-11-16T07:00:00+01:00</overallStartTime>
+          <overallEndTime>2027-05-31T18:00:00+02:00</overallEndTime>
+        </validityTimeSpecification>
+      </validity>
+      <impact>
+        <numberOfOperationalLanes>0</numberOfOperationalLanes>
+      </impact>
+      <generalPublicComment>
+        <comment>
+          <values>
+            <value lang="da-dk">etapevis arbejde på højreside vognbaner (mod nord retning), der kan også være indsnævring af vognbaner, følg skiltning</value>
+          </values>
+        </comment>
+      </generalPublicComment>
+      <locationReference type="LinearLocation">
+        <supplementaryPositionalDescription>
+          <locationDescription>
+            <values>
+              <value lang="da-dk">Gammel Køge Landevej mellem Vigerslev Alle og Ottiliavej </value>
+            </values>
+          </locationDescription>
+        </supplementaryPositionalDescription>
+        <gmlLineString srsDimension="2" srsName="EPSG:4258">
+          <posList>55.66138135770098 12.516739404860957 55.66002461950825 12.515536479342328</posList>
+        </gmlLineString>
+      </locationReference>
+      <roadMaintenanceType>roadworks</roadMaintenanceType>
+    </situationRecord>
+    <situationRecord type="RoadOrCarriagewayOrLaneManagement" id="3fc6a271-c5f3-44a9-91ea-a32d41758fe8_G821108.2" version="4">
+      <situationRecordVersionTime>2026-11-16T10:02:28+01:00</situationRecordVersionTime>
+      <probabilityOfOccurrence>certain</probabilityOfOccurrence>
+      <validity>
+        <validityStatus>definedByValidityTimeSpec</validityStatus>
+        <validityTimeSpecification>
+          <overallStartTime>2026-11-16T07:00:00+01:00</overallStartTime>
+          <overallEndTime>2027-05-31T18:00:00+02:00</overallEndTime>
+        </validityTimeSpecification>
+      </validity>
+      <impact>
+        <numberOfOperationalLanes>0</numberOfOperationalLanes>
+      </impact>
+      <generalPublicComment>
+        <comment>
+          <values>
+            <value lang="da-dk">etapevis arbejde på højreside vognbaner (mod nord retning), der kan også være indsnævring af vognbaner, følg skiltning</value>
+          </values>
+        </comment>
+      </generalPublicComment>
+      <locationReference type="LinearLocation">
+        <supplementaryPositionalDescription>
+          <locationDescription>
+            <values>
+              <value lang="da-dk">Gammel Køge Landevej mellem Vigerslev Alle og Ottiliavej </value>
+            </values>
+          </locationDescription>
+        </supplementaryPositionalDescription>
+        <gmlLineString srsDimension="2" srsName="EPSG:4258">
+          <posList>55.66138135770098 12.516739404860957 55.66002461950825 12.515536479342328</posList>
+        </gmlLineString>
+      </locationReference>
+      <complianceOption>mandatory</complianceOption>
+      <roadOrCarriagewayOrLaneManagementType>laneClosures</roadOrCarriagewayOrLaneManagementType>
+    </situationRecord>
+  </situation>
+</payload>

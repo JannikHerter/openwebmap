@@ -172,6 +172,7 @@ tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 tile_cache /tiles/region.json "204 no-cache"
 echo '{}' >"$EMPTY/tiles/region.json"
 tile_cache /tiles/region.json "200 no-cache"
+tile_cache /tiles/speed-signs.json "204 no-cache"
 # the same for the layer with sun and shade: a server without it doesn't offer it
 tile_cache /tiles/sky.json "204 no-cache"
 # the regions' list is a file; with a region's layouts it comes from the places service (none here)
@@ -248,6 +249,9 @@ for s in traffic places transit; do
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/$s/v1/sources")"
   [[ "$code" == 50[23] ]] && echo "ok   /api/$s/v1/sources is passed on" || { echo "FAIL /api/$s/v1/sources -> $code"; fail=1; }
 done
+# the daily import loads some timetables from here (apps/transit/src/timetables.ts)
+code="$(curl -s -o /dev/null -w '%{http_code}' "http://$HTTP/api/transit/v1/timetables/x.zip")"
+[[ "$code" == 50[23] ]] && echo "ok   /api/transit/v1/timetables is passed on" || { echo "FAIL /api/transit/v1/timetables -> $code"; fail=1; }
 # the queue for long searches nobody is waiting for (once: the image has the same Caddyfile)
 [[ -n "${GATEWAY_IMAGE:-}" ]] || node "$ROOT/scripts/ci/smoke-route-queue.ts" "$IMAGE" || fail=1
 # and the limits per client

@@ -18,6 +18,8 @@ export interface PointGeometry {
 }
 
 export type SourceId =
+  | "attiki-odos"
+  | "vegvesen-flow"
   | "autobahn"
   | "ndw-speed"
   | "ndw-traveltime"
@@ -28,6 +30,7 @@ export type SourceId =
   | "gipod"
   | "bw-roadworks"
   | "bw-incidents"
+  | "berlin"
   | "hamburg"
   | "hamburg-flow"
   | "miv"
@@ -38,6 +41,8 @@ export type SourceId =
   | "bordeaux-flow"
   | "rennes-flow"
   | "strasbourg-flow"
+  | "charente-maritime"
+  | "zagreb"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"
@@ -45,9 +50,21 @@ export type SourceId =
   | "vegagerdin"
   | "a22"
   | "barcelona-flow"
+  | "madrid-flow"
   | "sct"
   | "saxony"
   | "brandenburg"
+  | "bologna"
+  | "copenhagen"
+  | "dortmund"
+  | "madrid-works"
+  | "paris"
+  | "pch"
+  | "salzburg"
+  | "south-tyrol"
+  | "vegvesen"
+  | "wales"
+  | "zurich"
   | "schleswig-holstein";
 
 export type TrafficEventKind =
@@ -352,7 +369,7 @@ export interface PlacePhoto {
 
 /**
  * How a photo was linked to the place: "osm" = the OSM object's own `image`,
- * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's image (P18); "article" =
+ * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's images (P18, P5775, P3451); "article" =
  * the Wikipedia article's lead image; "category" = a file of the tagged Commons category;
  * "depicts" = a Commons file that depicts the item (P180), taken nearby; "nearby" = a
  * Commons file taken within 100 m whose title names the place; "street" = a street-level
@@ -519,6 +536,78 @@ export interface StreetViewpointsResponse {
   pictures: StreetPicture[];
 }
 
+// --- Speed limits to check (data/tiles/speed-signs.json, written by apps/signs) --------------
+
+/** A road whose limit on the map differs from the sign beside it. */
+export interface SignCheck {
+  /** Of the sign and the road it is asked about (`signId`). */
+  id: string;
+  /** OSM way. */
+  way: number;
+  name?: string;
+  /** km/h on the map; null = none entered. */
+  map: number | "unlimited" | null;
+  /** km/h on the sign. */
+  sign: number;
+  zone?: true;
+  lngLat: [number, number];
+  /** Where the traffic it speaks to drives, in degrees clockwise from north. */
+  heading: number;
+  /** The road the question is about, from the sign on: a polyline of precision 5. */
+  road: string;
+  /** The day it was last seen or, from a register, put up. */
+  last: string;
+  /** The day somebody last edited the road in OSM, if that was after `last`. */
+  edited?: string;
+  /** How many photos show it; from a register: undefined. */
+  photos?: number;
+  /** The photo to look at, and the sign in it in pixels of the full photo (left, top, right, bottom). */
+  photo?: StreetPictureRef & {
+    box: [number, number, number, number];
+    size: [number, number];
+    taken: string;
+  };
+  /** Two people looked at it and nobody disagreed: the sign is right. */
+  confirmed?: true;
+  /** Two people turned it down: not shown. It stays in the list so that their answers stay with it. */
+  refused?: true;
+}
+
+export interface SignChecks {
+  /** The day the list was made. */
+  made: string;
+  /** What the list may be used under, and who has to be named with it. */
+  license: string;
+  sources: string[];
+  photographers: string[];
+  signs: SignCheck[];
+}
+
+/** What a person said about a sign. "right": its limit holds there, for every car at all times. */
+export type SignAnswer = "right" | "wrong" | "unclear";
+
+/** An answer, with what it was about: a later list may have another sign on that road (`sameSign`). */
+export interface SignAnswered
+  extends Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat" | "heading"> {
+  answer: SignAnswer;
+  /** What the person went by: the sign in its photo, or because they know the place. */
+  by: "photo" | "place";
+  on: string;
+}
+
+/** One person's answers, as the web app keeps them. */
+export interface SignAnswers {
+  /** A random id: two files of one person are not two opinions. */
+  person: string;
+  answers: SignAnswered[];
+}
+
+/** All of a person's answers at one time. A newer file replaces an older one: some may be taken back. */
+export interface SignAnswersFile extends SignAnswers {
+  /** ISO time. */
+  saved: string;
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */
@@ -565,6 +654,8 @@ export interface ChargeLocation {
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
    * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
    * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
+   * hamburg and belib: city states on national sites. letel, greenmobility and evolt:
+   * regional or operator feeds. chargyuk and indigo: UK and Belgian inventory only.
    */
   source:
     | "ndw"
@@ -577,7 +668,14 @@ export interface ChargeLocation {
     | "fintraffic"
     | "vialietuva"
     | "tii"
-    | "yme";
+    | "yme"
+    | "hamburg"
+    | "belib"
+    | "letel"
+    | "greenmobility"
+    | "evolt"
+    | "chargyuk"
+    | "indigo";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -594,6 +692,10 @@ export interface ParkingSite {
   id: string;
   name: string;
   lngLat: Position;
+  /** At a restricted P+R the count covers ordinary spaces for this network's riders only. */
+  standardSpacesFor?: string;
+  /** Licence of the adapted database when distributed under ODbL. */
+  licenseUrl?: string;
   /** Spaces in total and free right now (free undefined = no live count). */
   capacity?: number;
   free?: number;
@@ -604,7 +706,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw" | "gent";
+  source: "mobidata-bw" | "rdw" | "gent" | "vdl" | "city";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }
@@ -659,19 +761,16 @@ export interface VenueOccupancy {
 // --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------
 
 /**
- * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
+ * petrol: standard petrol without an ethanol rating, e5: E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
  * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
  * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
+export type FuelKind = "petrol" | "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
-/** Prices in €/l including VAT, as published (3 decimals). */
+/** Prices per litre including VAT, in the station's currency (caps are in euros). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/**
- * One station's own prices (ES, FR, IT, PT: the state's open data; DE: MTS-K, once we are an
- * approved consumer information service).
- */
+/** One station's own prices. */
 export interface FuelStation {
   /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
@@ -682,10 +781,12 @@ export interface FuelStation {
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
+  /** ISO 4217, major units. Absent on older euro feeds. Only sent with currencies=1. */
+  currency?: "GBP" | "RON" | "ISK" | "EUR";
   /** ISO code in lower case; missing for MTS-K's, all of them German. */
   country?: string;
   /**
-   * When the station last changed a price (ISO). The open feeds' times are the station's own
+   * Newest price or snapshot time (ISO). The open feeds' times are the station's own
    * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
@@ -708,6 +809,10 @@ export interface FuelSource {
   /** The publisher, with the licence's name if there is one. */
   name: string;
   url: string;
+  /** Times refer to the published snapshot, not individual price changes. */
+  snapshot?: boolean;
+  /** Full notice where the licence requires it in redistributed copies. */
+  notice?: string;
   /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
   names?: Partial<Record<FuelKind, string>>;
   /** What they call a price with service ("servito"). */
@@ -779,13 +884,30 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  source:
+    | "dwd"
+    | "knmi"
+    | "geosphere"
+    | "meteolux"
+    | "meteoalarm"
+    | "dhmz"
+    | "aemet"
+    | "fmi"
+    | "anm";
   /**
    * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
    * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).
    */
   issuer?: string;
   issued?: string;
+  /**
+   * MeteoAlarm: the area in the service's own words, where the warning names it by a code and its
+   * outline is an administrative boundary from OSM. The apps show both facts with the warning.
+   * "" when the service gives no name.
+   */
+  osmArea?: string;
+  /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+  areasMissing?: true;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
@@ -807,6 +929,8 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
+  /** Near-real-time air quality data, subject to revision. */
+  provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
   measuredAt: string;
@@ -823,6 +947,8 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
+  /** Near-real-time air quality data, subject to revision. */
+  provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
   name: string;
@@ -836,7 +962,19 @@ export interface AirStation {
   license: string;
 }
 
+/** Indicative outdoor PM2.5 at a point only. Never an index or a nearest-station candidate. */
+export interface AirSensor extends Omit<AirStation, "index"> {
+  monitorId: number;
+  contributor?: string;
+  source: "AirGradient";
+  license: "CC BY-SA 4.0";
+}
+
 export interface AirStationsResponse {
+  /** Only for maps that distinguish and credit community sensors (sensors=1). */
+  sensors?: AirSensor[];
+  /** OpenWebMap's rights in the combined database only. Each station keeps its own licence. */
+  databaseLicense?: "CC BY-SA 4.0";
   /** Stations whose latest reading is at most four hours old (measured values, not a model). */
   stations: AirStation[];
 }
@@ -866,8 +1004,39 @@ export interface RadarFramesResponse {
   around?: { bounds: [number, number, number, number] };
 }
 
+// --- Wind and temperature on the map (apps/places /v1/weather-map) -------------------------
+
+/** What can be drawn; `direction` is what the wind's arrows need, no picture. */
+export type WeatherMapField = "temperature" | "wind" | "direction";
+
+/**
+ * The hours of the newest run of DWD's model ICON-EU that are ahead. An hour's values are
+ * `/v1/weather-map/<id>/<field>`: PNGs with a palette, over `bounds` in Web Mercator, whose
+ * pixels' palette index is the value itself (0: no data). So the colours and the numbers on the
+ * map are the same file (web weather/forecastMap.ts, Android core/model/ForecastMap.kt):
+ *
+ * - `temperature`: °C + 100, two metres above the ground
+ * - `wind`: m/s + 1, the mean at ten metres
+ * - `direction`: where the wind comes from, tens of degrees (0–35) + 1. A quarter as wide and
+ *   high: one pixel for 4 × 4 of the others.
+ */
+export interface WeatherMapResponse {
+  /** When the model started (ISO): how old the forecast is. */
+  run: string;
+  hours: Array<{ id: string; time: string }>;
+  bounds: [number, number, number, number];
+  /** The pictures' colours at some values (°C, m/s), blended between them. */
+  colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
+}
+
+/** One result per requested point, in order. Only `covered` confirms a current, complete feed. */
+export type WarningCoverage = "covered" | WarningGap["why"];
+
 export interface WarningsResponse {
+  /** Absent on older servers. An empty warning list alone says nothing about coverage. */
+  coverage?: WarningCoverage[];
   warnings: WeatherWarning[];
+  /** Last DWD fetch only. */
   fetched?: string;
 }
 
@@ -896,9 +1065,11 @@ export interface WarningGap {
   country: string;
   /**
    * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
-   * not pass on). `old`: its service hasn't answered lately.
+   * not pass on). `old`: its service hasn't answered lately. `coast`: the only warnings without
+   * an area are for the sea or the coast, so on land the map is complete. Only for clients that
+   * ask for it (`&coast=1`), others get `areas`.
    */
-  why: "none" | "areas" | "old";
+  why: "none" | "areas" | "old" | "coast";
   shape: WarningShape;
 }
 
@@ -914,7 +1085,7 @@ export interface WarningsMapResponse {
 /** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
 export interface WarningAreasResponse {
   warnings: WeatherWarning[];
-  /** GeoJSON `MultiPolygon` coordinates, for each area of the warnings asked for. */
+  /** GeoJSON `MultiPolygon` coordinates of the warnings' areas, one that several share once. */
   areas: Position[][][][];
 }
 
@@ -992,4 +1163,19 @@ export interface ImagerySourcesResponse {
   /** The map zoom the imagery begins at (further out the vector basemap shows). */
   minZoom: number;
   maxZoom: number;
+}
+
+/** One municipal register entry, separate from a nearby place's OSM tags. */
+export interface Facility {
+  id: string;
+  kind: "toilets" | "drinking_water";
+  lngLat: Position;
+  /** Location and conditions in the publisher's language, never HTML or opening_hours. */
+  location: string;
+  access: string;
+  credit: string;
+  /** Suppress a second pin within this many metres. Default 45. */
+  duplicateM?: number;
+  /** Date of the register, not a live check or a promise of access. */
+  report?: { date: string; working: boolean };
 }

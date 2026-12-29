@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
+import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.LayerState
@@ -48,6 +49,7 @@ import org.openwebmap.app.core.model.newestReading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
+import org.openwebmap.app.core.api.WarningsResponse
 import org.openwebmap.app.core.api.WeatherWarning
 import java.time.Instant
 import java.time.ZoneId
@@ -56,6 +58,10 @@ import java.util.Locale
 /** The kind of weather a warning is about (DWD's EC_GROUP; web: WeatherWarnings.tsx `GROUPS`). */
 private fun groupWord(group: String): Int = when (group) {
     "WIND" -> R.string.wxWind
+    "ROAD" -> R.string.wxRoad
+    "PEDESTRIAN" -> R.string.wxPedestrian
+    "DUST" -> R.string.wxDust
+    "MELT" -> R.string.wxMelt
     "RAIN", "THAW" -> R.string.wxRain
     "SLIPPERINESS" -> R.string.wxIce
     "FROST" -> R.string.wxFrost
@@ -86,7 +92,28 @@ private const val WARNING_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_
 /** "Dec 23, 14:00": some were issued days ago. */
 private const val ISSUE_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
 
-private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+internal fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+
+/** Web: WeatherWarnings.tsx warningNote. A gap at one sample matters for the whole route. */
+@Composable
+internal fun PointWarnings(answer: WarningsResponse, language: String, zone: ZoneId? = null) {
+    WeatherWarnings(answer.warnings, language, zone)
+    val coverage = answer.coverage
+    val note = when {
+        "old" in coverage -> R.string.wxOutdated
+        coverage.all { it == "none" } -> if (answer.warnings.isEmpty()) R.string.wxUnavailable else R.string.wxIncomplete
+        coverage.any { it != "covered" } -> R.string.wxIncomplete
+        answer.warnings.isNotEmpty() -> return
+        coverage.size == 1 -> R.string.wxNoneHere
+        else -> R.string.wxNoneSampled
+    }
+    Text(
+        stringResource(note),
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
@@ -142,8 +169,17 @@ internal fun WeatherWarnings(warnings: List<WeatherWarning>, language: String, z
                         text.description?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium) }
                         text.instruction?.let { Text(it, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
+                    // (web: WarningDetails' notes)
+                    val notes = listOfNotNull(
+                        w.osmArea?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.wxOsmArea, it) },
+                        if (w.osmArea != null) stringResource(R.string.wxOsmOutline) else null,
+                        if (w.areasMissing) stringResource(R.string.wxAreasMissing) else null,
+                    )
+                    if (notes.isNotEmpty()) {
+                        Text(notes.joinToString(" "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     // (and its link and disclaimer)
-                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" })) {
+                    for (res in listOfNotNull(warningSourceRes(w.source), R.string.wxMeteoalarmDelay.takeIf { w.source == "meteoalarm" || w.source == "dhmz" })) {
                         Text(
                             licensed(stringResource(res)),
                             Modifier.padding(top = 2.dp),
@@ -162,14 +198,23 @@ private val AIR_LEVELS = listOf(R.string.airVeryGood, R.string.airGood, R.string
 /** The UBA index's colours, very good to very poor (as the web app's `.air-0` … `.air-4`, and the map's dots). */
 private val AIR_COLORS = org.openwebmap.app.core.model.AIR_COLORS.map { Color(("FF" + it.removePrefix("#")).toLong(16)) }
 
+private val SENSOR_COLOR = Color(("FF" + org.openwebmap.app.core.model.AIR_SENSOR_COLOR.removePrefix("#")).toLong(16))
+
 /** "NO2 21 µg/m³ · PM10 12 µg/m³" (whole numbers without ".0"). */
 private fun componentsText(components: List<org.openwebmap.app.core.api.AirComponent>) =
     components.joinToString(" · ") { "${it.code} ${if (it.value == Math.floor(it.value)) it.value.toLong() else it.value} ${it.unit}" }
 
 /** The publisher of a station's reading, as the place card names it. */
 @Composable
-private fun airSource(source: String, license: String) =
-    stringResource(if (source == "IRCEL-CELINE") R.string.airAttributionBe else R.string.airAttribution) + " ($license)"
+private fun airSource(source: String, license: String): String {
+    val credit = when (source) {
+        "Umweltbundesamt" -> stringResource(R.string.airAttribution)
+        "IRCEL-CELINE" -> stringResource(R.string.airAttributionBe)
+        "EEA" -> stringResource(R.string.airAttributionEea)
+        else -> "$source · ${stringResource(R.string.airProcessed)}"
+    }
+    return "$credit ($license)"
+}
 
 /**
  * What the air quality layer's legend says (web: AirQualityLayer.tsx): the five levels, that the
@@ -177,16 +222,28 @@ private fun airSource(source: String, license: String) =
  * a faded dot means when there is one.
  */
 @Composable
-internal fun AirScale(air: AirUi) {
+internal fun AirScale(air: AirUi, view: BBox?) {
+    val visible = air.stations.orEmpty().filter { view == null || view.contains(LngLat(it.lon, it.lat)) }
+    val sensors = visible.any { it.monitorId != null }
+    val indexed = !sensors || visible.any { it.index != null }
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        LegendSteps(stringResource(R.string.airLegend), AIR_COLORS, AIR_LEVELS.map { stringResource(it) })
+        if (indexed) {
+            LegendSteps(stringResource(R.string.airLegend), AIR_COLORS, AIR_LEVELS.map { stringResource(it) })
+        }
+        if (sensors) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScaleSwatch(SENSOR_COLOR, Modifier.size(8.dp))
+                Text(stringResource(R.string.airSensor), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall)
+            }
+        }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
-        val latest = air.stations?.let(::newestReading)?.let(::epochMs)?.let {
-            " · " + stringResource(R.string.airLatest, DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME))
+        val latest = newestReading(visible)?.let(::epochMs)?.let {
+            val zone = if (indexed) null else visible.first().let { s -> zoneAt(LngLat(s.lon, s.lat)) }
+            " · " + stringResource(R.string.airLatest, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone))
         }.orEmpty()
-        Text(stringResource(R.string.airLayerNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
-        if (air.stations.orEmpty().any { isOldReading(it, air.atMs) }) {
+        Text(stringResource(R.string.airHourlyNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
+        if (visible.any { isOldReading(it, air.atMs) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ScaleSwatch(AIR_COLORS[2], Modifier.size(8.dp).alpha(0.4f))
                 Text(stringResource(R.string.airOld), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.labelSmall, color = muted)
@@ -199,13 +256,15 @@ internal fun AirScale(air: AirUi) {
 @Composable
 internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val index = station.index
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(14.dp).background(AIR_COLORS.getOrElse(station.index) { AIR_COLORS[2] }, CircleShape))
+                Box(Modifier.size(14.dp).background(index?.let { AIR_COLORS.getOrElse(it) { AIR_COLORS[2] } } ?: SENSOR_COLOR, CircleShape))
                 Text(
-                    "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(station.index) { R.string.airModerate })}",
+                    if (index == null) stringResource(R.string.airSensor)
+                    else "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(index) { R.string.airModerate })}",
                     Modifier.padding(start = 8.dp),
                 )
             }
@@ -216,10 +275,18 @@ internal fun AirStationDialog(station: AirStation, onDismiss: () -> Unit) {
                 Text(station.name, fontWeight = FontWeight.SemiBold)
                 val muted = MaterialTheme.colorScheme.onSurfaceVariant
                 epochMs(station.measuredAt)?.let {
-                    Text(stringResource(R.string.airMeasuredAt, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zoneAt(LngLat(station.lon, station.lat)))), color = muted)
+                    Text(stringResource(if (index == null) R.string.airHourEnding else R.string.airMeasuredAt, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zoneAt(LngLat(station.lon, station.lat)))), color = muted)
                 }
                 if (station.components.isNotEmpty()) Text(componentsText(station.components), color = muted)
-                Text(licensed(airSource(station.source, station.license)), style = MaterialTheme.typography.bodySmall, color = muted)
+                if (station.provisional) Text(stringResource(R.string.airProvisional), color = muted)
+                val credit = if (station.monitorId != null) {
+                    station.contributor?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted) }
+                    licensed(
+                        "${station.source} · ${stringResource(R.string.airSensorFiltered)} (${station.license})",
+                        "https://www.airgradient.com/map/locations/${station.monitorId}",
+                    )
+                } else licensed(airSource(station.source, station.license))
+                Text(credit, style = MaterialTheme.typography.bodySmall, color = muted)
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(stringResource(R.string.close)) } },
@@ -237,9 +304,10 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
-            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
+            val provisional = if (air.provisional) " · ${stringResource(R.string.airProvisional)}" else ""
+            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, ISSUE_TIME, zone) }.orEmpty()
             Text(
-                "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time",
+                "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time$provisional",
                 Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -344,5 +412,9 @@ fun warningSourceRes(source: String): Int? = when (source) {
     "geosphere" -> R.string.wxSourceGeosphere
     "meteolux" -> R.string.wxSourceMeteolux
     "meteoalarm" -> R.string.wxSourceMeteoalarm
+    "aemet" -> R.string.wxSourceAemet
+    "fmi" -> R.string.wxSourceFmi
+    "dhmz" -> R.string.wxSourceDhmz
+    "anm" -> R.string.wxSourceAnm
     else -> null
 }

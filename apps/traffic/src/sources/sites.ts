@@ -291,6 +291,8 @@ async function bodyOf(res: Response): Promise<Buffer> {
 export class SiteFile<T = Site[]> {
   private validators: Record<string, string> = {};
   private content: T | undefined;
+  /** When the file was written, as its server says (epoch ms); undefined when it doesn't. */
+  writtenAt: number | undefined;
   private readonly url: string;
   private readonly parse: (body: Buffer) => T;
 
@@ -311,6 +313,8 @@ export class SiteFile<T = Site[]> {
     const modified = res.headers.get("last-modified");
     // (only now: a file that couldn't be read is asked for again)
     this.content = content;
+    const written = Date.parse(modified ?? "");
+    this.writtenAt = Number.isFinite(written) ? written : undefined;
     this.validators = {
       ...(etag ? { "if-none-match": etag } : {}),
       ...(modified ? { "if-modified-since": modified } : {}),

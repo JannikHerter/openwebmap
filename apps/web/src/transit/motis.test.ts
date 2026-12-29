@@ -355,6 +355,8 @@ describe("helpers", () => {
     };
     const plain = new URL(planUrl({ ...trip, arriveBy: false, sharing: true }), "http://x");
     expect(plain.searchParams.get("requireBikeTransport")).toBeNull();
+    // (the service sends only the publishers of old apps to one that doesn't say it names all)
+    expect(plain.searchParams.get("credits")).toBe("1");
     const bike = new URL(
       planUrl({ ...trip, arriveBy: false, sharing: true, bike: true }),
       "http://x",
@@ -480,6 +482,20 @@ describe("line badge text colour", () => {
 describe("planTransit", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("does not ask for all modes when the exclusions leave no regional service", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const plan = await planTransit({
+      from: [6.9583, 50.943],
+      to: [6.7942, 51.2199],
+      arriveBy: false,
+      regionalOnly: true,
+      excludedModes: ["train", "subway", "tram", "bus", "ferry", "cable"],
+    });
+    expect(plan.itineraries).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("keeps the long walks of a retried plan on every page after it", async () => {
     const asked: URL[] = [];
     vi.stubGlobal("fetch", async (url: string) => {
@@ -492,6 +508,7 @@ describe("planTransit", () => {
       from: [6.9583, 50.943] as [number, number],
       to: [6.7942, 51.2199] as [number, number],
       arriveBy: false,
+      ...optionsQuery({ ...DEFAULT_ROUTE_OPTIONS, excludedModes: ["bus"] }),
     };
     const first = await planTransit(trip);
     expect(asked).toHaveLength(2);
@@ -504,6 +521,10 @@ describe("planTransit", () => {
     await planTransit({ ...trip, cursor: second.laterCursor as string });
     expect(asked.at(-1)?.searchParams.get("maxPreTransitTime")).toBe("2700");
     expect(asked.at(-1)?.searchParams.get("pageCursor")).toMatch(/^LATER\|/);
+    for (const url of asked) {
+      expect(url.searchParams.get("transitModes")).toContain("REGIONAL_RAIL");
+      expect(url.searchParams.get("transitModes")).not.toMatch(/BUS|COACH/);
+    }
   });
 
   it("keeps the walk of the first answer when the retry with long walks fails", async () => {

@@ -47,7 +47,8 @@ with tempfile.TemporaryDirectory() as work:
     scripts = Path(work, "scripts/data")
     scripts.mkdir(parents=True)
     for name in ("import-transit.sh", "transit-lock.sh", "transit-prepare-feed.py", "transit-feeds.sh",
-                 "transit-feeds.py", "transit-hosts.json"):
+                 "transit-short-transfers.py",
+                 "transit-feeds.py", "transit-hosts.json", "sharing-feeds.py", "sharing-feeds.jsonl", "regions.sh"):
         shutil.copy(Path(__file__).resolve().parents[1] / "data" / name, scripts)
     # (required: a crash must stop this import, not leave the feed out)
     (scripts / "transit-feeds.jsonl").write_text(
@@ -69,9 +70,13 @@ with tempfile.TemporaryDirectory() as work:
             **os.environ, "TRANSIT_IMPORT_CONTAINER": f"owm-walks-{os.getpid()}",
             "TRANSIT_ONLY_FEEDS": "test", "TRANSIT_RT": "0", "TRANSIT_GBFS": "0", "TRANSIT_STREET_GRAPH": "0",
         })
-        subprocess.run(["docker", "run", "--rm", "--network=none", "-u", f"{os.getuid()}:{os.getgid()}",
-                        "-v", f"{transit}:/transit", "-w", "/transit/build", os.environ["MOTIS_IMAGE"],
-                        "/motis", "batch"], check=True)
+        log = subprocess.run(["docker", "run", "--rm", "--network=none", "-u", f"{os.getuid()}:{os.getgid()}",
+                              "-v", f"{transit}:/transit", "-w", "/transit/build", os.environ["MOTIS_IMAGE"],
+                              "/motis", "batch"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(log.stdout)
+        log.check_returncode()
+        # of this import, not left from the one before
+        assert "using data/tt_bounds.bin" in log.stdout, "the searches don't use the import's graph for the lower bounds"
         plans = []
         for line in (build / "responses.txt").read_text().splitlines():
             trips = json.loads(line)["itineraries"]
@@ -95,4 +100,41 @@ with tempfile.TemporaryDirectory() as work:
         [],
     ], plans
     assert wanted == [], wanted
-    print("The walk between two stops is planned once it is known. None where there is no way.")
+
+    # The feed itself says 20 minutes from A to B: too long for the bus 6 minutes later. (With C the group is one of
+    # three stops, where MOTIS drops ways over 15 minutes, and then the known walk of 200 s comes in.)
+    with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
+        for name, text in {**files, "transfers.txt": "from_stop_id,to_stop_id,transfer_type,min_transfer_time\nA,B,2,1200\nB,C,2,120\n"}.items():
+            z.writestr(name, text)
+    plans, _ = run()
+    assert plans == [[], [], []], plans
+    print("The walk between two stops is planned once it is known. None where there is no way, "
+          "and none shorter than the time the feed gives.")
+
+    # At A only T1 may catch the bus one minute later. Keep that possibility in
+    # MOTIS and the next legal departure for an ordinary arrival from the other side.
+    pair = dict(files)
+    pair["trips.txt"] += "1,ONCE,Q\n2,ONCE,R\n2,ONCE,S\n"
+    pair["stop_times.txt"] += """Q,08:00:00,08:00:00,Z,1
+Q,08:10:00,08:10:00,A,2
+R,08:11:00,08:11:00,A,1
+R,08:20:00,08:20:00,Y,2
+S,08:15:00,08:15:00,A,1
+S,08:25:00,08:25:00,Y,2
+"""
+    pair["transfers.txt"] = """from_stop_id,to_stop_id,transfer_type,min_transfer_time,from_trip_id,to_trip_id
+A,A,2,300,,
+A,A,2,0,T1,R
+"""
+    with zipfile.ZipFile(transit / "feeds/test.gtfs.zip", "w") as z:
+        for name, text in pair.items():
+            z.writestr(name, text)
+    (build / "queries.txt").write_text("".join(
+        f"/api/v6/plan?fromPlace=test_{start}&toPlace=test_Y&time={day}T{time}:00Z&arriveBy={back}&minTransferTime={minutes}\n"
+        for time, back in (("07:55", "false"), ("08:30", "true"))
+        for start, minutes in (("X", 0), ("Z", 5))))
+    run()
+    for line, expected in zip((build / "responses.txt").read_text().splitlines(),
+                              [("T1", "R"), ("Q", "S")] * 2, strict=True):
+        legs = json.loads(line)["itineraries"][0]["legs"]
+        assert tuple(l["tripId"].split("_", 3)[-1] for l in legs if "tripId" in l) == expected, legs

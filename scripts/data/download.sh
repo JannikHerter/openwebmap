@@ -16,6 +16,7 @@
 #   scripts/data/download.sh layers <extract …>   only what the map layers need of these
 #                                      country extracts → data/layers/parts/, one after the
 #                                      other, each extract deleted once filtered
+#                                      (LAYERS_KEEP_EXTRACTS=1: kept in data/osm, for "merge")
 #   scripts/data/download.sh layers-merge  those parts → data/layers/layers.osm.pbf and the admin
 #                                      boundaries: the layer builds without the region's own
 #                                      extract (.github/workflows/region-data.yml)
@@ -78,8 +79,8 @@ fresh() {
 region_current() {
   local dir=$1 out="$DATA/valhalla/region.osm.pbf" stamp="$DATA/valhalla/region.inputs" f
   [[ ${FORCE:-0} != 1 && -s $out && -f $stamp && $(<"$stamp") == "${OSM_INPUTS[*]}" ]] || return 1
-  # (the ferries it was made without: closed_ferries)
-  [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "${CLOSED_FERRY_PAIRS[*]}" ]] || return 1
+  # (the ferries and roads it was made without: closed_ferries, closed_lines)
+  [[ $(cat "$DATA/valhalla/region.closed-ferries" 2>/dev/null) == "$CLOSED_STAMP" ]] || return 1
   for f in "${OSM_INPUTS[@]}"; do [[ $dir/$f -nt $out ]] && return 1; done
   return 0
 }
@@ -155,6 +156,7 @@ download_dated() {
     if [[ $code == 0 ]]; then
       # (a complete one that wasn't checked yet: there is nothing to resume, the server refuses)
       if [[ -s $file.part && $(md5sum <"$file.part" | cut -d' ' -f1) == "$sum" ]]; then
+        echo "    complete already"
         mv "$file.part" "$file"
         return 0
       fi
@@ -166,6 +168,10 @@ download_dated() {
           return 0
         fi
         echo "$url: wrong MD5, downloading it again" >&2
+        rm -f "$file.part"
+      elif [[ $? == 33 ]]; then
+        # (longer than the file on the server, so it is of another one: every try would end here)
+        echo "$url: can't go on from $file.part, downloading it again" >&2
         rm -f "$file.part"
       fi
     fi
@@ -179,23 +185,32 @@ download_dated() {
 # are 36 GB, more than a machine that builds one layer wants to download or keep. An object on
 # a border is in both countries' files, so filtering each and merging gives what filtering
 # their merge does.
+# LAYERS_KEEP_EXTRACTS=1: the extracts stay in data/osm under the names "merge" reads. One that is
+# there already is only checked against its MD5, a cut one (.part) goes on. A damaged one or one of
+# another day is downloaded again.
 download_layers() {
-  local extract name dir="$DATA/layers/parts"
+  local extract name raw keep="${LAYERS_KEEP_EXTRACTS:-0}" dir="$DATA/layers/parts"
   source "$ROOT/scripts/data/filter-layer.sh"
   mkdir -p "$dir"
   for extract in "$@"; do
     [[ " ${GEOFABRIK_EXTRACTS[*]} " == *" $extract "* ]] || { echo "$extract isn't in regions.sh" >&2; return 1; }
     name=${extract##*/}
+    raw="$dir/$name.raw"
+    if [[ $keep == 1 ]]; then
+      raw="$DATA/osm/$name-latest.osm.pbf"
+      [[ ! -s $raw ]] || mv "$raw" "$raw.part"
+      download_dated "$extract" "$raw"
+    fi
     if [[ -s $dir/$name.osm.pbf && -s $dir/$name.timestamp ]]; then echo "==> $name: filtered already"; continue; fi
-    download_dated "$extract" "$dir/$name.raw"
+    [[ $keep == 1 ]] || download_dated "$extract" "$raw"
     echo "==> $(date +%H:%M:%S) $name: what the layers need"
-    osmium_run -v "$dir:/parts" -- sh -ec '
-      name=$1; shift
-      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$name.raw" >"$name.timestamp"
-      osmium tags-filter -F pbf "$name.raw" "$@" -f pbf -o "$name.part" --overwrite
-      mv "$name.part" "$name.osm.pbf"' sh "/parts/$name" "${LAYER_FILTERS[@]}"
-    ls -la "$dir/$name.raw" "$dir/$name.osm.pbf"
-    rm -f "$dir/$name.raw"
+    osmium_run -v "${raw%/*}:/raw:ro" -v "$dir:/parts" -- sh -ec '
+      raw=$1 name=$2; shift 2
+      osmium fileinfo -F pbf -g header.option.osmosis_replication_timestamp "$raw" >"$name.timestamp"
+      osmium tags-filter -F pbf "$raw" "$@" -f pbf -o "$name.part" --overwrite
+      mv "$name.part" "$name.osm.pbf"' sh "/raw/${raw##*/}" "/parts/$name" "${LAYER_FILTERS[@]}"
+    ls -la "$raw" "$dir/$name.osm.pbf"
+    [[ $keep == 1 ]] || rm -f "$raw"
   done
 }
 
@@ -267,13 +282,12 @@ check_snapshots() {
   fi
 }
 
-# The ferries between two countries that no route may take (CLOSED_FERRIES in regions.sh): the two
-# countries' extracts are copied to <out> without them. A line in pieces may have one in each
-# extract, so all are read before any is decided on. No other extract is: a line from one to the
-# other touches no third country.
+# closed_ferries <extracts> <out>: the ferries between two countries that no route may take
+# (CLOSED_FERRIES in regions.sh), to <out>/ids, and the extracts that have them to <out>/names.
+# A line in pieces may have one in each extract, so all are read before any is decided on. No other
+# extract is: a line from one to the other touches no third country.
 closed_ferries() {
   local dir=$1 out=$2 name names ids
-  mkdir -p "$out"
   mapfile -t names < <(printf '%s-latest.osm.pbf\n' "${CLOSED_FERRY_EXTRACTS[@]##*/}" | sort -u)
   for name in "${names[@]}"; do
     osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- sh -ec '
@@ -282,14 +296,50 @@ closed_ferries() {
         -x print_record_separator=false -o /out/ferries.geojsonl --overwrite' sh "$name"
     cat "$out/ferries.geojsonl" >>"$out/all.geojsonl"
   done
-  node "$ROOT/scripts/data/closed-ferries.ts" "${CLOSED_FERRY_PAIRS[@]}" <"$out/all.geojsonl" >"$out/ids"
-  mapfile -t ids <"$out/ids"
+  node "$ROOT/scripts/data/closed-ferries.ts" "${CLOSED_FERRY_PAIRS[@]}" <"$out/all.geojsonl" >"$out/ferry-ids"
+  mapfile -t ids <"$out/ferry-ids"
   # (the pair is listed because there are some: none means that the reading went wrong)
   ((${#ids[@]} > 0)) || { echo "no ferries of ${CLOSED_FERRY_PAIRS[*]} (CLOSED_FERRIES)" >&2; return 1; }
   echo "==> without ${#ids[@]} ferries (${CLOSED_FERRY_PAIRS[*]}): ${ids[*]}"
-  for name in "${names[@]}"; do
-    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- osmium removeid "/osm/$name" "${ids[@]}" -o "/out/$name" --overwrite
+  cat "$out/ferry-ids" >>"$out/ids"
+  printf '%s\n' "${names[@]}" >>"$out/names"
+}
+
+# closed_lines <extracts> <out>: the same for the roads and ferries over a line that no route may
+# cross (CLOSED_AREAS and CLOSED_BORDERS), each found in the extract of its (first) country
+closed_lines() {
+  local dir=$1 out=$2 line name code neighbour
+  local -A of=()
+  for line in "${CLOSED_LINES[@]}"; do of[${line:0:2}]+="$line "; done
+  for code in "${!of[@]}"; do
+    name=$(country_extract "$code")
+    name=${name##*/}-latest.osm.pbf
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- sh -ec '
+      osmium tags-filter -t "/osm/$1" w/highway w/route w/ferry w/man_made=pier w/public_transport \
+        w/railway=platform r/ISO3166-1 r/status=partially_recognized_state -o /out/lines.osm.pbf --overwrite
+      osmium cat /out/lines.osm.pbf -f opl,add_metadata=false -o /out/lines.opl --overwrite' sh "$name"
+    echo "==> closed: ${of[$code]}"
+    # shellcheck disable=SC2086 # the entries of one country
+    node "$ROOT/scripts/data/closed-lines.ts" ${of[$code]} <"$out/lines.opl" >"$out/lines"
+    rm "$out/lines.osm.pbf" "$out/lines.opl"
+    sed -n 's/^way /w/p' "$out/lines" >>"$out/ids"
+    # (the neighbours' extracts have the roads across the border too)
+    for neighbour in $(sed -n 's/^country //p' "$out/lines"); do
+      name=$(country_extract "$neighbour")
+      [[ -z $name ]] || echo "${name##*/}-latest.osm.pbf" >>"$out/names"
+    done
   done
+}
+
+# Copies the extracts that have something closed to <out>, without it.
+without_closed() {
+  local dir=$1 out=$2 name
+  mkdir -p "$out"
+  ((${#CLOSED_FERRY_PAIRS[@]} == 0)) || closed_ferries "$dir" "$out"
+  ((${#CLOSED_LINES[@]} == 0)) || closed_lines "$dir" "$out"
+  while read -r name; do
+    osmium_run -v "$dir:/osm:ro" -v "$out:/out" -- osmium removeid "/osm/$name" -i /out/ids -o "/out/$name" --overwrite </dev/null
+  done < <(sort -u "$out/names")
 }
 
 # Valhalla should be built from a single extract (separate extracts break routing across
@@ -307,8 +357,8 @@ merge_osm() {
   if region_current "$dir"; then echo "==> region.osm.pbf is up to date (kept)"; return; fi
   echo "==> Merging OSM extracts into data/valhalla/region.osm.pbf"
   rm -f "$out.part"
-  if ((${#CLOSED_FERRY_PAIRS[@]})); then
-    closed_ferries "$dir" "$ferries"
+  if [[ -n $CLOSED_STAMP ]]; then
+    without_closed "$dir" "$ferries"
     for f in "${!OSM_INPUTS[@]}"; do
       [[ ! -s $ferries/${OSM_INPUTS[f]} ]] || inputs[f]="/out/${ferries##*/}/${OSM_INPUTS[f]}"
     done
@@ -330,7 +380,7 @@ merge_osm() {
   # Replace, don't overwrite in place: a running graph build may hold a hard link to it.
   # A cut between the two renames must force a re-merge, never accept the old stamp.
   rm -rf "$stamp" "$ferries" "$DATA/valhalla/region.closed-ferries"
-  ((${#CLOSED_FERRY_PAIRS[@]} == 0)) || echo "${CLOSED_FERRY_PAIRS[*]}" >"$DATA/valhalla/region.closed-ferries"
+  [[ -z $CLOSED_STAMP ]] || echo "$CLOSED_STAMP" >"$DATA/valhalla/region.closed-ferries"
   if [[ $out.part -ef $out ]]; then rm "$out.part"; else mv "$out.part" "$out"; fi
   mv "$stamp.part" "$stamp"
 }
@@ -504,7 +554,7 @@ download_tiles() {
   # and on the globe. Zoom 9 would be 1.6 GB, 7 190 MB; the browser only loads tiles in view.
   echo "==> World overview (zoom 0–8)"
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" --maxzoom=8
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
+  lean_pmtiles extract "https://build.protomaps.com/$build" "$TILES_OUT/world-low.pmtiles.tmp" \
     --maxzoom=8 --download-threads=4
   mv "$TILES_OUT/world-low.pmtiles.tmp" "$TILES_OUT/world-low.pmtiles"
   # last: the apps open the map this far once it says so
@@ -518,14 +568,15 @@ download_tiles() {
 slim_basemap() {
   local old
   old="$(head -n 1 "$slim.from" 2>/dev/null || true)"
-  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
+  if fresh "$slim.from" && [[ $(sed 1d "$slim.from") == "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" ]] &&
     [[ -z ${BASEMAP_BUILD:-} || $old == "$build" ]] && BASEMAP_BUILD="$old" basemap_build >/dev/null 2>&1; then
     build="$old"
     echo "==> Basemap from Protomaps build $build: goes on where a run was cut short"
   else
+    drop_built_shields "$TILES_OUT"
     rm -f "$slim" "$slim".*
-    printf '%s\n' "$build" "$area${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
-    echo "==> Basemap from Protomaps build $build (${area#--}), without what no app reads"
+    printf '%s\n' "$build" "$(tiles_area_name)${COARSE_OUTSIDE:+ $COARSE_OUTSIDE}" >"$slim.from"
+    echo "==> Basemap from Protomaps build $build ($(tiles_area_name)), without what no app reads"
   fi
   [[ -z $COARSE_OUTSIDE ]] || echo "==> tiles left out, whole zoom and areas: $COARSE_OUTSIDE"
   if [[ -s $slim ]]; then
@@ -539,17 +590,18 @@ slim_basemap() {
     # (asks for room for the whole extract: a sixth more than the slim one takes, and the tiles that
     # are left out)
     EXTRACT_HAVE="$slim.part" extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "${area#--bbox=}"
+    COARSE_OUTSIDE="$COARSE_OUTSIDE" "$ROOT/scripts/data/convert-tiles.sh" slim "https://build.protomaps.com/$build" "$slim" "$TILES_BOXES"
   fi
-  "$DATA/bin/pmtiles" verify "$slim" || { rm -f "$slim"; exit 1; }
+  lean_pmtiles verify "$slim" || { drop_built_shields "$TILES_OUT" && rm -f "$slim"; exit 1; }
   check_schema "$slim"
 }
 
 # download_tiles' $build of $area as $tmp, whole
 extract_basemap() {
-  echo "==> Basemap extract from Protomaps build $build (${area#--})"
+  echo "==> Basemap extract from Protomaps build $build ($(tiles_area_name))"
+  drop_built_shields "$TILES_OUT" # (from an extract before this one)
   extract_fits "$TILES_OUT" "https://build.protomaps.com/$build" "$tmp" "$area"
-  "$DATA/bin/pmtiles" extract "https://build.protomaps.com/$build" "$tmp" \
+  lean_pmtiles extract "https://build.protomaps.com/$build" "$tmp" \
     "$area" --download-threads=8
   check_schema "$tmp"
 }
@@ -558,7 +610,7 @@ extract_basemap() {
 check_schema() {
   schema="$("$DATA/bin/pmtiles" show "$1" | awk '$1 == "version" { print $2 }')"
   if [[ "${schema%%.*}" != "$TILE_SCHEMA_MAJOR" ]]; then
-    rm -f "$1"
+    drop_built_shields "$TILES_OUT" && rm -f "$1"
     echo "Protomaps build $build has tile schema ${schema:-unknown}, the map style is written for v$TILE_SCHEMA_MAJOR: check docs/map-style.md first" >&2
     exit 1
   fi

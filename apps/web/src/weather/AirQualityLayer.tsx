@@ -1,11 +1,12 @@
-import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
+import type { AirStationsResponse } from "@openwebmap/shared";
 import { licenseParts, licenseUrl } from "@openwebmap/shared/licenses";
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
-import { type MessageKey, t } from "../lib/i18n.ts";
+import { t } from "../lib/i18n.ts";
+import { legalPage } from "../lib/legal.ts";
 import { isDark } from "../lib/theme.ts";
 import { zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
@@ -19,23 +20,24 @@ import { LayerLegend, LegendScale } from "../ui/LayerLegend.tsx";
 import {
   AIR_COLORS,
   AIR_LEVELS,
+  type AirPoint,
+  airCredit,
   airState,
   isOldReading,
   newestReading,
+  SENSOR_COLOR,
   stationsToGeoJson,
 } from "./air.ts";
 
 const SOURCE = "owm-air";
 const AIR_LAYER = "owm-air-stations";
+// The service admits sensors only in Armenia. Even before zone borders load, the
+// popup (static DOM) and the legend must agree on the clock near a border.
+const SENSOR_ZONE = "Asia/Yerevan";
 /** The rain radar's layer (RadarLayer.tsx): drawn under the dots. */
 const RADAR_LAYER = "owm-radar";
 /** The stations are polled hourly by the places service; a quarter hour is fresh enough. */
 const REFRESH_MS = 15 * 60_000;
-
-const SOURCE_NAMES: Record<string, MessageKey> = {
-  Umweltbundesamt: "airAttribution",
-  "IRCEL-CELINE": "airAttributionBe",
-};
 
 function el(tag: string, className?: string, text?: string): HTMLElement {
   const node = document.createElement(tag);
@@ -45,30 +47,50 @@ function el(tag: string, className?: string, text?: string): HTMLElement {
 }
 
 /** Popup DOM, built with textContent only (station names come from the publishers). */
-function stationPopup(s: AirStation): HTMLElement {
+function stationPopup(s: AirPoint): HTMLElement {
   const root = el("div", "air-popup");
   const head = el("div", "air-popup-head");
-  const dot = el("span", `air-dot air-${s.index}`);
+  const sensor = "monitorId" in s;
+  const dot = el("span", "air-dot");
   dot.setAttribute("aria-hidden", "true");
-  head.append(dot, el("span", undefined, `${t("airQuality")}: `));
-  head.append(el("strong", undefined, t(AIR_LEVELS[s.index] ?? "airModerate")));
+  head.append(dot);
+  if (sensor) {
+    dot.style.backgroundColor = SENSOR_COLOR;
+    head.append(el("strong", undefined, t("airSensor")));
+  } else {
+    dot.classList.add(`air-${s.index}`);
+    head.append(el("span", undefined, `${t("airQuality")}: `));
+    head.append(el("strong", undefined, t(AIR_LEVELS[s.index] ?? "airModerate")));
+  }
   root.append(head);
   root.append(el("div", undefined, s.name));
   root.append(
     el(
       "div",
       "muted",
-      t("airMeasuredAt", { time: formatTimeAt(Date.parse(s.measuredAt), zoneAt([s.lon, s.lat])) }),
+      t(sensor ? "airHourEnding" : "airMeasuredAt", {
+        time: formatTimeAt(Date.parse(s.measuredAt), sensor ? SENSOR_ZONE : zoneAt([s.lon, s.lat])),
+      }),
     ),
   );
   if (s.components.length)
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
     );
-  const source = SOURCE_NAMES[s.source];
+  if (s.provisional) root.append(el("div", "muted", t("airProvisional")));
   // the licence's name links to its text (LicensedText.tsx); the feed's texts stay text
   const credit = el("div", "source");
-  for (const part of licenseParts(`${source ? t(source) : s.source} (${s.license})`)) {
+  if (sensor) {
+    const link = el("a", undefined, s.source) as HTMLAnchorElement;
+    link.href = `https://www.airgradient.com/map/locations/${s.monitorId}`;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    credit.append(link);
+    if (s.contributor) credit.append(" · ", el("bdi", undefined, s.contributor));
+    credit.append(" · ");
+  }
+  const attribution = sensor ? t("airSensorFiltered") : airCredit(s.source);
+  for (const part of licenseParts(`${attribution} (${s.license})`)) {
     if (typeof part === "string") credit.append(part);
     else {
       const a = el("a", undefined, part.text) as HTMLAnchorElement;
@@ -96,7 +118,7 @@ function addLayer(map: maplibregl.Map) {
   map.addSource(SOURCE, {
     type: "geojson",
     data: { type: "FeatureCollection", features: [] },
-    attribution: `${t("attrAir")} Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")})`,
+    attribution: `${t("attrAir")} <a href="${legalPage("legal-notice")}#air" target="_blank" rel="noopener">${t("attrSources")}</a> · Umweltbundesamt (${licenseLink("dl-de/by-2-0")}), IRCEL-CELINE (${licenseLink("CC BY 4.0")}), ${t("airAttributionEea")} (${licenseLink("CC BY 4.0")})`,
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
   map.addLayer(
@@ -106,12 +128,7 @@ function addLayer(map: maplibregl.Map) {
       source: SOURCE,
       metadata: { "owm:below-labels": true },
       paint: {
-        "circle-color": [
-          "match",
-          ["get", "index"],
-          ...AIR_COLORS.flatMap((c, i) => [i, c]),
-          "#888888",
-        ] as never,
+        "circle-color": ["get", "color"],
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 3.5, 9, 6, 14, 9],
         "circle-stroke-color": strokeColor(),
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 5, 0.75, 12, 1.5],
@@ -127,7 +144,7 @@ function addLayer(map: maplibregl.Map) {
 }
 
 /**
- * Air quality layer: the index measured at each station (Umweltbundesamt, IRCEL-CELINE), a dot
+ * Air quality layer: the index measured at each station, a dot
  * per station in the index colour. Only measurements: nothing is drawn between stations, so
  * the map doesn't show a model as if it were measured (docs/data-sources/weather.md).
  */
@@ -138,29 +155,36 @@ export function AirQualityLayer() {
   stateRef.current = { view, measure };
   const [layers] = useMapLayers();
   const on = layers.air;
-  const [stations, setStations] = useState<AirStation[]>();
+  const [stations, setStations] = useState<AirPoint[]>();
   const [failed, setFailed] = useState(false);
   // when the stations were last asked for: what "old" is measured from (also after a failed
   // refresh, so readings kept from before a pause are faded as what they are)
   const [checkedAt, setCheckedAt] = useState(() => Date.now());
+  const sensorPopup = useRef<maplibregl.Popup | undefined>(undefined);
   const controller = useRef<AbortController | undefined>(undefined);
 
   const load = useCallback(() => {
     controller.current?.abort();
     const c = new AbortController();
     controller.current = c;
-    fetch("/api/places/v1/air/stations", { signal: withTimeout(c.signal) })
+    fetch("/api/places/v1/air/stations?eea=1&national=1&sensors=1", {
+      signal: withTimeout(c.signal),
+    })
       .then((r) => {
         if (!r.ok) throw new Error(`air: HTTP ${r.status}`);
         return r.json() as Promise<AirStationsResponse>;
       })
       .then((body) => {
-        setStations(Array.isArray(body.stations) ? body.stations : []);
+        setStations([
+          ...(Array.isArray(body.stations) ? body.stations : []),
+          ...(Array.isArray(body.sensors) ? body.sensors : []),
+        ]);
         setFailed(false);
         setCheckedAt(Date.now());
       })
       .catch((err: unknown) => {
         if (c.signal.aborted || (err as Error).name === "AbortError") return;
+        setStations((previous) => previous?.filter((s) => !("monitorId" in s)));
         setFailed(true);
         setCheckedAt(Date.now());
       });
@@ -189,6 +213,8 @@ export function AirQualityLayer() {
   // the map layer (again after a style swap, e.g. light ↔ dark)
   useEffect(() => {
     if (!map || !on) return;
+    sensorPopup.current?.remove();
+    sensorPopup.current = undefined;
     const data = stationsToGeoJson(stations ?? [], checkedAt);
     const add = () => {
       addLayer(map);
@@ -206,19 +232,23 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-    keepPopupInView(popup, map);
+    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
       const f = e.features?.[0];
       if (f?.geometry.type !== "Point") return;
-      let station: AirStation;
+      let station: AirPoint;
       try {
-        station = JSON.parse(String(f.properties.station)) as AirStation;
+        station = JSON.parse(String(f.properties.station)) as AirPoint;
       } catch {
         return;
       }
+      // MapLibre still calls the previous popup's close listener on this click.
+      popup?.remove();
+      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      if ("monitorId" in station) sensorPopup.current = popup;
+      keepPopupInView(popup, map);
       popup
         .setLngLat(f.geometry.coordinates as [number, number])
         .setDOMContent(stationPopup(station))
@@ -226,7 +256,7 @@ export function AirQualityLayer() {
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup.remove();
+      popup?.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);
@@ -241,13 +271,22 @@ export function AirQualityLayer() {
   // (the camera hardly rests while navigating, and stations are kilometres apart)
   const settled = useSettledView(map, on && view !== "navigating");
   if (!on) return null;
-  const state = !stations
-    ? failed
+  // Even while navigating (no settled view), explain only the points on this map.
+  const bounds = map?.getBounds();
+  const visible = stations?.filter(({ lon, lat }) => bounds?.contains([lon, lat])) ?? [];
+  const state =
+    failed && !visible.length
       ? "failed"
-      : "loading"
-    : settled && airState(stations, settled, checkedAt);
-  const newest = newestReading(stations ?? []);
-  const someOld = (stations ?? []).some((s) => isOldReading(s, checkedAt));
+      : !stations
+        ? "loading"
+        : settled && airState(stations, settled, checkedAt);
+  const sensors = visible.some((s) => "monitorId" in s);
+  const indexed = !sensors || visible.some((s) => "index" in s);
+  const newest = newestReading(visible);
+  const latest =
+    newest &&
+    (indexed ? formatTime(new Date(newest)) : formatTimeAt(Date.parse(newest), SENSOR_ZONE));
+  const someOld = visible.some((s) => isOldReading(s, checkedAt));
   return (
     <LayerLegend
       id="air"
@@ -257,14 +296,25 @@ export function AirQualityLayer() {
       onRetry={load}
       className={`air-legend${layers.radar ? " above-radar" : ""}`}
     >
-      <LegendScale
-        label={t("airLegend")}
-        colors={AIR_COLORS}
-        steps={AIR_LEVELS.map((key) => t(key))}
-      />
+      {indexed && (
+        <LegendScale
+          label={t("airLegend")}
+          colors={AIR_COLORS}
+          steps={AIR_LEVELS.map((key) => t(key))}
+        />
+      )}
+      {sensors && (
+        <p className="air-note air-old-note">
+          <span className="air-swatch" style={{ backgroundColor: SENSOR_COLOR }} aria-hidden />
+          {t("airSensor")}
+        </p>
+      )}
       <p className="air-note">
-        {t("airLayerNote")}
-        {newest ? ` · ${t("airLatest", { time: formatTime(new Date(newest)) })}` : ""}
+        <span className="air-coverage">
+          {t("airHourlyNote")}
+          {newest ? " · " : ""}
+        </span>
+        {latest ? t("airLatest", { time: latest }) : null}
       </p>
       {someOld && (
         <p className="air-note air-old-note">

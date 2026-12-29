@@ -11,6 +11,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -42,7 +44,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
+import org.openwebmap.app.core.api.leavingFrom
 import org.openwebmap.app.core.api.quickestS
+import org.openwebmap.app.core.api.SharedTrips
+import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.cursor
+import org.openwebmap.app.core.api.planInSteps
+import org.openwebmap.app.core.api.sharedTripsOf
+import org.openwebmap.app.core.api.withPage
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
 import org.openwebmap.app.core.api.Geocoder
@@ -54,14 +63,18 @@ import org.openwebmap.app.core.api.AlongQuery
 import org.openwebmap.app.core.api.alongQuery
 import org.openwebmap.app.core.api.findDetours
 import org.openwebmap.app.core.api.ApiException
+import org.openwebmap.app.core.api.reachChoice
 import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.api.BikeTab
 import org.openwebmap.app.core.api.FlowSegment
 import org.openwebmap.app.core.api.nearbyPlaces
+import org.openwebmap.app.core.api.facilities
+import org.openwebmap.app.core.api.facilityTag
+import org.openwebmap.app.core.api.withFacilities
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
-import org.openwebmap.app.core.api.DepartureBoard
+import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.Found
@@ -79,13 +92,18 @@ import org.openwebmap.app.core.api.StreetPicture
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.api.StreetResult
+import org.openwebmap.app.core.api.TransitArea
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
 import org.openwebmap.app.core.api.TransitSearch
+import org.openwebmap.app.core.api.refreshMs
+import org.openwebmap.app.core.api.runsToAsk
+import org.openwebmap.app.core.api.toReach
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.api.alternativeBaselineS
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.insertIndex
 import org.openwebmap.app.core.api.searchAlongRoute
@@ -105,6 +123,8 @@ import org.openwebmap.app.core.place.OVERTURE_SOURCE
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.ListedKind
+import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.mediaQuery
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
@@ -147,10 +167,12 @@ import org.openwebmap.app.core.api.freshStatus
 import org.openwebmap.app.core.api.locationFor
 import org.openwebmap.app.core.api.namesOperator
 import org.openwebmap.app.core.api.placeFromLocation
-import org.openwebmap.app.core.api.sameCarPark
+import org.openwebmap.app.core.api.matchesParkingSite
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.nav.ParkedCar
+import org.openwebmap.app.core.nav.walkBackMin
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.LivePosition
 import org.openwebmap.app.core.live.LiveViewResult
@@ -167,22 +189,30 @@ import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
-import org.openwebmap.app.core.api.WeatherWarning
+import org.openwebmap.app.core.api.WarningsResponse
 import org.openwebmap.app.core.api.samplesAlong
 import org.openwebmap.app.core.api.ChargingPlace
 import org.openwebmap.app.core.api.ChargingStop
 import org.openwebmap.app.core.api.alongOf
 import org.openwebmap.app.core.api.battery
 import org.openwebmap.app.core.api.chargePlan
+import org.openwebmap.app.core.api.chargingPlaces
+import org.openwebmap.app.core.api.withChargingMinutes
 import org.openwebmap.app.core.api.planChargingStops
-import org.openwebmap.app.core.api.rangeCovers
+import org.openwebmap.app.core.api.coveredBy
+import org.openwebmap.app.core.api.stopShapeIndices
+import org.openwebmap.app.core.api.TripUse
+import org.openwebmap.app.core.api.warmthAlong
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.withLabel
+import org.openwebmap.app.core.model.findSaved
 import org.openwebmap.app.core.model.withSaved
 import org.openwebmap.app.core.model.withoutSaved
 import org.openwebmap.app.core.nav.Simulation
@@ -210,10 +240,12 @@ import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
 import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
-import org.openwebmap.app.core.text.parseTrack
+import org.openwebmap.app.core.importer.GpxTrack
+import org.openwebmap.app.core.importer.MAX_TRACK_M
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.zoneAt
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.openwebmap.app.core.text.directionsLink
@@ -261,9 +293,18 @@ import org.openwebmap.app.core.api.osmRef
 import org.openwebmap.app.core.api.reviewName
 import org.openwebmap.app.core.api.reviewable
 import org.openwebmap.app.core.api.signReview
+import org.openwebmap.app.core.importer.ImportChoice
+import org.openwebmap.app.core.importer.ImportItem
+import org.openwebmap.app.core.importer.ImportReview
+import org.openwebmap.app.core.importer.Imported
+import org.openwebmap.app.core.importer.PickedFile
+import org.openwebmap.app.core.importer.indexed
+import org.openwebmap.app.core.importer.isBareImport
+import org.openwebmap.app.core.importer.locate
+import org.openwebmap.app.core.importer.readFiles
 import org.openwebmap.app.core.text.MergedPlaces
 import org.openwebmap.app.core.text.mergePlaces
-import org.openwebmap.app.core.text.parsePlaces
+import org.openwebmap.app.core.text.namesInBothScripts
 import org.openwebmap.app.core.text.readTransfer
 import org.openwebmap.app.core.text.SavedCopy
 import org.openwebmap.app.core.text.SharedList
@@ -288,6 +329,12 @@ import org.openwebmap.app.core.text.parseCoordinates
 import org.openwebmap.app.core.text.findPlusCode
 import org.openwebmap.app.core.text.plusCodeSpot
 import org.openwebmap.app.core.api.firstSettlement
+import org.openwebmap.app.core.api.isTownOf
+import org.openwebmap.app.core.api.OpenPrice
+import org.openwebmap.app.core.api.PaidEnergy
+import org.openwebmap.app.core.api.TripPrices
+import org.openwebmap.app.core.api.boxAtStart
+import org.openwebmap.app.core.api.openPrice
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
@@ -303,8 +350,10 @@ import org.openwebmap.app.data.ThemeChoice
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.map.TRAFFIC_REFRESH_MS
 import org.openwebmap.app.map.TrafficFeed
+import org.openwebmap.app.nav.PhonePlan
 import org.openwebmap.app.data.normalizeServerUrl
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import androidx.annotation.StringRes
@@ -355,6 +404,14 @@ data class ReachUi(
     val minutes: Int = REACH_DEFAULT_MINUTES,
     val load: Load = Load.LOADING,
     val area: List<Rings> = emptyList(),
+    /** By public transport (`mode` is then the one for the other tabs): the time chosen to leave at, null: now. */
+    val transit: Boolean = false,
+    val time: Long? = null,
+    /** From when one leaves, for an hour, and where that gets one. */
+    val leaving: Long = 0,
+    val transitArea: TransitArea? = null,
+    /** What else than an error it was: a busy server, or one that doesn't know this yet. */
+    @param:StringRes val refusal: Int? = null,
 )
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
@@ -437,6 +494,8 @@ data class UiState(
     /** The list of saved places that SAVED_LIST shows. */
     val savedList: String? = null,
     val query: String = "",
+    /** Queries like "Köln Apotheke" whose Köln was found to be a town (`ParsedQuery.guess`). */
+    val townQueries: Set<String> = emptySet(),
     val results: List<Place> = emptyList(),
     val searchLoad: Load = Load.IDLE,
     /** The results are the phone's own (its downloaded regions), not the server's. */
@@ -457,7 +516,7 @@ data class UiState(
     /** Expanded "At this place", retained while looking at one of its results. */
     val directory: VenueDirectory? = null,
     /** The categories of the "nearby" list: one or more, chosen by their chips (web: `categories`). */
-    val categories: List<Category> = emptyList(),
+    val categories: List<ListedKind> = emptyList(),
     val categoryPlaces: List<Place> = emptyList(),
     val categoryLoad: Load = Load.IDLE,
     val categoryFromPhone: Boolean = false,
@@ -517,15 +576,13 @@ data class UiState(
     val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
     val itinerary: TransitItinerary? = null,
-    /**
-     * The route options of a trip opened from a link, for that trip only: they aren't stored as
-     * this device's (web: the options of a URL are not remembered until changed). Null: the
-     * settings' own.
-     */
+    /** The trip's options when they differ from the phone's, including edits made on this trip. */
     val linkOptions: RouteOptions? = null,
+    /** Fuel chosen for a different car on a shared trip. The phone's fuel belongs to its named car. */
+    val linkFuel: CarFuel? = null,
     /**
-     * Options imposed by a designed Tour or a two-wheeler intent stay with that trip even
-     * when edited. A shared directions link's options are taken over when changed.
+     * A designed Tour, a two-wheeler intent or a truck link that needs correction keeps its
+     * options on this trip even when edited. For other links the phone remembers just the edits.
      */
     val tripOnly: Boolean = false,
     /**
@@ -533,6 +590,8 @@ data class UiState(
      * last; it counts while start and destination are its ends (web: state.tsx `activeTrack`).
      */
     val track: List<LngLat>? = null,
+    /** Local GPX preview, separate from the route that directions may calculate. */
+    val gpxPreview: List<GpxTrack>? = null,
     /** The trip tools' fair places to meet (web: TripTools' MeetingPoint). */
     val meeting: List<MeetingPlace> = emptyList(),
     /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
@@ -556,7 +615,7 @@ data class UiState(
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
-    val routeWarnings: List<WeatherWarning> = emptyList(),
+    val routeWarnings: WarningsResponse? = null,
     /**
      * How long the trip takes in each mode, for the tabs ("CAR", "BIKE", "WALK", "TRANSIT"):
      * missing = not known (yet), null = no route that way (web: `useModeDurations`).
@@ -606,6 +665,8 @@ data class UiState(
     val measure: List<LngLat>? = null,
     /** "Add a missing place": its pin (web: state.tsx `addPlace`). */
     val addPlace: AddPlaceUi? = null,
+    /** "Move" on the parked car's card is on (web: parked.ts `moving`). */
+    val movingParked: Boolean = false,
     /** The traffic feeds and how fresh they are (the traffic panel); null until they came. */
     val trafficSources: SourcesResponse? = null,
     /** The last look at them failed. */
@@ -630,10 +691,17 @@ data class UiState(
     val takesCardStop: Boolean get() = overTrip && to != null && Panel.RENTALS !in stack
     /** What the panel shows: beside a small card still the trip. */
     val besideCard: UiState get() = if (tripCard) copy(stack = stack.dropLast(1)) else this
+    /** A tap on the map puts the parked car there (not from its small card, which doesn't say so). */
+    val movesCar: Boolean get() = movingParked && panel == Panel.PLACE && !tripCard && place?.id == PARKED_ID
     val visiblePlan: TransitPlan? get() = if (Panel.RENTALS in stack) rentals else transit
     val arrivalDeadline get() = tripTime.takeIf { arriveBy }
     val defaultTrip get() = transitSearch?.suggested?.takeIf { Panel.RENTALS !in stack } ?: visiblePlan?.groups?.firstOrNull()?.preferredTrip(arrivalDeadline) ?: visiblePlan?.walk
     val route: Route? get() = routes.getOrNull(selectedRoute)
+
+    /** The trip's points for `missedStops`: "Your location" and each round-trip point keep their slot. */
+    fun stopsToReach(roundTripPoint: String): List<LngLat?> =
+        listOf(from?.lngLat ?: routesFrom) + via.map { it.toReach(roundTripPoint) } + to?.lngLat
+
     val transit get() = transitSearch?.results
 
     /**
@@ -655,34 +723,32 @@ data class UiState(
         get() = track?.takeIf { t -> via.isEmpty() && from?.lngLat == t.first() && to?.lngLat == t.last() }
 
     /** The first of the list's categories (its panel is open with at least one). */
-    val category: Category? get() = categories.firstOrNull()
+    val category: ListedKind? get() = categories.firstOrNull()
 
     /** Notable places first: only where people choose (restaurants, sights), not for a cash machine. */
     val categoryRanked: Boolean get() = categories.isNotEmpty() && categories.all { it.ranked }
 
     /** The places that pass the hours and plug filters: what the tag chips are made from. */
-    val categoryFilterBase: List<Place>
-        get() = if (nearbyHours == null && chargerFilters.isEmpty()) categoryPlaces
-        else {
-            val at = nearbyHours?.at()
-            categoryPlaces.filter { p ->
-                (at == null || p.isOpenAt(at)) &&
-                    // the plug filters are the charging stations': the other kinds stay
-                    (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
-            }
+    fun categoryFilterBase(now: Long): List<Place> {
+        if (nearbyHours == null && chargerFilters.isEmpty()) return categoryPlaces
+        val at = nearbyHours?.at(now)
+        return categoryPlaces.filter { p ->
+            (at == null || (p.facility?.report?.working != false && p.isOpenAt(at))) &&
+                // the plug filters are the charging stations': the other kinds stay
+                (chargerFilters.isEmpty() || Category.CHARGING !in categories || !chargingRow(p, categories) || matchesCharger(p.tags, chargerFilters))
         }
+    }
 
     /** Keep distance order for fitting the map to the nearest visible places. */
-    val categoryFiltered: List<Place>
-        get() = categoryFilterBase.let { base -> if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) } }
+    fun categoryFiltered(base: List<Place>): List<Place> =
+        if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) }
 
     /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
-    val categoryShown: List<Place>
-        get() {
-            val shown = categoryFiltered
-            val at = categoryAt
-            return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
-        }
+    fun categoryShown(base: List<Place>): List<Place> {
+        val shown = categoryFiltered(base)
+        val at = categoryAt
+        return if (categoryRanked && !nearestFirst && at != null) byRelevance(shown, { it.tags }, { distanceM(at, it.lngLat) }) else shown
+    }
 }
 
 enum class LiveViewStatus { LOADING, LIVE, ENDED, INVALID, OTHER_SERVER }
@@ -701,9 +767,15 @@ enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
 
 /**
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
- * total). `source`: the charging feed's id ("bfe"), for the list's credit line.
+ * total). `source`: the charging feed's id ("bfe") or the parking credit including its publisher.
  */
-data class LiveCount(val free: Int, val total: Int?, val parking: Boolean, val source: String? = null)
+data class LiveCount(
+    val free: Int,
+    val total: Int?,
+    val parking: Boolean,
+    val source: String? = null,
+    val standardSpacesFor: String? = null,
+)
 
 /**
  * A gas station's price in the list: its own (`station`'s, with its publisher `feed` unless it
@@ -732,11 +804,9 @@ data class PlaceLive(
     val fuelMax: FuelMaxPrices? = null,
 )
 
-/** The parked car as a place to show and go to (its id "parking", as the web app's). */
+/** The parked car as a place to show and go to. */
 fun parkedPlace(parked: ParkedCar, name: String, since: String) =
     Place(id = PARKED_ID, name = name, lngLat = parked.lngLat, address = since, category = "amenity=parking")
-
-const val PARKED_ID = "parking"
 
 fun isChargingStation(place: Place) = place.category == "amenity=charging_station"
 
@@ -744,29 +814,35 @@ fun isChargingStation(place: Place) = place.category == "amenity=charging_statio
 const val TRANSIT_TAB = "TRANSIT"
 
 /** A charging station of a "nearby" list (with charging alone: every row). */
-fun chargingRow(place: Place, categories: List<Category>) =
+fun chargingRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.CHARGING) || (Category.CHARGING in categories && isChargingStation(place))
 
 /** A car park of a "nearby" list (with parking alone: every row). */
-fun parkingRow(place: Place, categories: List<Category>) =
+fun parkingRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.PARKING) || (Category.PARKING in categories && isCarPark(place))
 
 /** A gas station of a "nearby" list (with gas stations alone: every row). */
-fun fuelRow(place: Place, categories: List<Category>) =
+fun fuelRow(place: Place, categories: List<ListedKind>) =
     categories == listOf(Category.FUEL) || (Category.FUEL in categories && isFuelStation(place))
 
-fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("mobidata-bw:")
+fun isCarPark(place: Place) = place.category == "amenity=parking" || place.id.startsWith("rdw:") || place.id.startsWith("gent:") || place.id.startsWith("vdl:") || place.id.startsWith("city:") || place.id.startsWith("mobidata-bw:")
 
 /**
  * Charging stops for `route` (web: EvStops.tsx). `LOADING`: being looked for; `DONE` with
  * `stops` null: no fast charger found for part of the route; `ERROR`: the chargers could not
- * be looked up. `needed` false: the range covers the trip.
+ * be looked up. `needed` false: the range covers the trip. `ready`: heights and weather have
+ * answered, or won't. Before that `trip` is of a flat road at 10°.
  */
-data class EvPlan(val route: Route, val needed: Boolean, val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null, val charged: List<ChargingPlace> = emptyList()) {
+data class EvPlan(
+    val route: Route, val trip: TripUse, val needed: Boolean, val ready: Boolean = false,
+    val load: Load = Load.LOADING, val stops: List<ChargingStop>? = null, val charged: List<ChargingPlace> = emptyList(),
+) {
     // Keep the range warning when its route stays on screen. An empty list means the
     // driver's own waypoints already cover the route, independent of the station feed.
+    // Heights and weather that haven't answered won't any more.
     fun withoutServerSuggestions() =
-        if (!needed || stops?.isEmpty() == true) this else copy(load = Load.ERROR, stops = null)
+        if (!needed || stops?.isEmpty() == true) copy(load = Load.DONE, ready = true)
+        else copy(load = Load.ERROR, stops = null, ready = true)
 }
 
 /** How often the rain radar's frames are asked for again (web: RadarLayer.tsx REFRESH_MS). */
@@ -787,6 +863,9 @@ data class RadarUi(val frames: RadarFrames? = null, val failed: Boolean = false,
 /** How often the air quality layer's stations are asked for again (web: AirQualityLayer.tsx REFRESH_MS). */
 const val AIR_REFRESH_MS = 15 * 60_000L
 
+/** As on the warnings layer, ask again when the service next checks MeteoAlarm. */
+private const val WARNINGS_REFRESH_MS = 4 * 60_000L
+
 /**
  * The air quality layer while it is on: the stations (null: on their way, or `failed`) and
  * when they were last asked for (what "old" is measured from, also after a failed refresh:
@@ -800,6 +879,12 @@ internal val ROUTE_PANELS = setOf(Panel.DIRECTIONS, Panel.STEPS, Panel.RENTALS, 
 /** The reachable area's colours and the measured line's (web: ReachPanel.tsx, MeasureTool.tsx). */
 private const val REACH_FILL = "#16a34a"
 private const val REACH_LINE = "#15803d"
+
+/** One area lies in the other (the closer, the darker), each with its minutes on the edge: not by colour alone. */
+private fun reachSketch(step: TransitArea.Step, minutes: Int, label: String): List<Sketch> =
+    step.polygons.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE, width = if (step.minutes < minutes) 1f else 2f) } +
+        Sketch.Label(step.label, label, "reach", REACH_LINE)
+
 private const val MEASURE_COLOR = "#111827"
 
 sealed interface CameraCommand {
@@ -853,16 +938,15 @@ data class PlaceExtras(
     val downloaded: PlaceDescription? = null,
     val forecast: Forecast? = null,
     /** Official weather warnings at the place. */
-    val warnings: List<WeatherWarning> = emptyList(),
+    val warnings: WarningsResponse? = null,
     /** The air quality at the nearest measuring station. */
     val air: AirQuality? = null,
     /** Live availability of a charging station, free spaces of a car park. */
     val live: PlaceLive = PlaceLive(),
     /** Open reviews (Mangrove); null: none asked for, or no answer. */
     val reviews: ReviewsResponse? = null,
-    val departures: DepartureBoard? = null,
-    /** The board could not be asked for again: its times are of a while ago. */
-    val departuresStale: Boolean = false,
+    /** What was just published here, in words (a string resource): it stands alone until the new list is there. */
+    val reviewDone: Int? = null,
     /** The shops and services inside a venue ("At this place"); null: none, or not a venue. */
     val inside: Inside? = null,
 ) {
@@ -994,6 +1078,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+
+    /** Earlier and later connections, for both lists. */
+    private val transitPages = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job))
     private var rentalJob: Job? = null
     private var modeComparison: ModeComparison? = null
     private var modeTimesJob: Job? = null
@@ -1106,9 +1193,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun loadAirStations() {
         val stations = c.placeInfo.airStations()
-        // a refresh that fails keeps the stations there are
+        // Keep indexed stations on failure. Sensors require a current grant.
         _air.update {
-            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(failed = it.stations == null, atMs = now())
+            if (stations != null) AirUi(stations, failed = false, atMs = now()) else it.copy(
+                stations = it.stations?.filter { station -> station.monitorId == null },
+                failed = true, atMs = now(),
+            )
         }
     }
 
@@ -1117,12 +1207,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The weather warnings layer (WarningsLayer.kt). */
     val warnings = WarningsFeed(c.placeInfo, viewModelScope, c.compute, ::now)
 
+    /** The wind or temperature layer (ForecastLayer.kt). */
+    val forecast = ForecastFeed(c.placeInfo, viewModelScope, c.compute, ::now)
+
+    private val started = MutableStateFlow(false)
+
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
-        started = true
+        started.value = true
+        followWalk()
         resumeLiveViewer()
         val at = _air.value.atMs
         // (0: the first answer is still on its way)
@@ -1130,7 +1226,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onStopped() {
-        started = false
+        started.value = false
+        walkJob?.cancel()
         liveJob?.cancel()
     }
 
@@ -1163,7 +1260,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         else c.computeForServer(server) { c.serverGeocoder.reverse(at) }
         // formatAddress omits the result's own name. Restore a street, never a business.
         val street = found?.name?.takeIf { found.kind == "street" && it != "?" && found.address?.contains(it) != true }
-        listOfNotNull(street, found?.address).joinToString(", ").ifEmpty { null }
+        namesInBothScripts(listOfNotNull(street, found?.address).joinToString(", "), emptyList(), found?.country).ifEmpty { null }
     } catch (_: ApiException) {
         null
     }
@@ -1177,7 +1274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             if (panel == Panel.DIRECTIONS) it.copy(
                 stack = it.stack.filterNot { p -> p in ROUTE_PANELS } + panel, collapsed = false,
-                rentals = null, rentalLoad = Load.IDLE,
+                gpxPreview = null, rentals = null, rentalLoad = Load.IDLE,
             ) else it.copy(stack = it.stack.filterNot { p -> p == panel } + panel, collapsed = false)
         }
     }
@@ -1215,6 +1312,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             loadCategory(categories, place, at, zoom, fit = true)
             return true
         }
+        // from the list with shared bikes to where one was in the first one (web: its own history page)
+        if (s.panel == Panel.DIRECTIONS && s.transitSearch?.sharing?.from != null) {
+            updateSharing { it.copy(from = null) }
+            _ui.update { it.copy(collapsed = false) }
+            return true
+        }
         if (s.stack.size <= 1) return false
         val left = s.panel
         if (left == Panel.SEARCH) closeSearch()
@@ -1230,10 +1333,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // (and the Tours designed to it)
                 Panel.PLACE -> next.copy(place = null, placeExtras = PlaceExtras(), tourDesign = null)
                 Panel.DIRECTIONS -> next.copy(
+                    gpxPreview = null,
                     routes = emptyList(), routeLoad = RouteLoad.IDLE, incidents = emptyList(), along = null, to = null, from = null,
                     modeTimes = emptyMap(), modeTimesFor = null,
                     via = emptyList(), transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
-                ).let { n -> if (n.tripOnly) n.copy(linkOptions = null, tripOnly = false) else n }
+                    linkOptions = null, linkFuel = null, tripOnly = false,
+                )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.RENTALS -> next.copy(rentals = null, rentalLoad = Load.IDLE)
                 Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
@@ -1267,9 +1372,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Back from one of a category's places. If the list is about to fit
         // its final rows, let that be the only camera move.
         if (left == Panel.PLACE && _ui.value.panel == Panel.CATEGORY && pendingFeed?.fitAtGesture != userGestures) {
-            val now = _ui.value
-            val center = now.near?.lngLat
-            val shown = now.categoryFiltered
+            val state = _ui.value
+            val center = state.near?.lngLat
+            val shown = state.categoryFiltered(state.categoryFilterBase(now()))
             if (shown.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(shown.take(12).map { it.lngLat } + listOfNotNull(center))))
         }
         // back from one connection: all of them in view again
@@ -1280,6 +1385,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPreview() {
         modeComparison = null
         routeJob?.cancel()
+        transitPages.coroutineContext.cancelChildren()
         rentalJob?.cancel()
         modeTimesJob?.cancel()
         incidentsJob?.cancel()
@@ -1301,7 +1407,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // everything of the panels goes; what the map is drawn from does not change with them
         _ui.update {
             UiState(
-                following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
+                sidePanel = it.sidePanel, following = it.following, offline = it.offline, canGoOnline = it.canGoOnline,
                 offlineMap = it.offlineMap, offlineCovered = it.offlineCovered,
                 offlineAvailable = it.offlineAvailable, offlineLoad = it.offlineLoad, liveView = it.liveView,
                 trafficCountries = it.trafficCountries,
@@ -1315,7 +1421,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _imagery = MutableStateFlow<ImageryNote?>(null)
 
-    /** Whose aerial photos are in view, while the satellite map shows. */
+    val unmeteredWifi = c.connectivity.unmeteredWifi
+    private var groundColours = false
+
+    fun setGroundColours(enabled: Boolean) {
+        if (groundColours == enabled) return
+        groundColours = enabled
+        refreshImagery()
+    }
+
+    /** Whose aerial photos are in view, including the colours under the tilted map. */
     val imageryNote: StateFlow<ImageryNote?> = _imagery.asStateFlow()
     private var imageryJob: Job? = null
 
@@ -1325,14 +1440,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val bounds = viewBounds
         // also while someone's live location is watched (ADR 0009): the aerial tiles of the view
         // come from the places service as well, so asking for their publishers tells it nothing new
-        if (prefs.value.baseLayer != BaseLayer.SATELLITE || _ui.value.offline || bounds == null) {
+        val ground = prefs.value.baseLayer == BaseLayer.MAP
+        if ((ground && !groundColours) || _ui.value.offline || bounds == null) {
             _imagery.value = null
             return
         }
         val zoom = viewZoom
         val tilted = viewTilted
         imageryJob = viewModelScope.launch {
-            imageryNotes(c.http, bounds, zoom, tilted).collect { _imagery.value = it }
+            imageryNotes(c.http, bounds, zoom, tilted, ground).collect {
+                _imagery.value = it.takeUnless { ground && it.credits.isEmpty() }
+            }
         }
     }
 
@@ -1505,7 +1623,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new share (a new link) as long as the one that ended. */
     fun shareLiveAgain() = startLive(c.live.lastMinutes)
 
-    private var started = false
     private var liveJob: Job? = null
 
     /** Where the map was before it went to the shared position: back there on closing. */
@@ -1536,7 +1653,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun resumeLiveViewer() {
         val view = _ui.value.liveView ?: return
         val link = view.link ?: return
-        if (!started || (view.status != LiveViewStatus.LOADING && view.status != LiveViewStatus.LIVE)) return
+        if (!started.value || (view.status != LiveViewStatus.LOADING && view.status != LiveViewStatus.LIVE)) return
         liveJob?.cancel()
         liveJob = viewModelScope.launch {
             var centred = view.position != null
@@ -1659,7 +1776,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** `near`: a search around that place (from its card), not around where the map looks. */
     fun openSearch(target: SearchTarget = SearchTarget.EXPLORE, near: Place? = null, shared: Incoming.SharedDirections? = null) {
         closeSearch()
-        _ui.update { it.copy(searchTarget = target, query = "", results = emptyList(), searchLoad = Load.IDLE, near = near, sharedDirections = shared) }
+        _ui.update { it.copy(searchTarget = target, query = "", townQueries = emptySet(), results = emptyList(), searchLoad = Load.IDLE, near = near, sharedDirections = shared) }
+        // the words of the kinds of place, before the first key
+        viewModelScope.launch(Dispatchers.Default) { kindWords(c.strings.language) }
         push(Panel.SEARCH)
     }
 
@@ -1726,10 +1845,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // nearest stores first (the "all locations" list is the web's so far); a short plus
                 // code's town is a place, not a chain
                 val found = findSuggestions(request, byName = town == null) { geocoder ->
-                    val parsed = parseQuery(query)
+                    val parsed = parseQuery(query, kindWords(c.strings.language))
                     val text = town ?: if (parsed.intent?.location != null) query else parsed.searchText
                     c.ensureServer(request.server)
-                    geocoder.find(text, request.center, request.zoom, brands = town == null)
+                    coroutineScope {
+                        // "Köln Apotheke": Köln is the town and no place has that name (web: PlaceInput)
+                        val place = parsed.guess?.location?.takeIf { town == null && _ui.value.searchTarget == SearchTarget.EXPLORE }?.let { location ->
+                            async {
+                                runCatching { geocoder.find(location, request.center, request.zoom, limit = 1).places.firstOrNull() }
+                                    .getOrElse { if (it is CancellationException) throw it else null }
+                            }
+                        }
+                        geocoder.find(text, request.center, request.zoom, brands = town == null).also { found ->
+                            val isTown = place != null && isTownOf(place.await(), parsed.guess.location, query, found.places)
+                            if (isTown) _ui.update { it.copy(townQueries = it.townQueries + query) }
+                        }
+                    }
                 }
                 if (plus == null || town == null) found else {
                     val places = listOfNotNull(firstSettlement(found.places)?.let { t -> plusCodeSpot(plus.code, t.lngLat)?.let { plusCodePlace(plus.code, it, t) } })
@@ -1826,27 +1957,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         loadPlaceExtras(place)
         placeJob?.cancel()
+        // imported from another app's file, which has no more than a name and a position: the place
+        // of the index that it is, with its opening hours, takes the bookmark over
+        if (isBareImport(place) && c.places.places.value.saved.any { it.place.id == place.id }) {
+            resolveCard(place, updateSaved = true) { c.geocoder.indexed(place) ?: if (place.address == null) addressed(place) else null }
+            return
+        }
         // a POI tapped on the map or a pin: fill in what the search index knows about it
         if (lookupAddress && place.address == null && place.osmId == null && !place.id.startsWith("poi:")) {
             placeJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForServer(c.settings.serverUrl) { c.geocoder.reverse(place.lngLat) }
+                    c.computeForServer(c.settings.serverUrl) { addressed(place) }
                 } catch (_: ApiException) {
                     null
                 } ?: return@launch
-                _ui.update {
-                    if (it.place?.id != place.id) it
-                    // (a house's name is its street and number, which the address begins with)
-                    else it.copy(place = place.copy(address = listOfNotNull(found.name.takeIf { n -> n != "?" && n != place.name && found.address?.contains(n) != true }, found.address).joinToString(", ")))
-                }
+                _ui.update { if (it.place?.id != place.id) it else it.copy(place = found) }
             }
         }
     }
 
+    /** The place with the address of where it is. */
+    private suspend fun addressed(place: Place): Place? {
+        val found = c.geocoder.reverse(place.lngLat) ?: return null
+        // (a house's name is its street and number, which the address begins with)
+        val name = found.name.takeIf { it != "?" && it != place.name && found.address?.contains(it) != true }
+        return place.copy(address = listOfNotNull(name, found.address).joinToString(", "), country = place.country ?: found.country)
+    }
+
     private var extrasJob: Job? = null
+
+    private var reviewsJob: Job? = null
     private var placePoint: LngLat? = null
     private var weatherJob: Job? = null
     private var placeAirJob: Job? = null
+    private var placeAirRefreshAt = 0L
+    private var placeForecastAskedAt = 0L
 
     /** The window's layout changed (OwmScreen). */
     fun setSidePanel(beside: Boolean) = _ui.update { it.copy(sidePanel = beside) }
@@ -1857,6 +2002,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPlaceLoading() {
         placeJob?.cancel()
         extrasJob?.cancel()
+        reviewsJob?.cancel()
         weatherJob?.cancel()
         placeAirJob?.cancel()
         placePoint = null
@@ -1937,20 +2083,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         extrasJob?.cancel()
+        reviewsJob?.cancel()
         val from = placePoint?.takeIf { server == previous.server && (sameId || previous.id == resolvedFrom?.id) }
         placePoint = place.lngLat
         val sameWeather = from != null && c.placeInfo.sameWeatherPoint(from, place.lngLat)
         val sameAir = from != null && c.placeInfo.sameAirPoint(from, place.lngLat)
-        if (!sameWeather) weatherJob?.cancel()
-        if (!sameAir) placeAirJob?.cancel()
+        if (!sameWeather) {
+            weatherJob?.cancel()
+            placeForecastAskedAt = now()
+        }
+        if (!sameAir) {
+            placeAirJob?.cancel()
+            placeAirRefreshAt = 0L
+        }
         val extras = PlaceExtras(
             id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
             inside = _ui.value.directory?.takeIf { it.venue.id == place.id }?.inside,
-            warnings = if (sameWeather) previous.warnings else emptyList(),
+            warnings = if (sameWeather) previous.warnings else null,
             air = if (sameAir) previous.air else null,
         )
         _ui.update { it.copy(placeExtras = extras) }
-        if (place.isMyLocation) return
+        // (nothing about the parked car's spot is asked of the server)
+        if (place.isMyLocation || place.id == PARKED_ID) return
         fun put(change: (PlaceExtras) -> PlaceExtras) = _ui.update {
             if (it.placeExtras.id == place.id) it.copy(placeExtras = change(it.placeExtras)) else it
         }
@@ -1964,13 +2118,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.computeForServer(server) { c.placeInfo.forecast(place.lngLat) }?.let { f -> atSpot { it.copy(forecast = f) } }
             }
             launch {
-                val warnings = c.computeForServer(server) { c.placeInfo.warnings(listOf(place.lngLat)) }
-                if (warnings.isNotEmpty()) atSpot { it.copy(warnings = warnings) }
+                watchWarnings(Panel.PLACE, server, { listOf(place.lngLat) }) { found ->
+                    atSpot { it.copy(warnings = found) }
+                }
             }
         }
-        if (!sameAir) placeAirJob = viewModelScope.launch {
-            c.computeForServer(server) { c.placeInfo.air(place.lngLat) }?.let { a -> atSpot { it.copy(air = a) } }
-        }
+        if (!sameAir && !c.offlineActive) loadPlaceAir(place.lngLat, server)
+        if (reviewable(place) && !c.offlineActive) loadReviews(place, server)
         extrasJob = viewModelScope.launch {
             // a dropped pin has no photos of its own (nearby ones would be of something else)
             if (!place.isPin) {
@@ -1982,9 +2136,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     showCardMedia(place, server, pendingMedia ?: placeMedia(place, server), ::put)
                 }
             }
-            if (reviewable(place) && !c.offlineActive) launch {
-                c.computeForServer(server) { c.placeInfo.reviews(place) }?.let { r -> put { it.copy(reviews = r) } }
-            }
             // (the phone's offline index has no venue outlines)
             if (extras.inside == null && isVenue(place) && !c.offlineActive) {
                 launch { c.computeForServer(server) { runCatching { c.geocoder.inside(place) }.getOrNull() }?.let { i -> put { it.copy(inside = i) } } }
@@ -1993,6 +2144,59 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Also cancel a request started on the index worker if this card closes
         // before the UI coroutine has had a chance to start consuming it.
         if (pendingMedia != null) extrasJob?.invokeOnCompletion { pendingMedia.cancel() }
+    }
+
+    /** Like the first request, a refresh belongs to the spot even if its label resolves. */
+    private fun loadPlaceAir(point: LngLat, server: String) {
+        placeAirRefreshAt = now() + AIR_REFRESH_MS
+        placeAirJob = viewModelScope.launch {
+            val reply = c.computeForServer(server) { c.placeInfo.air(point) } ?: return@launch
+            val air = reply.air?.takeIf { it.expiresAt > now() }
+            _ui.update { it.copy(placeExtras = it.placeExtras.copy(air = air)) }
+        }
+    }
+
+    /** While the card is visible, expire readings even offline or during a slow refresh. */
+    suspend fun followPlaceAir(place: Place, server: String) = coroutineScope {
+        if (place.isMyLocation || place.id == PARKED_ID) return@coroutineScope
+        launch {
+            ui.map { it.placeExtras.air }.distinctUntilChanged().collectLatest { air ->
+                if (air == null) return@collectLatest
+                delay(air.expiresAt - now())
+                _ui.update { if (it.placeExtras.air == air) it.copy(placeExtras = it.placeExtras.copy(air = null)) else it }
+            }
+        }
+        c.offlineActiveChanges.collectLatest { offline ->
+            if (offline) return@collectLatest
+            while (true) {
+                delay(placeAirRefreshAt - now())
+                if (placePoint != place.lngLat || _ui.value.placeExtras.id != place.id || server != c.settings.serverUrl) return@collectLatest
+                placeAirJob?.cancel()
+                loadPlaceAir(place.lngLat, server)
+            }
+        }
+    }
+
+    /** The first request belongs to the spot. Only a visible place panel keeps asking (max-age=900). */
+    suspend fun followPlaceForecast(place: Place, server: String) {
+        if (place.isMyLocation || place.id == PARKED_ID) return
+        while (true) {
+            delay((placeForecastAskedAt + 15 * 60_000L - now()).coerceAtLeast(0))
+            val fresh = if (c.offlineActive) null else c.computeForServer(server) { c.placeInfo.forecast(place.lngLat) }
+            if (placePoint != place.lngLat || _ui.value.placeExtras.id != place.id) return
+            placeForecastAskedAt = now()
+            // On failure the card can still use the remaining hours of the last answer.
+            if (fresh != null) _ui.update { it.copy(placeExtras = it.placeExtras.copy(forecast = fresh)) }
+        }
+    }
+
+    /** Asks for the open reviews of the open card. An earlier question's answer no longer counts. */
+    private fun loadReviews(place: Place, server: String) {
+        reviewsJob?.cancel()
+        reviewsJob = viewModelScope.launch {
+            val reviews = c.computeForServer(server) { c.placeInfo.reviews(place) } ?: return@launch
+            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = reviews)) else it }
+        }
     }
 
     private val _indoorLevel = Channel<String>(capacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -2019,8 +2223,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
-    /** Road types, surfaces and traffic lights of a route; null offline or when unknown. */
+    /** Of the last car route: its chart and the plan for an electric car want the same answer. */
+    private class Traced(val line: List<LngLat>, val stops: List<Int>, val server: String, val answer: Deferred<RoadBreakdown?>)
+    private var traced: Traced? = null
+
+    /** Road types, surfaces, heights and traffic lights of a route; null offline or when unknown. */
     suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
+        if (route.mode != TravelMode.CAR) return traceRoads(route, server, hikeDifficulty)
+        val stops = stopShapeIndices(route.maneuvers)
+        val asked = traced?.takeIf { it.line === route.shape && it.stops == stops && it.server == server && !it.answer.isCancelled }
+            ?: Traced(route.shape, stops, server, viewModelScope.async { traceRoads(route, server) }).also {
+                traced?.answer?.cancel()
+                traced = it
+            }
+        // (no answer: the next one to ask tries again)
+        return asked.answer.await().also { if (it == null && traced === asked) traced = null }
+    }
+
+    private suspend fun traceRoads(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
         if (c.offlineActive) return null
         return try {
             c.computeForServer(server) { c.router.roadBreakdown(route, hikeDifficulty) }
@@ -2089,15 +2309,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             android.util.Log.w("OpenWebMap", "review not signed", e)
             return false
         }
-        return publishReview(place, jwt)
+        return publishReview(place, jwt, R.string.reviewThanks)
     }
 
-    /** A signed review, edit or deletion: published, then the place's reviews are asked for again. */
-    private suspend fun publishReview(place: Place, jwt: String): Boolean {
+    /**
+     * A signed review, edit or deletion: published, then the card says so (`done`) and asks for the
+     * place's reviews again. The old list goes at once: it would contradict the message.
+     */
+    private suspend fun publishReview(place: Place, jwt: String, done: Int): Boolean {
         if (!c.placeInfo.publishReview(jwt)) return false
         osmRef(place)?.let { c.reviewKeys.rememberRated(it) }
         c.placeInfo.forgetSummary(place)
-        c.placeInfo.reviews(place)?.let { r -> _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(reviews = r)) else it } }
+        val extras = _ui.value.placeExtras
+        if (extras.id == place.id) {
+            _ui.update { it.copy(placeExtras = it.placeExtras.copy(reviews = null, reviewDone = done)) }
+            loadReviews(place, extras.server)
+        }
         return true
     }
 
@@ -2111,12 +2338,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun editReview(place: Place, edit: ReviewEdit, change: ReviewChange): EditResult {
         val jwt = signedWith(edit.review) { key -> signEdit(edit.review.id, edit.original, change, key, prefs.value.serverUrl, System.currentTimeMillis()) }
             .getOrElse { return EditResult.FAILED } ?: return EditResult.UNCHANGED
-        return if (publishReview(place, jwt)) EditResult.PUBLISHED else EditResult.FAILED
+        return if (publishReview(place, jwt, R.string.reviewChanged)) EditResult.PUBLISHED else EditResult.FAILED
     }
 
     suspend fun deleteReview(place: Place, review: OwnReview): Boolean {
         val jwt = signedWith(review) { key -> signDeletion(review.id, key, prefs.value.serverUrl, System.currentTimeMillis()) }.getOrElse { return false }
-        return publishReview(place, jwt)
+        return publishReview(place, jwt, R.string.reviewDeleted)
     }
 
     private suspend fun <T> signedWith(review: OwnReview, sign: (ReviewKey) -> T): Result<T> = withContext(Dispatchers.IO) {
@@ -2207,21 +2434,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /**
-     * The departures of a stop's card. The card asks while it is on the screen, again every
-     * minute (`PlacePanel`): a board that was right when the card was opened shows trains that
-     * have left.
-     */
-    suspend fun refreshDepartures(place: Place, server: String) {
-        val board = try {
-            c.computeForServer(server) { c.transit.departures(place.lngLat) }
-        } catch (_: TransitException) {
-            // the board that is there (or none) rather than an error on a place card; what is
-            // still shown of it is said to be of a while ago
-            _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departuresStale = it.placeExtras.departures != null)) else it }
-            return
-        }
-        _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(departures = board, departuresStale = false)) else it }
+    /** The rows of a stop's board; null: no answer. */
+    suspend fun board(at: LngLat, server: String, query: BoardQuery): List<Departure>? = try {
+        c.computeForServer(server) { c.transit.board(at, query) }
+    } catch (_: TransitException) {
+        null
     }
 
     suspend fun tripStops(departure: Departure, server: String): TripStops? = try {
@@ -2230,8 +2447,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         null
     }
 
+    /**
+     * Keeps the open connection up to date while its panel is on the screen: about one small
+     * request a minute for each ride still to come (web: LiveTrip.tsx `useLiveTrips`).
+     */
+    suspend fun followTrip(found: TransitItinerary) {
+        while (true) {
+            val server = _ui.value.routeServer ?: return
+            val known = _ui.value.transitSearch?.live(found) ?: return
+            if (runsToAsk(known.trip, now(), known.at).isEmpty()) return
+            delay((known.askedAt + refreshMs(known.trip, now()) - now()).coerceAtLeast(0))
+            val live = c.computeForServer(server) { c.transit.refresh(known, now()) }
+            _ui.update {
+                // (a new search meanwhile has its own)
+                val search = it.transitSearch?.takeIf { s -> s.live(found).trip === known.trip } ?: return@update it
+                it.copy(transitSearch = search.copy(live = search.live + (found.id to live)))
+            }
+        }
+    }
+
+    /** Lets [followTrip] ask at once when it starts again. */
+    fun retryTrip(found: TransitItinerary) = _ui.update {
+        val search = it.transitSearch ?: return@update it
+        it.copy(transitSearch = search.copy(live = search.live + (found.id to search.live(found).copy(askedAt = 0))))
+    }
+
     /** The time of day (see `AppContainer.clock`). */
     fun now(): Long = c.clock()
+
+    /** One clock for all visible opening hours. A new foreground subscription reads it immediately. */
+    val openingMinutes by lazy {
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                val at = now()
+                val elapsed = at % 60_000
+                emit(at - elapsed)
+                delay(60_000 - elapsed)
+            }
+        }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+    }
 
     /** A photo of a place card; null if it can't be had. */
     suspend fun photo(path: String, maxPx: Int, server: String) = c.images.load(path, maxPx, server)
@@ -2260,6 +2514,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (nav.value != null) return
         if (_ui.value.measure != null) return measureAdd(at)
         if (_ui.value.panel == Panel.ADD_PLACE) return moveAddPlace(at)
+        if (_ui.value.movesCar) return moveParked(at)
         showPlace(pin(at), moveMap = false)
     }
 
@@ -2369,10 +2624,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** `near`: around that place (from its card or a search around it), not around the view. */
     fun openCategory(
-        category: Category,
+        category: ListedKind,
         near: Place? = null,
         ask: NearbyAsk? = null,
-        also: List<Category> = emptyList(),
+        also: List<ListedKind> = emptyList(),
         /** The search said "nearest" ("nächste Apotheke"): nearest first, not notable first. */
         nearest: Boolean = false,
     ) {
@@ -2451,7 +2706,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * that list. (A second search of the area keeps it: Back skips the areas in between, where
      * the web app has a history entry for each.)
      */
-    private var areaFrom: Pair<Place, List<Category>>? = null
+    private var areaFrom: Pair<Place, List<ListedKind>>? = null
 
     /** A search answered entirely on the phone still describes this area after a server change. */
     private fun UiState.withoutServerList(): UiState {
@@ -2464,7 +2719,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Adds a category to the list or takes it out (web: `toggleCategory`); none: "choose one". */
-    fun toggleCategory(category: Category) {
+    fun toggleCategory(category: ListedKind) {
         val s = _ui.value
         val (center, zoom) = categoryCenter ?: return
         val categories = if (category in s.categories) s.categories - category else s.categories + category
@@ -2504,7 +2759,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
 
-    private fun loadCategory(categories: List<Category>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
+    private fun loadCategory(categories: List<ListedKind>, near: Place?, center: LngLat, zoom: Double, fit: Boolean) {
         categoryJob?.cancel()
         val gesturesBefore = userGestures
         val server = c.settings.serverUrl
@@ -2516,7 +2771,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val state = _ui.value
                 val (answer, feedRadiusKm) = c.computeForServer(server) {
                     val ask = state.nearbyAsk
-                    val at = state.nearbyHours?.at()
+                    val at = state.nearbyHours?.at(now())
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
                         hasIndex = c.offlineSearch.available().isNotEmpty(),
@@ -2542,7 +2797,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         categoryAt = center, categoryParkingCachedOnly = cachedParking)
                 }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
-                val fitTo = _ui.value.categoryFiltered
+                val fitTo = _ui.value.run { categoryFiltered(categoryFilterBase(now())) }
                 if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
                     _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 }
@@ -2563,6 +2818,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(chargerFilters = if (filter in it.chargerFilters) it.chargerFilters - filter else it.chargerFilters + filter)
     }
 
+    fun setChargerFilters(filters: Set<ChargerFilter>) = _ui.update { it.copy(chargerFilters = filters) }
+
     /** Ask again: the radius may change when the user changes or clears the time. */
     fun setNearbyHours(hours: NearbyHours?) {
         _ui.update { it.copy(nearbyHours = hours) }
@@ -2581,10 +2838,98 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNearestFirst(on: Boolean) = _ui.update { it.copy(nearestFirst = on) }
 
+    // ---- the parked car (web: parking/parked.ts) ---------------------------------------------
+
+    /** For its card: whether the reminder can come, and on the minute. */
+    val parkingReminder get() = c.parkingReminder
+
+    fun parkingEnds(): Boolean = prefs.value.parked?.untilMs?.let { it > now() } == true
+
+    private fun parkedNow(): Place? = prefs.value.parked?.let { car ->
+        val app = getApplication<Application>()
+        val since = clockSpan(app, car.atMs, java.time.ZoneId.systemDefault(), now = now())
+        parkedPlace(car, app.getString(org.openwebmap.app.R.string.parkedCar), app.getString(org.openwebmap.app.R.string.parkedSince, since))
+    }
+
+    /** "I parked here": a new spot, without the last one's note and end. */
+    fun parkHere(at: LngLat) {
+        c.settings.update { it.copy(parked = ParkedCar(at.lon, at.lat, now())) }
+        showParkedCar(moveMap = false)
+    }
+
+    fun showParkedCar(moveMap: Boolean = true) {
+        val place = parkedNow() ?: return
+        // (from a whole card over a trip: a whole one too)
+        val whole = _ui.value.let { it.overTrip && it.placeDetails }
+        _ui.update { it.copy(movingParked = false) }
+        showPlace(place, moveMap = moveMap)
+        if (whole) showPlaceDetails()
+    }
+
+    fun walkToCar() {
+        parkedNow()?.let { directionsTo(it, NavigationMode.WALK) }
+    }
+
+    /** From the reminder. */
+    fun openParkedCar(walk: Boolean) {
+        if (nav.value != null) {
+            _notices.trySend(Notice.TRIP_RUNNING)
+            return
+        }
+        home()
+        if (walk) walkToCar() else showParkedCar()
+    }
+
+    fun setMovingParked(on: Boolean) = _ui.update { it.copy(movingParked = on) }
+
+    fun moveParked(at: LngLat) {
+        editParked { it.copy(lon = at.lon, lat = at.lat) }
+        val place = parkedNow() ?: return
+        _ui.update { if (it.place?.id == PARKED_ID) it.copy(place = place) else it }
+    }
+
+    /** "Use my position" while moving; false without one. */
+    fun moveParkedToMe(): Boolean {
+        val here = if (c.location.hasPermission && c.location.isEnabled) c.location.recentFix() else null
+        if (here == null) _notices.trySend(Notice.NO_LOCATION) else moveParked(here.lngLat)
+        return here != null
+    }
+
+    fun editParked(change: (ParkedCar) -> ParkedCar) =
+        c.settings.update { p -> p.copy(parked = p.parked?.let { withWalk(change(it)) }) }
+
+    /**
+     * How long the walk back takes from here, for the reminder. Only while the app is on the
+     * screen: it doesn't follow anybody for a parking ticket.
+     */
+    private fun withWalk(car: ParkedCar): ParkedCar {
+        val here = c.location.recentFix() ?: return car
+        if (car.untilMs == null || (here.accuracyM ?: 0.0) > WALK_MAX_ACCURACY_M) return car
+        val minutes = walkBackMin(here.lngLat, car.lngLat)
+        // (a position that wavers by a few metres sets no new alarm every second)
+        if (minutes > 0 && car.walkMin > 0 && abs(minutes - car.walkMin) <= 1) return car
+        return car.copy(walkMin = minutes)
+    }
+
+    private var walkJob: Job? = null
+
+    private fun followWalk() {
+        walkJob?.cancel()
+        walkJob = viewModelScope.launch {
+            prefs.map { it.parked?.untilMs != null }.distinctUntilChanged().collectLatest { ends ->
+                // (not while driving off with it)
+                if (ends) fixes.collect { if (nav.value?.route?.mode != TravelMode.CAR) editParked { it } }
+            }
+        }
+    }
+
     /** Forgets where the car was parked, and closes its card. */
     fun forgetParking() {
         c.settings.update { it.copy(parked = null) }
-        if (_ui.value.place?.id == PARKED_ID) back()
+        if (_ui.value.place?.id != PARKED_ID) return
+        // (over a trip: not to the small card this one was opened from)
+        if (_ui.value.let { it.sidePanel && it.overTrip && it.placeDetails }) back()
+        back()
     }
 
     /**
@@ -2592,10 +2937,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * (MTS-K) that the search index doesn't have, within `radiusKm` of `center`, in the list by distance (web: CategoryPanel.tsx).
      * Also whether parking refreshes should keep using only counts stored by the server.
      */
-    private suspend fun withFeedPlaces(categories: List<Category>, places: List<Place>, center: LngLat, radiusKm: Double): Pair<List<Place>, Boolean> = coroutineScope {
+    private suspend fun withFeedPlaces(categories: List<ListedKind>, places: List<Place>, center: LngLat, radiusKm: Double): Pair<List<Place>, Boolean> = coroutineScope {
         // a little more than the radius: the availability lookup for the list then lies inside this answer
         val box = boxAround(center, radiusKm * 1000 + 330)
         // These lookups are independent. Join in the same order as the list's tie-breaks.
+        val tags = categories.flatMap { it.osmTags }.filter(::facilityTag)
+        val facilities = if (tags.isEmpty()) null else async { c.http.facilities(center, radiusKm) }
         val parking = if (Category.PARKING in categories) async { c.parking.inBox(box) } else null
         val fuel = if (Category.FUEL in categories) async { c.fuel.inBox(box)?.stations.orEmpty() } else null
         val added = ArrayList<Place>()
@@ -2620,7 +2967,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             for (site in sites) {
                 if (distanceM(center, site.at) > radiusKm * 1000) continue
                 // the same car park as an OSM one: close by, or a bit further under its name
-                if (known.any { p -> distanceM(p.lngLat, site.at).let { d -> d < 120 || (d < 300 && sameCarPark(p.name, site.name)) } }) continue
+                if (known.any { p -> matchesParkingSite(p.name, site, distanceM(p.lngLat, site.at)) }) continue
                 added += Place(id = site.id, name = tidyName(site.name), lngLat = site.at, category = "amenity=parking")
             }
         }
@@ -2633,7 +2980,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 added += placeFromStation(station, strings.language)
             }
         }
-        val found = if (added.isEmpty()) places else (places + added).sortedBy { distanceM(center, it.lngLat) }
+        val base = facilities?.await()?.takeIf { it.isNotEmpty() }?.let {
+            withFacilities(places, it, tags, center, radiusKm)
+        } ?: places
+        val found = if (added.isEmpty() && base === places) places else (base + added).sortedBy { distanceM(center, it.lngLat) }
         // An older server may know only ordinary boxes. With no feed sites, keep
         // looking up the original geocoder rows as before.
         found to (sites.isNotEmpty() && box.feedBoxes().size > 1)
@@ -2657,14 +3007,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Live "2 of 4 free" for the list's charging stations and car parks, prices for its gas
      * stations (web: `useChargingAvailability`, `useParkingAvailability`, `useFuelPrices`).
      */
-    private suspend fun loadCategoryLive(categories: List<Category>, places: List<Place>, cachedParking: Boolean) {
+    private suspend fun loadCategoryLive(categories: List<ListedKind>, places: List<Place>, cachedParking: Boolean) {
         categoryLiveAt = System.currentTimeMillis()
         val chargers = places.filter { chargingRow(it, categories) }
         val parks = places.filter { parkingRow(it, categories) }
         val stations = places.filter { fuelRow(it, categories) }
         if (chargers.isEmpty() && parks.isEmpty() && stations.isEmpty()) return
-        fun boxOf(list: List<Place>): BBox {
-            val pad = 0.002
+        fun boxOf(list: List<Place>, pad: Double = 0.002): BBox {
             return BBox(
                 list.minOf { it.lngLat.lon } - pad, list.minOf { it.lngLat.lat } - pad,
                 list.maxOf { it.lngLat.lon } + pad, list.maxOf { it.lngLat.lat } + pad,
@@ -2697,12 +3046,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // each feed on its own: a failed one doesn't blank the other's counts. The car parks'
             // go with a failed lookup (the charging counts above stay a while)
             val sites = try {
-                c.parking.inBox(boxOf(parks), cachedOnly = cachedParking)
+                c.parking.inBox(boxOf(parks, pad = 0.003), cachedOnly = cachedParking)
             } catch (_: ApiException) {
                 emptyList()
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
-                freeLabel(site)?.let { live[id] = LiveCount(it.free, it.total, parking = true) }
+                freeLabel(site)?.let {
+                    live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site), standardSpacesFor = site.standardSpacesFor)
+                }
             }
         }
         val fuel = HashMap<String, FuelBadge>()
@@ -2842,12 +3193,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSaved(place: Place) {
-        val mine = places.value.saved.firstOrNull { it.place.id == place.id }
+        val mine = findSaved(places.value.saved, place)
         when {
             mine == null -> changeSaved { withSaved(it, place) }
             // its lists, note and label go with it: more than the star can bring back
-            mine != SavedPlace(mine.place) -> changeWithUndo(R.string.placeRemoved, place.name) { withoutSaved(it, place.id) }
-            else -> changeSaved { withoutSaved(it, place.id) }
+            mine != SavedPlace(mine.place) -> changeWithUndo(R.string.placeRemoved, place.name) { withoutSaved(it, mine.place.id) }
+            else -> changeSaved { withoutSaved(it, mine.place.id) }
         }
     }
 
@@ -2953,15 +3304,106 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _importOffer.value = emptyList()
     }
 
-    /**
-     * Adds the places of a GeoJSON, GPX or KML file to the saved ones, as many as fit; how many
-     * were added or put on a list, and how many didn't fit.
-     */
-    suspend fun importPlaces(text: String): MergedPlaces {
-        val imported = withContext(Dispatchers.Default) { parsePlaces(text) }
-        val merged = mergePlaces(c.places.places.value.saved, imported)
-        if (merged.added > 0 || merged.updated > 0) c.places.update { it.copy(saved = mergePlaces(it.saved, imported).saved) }
-        return merged
+    /** The import of files, from the picked files to what became of them (web: importer/ImportDialog.tsx). */
+    sealed interface FileImport {
+        data object Reading : FileImport
+        data class Review(val review: ImportReview) : FileImport
+
+        /** Nothing to import: `read` says why. */
+        data class Empty(val read: Imported) : FileImport
+
+        data object Saving : FileImport
+
+        /** `n`: added, or put on a list. */
+        data class Saved(val n: Int, val skipped: Int) : FileImport
+    }
+
+    private val _fileImport = MutableStateFlow<FileImport?>(null)
+    val fileImport: StateFlow<FileImport?> = _fileImport.asStateFlow()
+    private var importJob: Job? = null
+
+    /** Reads the files the user picked; nothing is saved before `saveImport`. */
+    fun importFiles(files: () -> List<PickedFile>) {
+        importJob?.cancel()
+        _fileImport.value = FileImport.Reading
+        importJob = viewModelScope.launch {
+            val read = withContext(Dispatchers.IO) { readFiles(files()) { ensureActive() } }
+            if (!read.tracks.isNullOrEmpty()) {
+                _fileImport.value = null
+                previewGpx(read.tracks)
+            } else {
+                _fileImport.value = if (read.items.isEmpty()) FileImport.Empty(read) else FileImport.Review(ImportReview(read))
+            }
+        }
+    }
+
+    fun changeImport(change: (ImportReview) -> ImportReview) =
+        _fileImport.update { if (it is FileImport.Review) FileImport.Review(change(it.review)) else it }
+
+    /** Asks our search for the places the file has no exact position for: the user agreed to that. */
+    fun lookUpImport() {
+        val review = (_fileImport.value as? FileImport.Review)?.review ?: return
+        importJob?.cancel()
+        changeImport { it.copy(lookup = ImportReview.Lookup.Running(0, review.open)) }
+        importJob = viewModelScope.launch {
+            var done = 0
+            val news = HashMap<Int, ImportItem>()
+            // (not the review of other files, opened since)
+            fun change(to: (ImportReview) -> ImportReview) = changeImport { if (it.read === review.read) to(it) else it }
+            fun show(lookup: ImportReview.Lookup) {
+                val found = news.toMap()
+                news.clear()
+                change { r -> r.copy(items = if (found.isEmpty()) r.items else r.items.mapIndexed { i, item -> found[i] ?: item }, lookup = lookup) }
+            }
+            val end = try {
+                c.geocoder.locate(review.items) { i, item ->
+                    news[i] = item
+                    val lookup = ImportReview.Lookup.Running(++done, review.open)
+                    // (the rows, and what would be saved, are worked out anew only for every 20th answer)
+                    if (news.size >= 20) show(lookup) else change { it.copy(lookup = lookup) }
+                }
+                ImportReview.Lookup.Done
+            } catch (_: CancellationException) {
+                ImportReview.Lookup.Offered
+            } catch (_: Exception) {
+                ImportReview.Lookup.Failed
+            }
+            show(end)
+        }
+    }
+
+    /** What was found until now stays. */
+    fun stopImportLookup() {
+        importJob?.cancel()
+    }
+
+    /** Saves the places chosen in the review, as many as fit. */
+    fun saveImport(chosen: List<SavedPlace>) {
+        if (_fileImport.value !is FileImport.Review) return
+        importJob?.cancel()
+        _fileImport.value = FileImport.Saving
+        viewModelScope.launch {
+            val merged = withContext(c.compute) {
+                var last: MergedPlaces? = null
+                c.places.update { now ->
+                    val next = mergePlaces(now.saved, chosen).also { last = it }
+                    if (next.saved === now.saved) now else now.copy(saved = next.saved)
+                }
+                checkNotNull(last)
+            }
+            _fileImport.update { if (it == FileImport.Saving) FileImport.Saved(merged.added + merged.updated, merged.skipped) else it }
+        }
+    }
+
+    /** What saving the review would save. Not on the main thread: that can be thousands of places. */
+    suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>, roughAddress: String): ImportChoice = withContext(c.compute) {
+        val chosen = review.chosen(saved, roughAddress)
+        ImportChoice(review, saved, chosen, mergePlaces(saved, chosen).skipped)
+    }
+
+    fun closeImport() {
+        importJob?.cancel()
+        _fileImport.value = null
     }
 
     private fun offerTransfer(value: String) {
@@ -3008,7 +3450,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         c.places.places.value.saved.firstOrNull { placeKey(it.place) == placeKey(place) }?.place ?: place
 
     fun openSaved() = push(Panel.SAVED)
-    fun openSettings() = push(Panel.SETTINGS)
+    fun openSettings() {
+        // what became of the last import is no news any more
+        _fileImport.update { if (it is FileImport.Empty || it is FileImport.Saved) null else it }
+        push(Panel.SETTINGS)
+    }
 
     /** Where the traffic data comes from and how fresh it is (web: traffic/TrafficPanel.tsx). */
     fun openTrafficSources() = push(Panel.TRAFFIC)
@@ -3060,11 +3506,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
-                        routeServer = null, routeWarnings = emptyList(), along = null,
+                        routeServer = null, routeWarnings = null, along = null,
                         rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
                         transitPaging = false,
                         transitSearch = it.transitSearch?.let { search ->
-                            search.copy(plan = search.plan.copy(earlierCursor = null, laterCursor = null))
+                            fun TransitPlan.withoutPages() = copy(earlierCursor = null, laterCursor = null)
+                            search.copy(
+                                plan = search.plan.withoutPages(),
+                                sharing = search.sharing?.let { shared ->
+                                    shared.copy(load = if (shared.load == SharingLoad.LOADING) SharingLoad.ERROR else shared.load, plan = shared.plan.withoutPages(), paging = false)
+                                },
+                            )
                         },
                         routeLoad = if (interrupted) RouteLoad.ERROR else it.routeLoad,
                         // Photo paths on cards and in the street viewer are signed by the old server.
@@ -3111,7 +3563,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = from, to = to, via = emptyList(), routes = emptyList(), selectedRoute = 0, incidents = emptyList(), ev = null,
                 following = false, // a moving position must not pull the map away from the route
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
-                transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null, linkOptions = null, tripOnly = false,
+                transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
+                linkOptions = null, linkFuel = null, tripOnly = false,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
@@ -3175,7 +3628,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 null
             } ?: return@launch
             if (distanceM(nearest.lngLat, to) >= 60) return@launch
-            val named = place.copy(name = nearest.name, address = nearest.address)
+            val named = place.copy(name = nearest.name, address = nearest.address, country = nearest.country)
             _ui.update { s ->
                 s.copy(
                     from = if (s.from?.id == place.id) named else s.from,
@@ -3221,37 +3674,86 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The route options of the trip: a link's, or the settings' own. */
     private val routing: RouteOptions get() = _ui.value.linkOptions ?: prefs.value.routing
 
-    /** A change of the options: from then on they are this device's, the link's ones included (as the web app's). */
-    fun setOptions(options: RouteOptions) {
+    /**
+     * Apply the same choice to the trip and to the phone separately. For instance, choosing
+     * "avoid tolls" on a shared truck trip should also avoid tolls in my car, but keep my car.
+     */
+    fun setOptions(change: RouteOptions.() -> RouteOptions) = editOptions(!_ui.value.tripOnly, change)
+
+    /** A generic vehicle's engine, range or dimensions must not change a named vehicle on the phone. */
+    private val rememberVehicleDetails: Boolean
+        get() = !_ui.value.tripOnly && (_ui.value.linkOptions == null || prefs.value.vehicle == null)
+
+    fun setVehicleDetails(change: RouteOptions.() -> RouteOptions) = editOptions(rememberVehicleDetails, change)
+
+    private fun editOptions(remember: Boolean, change: RouteOptions.() -> RouteOptions) {
+        val trip = _ui.value
         val old = routing
-        val link = _ui.value.linkOptions
-        if (link != null && _ui.value.tripOnly) {
-            _ui.update { it.copy(linkOptions = options.copy(wheelchair = link.wheelchair)) }
-            loadRoutes(keepShown = true)
-            return
-        }
-        c.settings.update { it.copy(routeOptions = options, wheelchair = link?.wheelchair ?: it.wheelchair) }
-        _ui.update { it.copy(linkOptions = null) }
+        if (trip.linkOptions != null) _ui.update { it.copy(linkOptions = old.change()) }
+        if (remember) c.settings.update { it.copy(routeOptions = it.routeOptions.change()) }
         // the battery changes where to charge, not the way (web: state.tsx `routeRequestKey`)
-        if (options.withBatteryOf(old) == old) planEv() else loadRoutes(keepShown = true)
+        if (!trip.tripOnly && routing.withBatteryOf(old) == old) planEv() else loadRoutes(keepShown = true)
     }
 
     /** Changing fuel alone keeps the selected route. Leaving electric also clears charging plans. */
     fun setCarFuel(fuel: CarFuel) {
-        c.settings.update { it.copy(carFuel = fuel) }
-        val options = _ui.value.linkOptions ?: prefs.value.routeOptions
-        if (options.electric) setOptions(options.copy(evRangeKm = 0))
+        val remember = rememberVehicleDetails
+        useFuel(fuel, remember)
+        if (routing.electric || (remember && prefs.value.routeOptions.electric)) editOptions(remember) { copy(evRangeKm = 0) }
+    }
+
+    private fun useFuel(fuel: CarFuel?, remember: Boolean) {
+        if (remember && fuel != null) c.settings.update { it.copy(carFuel = fuel) }
+        _ui.update { it.copy(linkFuel = if (remember) null else fuel) }
+    }
+
+    fun setTripPrices(prices: TripPrices) = c.settings.update { it.copy(tripPrices = prices) }
+
+    /** Where a route's published fuel prices are looked for, and in which country. */
+    fun priceArea(route: Route): Pair<BBox?, String?> = route.shape.firstOrNull()?.let(::boxAtStart) to route.countries.firstOrNull()
+
+    /** The published price around the start; null without one, or without an answer. */
+    suspend fun priceAround(route: Route, energy: PaidEnergy): OpenPrice? {
+        val (box, country) = priceArea(route)
+        return openPrice(c.fuel.inBox(box ?: return null) ?: return null, energy, country)
+    }
+
+    /** One of the user's own vehicles drives this trip. */
+    fun chooseVehicle(vehicle: OwnVehicle) {
+        val fuel = vehicle.fuel?.takeIf { vehicle.kind == Vehicle.CAR }
+        useFuel(fuel, !_ui.value.tripOnly || prefs.value.routeOptions.ownVehicle == vehicle.id)
+        setOptions(vehicle::applyTo)
+    }
+
+    /** Keeps a new or changed vehicle on this phone and chooses it. */
+    fun saveVehicle(vehicle: OwnVehicle) {
+        c.settings.update { p ->
+            val known = p.vehicles.any { it.id == vehicle.id }
+            p.copy(vehicles = if (known) p.vehicles.map { if (it.id == vehicle.id) vehicle else it } else p.vehicles + vehicle)
+        }
+        changeAfterThisTrip(vehicle) { vehicle.applyTo(it) }
+        chooseVehicle(vehicle)
+    }
+
+    fun deleteVehicle(vehicle: OwnVehicle) {
+        c.settings.update { p -> p.copy(vehicles = p.vehicles.filter { it.id != vehicle.id }) }
+        changeAfterThisTrip(vehicle) { it.anyVehicle(vehicle.kind) }
+        val kind = vehicle.kind
+        setOptions { anyVehicle(kind) }
+    }
+
+    /**
+     * A trip with options of its own (a Tour) leaves the phone's alone. But when those have the
+     * vehicle just changed or deleted, it is so after the trip too (web: state.tsx `edited`).
+     */
+    private fun changeAfterThisTrip(vehicle: OwnVehicle, change: (RouteOptions) -> RouteOptions) {
+        if (!_ui.value.tripOnly) return
+        c.settings.update { if (it.routeOptions.ownVehicle == vehicle.id) it.copy(routeOptions = change(it.routeOptions)) else it }
     }
 
     fun setWheelchair(on: Boolean) {
-        val link = _ui.value.linkOptions
-        if (link != null && _ui.value.tripOnly) {
-            _ui.update { it.copy(linkOptions = link.copy(wheelchair = on)) }
-            loadRoutes()
-            return
-        }
-        c.settings.update { if (link != null) it.copy(routeOptions = link, wheelchair = on) else it.copy(wheelchair = on) }
-        _ui.update { it.copy(linkOptions = null) }
+        if (!_ui.value.tripOnly) c.settings.update { it.copy(wheelchair = on) }
+        _ui.update { it.copy(linkOptions = it.linkOptions?.copy(wheelchair = on)) }
         loadRoutes()
     }
 
@@ -3296,7 +3798,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = trip.stops.first(), to = to, via = trip.stops.drop(1).dropLast(1).filterNotNull(),
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own }, tripOnly = false,
+                tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
+                linkFuel = null, tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -3326,14 +3829,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
-    /** The trip follows a GPX track (web: FollowTrack). */
-    suspend fun followTrack(text: String, startName: String, endName: String): TrackResult {
-        // (a file of up to a few MB: not on the main thread)
-        val track = withContext(Dispatchers.Default) { parseTrack(text) }
-        if (track.size < 2) return TrackResult.INVALID
-        if (lineLength(track) > MAX_TRACK_M) return TrackResult.TOO_LONG
-        setTrack(track, startName, endName)
-        return TrackResult.OK
+    fun previewGpx(tracks: List<GpxTrack>) {
+        openDirections()
+        _ui.update { it.copy(gpxPreview = tracks) }
+        _camera.trySend(CameraCommand.Fit(bboxOf(tracks.flatMap { it.segments.flatten() })))
+    }
+
+    /** From Settings the user chooses the travel mode too, starting a fresh trip. */
+    fun followTrack(track: GpxTrack, startName: String, endName: String, mode: TravelMode? = null) {
+        if (mode != null) {
+            c.settings.update { it.copy(mode = mode, transit = false) }
+            openDirections()
+        }
+        setTrack(track.points, startName, endName)
     }
 
     private fun setTrack(track: List<LngLat>, startName: String, endName: String) {
@@ -3352,7 +3860,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setRegionalOnly(on: Boolean) {
-        c.settings.update { it.copy(regionalOnly = on) }
+        if (!_ui.value.tripOnly) c.settings.update { it.copy(regionalOnly = on) }
+        _ui.update { it.copy(linkOptions = it.linkOptions?.copy(regionalOnly = on)) }
         loadRoutes()
     }
 
@@ -3441,7 +3950,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * or of a new one whose destination is chosen next.
      */
     fun directionsFrom(place: Place) {
-        if (Panel.DIRECTIONS in _ui.value.stack) {
+        if (Panel.DIRECTIONS in _ui.value.stack && _ui.value.gpxPreview == null) {
             while (_ui.value.panel != Panel.DIRECTIONS && back()) Unit
             _ui.update { it.copy(from = place, track = null) }
             loadRoutes()
@@ -3455,10 +3964,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var reachJob: Job? = null
 
-    /** The area reachable from a place; by foot for someone who plans by public transport (isochrones are streets only). */
+    /** The area reachable from a place, the way one travels. */
     fun showReach(place: Place) {
         val p = prefs.value
-        _ui.update { it.copy(reach = ReachUi(place, if (p.transit) TravelMode.WALK else p.mode, it.reach?.minutes ?: REACH_DEFAULT_MINUTES)) }
+        _ui.update { it.copy(reach = ReachUi(place, p.mode, it.reach?.minutes ?: if (p.transit) 60 else REACH_DEFAULT_MINUTES, transit = p.transit)) }
         push(Panel.REACH)
         loadReach()
     }
@@ -3471,28 +3980,70 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** As the web app's mode tabs: the app's travel mode, directions included. */
     fun setReachMode(mode: TravelMode) {
         c.settings.update { it.copy(mode = mode, transit = false) }
-        _ui.update { it.copy(reach = it.reach?.copy(mode = mode)) }
+        _ui.update { it.copy(reach = it.reach?.copy(mode = mode, transit = false)) }
+        loadReach()
+    }
+
+    fun setReachTransit() {
+        c.settings.update { it.copy(transit = true) }
+        _ui.update { it.copy(reach = it.reach?.copy(transit = true)) }
+        loadReach()
+    }
+
+    fun setReachTime(time: Long) {
+        _ui.update { it.copy(reach = it.reach?.copy(time = time)) }
         loadReach()
     }
 
     private fun loadReach() {
         val reach = _ui.value.reach ?: return
         reachJob?.cancel()
-        _ui.update { it.copy(reach = it.reach?.copy(load = Load.LOADING)) }
+        setSketch("reach", emptyList())
+        val leaving = leavingFrom(reach.time, System.currentTimeMillis())
+        _ui.update {
+            it.copy(reach = it.reach?.copy(load = Load.LOADING, leaving = leaving, refusal = null, area = emptyList(), transitArea = null))
+        }
+        if (reach.transit) {
+            loadTransitReach(reach, leaving)
+            return
+        }
         val options = routing
         reachJob = viewModelScope.launch {
             val area = try {
-                c.router.isochrone(reach.place.lngLat, reach.minutes, reach.mode, options)
+                c.router.isochrone(reach.place.lngLat, reachChoice(false, reach.minutes).second, reach.mode, options)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                setSketch("reach", emptyList())
-                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, area = emptyList())) }
+                ensureActive()
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR)) }
                 return@launch
             }
+            ensureActive()
             _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, area = area)) }
             setSketch("reach", area.map { Sketch.Area(it, "reach", REACH_FILL, 0.18f, outline = REACH_LINE) })
             _camera.trySend(CameraCommand.Fit(bboxOf(area.flatMap { it.first() } + reach.place.lngLat)))
+        }
+    }
+
+    private fun loadTransitReach(reach: ReachUi, leaving: Long) {
+        val server = c.settings.serverUrl
+        val minutes = reachChoice(true, reach.minutes).second
+        val regionalOnly = prefs.value.regionalOnly
+        val filters = routing.transitFilters
+        reachJob = viewModelScope.launch {
+            val area = try {
+                c.computeForServer(server) { c.transit.area(reach.place.lngLat, minutes, leaving, regionalOnly, filters) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val refusal = (e as? TransitException)?.let { if (it.busy) R.string.transitBusy else if (it.noRoute) R.string.reachNoTransit else null }
+                _ui.update { it.copy(tooManyRequests = e.tooManyRequests, reach = it.reach?.copy(load = Load.ERROR, refusal = refusal)) }
+                return@launch
+            }
+            _ui.update { it.copy(reach = it.reach?.copy(load = Load.DONE, transitArea = area)) }
+            setSketch("reach", area.steps.flatMap { step -> reachSketch(step, minutes, c.strings.minutesShort(step.minutes)) })
+            val edges = area.steps.flatMap { step -> step.polygons.flatMap { it.first() } }
+            if (edges.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(edges + reach.place.lngLat)))
         }
     }
 
@@ -3679,6 +4230,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** A new hike starts with the phone's regional setting, as in designTourTo, even after a linked trip. */
+    private val newHikeOptions: RouteOptions
+        get() = routing.copy(walkType = WalkType.HIKE, wheelchair = false, regionalOnly = prefs.value.regionalOnly)
+
     /** A proposed Tour becomes the trip: start → goal → end as a hike, with an Outing around it. */
     fun chooseTour(s: TourSuggestion) {
         val design = _ui.value.tourDesign ?: return
@@ -3690,7 +4245,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 // the Outing leaves when the Tour was designed to
                 tripTime = s.leave, arriveBy = false,
-                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
+                linkOptions = newHikeOptions, tripOnly = true,
                 outing = OutingSettings(design.approach), tourDesign = null,
                 track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -3777,7 +4332,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 from = from, via = emptyList(), to = to, track = track,
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
                 tripTime = hikes.timeMs, arriveBy = false,
-                linkOptions = routing.copy(walkType = WalkType.HIKE, wheelchair = false), tripOnly = true,
+                linkOptions = newHikeOptions, tripOnly = true,
                 outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
                 meeting = emptyList(), meetingLoad = Load.IDLE,
             )
@@ -3795,7 +4350,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the Tour by its ends, length and time (the route is replaced when its labels arrive)
                 else listOf(
                     u.outing, tour.shape.firstOrNull(), tour.shape.lastOrNull(), tour.lengthM, tour.timeS, u.tripTime, u.arriveBy,
-                    places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat, p.regionalOnly, u.linkOptions ?: p.routing,
+                    places.saved.firstOrNull { it.label == PlaceLabel.HOME }?.place?.lngLat, u.linkOptions ?: p.routing,
                 )
             }.distinctUntilChanged().collectLatest { key ->
                 if (key == null) {
@@ -3816,7 +4371,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.update { it.copy(outingPlan = null, outingStatus = OutingStatus.NO_START) }
                     return@collectLatest
                 }
-                val input = OutingInput(home, tour, outing.approach, s.tripTime, s.arriveBy, routing, prefs.value.regionalOnly)
+                val input = OutingInput(home, tour, outing.approach, s.tripTime, s.arriveBy, routing)
                 val status = try {
                     val plan = planOuting(input, outingDeps)
                     _ui.update { it.copy(outingPlan = plan) }
@@ -4009,18 +4564,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         timelineJob?.cancel()
         timelineJob = viewModelScope.launch {
             val (from, to) = dayBounds(shown.day)
-            val segments = try {
+            val (deletionCount, segments) = try {
                 withContext(Dispatchers.Default) {
+                    val count = c.timeline.positions.deletionCount
                     // (a little past the end too: a trip across midnight runs on to its next position)
                     val points = c.timeline.positions.between(from - TIMELINE_LOOKBACK_MS, to + TIMELINE_LOOKAHEAD_MS)
-                    org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
+                    count to org.openwebmap.app.core.timeline.clip(org.openwebmap.app.core.timeline.segment(points), from, to)
                 }
             } catch (e: android.database.SQLException) {
                 android.util.Log.w("OpenWebMap", "timeline: not readable", e)
                 updateDay(shown.day) { it.copy(load = Load.ERROR) }
                 return@launch
             }
-            updateDay(shown.day) { it.copy(load = Load.DONE, segments = segments) }
+            updateDay(shown.day) { it.copy(load = Load.DONE, segments = segments, deletionCount = deletionCount) }
             drawTimeline()
             if (fit) {
                 val all = segments.flatMap { it.extent() }
@@ -4042,7 +4598,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * on the phone for the next time.
      */
     fun timelineLookUp(visit: org.openwebmap.app.core.timeline.Visit) {
-        val day = _ui.value.timeline?.day ?: return
+        val shown = _ui.value.timeline ?: return
+        if (visit !in shown.segments) return
+        val day = shown.day
         fun mark(on: Boolean) = updateDay(day) { it.copy(asking = if (on) it.asking + visit.startMs else it.asking - visit.startMs) }
         mark(true)
         viewModelScope.launch {
@@ -4061,10 +4619,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _notices.trySend(Notice.LOOKUP_NOTHING)
                 return@launch
             }
-            // the day (or everything) deleted meanwhile: the answer is not kept
-            if (_ui.value.timeline?.takeIf { it.day == day }?.segments?.any { it.startMs == visit.startMs } != true) return@launch
-            withContext(Dispatchers.IO) { c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name)) }
-            updateDay(day) { it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name))) }
+            fun TimelineDay.hasVisit() = deletionCount == shown.deletionCount &&
+                segments.any { it is org.openwebmap.app.core.timeline.Visit && it.startMs == visit.startMs }
+            if (_ui.value.timeline?.takeIf { it.day == day }?.hasVisit() != true) return@launch
+            val kept = withContext(Dispatchers.IO) {
+                c.timeline.positions.addName(org.openwebmap.app.core.timeline.LookedUpName(visit.startMs, visit.center, name), shown.deletionCount)
+            }
+            // Deletion can also finish between the write and returning to the screen.
+            if (kept) updateDay(day) {
+                if (!it.hasVisit()) it else it.copy(names = it.names + (visit.startMs to org.openwebmap.app.core.timeline.VisitName(name)))
+            }
         }
     }
 
@@ -4087,6 +4651,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val (from, to) = dayBounds(day)
         viewModelScope.launch {
             withContext(Dispatchers.IO) { c.timeline.deleteBetween(from, to) }
+            if (_ui.value.timeline?.day == day) timelineJob?.cancel()
             updateDay(day) { TimelineDay(day, Load.DONE) }
             drawTimeline()
         }
@@ -4096,6 +4661,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteTimelineAll() {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { c.timeline.deleteAll() }
+            timelineJob?.cancel()
             _ui.update { s -> s.copy(timeline = s.timeline?.let { TimelineDay(it.day, Load.DONE) }) }
             drawTimeline()
         }
@@ -4245,16 +4811,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: RoutingException) {
                 null
             }
-            // the trip was changed meanwhile: that order is of another one
-            if (_ui.value.via != s.via || _ui.value.to != to) return@launch
+            // A new charging estimate belongs to the same trip. Keep it when applying the order.
+            val current = _ui.value.via
+            fun stops(via: List<Place>) = via.map { it.copy(plannedChargingMinutes = 0) }
+            if (stops(current) != stops(s.via) || _ui.value.to != to) return@launch
             // (start and destination stay where they are, or the answer is no use)
             if (order == null || order.first() != 0 || order.last() != order.lastIndex) {
                 _ui.update { it.copy(optimizeLoad = Load.ERROR) }
                 return@launch
             }
-            val via = order.drop(1).dropLast(1).map { s.via[it - 1] }
+            val via = order.drop(1).dropLast(1).map { current[it - 1] }
             _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
-            if (via != s.via) loadRoutes(keepShown = true)
+            if (via != current) loadRoutes(keepShown = true)
         }
     }
 
@@ -4297,36 +4865,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Earlier (or later) connections than the ones on the screen. */
     fun moreTransit(earlier: Boolean) {
         val s = _ui.value
-        val plan = s.transit ?: return
-        val server = s.routeServer ?: return
-        val cursor = (if (earlier) plan.earlierCursor else plan.laterCursor) ?: return
-        val from = transitFrom ?: return
-        val to = s.to ?: return
-        if (s.transitPaging) return
+        val search = s.transitSearch ?: return
+        if (s.transitPaging || search.plan.cursor(earlier) == null) return
         _ui.update { it.copy(transitPaging = true) }
-        routeJob?.cancel()
-        routeJob = viewModelScope.launch {
-            try {
-                val query = TransitQuery(from, to.lngLat, s.tripTime, s.arriveBy, cursor, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
-                val page = c.computeForServer(server) { c.transit.plan(query) }
-                _ui.update {
-                    val search = it.transitSearch ?: return@update it.copy(transitPaging = false)
-                    val now = search.plan
-                    val known = now.itineraries.map { i -> i.id }.toSet()
-                    val added = page.itineraries.filterNot { i -> i.id in known }
-                    val combined = now.copy(
-                        itineraries = if (earlier) added + now.itineraries else now.itineraries + added,
-                        earlierCursor = if (earlier) page.earlierCursor else now.earlierCursor,
-                        laterCursor = if (earlier) now.laterCursor else page.laterCursor,
-                    )
-                    it.copy(transitPaging = false, transitSearch = search.copy(plan = combined))
-                }
-            } catch (_: TransitException) {
-                // the connections on the screen stay; the button can be tapped again
-                _ui.update { it.copy(transitPaging = false) }
+        transitPages.launch {
+            val page = transitPage(earlier, shared = false)
+            _ui.update {
+                // (none: the connections on the screen stay, the button can be tapped again)
+                it.copy(transitPaging = false, transitSearch = it.transitSearch?.let { now -> if (page == null) now else now.copy(plan = now.plan.withPage(page, earlier)) })
             }
+            if (page != null && search.sharing != null) followWithSharing(earlier)
         }
     }
+
+    /** The same for the list with shared bikes and scooters. */
+    fun moreShared(earlier: Boolean) {
+        val sharing = _ui.value.transitSearch?.sharing ?: return
+        if (sharing.paging || sharing.plan.cursor(earlier) == null) return
+        updateSharing { it.copy(paging = true) }
+        transitPages.launch { loadSharedPage(earlier) }
+    }
+
+    /** The one before it: pages of the second list come one after the other. */
+    private var followed: Job? = null
+
+    /**
+     * While there are no trips with shared vehicles, their list has no buttons of its own: it
+     * follows the first one, page by page, once its own first answer is there (web: transit/pages.ts).
+     */
+    private fun followWithSharing(earlier: Boolean) {
+        val before = followed
+        followed = transitPages.launch {
+            before?.join()
+            val sharing = _ui.map { it.transitSearch?.sharing }.first { it?.load != SharingLoad.LOADING }
+            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadSharedPage(earlier)
+        }
+    }
+
+    private suspend fun loadSharedPage(earlier: Boolean) {
+        val page = transitPage(earlier, shared = true)
+        updateSharing { it.copy(paging = false, plan = if (page == null) it.plan else it.plan.withPage(sharedTripsOf(page), earlier)) }
+    }
+
+    private fun updateSharing(change: (SharedTrips) -> SharedTrips) = _ui.update {
+        val search = it.transitSearch
+        val sharing = search?.sharing ?: return@update it
+        it.copy(transitSearch = search.copy(sharing = change(sharing)))
+    }
+
+    /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled past the line above the first one. */
+    fun showShared(from: Int) = updateSharing { it.copy(from = from) }
+
+    /** One page of a list, if it can be had. */
+    private suspend fun transitPage(earlier: Boolean, shared: Boolean): TransitPlan? {
+        val s = _ui.value
+        val search = s.transitSearch ?: return null
+        val cursor = (if (shared) search.sharing?.plan else search.plan)?.cursor(earlier) ?: return null
+        val server = s.routeServer ?: return null
+        val query = transitQuery(transitFrom ?: return null, s.to?.lngLat ?: return null, s, routing, cursor)
+        return try {
+            // (of two lists the first has no shared vehicles)
+            c.computeForServer(server) { c.transit.plan(if (shared || search.sharing == null) query else query.copy(sharing = false)) }
+        } catch (_: TransitException) {
+            null
+        }
+    }
+
+    private fun transitQuery(start: LngLat, to: LngLat, s: UiState, options: RouteOptions, cursor: String? = null, quick: Boolean = false) =
+        TransitQuery(
+            start, to, s.tripTime, s.arriveBy, cursor, wheelchair = options.wheelchair, sharing = options.sharing,
+            regionalOnly = options.regionalOnly, bike = options.bikeOnBoard, parkRide = options.parkRide,
+            filters = options.transitFilters, quick = quick, missedChanges = !quick,
+        )
 
     /** The requested start (position or chosen place), even when there was no connection. */
     private var transitFrom: LngLat? = null
@@ -4337,24 +4947,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
 
-    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, server: String) {
+    private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, options: RouteOptions, server: String) {
         transitFrom = start
-        try {
-            val time = s.tripTime ?: now()
-            val query = TransitQuery(start, to.lngLat, s.tripTime, s.arriveBy, wheelchair = routing.wheelchair, sharing = routing.sharing, regionalOnly = prefs.value.regionalOnly, bike = routing.bikeOnBoard, parkRide = routing.parkRide, missedChanges = true)
-            val plan = c.computeForServer(server) { c.transit.plan(query) }
+        val asked = now()
+        var listed = false
+        fun show(plan: TransitPlan, sharing: SharedTrips? = null) {
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, time, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes),
+                    transitSearch = TransitSearch(plan, s.tripTime ?: asked, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked, sharing = sharing),
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to quickest) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
             if (found) fitTransit()
+        }
+        try {
+            val plan = c.computeForServer(server) {
+                c.transit.planInSteps(transitQuery(start, to.lngLat, s, options)) { first ->
+                    withContext(Dispatchers.Main.immediate) {
+                        c.ensureServer(server)
+                        show(first, SharedTrips())
+                        listed = true
+                    }
+                }
+            }
+            if (!listed) return show(plan)
+            // the trips on the screen stay as they are, and so does the map
+            val shared = sharedTripsOf(plan)
+            updateSharing { it.copy(load = SharingLoad.READY, plan = shared) }
+            val quickest = quickestS(shared) ?: return
+            _ui.update { it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to minOf(quickest, it.modeTimes[TRANSIT_TAB] ?: quickest))) }
         } catch (e: TransitException) {
+            // (the trips on the screen are right without the shared vehicles)
+            if (listed) return updateSharing { it.copy(load = SharingLoad.ERROR) }
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
             val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR
             _ui.update { it.copy(transitSearch = null, routeLoad = load, tooManyRequests = e.tooManyRequests, outsideCountry = outside?.country, modeTimes = it.modeTimes + (TRANSIT_TAB to null)) }
@@ -4422,7 +5050,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (current != TRANSIT_TAB) launch {
                 // the quickest connection of the next half hour
                 val quickest = try {
-                    val query = TransitQuery(points.first(), points.last(), s.tripTime, s.arriveBy, wheelchair = options.wheelchair, sharing = options.sharing, quick = true, bike = options.bikeOnBoard, parkRide = options.parkRide)
+                    val query = transitQuery(points.first(), points.last(), s, options, quick = true)
                     c.computeForServer(server) { quickestS(c.transit.plan(query)) }
                 } catch (e: CancellationException) {
                     throw e
@@ -4431,6 +5059,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 show(TRANSIT_TAB, quickest)
             }
+        }
+    }
+
+    /** Keep the card, pinned time and charging plan on the same route as details arrive. */
+    private fun UiState.withRouteDetails(shown: List<Route>): UiState =
+        copy(routes = shown, ev = ev?.copy(route = shown[selectedRoute]))
+
+    suspend fun compareAlternative(routes: List<Route>, index: Int, server: String) {
+        if (c.offlineActive) return
+        val options = routing
+        val baseline = c.computeForServer(server) { c.router.alternativeWithoutTrafficS(routes, index, options) } ?: return
+        _ui.update { ui ->
+            val route = ui.routes.getOrNull(index) ?: return@update ui
+            if (ui.routeServer != server || route.shape !== routes[index].shape) return@update ui
+            ui.withRouteDetails(ui.routes.toMutableList().apply { this[index] = route.copy(baselineTimeS = baseline) })
         }
     }
 
@@ -4462,35 +5105,49 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             _ui.update { it.copy(ev = null) }
             return
         }
-        val needed = !rangeCovers(route.lengthM, options.battery)
-        if (!needed) {
-            _ui.update { it.copy(ev = EvPlan(route, needed = false, load = Load.DONE)) }
-            return
-        }
+        val battery = options.battery
         val server = s.routeServer
-        if (server == null) {
-            _ui.update { it.copy(ev = EvPlan(route, needed = true, load = Load.ERROR)) }
-            return
+        val before = s.ev?.takeIf { it.route.shape === route.shape }
+        fun show(plan: EvPlan) = _ui.update {
+            val current = it.route
+            if (current == null || current.shape !== route.shape) return@update it
+            // Keep the accepted estimate until the new route has its heights and weather.
+            // Start can take these minutes into guidance while those requests are pending.
+            val via = if (!plan.ready && before == null) it.via
+                else it.via.withChargingMinutes(plan.charged, plan.trip.use, battery)
+            it.copy(ev = plan.copy(route = current), via = via)
         }
-        _ui.update { it.copy(ev = EvPlan(route, needed = true)) }
+        if (before == null) _ui.update { it.copy(ev = null) }
         evJob = viewModelScope.launch {
-            val plan = try {
+            // A battery edit can update the clock immediately, even when the station feed is down.
+            val charged = before?.charged ?: withContext(c.compute) { chargingPlaces(route, s.via) }
+            fun planFor(trip: TripUse, ready: Boolean) =
+                EvPlan(route, trip, needed = !trip.use.coveredBy(battery), ready = ready, charged = charged)
+            val trip = before?.trip ?: withContext(c.compute) { TripUse(route) }
+            var plan = planFor(trip, ready = before?.ready == true || server == null)
+            show(if (plan.ready && !plan.needed) plan.copy(load = Load.DONE) else if (server == null) plan.copy(load = Load.ERROR) else plan)
+            if (server == null) return@launch
+            if (!plan.ready) {
+                val warmth = async { c.computeForServer(server) { warmthAlong(route, route.departAt ?: System.currentTimeMillis(), c.placeInfo::forecast) } }
+                val heights = roadBreakdown(route, server)?.heights.orEmpty()
+                val met = warmth.await()
+                plan = planFor(withContext(c.compute) { TripUse(route, heights, met) }, ready = true)
+                show(if (plan.needed) plan else plan.copy(load = Load.DONE))
+            }
+            if (!plan.needed) return@launch
+            val found = try {
                 c.computeForServer(server) {
-                    val charged = s.via.filter { it.category == "amenity=charging_station" }
-                        .map { p -> ChargingPlace(alongOf(route.shape, p.lngLat), p.plannedChargingMinutes.takeIf { it > 0 }) }
-                    EvPlan(route, true, Load.DONE, planChargingStops(c.charging, route.shape, options.battery, charged.map { it.alongM }, server), charged)
+                    val stops = planChargingStops(c.charging, route.shape, plan.trip.use, battery, charged.map { it.alongM }, server)
+                    plan.copy(load = Load.DONE, stops = stops)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: ChargersUnavailableException) {
-                EvPlan(route, true, Load.ERROR)
+                plan.copy(load = Load.ERROR)
             } catch (_: Exception) {
-                EvPlan(route, true, Load.DONE, null)
+                plan.copy(load = Load.DONE)
             }
-            _ui.update {
-                val current = it.route
-                if (current != null && current.shape === route.shape) it.copy(ev = plan.copy(route = current)) else it
-            }
+            show(found)
         }
     }
 
@@ -4502,7 +5159,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val stops = plan.stops.orEmpty()
         if (plan.route !== route || stops.isEmpty() || s.via.size + stops.size > MAX_STOPS) return
         // Keep the minutes shown with the suggestion, before the route changes to visit the chargers.
-        val minutes = chargePlan(stops, route.lengthM, routing.battery, plan.charged).minutes
+        val minutes = chargePlan(stops, plan.trip.use, routing.battery, plan.charged).minutes
         val fallback = getApplication<Application>().getString(org.openwebmap.app.R.string.charging)
         val chargers = stops.mapIndexed { i, stop -> stop.alongM to stop.waypoint(fallback, minutes[i]) }
         val via = (s.via.map { alongOf(route.shape, it.lngLat) to it } + chargers).sortedBy { it.first }.map { it.second }
@@ -4528,7 +5185,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val route = _ui.value.route
         _ui.update { it.copy(along = search.takeIf { route != null }) }
         if (search == null || route == null) return
-        val query = search.category?.let { AlongQuery(it.osmTags) } ?: alongQuery(search.text.orEmpty())
         val server = c.settings.serverUrl
         val options = routing
         fun show(change: (AlongSearch) -> AlongSearch) = _ui.update {
@@ -4538,7 +5194,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         alongJob = viewModelScope.launch {
             try {
-                val found = c.computeForServer(server) { searchAlongRoute(c.geocoder, route.shape, query) }
+                val found = c.computeForServer(server) {
+                    val query = search.category?.let { AlongQuery(it.osmTags) }
+                        ?: alongQuery(search.text.orEmpty(), c.strings.language)
+                    searchAlongRoute(c.geocoder, route.shape, query)
+                }
                 show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
                 // (the phone's own router has no answer to this)
                 if (route.onPhone) return@launch
@@ -4586,10 +5246,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showSteps() = push(Panel.STEPS)
 
-    suspend fun laterDepartures(server: String, options: RouteOptions, fromMs: Long, nearby: List<Int>): Map<Long, Double?> {
+    /** One request at a time for the same trip. Give Steps each answer before asking for the next. */
+    suspend fun laterDepartures(
+        server: String, options: RouteOptions, departures: List<Long>, nearby: List<Int>, onTime: (Long, Double?) -> Unit,
+    ) {
         val points = tripPoints()
         val waitsS = staysS(_ui.value.visits(prefs.value))
-        return c.computeForServer(server) { c.router.laterDepartures(points, options, fromMs, nearby, waitsS) }
+        for (at in departures) {
+            val seconds = c.computeForServer(server) { c.router.departureDuration(points, options, at, nearby, waitsS) }
+            onTime(at, seconds)
+        }
     }
 
     /**
@@ -4629,23 +5295,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val destination = s.to ?: return
         val server = c.settings.serverUrl
         routeJob?.cancel()
+        transitPages.coroutineContext.cancelChildren()
         incidentsJob?.cancel()
         warningsJob?.cancel()
         alongJob?.cancel()
         evJob?.cancel()
         val transit = prefs.value.transit
+        val mode = prefs.value.mode
+        val options = routing
+        val invalidTruck = !transit && mode == TravelMode.CAR && options.invalidTruck
         _ui.update {
             // what was found along the routes of before is not along the new ones
-            if (keepShown && !transit && it.routes.isNotEmpty()) {
+            if (keepShown && !transit && !invalidTruck && it.routes.isNotEmpty()) {
                 it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE, ev = null)
             } else it.copy(
-                routes = emptyList(), selectedRoute = 0, routeLoad = RouteLoad.LOADING, incidents = emptyList(), along = null,
+                routes = emptyList(), selectedRoute = 0, routeLoad = if (invalidTruck) RouteLoad.IDLE else RouteLoad.LOADING,
+                incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
                 transitSearch = null, itinerary = null, transitPaging = false,
             )
         }
-        val mode = prefs.value.mode
-        val options = routing
+        if (invalidTruck) {
+            clearModeTimes()
+            return
+        }
         routeJob = viewModelScope.launch {
             // "Your location" is a null start, or a place after swapping the ends or planning
             // a loop. Refresh both ends from one fix. Without one, reuse this trip's position.
@@ -4697,7 +5370,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             modeComparison = comparison
             loadModeTimes(waypoints, s, currentMode, options, server)
             if (transit) {
-                loadTransit(start, to, s, server)
+                loadTransit(start, to, s, options, server)
                 return@launch
             }
             val generation = trafficServerGeneration
@@ -4739,12 +5412,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         val shown = if (nav.value != null) routes.take(it.routes.size) else routes
                         // Keep the selection and work in progress for its exact geometry, even
                         // when the user chose an alternative before the primary labels arrived.
-                        it.copy(routes = shown, ev = it.ev?.copy(route = shown[it.selectedRoute]))
+                        // Walking and cycling reuse the exact list cached for the mode tab.
+                        if (lone || mode != TravelMode.CAR) return@update it.withRouteDetails(shown)
+                        // The explanation of an avoided closure can arrive after a comparison.
+                        it.withRouteDetails(shown.mapIndexed { i, route ->
+                            val old = it.routes.getOrNull(i)
+                            if (i > 0 && old?.baselineTimeS != null && old.shape === route.shape)
+                                route.copy(baselineTimeS = old.baselineTimeS)
+                            else route
+                        })
                     }
                     // Alternatives only follow a lone route, so nobody has chosen between them yet.
                     // Keep a trip already being inspected in Steps or a search along that route.
                     if (mode != TravelMode.CAR || !lone || routes.size < 2 || nav.value != null || _ui.value.routes !== routes) return
-                    val fastest = routes.fastestRouteIndex()
+                    val fastest = routes.fastestRouteIndex() ?: return
                     _ui.update { it.copy(modeTimes = it.modeTimes + (currentMode to routes[fastest].timeS)) }
                     if (fastest != 0 && _ui.value.besideCard.panel == Panel.DIRECTIONS && _ui.value.along == null) selectRoute(fastest)
                 }
@@ -4760,7 +5441,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             updateRoutes(choices)
                         }
                     }, onReady = { ready ->
-                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() else 0
+                        val selected = if (mode == TravelMode.CAR) ready.fastestRouteIndex() ?: 0 else 0
                         bounds = bboxOf(ready[selected].shape)
                         withContext(Dispatchers.Main.immediate) {
                             c.ensureServer(server)
@@ -4803,14 +5484,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var warningsJob: Job? = null
 
+    /**
+     * Load the first answer with the other details. After that, wake at expiry or at the
+     * next poll, only while this panel is showing. Recheck both times on return
+     * because a coroutine delay doesn't count time the phone spent asleep.
+     */
+    private suspend fun watchWarnings(
+        panel: Panel, server: String, sample: () -> List<LngLat>, show: (WarningsResponse) -> Unit,
+    ) {
+        // Sample a long route just once, on the worker with its first request.
+        val points by lazy(sample)
+        var refreshAt = 0L
+        var answer = WarningsResponse(emptyList())
+        suspend fun load() {
+            val asked = now()
+            val found = c.computeForServer(server) { c.placeInfo.warnings(points) }
+            refreshAt = asked + WARNINGS_REFRESH_MS
+            // A failed refresh loses coverage but does not cancel a warning.
+            answer = found ?: WarningsResponse(answer.warnings)
+            show(answer)
+        }
+        load()
+        combine(started, ui) { on, s ->
+            val visible = on && s.besideCard.panel == panel && (panel != Panel.PLACE || s.directory?.venue?.id != s.place?.id)
+            if (visible) s.offline else null
+        }.distinctUntilChanged().collectLatest { offline ->
+            if (offline == null) return@collectLatest
+            while (true) {
+                val at = now()
+                // Expiries still count offline. Keep the poll due for when the connection returns.
+                var next = if (offline) Long.MAX_VALUE else refreshAt
+                val current = answer.warnings.filter { warning ->
+                    val end = epochMs(warning.expires) ?: return@filter true
+                    if (end > at) next = minOf(next, end)
+                    end > at
+                }
+                if (current.size != answer.warnings.size) {
+                    answer = answer.copy(warnings = current)
+                    show(answer)
+                }
+                if (next == Long.MAX_VALUE) return@collectLatest
+                if (at < next) delay(next - at) else load()
+            }
+        }
+    }
+
     /** The weather warnings along the selected route (web: DirectionsPanel.tsx, `samplesAlong`). */
     private fun loadRouteWarnings(server: String) {
         warningsJob?.cancel()
-        _ui.update { it.copy(routeWarnings = emptyList()) }
+        _ui.update { it.copy(routeWarnings = null) }
         val route = _ui.value.route ?: return
         warningsJob = viewModelScope.launch {
-            val found = c.computeForServer(server) { c.placeInfo.warnings(samplesAlong(route.shape)) }
-            _ui.update { if (it.route?.shape === route.shape) it.copy(routeWarnings = found) else it }
+            watchWarnings(Panel.DIRECTIONS, server, { samplesAlong(route.shape) }) { found ->
+                _ui.update { if (it.route?.shape === route.shape) it.copy(routeWarnings = found) else it }
+            }
         }
     }
 
@@ -4825,12 +5552,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update { it.copy(planned = emptyList(), plannedFailed = false) }
         val route = _ui.value.route ?: return
         if (!route.mode.motorised) return
-        val departAt = route.departAt
-        if (departAt != null) {
-            // planned ahead: not what is in force now, but what is scheduled then
+        if (route.departAt != null) {
             incidentsJob = viewModelScope.launch {
                 val found = try {
-                    c.computeForServer(server) { c.traffic.plannedOnRoute(route.shape, departAt) }
+                    c.computeForServer(server) { c.traffic.plannedOnRoute(route.shape, route.plannedLegs) }
                 } catch (_: ApiException) {
                     null
                 }
@@ -4864,11 +5589,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // ask again from
         val start = s.from
             ?: Place(id = "my-location", name = c.strings.myLocation, lngLat = s.routesFrom ?: route.shape.first(), isMyLocation = true)
-        // Keep the link's route options before clearing the preview. Its requests
-        // can stop now, and ending guidance from the car or notification won't
-        // bring back a panel waiting for those cancelled requests.
+        // Cancel the preview's requests. Keep only the plan, never panels waiting for those requests.
         val options = routing
-        val fastest = if (route.mode == TravelMode.CAR) s.routes.fastestRouteIndex() else 0
         home()
         c.recordRecent(to)
         c.navigation.start(
@@ -4876,14 +5598,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             waypoints = listOf(start) + s.via + to,
             options = options,
             // an alternative chosen on purpose is only left for a route that beats the fastest
-            fastestTimeS = s.routes[fastest].timeS.takeIf { s.selectedRoute != fastest },
+            fastestTimeS = s.routes.alternativeBaselineS(s.selectedRoute),
             simulation = if (simulate) Simulation(speedup = c.simulationSpeedup) else null,
+            phonePlan = PhonePlan(
+                s.from, s.via, to, s.routes, s.selectedRoute, s.routesFrom, s.routeServer,
+                s.linkOptions, s.linkFuel, s.tripOnly, s.track, s.tripTime, s.arriveBy, s.outing,
+            ),
         )
     }
 
     fun stopNavigation() {
+        val plan = c.navigation.phonePlan
         c.navigation.stop()
         home()
+        if (plan == null) return
+        val server = plan.routeServer?.takeIf { it == c.settings.serverUrl }
+        val route = plan.routes[plan.selectedRoute]
+        _ui.update {
+            it.copy(
+                // Leave room for both ends of the route above the summary and Start.
+                stack = listOf(Panel.HOME, Panel.DIRECTIONS), following = false, collapsed = true,
+                from = plan.from, via = plan.via, to = plan.to,
+                routes = plan.routes, selectedRoute = plan.selectedRoute, routesFrom = plan.routesFrom,
+                routeServer = server, routeLoad = RouteLoad.READY,
+                linkOptions = plan.linkOptions, linkFuel = plan.linkFuel, tripOnly = plan.tripOnly, track = plan.track,
+                tripTime = plan.tripTime, arriveBy = plan.arriveBy, outing = plan.outing,
+            )
+        }
+        // Refresh the details without asking for a new route from the current GPS position.
+        if (server != null) {
+            loadModeTimes(tripPoints(), _ui.value, route.mode.name, routing, server)
+            _ui.update { it.copy(modeTimes = it.modeTimes + (route.mode.name to route.timeS)) }
+        }
+        loadIncidents()
+        planEv()
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
@@ -4983,7 +5731,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openNextTrip(trip: Incoming.Directions) {
         if (nav.value?.arrived != true || _ui.value.nextTrip != trip) return
-        stopNavigation()
+        c.navigation.stop()
+        home()
         openTrip(trip)
     }
 
@@ -5048,8 +5797,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-/** Following a GPX file (web: FollowTrack's errors). */
-enum class TrackResult { OK, INVALID, TOO_LONG }
+/** A vaguer position says nothing about a walk of minutes. */
+private const val WALK_MAX_ACCURACY_M = 200.0
 
 /** What planning by junction numbers came to (web: JunctionRoute's messages). */
 sealed interface JunctionsOutcome {
@@ -5060,9 +5809,6 @@ sealed interface JunctionsOutcome {
     data object Failed : JunctionsOutcome
     data class Missing(val number: String, val after: String?) : JunctionsOutcome
 }
-
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-internal const val MAX_TRACK_M = 195_000.0
 
 /** Valhalla's service_limits allow 10 locations per bike or walking route. */
 private const val LOCATIONS_PER_REQUEST = 10

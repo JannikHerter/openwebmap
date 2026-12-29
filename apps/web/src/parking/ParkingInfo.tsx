@@ -6,7 +6,7 @@ import { cardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { assignSites, fetchParking, freeLabel, PARKING_SOURCES } from "./parking.ts";
+import { assignSites, fetchParking, freeLabel, parkingCredit } from "./parking.ts";
 import { UsualOccupancy } from "./UsualOccupancy.tsx";
 
 export function isCarPark(place: Place): boolean {
@@ -14,6 +14,8 @@ export function isCarPark(place: Place): boolean {
     place.category === "amenity=parking" ||
     place.id.startsWith("rdw:") ||
     place.id.startsWith("gent:") ||
+    place.id.startsWith("vdl:") ||
+    place.id.startsWith("city:") ||
     place.id.startsWith("mobidata-bw:")
   );
 }
@@ -50,6 +52,9 @@ export function ParkingInfo({ place }: { place: Place }) {
             ? tn("parkingFreeOf", label.free, { total: label.total })
             : tn("parkingFree", label.free)
           : t("parkingFull")}
+        {site.standardSpacesFor
+          ? ` · ${t("parkingRiders", { network: site.standardSpacesFor })}`
+          : ""}
         {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
       <p className="muted small">
@@ -57,7 +62,7 @@ export function ParkingInfo({ place }: { place: Place }) {
           text={[
             site.updated ? t("chargingReported", { ago: formatAgo(site.updated) }) : undefined,
             // the publisher the licence asks to name, then the platform it came through
-            `${t("chargingSource")}: ${site.publisher ? `${site.publisher}, ` : ""}${PARKING_SOURCES[site.source]}`,
+            `${t("chargingSource")}: ${parkingCredit(site)}`,
           ]
             .filter(Boolean)
             .join(" · ")}

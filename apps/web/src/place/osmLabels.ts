@@ -292,6 +292,14 @@ export const KINDS: Record<string, Record<Lang, string>> = {
     tr: "ATM",
     ar: "صراف آلي",
   },
+  drinking_water: {
+    en: "Drinking water",
+    de: "Trinkwasser",
+    nl: "Drinkwater",
+    fr: "Eau potable",
+    tr: "İçme suyu",
+    ar: "مياه شرب",
+  },
   toilets: {
     en: "Toilets",
     de: "Toiletten",
@@ -1002,6 +1010,13 @@ export function kindLabel(category: string | undefined): string | undefined {
   // boundary=political, place=… etc. say nothing useful; other languages get no raw English
   if (language !== "en" || /^(political|administrative|yes|no)$/.test(value)) return undefined;
   return humanize(value);
+}
+
+const SERVES_FOOD = /^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|food_court)$/;
+
+/** Restaurants, cafés, bars and the like: the places a menu link belongs to. */
+export function servesFood(category: string | undefined): boolean {
+  return !!category && SERVES_FOOD.test(category);
 }
 
 /** "regional;german" → "Regional, Deutsch" */

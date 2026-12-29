@@ -26,7 +26,7 @@ import {
 } from "@playwright/test";
 import { type Answer, BACKEND, buildFile, localCertificate } from "../gateway.ts";
 import { Link } from "./link.ts";
-import { installClock, NEVER } from "./page.ts";
+import { APP_SEARCH_BOX, installClock, NEVER, SEARCH_BOX } from "./page.ts";
 import { commandLine, processTree, Threads } from "./quiet.ts";
 import type { Recording } from "./recording.ts";
 import { Schedule, type Waited } from "./schedule.ts";
@@ -227,7 +227,7 @@ const CALM_MS = 6;
 const CALM_WITH_FRAME_MS = 25;
 
 /** Timed to the instruction, also in the middle of a long task: name → CSS selector. */
-const WATCHED = { "search box": '[role="combobox"]' };
+export const WATCHED = { "search box": SEARCH_BOX, "app started": APP_SEARCH_BOX };
 
 const NEW_PAGE = { layouts: 0, styles: 0, draws: 0, vertices: 0, uploadedKB: 0 };
 

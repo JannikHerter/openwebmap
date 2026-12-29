@@ -8,11 +8,16 @@ import {
   parseQuery,
   type QueryIntent,
 } from "./intent.ts";
+import { PLACE_KINDS, placeKinds } from "./kindTable.ts";
 
 interface Case {
   q: string;
+  /** App language where a word is ambiguous. Defaults to English. */
+  lang?: string;
   intent: Partial<QueryIntent> | null;
   search?: string;
+  /** What it asks for if its `location` is a town ("Köln Apotheke"); without it a name. */
+  guess?: Partial<QueryIntent>;
   /** A query we don't understand yet, and why (kept so a fix shows up here). */
   gap?: string;
 }
@@ -21,6 +26,8 @@ interface Case {
 const cases = JSON.parse(
   readFileSync(new URL("./intent-cases.json", import.meta.url), "utf8"),
 ) as Case[];
+
+const { words } = placeKinds(PLACE_KINDS, "en");
 
 const full = (i: Partial<QueryIntent>): QueryIntent => ({
   categories: i.categories ?? [],
@@ -34,8 +41,9 @@ const full = (i: Partial<QueryIntent>): QueryIntent => ({
 
 describe("parseQuery: the eval set", () => {
   it.each(cases)("$q", (c) => {
-    const parsed = parseQuery(c.q);
+    const parsed = parseQuery(c.q, c.lang ? placeKinds(PLACE_KINDS, c.lang).words : words);
     expect(parsed.intent ?? null).toEqual(c.intent ? full(c.intent) : null);
+    if (c.guess) expect(parsed.guess).toEqual(full(c.guess));
     if (c.search !== undefined) expect(parsed.searchText).toBe(c.search);
   });
 

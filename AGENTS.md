@@ -9,7 +9,7 @@ Its differentiator is **live traffic from public open-data feeds**: road-authori
 (DATEX II national access points, motorway operators) is matched onto the OSM road network
 and fed into the router, so routes avoid closures and jams.
 
-Current region: **48 countries of Europe**, all but Belarus, Georgia, Russia, Türkiye and Ukraine
+Current region: **51 countries of Europe**, all but Belarus, Russia and Ukraine
 (see `scripts/data/regions.sh` and docs/rollout-europe.md#which-countries).
 
 ## Repository layout
@@ -34,7 +34,10 @@ apps/geocoder            Search (/api/search): our geocoder in Rust on tantivy w
                          engine/crates/owm-search, which reads an index through a trait. Also `geocoder limits`,
                          what one client may ask of routing, search and tiles (ADR 0030), a container of its own.
 engine/                  Rust that apps and server share (ADR 0026): `owm-store` reads packs, static files of
-                         blocks, by byte range; `owm-search` is the search's ranking.
+                         blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the road graph in
+                         cells of a pack, which tools/graph-pack makes from Valhalla's graph; `owm-heights`
+                         makes terrain tiles from heights stored near their source's resolution, in packs that
+                         tools/height-pack makes and checks.
                          `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
                          changes, and the map tiles made from it.
 apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives smaller, tile by tile. `slim`
@@ -46,6 +49,10 @@ apps/transit             Public transport plans (/api/transit/v6/plan, Node + Ho
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
                          offsets; MOTIS has no street graph (ADR 0012). Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
+apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
+                         street photos (Panoramax) and Flanders' sign register against the router's
+                         limits. By hand, no service; the web app's layer "Speed limits to check" asks
+                         people about them (src/signs). docs/data-sources/street-signs.md.
 apps/android             Android app with Android Auto (Kotlin, Compose, MapLibre Native; ADR 0013):
                          a second client of the gateway. `core/` ports the web app's search,
                          routing, traffic and navigation logic; docs/android.md.
@@ -84,6 +91,7 @@ pnpm translations       # what the languages that may miss texts miss (docs/i18n
 pnpm --filter @openwebmap/web test:e2e     # Playwright e2e (needs the running stack)
 pnpm --filter @openwebmap/web screenshot <url> <out.png> [--mobile] [--dark]
 pnpm --filter @openwebmap/web speed [<A> <B>] [--only=load]   # is my build slower than main, and where? Counted, right on a busy machine too (docs/development.md#is-my-build-slower)
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out <f.json>   # how long people wait for search, routes, trips …; --compare two runs (docs/development.md#what-do-users-wait-for)
 pnpm --filter @openwebmap/web perf [firefox|zen]   # map frame times in a real Firefox-engine browser
 pnpm --filter @openwebmap/web bench <urlA> <urlB>   # the same in real time, only for drawing and frame times and on a quiet machine (docs/development.md#in-real-time-bench)
 scripts/dev/bench-gateway.sh start [--dist <dir>]   # a production gateway for a build, to bench it
@@ -96,6 +104,8 @@ scripts/data/refresh-transit.sh # public transport timetables: download + import
 node scripts/data/transit-credits.ts   # the publishers the apps credit, after a change of transit-feeds.jsonl or of `TIMETABLES` in regions.sh
 node scripts/data/terrain-credits.ts   # the terrain's publishers on the legal pages, after a Mapterhorn release (download-terrain.sh warns)
 scripts/data/build-offline.sh   # the regions the Android app downloads for offline use (map, routing, search)
+node scripts/data/warning-areas.ts      # the outlines of districts and regions that weather warnings name, when a country's districts change (docs/data-sources/weather.md#outlines-from-openstreetmap)
+node scripts/data/place-kinds.ts <dir>   # the kinds of place the search knows, for web and Android, after a change of place-kinds-list.ts (docs/development.md)
 node scripts/data/time-zones.ts <zip>   # the time zone borders of web, services and Android, when a border or a country's clock changes (docs/data-sources/time-zones.md)
 pnpm --filter @openwebmap/geocoder test:rust   # the geocoder's Rust unit tests (in Docker)
 pnpm --filter @openwebmap/web export-native-style   # the Android app's map styles, after a style change
@@ -292,8 +302,8 @@ reviewed, the specs it touches pass here, its required checks are green and you 
 UI tests included, and merges them. Then wait for the merge (`watch_pull_request` in T3 Code): often 10 to
 20 minutes, an hour or more when CI is busy. The status `merge train` says where it is.
 
-- The base must be main and the pull request not a draft (`gh pr ready <n>`): the train ignores others
-  without a word.
+- The pull request must not be a draft (`gh pr ready <n>`): the train ignores those without a word. One that
+  builds on another open pull request waits for it: the status says for which.
 - If the train can't take or merge it, it loses the label and gets a comment with the reason: solve that and
   set the label again. If it still has the label after a failed train, it is tested again automatically.
   If the status stays at "waits for its own run" and that run was cancelled: `gh run rerun <id>`.
@@ -379,8 +389,8 @@ it waits for the heavy-lock queue), so the shared stack doesn't run old code.
   that slot. Leave to CI what CI runs. `pnpm check`, Biome and single Vitest files need
   no slot. A job that ends with 75 (no slot within the hour) or is killed while
   waiting keeps its place for 15 min: start it again from the same checkout. Start
-  emulators with `-gpu host` and close the ones you started. Prefer the smaller
-  `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
+  emulators with `-gpu host -feature VulkanAllocateHostMemory` and close the ones you started.
+  Prefer the smaller `OWM_Light_API_30` for phone checks when free. In T3 open it via the Device panel and
   use `device_close` with `shutdown: true` when done, including on failure. Never `./gradlew --stop` or
   `pkill java`/`gradle`: that kills other worktrees' builds; stop only your own daemon, by
   PID. Don't put big copies or build outputs in `/tmp` (it is RAM).

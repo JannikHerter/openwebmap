@@ -19,10 +19,25 @@ together.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
-| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); toilets and playgrounds mapped as an area without a name (`kind` only, not `access=private/no`), which the basemap leaves out; places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); unnamed toilet areas except `access=private/no`, and public playgrounds (see below); places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
+
+A region with no routes, indoor maps or numbered junctions (Georgia has none of the last) gets an
+`overlays.pmtiles` without that layer: the part leaves an empty `.mbtiles`, and `join` leaves it
+out. The apps draw nothing for it. A `.mbtiles` that is missing still stops `join`.
+
+**Playgrounds.** Only this layer supplies playground icons on web and Android. The builder
+applies the [Nearby access rules](../research/2026-12-nearby-facilities.md#access-and-identity)
+to the object's own tags before dropping them. A missing access tag is common and allowed.
+The overlay and geocoder share the cases in `apps/geocoder/testdata/playground-access.json`.
+
+Rebuild the overlays (`scripts/data/build-overlays.sh`) before releasing the style, then
+refresh the Android offline regions. Older overlays have only unnamed playground areas
+and checked only `access=private/no`. Older apps can still draw the basemap's unfiltered
+points. Web downloads save only the basemap and shields, so playground icons need a
+connection there, like other extra POIs.
 
 **Extra POIs offline.** The same build writes the `pois` layer alone into
 `data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
@@ -71,7 +86,7 @@ its main checkout. The container needs no project dependencies.
 source scripts/data/regions.sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
   -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
-  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BOXES"
 ```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
@@ -192,7 +207,7 @@ contributors, ODbL), and must be rebuilt with every new basemap: see
 
 ## World overview beyond the region
 
-The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,
+The detailed basemap covers the [configured region](../architecture.md#the-region). Beyond it, and on the globe,
 the map draws the **whole world at zoom 0–8** from the same Protomaps build
 (`data/tiles/world-low.pmtiles`, ~560 MB, extracted by `download.sh tiles`): land, water,
 towns, motorways and main roads, rivers, borders and place names. Zoomed in further than 8 it
@@ -207,9 +222,8 @@ is drawn larger (coarser), never empty.
   view, so the file's size doesn't slow the map. Inside the region a view also loads one or
   two world tiles (at most zoom 8) for the areas under the regional ones. Saved offline areas
   don't include the world file.
-- **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
-  detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
-  needs about as much memory as the 9 GB basemap.)
+- **World overview sizes** at other zoom levels were 190 MB at zoom 7 and 1.6 GB at zoom 9.
+  The [regional basemap sizes](../rollout-europe.md#disk) depend on the countries selected.
 
 ## Legends and states
 
@@ -225,7 +239,7 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   data for this area, and there is nothing), `notHere` (we have no data for this area) or
   `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
   Each has one wording for all layers, which follows the layer's name. A legend with controls in
-  it (the time of the weather warnings) stays in every state: it is the `note` (Android: `always`).
+  it (the time of the weather warnings, of wind and temperature) stays in every state: it is the `note` (Android: `always`).
 - **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
   steps with names (air quality), or a band of colours between two words (rain).
 

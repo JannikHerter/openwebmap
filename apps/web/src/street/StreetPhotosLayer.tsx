@@ -10,9 +10,10 @@ import { t } from "../lib/i18n.ts";
 import { lazyNamed } from "../lib/lazy.ts";
 import { useDrawnState, useWholeZoom } from "../map/layerState.ts";
 import { useMapLayers } from "../map/layers.ts";
-import { trafficReportAt } from "../map/MapInteractions.tsx";
+import { dotAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
+import { useMovingParked } from "../parking/parked.ts";
 import { useAppState } from "../state.tsx";
 import { LayerLegend, useFolded } from "../ui/LayerLegend.tsx";
 import type { KeyItem } from "../ui/LegendKey.tsx";
@@ -87,8 +88,10 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
   const map = useMap();
   const [layers] = useMapLayers();
   const { measure, picking, view } = useAppState();
+  const movingParked = useMovingParked();
   const selecting = useRef(false);
-  selecting.current = Boolean(measure) || picking !== undefined || view === "addPlace";
+  selecting.current =
+    Boolean(measure) || picking !== undefined || view === "addPlace" || movingParked;
   const [open, setOpen] = useState<{
     lngLat: LngLat;
     selected?: StreetPicture | StreetPictureRef;
@@ -171,7 +174,7 @@ export function StreetPhotosLayer({ browsing }: { browsing: boolean }) {
     const stop = browsing ? watchViewpoints(map, show) : undefined;
     if (!browsing) show([]);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (selecting.current || trafficReportAt(map, e.point)) return;
+      if (selecting.current || dotAt(map, e.point)) return;
       let selected: StreetPicture | StreetPictureRef | undefined;
       let lngLat: LngLat = [e.lngLat.lng, e.lngLat.lat];
       let best = Infinity;

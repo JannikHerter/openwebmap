@@ -59,8 +59,16 @@ async function openViewer(
   });
   if (webgl) stubSphere();
   await click(button("Street photos"));
-  const dialog = screen.getByRole("dialog", { name: "Street photos" });
+  const dialog = screen.getByRole<HTMLDialogElement>("dialog", { name: "Street photos" });
   return { ...app, dialog, inside: within(dialog) };
+}
+
+/** Browsers hide the dialog at once but queue its close event. happy-dom fires it inline. */
+function deferClose(dialog: HTMLDialogElement) {
+  vi.spyOn(dialog, "close").mockImplementationOnce(() => {
+    dialog.open = false;
+  });
+  return () => act(async () => void dialog.dispatchEvent(new Event("close")));
 }
 
 /**
@@ -68,6 +76,7 @@ async function openViewer(
  * What it draws, only a browser shows (e2e/features.e2e.ts).
  */
 function stubSphere() {
+  const previews: string[] = [];
   const context = new Proxy(
     { getParameter: () => 8192, getShaderParameter: () => true, getProgramParameter: () => true },
     { get: (known: Record<string, unknown>, name: string) => known[name] ?? (() => ({})) },
@@ -89,11 +98,15 @@ function stubSphere() {
       naturalHeight = 1024;
       onload?: () => void;
       set src(url: string) {
-        if (url) setTimeout(() => this.onload?.());
+        if (url) {
+          previews.push(url);
+          setTimeout(() => this.onload?.());
+        }
       }
     },
   );
   vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
+  return previews;
 }
 
 test("the nearest picture opens, and one steps through its sequence", async () => {
@@ -126,6 +139,18 @@ test("the nearest picture opens, and one steps through its sequence", async () =
 test("a place without street photos says so", async () => {
   const { inside } = await openViewer([]);
   await inside.findByText(/No street photos near this place yet\./);
+});
+
+test("a place's photos can reopen before the close event from Escape", async () => {
+  const { dialog, inside, $ } = await openViewer([flat(link(1))]);
+  await inside.findByRole("img");
+  const fireClose = deferClose(dialog);
+  await press("Escape", dialog);
+  expect(dialog.open).toBe(false);
+  await click(button("Street photos"));
+  await fireClose();
+  expect($(".street-dialog[open]")).not.toBeNull();
+  await waitFor(() => expect($(".street-dialog img")?.getAttribute("src")).toBe("/photo-1.jpg"));
 });
 
 test("one walks through 360° pictures, the next one ready before the tap", async () => {
@@ -170,6 +195,7 @@ test("one walks through 360° pictures, the next one ready before the tap", asyn
   await press("Escape", document.body);
   expect(screen.queryByRole("dialog")).toBeNull();
   expect($(".street-marker")).toBeNull();
+  expect($(".place-card")).not.toBeNull();
 });
 
 test("walking on across the view, the next picture along the street is fetched ahead", async () => {
@@ -240,6 +266,46 @@ test("a sharp tile the server is too busy for is asked for once more, and nothin
   expect(asked("/photo-2.jpg")).toEqual([]);
 });
 
+test("a panorama dot opens before its side streets and dates, without losing a turn", async () => {
+  const here = pano(link(1), { author: "At the corner", next: link(2, 6) });
+  const details = later();
+  const { map, asked } = await openApp(`/#map=16/${DOM[1]}/${DOM[0]}`, {
+    now: "2026-01-01T12:00:00Z",
+    stored: { "map-layers": { streetPhotos: true } },
+    routes: {
+      [`${STREET}/viewpoints`]: { pictures: [here] },
+      [at(here)]: () => details.promise,
+      [`${at(here)}/tiles/*`]: new Response("png"),
+    },
+  });
+  const previews = stubSphere();
+  await waitFor(() => expect(map.data("owm-street-viewpoints")).toHaveLength(1));
+  map.features = [
+    { ...map.data("owm-street-viewpoints")[0], layer: { id: "owm-street-picture-hit" } },
+  ];
+  await act(async () => map.pointer("click", DOM));
+  const dialog = screen.getByRole("dialog", { name: "Street photos" });
+  const inside = within(dialog);
+  expect(previews).toContain(here.url);
+  expect(dialog.textContent).toContain("© At the corner · CC BY-SA 4.0 · Panoramax");
+  await press("ArrowRight", inside.getByRole("img"));
+  const north = () => inside.getByRole("button", { name: "Walk north, 6 m" }).style.transform;
+  expect(north()).toContain("rotate(-15deg)");
+  await tick(400);
+  expect(asked(at(link(2)))).toEqual([]);
+  const started = previews.length;
+  const older = { ...link(3, 1), takenAt: "2023-04-01T10:00:00Z" };
+  await details.resolve({
+    picture: { ...here, related: [older, link(4, 0, 6)], tiles: { cols: 8, rows: 4 } },
+  });
+  expect(inside.getByRole("combobox").textContent).toContain("Apr 2023");
+  expect(inside.getByRole("button", { name: "Walk east, 6 m" })).toBeDefined();
+  expect(north()).toContain("rotate(-15deg)");
+  await tick(400);
+  expect(asked(`${at(here)}/tiles/*`)).not.toHaveLength(0);
+  expect(previews).toHaveLength(started);
+});
+
 test("each dot on the map opens its own photo, a line the nearest one", async () => {
   const SEARCH = `${STREET}/viewpoints`;
   const found = [
@@ -248,6 +314,7 @@ test("each dot on the map opens its own photo, a line the nearest one", async ()
   ];
   // only in the coverage tile, which knows no more than its ids
   const far = flat(link(3, 60), { author: "From the tile" });
+  const tile = later();
   const nearest = flat(link(4), { author: "Nearest" });
   let answer = later();
   const app = await openApp(`/#map=15/${DOM[1]}/${DOM[0]}`, {
@@ -255,7 +322,7 @@ test("each dot on the map opens its own photo, a line the nearest one", async ()
     routes: {
       [SEARCH]: () => answer.promise,
       [STREET]: { picture: nearest },
-      [at(far)]: { picture: far },
+      [at(far)]: () => tile.promise,
       "/photo-*": new Response("jpg"),
     },
   });
@@ -290,24 +357,35 @@ test("each dot on the map opens its own photo, a line the nearest one", async ()
       map.features = drawn;
       map.pointer("click", lngLat);
     });
-    const dialog = await screen.findByRole("dialog", { name: "Street photos" });
+    return screen.findByRole<HTMLDialogElement>("dialog", { name: "Street photos" });
+  };
+  const checkAndClose = async (dialog: HTMLDialogElement, credit: string) => {
     await waitFor(() => expect(dialog.textContent).toContain("CC BY-SA 4.0"));
-    const text = dialog.textContent;
+    expect(dialog.textContent).toContain(credit);
     await click(within(dialog).getByRole("button", { name: "Close" }));
-    return text;
   };
   const both = found.map((p) => dot("owm-street-picture-hit", p.lngLat, { id: p.id }));
-  expect(await tap(DOM, ...both)).toContain("Wikimedia Commons");
-  expect(await tap(found[1]?.lngLat as [number, number], ...both)).toContain("Panoramax");
+  await checkAndClose(await tap(DOM, ...both), "Wikimedia Commons");
+  const searched = await tap(found[1]?.lngLat as [number, number], ...both);
+  const fireClose = deferClose(searched);
+  await checkAndClose(searched, "Panoramax");
+  expect(searched.open).toBe(false);
+
+  // The next dot has already requested its picture when the first dialog's close arrives.
   const ids = { id: far.id, first_sequence: far.collection, type: "flat" };
-  expect(await tap(far.lngLat, dot("owm-street-tile-picture-hit", far.lngLat, ids))).toContain(
-    "© From the tile",
-  );
+  const next = await tap(far.lngLat, dot("owm-street-tile-picture-hit", far.lngLat, ids));
+  expect(next.open).toBe(true);
+  expect(asked(at(far))).not.toHaveLength(0);
+  await fireClose();
+  await tile.resolve({ picture: far });
+  expect($(".street-dialog[open]")).toBe(next);
+  await checkAndClose(next, "© From the tile");
   expect(asked(STREET)).toEqual([]);
   const line = { type: "LineString", coordinates: [DOM, far.lngLat] };
-  expect(
+  await checkAndClose(
     await tap(DOM, { layer: { id: "owm-street-hit" }, geometry: line, properties: {} }),
-  ).toContain("© Nearest");
+    "© Nearest",
+  );
   expect(asked(STREET)[0]?.search).toBe("?lat=50.941300&lon=6.958300");
   expect($(".place-card")).toBeNull();
 });

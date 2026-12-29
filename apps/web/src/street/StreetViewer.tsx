@@ -28,7 +28,7 @@ import "./streetViewer.css";
 /** WebGL viewer, loaded with the first 360° picture. */
 const SphereView = lazyNamed(() => import("./SphereView.tsx"), "default");
 
-type Status = "loading" | "ready" | "none" | "error";
+type Status = "loading" | "preview" | "ready" | "none" | "error";
 
 const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
 const START_FOV = 75;
@@ -42,22 +42,16 @@ async function loadPicture(url: string, signal: AbortSignal): Promise<StreetPict
 }
 
 /**
- * The photo of the dot one clicked. The search near the map's centre already has all of a flat
- * or Commons photo. A Panoramax panorama is looked up for its sharp tiles, side streets and
- * other dates, but its preview works without them. Of a coverage tile's dot only the id is
- * known: a photo we may not show leaves the ones near it.
+ * The search near the map's centre already has the licensed photo. Of a coverage tile's dot
+ * only the id is known: a photo we may not show leaves the ones near it.
  */
 async function loadSelected(
   selected: StreetPicture | StreetPictureRef,
   nearby: string,
   signal: AbortSignal,
 ): Promise<StreetPicture | null> {
-  const url = pictureUrl(selected);
-  if (!("url" in selected))
-    return (await loadPicture(url, signal)) ?? (await loadPicture(nearby, signal));
-  if (!selected.panorama || selected.source !== "Panoramax") return selected;
-  const details = await loadPicture(url, withTimeout(signal, 3000)).catch(() => null);
-  return details ?? selected;
+  if ("url" in selected) return selected;
+  return (await loadPicture(pictureUrl(selected), signal)) ?? (await loadPicture(nearby, signal));
 }
 
 /** A 360° picture without WebGL: shown flat, drag sideways to look around. */
@@ -123,18 +117,18 @@ function FlatPanorama({
  * when a step leaves the part of it the viewer doesn't cover.
  */
 function useStreetMarker(
-  picture: StreetPicture | undefined,
+  at: LngLat | undefined,
   heading: number | undefined,
   panel: HTMLElement | null,
 ) {
   const map = useMap();
   const marker = useRef<maplibregl.Marker | null>(null);
   useEffect(() => {
-    if (!picture) {
+    if (!at) {
       marker.current?.remove();
       marker.current = null;
     }
-    if (!map || !picture) return;
+    if (!map || !at) return;
     if (!marker.current) {
       const el = document.createElement("div");
       el.className = "street-marker";
@@ -144,10 +138,10 @@ function useStreetMarker(
         el.append(span);
       }
       marker.current = new gl.Marker({ element: el, rotationAlignment: "map" })
-        .setLngLat(picture.lngLat)
+        .setLngLat(at)
         .addTo(map);
     }
-    marker.current.setLngLat(picture.lngLat);
+    marker.current.setLngLat(at);
     // the part of the map neither the viewer nor the side panel covers
     const rect = panel?.getBoundingClientRect();
     const box = map.getContainer().getBoundingClientRect();
@@ -164,7 +158,7 @@ function useStreetMarker(
         padding.top = Math.max(padding.top, rect.bottom - box.top + 24);
       else padding.bottom = Math.max(padding.bottom, box.bottom - rect.top + 24);
     }
-    const p = map.project(picture.lngLat);
+    const p = map.project(at);
     const inside =
       p.x > padding.left &&
       p.y > padding.top &&
@@ -178,15 +172,15 @@ function useStreetMarker(
       middle(padding.left, box.width, padding.right) - middle(own.left, box.width, own.right),
       middle(padding.top, box.height, padding.bottom) - middle(own.top, box.height, own.bottom),
     ];
-    if (!inside) map.easeTo({ center: picture.lngLat, offset, duration: 400 });
-  }, [map, picture, panel]);
+    if (!inside) map.easeTo({ center: at, offset, duration: 400 });
+  }, [map, at, panel]);
   // after the marker is made for a picture, also when the heading stays undefined
   useEffect(() => {
-    if (!picture) return;
+    if (!at) return;
     const el = marker.current?.getElement();
     if (el) el.classList.toggle("no-heading", heading === undefined);
     marker.current?.setRotation(heading ?? 0);
-  }, [heading, picture]);
+  }, [heading, at]);
   useEffect(
     () => () => {
       marker.current?.remove();
@@ -290,6 +284,12 @@ export function StreetViewer({
       setStatus("loading");
       const { signal } = controller;
       const early = ahead.take(url, signal)?.catch(() => loadPicture(url, signal));
+      // Only a Panoramax panorama from the dot search can gain side streets, dates and
+      // sharp tiles. Ask while the viewer loads, without holding up the licensed preview.
+      const more =
+        selected && "url" in selected && selected.panorama && selected.source === "Panoramax"
+          ? loadPicture(pictureUrl(selected), withTimeout(signal, 3000)).catch(() => null)
+          : undefined;
       (selected ? loadSelected(selected, url, signal) : (early ?? loadPicture(url, signal)))
         .then(async (found) => {
           // Keep the loading note until the viewer can request the photo on its first render
@@ -301,6 +301,21 @@ export function StreetViewer({
             // what it was when one stood there before doesn't count
             setRest((last) => (last?.id === found.id ? last : undefined));
             if (aim) setView({ yaw: initialYaw(found, aim), pitch: 0, fov: START_FOV });
+          }
+          if (found && more) {
+            setStatus("preview");
+            const details = await more;
+            if (signal.aborted) return;
+            if (details) {
+              // Keep the preview, its credit and the direction one has turned to.
+              const heading = details.azimuth;
+              if (found.azimuth === undefined && heading !== undefined)
+                setView((v) => ({ ...v, yaw: (v.yaw + heading) % 360 }));
+              setPicture({ ...details, ...found });
+            }
+            // A failed preview stays failed. Only now may we fetch the next picture ahead.
+            setStatus((s) => (s === "preview" ? "ready" : s));
+            return;
           }
           // a step the server turns down keeps the picture one is in
           setStatus(found ? "ready" : aim ? "none" : "error");
@@ -327,22 +342,32 @@ export function StreetViewer({
     return () => request.current?.abort();
   }, [lngLat, selected, load]);
 
-  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is
+  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is.
+  // Was it down before (for a question about a sign), it stays there.
   const setSheet = useContext(SheetExpanded);
   useEffect(() => {
-    if (!isMobile()) return;
+    if (!isMobile() || document.querySelector(".panel.collapsed")) return;
     setSheet(false);
     return () => setSheet(true);
   }, [setSheet]);
 
+  // Clear the selection now. The browser can deliver the close event after the next tap.
+  const close = useCallback(() => {
+    dialog.current?.close();
+    onClose();
+  }, [onClose]);
+
   // a dialog that isn't modal gets no Escape from the browser
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) dialog.current?.close();
+      if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("dialog:modal"))
+        return;
+      e.preventDefault(); // the turn preview behind the viewer handles Escape on window
+      close();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [close]);
 
   const step = (ref: StreetPictureRef | undefined) => {
     if (ref) load(pictureUrl(ref));
@@ -357,7 +382,7 @@ export function StreetViewer({
   const ways = useMemo(() => (picture && sphere ? walkTargets(picture) : []), [picture, sphere]);
   const dates = useMemo(() => (picture ? otherDates(picture) : []), [picture]);
   useStreetMarker(
-    status === "none" ? undefined : picture,
+    status === "none" ? undefined : picture?.lngLat,
     // without the camera's heading (Commons) there is no north in the picture either
     sphere && picture?.azimuth !== undefined ? view.yaw : picture?.azimuth,
     panel,
@@ -422,7 +447,6 @@ export function StreetViewer({
       ref={dialog}
       className="street-dialog"
       aria-label={t("streetPhotos")}
-      onClose={onClose}
       onKeyDown={(e) => {
         if (sphere) return;
         if (e.key === "ArrowLeft") step(picture?.prev);
@@ -431,12 +455,7 @@ export function StreetViewer({
     >
       <header className="street-header">
         <h2>{t("streetPhotos")}</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("close")}
-          onClick={() => dialog.current?.close()}
-        >
+        <button type="button" className="icon-button" aria-label={t("close")} onClick={close}>
           <Icon name="close" />
         </button>
       </header>
@@ -446,6 +465,9 @@ export function StreetViewer({
           sphere ? (
             <SphereView
               picture={picture}
+              waitingForTiles={
+                status === "preview" && (!picture.tiles || picture.azimuth === undefined)
+              }
               view={view}
               onView={setView}
               label={alt}

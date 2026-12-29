@@ -1,0 +1,20 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "geometry": { "coordinates": [6.25, 50.25], "type": "Point" },
+      "properties": { "address": "Musterstr. 7, 50001 Beispielstadt, Germany", "name": "Home" },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.5, 50.25], "type": "Point" },
+      "properties": { "address": "Büroallee 8, 50001 Beispielstadt, Germany", "name": "Arbeit" },
+      "type": "Feature"
+    },
+    {
+      "geometry": { "coordinates": [6.75, 50.25], "type": "Point" },
+      "properties": { "address": "Gartenweg 9, 50001 Beispielstadt, Germany", "name": "Granny" },
+      "type": "Feature"
+    }
+  ]
+}

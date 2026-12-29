@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
+import { countryBox } from "@openwebmap/shared/countries";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inTurn } from "../src/charging/in-turn.ts";
 import { IrveStationParser, namesOf } from "../src/charging/irve.ts";
@@ -54,6 +55,13 @@ const FILES: Array<[string, string]> = [
 const NOW = Date.parse("2026-12-25T08:15:00Z");
 const dir = mkdtempSync(join(tmpdir(), "owm-charging-live-"));
 
+// Asking for all of Europe visits over a million grid cells each time we check a poll.
+function sitesIn(store: ChargingStore, country: string) {
+  const box = countryBox(country);
+  if (!box) throw new Error(country);
+  return store.inBbox(...box).locations;
+}
+
 function setUp(source: string, answer?: (url: string) => Response | undefined) {
   const spec = LIVE_FEEDS.find((f) => f.source === source);
   if (!spec) throw new Error(source);
@@ -78,7 +86,7 @@ function setUp(source: string, answer?: (url: string) => Response | undefined) {
     serve: (countries: string[]) => {
       served = countries;
     },
-    sites: () => store.inBbox(-30, 30, 40, 75).locations,
+    sites: () => sitesIn(store, spec.country),
     fetched: () => store.inBbox(0, 0, 0, 0).fetched,
     restarted: () => new LiveFeed(spec, store, () => served, "test", fetchImpl, dir),
   };
@@ -99,6 +107,8 @@ describe("France (IRVE)", () => {
   it("reads sites and states, without private chargers, bikes' sockets and other continents", async () => {
     const { feed, sites } = setUp("irve");
     await feed.poll();
+    // Count the whole feed too, so the box can't hide a site on another continent.
+    expect(statusOf([feed])[0]?.itemCount).toBe(5);
     const byOwner = new Map(sites().map((s) => [s.id.slice(5, 10), s]));
     expect([...byOwner.keys()].sort()).toEqual(["FRBMP", "FRCG0", "FRFR1", "FRPVD"]);
     // three charge points, one with Type 2 only; the file's power is the DC plug's
@@ -184,6 +194,7 @@ describe("Switzerland (SFOE)", () => {
     const byId = new Map(sites().map((s) => [s.id, s]));
     // the ids as from the files before the API: released apps have them in their saved places.
     // Not here: the staff's car park, Hamburg
+    expect(statusOf([feed])[0]?.itemCount).toBe(4);
     expect([...byId.keys()].sort()).toEqual([
       "bfe:CH*EXA@8.53512,47.37524",
       "bfe:CH*EXB@7.43910,46.94880",
@@ -525,6 +536,32 @@ describe("OCPI access points", () => {
       ],
       updated: "2026-12-25T07:59:49Z",
     });
+  });
+
+  it("uses the current date for Greece's connector tariffs", async () => {
+    vi.setSystemTime(new Date("2026-12-25T10:00:00Z"));
+    const tariff = {
+      currency: "EUR",
+      tax_included: true,
+      elements: [
+        {
+          restrictions: { start_date: "2026-10-19", end_date: "2031-10-19" },
+          price_components: [{ type: "ENERGY", price: 0.5 }],
+        },
+        { price_components: [{ type: "ENERGY", price: 0.001 }] },
+      ],
+    };
+    const connector = { id: "A", standard: "IEC_62196_T2", _openapiTariffs: [tariff] };
+    const location = {
+      coordinates: { longitude: 23.73, latitude: 37.98 },
+      evses: [{ evse_id: "GR*EVR*E1", connectors: [connector] }],
+    };
+    const body = zip(Buffer.from(JSON.stringify({ Locations: [location] })));
+    const { feed, sites } = setUp("yme", () => new Response(new Uint8Array(body)));
+    await feed.poll();
+    const plug = sites()[0]?.connectors[0];
+    expect(plug?.plug).toBe("type2");
+    expect(plug?.price).toEqual({ currency: "EUR", kWh: 0.5 });
   });
 
   it("doesn't believe AC of more than 43 kW, but Tesla's DC on Type 2", () => {
@@ -941,7 +978,7 @@ describe("polling", () => {
     try {
       await vi.waitFor(() => expect(asked).toHaveLength(1));
       expect(asked[0]).toContain("bfe.admin.ch");
-      const { locations } = store.inBbox(-30, 30, 40, 75);
+      const locations = sitesIn(store, second.country);
       expect(locations.map((l) => l.source)).toContain("tii");
       // without counts: those of before the restart may be old
       expect(locations.flatMap((l) => l.connectors).every((c) => c.available === undefined)).toBe(

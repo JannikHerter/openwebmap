@@ -66,6 +66,28 @@ class AreaSearchTest {
     }
 
     @Test
+    fun `a translated town name locates only places around that town`() = runTest {
+        val search = search()
+        val geocoder = Geocoder(search, search::answersOnPhone, server) { "en" }
+        val frankfurt = LngLat(8.68, 50.11)
+        for (query in listOf("Marienplatz Munich", "Marienplatz Monaco di Baviera")) {
+            val place = geocoder.find(query, frankfurt).places.single()
+            assertEquals("Marienplatz", place.name)
+            assertTrue(distanceM(square, place.lngLat) < 100)
+        }
+        assertEquals("München", geocoder.find("Munich", frankfurt).places.single().name)
+        // A regional result can already have the translated name and the same local name.
+        val indexed = search("""{"features":[{"properties":{"name":"Munich","local_name":"München"},"geometry":{"coordinates":[11.5753,48.1371]}}]}""")
+        val both = Geocoder(indexed, indexed::answersOnPhone, server) { "en" }
+        assertEquals("Munich", both.find("Munich", frankfurt).places.single().name)
+        // The hotel near the map centre is in Frankfurt, not Munich.
+        assertTrue(geocoder.find("IntercityHotel", frankfurt).places.single().name.startsWith("IntercityHotel"))
+        val query = listOf("q" to "IntercityHotel Munich", "lon" to "8.68", "lat" to "50.11")
+        assertEquals(503, search.get("/api/search/api", query).status)
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
     fun `a failed server cannot delay a short local match or hide an address once back`() = runTest {
         val search = search(connected = true)
         val path = "/api/search/api"
@@ -88,6 +110,11 @@ class AreaSearchTest {
         val names = geocoder.find("Hauptbahnhof", square).places.map { it.name }
         assertEquals(listOf("München Hauptbahnhof", "Tübingen Hauptbahnhof"), names)
         assertEquals("München Hauptbahnhof", geocoder.find("Hauptbahnhof", square, limit = 1).places.single().name)
+        // what the region's answer says about the query stays in it
+        suspend fun kindWord(regional: String) = "\"kind_word\":true" in
+            search(regional).get("/api/search/api", listOf("q" to "Hauptbahnhof", "lon" to "11.57", "lat" to "48.13")).body
+        assertTrue(kindWord(answer.replace("]}}]}", "]}}],\"kind_word\":true}")))
+        assertFalse(kindWord(answer))
         installed = listOf(area.copy(id = "gap", cells = listOf(cellAt(square) - 1, cellAt(square) + 1)))
         assertEquals("Tübingen Hauptbahnhof", geocoder.find("Hauptbahnhof", square).places.single().name)
         assertEquals(answer, search.get("/api/search/reverse").body)

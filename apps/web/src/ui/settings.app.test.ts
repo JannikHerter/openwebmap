@@ -22,13 +22,18 @@ const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { n
 
 /** Picks a GPX file with these waypoints in the import field. */
 async function importGpx(points: [name: string, lat: number, lon: number][]) {
-  const input = screen.getByLabelText<HTMLInputElement>("Import places (GeoJSON, GPX, KML)");
+  const input = screen.getByLabelText<HTMLInputElement>("Import places");
   const wpt = points.map(
     ([name, lat, lon]) => `<wpt lat="${lat}" lon="${lon}"><name>${name}</name></wpt>`,
   );
   const file = new File([`<gpx>${wpt.join("")}</gpx>`], "from-another-app.gpx");
   Object.defineProperty(input, "files", { configurable: true, value: [file] });
   await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  // nothing is saved before the review
+  const before = saved().length;
+  const save = await screen.findByRole("button", { name: `Import ${points.length} places` });
+  expect(saved()).toHaveLength(before);
+  await click(save);
 }
 
 test("settings offer only offline guidance voices and keep the one chosen", async () => {
@@ -116,6 +121,7 @@ test("the settings link to the legal pages in the language of the app", async ()
     ["Source code", "https://github.com/JannikHerter/openwebmap"],
     // written by the build (third-party-licenses.ts; scripts/ci/smoke-gateway.sh checks it's served)
     ["Open-source licences", "/third-party-licenses.txt"],
+    ["Map font licence (Noto)", "/map-assets/fonts/OFL.txt"],
   ]);
   await openApp("/", { stored: { language: "de" } });
   await click(button("Einstellungen"));
@@ -178,7 +184,8 @@ test("the parked car shows on the home screen and can be forgotten", async () =>
   const app = await openApp("/", {
     stored: { parking: { lngLat: [6.9578, 50.9405], at: "2026-05-04T12:00:00Z" } },
   });
-  const car = () => screen.queryByRole("button", { name: /Parked car/ });
+  // (its marker on the map has the plain name)
+  const car = () => screen.queryByRole("button", { name: /Parked car.+/ });
   await click(car());
   await waitFor(() => expect(app.$(".place-card h2")?.textContent).toBe("Parked car"));
   await click(button("Back"));

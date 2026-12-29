@@ -9,8 +9,7 @@
 //! - CJK ideographs, kana and hangul become one token per character (no spaces in those
 //!   scripts), so the planet can be indexed without a dictionary-based segmenter
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
+use crate::unicode::{is_combining_mark, parts};
 
 /// Longest prefix that gets its own index term. Longer words still match exactly and by any
 /// prefix up to this length.
@@ -26,11 +25,16 @@ fn strips_marks(c: char) -> bool {
 /// Lower case, without diacritics of Latin/Greek/Cyrillic letters, ß → ss, German digraphs
 /// folded. Keeps all other characters (CJK and Hangul as they are, not decomposed).
 pub fn fold(s: &str) -> String {
+    german_digraphs(&fold_letters(s))
+}
+
+/// Before interpreting "ae", "oe" and "ue" as German spelling variants.
+pub(crate) fn fold_letters(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut strip = false;
     for orig in s.chars() {
         if orig.is_ascii() {
-            // nothing to decompose (most of the text): skip the NFKD machinery
+            // nothing to decompose (most of the text)
             strip = strips_marks(orig);
             out.push(orig.to_ascii_lowercase());
             continue;
@@ -40,7 +44,7 @@ pub fn fold(s: &str) -> String {
             strip = false;
             continue;
         }
-        for c in std::iter::once(orig).nfkd() {
+        for &c in parts(orig).unwrap_or(&[orig]) {
             if is_combining_mark(c) {
                 if !strip {
                     out.push(c);
@@ -74,12 +78,12 @@ pub fn fold(s: &str) -> String {
             }
         }
     }
-    german_digraphs(&out)
+    out
 }
 
 /// Lucene's GermanNormalizationFilter state machine, applied after diacritics folding:
 /// "ae", "oe", "ue" lose the "e" unless the vowel before belongs to a diphthong ("au", "eu").
-fn german_digraphs(s: &str) -> String {
+pub(crate) fn german_digraphs(s: &str) -> String {
     #[derive(PartialEq)]
     enum St {
         N,
@@ -119,7 +123,7 @@ fn german_digraphs(s: &str) -> String {
 
 /// Scripts written without spaces between words that we index one character per token:
 /// Hangul (jamo and syllables), kana, CJK ideographs incl. extensions A–H and compatibility.
-fn is_cjk(c: char) -> bool {
+pub(crate) fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x1100..=0x11FF | 0x3040..=0x30FF | 0x3130..=0x318F | 0x31F0..=0x31FF | 0x3400..=0x4DBF
         | 0x4E00..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7AF | 0xD7B0..=0xD7FF | 0xF900..=0xFAFF
@@ -214,15 +218,17 @@ pub fn norm_phrase(s: &str) -> String {
 /// Levenshtein distance (with adjacent transpositions) of `a` and `b`, or of `a` and the
 /// closest prefix of `b` when `prefix` is set; None if above `max`.
 pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize> {
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
-    if !prefix && a.len().abs_diff(b.len()) > max {
+    if !prefix && a.chars().count().abs_diff(b.chars().count()) > max {
         return None;
     }
-    let mut prev2: Vec<usize> = Vec::new();
-    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    // (three rows in turn: this runs for thousands of words)
+    let mut rows: Vec<usize> = (0..=b.len()).cycle().take(3 * (b.len() + 1)).collect();
+    let (mut prev2, rest) = rows.split_at_mut(b.len() + 1);
+    let (mut prev, mut cur) = rest.split_at_mut(b.len() + 1);
     for i in 1..=a.len() {
-        let mut cur = vec![i; b.len() + 1];
+        cur[0] = i;
         for j in 1..=b.len() {
             let cost = usize::from(a[i - 1] != b[j - 1]);
             cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
@@ -233,7 +239,7 @@ pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize
         if cur.iter().min().copied().unwrap_or(0) > max {
             return None;
         }
-        prev2 = std::mem::replace(&mut prev, cur);
+        (prev2, prev, cur) = (prev, cur, prev2);
     }
     let d = if prefix { prev.iter().copied().min().unwrap_or(0) } else { prev[b.len()] };
     (d <= max).then_some(d)
@@ -327,18 +333,97 @@ mod vectors {
     use super::*;
 
     const INPUTS: &[&str] = &[
-        "Köln", "Koeln", "München", "Muenchen", "Straße", "Bauer", "Brüssel", "Liège", "Zürich",
-        "Zuerich", "दिल्ली", "नई दिल्ली", "กรุงเทพ", "ガス", "カス", "서울", "서울역", "𠀋𠀍", "Αθήνα",
-        "Йошкар", "Иошкар", "Cafe\u{301}", "Saint-Denis", "Hauptstr. 5, Köln", "St.-Johann",
-        "Sankt-Johann", "'s-Hertogenbosch", "1012 AB", "東京駅", "  ,; ", "Rue de la Loi - Wetstraat",
-        "Ærøskøbing", "Œuvre", "Đakovo", "Łódź", "İstanbul", "½ Mond", "Café Krone",
-        "Bäckerei Müller", "Metzgerei Schäfer & Söhne", "Hauptstraße 12a", "Am Weiher 3/1",
-        "Straße des 17. Juni", "D'Artagnan", "l'Isle-Adam", "Groß-Gerau", "Sankt Peter-Ording",
-        "Aue", "Queue", "Haus Eule", "Bayreuth", "Ruesselsheim", "ÆØÅ", "ﬁ ligature", "Ⅻ",
-        "x²", "Mühlstraße 1 ½", "A–B", "St. Georgen im Schwarzwald", "72525 Münsingen", "ǅemal",
-        "Þingvellir", "Seyðisfjörður", "Ħal Qormi", "Αθήνας ΑΘΗΝΑΣ", "Ґонти", "Avinguda del Paral·lel",
-        "47А", "бл. 62", "12Β", "Μπότσαρη Αϋτή Εύβοια Ευζώνων", "Његошева", "Хрещатик", "თბილისი",
-        "ß", "ẞ", "Ijsselmeer", "IJsselmeer", "Hôtel-Dieu", "naïve café", "ООО «Ромашка»",
+        "Köln",
+        "Koeln",
+        "München",
+        "Muenchen",
+        "Straße",
+        "Bauer",
+        "Brüssel",
+        "Liège",
+        "Zürich",
+        "Zuerich",
+        "दिल्ली",
+        "नई दिल्ली",
+        "กรุงเทพ",
+        "ガス",
+        "カス",
+        "서울",
+        "서울역",
+        "𠀋𠀍",
+        "Αθήνα",
+        "Йошкар",
+        "Иошкар",
+        "Cafe\u{301}",
+        "Saint-Denis",
+        "Hauptstr. 5, Köln",
+        "St.-Johann",
+        "Sankt-Johann",
+        "'s-Hertogenbosch",
+        "1012 AB",
+        "東京駅",
+        "  ,; ",
+        "Rue de la Loi - Wetstraat",
+        "Ærøskøbing",
+        "Œuvre",
+        "Đakovo",
+        "Łódź",
+        "İstanbul",
+        "½ Mond",
+        "Café Krone",
+        "Bäckerei Müller",
+        "Metzgerei Schäfer & Söhne",
+        "Hauptstraße 12a",
+        "Am Weiher 3/1",
+        "Straße des 17. Juni",
+        "D'Artagnan",
+        "l'Isle-Adam",
+        "Groß-Gerau",
+        "Sankt Peter-Ording",
+        "Aue",
+        "Queue",
+        "Haus Eule",
+        "Bayreuth",
+        "Ruesselsheim",
+        "ÆØÅ",
+        "ﬁ ligature",
+        "Ⅻ",
+        "x²",
+        "Mühlstraße 1 ½",
+        "A–B",
+        "St. Georgen im Schwarzwald",
+        "72525 Münsingen",
+        "ǅemal",
+        "Þingvellir",
+        "Seyðisfjörður",
+        "Ħal Qormi",
+        "Αθήνας ΑΘΗΝΑΣ",
+        "Ґонти",
+        "Avinguda del Paral·lel",
+        "47А",
+        "бл. 62",
+        "12Β",
+        "Μπότσαρη Αϋτή Εύβοια Ευζώνων",
+        "Његошева",
+        "Хрещатик",
+        "თბილისი",
+        "ß",
+        "ẞ",
+        "Ijsselmeer",
+        "IJsselmeer",
+        "Hôtel-Dieu",
+        "naïve café",
+        "ООО «Ромашка»",
+        "19ა",
+        "შოთა რუსთაველის ქუჩა",
+        "Երևան",
+        "ԵՐԵՎԱՆ",
+        "Եղեգնաձոր",
+        "Ոսկեվազ",
+        "Թումանյան փողոց 2Ա",
+        "3Ե",
+        "10-2Ո",
+        "Օվկիանոս և ով",
     ];
 
     fn vectors() -> serde_json::Value {

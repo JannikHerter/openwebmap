@@ -8,6 +8,7 @@ import {
   button,
   click,
   fill,
+  later,
   openApp,
   type Routes,
   screen,
@@ -108,6 +109,17 @@ function placesService(rows: MangroveReview[] = []) {
 }
 
 const region = async () => within(await screen.findByRole("region", { name: "Reviews" }));
+/**
+ * The list's reviews, once they are what `check` expects: a change's message is there one render
+ * before the old list goes to be loaded again.
+ */
+const listed = (check: (items: HTMLElement[]) => void) =>
+  waitFor(() => {
+    const list = within(screen.getByRole("region", { name: "Reviews" }));
+    const items = list.getAllByRole("listitem");
+    check(items);
+    return items;
+  });
 const pick = async (label: string, content: string) => {
   const input = screen.getByLabelText<HTMLInputElement>(label);
   const file = new File([content], "key.json");
@@ -138,12 +150,13 @@ test("a review written here can be edited and deleted, also with the key's backu
   await screen.findByText(/review is published/);
 
   // someone else's has its photo, but nothing to change; mine is first, though it is older
-  let items = (await region()).getAllByRole("listitem");
-  expect(items.map((li) => li.textContent?.match(/Wort the climb|Not mine/)?.[0])).toEqual([
-    "Wort the climb",
-    "Not mine",
-  ]);
-  const [mine, other] = items.map((li) => within(li as HTMLElement));
+  const items = await listed((all) =>
+    expect(all.map((li) => li.textContent?.match(/Wort the climb|Not mine/)?.[0])).toEqual([
+      "Wort the climb",
+      "Not mine",
+    ]),
+  );
+  const [mine, other] = items.map((li) => within(li));
   expect(other?.getByRole("img", { name: "The nave" }).getAttribute("src")).toBe(`/photo?${src}`);
   expect(other?.queryByRole("button")).toBeNull();
 
@@ -165,8 +178,7 @@ test("a review written here can be edited and deleted, also with the key's backu
     rating: 75,
     opinion: "Worth\nthe climb.",
   });
-  items = (await region()).getAllByRole("listitem");
-  expect(items[0]?.textContent).toContain("Worth the climb.");
+  await listed(([first]) => expect(first?.textContent).toContain("Worth the climb."));
 
   // the key in a file, after a warning
   await openApp("/", { keepStorage: true });
@@ -211,9 +223,48 @@ test("a review written here can be edited and deleted, also with the key's backu
   );
   await screen.findByText("Your review is deleted.");
   expect(submitted.at(-1)).toMatchObject({ sub: `urn:maresi:${id}`, action: "delete" });
-  expect((await region()).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    expect.stringContaining("Not mine."),
-  ]);
+  await listed((all) =>
+    expect(all.map((li) => li.textContent)).toEqual([expect.stringContaining("Not mine.")]),
+  );
+});
+
+test("a change is confirmed while the list loads again, and when it can't", async () => {
+  const { routes } = placesService();
+  const service = routes[REVIEWS] as (request: Request, url: URL) => object;
+  /** Set: the list waits for it, true lets it through, false fails it. */
+  let list: ReturnType<typeof later<boolean>> | undefined;
+  routes[REVIEWS] = async (request: Request, url: URL) =>
+    request.method === "POST" || !list || (await list.promise)
+      ? service(request, url)
+      : new Response("", { status: 503 });
+  await openApp(DOM, { routes });
+  await click(await screen.findByRole("button", { name: "4 stars" }));
+  await fill(screen.getByLabelText("What was it like? (optional)"), "As it was.");
+  list = later<boolean>();
+  await click(button("Publish review"));
+  await screen.findByText(/review is published/);
+  await list.resolve(true);
+
+  await click(await screen.findByRole("button", { name: "Edit your review" }));
+  await fill(await screen.findByLabelText("What was it like? (optional)"), "As it is.");
+  list = later<boolean>();
+  await click(button("Save changes"));
+  await screen.findByText("Your changes are published.");
+  // the review as it was is not shown next to that
+  expect(screen.queryByText("As it was.")).toBeNull();
+  await list.resolve(true);
+  await screen.findByText("As it is.");
+  screen.getByText("Your changes are published.");
+
+  list = later<boolean>();
+  await click(button("Delete your review"));
+  await click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Delete your review" }),
+  );
+  await screen.findByText("Your review is deleted.");
+  await list.resolve(false);
+  screen.getByText("Your review is deleted.");
+  expect(screen.queryByText("As it is.")).toBeNull();
 });
 
 test("a review that can't be changed right now says so and stays", async () => {

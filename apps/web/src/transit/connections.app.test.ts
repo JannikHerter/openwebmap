@@ -53,6 +53,19 @@ test("a connection shows its lines and stops, on the map only while the tab is o
   await waitFor(() => expect(drawn()).toEqual([false, false]));
 });
 
+test("a trip to an airport says which terminal it goes to", async () => {
+  const walk = (name: string) => async () => {
+    const app = await openPlan((plan) => {
+      const legs = plan.itineraries[0]?.legs;
+      Object.assign(leg(legs, -1), { mode: "WALK", to: { name, lat: 51.2199, lon: 6.7942 } });
+    });
+    return app.$$(".legs .walk-leg").at(-1)?.textContent;
+  };
+  expect(await walk("Terminal 2")()).toMatch(/^Walk .*Terminal 2$/);
+  // MOTIS' own name for the destination says nothing
+  expect(await walk("END")()).not.toContain("END");
+});
+
 test("dates separate the days when a connection leaves on another day than searched for", async () => {
   const dates = (app: App) => app.$$(".route-date").map((el) => el.textContent);
   // the recorded connections all leave on the day searched for: the time field has the date
@@ -94,7 +107,8 @@ test("trips using a preferred mode come first, also after a reload", async () =>
   const metroTrip = (plan: typeof connections) => {
     Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "SUBWAY", displayName: "U5" });
   };
-  const first = await openPlan(metroTrip);
+  const url = `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`;
+  const first = await openPlan(metroTrip, url);
   const line = (n: number) => first.row(n).querySelector(".line-chip")?.textContent;
   expect(line(0)).toBe("RB 48");
   const before = first.asked(PLAN).length;
@@ -114,13 +128,35 @@ test("trips using a preferred mode come first, also after a reload", async () =>
 
   const plan = structuredClone(connections);
   metroTrip(plan);
-  const again = await openApp(KOELN_DUESSELDORF, {
+  const again = await openApp(url, {
     keepStorage: true,
     routes: { ...driveRoutes, [PLAN]: plan },
   });
   await waitFor(() => expect(again.$(".itinerary-option .line-chip")?.textContent).toBe("U 5"));
   expect(again.$(".itinerary-option")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+test.each(["ODM", "FLEX"])(
+  "booking is visible before choosing a trip with mode %s",
+  async (mode) => {
+    const { row, pressed } = await openPlan((plan) => {
+      Object.assign(leg(plan.itineraries[0]?.legs, 3), { mode });
+      Object.assign(plan.itineraries[1] ?? {}, { recommended: true });
+      Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "BUS", headsign: "Alt-Tegel" });
+      Object.assign(leg(plan.itineraries[2]?.legs, 1), {
+        mode: "BUS",
+        routeLongName: "Rufbus A26",
+      });
+    });
+    // The two direct buses share both stops. A name alone should neither hide the
+    // ordinary bus in a departure picker nor count as a confirmed on-call service.
+    expect(pressed()).toEqual([false, true, false]);
+    expect(button(/On-call service · Usually needs advance booking/)).toBe(row(0));
+    expect(row(1).textContent).not.toContain("booking");
+    expect(button(/Check with the operator whether advance booking is needed/)).toBe(row(2));
+    expect(row(2).textContent).not.toContain("On-call service");
+  },
+);
 
 test("a seat forecast stays with its departure when switching connections", async () => {
   // As in the Android UI test, give just the first ride a synthetic forecast.
@@ -351,6 +387,77 @@ test("a departure opens its earlier and onward stops, with where each time comes
   );
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+const HERE = {
+  title: "RB 48 hält hier nicht.",
+  text: "Ursache: Stromausfall.\nBitte S 6 nehmen.",
+  from: "2026-11-20T15:00:00Z",
+  until: "2026-11-20T19:30:00Z",
+};
+const HOLIDAYS = { title: "Ferienfahrplan", from: "2026-11-01T00:00:00Z", general: true };
+
+test("a connection says what the operator reports: at the stop, on the ride, and once for all", async () => {
+  const app = await openPlan((plan) => {
+    const rides = plan.itineraries[0]?.legs.filter((l) => l.mode !== "WALK") ?? [];
+    const [first, second] = rides;
+    Object.assign(first?.from ?? {}, { notices: [HERE] });
+    // (`alerts` are for released Android apps)
+    const alerts = [{ headerText: `Köln Hbf: ${HERE.title}` }];
+    Object.assign(first ?? {}, { notices: [HOLIDAYS], alerts });
+    Object.assign(second ?? {}, { notices: [{ title: "Bistro geschlossen" }, HOLIDAYS] });
+    // a transit service from before `notices`
+    const old = plan.itineraries[1]?.legs.find((l) => l.mode !== "WALK");
+    Object.assign(old ?? {}, { alerts: [{ headerText: "Bauarbeiten" }] });
+  });
+  const { $$, row } = app;
+  // in the list only what may keep one from boarding
+  expect(row(0).querySelector(".notice-line")?.textContent).toContain(HERE.title);
+  expect(row(0).textContent).not.toMatch(/Bistro|Ferienfahrplan/);
+  expect(row(1).querySelector(".notice-line")).toBeNull();
+
+  const [atStop, onRide] = $$(".legs .notice");
+  expect($$(".legs .notice")).toHaveLength(2);
+  expect(atStop?.closest(".transit-leg")?.textContent).toContain("RB 48");
+  expect(atStop?.querySelector(".notice-body")?.textContent).toMatch(
+    /Ursache: Stromausfall\.\nBitte S 6 nehmen\.Fri, Nov 20, 4:00.PM – Fri, Nov 20, 8:30.PM/,
+  );
+  expect(onRide?.textContent).toContain("Bistro geschlossen");
+  // on both rides, said once
+  const all = $$(".notice").map((el) => el.querySelector("summary")?.textContent);
+  expect(all.filter((title) => title === HOLIDAYS.title)).toHaveLength(1);
+  expect(all).toHaveLength(3);
+  expect($$(".notice").at(-1)?.textContent).toMatch(/Since .*Nov 1\b/);
+
+  await click(row(1));
+  expect($$(".legs .notice").map((el) => el.textContent)).toEqual(["Bauarbeiten"]);
+});
+
+test("a board flags the departure a notice is about, and keeps general ones above", async () => {
+  const [first, second, ...rest] = structuredClone(board).stopTimes;
+  const strike = { title: "Streik", general: true };
+  const stopTimes = [
+    { ...first, notices: [HERE, { title: "Kein WLAN" }, HOLIDAYS, strike] },
+    { ...second, notices: [HOLIDAYS, strike] },
+    ...rest,
+  ];
+  const { $, $$ } = await openApp("/?place=6.9583,50.943&name=Köln Hbf&cat=railway=station", {
+    now: "2026-11-20T17:45:00Z",
+    routes: { "/api/transit/v6/stoptimes": { ...board, stopTimes } },
+  });
+  await waitFor(() => expect($$(".departure-list li")).toHaveLength(8));
+  expect($$(".departure-list .notice-line").map((el) => el.textContent)).toEqual([
+    `${HERE.title} ${HERE.text}+1`,
+  ]);
+  const above = $(".departures > .notice");
+  expect(above?.querySelector("summary")?.textContent).toBe("General notices (2)");
+  expect(above?.querySelectorAll(".notice")).toHaveLength(2);
+
+  // all of them with the departure's stops, there also when those can't be loaded
+  await click($(".departure-list button"));
+  const titles = $$(".trip-stops .notice summary").map((el) => el.textContent);
+  expect(titles).toHaveLength(4);
+  expect(titles[0]).toContain(HERE.title);
 });
 
 /** The recorded RB 48 + ICE, with the direct train as the way on when the ICE is missed. */

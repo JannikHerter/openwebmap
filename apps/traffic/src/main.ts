@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { describeError } from "@openwebmap/shared/errors";
@@ -23,7 +24,8 @@ const live = new LiveTrafficThread(
   {
     tarPath: config.trafficTar,
     tilesPath: config.valhallaTiles,
-    sources: enabled.map((s) => s.info.id),
+    // Timed notices are display only and never contribute edges.
+    sources: enabled.filter((s) => !s.timedNotices).map((s) => s.info.id),
   },
   (err) => {
     log(`fatal: the live traffic thread failed: ${err.stack ?? err.message}`);
@@ -47,7 +49,13 @@ const matcher = new Matcher(
   join(config.stateDir, "match-cache.sqlite"),
   config.matchConcurrency,
 );
-const ctx: SourceContext = { userAgent: config.userAgent, matcher, log, now: Date.now };
+const ctx: SourceContext = {
+  userAgent: config.userAgent,
+  stateDir: config.stateDir,
+  matcher,
+  log,
+  now: Date.now,
+};
 
 if (live.status.shortcutIndex) {
   const s = live.status.shortcutIndex;
@@ -87,6 +95,19 @@ function scheduleLiveWrite() {
  * speeds, reset the new archive, and re-poll every source so it is matched again.
  */
 let graphGeneration = 0;
+let graphKnown = false;
+
+async function graphBuild(): Promise<string | undefined> {
+  const { tileset_last_modified: build } = await valhalla.status();
+  if (!build) return undefined;
+  // Valhalla identifies its graph by the extract's mtime in seconds. During a swap
+  // the service may still be answering with the previous build.
+  if (config.valhallaTiles) {
+    const tiles = statSync(config.valhallaTiles, { throwIfNoEntry: false });
+    if (tiles && Math.floor(tiles.mtimeMs / 1000) !== build) return undefined;
+  }
+  return String(build);
+}
 
 async function checkGraph(): Promise<void> {
   // first: it waits for a write under way, and a swap during that must not be seen together
@@ -94,27 +115,106 @@ async function checkGraph(): Promise<void> {
   const replaced = await live.fileReplaced();
   let build: string | undefined;
   try {
-    build = String((await valhalla.status()).tileset_last_modified ?? "unknown");
+    build = await graphBuild();
   } catch {
-    // Valhalla restarting: if the archive was replaced, stop writing until it is back
+    // A status request alone can fail. Don't drop current closures on a network hiccup.
+    if (!replaced) return;
   }
-  const changed = build !== undefined && matcher.setGraphVersion(build);
-  if (!replaced && !changed) return;
-  log(
-    `routing graph changed (${[
-      changed ? `build ${build}` : "",
-      replaced ? "traffic.tar replaced" : "",
-    ]
-      .filter(Boolean)
-      .join(", ")}) — match cache cleared, live traffic reset`,
-  );
-  // Valhalla down while the archive was swapped: invalidate the cache now, so the build
-  // that comes up next counts as a change (and triggers a re-poll)
-  if (build === undefined) matcher.setGraphVersion(`pending-${Date.now()}`);
+  if (build === undefined) {
+    if (!graphKnown && !replaced) return;
+    // Drop old ids even when the new graph isn't ready to match against yet.
+    matcher.setGraphVersion(`pending-${Date.now()}`);
+    log("routing graph not verified — suspending live writes");
+  } else {
+    if (!matcher.setGraphVersion(build, replaced) && !replaced) return;
+    log(`routing graph changed (build ${build}) — match cache cleared, live traffic reset`);
+  }
+  graphKnown = build !== undefined;
   graphGeneration++;
   await live.reopen();
-  if (changed) for (const source of enabled) repoll(source);
+  if (graphKnown) for (const source of enabled) repoll(source);
 }
+
+const timers = new Map<string, NodeJS.Timeout>();
+const running = new Set<string>();
+
+/** Polls a source now instead of at its next scheduled time (unless a poll is running). */
+function repoll(source: TrafficSource) {
+  if (running.has(source.info.id)) return;
+  clearTimeout(timers.get(source.info.id));
+  void runSource(source);
+}
+
+async function runSource(source: TrafficSource, retryS = 3600) {
+  running.add(source.info.id);
+  const started = Date.now();
+  const generation = graphGeneration;
+  state.markAttempt(source.info.id, started);
+  let delayS = source.info.pollIntervalS;
+  let nextRetryS: number | undefined;
+  try {
+    const snapshot = await source.poll(ctx);
+    // matched against a graph that was replaced meanwhile: keep the events, not the edges
+    if (generation !== graphGeneration) {
+      snapshot.edgeSpeeds = new Map();
+      delayS = 5;
+    }
+    state.update(source.info.id, snapshot, Date.now());
+    if (graphKnown && generation === graphGeneration && !source.timedNotices)
+      live.set(source.info.id, snapshot.edgeSpeeds);
+    log(
+      `${source.info.id}: ${snapshot.itemCount} items, ${snapshot.matchedCount} matched, ` +
+        `${snapshot.edgeSpeeds.size} edges in ${((Date.now() - started) / 1000).toFixed(1)}s`,
+    );
+    scheduleLiveWrite();
+  } catch (err) {
+    // A transient failure at startup would hide a daily bulletin for a whole day.
+    // Retry after an hour, then back off to the normal interval.
+    if (source.timedNotices && source.info.pollIntervalS > 3600) {
+      delayS = Math.min(retryS, source.info.pollIntervalS);
+      nextRetryS = delayS * 2;
+    }
+    state.markError(source.info.id, err);
+    log(`${source.info.id}: poll failed: ${describeError(err)}`);
+  } finally {
+    running.delete(source.info.id);
+    timers.set(
+      source.info.id,
+      setTimeout(() => void runSource(source, nextRetryS), delayS * 1000).unref(),
+    );
+  }
+}
+
+async function waitForValhalla() {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const build = await graphBuild();
+      if (build === undefined) throw new Error("no matching graph version");
+      graphKnown = true;
+      if (matcher.setGraphVersion(build))
+        log(`routing graph changed (build ${build}) — match cache cleared`);
+      return;
+    } catch (err) {
+      if (attempt === 0)
+        log(`waiting for Valhalla at ${config.valhallaUrl}: ${describeError(err)}`);
+      if (attempt >= 30) {
+        // Never consult a previous run's matches without identifying the graph.
+        matcher.setGraphVersion(`pending-${Date.now()}`);
+        log("graph not verified — starting anyway (no live writes until verified)");
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+}
+
+const app = createApp({ state, live, matcher, graphKnown: () => graphKnown });
+const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
+  log(`traffic service listening on http://${info.address}:${info.port}`),
+);
+
+await waitForValhalla();
+for (const source of enabled) void runSource(source);
 
 // Safety net independent of poll success: during a network outage every poll fails, but
 // expired snapshots (and their closures) must still be removed from the router.
@@ -127,77 +227,11 @@ setInterval(async () => {
   checking = false;
 }, 30_000).unref();
 
-const timers = new Map<string, NodeJS.Timeout>();
-const running = new Set<string>();
-
-/** Polls a source now instead of at its next scheduled time (unless a poll is running). */
-function repoll(source: TrafficSource) {
-  if (running.has(source.info.id)) return;
-  clearTimeout(timers.get(source.info.id));
-  void runSource(source);
-}
-
-async function runSource(source: TrafficSource) {
-  running.add(source.info.id);
-  const started = Date.now();
-  const generation = graphGeneration;
-  state.markAttempt(source.info.id, started);
-  let stale = false;
-  try {
-    const snapshot = await source.poll(ctx);
-    // matched against a graph that was replaced meanwhile: keep the events, not the edges
-    stale = generation !== graphGeneration;
-    if (stale) snapshot.edgeSpeeds = new Map();
-    state.update(source.info.id, snapshot, Date.now());
-    live.set(source.info.id, snapshot.edgeSpeeds);
-    log(
-      `${source.info.id}: ${snapshot.itemCount} items, ${snapshot.matchedCount} matched, ` +
-        `${snapshot.edgeSpeeds.size} edges in ${((Date.now() - started) / 1000).toFixed(1)}s`,
-    );
-    scheduleLiveWrite();
-  } catch (err) {
-    state.markError(source.info.id, err);
-    log(`${source.info.id}: poll failed: ${describeError(err)}`);
-  } finally {
-    running.delete(source.info.id);
-    const delayS = stale ? 5 : source.info.pollIntervalS;
-    timers.set(source.info.id, setTimeout(() => void runSource(source), delayS * 1000).unref());
-  }
-}
-
-async function waitForValhalla() {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      const status = await valhalla.status();
-      // a rebuilt graph has new edge ids: drop map-matching results of the old build
-      const build = String(status.tileset_last_modified ?? "unknown");
-      if (matcher.setGraphVersion(build))
-        log(`routing graph changed (build ${build}) — match cache cleared`);
-      return;
-    } catch {
-      if (attempt === 0) log(`waiting for Valhalla at ${config.valhallaUrl} ...`);
-      if (attempt >= 30) {
-        log("Valhalla not reachable — starting anyway (no map matching until it is up)");
-        return;
-      }
-      await new Promise((r) => setTimeout(r, 2000));
-    }
-  }
-}
-
-const app = createApp({ state, live, matcher });
-const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) =>
-  log(`traffic service listening on http://${info.address}:${info.port}`),
-);
-
-await waitForValhalla();
-for (const source of enabled) void runSource(source);
-
 async function shutdown() {
   log("shutting down — clearing live traffic written by this process");
+  server.close();
   await live.shutdown();
   matcher.close();
-  server.close();
   process.exit(0);
 }
 process.on("SIGINT", shutdown);

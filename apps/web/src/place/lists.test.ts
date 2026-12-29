@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { mergePlaces, parsePlaces, toGeoJSON } from "../lib/exchange.ts";
+import { parsePlaces } from "../importer/geojson.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
 import {
   groupByList,
+  listFinder,
   listNamed,
   listsOf,
   splitEmoji,
@@ -45,6 +47,13 @@ describe("a list's name", () => {
     expect(listNamed(["🍕"], "🍕")).toBe("🍕");
     expect(listNamed(["🍕"], "🍷")).toBe("🍷");
     expect(listNamed(names, "  ")).toBeUndefined();
+    const find = listFinder(names);
+    expect(["Trip", "🎿 trip", "holiday", "🍷 Trip"].map(find)).toEqual([
+      "Trip",
+      "Trip",
+      "🏖️ Holiday",
+      "Trip",
+    ]);
   });
 });
 
@@ -87,6 +96,18 @@ describe("renaming and deleting a list", () => {
     expect(name).toBe("🏖️ Holiday");
     expect(byId(next)).toEqual(["a 🏖️ Holiday", "b 🏖️ Holiday", "c"]);
     expect(withUndone(next, saved, next)).toEqual(saved);
+  });
+
+  it("respects later additions and removals when undoing a merge", () => {
+    const merged = withRenamedList(saved, "Food", "holiday").saved;
+    const added = withOnList(withOnList(merged, "a", "Köln", true), "b", "Köln", true);
+    expect(byId(withUndone(added, saved, merged))).toEqual([
+      "a 🏖️ Holiday Food Köln",
+      "b Food Köln",
+      "c",
+    ]);
+    const off = withOnList(added, "a", "🏖️ Holiday", false);
+    expect(byId(withUndone(off, saved, merged))).toEqual(["a Köln Food", "b Food Köln", "c"]);
   });
 
   it("deletes it with or without the places that are nowhere else", () => {
@@ -153,7 +174,7 @@ describe("lists on their way to other devices", () => {
     const imported = [
       place("b", { list: "holiday", note: "theirs" }),
       place("d", { list: "holiday" }),
-      place("d", { list: "New" }),
+      place("d", { list: "New", note: "of the second copy", label: "work" }),
       place("e", { list: "new" }),
     ];
     const merged = mergePlaces(saved, imported);
@@ -166,6 +187,7 @@ describe("lists on their way to other devices", () => {
       "e New",
     ]);
     expect(merged.saved[1]?.note).toBeUndefined();
+    expect(merged.saved[3]).toMatchObject({ note: "of the second copy", label: "work" });
     // a second time there is nothing to do
     expect(mergePlaces(merged.saved, imported).saved).toBe(merged.saved);
     // a full list takes no new place, but those it has go on the lists

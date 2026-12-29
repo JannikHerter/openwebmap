@@ -303,8 +303,8 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(some.out).toContain("ov-hr: conversion up to date");
   });
 
-  /** 1,200 houses each in Uder (Thüringen) and in Berlin. */
-  function germany(): Record<string, string> {
+  /** 1,200 houses each in Uder (Thüringen) and in Berlin (or a town of another state). */
+  function germany(state = "BE"): Record<string, string> {
     release(1);
     const file = join(root, "de.parquet");
     execFileSync(DUCKDB, ["-no-agent", "-bail"], {
@@ -313,7 +313,7 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
           (i // 4 + 1)::VARCHAR AS number,
           NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
           CASE WHEN i % 2 = 1 THEN [{'value': 'TH'}, {'value': 'Uder'}]
-            ELSE [{'value': 'BE'}, {'value': 'Berlin'}] END AS address_levels,
+            ELSE [{'value': '${state}'}, {'value': 'Berlin'}] END AS address_levels,
           {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
         FROM range(2400) t(i)
       ) TO '${file}' (FORMAT parquet);`,
@@ -352,6 +352,25 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(later.code, later.out).toBe(0);
     expect(lines(jsonl())).toBe(1300);
     expect(from()).toMatchObject({ s: { default: "Teststraße" }, src: "de-be" });
+  });
+
+  it("names a copy for the next runner, unless the portal refused or never answers GitHub", async () => {
+    const output = join(root, "output");
+    const again = async (http: string, sources: string) => {
+      const env = { ...germany(sources.slice(3).toUpperCase()), GITHUB_OUTPUT: output };
+      writeFileSync(join(root, "bin/curl"), `#!/bin/bash\nprintf '%s' "${http}"\nexit 22\n`);
+      writeFileSync(output, "");
+      rmSync(join(root, "addresses/jsonl"), { recursive: true, force: true });
+      const r = await download(env, sources);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(`copy of the register is used instead: ${sources}`);
+      return readFileSync(output, "utf8");
+    };
+    expect(await again("000", "de-be")).toBe("copies=de-be\n");
+    expect(await again("503", "de-be")).toBe("copies=de-be\n");
+    expect(await again("408", "de-be")).toBe("copies=de-be\n");
+    expect(await again("403", "de-be")).toBe("");
+    expect(await again("000", "de-nw")).toBe("");
   });
 
   it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {

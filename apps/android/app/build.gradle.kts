@@ -1,4 +1,6 @@
+import groovy.json.JsonSlurper
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
 
@@ -56,14 +58,37 @@ val terrainRenderer = configurations.create("terrainRenderer") { isTransitive = 
 
 abstract class TerrainAssets : DefaultTask() {
     @get:Classpath abstract val renderer: ConfigurableFileCollection
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val changes: RegularFileProperty
     @get:OutputDirectory abstract val output: DirectoryProperty
 
     @TaskAction fun extract() {
         val dir = output.dir("terrain").get().asFile.apply { mkdirs() }
+        // The web exporter records just the inserted strings and the ranges
+        // to retain. Check both ends, including the exact upstream package.
+        val edits = JsonSlurper().parse(changes.get().asFile, "UTF-8") as Map<*, *>
+        fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         ZipFile(renderer.singleFile).use { jar ->
             for (file in listOf("dist/maplibre-gl.mjs", "dist/maplibre-gl-worker.mjs", "LICENSE.txt")) {
                 val entry = jar.entries().asSequence().single { it.name.endsWith("/$file") }
-                jar.getInputStream(entry).use { input -> dir.resolve(file.substringAfterLast('/')).outputStream().use { input.copyTo(it) } }
+                val name = file.substringAfterLast('/')
+                val source = jar.getInputStream(entry).use { it.readBytes() }
+                val out = dir.resolve(name)
+                if (name == "LICENSE.txt") {
+                    out.writeBytes(source)
+                    continue
+                }
+                val change = edits[name] as Map<*, *>
+                check(hash(source) == change["source"]) { "MapLibre GL JS changed. Align the web and Android versions and export-native-style again." }
+                val original = source.decodeToString()
+                val code = buildString {
+                    for (edit in change["edits"] as List<*>) when (edit) {
+                        is String -> append(edit)
+                        is List<*> -> append(original, edit[0] as Int, edit[1] as Int)
+                        else -> error("Invalid renderer edit")
+                    }
+                }.encodeToByteArray()
+                check(hash(code) == change["result"]) { "Inconsistent terrain renderer, run export-native-style" }
+                out.writeBytes(code)
             }
         }
     }
@@ -111,7 +136,10 @@ abstract class FittingTranslations : DefaultTask() {
 }
 
 androidComponents.onVariants { variant ->
-    val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") { renderer.from(terrainRenderer) }
+    val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") {
+        renderer.from(terrainRenderer)
+        changes.set(layout.projectDirectory.file("terrain.json"))
+    }
     variant.sources.assets?.addGeneratedSourceDirectory(assets, TerrainAssets::output)
     val fitting = tasks.register<FittingTranslations>("${variant.name}Translations") {
         english = file("src/main/res/values/strings.xml")
@@ -130,8 +158,8 @@ android {
         applicationId = "org.openwebmap.app"
         minSdk = 26
         targetSdk = 37
-        versionCode = 10
-        versionName = "0.9.0"
+        versionCode = 12
+        versionName = "0.11.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "UPDATER", updater.toString())
         // The routing engine for offline use (Valhalla) comes with native code for four
@@ -250,7 +278,7 @@ android {
  * The licences of the libraries in the APK (Settings → Open-source licences): AboutLibraries
  * reads them from the libraries' Maven metadata at build time and puts them into the APK as
  * res/raw/aboutlibraries.json; nothing of it runs in the app. The licence texts come from
- * aboutlibraries/licenses (SPDX's texts) instead of the network, so every build has them. A
+ * aboutlibraries/licenses (upstream notices, see docs/android.md) instead of the network. A
  * library under another licence fails the build: add its text there and its id below. Code of
  * other projects ported into ours (no Maven library) is listed in aboutlibraries/libraries.
  */
@@ -265,7 +293,7 @@ aboutLibraries {
     }
     license {
         strictMode = com.mikepenz.aboutlibraries.plugin.StrictMode.FAIL
-        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause")
+        allowedLicenses.addAll("Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC")
     }
 }
 

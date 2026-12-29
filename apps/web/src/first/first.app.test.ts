@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { asText, startApp } from "../../first-plugin.ts";
+import { SEARCH_BOX } from "../../scripts/speed/page.ts";
 import { type AppOptions, act, openApp, waitFor } from "../test/app.tsx";
 import { FakeMap } from "../test/fakeMap.ts";
 import { ROOM } from "./gestures.ts";
@@ -95,6 +96,7 @@ test("draws the default view with its names in the device's language", async () 
   expect(camera().center[1]).toBeCloseTo(51.3);
   expect(drawn).toContain("text Köln");
   expect(document.documentElement.lang).toBe("de");
+  expect(document.querySelector(SEARCH_BOX)).toBe(field());
 });
 
 test.each([
@@ -108,6 +110,9 @@ test.each([
   await openPage(start);
   expect(window.__owmFirst).toBeUndefined();
   expect(drawn).toEqual([]);
+  // `speed` and `bench` time when a search box can be seen: not this hidden one
+  expect(field()).not.toBeNull();
+  expect(document.querySelector(SEARCH_BOX)).toBeNull();
 });
 
 test("reopens near the default view where it was left", async () => {
@@ -165,6 +170,16 @@ const COLOGNE = {
     },
   ],
 };
+/** Holds the start page's clock: how long the app takes to open must not count as a pause. */
+function holdClock() {
+  let time = performance.now();
+  vi.spyOn(performance, "now").mockImplementation(() => time);
+  return {
+    pass(ms: number) {
+      time += ms;
+    },
+  };
+}
 const field = () => document.querySelector<HTMLInputElement>("#first-search input");
 function type(text: string) {
   const input = field() as HTMLInputElement;
@@ -193,6 +208,43 @@ test("finds a place before the app is there, and opens it with the app", async (
   option.click();
   expect(location.search).toContain("place=6.9%2C50.9");
   expect(location.search).toContain("osm=r62578");
+});
+
+test("the first box opens the station once, even when its historic listing comes first", async () => {
+  await openPage();
+  const extra = { wikidata: "Q704354" };
+  const features = [
+    {
+      geometry: { coordinates: [13.731467, 51.040393] },
+      properties: {
+        name: "Dresden Hauptbahnhof",
+        osm_type: "W",
+        osm_id: 22764481,
+        osm_key: "historic",
+        osm_value: "railway_station",
+        extra,
+      },
+    },
+    {
+      geometry: { coordinates: [13.732077, 51.040245] },
+      properties: {
+        name: "Dresden Hbf",
+        osm_type: "N",
+        osm_id: 25397500,
+        osm_key: "railway",
+        osm_value: "station",
+        extra,
+      },
+    },
+  ];
+  vi.stubGlobal("fetch", async () => Response.json({ features }));
+  type("Dresden Hauptbahnhof");
+  const rows = () => document.querySelectorAll<HTMLElement>("#first-list [role=option]");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]?.textContent).toBe("Dresden Hbf");
+  rows()[0]?.click();
+  expect(location.search).toContain("osm=n25397500");
+  expect(location.search).toContain("cat=railway%3Dstation");
 });
 
 test("Enter before the results opens the best one for what is typed", async () => {
@@ -259,6 +311,7 @@ test("without a connection the old list goes, so the app can say what is wrong",
 
 test("a place chosen in the old list opens in the app that has arrived meanwhile", async () => {
   await openPage();
+  const clock = holdClock();
   type("Köln");
   const app = await openApp("/", { mobile: true, routes: { "/api/search/*": COLOGNE } });
   const option = await waitFor(() => {
@@ -267,8 +320,7 @@ test("a place chosen in the old list opens in the app that has arrived meanwhile
     return found as HTMLElement;
   });
   // the list stays while somebody may be about to tap it, however long ago they typed
-  const later = performance.now() + 10_000;
-  vi.spyOn(performance, "now").mockImplementation(() => later);
+  clock.pass(10_000);
   const change = vi.fn();
   window.__owmFirst?.search.whenQuiet(change);
   expect(change).not.toHaveBeenCalled();
@@ -302,9 +354,9 @@ test.each([
   touch(element, "touchstart", [300, 400]);
   scroll(element, 60, 0);
   const seen = camera();
-  const now = vi.spyOn(performance, "now").mockReturnValue(performance.now() - ago);
+  const clock = holdClock();
   type("Kö");
-  now.mockRestore();
+  clock.pass(ago);
   const fades = vi.spyOn(Element.prototype, "animate");
   // the start page's box finds nothing: it has no list to stay for
   const answer = (request: Request) => (request.url.includes("limit=5") ? {} : COLOGNE);
@@ -315,8 +367,7 @@ test.each([
   if (!ago) {
     // while somebody types the keyboard stays with its box: a phone's loses a key as it changes
     expect(document.activeElement).toBe(field());
-    const later = performance.now() + 2000;
-    vi.spyOn(performance, "now").mockImplementation(() => later);
+    clock.pass(2000);
   }
   await waitFor(() => expect(app.$<HTMLInputElement>(".search-bar input")?.value).toBe("Kö"));
   expect(document.activeElement).toBe(app.$(".search-bar input"));

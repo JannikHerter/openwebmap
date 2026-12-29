@@ -143,8 +143,16 @@ class MapOverlaysTest {
         waitFor { center.lon < 6.92 && roadsAndSigns(6.91) }
         move(COLOGNE, 16.8)
         waitFor { zoom > 16 && drawn("roads_minor") && drawn("buildings") && drawn("pois") }
+        compose.runOnUiThread { checkNotNull(controller).expect(Property.NONE, "owm-canopy", "owm-transport-3d", "owm-shadow", "owm-ground") }
         move(LngLat(6.955, COLOGNE.lat), 16.8, 50.0)
         waitFor { tilted && drawn("owm-buildings-3d") && drawn("roads_minor") && drawn("pois") }
+        compose.runOnUiThread {
+            checkNotNull(controller).run {
+                expect(Property.VISIBLE, "owm-canopy", "owm-transport-3d", "owm-shadow")
+                expect(Property.NONE, "buildings", "owm-ground")
+            }
+        }
+        savePicture("cologne-3d")
 
         // The extra POIs and rooms live in z15 tiles. Only the waymarked
         // routes and junctions have useful tiles at lower zooms.
@@ -334,7 +342,7 @@ class MapOverlaysTest {
         waitFor { map.style?.getLayer("owm-route") != null && drawn("owm-me-dot") }
         compose.runOnUiThread {
             with(checkNotNull(controller)) {
-                expect(Property.NONE, "owm-route", "owm-transit", "owm-sketch-fill", LAYER_MARKERS, LAYER_EVENT_LINES, "owm-flow")
+                expect(Property.NONE, "owm-route", "owm-route-gap", "owm-transit", "owm-sketch-fill", LAYER_MARKERS, LAYER_EVENT_LINES, "owm-flow")
                 setRoutes(listOf(route), 0)
                 setTraveled(shape, Snap(275, shape[276], 0.0, 390.0))
                 setTrafficVisible(false)

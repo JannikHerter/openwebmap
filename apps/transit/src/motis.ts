@@ -4,7 +4,8 @@ import { get as httpsGet, request as httpsRequest } from "node:https";
 import { setTimeout as delay } from "node:timers/promises";
 import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
-import type { Notice } from "./notices.ts";
+import { routerUrl } from "./router-url.ts";
+import { checkTransfers, type ShortTransfers } from "./short-transfers.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -36,7 +37,7 @@ export interface MotisLeg {
   tripShortName?: string;
   /** What the apps show: the line's name, else the trip's. */
   displayName?: string;
-  alerts?: Notice[];
+  alerts?: unknown[];
   intermediateStops?: MotisPlace[];
   distance?: number;
   legGeometry: { points: string; precision: number; length: number };
@@ -133,6 +134,41 @@ export class JsonArrayItems {
   }
 }
 
+/**
+ * Only where the stops of a one-to-all answer are and the minutes there: an eighth of the time
+ * JsonArrayItems takes, for an answer that needs dozens of them (reach.ts). Inside a name the
+ * quotes are escaped, so these keys are only ever keys.
+ */
+export class ReachedPlaces {
+  private static readonly PART = /"lat":([^,]+),"lon":([^,}]+)[,}]|"duration":(\d+)[,}]/g;
+  private rest = "";
+  private lat = Number.NaN;
+  private lon = Number.NaN;
+  private readonly onPlace: (lat: number, lon: number, minutes: number) => void;
+
+  constructor(onPlace: (lat: number, lon: number, minutes: number) => void) {
+    this.onPlace = onPlace;
+  }
+
+  push(chunk: string): void {
+    const text = this.rest + chunk;
+    let done = 0;
+    for (const m of text.matchAll(ReachedPlaces.PART)) {
+      done = m.index + m[0].length - 1;
+      if (m[3] === undefined) {
+        this.lat = Number(m[1]);
+        this.lon = Number(m[2]);
+      } else this.onPlace(this.lat, this.lon, Number(m[3]));
+    }
+    this.rest = text.slice(done);
+  }
+
+  /** As JsonArrayItems': the end of the list (its last stop, or none), and of the answer. */
+  get complete(): boolean {
+    return /(?:\}|"all":\s*\[)\s*\]\s*\}\s*$/.test(this.rest);
+  }
+}
+
 /** `{stopId, duration (seconds), mode}`: a precomputed way to or from a stop. */
 export interface PlanOffset {
   stopId: string;
@@ -166,8 +202,9 @@ export class MotisError extends Error {
  * fetch with node:http, for MOTIS: undici's (Node 24) fails an assertion that ends the process when
  * a large answer is ended by closing the connection, as MOTIS' are (no Content-Length).
  */
-export const httpFetch = ((url: string, init: RequestInit = {}) =>
-  new Promise<Response>((resolve, reject) => {
+export const httpFetch = (async (input: string, init: RequestInit = {}) => {
+  const url = await routerUrl(input, init.signal);
+  return new Promise<Response>((resolve, reject) => {
     const { method = "GET", headers, body, signal } = init;
     const request = url.startsWith("https:") ? httpsRequest : httpRequest;
     const req = request(
@@ -184,7 +221,8 @@ export const httpFetch = ((url: string, init: RequestInit = {}) =>
     );
     req.on("error", reject);
     req.end(body);
-  })) as typeof fetch;
+  });
+}) as typeof fetch;
 
 /**
  * Waits until MOTIS may be asked, and then asks (line.ts). Fails with the signal's reason as soon
@@ -198,7 +236,15 @@ export class Motis {
   /** MOTIS' `stops_max_results` limit (data/transit/live/config.yml). */
   private readonly maxStops: number;
 
-  constructor(base: string, fetchFn: typeof fetch = httpFetch, maxStops = 2000) {
+  private readonly shortTransfers: ShortTransfers | undefined;
+
+  constructor(
+    base: string,
+    fetchFn: typeof fetch = httpFetch,
+    maxStops = 2000,
+    shortTransfers?: ShortTransfers,
+  ) {
+    this.shortTransfers = shortTransfers;
     this.base = base;
     this.fetch = fetchFn;
     this.maxStops = maxStops;
@@ -213,18 +259,18 @@ export class Motis {
 
   /**
    * A GET whose answer is tens of megabytes, with node:http (see httpFetch). The elements of the
-   * answer's array are handed to `item` as they arrive (JsonArrayItems): the whole answer is
-   * never held at once.
+   * answer's array go through `items` as they arrive: the whole answer is never held at once.
    */
-  private getItems(
+  private async getItems(
     path: string,
-    item: (value: unknown) => void,
+    items: JsonArrayItems | ReachedPlaces,
     signal?: AbortSignal,
   ): Promise<void> {
-    const url = `${this.base}${path}`;
+    const until = withTimeout(signal, 10_000);
+    const url = await routerUrl(`${this.base}${path}`, until);
     const get = url.startsWith("https:") ? httpsGet : httpGet;
     return new Promise((resolve, reject) => {
-      const req = get(url, { signal: withTimeout(signal, 10_000) }, (res) => {
+      const req = get(url, { signal: until }, (res) => {
         const status = res.statusCode ?? 0;
         res.setEncoding("utf8");
         res.on("error", reject);
@@ -236,7 +282,6 @@ export class Motis {
           res.on("end", () => reject(new MotisError(status, text)));
           return;
         }
-        const items = new JsonArrayItems(item);
         res.on("data", (c: string) => {
           try {
             items.push(c);
@@ -293,15 +338,10 @@ export class Motis {
     maxMinutes: number,
     signal?: AbortSignal,
   ): Promise<ReachedStop[]> {
-    const q = new URLSearchParams({
-      one: stopId,
-      time: time.toISOString(),
-      maxTravelTime: String(Math.floor(maxMinutes)),
-    });
     const out: ReachedStop[] = [];
     await this.getItems(
-      `/api/v1/one-to-all?${q}`,
-      (v) => {
+      oneToAllPath(stopId, time, maxMinutes),
+      new JsonArrayItems((v) => {
         const r = v as { place?: Partial<MotisStop>; duration?: unknown };
         const p = r.place;
         if (!p?.stopId || typeof r.duration !== "number") return;
@@ -310,8 +350,23 @@ export class Motis {
           stop: { stopId: p.stopId, name: p.name ?? "", lat: p.lat, lon: p.lon },
           minutes: r.duration,
         });
-      },
+      }),
       signal,
+    );
+    return out;
+  }
+
+  /** Where those stops are, and the minutes to each; `modes`: only with these (`transitModes`). */
+  async reachedPlaces(
+    stopId: string,
+    time: Date,
+    maxMinutes: number,
+    modes?: string,
+  ): Promise<Array<{ lat: number; lon: number; minutes: number }>> {
+    const out: Array<{ lat: number; lon: number; minutes: number }> = [];
+    await this.getItems(
+      oneToAllPath(stopId, time, maxMinutes, modes),
+      new ReachedPlaces((lat, lon, minutes) => out.push({ lat, lon, minutes })),
     );
     return out;
   }
@@ -388,6 +443,13 @@ export class Motis {
     const out = new Array<MotisItinerary[] | undefined>(departures.length).fill(undefined);
     if (limitMs < 2 * ANSWER_MS) return out;
     const began = Date.now();
+    // These follow-up searches share a deadline. An invalid change alone
+    // means the way on is unknown, not that there is no later connection.
+    const ways = (trips: MotisItinerary[]) => {
+      if (!this.shortTransfers || !trips.length) return trips;
+      const eligible = trips.filter((it) => !this.shortTransfers?.(it, query));
+      return eligible.length ? eligible : undefined;
+    };
     if (this.takesDepartures) {
       // (the first one also as MOTIS' own parameters, for a build that knows only these)
       const q = one(first);
@@ -397,24 +459,29 @@ export class Motis {
         const departuresTimeout = Math.max(1, left);
         return { fromOffsets: first.fromOffsets, toOffsets, departures, departuresTimeout };
       };
-      const { itineraries, debugOutput } = await this.postPlan(q, body, signal, turn);
+      const result = await this.postPlan(q, body, signal, turn);
+      const { debugOutput } = result;
       const done = (debugOutput as { n_departures?: number } | undefined)?.n_departures;
       if (done !== undefined) {
-        for (let i = 0; i < done; i++) out[i] = itineraries.filter((it) => it.departure === i);
+        for (let i = 0; i < done; i++)
+          out[i] = ways(result.itineraries.filter((it) => it.departure === i));
         return out;
       }
       this.takesDepartures = false;
       console.warn(`${new Date().toISOString()} MOTIS takes one departure at a time: slower`);
-      out[0] = itineraries;
+      out[0] = ways(result.itineraries);
     } else others.unshift(first);
     const next = others.entries();
     const skipped = departures.length - others.length;
     const worker = async () => {
       for (const [i, d] of next) {
-        const found = await this.plan(one(d), d.fromOffsets, toOffsets, signal, turn).catch(
-          () => null,
-        );
-        if (found) out[i + skipped] = found.itineraries;
+        const found = await this.postPlan(
+          one(d),
+          () => ({ fromOffsets: d.fromOffsets, toOffsets }),
+          signal,
+          turn,
+        ).catch(() => null);
+        if (found) out[i + skipped] = ways(found.itineraries);
       }
     };
     const all = Promise.all(Array.from({ length: 4 }, worker));
@@ -427,14 +494,19 @@ export class Motis {
   }
 
   /** POST /api/v6/plan: the query string as for GET, the offsets in the body. */
-  plan(
+  async plan(
     query: URLSearchParams,
     fromOffsets: PlanOffset[],
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
     turn?: Turn,
   ): Promise<MotisPlan> {
-    return this.postPlan(query, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const search = (q: URLSearchParams) =>
+      this.postPlan(q, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const plan = await search(query);
+    return this.shortTransfers
+      ? checkTransfers(this.shortTransfers, query, plan, search, signal)
+      : plan;
   }
 
   private postPlan(
@@ -465,6 +537,16 @@ export class Motis {
     if (!res.ok) throw new MotisError(res.status, text);
     return JSON.parse(text) as MotisPlan;
   }
+}
+
+function oneToAllPath(stopId: string, time: Date, maxMinutes: number, modes?: string): string {
+  const q = new URLSearchParams({
+    one: stopId,
+    time: time.toISOString(),
+    maxTravelTime: String(Math.floor(maxMinutes)),
+    ...(modes ? { transitModes: modes } : {}),
+  });
+  return `/api/v1/one-to-all?${q}`;
 }
 
 function withTimeout(signal: AbortSignal | undefined, ms: number): AbortSignal {

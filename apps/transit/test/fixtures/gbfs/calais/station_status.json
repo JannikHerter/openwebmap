@@ -1,0 +1,35 @@
+{
+  "last_updated": 1798186983,
+  "ttl": 60,
+  "data": {
+    "stations": [
+      {
+        "station_id": "3",
+        "num_bikes_available": 9,
+        "num_docks_available": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186983
+      },
+      {
+        "station_id": "14",
+        "num_bikes_available": 6,
+        "num_docks_available": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186983
+      },
+      {
+        "station_id": "74",
+        "num_bikes_available": 6,
+        "num_docks_available": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186983
+      }
+    ]
+  }
+}

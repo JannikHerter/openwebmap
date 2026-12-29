@@ -62,15 +62,17 @@ class NearbyFeedTest : ViewModelTestBase() {
         val parking = "/api/places/v1/parking"
         http.on("/api/search/reverse") { ok("""{"features":[]}""") }
         http.on(parking) {
-            ok("""{"sites":[{"id":"rdw:a","name":"Garage","lngLat":[6.406,50.5178],"free":12}]}""")
+            ok("""{"sites":[{"id":"city:star.A","source":"city","name":"P+R Nord","lngLat":[6.406,50.5178],"free":12,"standardSpacesFor":"STAR"}]}""")
         }
         vm.onViewChanged(center, 16.0, boxAround(center, 500.0))
         vm.openCategory(Category.PARKING)
         idle()
         val ui = vm.ui.value
         assertEquals(Load.DONE, ui.categoryLoad)
-        assertEquals("rdw:a", ui.categoryPlaces.single().id)
-        assertEquals(12, ui.categoryLive.getValue("rdw:a").free)
+        assertEquals("city:star.A", ui.categoryPlaces.single().id)
+        val count = ui.categoryLive.getValue("city:star.A")
+        assertEquals(12, count.free)
+        assertEquals("STAR", count.standardSpacesFor)
         assertEquals(2, http.to(parking).size)
         assertTrue(http.to(parking).all { it.param("cachedBbox") != null && it.param("bbox") == null })
     }

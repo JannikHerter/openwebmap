@@ -47,6 +47,9 @@ function interpolate(curve: Array<[number, number]>, kmh: number): number {
   return last[1];
 }
 
+/** An electric mid-size car at a steady speed on a flat road in mild weather. */
+export const evKwhPer100Km = (kmh: number): number => interpolate(EV_KWH, kmh);
+
 export function energyEstimate(
   maneuvers: Pick<Maneuver, "lengthM" | "timeS">[],
   electric: boolean,
@@ -58,7 +61,7 @@ export function energyEstimate(
     const kmh = m.lengthM / 1000 / (m.timeS / 3600);
     const factor =
       fuel === "hybrid" ? interpolate(HYBRID_FACTOR, kmh) : fuel === "diesel" ? 0.8 : 1;
-    const rate = electric ? interpolate(EV_KWH, kmh) : interpolate(PETROL_L, kmh) * factor;
+    const rate = electric ? evKwhPer100Km(kmh) : interpolate(PETROL_L, kmh) * factor;
     amount += (rate * m.lengthM) / 100_000;
   }
   return electric ? { amount } : { amount, co2Kg: amount * CO2_PER_L[fuel] };
