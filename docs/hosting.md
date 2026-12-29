@@ -1139,7 +1139,7 @@ box: fetch, check, swap  ◄──https──┘
   2026-12-29, with a graph that had taken over four hours.)
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
-  job `registers` are fetched by another runner in the same run (`registers-again`,
+  job `registers` are fetched by another runner in the same run, also when Overture's copy stands in for one (`registers-again`,
   [addresses.md](data-sources/addresses.md#a-portal-that-doesnt-answer)). The release stays a draft until every
   part is in it. The newest three stay: the one just built, the one in service and one more to go back to.
 - **On the box** `region-update.sh` takes one part after the other: check the disk, download
