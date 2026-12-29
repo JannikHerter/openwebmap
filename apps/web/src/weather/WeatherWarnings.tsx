@@ -41,6 +41,12 @@ const SEVERITY: Record<WeatherWarning["severity"], MessageKey> = {
   extreme: "wxExtreme",
 };
 
+/**
+ * The service polls MeteoAlarm every four minutes and caches point answers for one.
+ * Another four on screen keeps the total within MeteoAlarm's ten-minute limit.
+ */
+export const WARNINGS_REFRESH_MS = 4 * 60_000;
+
 export async function fetchWarnings(
   points: LngLat[],
   signal: AbortSignal,
@@ -189,14 +195,50 @@ export function WeatherWarnings({ points }: { points: LngLat[] }) {
   useEffect(() => {
     setResult(undefined);
     if (!points.length) return;
-    const controller = new AbortController();
-    const show = (answer: WarningsResponse) => {
-      if (!controller.signal.aborted) setResult({ key, answer });
+    let controller: AbortController | undefined;
+    let timer: ReturnType<typeof setTimeout>;
+    let refreshAt = 0;
+    let answer: WarningsResponse | undefined;
+    // Wake at the next expiry or poll. Coming back to the tab checks both deadlines
+    // without starting another request after a brief switch away.
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now >= refreshAt) {
+        refreshAt = now + WARNINGS_REFRESH_MS;
+        controller?.abort();
+        controller = new AbortController();
+        const { signal } = controller;
+        const show = (found: WarningsResponse) => {
+          if (signal.aborted) return;
+          answer = found;
+          update();
+        };
+        fetchWarnings(points, signal)
+          .then(show)
+          .catch(() => show({ warnings: [] }));
+      }
+      let next = refreshAt;
+      if (answer) {
+        const warnings = answer.warnings.filter(({ expires }) => {
+          if (!expires) return true;
+          const end = Date.parse(expires);
+          if (end <= now) return false;
+          if (end < next) next = end;
+          return true;
+        });
+        setResult({ key, answer: { ...answer, warnings } });
+      }
+      timer = setTimeout(update, next - now);
     };
-    fetchWarnings(points, controller.signal)
-      .then(show)
-      .catch(() => show({ warnings: [] }));
-    return () => controller.abort();
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      controller?.abort();
+    };
   }, [key]);
   const zoneAt = useZoneAt();
   if (result?.key !== key) return null;

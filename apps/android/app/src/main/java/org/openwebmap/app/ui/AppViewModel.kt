@@ -863,6 +863,9 @@ data class RadarUi(val frames: RadarFrames? = null, val failed: Boolean = false,
 /** How often the air quality layer's stations are asked for again (web: AirQualityLayer.tsx REFRESH_MS). */
 const val AIR_REFRESH_MS = 15 * 60_000L
 
+/** As on the warnings layer, ask again when the service next checks MeteoAlarm. */
+private const val WARNINGS_REFRESH_MS = 4 * 60_000L
+
 /**
  * The air quality layer while it is on: the stations (null: on their way, or `failed`) and
  * when they were last asked for (what "old" is measured from, also after a failed refresh:
@@ -1207,12 +1210,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The wind or temperature layer (ForecastLayer.kt). */
     val forecast = ForecastFeed(c.placeInfo, viewModelScope, c.compute, ::now)
 
+    private val started = MutableStateFlow(false)
+
     /**
      * The app is on the screen again: stations of more than a quarter hour ago are asked for
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
-        started = true
+        started.value = true
         followWalk()
         resumeLiveViewer()
         val at = _air.value.atMs
@@ -1221,7 +1226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onStopped() {
-        started = false
+        started.value = false
         walkJob?.cancel()
         liveJob?.cancel()
     }
@@ -1618,7 +1623,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A new share (a new link) as long as the one that ended. */
     fun shareLiveAgain() = startLive(c.live.lastMinutes)
 
-    private var started = false
     private var liveJob: Job? = null
 
     /** Where the map was before it went to the shared position: back there on closing. */
@@ -1649,7 +1653,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun resumeLiveViewer() {
         val view = _ui.value.liveView ?: return
         val link = view.link ?: return
-        if (!started || (view.status != LiveViewStatus.LOADING && view.status != LiveViewStatus.LIVE)) return
+        if (!started.value || (view.status != LiveViewStatus.LOADING && view.status != LiveViewStatus.LIVE)) return
         liveJob?.cancel()
         liveJob = viewModelScope.launch {
             var centred = view.position != null
@@ -2110,8 +2114,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.computeForServer(server) { c.placeInfo.forecast(place.lngLat) }?.let { f -> atSpot { it.copy(forecast = f) } }
             }
             launch {
-                val warnings = c.computeForServer(server) { c.placeInfo.warnings(listOf(place.lngLat)) }
-                atSpot { it.copy(warnings = warnings) }
+                watchWarnings(Panel.PLACE, server, { listOf(place.lngLat) }) { found ->
+                    atSpot { it.copy(warnings = found) }
+                }
             }
         }
         if (!sameAir) placeAirJob = viewModelScope.launch {
@@ -5440,14 +5445,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var warningsJob: Job? = null
 
+    /**
+     * Load the first answer with the other details. After that, wake at expiry or at the
+     * next poll, only while this panel is showing. Recheck both times on return
+     * because a coroutine delay doesn't count time the phone spent asleep.
+     */
+    private suspend fun watchWarnings(
+        panel: Panel, server: String, sample: () -> List<LngLat>, show: (WarningsResponse) -> Unit,
+    ) {
+        // Sample a long route just once, on the worker with its first request.
+        val points by lazy(sample)
+        var refreshAt = 0L
+        suspend fun load(): WarningsResponse {
+            val asked = now()
+            val found = c.computeForServer(server) { c.placeInfo.warnings(points) }
+            refreshAt = asked + WARNINGS_REFRESH_MS
+            show(found)
+            return found
+        }
+        var answer = load()
+        combine(started, ui) { on, s ->
+            val visible = on && s.besideCard.panel == panel && (panel != Panel.PLACE || s.directory?.venue?.id != s.place?.id)
+            if (visible) s.offline else null
+        }.distinctUntilChanged().collectLatest { offline ->
+            if (offline == null) return@collectLatest
+            while (true) {
+                val at = now()
+                // Expiries still count offline. Keep the poll due for when the connection returns.
+                var next = if (offline) Long.MAX_VALUE else refreshAt
+                val current = answer.warnings.filter { warning ->
+                    val end = epochMs(warning.expires) ?: return@filter true
+                    if (end > at) next = minOf(next, end)
+                    end > at
+                }
+                if (current.size != answer.warnings.size) {
+                    answer = answer.copy(warnings = current)
+                    show(answer)
+                }
+                if (next == Long.MAX_VALUE) return@collectLatest
+                if (at < next) delay(next - at) else answer = load()
+            }
+        }
+    }
+
     /** The weather warnings along the selected route (web: DirectionsPanel.tsx, `samplesAlong`). */
     private fun loadRouteWarnings(server: String) {
         warningsJob?.cancel()
         _ui.update { it.copy(routeWarnings = null) }
         val route = _ui.value.route ?: return
         warningsJob = viewModelScope.launch {
-            val found = c.computeForServer(server) { c.placeInfo.warnings(samplesAlong(route.shape)) }
-            _ui.update { if (it.route?.shape === route.shape) it.copy(routeWarnings = found) else it }
+            watchWarnings(Panel.DIRECTIONS, server, { samplesAlong(route.shape) }) { found ->
+                _ui.update { if (it.route?.shape === route.shape) it.copy(routeWarnings = found) else it }
+            }
         }
     }
 
