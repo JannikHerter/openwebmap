@@ -58,6 +58,7 @@ on:
       - .github/workflows/region-data.yml
       - apps/geocoder/addresses/**
       - infra/datatools/**
+      - scripts/ci/download-artifact.sh
       - scripts/ci/measure.sh
       - scripts/data/*.ts
       - "!scripts/data/*.test.ts"
@@ -78,6 +79,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # (download-artifact.sh)
 
 defaults:
   run:
@@ -233,11 +235,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: extracts-[0-9]*
-          path: data/layers/parts
-          merge-multiple: true
+      - env: &token { GH_TOKEN: "${{ github.token }}" }
+        run: scripts/ci/download-artifact.sh 'extracts-[0-9]*' data/layers/parts
       - run: scripts/ci/measure.sh "merge the countries" scripts/data/download.sh layers-merge
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -267,10 +266,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: layer-data
-          path: data
+      - env: *token
+        run: scripts/ci/download-artifact.sh layer-data data
       - name: Build
         env:
           LAYER: ${{ matrix.layer }}
@@ -325,15 +322,10 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: layer-[!d]*
-          path: data
-          merge-multiple: true
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: shield-builder
-          path: data/tools
+      - env: *token
+        run: scripts/ci/download-artifact.sh 'layer-[!d]*' data
+      - env: *token
+        run: scripts/ci/download-artifact.sh shield-builder data/tools
       - run: |
           scripts/ci/measure.sh "join the layers" scripts/data/build-overlays.sh join
           scripts/ci/measure.sh "pack layers" scripts/data/region-release.py pack layers data part \
@@ -370,11 +362,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: extracts-raw-*
-          path: data/osm
-          merge-multiple: true
+      - env: *token
+        run: scripts/ci/download-artifact.sh 'extracts-raw-*' data/osm
       # (it checks that every country is there, and all of one day)
       - run: |
           scripts/ci/measure.sh "routing: merge the extracts" scripts/data/download.sh merge
@@ -402,10 +391,8 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: region-osm
-          path: data/valhalla
+      - env: *token
+        run: scripts/ci/download-artifact.sh region-osm data/valhalla
       - env:
           SWAP: 0
           LOWER_BOUNDS: 0
@@ -434,10 +421,8 @@ jobs:
         with:
           persist-credentials: false
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: graph
-          path: graph
+      - env: *token
+        run: scripts/ci/download-artifact.sh graph graph
       - env:
           VALHALLA_BUILD_MEMORY: 14g
         run: |
@@ -539,20 +524,14 @@ jobs:
         with:
           node-version: 24
       - *space
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: layer-places
-          path: data
-      # (by name: a pattern that finds nothing isn't an error, and it finds an earlier attempt's too)
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: registers
-          path: data/addresses/jsonl
+      - env: *token
+        run: scripts/ci/download-artifact.sh layer-places data
+      # (each by its name: a pattern would also find what an earlier attempt's registers-again left)
+      - env: *token
+        run: scripts/ci/download-artifact.sh registers data/addresses/jsonl
       - if: needs.registers-again.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: registers-again
-          path: data/addresses/jsonl
+        env: *token
+        run: scripts/ci/download-artifact.sh registers-again data/addresses/jsonl
       - env:
           GEOCODER_IMAGE: ${{ inputs.geocoder_image }}
           HEALTH: ${{ github.event_name == 'pull_request' && 'Luxembourg|lat=49.611&lon=6.13' || inputs.health }}
@@ -587,7 +566,7 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
-      actions: read # (gh run download)
+      actions: read # (download-artifact.sh)
     env:
       GH_TOKEN: ${{ github.token }}
       GENERATION: ${{ needs.plan.outputs.generation }}
@@ -608,7 +587,7 @@ jobs:
           fi
           for part in $PARTS; do
             rm -rf part
-            gh run download "$GITHUB_RUN_ID" --name "part-$part" --dir part
+            scripts/ci/download-artifact.sh "part-$part" part
             cp "part/$part.json" described/
             (cd part && jq -r '.chunks[] | "\(.sha256)  \(.name)"' "$part.json" | sha256sum -c --quiet)
             # a job run again: the very same chunks stay

@@ -1133,6 +1133,10 @@ box: fetch, check, swap  ◄──https──┘
   goes on from there, in the middle of a file too.
   That is for "Re-run failed jobs", which `region-update.sh` does too. "Re-run all jobs" begins from zero:
   GitHub deletes what the run has made so far.
+- **Between the jobs** the files go through GitHub's artifacts, up to 33 GB each. `scripts/ci/download-artifact.sh`
+  fetches them: a cut download goes on where it stopped, five tries with pauses of 30 seconds to 2 minutes, and only a file
+  with GitHub's checksum is unpacked. (GitHub's own action begins from zero each time and gave up after 14 minutes on
+  2026-12-29, with a graph that had taken over four hours.)
 - **Each part by itself.** What a job made is kept, so a failed one runs again alone. The box
   does that twice once the run has ended, by hand it is "Re-run failed jobs". Address registers whose portal doesn't answer the
   job `registers` are fetched by another runner in the same run (`registers-again`,
