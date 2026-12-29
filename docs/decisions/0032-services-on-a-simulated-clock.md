@@ -35,9 +35,11 @@ Looked at:
 ## Consequences
 - On 24 December it found six bugs nobody had reported, on days 1 to 100. The fixes: #795, #797, #807, #818, #827, and a
   sentence of the voice.
-- **It is no safety net yet.** Of 20 past bugs put back blindly it found 4, all four the same in 100 of 100 runs. 11 of the
-  others need situations its days didn't have. A second round with other bugs follows; before it
-  has passed, no further services join and no job on every pull request.
+- **It is no safety net.** Of 20 past bugs put back blindly it found 4, all four the same in 100 of 100 runs. A second round with
+  messier days and people (branch `t3/bottle-round-two`) and 20 other bugs found 1. In both rounds more than half of the missed
+  bugs changed nothing on any day: the days didn't have the situation. The limit set beforehand was 10, so no further services
+  join and random days get no job in CI. It stays for what it does well: a failure that can be replayed and cut down, and tests with a known answer.
+- `Math.sin`, `log` and others differ in the last digit between ARM and x86. What a stand-in writes has to be rounded, or a day differs.
 - What our services newly use of Node, or a feed in a new format, has to be added to the bottle: its test then fails with
   the file to change. This happened once in the first four days.
 - What the stand-in does differently from Valhalla, the bottle gets wrong. Pixels, layout, memory and speed it doesn't see.
