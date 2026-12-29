@@ -1613,6 +1613,7 @@ the app's folder on the shared storage (Android removes them with the app):
   the phone (`io.github.rallista:valhalla-mobile`, Valhalla 3.9.2; 6–8 MB per processor type)
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
   server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
+  For `bicycle-ferry.patch` no option does the same, so a ride within one region may still take a needless ferry offline.
   The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
   the app downloads that when the list names it and unpacks it on the way into the same
   `.routing.tar` ([below](#packed-routing-tiles)).

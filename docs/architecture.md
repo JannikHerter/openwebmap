@@ -229,6 +229,22 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   it may queue at the gateway first. A ride beyond 300 km (the limit is 450) is only asked for by
   the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
+- **Bikes and ferries** (`infra/valhalla/bicycle-ferry.patch`): Valhalla makes a second on the road 2 to 3.3
+  times as dear for a bike, for its stress and climbs, but not one at sea. So a ride went by ferry even where the
+  road is shorter and faster (Bastia → Ajaccio: 519 km in 831 min instead of 150 km in 552). When a ride takes
+  a ferry, our router now searches again with ferries 2.5 times as dear, and takes that route if it is faster.
+  So no crossing gets lost that is needed or saves time, and other rides cost nothing more.
+  - Compared on 2026-12-28 on the graph of 51 countries: 484 trips between coasts, lakes and rivers with each of the four
+    bikes, 1,460 of 1,936 rides by ferry. 459 got faster, none slower. Rides that are longer and slower than one that avoids ferries: 21
+    instead of 282, the worst round the Gironde (La Rochelle → Bordeaux, 99 min). A ride by ferry with alternatives takes
+    0.6 s to compute instead of 0.3 (slowest 5 %: 2.9 s instead of 1.2, one GitHub runner).
+  - The second search looks for one route only: with alternatives Valhalla stops a number of roads after the first route it finds, and
+    that wasn't the best one for Bastia → Ajaccio. The apps then look for alternatives themselves, as whenever the router gives one route.
+  - The request can't do it. `use_ferry` below 0.5 also adds up to six hours per boarding: at 0.45
+    Amsterdam Centraal → Noord went round by 12.6 km instead of 3, and Bastia → Ajaccio still by sea. Dearer ferries in the
+    only search made 62 of 1,936 rides longer in km and in time (Enkhuizen → Stavoren lost its ferry).
+  - The time doesn't know when a ferry runs or how long one waits for it. A ferry that is a little faster stays,
+    even if the road is much shorter (Genova → Livorno on a city bike).
 - **Public transport** (`src/transit`) is a fourth travel mode: `motis.ts` calls MOTIS'
   `/plan` and `/stoptimes` (typed against a hand-written subset of its OpenAPI) and converts
   the responses into the app's own model; `TransitPanel` shows itineraries (lines in their
