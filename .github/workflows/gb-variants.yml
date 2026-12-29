@@ -1,0 +1,90 @@
+# Great Britain in five variants from one download: without it, as it is, its 11 files joined to one, without doubled trips (the rule), and without every twin
+# (an upper bound). With Europe 29's image (IMAGE_RUN), which writes the small graph for the bounds. Timetables stay one day as artifacts, the publishers' files never leave the runner.
+name: Trial - Great Britain without doubles
+on:
+  push:
+    branches: [t3/gb-timetable-trial]
+    paths: [.github/workflows/gb-variants.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: gb-variants, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", IMAGE_RUN: "52427504255", IMAGE_NAME: "image-bounds" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
+  import:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions: { contents: write, actions: read } # (drafts are only visible with it; nothing here writes)
+    env: { TRANSIT_IMPORT_MEM: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      # The only step with the token
+      - name: The image and the daily import's files
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir -p out dl; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$IMAGE_NAME" -D dl; zstd -dc dl/image.tar.zst | docker load -q; rm -r dl; docker image inspect "$MOTIS_IMAGE" --format '{{.Id}}'
+          mkdir "$RUNNER_TEMP/base"; git archive HEAD scripts/data | tar -x -C "$RUNNER_TEMP/base"
+          python3 -I "$RUNNER_TEMP/base/scripts/data/transit-store.py" restore
+          mkdir -p data/transit; mv -T "$RUNNER_TEMP/base/data/transit/feeds" data/transit/feeds
+      - name: Great Britain's files
+        run: |
+          sed -i 's/^UA = .*/UA = "timetable-data-scripts"/' scripts/data/transit-feeds.py; sed -i 's/-A OpenWebMap-data-scripts/-A timetable-data-scripts/' scripts/data/import-transit.sh
+          # the unpacked files stay for the next variant
+          sed -i 's|^  rm -rf "$T/build/feeds"/\*$|  : # (they stay)|' scripts/data/import-transit.sh; grep -c '(they stay)' scripts/data/import-transit.sh
+          python3 -I - <<'P'
+          import json, os
+          p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
+          for f in L:
+              if f["id"] == "gb-northern-ireland" or f["country"] != "gb" and not os.path.exists(f"data/transit/feeds/{f['id']}.gtfs.zip"): f.setdefault("off", "trial")
+          open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
+          P
+          c="$(bash -ec 'source scripts/data/regions.sh; echo "$TRANSIT_COUNTRIES"')"; echo "WITHOUT=$c" >>"$GITHUB_ENV"; export TRANSIT_COUNTRIES="$c gb"
+          f=$(grep -o '"id": "gb-[a-z-]*"' scripts/data/transit-feeds.jsonl | cut -d'"' -f4 | grep -v 'flixbus\|northern-ireland'); python3 -I scripts/data/transit-feeds.py download $f || true
+          for n in 1 2; do m=(); for x in $f; do [[ -s data/transit/feeds/$x.gtfs.zip ]] || m+=("$x"); done; ((${#m[@]})) || break; echo "missing: ${m[*]}, again in 10 minutes"; sleep 600; python3 -I scripts/data/transit-feeds.py download "${m[@]}" || true; done
+          [[ $(ls data/transit/feeds/gb-*.gtfs.zip | wc -l) == 11 ]] || { echo "::error::not all of Great Britain's files"; exit 1; }
+          scripts/ci/runner-swap.sh; scripts/ci/runner-disk.sh
+      - name: Import five times
+        run: |
+          F=data/transit/build/feeds; D=data/transit/build/data; mkdir -p "$RUNNER_TEMP/tt"
+          build() { local s=$SECONDS; rm -rf $D
+            scripts/data/import-transit.sh build 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >"out/import-$1.log" || { tail -60 "out/import-$1.log"; return 1; }
+            { echo "== $1: $((SECONDS - s)) s, $(du -sm $D | cut -f1) MiB"; grep -E '==> motis import|broken|feeds imported' "out/import-$1.log" || true; find $D -type f -size +20M -printf '%s %P\n' | sort -rn | awk '{printf "%d MB %s; ", $1 / 1e6, $2} END {print ""}'; ls -l $D/*bounds* || true; } | tee -a out/summary.txt
+            cp $D/config.yml "out/config-$1.yml"; tar -C $D --zstd -cf "$RUNNER_TEMP/tt/$1.tar.zst" .; df -h . | tail -1; }
+          export TRANSIT_COUNTRIES="$WITHOUT"; build now
+          python3 -I trial/rt.py fetch $D/gtfsrt-feeds.json rt | cut -c1-2000 | tee out/rt.txt; tar --zstd -cf "$RUNNER_TEMP/tt/rt.tar.zst" rt
+          export TRANSIT_COUNTRIES="$WITHOUT gb"; build gb
+          ls -d $F/gb-*/ | tr '\n' ' '; python3 -I trial/rule.py scripts/data/transit-prepare-feed.py join $F/_one $F/gb-*/ 2>&1 | tee out/join.txt
+          rm -rf $F/gb-london; mv $F/_one $F/gb-london
+          python3 -I - <<'P'
+          import json
+          p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
+          for f in L:
+              if f["country"] == "gb" and f["id"] != "gb-london": f.setdefault("off", "trial")
+          open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
+          P
+          build one
+          python3 -I trial/rule.py scripts/data/transit-prepare-feed.py doubles $F/gb-london 2>&1 | tee out/rule.txt; build rule
+          python3 -I trial/rule.py scripts/data/transit-prepare-feed.py doubles $F/gb-london all 2>&1 | tee out/all.txt; build all
+          ls -l "$RUNNER_TEMP/tt"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-now, path: "${{ runner.temp }}/tt/now.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-gb, path: "${{ runner.temp }}/tt/gb.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-one, path: "${{ runner.temp }}/tt/one.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-rule, path: "${{ runner.temp }}/tt/rule.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-all, path: "${{ runner.temp }}/tt/all.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-rt, path: "${{ runner.temp }}/tt/rt.tar.zst", retention-days: 1, compression-level: 0 }
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: import-variants, path: out, retention-days: 7 }
