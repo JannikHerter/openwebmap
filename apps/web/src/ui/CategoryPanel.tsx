@@ -62,6 +62,7 @@ import {
   matchesParkingSite,
   parkingCredit,
 } from "../parking/parking.ts";
+import { onHoursChange } from "../place/currentHours.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -1197,6 +1198,25 @@ export function CategoryPanel() {
       });
     return () => controller.abort();
   }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
+
+  // Time passing changes the current rows and pins, never the chosen hour or search radius.
+  useEffect(() => {
+    if (at !== undefined || !openStates.size || !evaluated) return;
+    let cancelled = false;
+    const stop = onHoursChange(
+      results.map((p) => [p.lngLat, openStates.get(p.id)]),
+      async () => {
+        // The simple hours can change while the rest are still downloading.
+        const states = await openStatesOf(results.filter((p) => openStates.has(p.id)));
+        if (tap.current) await tap.current;
+        if (!cancelled) setEvaluated((last) => (last === evaluated ? { ...last, states } : last));
+      },
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [at, evaluated, openStates, results, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
