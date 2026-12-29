@@ -1,7 +1,7 @@
 import type { GeoJSONFeature, MapGeoJSONFeature, Map as MapLibreMap } from "maplibre-gl";
 import { MAX_BORDER_HEIGHT } from "../../maplibre-sites.ts";
 import { inPolygon } from "../lib/geo.ts";
-import { EXTRA_POI_LAYER, OCCLUDED_STATE, POI_LAYERS } from "./basemap/pois.ts";
+import { EXTRA_POI_LAYER, OCCLUDED_STATE, occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { bboxOf, extraChurches, polygonsOf, representativePoint } from "./buildings3d.ts";
 import {
   BASEMAP_SOURCE,
@@ -363,10 +363,6 @@ function* collectCandidates(
     }
   }
 }
-
-/** Whether the map hides this feature behind a building (for clicks and the keyboard). */
-export const occluded = (f: Pick<MapGeoJSONFeature, "state">): boolean =>
-  f.state?.[OCCLUDED_STATE] === true;
 
 /** How long one slice of the work may take: the map stays responsive while it runs. */
 const SLICE_MS = 8;

@@ -27,7 +27,7 @@ import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
-import { trackLabelOcclusion } from "./labelOcclusion.ts";
+import type { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
@@ -621,7 +621,27 @@ export function MapView({
     };
     instance.on("pitch", onPitch);
     instance.on("styledata", onPitch);
-    trackBuildingParts(instance, trackLabelOcclusion(instance));
+    // The flat map needs no line-of-sight queries. Once tilted, keep the
+    // tracker attached so it can also restore hidden labels on return to 2D.
+    let checkLabels: ReturnType<typeof trackLabelOcclusion> | undefined;
+    trackBuildingParts(instance, (...args) => checkLabels?.(...args));
+    const loadLabels = () => {
+      if (instance.getPitch() <= TILT_3D) return;
+      instance.off("pitch", loadLabels);
+      void import("./labelOcclusion.ts").then(
+        ({ trackLabelOcclusion }) => {
+          if (currentInstance !== instance) return;
+          checkLabels = trackLabelOcclusion(instance);
+          // The first idle event may have passed while the code was loading.
+          instance.triggerRepaint();
+        },
+        () => {
+          // Without the chunk offline, leave the labels visible.
+        },
+      );
+    };
+    instance.on("pitch", loadLabels);
+    loadLabels();
     // debugging/e2e aid in development only
     if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
 

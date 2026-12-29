@@ -10,7 +10,12 @@
  * all CC0 (an `owm/` set of our own drawings would go next to them; none was needed so far).
  * Files: apps/web/map-icons/<set>/.
  */
-import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  MapGeoJSONFeature,
+} from "maplibre-gl";
 import type { Palette, PoiCategory } from "./palette.ts";
 import { POI_COLORS } from "./palette.ts";
 
@@ -622,6 +627,10 @@ export function poiSortKey(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecific
  * only invisible: dropping it would move the labels around it on every camera stop.
  */
 export const OCCLUDED_STATE = "occluded";
+/** Clicks and the keyboard must skip labels hidden behind a building. */
+export const occluded = (f: Pick<MapGeoJSONFeature, "state">): boolean =>
+  f.state?.[OCCLUDED_STATE] === true;
+
 const unlessOccluded: ExpressionSpecification = [
   "case",
   ["boolean", ["feature-state", OCCLUDED_STATE], false],
