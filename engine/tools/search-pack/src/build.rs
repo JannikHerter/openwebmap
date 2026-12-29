@@ -2199,7 +2199,9 @@ mod tests {
         };
         let mut street = |id: u32, name: &str, city: &str, at: [f64; 2], numbers: &[&str]| {
             let kind = r#""osm_key":"highway","osm_value":"residential","address_type":"street""#;
-            let what = format!(r#"{kind},"importance":0.05,"name":{{"name":"{name}"}}"#);
+            // (one is less known than all others of its name)
+            let importance = if id == 90_070 { 0.04 } else { 0.05 };
+            let what = format!(r#"{kind},"importance":{importance},"name":{{"name":"{name}"}}"#);
             add(id, &what, &format!(r#""city":"{city}""#), at);
             for (i, number) in (id + 1..).zip(numbers) {
                 let kind = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
@@ -2213,7 +2215,7 @@ mod tests {
         street(90_040, "Oude Hendolfstraat", "Londerzeel", [4.3, 51.0], &["15", "33"]);
         street(90_050, "Kerkstraat", "Londerzeel", [4.302, 51.002], &["15", "17"]);
         street(90_060, "Kerkstraat", "Oostende", [2.93, 51.22], &["15"]);
-        street(90_070, "Kerkstraat", "Meise", [4.401, 51.001], &["12-16"]);
+        street(90_070, "Kerkstraat", "Meise", [4.401, 51.001], &["12-20"]);
         // (letters for the towns: no number of theirs is one of a house)
         for i in 0..600u32 {
             let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
@@ -2249,8 +2251,8 @@ mod tests {
             ("Kerkstraat 17 Steenhuffel", 90_052),
             ("Steenhuffel, Kerkstraat 15", 90_051),
             ("Kerkstraat 15 Zandvoorde", 90_061),
-            // (the highest number is 16, the first one 12)
-            ("Kerkstraat 14 Heilige Kruis", 90_071),
+            // (the highest number is 20, the first one 12, and no other street of that name has 18)
+            ("Kerkstraat 18 Heilige Kruis", 90_071),
         ] {
             let q: String = q.bytes().map(|b| format!("%{b:02X}")).collect();
             let near = "lon=4.31&lat=51.01&zoom=13";
@@ -2269,11 +2271,22 @@ mod tests {
         let limits = Limits { buckets: 0, ..limits };
         let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
         let mut host = Host::open(file, 1 << 24, limits).unwrap();
-        for (q, house) in [("14%20Heilige%20Kruis", 90_071), ("17%20Steenhuffel", 90_052)] {
+        for (q, house) in [("18%20Heilige%20Kruis", 90_071), ("17%20Steenhuffel", 90_052)] {
             let ask = format!("/api?q=Kerkstraat%20{q}&limit=5");
             let (answers, _) = host.round(&[ask]).unwrap();
             let v: Value = serde_json::from_str(&answers[0].1).unwrap();
             assert_eq!(v["features"][0]["properties"]["osm_id"], house, "{q}");
+        }
+        // … and around the map, with nothing but the sheets to find it
+        let ask = "q=Kerkstraat%2018&limit=5&lon=4.401&lat=51.001&zoom=14";
+        let has = |answer: &str| found(answer).contains(&90_071);
+        assert!(has(&server::handle_search(&e, ask).unwrap()));
+        for near_sheets in [0, limits.near_sheets] {
+            let limits = Limits { near_sheets, parts: 0, alone: 0, ..limits };
+            let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+            let mut host = Host::open(file, 1 << 24, limits).unwrap();
+            let (answers, _) = host.round(&[format!("/api?{ask}")]).unwrap();
+            assert_eq!(has(&answers[0].1), near_sheets > 0, "{near_sheets}: {}", answers[0].1);
         }
         // a search that would take more memory than it may is refused, whatever it asks for: names and
         // places, houses in lists of streets, points, lists of a tag. What the search before it left counts too
@@ -2312,16 +2325,21 @@ mod tests {
                 host.round(&ask).unwrap_err();
                 assert!(host.pack.kept() <= most, "{ask:?}: {} of {most}", host.pack.kept());
             }
-            // another search begins and ends between two steps of this one, which goes on with what it holds
-            for shelf in [0, t.memory / 2] {
+            // another search begins and ends between two steps of this one, which goes on with what it holds:
+            // the same one, and some in the same areas that need their headers, but not their places
+            let empty = ["4.29&lat=50.595", "4.31&lat=50.595", "4.29&lat=50.605", "4.31&lat=50.605"];
+            let empty = empty.map(|at| format!("/reverse?lon={at}&radius=0.01"));
+            let others = std::iter::once(&ask[0]).chain(&empty);
+            for (other, shelf) in others.flat_map(|other| [(other, 0), (other, t.memory / 2)]) {
+                let alone = open(1 << 28).round(std::slice::from_ref(other)).unwrap().0;
                 let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
                 let mut host = Host::open(file, 0, Limits { shelf, ..Limits::default() }).unwrap();
                 let mut steps = 0;
-                while let Some([one, other]) = host.overlapped(&ask[0], steps).unwrap() {
-                    assert_eq!((&one, &other), (&first[0], &first[0]));
+                while let Some([one, two]) = host.overlapped(&ask[0], other, steps).unwrap() {
+                    assert_eq!((&one, &two), (&first[0], &alone[0]));
                     steps += 1;
                 }
-                assert!(steps > 1, "{ask:?}");
+                assert!(steps > 1, "{ask:?} {other}");
             }
         }
         // a block that arrives damaged: the search is refused, or it didn't need the block and answers the same
@@ -2363,13 +2381,14 @@ mod tests {
             let mut host = open(None, None);
             let first = host.round(&ask).unwrap().0;
             for block in &host.loaded[1..] {
-                let [all, slow, slow_too] = [None, Some(false), Some(true)].map(|slow| match open(Some(*block), slow).round(&ask) {
-                    Ok((answers, _)) => Some(answers),
-                    Err(e) => {
-                        assert!(e.to_string().ends_with("the pack is damaged"), "{k}: {e}");
-                        None
-                    }
-                });
+                let [all, slow, slow_too] =
+                    [None, Some(false), Some(true)].map(|slow| match open(Some(*block), slow).round(&ask) {
+                        Ok((answers, _)) => Some(answers),
+                        Err(e) => {
+                            assert!(e.to_string().ends_with("the pack is damaged"), "{k}: {e}");
+                            None
+                        }
+                    });
                 assert!(all.as_ref().is_none_or(|a| *a == first), "{k}: {block:?}");
                 assert_eq!((&slow, &slow_too), (&all, &all), "{k}: {block:?}");
                 unneeded += all.is_some() as u32;
