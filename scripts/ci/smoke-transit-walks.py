@@ -70,9 +70,13 @@ with tempfile.TemporaryDirectory() as work:
             **os.environ, "TRANSIT_IMPORT_CONTAINER": f"owm-walks-{os.getpid()}",
             "TRANSIT_ONLY_FEEDS": "test", "TRANSIT_RT": "0", "TRANSIT_GBFS": "0", "TRANSIT_STREET_GRAPH": "0",
         })
-        subprocess.run(["docker", "run", "--rm", "--network=none", "-u", f"{os.getuid()}:{os.getgid()}",
-                        "-v", f"{transit}:/transit", "-w", "/transit/build", os.environ["MOTIS_IMAGE"],
-                        "/motis", "batch"], check=True)
+        log = subprocess.run(["docker", "run", "--rm", "--network=none", "-u", f"{os.getuid()}:{os.getgid()}",
+                              "-v", f"{transit}:/transit", "-w", "/transit/build", os.environ["MOTIS_IMAGE"],
+                              "/motis", "batch"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        print(log.stdout)
+        log.check_returncode()
+        # of this import, not left from the one before
+        assert "using data/tt_bounds.bin" in log.stdout, "the searches don't use the import's graph for the lower bounds"
         plans = []
         for line in (build / "responses.txt").read_text().splitlines():
             trips = json.loads(line)["itineraries"]
