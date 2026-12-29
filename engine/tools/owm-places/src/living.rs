@@ -46,7 +46,7 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 31;
+pub const VERSION: u32 = 32;
 /// The lowest bits of a preparation's number say the version of the program that made it.
 const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.

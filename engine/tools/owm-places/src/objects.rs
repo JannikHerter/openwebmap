@@ -152,7 +152,7 @@ impl Raw {
             let whole = way.as_ref().is_some_and(is_whole);
             missing |= !whole;
             let there = way.iter().flat_map(|w| &w.nodes).filter_map(|n| n.1).collect::<Vec<_>>();
-            // (a line that is listed twice would be a way there and back: a ring with nothing in it)
+            // (a line that is listed twice would be a way there and back: a ring with nothing in it, and a hole in a hole)
             let first = seen.insert(member.object.id);
             let hole = member.role == "inner";
             if first && hole && !whole && !there.is_empty() {
@@ -162,13 +162,15 @@ impl Raw {
             if first && whole {
                 if hole { &mut holes } else { &mut outer }.push(line.clone());
             }
-            lines.push(line);
+            if first {
+                lines.push(line);
+            }
         }
         let rings = match kind {
             "waterway" => None,
             _ if missing => rings_there(outer, holes, broken),
             _ => rings(lines.clone())
-                .or_else(|| r.tags.has("boundary").then(|| rings_over_gaps(lines.clone())).flatten()),
+                .or_else(|| r.tags.has("boundary").then(|| rings_over_gaps(outer, holes)).flatten()),
         };
         let (lines, area) = match rings {
             Some(rings) => (rings, true),
@@ -292,6 +294,15 @@ mod tests {
 
     /// The same if the border lists some of the lines (from 1 on) twice.
     fn has_with(lines: &[(char, &[(i32, i32)])], twice: &[usize], places: &[(i32, i32)]) -> Vec<bool> {
+        has_of(lines, (0..=lines.len()).chain(twice.iter().copied()), places)
+    }
+
+    /// The same for a border that lists these of the lines.
+    fn has_of(
+        lines: &[(char, &[(i32, i32)])],
+        listed: impl Iterator<Item = usize>,
+        places: &[(i32, i32)],
+    ) -> Vec<bool> {
         let way = |id: i64| {
             let (_, points) = lines.get(id as usize - 1)?;
             let known = |&(lon, lat): &(i32, i32)| (lon != UNKNOWN).then_some(Pos { lon, lat });
@@ -302,7 +313,7 @@ mod tests {
         let member = |id| Member { object: ObjId { kind: Kind::Way, id: id as i64 }, role: role(id).into() };
         let tags = [("type", "boundary"), ("boundary", "administrative"), ("admin_level", "2")];
         let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-        let members: Vec<Member> = (0..=lines.len()).chain(twice.iter().copied()).map(member).collect();
+        let members: Vec<Member> = listed.map(member).collect();
         let answers = |members: Vec<Member>| {
             let border = Relation { id: 1, version: 1, tags: tags.clone(), members };
             let raw =
@@ -364,6 +375,25 @@ mod tests {
         assert!(!with(&[1, 2], 4000), "too wide");
         assert!(!with(&[1, 2, 3], 90), "the extract ends here: what lies behind the gap?");
         assert!(of("natural", &[1, 2], 0) && !of("natural", &[1, 2], 90), "only measured for borders");
+    }
+
+    #[test]
+    fn a_gap_in_a_border_says_nothing_else_about_its_holes() {
+        // all lines are there, and one side of the land has a gap of 200
+        let land = ('o', &[(9000, 4600), (9000, 9000), (0, 9000), (0, 0), (9000, 0), (9000, 4400)][..]);
+        let hole = ('i', &[(3000, 3000), (4000, 3000), (4000, 4000), (3000, 4000), (3000, 3000)][..]);
+        let places = [(1000, 5000), (3500, 3500), (8950, 4500), (9100, 4500)];
+        assert_eq!(has_of(&[land, hole], [1, 2].into_iter(), &places), [true, false, true, false]);
+        assert_eq!(
+            has_of(&[land, hole], [1, 2, 2].into_iter(), &places),
+            [true, false, true, false],
+            "a hole that is listed twice is one"
+        );
+        let whole = ('o', &square::<0>()[..]);
+        assert_eq!(has_of(&[whole, hole], [1, 2, 2].into_iter(), &places[..2]), [true, false]);
+        // one side of a hole that begins where the land has its gap: it isn't the missing piece of the land
+        let side = ('i', &[(8900, 4600), (8900, 4400)][..]);
+        assert_eq!(has_of(&[land, side], [1, 2].into_iter(), &places), [false; 4]);
     }
 
     #[test]
