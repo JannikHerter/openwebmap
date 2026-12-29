@@ -13,9 +13,10 @@ env:
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 90 }
+    with: { jobs: 2, minutes: 75 }
   routes:
     needs: slots
+    if: contains(github.event.head_commit.message, '[routes]')
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 300
@@ -54,6 +55,7 @@ jobs:
         with: { name: routes, path: "*.md\n!README.md\n!AGENTS.md\n!CLAUDE.md\n!CONTRIBUTING.md\n!GLOSSARY.md\n!SECURITY.md\ntimes.json\nwhy.json\nways.json\neco.json\ncpu.json\nr1.json\nr2.json\nv1.log\nv2.log", retention-days: 14, if-no-files-found: ignore }
   search:
     needs: slots
+    if: contains(github.event.head_commit.message, '[search]')
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 200
