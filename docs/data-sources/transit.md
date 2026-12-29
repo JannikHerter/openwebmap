@@ -220,7 +220,7 @@ import would never run.
 | `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#seven-small-countries) | CC0 1.0 | when it changes | not used |
 | `lv-riga` | [Rīgas satiksme](https://data.gov.lv/dati/lv/dataset/marsrutu-saraksti-rigas-satiksme-sabiedriskajam-transportam) | [Rīga’s buses, trams and trolleybuses](#regional-and-city-timetables) | CC0 1.0 | checked daily | not used |
 | `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#seven-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
-| `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | none open |
+| `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | Föli buses in the Turku region |
 | `no` | [Entur](https://developer.entur.org/stops-and-timetable-data) | [Norway](#finland-norway-sweden-ireland-and-öbb): everything | NLOD 2.0 | daily | delays and alerts (partial) |
 | `se` | [Trafiklab](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) (GTFS Sverige 2, the archive that needs no key) | [Sweden](#finland-norway-sweden-ireland-and-öbb): everything, on to Copenhagen and Oslo | CC0 1.0 | daily | needs a key |
 | `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
@@ -1303,7 +1303,8 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
 - DELFI now keeps every trip ID for delays and cancellations. The memory savings for
   Germany above describe the earlier alerts-only import. Notices that the relay limits to
-  lines or stops (`pid`, `avl`, `alerts`) still allow merging. For a publisher's own feed
+  lines or stops (`pid`, `avl`, `alerts`) still allow merging. So do Föli’s alerts and predictions,
+  since the relay looks up the trip IDs in the merged timetable. For a publisher's own feed
   marked `rt_trips: false`, the download checks for trip references and stops merging
   if one appears. Its report also warns after three days without a readable feed.
 
@@ -1423,7 +1424,7 @@ list `gtfsrt-feeds.json` and MOTIS' URLs are written by `import-transit.sh`).
 Each distinct address has one polling schedule and one conditional request, even if several
 timetables use it. Each gets its own copy. A feed with `rt_adapter` (one name or a list in
 URL order, `null` for standard GTFS-RT) needs the relay and is skipped in direct mode.
-Adapted copies are rebuilt after a restart. Forecasts expire five minutes after the feed
+Adapted copies are rebuilt after a restart. Forecasts normally expire five minutes after the feed
 timestamp, even on HTTP 304. A worker does the matching so it doesn't block journey requests.
 
 - At import, `scripts/data/transit-realtime.py` reads the prepared files into
@@ -1431,6 +1432,22 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   of scheduled calls including calendar exceptions, counted from local noon minus 12 hours.
   After that a missed daily import costs predictions until the next successful import.
   For DELFI only the version is needed. A missing index costs these updates, not the timetable.
+- **Turku region, Finland.** [Föli](https://data.foli.fi/doc/index) licenses its routes,
+  notices and predictions under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  We filter them and convert to GTFS-RT. One gzip-capable relay polls
+  [alerts](https://data.foli.fi/doc/alerts/v0/index) and [SIRI VM](https://data.foli.fi/doc/siri/v0/vm)
+  once a minute and caches the [local routes](https://data.foli.fi/gtfs/v0/routes) for 30 minutes.
+  Match Föli buses (local agency 1) by both line names to a unique route of the operator
+  in each Fintraffic import. Its national agency ID can change. Keep active GTFS-RT route
+  notices with their actual validity period, leaving out stop notices and cancellations.
+  A stop code alone can belong to another operator.
+  - For a monitored vehicle, require a unique departure by line, origin code and absolute
+    scheduled departure. Include the previous service day for trips after midnight.
+    Check route, direction, destination, every remaining visit and both scheduled times to
+    the second. Use Fintraffic's trip, service date, stop IDs and sequence numbers.
+  - Reject times going backwards, predictions over five minutes early or an hour late,
+    and next arrivals over five minutes in the past. The relay stops serving a snapshot
+    after 90 seconds, or sooner if a vehicle record expires or reaches that age.
 - [Cyprus](https://www.traffic4cyprus.org.cy/dataset/publictransportrealtime_gtfs_rt)
   publishes one HTTP file. The relay refuses redirects, ignores vehicles and checks
   predictions separately against six timetables. Pame Express had no sample. [Renfe](https://data.renfe.com/dataset/horarios-viaje-alta-velocidad-larga-media-distancia)
