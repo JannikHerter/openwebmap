@@ -243,7 +243,8 @@ struct Piece {
 }
 
 /// Those of the lines that aren't closed yet, in an order that says nothing about that of the lines. `None` where more than
-/// two of them meet: what is a ring there is one more question, and the length of a ring that only touches says nothing.
+/// two meet in one that is open: what is a ring there is one more question, and the length of a ring that only touches says
+/// nothing.
 fn pieces(lines: &[Vec<Pos>]) -> Option<Vec<Piece>> {
     let ends = |l: &[Pos]| [l[0], l[l.len() - 1]];
     let lines: Vec<_> = lines.iter().filter(|l| l.first() != l.last()).collect();
@@ -251,12 +252,9 @@ fn pieces(lines: &[Vec<Pos>]) -> Option<Vec<Piece>> {
     for (n, l) in lines.iter().enumerate() {
         ends(l).iter().for_each(|end| at.entry(*end).or_default().push(n));
     }
-    if at.values().any(|meet| meet.len() > 2) {
-        return None;
-    }
     let (mut left, mut out) = (vec![true; lines.len()], vec![]);
     for start in 0..lines.len() {
-        let (mut loose, mut length, mut next) = (vec![], 0, vec![start]);
+        let (mut loose, mut length, mut meet, mut next) = (vec![], 0, 0, vec![start]);
         while let Some(n) = next.pop() {
             if !std::mem::take(&mut left[n]) {
                 continue;
@@ -264,8 +262,12 @@ fn pieces(lines: &[Vec<Pos>]) -> Option<Vec<Piece>> {
             length += lines[n].windows(2).map(|w| millimetres(&w[0], &w[1])).sum::<u64>();
             for end in ends(lines[n]) {
                 next.extend(&at[&end]);
-                loose.extend((at[&end].len() == 1).then_some(end));
+                meet = meet.max(at[&end].len());
+                loose.extend((at[&end].len() % 2 == 1).then_some(end));
             }
+        }
+        if !loose.is_empty() && meet > 2 {
+            return None;
         }
         loose.sort_by_key(|p| (p.lat, p.lon));
         if let [a, b] = loose[..] {
@@ -462,6 +464,14 @@ mod tests {
             far(&[(0, 0), (9, 1), (3, 1)]),
         ];
         assert_eq!(closed(&spur), None, "and three meet in one point");
+        // two islands of two lines each that touch in a point say nothing about a gap elsewhere
+        let islands = [
+            far(&[(2000, 0), (2000, 9), (2009, 9)]),
+            far(&[(2009, 9), (2009, 0), (2000, 0)]),
+            far(&[(2009, 9), (2009, 18), (2018, 18)]),
+            far(&[(2018, 18), (2018, 9), (2009, 9)]),
+        ];
+        assert_eq!(closed(&[&open(5)[..], &islands[..]].concat()).unwrap().len(), 3);
     }
 
     #[test]
