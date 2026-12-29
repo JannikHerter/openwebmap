@@ -1,6 +1,6 @@
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { RateLimiter } from "../src/limits.ts";
 import { createApp } from "../src/server.ts";
 
 describe("RateLimiter", () => {

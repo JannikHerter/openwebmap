@@ -26,6 +26,17 @@ describe("clients on a private network", () => {
 });
 
 describe("clientKey", () => {
+  it("keeps IPv4 addresses and groups IPv6 by /64", () => {
+    expect(clientKey("203.0.113.9")).toBe("203.0.113.9");
+    expect(clientKey("2001:db8:aa:bb:1:2:3:4")).toBe("2001:db8:aa:bb::/64");
+    expect(clientKey("2001:db8:aa:bb::9")).toBe(clientKey("2001:db8:aa:bb:ffff::1"));
+    expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+  });
+  it("believes the gateway's X-Client-IP only from the gateway's network", () => {
+    expect(clientKey("198.51.100.7", "::ffff:127.0.0.1")).toBe("198.51.100.7");
+    // straight from the internet: its own address, whatever the header says
+    expect(clientKey("198.51.100.7", "203.0.113.20")).toBe("203.0.113.20");
+  });
   it("takes the address of a client on the private network that doesn't say who it is", () => {
     // a dev server's proxy straight to the service (no gateway, no X-Client-IP)
     expect(clientKey(undefined, "172.18.0.1")).toBe("172.18.0.1");

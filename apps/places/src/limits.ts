@@ -1,7 +1,5 @@
 import { RateLimiter } from "@openwebmap/shared/limits";
 
-export { RateLimiter };
-
 /**
  * Defaults: place cards call media, reviews and street photos once each (a person opening a
  * card a second is far below this; the second media request after an early answer is free,
