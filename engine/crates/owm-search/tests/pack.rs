@@ -525,8 +525,11 @@ fn what_blocks_say_they_take_is_what_they_take() {
         });
     }
     for areas in [0, 30] {
-        let word = |w: &String| {
-            Word { word: w.clone(), places: 9, areas: (0..areas).map(|i| (i, 1)).collect(), cut: false }
+        let word = |w: &String| Word {
+            word: w.clone(),
+            places: 9,
+            areas: (0..areas).map(|i| (i, 1)).collect(),
+            cut: false,
         };
         check("words", &words::write(&words.iter().map(word).collect::<Vec<_>>()), &|b| {
             let words = words::parse(b).unwrap();
