@@ -16,6 +16,7 @@ import { useSky } from "../sky/table.ts";
 import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
+import { observeImageryCredit } from "./layout.ts";
 
 /**
  * Layer picker: base map (map / aerial photos) and overlays. Opened from the "Map layers"
@@ -358,17 +359,21 @@ export function ImageryCredit() {
   }, [map, satellite, globe, ground]);
 
   if ((!satellite && !ground) || text === undefined) return null;
+  return (
+    <div className="imagery-credit" ref={observeImageryCredit}>
+      {imageryNote(text)}
+    </div>
+  );
+}
+
+function imageryNote(text: string | string[] | null) {
   // a general line until a request works. No live region: it comes and goes with the connection
   if (text === null)
-    return (
-      <div className="imagery-credit">
-        <LicensedText text={t("imageryCreditUnknown")} href={IMAGERY_SOURCES} />
-      </div>
-    );
-  if (typeof text === "string") return <div className="imagery-credit">{text}</div>;
+    return <LicensedText text={t("imageryCreditUnknown")} href={IMAGERY_SOURCES} />;
+  if (typeof text === "string") return text;
   // the licence names in the publishers' lines link to the licences (CC BY, dl-de ask for it)
   return (
-    <div className="imagery-credit">
+    <>
       {t("imageryCredit")}:{" "}
       {text.map((attribution, i) => (
         <Fragment key={attribution}>
@@ -376,6 +381,6 @@ export function ImageryCredit() {
           <LicensedText text={attribution} />
         </Fragment>
       ))}
-    </div>
+    </>
   );
 }
