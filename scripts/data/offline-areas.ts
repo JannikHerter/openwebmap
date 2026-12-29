@@ -36,6 +36,8 @@ export interface Country {
   relation: number;
   extract: string;
   box: Box;
+  /** Islands far from the rest, with their own boxes. Their offline regions are made by hand. */
+  islands: Box[];
 }
 
 const FILE = join(import.meta.dirname, "offline-regions.tsv");
@@ -77,14 +79,17 @@ export function countryTable(): Country[] {
     .trim()
     .split("\n")
     .map((line) => {
-      const [code = "", relation, extract = "", , box = ""] = line.split(/\s+/);
-      // (Geofabrik's id is the name without a folder: "asia/armenia" is "armenia")
-      const id = extract.replace(/.*\//, "");
+      const [code = "", relation, extracts = "", , boxes = ""] = line.split(/\s+/);
+      // (Geofabrik's id is the name without a folder: "asia/armenia" is "armenia". Its first
+      // extract is the country's, the others are islands.)
+      const id = (extracts.split(",")[0] ?? "").replace(/.*\//, "");
+      const [box, ...islands] = boxes.split(";").map((b) => b.split(",").map(Number) as Box);
       return {
         code,
         relation: Number(relation),
         extract: id,
-        box: box.split(",").map(Number) as Box,
+        box: box as Box,
+        islands,
       };
     });
 }
@@ -189,13 +194,19 @@ const HAND_MADE = readFileSync(FILE, "utf8").split(GENERATED)[0] ?? "";
 export const handMade = () => parse(HAND_MADE);
 export const offlineRegions = () => parse(readFileSync(FILE, "utf8"));
 
-/** A country is done by hand when rows are made for it (its code comes first) or one holds it. */
+/** A country is done by hand when rows are made for it (its code comes first) or one holds it.
+ * A row for its islands alone leaves the rest to be generated. */
 export function coveredByHand(countries: Country[], rows: Row[]): Set<string> {
   const holds = (row: Row, c: Country) =>
     row.countries.includes(c.code) && area(intersect(row.box, c.box)) > area(c.box) * 0.99;
   return new Set(
     countries
-      .filter((c) => rows.some((row) => row.countries[0] === c.code || holds(row, c)))
+      .filter((c) =>
+        rows.some(
+          (row) =>
+            (row.countries[0] === c.code && area(intersect(row.box, c.box)) > 0) || holds(row, c),
+        ),
+      )
       .map((c) => c.code),
   );
 }

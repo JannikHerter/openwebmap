@@ -305,8 +305,8 @@ export function ShareListDialog({
       try {
         await navigator.share({ title: name ?? t("savedPlaces"), url: link });
         return;
-      } catch {
-        // cancelled — fall back to copying
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
     copy();

@@ -66,7 +66,7 @@ for every property. `--styles=<dir>` adds the styles of a released app.
 An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
 enlarge the coarser tile there. That is so since Türkiye, the first served country of `COARSE_AROUND` (Georgia and Armenia are the others).
 
-**Where.** The map is one rectangle around all served countries, so a country at its edge adds much more than itself: Türkiye adds everything east
+**Where.** The map is one rectangle around all served countries (islands far from it have [their own](rollout-europe.md#remote-islands), always whole), so a country at its edge adds much more than itself: Türkiye adds everything east
 of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
 below zoom 10 stay only where they touch
 
@@ -75,7 +75,8 @@ below zoom 10 stay only where they touch
 
 `regions.sh` gives that as `COARSE_OUTSIDE` to `convert-tiles.sh`, which passes it on to `owm-tiles` for the basemap and the terrain
 (`apps/tiles/src/leave_out.rs`). Tiles that are left out are never downloaded from Protomaps. The terrain's extract comes whole and gets smaller when it is converted.
-The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). A real cut at the edge (Syria's coast, 36–37° E, 34.7–35.8° N): basemap 19.0 → 8.9 MB,
+The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). The terrain's also name the boxes it was cut to when the region has islands far away
+(`owm:boxes`): the header has only one box around all of them, and `download-terrain.sh` takes an archive again only for what it surely has. A real cut at the edge (Syria's coast, 36–37° E, 34.7–35.8° N): basemap 19.0 → 8.9 MB,
 terrain 18.8 → 11.8 MB, every tile with full detail byte for byte the same. `COARSE_AROUND=""` makes the whole map.
 
 **The switch waits for the web app.** `download.sh tiles` and `download-terrain.sh` ask the web app that runs (`WEB_URL`, by default the gateway on this

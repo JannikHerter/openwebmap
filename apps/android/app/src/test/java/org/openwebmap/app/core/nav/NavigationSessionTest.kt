@@ -2311,6 +2311,31 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a stop reached before losing GPS stays behind on the next reroute`() = navTest {
+        startOutAndBack(this)
+        for (m in listOf(0.0, 500.0, 1000.0, 1450.0, 1500.0)) session.onFix(fix(street(m)))
+        val reached = "Stop reached: Bäckerei"
+        assertEquals(1, voice.texts.count { it == reached })
+        advance(20_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        val home = street(-10.0)
+        val detour = listOf(60, 70, 80).map { street(1400.0).copy(lat = 50.943 + it / 111_195.0) }
+        val shape = JsonPrimitive(encodePolyline(listOf(detour.last(), home), 6))
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":1.41,"time":100},"legs":[{"shape":$shape}]}}""")
+        }
+        for (point in detour) session.onFix(fix(point))
+        settle()
+        assertNull(state.gps)
+        val asked = locations(routeRequests().single())
+        assertEquals(2, asked.size)
+        assertSamePlace(detour.last(), asked.first())
+        assertSamePlace(home, asked.last())
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(listOf(reached, "Recalculating…"), voice.texts.filter { it == reached || it == "Recalculating…" })
+    }
+
+    @Test
     fun `out and back on one street, the trip begins on the way out`() = navTest {
         startOutAndBack(this)
         // GPS puts the parked car 6 m west: nearer to the end of the route than to its start

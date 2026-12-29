@@ -189,7 +189,7 @@ import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.api.RadarFrame
 import org.openwebmap.app.core.api.RadarFrames
-import org.openwebmap.app.core.api.WeatherWarning
+import org.openwebmap.app.core.api.WarningsResponse
 import org.openwebmap.app.core.api.samplesAlong
 import org.openwebmap.app.core.api.ChargingPlace
 import org.openwebmap.app.core.api.ChargingStop
@@ -614,7 +614,7 @@ data class UiState(
     /** Traffic reports on the selected route (cars). */
     val incidents: List<TrafficEvent> = emptyList(),
     /** Official weather warnings along the selected route. */
-    val routeWarnings: List<WeatherWarning> = emptyList(),
+    val routeWarnings: WarningsResponse? = null,
     /**
      * How long the trip takes in each mode, for the tabs ("CAR", "BIKE", "WALK", "TRANSIT"):
      * missing = not known (yet), null = no route that way (web: `useModeDurations`).
@@ -936,7 +936,7 @@ data class PlaceExtras(
     val downloaded: PlaceDescription? = null,
     val forecast: Forecast? = null,
     /** Official weather warnings at the place. */
-    val warnings: List<WeatherWarning> = emptyList(),
+    val warnings: WarningsResponse? = null,
     /** The air quality at the nearest measuring station. */
     val air: AirQuality? = null,
     /** Live availability of a charging station, free spaces of a car park. */
@@ -2074,7 +2074,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val extras = PlaceExtras(
             id = place.id, server = server, forecast = if (sameWeather) previous.forecast else null,
             inside = _ui.value.directory?.takeIf { it.venue.id == place.id }?.inside,
-            warnings = if (sameWeather) previous.warnings else emptyList(),
+            warnings = if (sameWeather) previous.warnings else null,
             air = if (sameAir) previous.air else null,
         )
         _ui.update { it.copy(placeExtras = extras) }
@@ -2094,7 +2094,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             launch {
                 val warnings = c.computeForServer(server) { c.placeInfo.warnings(listOf(place.lngLat)) }
-                if (warnings.isNotEmpty()) atSpot { it.copy(warnings = warnings) }
+                atSpot { it.copy(warnings = warnings) }
             }
         }
         if (!sameAir) placeAirJob = viewModelScope.launch {
@@ -3421,7 +3421,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
-                        routeServer = null, routeWarnings = emptyList(), along = null,
+                        routeServer = null, routeWarnings = null, along = null,
                         rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
                         transitPaging = false,
                         transitSearch = it.transitSearch?.let { search ->
@@ -5371,7 +5371,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The weather warnings along the selected route (web: DirectionsPanel.tsx, `samplesAlong`). */
     private fun loadRouteWarnings(server: String) {
         warningsJob?.cancel()
-        _ui.update { it.copy(routeWarnings = emptyList()) }
+        _ui.update { it.copy(routeWarnings = null) }
         val route = _ui.value.route ?: return
         warningsJob = viewModelScope.launch {
             val found = c.computeForServer(server) { c.placeInfo.warnings(samplesAlong(route.shape)) }

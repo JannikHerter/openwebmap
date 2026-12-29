@@ -175,7 +175,8 @@ It ends up on the workflow run's page and in the box's log. It calls for a look 
 monitor alerts) only when a watched feed is missing, has ended or loses most of its trips within three days (with the end
 of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch and Pabianice 1; Germany's, Luxembourg's,
 Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
-5 % of the feeds and more than three failed at once. Watched are the `required` ones, those with `max_age_days` (small ones that
+5 % of the feeds and more than three failed at once, or when a feed suddenly has many calls at [stops in a wrong place](transit-timetable.md)
+(over 100, and more than twice as many as in the import before). Watched are the `required` ones, those with `max_age_days` (small ones that
 matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
@@ -219,7 +220,7 @@ import would never run.
 | `lv-vivi` | [Autotransporta direkcija](https://data.gov.lv/dati/lv/dataset?q=gtfs) | [Latvia's trains](#seven-small-countries) | CC0 1.0 | when it changes | not used |
 | `lv-riga` | [Rīgas satiksme](https://data.gov.lv/dati/lv/dataset/marsrutu-saraksti-rigas-satiksme-sabiedriskajam-transportam) | [Rīga’s buses, trams and trolleybuses](#regional-and-city-timetables) | CC0 1.0 | checked daily | not used |
 | `is` | [Strætó](https://www.straeto.is/en/open-data) | [Iceland](#seven-small-countries): Strætó's buses in Reykjavik and the country | its own terms: free, "Based on data from ASHB" | when it changes | not used |
-| `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | none open |
+| `fi` | [Fintraffic](https://www.digitraffic.fi/en/terms-of-service/) | [Finland](#finland-norway-sweden-ireland-and-öbb): everything, 192 operators | CC BY 4.0 | daily | Föli buses in the Turku region |
 | `no` | [Entur](https://developer.entur.org/stops-and-timetable-data) | [Norway](#finland-norway-sweden-ireland-and-öbb): everything | NLOD 2.0 | daily | delays and alerts (partial) |
 | `se` | [Trafiklab](https://www.trafiklab.se/api/gtfs-datasets/gtfs-sverige-2/) (GTFS Sverige 2, the archive that needs no key) | [Sweden](#finland-norway-sweden-ireland-and-öbb): everything, on to Copenhagen and Oslo | CC0 1.0 | daily | needs a key |
 | `ie`, `ie-ferries` | [National Transport Authority](https://www.transportforireland.ie/transitData/PT_Data.html) | [Ireland](#finland-norway-sweden-ireland-and-öbb): everything, trains to Belfast | CC BY 4.0 | when it changes | needs a key |
@@ -250,7 +251,7 @@ import would never run.
 | `hu-bkk` | [BKK](https://opendata.bkk.hu/data-sources) | [Budapest](#łódź-gdynia-budapest-and-estonia): all city transport with the metro and HÉV | CC BY 4.0 | daily | needs a key |
 | `hu-mor` | [M-BUSSAL](https://helyi.morikozlekedes.hu/fejlesztoknek.html) | The town of [Mór](#łódź-gdynia-budapest-and-estonia): buses | CC BY 4.0 | every two months | alerts |
 | `ee` | [Ministry of Regional Affairs and Agriculture](https://www.agri.ee/regionaalareng-uhistransport/uhistransport-ja-reisimine/uhistranspordiregistri-avaandmed) | [Estonia](#łódź-gdynia-budapest-and-estonia): everything | [CC BY-SA 3.0](https://andmed.eesti.ee/datasets/uhistranspordiregistri-avaandmed) | daily | none |
-| `es-euskadi-…` (25) | [Basque Government](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/) (Moveuskadi) | [Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): Euskotren, city and regional buses, Vitoria's and Bilbao's included | CC BY 4.0 | weekly to monthly | not used |
+| `es-euskadi-…` (25) | [Basque Government](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/) (Moveuskadi) | [Basque Country](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki): Euskotren, city and regional buses, Vitoria's and Bilbao's included | CC BY 4.0 | weekly to monthly | [Euskotren rail and Tuvisa trip updates](#realtime) |
 | `it-lombardia-trenord` | [Trenord](https://www.dati.lombardia.it/d/3z4k-mxz9) | [Lombardy's regional trains](#basque-country-lombardys-trains-sardinia-bologna-ferrara-and-thessaloniki) with Malpensa Express | CC BY 4.0 | when it changes | none open |
 | `it-campania-eav` | [Ente Autonomo Volturno](https://www.eavsrl.it/open-data/) | Campania regional rail and buses | IODL 2.0 | monthly | not used |
 | `it-venezia-actv-aut`, `it-venezia-actv-nav` | [ACTV](https://dati.venezia.it/?q=content/actv-general-transit-feed-specification-gtfs) | Venice buses, trams and waterbuses | CC BY 3.0 IT | checked daily | not used |
@@ -1302,7 +1303,8 @@ longer. All rides of 278 feeds were compared day by day, with their calls: none 
   merged: `transit-feeds.py` decides that at every import, nobody has to remember it.
 - DELFI now keeps every trip ID for delays and cancellations. The memory savings for
   Germany above describe the earlier alerts-only import. Notices that the relay limits to
-  lines or stops (`pid`, `avl`, `alerts`) still allow merging. For a publisher's own feed
+  lines or stops (`pid`, `avl`, `alerts`) still allow merging. So do Föli’s alerts and predictions,
+  since the relay looks up the trip IDs in the merged timetable. For a publisher's own feed
   marked `rt_trips: false`, the download checks for trip references and stops merging
   if one appears. Its report also warns after three days without a readable feed.
 
@@ -1422,7 +1424,7 @@ list `gtfsrt-feeds.json` and MOTIS' URLs are written by `import-transit.sh`).
 Each distinct address has one polling schedule and one conditional request, even if several
 timetables use it. Each gets its own copy. A feed with `rt_adapter` (one name or a list in
 URL order, `null` for standard GTFS-RT) needs the relay and is skipped in direct mode.
-Adapted copies are rebuilt after a restart. Forecasts expire five minutes after the feed
+Adapted copies are rebuilt after a restart. Forecasts normally expire five minutes after the feed
 timestamp, even on HTTP 304. A worker does the matching so it doesn't block journey requests.
 
 - At import, `scripts/data/transit-realtime.py` reads the prepared files into
@@ -1430,6 +1432,22 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   of scheduled calls including calendar exceptions, counted from local noon minus 12 hours.
   After that a missed daily import costs predictions until the next successful import.
   For DELFI only the version is needed. A missing index costs these updates, not the timetable.
+- **Turku region, Finland.** [Föli](https://data.foli.fi/doc/index) licenses its routes,
+  notices and predictions under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  We filter them and convert to GTFS-RT. One gzip-capable relay polls
+  [alerts](https://data.foli.fi/doc/alerts/v0/index) and [SIRI VM](https://data.foli.fi/doc/siri/v0/vm)
+  once a minute and caches the [local routes](https://data.foli.fi/gtfs/v0/routes) for 30 minutes.
+  Match Föli buses (local agency 1) by both line names to a unique route of the operator
+  in each Fintraffic import. Its national agency ID can change. Keep active GTFS-RT route
+  notices with their actual validity period, leaving out stop notices and cancellations.
+  A stop code alone can belong to another operator.
+  - For a monitored vehicle, require a unique departure by line, origin code and absolute
+    scheduled departure. Include the previous service day for trips after midnight.
+    Check route, direction, destination, every remaining visit and both scheduled times to
+    the second. Use Fintraffic's trip, service date, stop IDs and sequence numbers.
+  - Reject times going backwards, predictions over five minutes early or an hour late,
+    and next arrivals over five minutes in the past. The relay stops serving a snapshot
+    after 90 seconds, or sooner if a vehicle record expires or reaches that age.
 - [Cyprus](https://www.traffic4cyprus.org.cy/dataset/publictransportrealtime_gtfs_rt)
   publishes one HTTP file. The relay refuses redirects, ignores vehicles and checks
   predictions separately against six timetables. Pame Express had no sample. [Renfe](https://data.renfe.com/dataset/horarios-viaje-alta-velocidad-larga-media-distancia)
@@ -1441,6 +1459,16 @@ timestamp, even on HTTP 304. A worker does the matching so it doesn't block jour
   so use unique stop IDs there. Undated trips and cancellations are left out from 22:00
   to 04:00 UTC. Discard inconsistent times and trips that ended more than ten minutes ago,
   counting the last delay through to the terminus even if the feed reports only one call.
+- [Moveuskadi](https://opendata.euskadi.eus/transport/moveuskadi/data-index-gtfs-rt.json)
+  publishes trip updates under the same [CC BY 4.0 dataset](https://opendata.euskadi.eus/catalogo/-/moveuskadi-datos-de-la-red-de-transporte-publico-de-euskadi-operadores-horarios-paradas-calendario-tarifas-etc/)
+  as the timetables. Use only timestamped predictions for Euskotren rail and Tuvisa
+  with a service date, matching route, trip, stop IDs and sequences, and explicit departure
+  delays. Euskotren also sends hours of unchanged schedules as absolute times alone.
+  On 28 December 2026 at 14:56 UTC this kept 14 of 313 Euskotren trips and all 179 Tuvisa
+  trips. Some Tuvisa lines use just one direction code in the timetable and two in the
+  updates. The trip IDs, start times and all 2,157 calls agreed. Dbus stays on the timetable.
+  Its one reported stop per trip did not reliably predict later stops. In 29 of 32 comparisons
+  the next report was closer to the schedule than to the previous nonzero delay carried forward.
 - **Trip ids of another export** (`renumbered`: Chamonix, Léo in Auxerre, Semo, Zest in Menton). The live feed has the
   timetable's stops, but not its trip ids ("VNO3567195" is "3567195-CHAMX_…"), so MOTIS finds no trip. If only
   one trip of the day has the same number of five or more digits in its id, and it calls at all the reported stops in their
