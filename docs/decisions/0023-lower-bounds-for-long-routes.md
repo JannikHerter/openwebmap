@@ -52,7 +52,9 @@ Options looked at:
   | The new graph, shared file | 171 % | 118 % | 115 % |
   | The new graph, file of their own | 77 % | 94 % | 90 % |
 
-  63 of the 78 routes cost the same with either file (to 0.01 %), the others up to 1.3 % less with their own (one 0.02 % more). It takes 3.9 GB of disk and
+  The loose bounds also cost good routes, probably because the search left the smaller roads behind before it reached the best way. Of 301 truck
+  trips on the new graph 50 were cheaper with a file of their own, 31 by over 1 % (at most 7 %: Salzburg → Zürich 334 minutes instead
+  of 358), one was dearer (0.02 %). Often it was a border: one more customs post, 10 minutes each. It takes 3.9 GB of disk and
   12 min of build on 4 cores. Trucks are still in the cars' file: where theirs is missing, a request takes the next one that fits.
 - **A request uses a file if none of its options makes a road cheaper** than in the file's profile (`NothingCheaper`):
   avoiding motorways, tolls or ferries, a truck's size, excluded places all fit. For a rider who is faster than the

@@ -2,9 +2,9 @@
 //
 //   node scripts/ci/truck-bounds.ts <Valhalla's URL> <URL of one without truck.bounds> <lat,lon> <lat,lon> …
 //
-// The second router falls back to the file that cars and trucks share. Both must find
-// equally good routes, and the first must look at fewer roads for them. Counted, so the machine's speed
-// doesn't matter. CI runs it on Luxembourg (.github/workflows/dev-routing.yml).
+// The second router falls back to the file that cars and trucks share. The first must find routes
+// that are no dearer, and look at fewer roads for them. Counted, so the machine's speed doesn't
+// matter. CI runs it on Luxembourg (.github/workflows/dev-routing.yml).
 import { roadPieces } from "./expansion.ts";
 
 const [own, shared, ...ends] = process.argv.slice(2);
@@ -37,8 +37,8 @@ for (let i = 0; i < places.length; i += 2) {
   const trip = places.slice(i, i + 2);
   const [a, b] = [await truck(own, trip), await truck(shared, trip)];
   console.log(`own: cost ${a.cost}, ${a.pieces} road pieces; shared: ${b.cost}, ${b.pieces}`);
-  // (a search can end a little beside the best route: with the shared file up to 1.3 % in those trips)
-  if (Math.abs(a.cost / b.cost - 1) > 0.02) throw new Error("the routes differ");
+  // (of 301 trips across Europe 50 were cheaper with their own file, one was 0.02 % dearer)
+  if (a.cost > b.cost * 1.005) throw new Error("a dearer route with the trucks' own bounds");
   ownPieces += a.pieces;
   sharedPieces += b.pieces;
 }

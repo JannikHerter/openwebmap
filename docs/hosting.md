@@ -395,7 +395,7 @@ are staged, swapped and rolled back with the graph's folder.
 - They fit exactly one graph. The router checks this when a request first needs a file, and
   says so in its log: `Lower bounds …: 32649071 vertices` or `No lower bounds, long routes will be slow if no other file fits: …`.
 - Trucks have a file of their own, `truck.bounds`. A graph from before January 2027 lacks it: the log says so once, and trucks use
-  the cars' `road.bounds`, which costs them about a quarter more computing time.
+  the cars' `road.bounds`, which costs them about a quarter more computing time and sometimes the best route.
 - Without them (or with an upstream image) everything works as before 2026-12-23, within the old lengths:
   the router refuses longer trips (`required_beyond` in `valhalla-limits.sh`), and the apps
   say that the trip is too far, with the limit the router names in its answer.
