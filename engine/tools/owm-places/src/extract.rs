@@ -215,6 +215,41 @@ pub fn whole_rings(lines: Vec<Vec<Pos>>) -> (Vec<Vec<Pos>>, Vec<Vec<Pos>>) {
     (whole, loose)
 }
 
+/// (trial) The ends where lines don't go on, and the shortest ways between two of them, in metres: greedily, each end once.
+pub fn gaps(lines: &[Vec<Pos>]) -> (usize, f64, Vec<f64>) {
+    let metres = |a: &Pos, b: &Pos| {
+        let k = libm::cos(f64::from(a.lat) / 1e7 * std::f64::consts::PI / 180.0);
+        let (x, y) = (f64::from(a.lon - b.lon) * k, f64::from(a.lat - b.lat));
+        (x * x + y * y).sqrt() / 1e7 * 111_320.0
+    };
+    let mut meet: std::collections::BTreeMap<(i32, i32), usize> = Default::default();
+    for l in lines.iter().filter(|l| l.first() != l.last()) {
+        for end in [l[0], l[l.len() - 1]] {
+            *meet.entry((end.lon, end.lat)).or_default() += 1;
+        }
+    }
+    let loose: Vec<Pos> =
+        meet.into_iter().filter(|(_, n)| n % 2 == 1).map(|((lon, lat), _)| Pos { lon, lat }).collect();
+    let length = lines.iter().flat_map(|l| l.windows(2)).map(|w| metres(&w[0], &w[1])).sum();
+    let mut pairs = vec![];
+    if loose.len() <= 2000 {
+        for i in 0..loose.len() {
+            for j in i + 1..loose.len() {
+                pairs.push((metres(&loose[i], &loose[j]), i, j));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    let (mut used, mut out) = (vec![false; loose.len()], vec![]);
+    for (d, i, j) in pairs {
+        if !used[i] && !used[j] {
+            (used[i], used[j]) = (true, true);
+            out.push(d);
+        }
+    }
+    (loose.len(), length, out)
+}
+
 /// Joins lines where exactly two of them meet.
 pub fn joined(mut lines: Vec<Vec<Pos>>) -> Vec<Vec<Pos>> {
     let mut meet: HashMap<Pos, usize> = HashMap::new();
