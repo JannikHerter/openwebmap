@@ -6,9 +6,11 @@ import type {
   SourceSpecification,
   StyleSpecification,
 } from "maplibre-gl";
-import { desktopCameraBounds, regionBounds } from "../config.ts";
+import { regionBoxes } from "../../../../packages/shared/src/served-region.ts";
+import { desktopCameraBounds } from "../config.ts";
 import { language, t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
+import { servedRegion } from "../lib/servedRegion.ts";
 import { basemapLayers } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
@@ -776,10 +778,9 @@ const BACKDROP_OUTSIDE = new Set([
 
 /** The region the basemap extract covers, for `within` (see scripts/data/regions.sh). */
 export function regionPolygon() {
-  const [[w, s], [e, n]] = regionBounds();
   return {
-    type: "Polygon",
-    coordinates: [
+    type: "MultiPolygon",
+    coordinates: regionBoxes(servedRegion()).map(([w, s, e, n]) => [
       [
         [w, s],
         [e, s],
@@ -787,7 +788,7 @@ export function regionPolygon() {
         [w, n],
         [w, s],
       ],
-    ],
+    ]),
   } as const;
 }
 
@@ -801,8 +802,10 @@ let backdropShown = false;
 /** Shows or hides the backdrop for the current view; true if anything changed. */
 export function syncBackdrop(map: MapLibreMap): boolean {
   const b = map.getBounds();
-  const [[w, s], [e, n]] = regionBounds();
-  const show = !(b.getWest() >= w && b.getEast() <= e && b.getSouth() >= s && b.getNorth() <= n);
+  const show = !regionBoxes(servedRegion()).some(
+    ([w, s, e, n]) =>
+      b.getWest() >= w && b.getEast() <= e && b.getSouth() >= s && b.getNorth() <= n,
+  );
   if (show === backdropShown) return false;
   backdropShown = show;
   for (const layer of map.getStyle()?.layers ?? [])

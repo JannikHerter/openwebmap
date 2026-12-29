@@ -117,12 +117,14 @@ it("merges trips that are the same on other days, but not where realtime data na
     { id: "c", ...live, same_trips: "any-number" },
     { id: "d", ...live, rt_trips: false },
     { id: "e", same_trips: "any-number" },
+    { id: "f", ...live, rt: [rt, `${rt}/vm`], rt_adapter: ["foli-alerts", "foli"] },
   );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
     "prepare e|--same-trips|any-number",
+    "prepare f|--same-trips|merge",
   ]);
 });
 
@@ -236,6 +238,44 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     // and then the next download forgets it
     expect((await run(["download"])).code).toBe(0);
     expect(state().a.rt_names_trips).toBeUndefined();
+  });
+
+  it("reports the stops in a wrong place, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" }, { id: "b" });
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    /** An import on a day that found so many calls in a's file: its report. */
+    const imports = async (day: string, calls: number) => {
+      // (the day's new file)
+      files["/a.zip"] = { body: gtfs(30 + calls), date: day, etag: `"${day}"` };
+      await run(["download"], { OWM_TODAY: day });
+      const lines = calls
+        ? `- **a**: ${calls} of 9000 calls left out, at 2 stops in a wrong place: A\n`
+        : "";
+      writeFileSync(join(root, "data/transit/build/misplaced.md"), lines);
+      await run(["imported"], { OWM_TODAY: day });
+      return run(["report"], { OWM_TODAY: day });
+    };
+    const first = await imports("2026-12-21", 300);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("- **a**: 300 of 9000 calls left out, at 2 stops");
+    // a few more are the timetable's change of days
+    expect((await imports("2026-12-22", 500)).code).toBe(0);
+    const many = await imports("2026-12-23", 1001);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1001 calls at stops in a wrong place, 500 in the import before.**",
+    );
+    // no pull request can help it
+    const trial = await run(["report"], { OWM_TODAY: "2026-12-23", TRANSIT_TRIAL: "1" });
+    expect(trial.code, trial.out).toBe(0);
+    // the same day's second import still compares with the day before
+    expect((await imports("2026-12-23", 1001)).code).toBe(1);
+    expect((await imports("2026-12-24", 1001)).code).toBe(0);
+    const none = await imports("2026-12-25", 0);
+    expect(none.code).toBe(0);
+    expect(none.out).not.toContain("wrong place");
+    expect((await imports("2026-12-26", 101)).code).toBe(1);
   });
 
   it("writes only plain characters of a message's id into the report", async () => {

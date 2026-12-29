@@ -455,34 +455,75 @@ describe("mergeResults (search bias)", () => {
     expect(ids("flughafen", [field], [heathrow], { airports, kind: false })[0]).toBe("heathrow");
     const here = at("here", "Flughafen Riedlingen", [9.48, 48.15], known("aeroway=aerodrome"));
     expect(ids("flughafen", [field], [here], { airports: [here] })[0]).toBe("here");
+    // … not the best known one in the view before the next one
+    const next = at("next", "Segelflugplatz", [9.47, 48.156], { category: "aeroway=aerodrome" });
+    expect(ids("flughafen", [next, here], [], { airports: [here] })).toEqual(["next", "here"]);
+    // … once, not as its terminal too; a terminal whose airport isn't found stays
+    const terminal = at("terminal", "Terminal", [9.39, 48.06], { category: "aeroway=terminal" });
+    expect(ids("flughafen", [terminal, field], [])).toEqual(["field"]);
+    expect(ids("flughafen", [terminal, here], [])).toEqual(["terminal", "here"]);
+    // … also when only the search for airports has it
+    expect(ids("flughafen", [terminal], [], { airports: [field] })).toEqual(["field"]);
+    expect(ids("flughafen", [terminal, field], [], { kind: false })).toContain("terminal");
 
-    // a well-known one in the view leads as before
+    // a well-known one in the view leads only if the geocoder has it first
     const louvre = at("louvre", "Museum des Louvre", [2.34, 48.86], known("tourism=museum"));
     const inView = at("inView", "Museum Schöne Stiege", [9.47, 48.156], known("tourism=museum"));
     const other = at("other", "Museum Biberach", [9.79, 48.1], { category: "tourism=museum" });
-    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["inView", "other"]);
+    expect(ids("museum", [other, inView], [inView, louvre])).toEqual(["other", "inView"]);
+    expect(ids("museum", [other, inView], [inView], { kind: false })[0]).toBe("inView");
 
-    // a town of just that name leads, one that only begins so doesn't
+    // a town of just that name is second, the word means both
     const town = (id: string, name: string) =>
       at(id, name, [26.31, 38.32], { kind: "city", category: "place=town" });
     const fountain = at("fountain", "Çeşme", [9.48, 48.15], { category: "amenity=fountain" });
-    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])[0]).toBe("town");
+    expect(ids("çeşme", [fountain], [town("town", "Çeşme")])).toEqual(["fountain", "town"]);
     // (also when the search for it anywhere fails)
     const cesme = { ...town("town", "Çeşme"), tags: { wikidata: "Q1" } };
-    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["town", "fountain"]);
+    expect(ids("çeşme", [cesme, fountain], [])).toEqual(["fountain", "town"]);
     const spring = at("spring", "Çeşme", [9.79, 48.1], { category: "amenity=fountain" });
     const both = [spring, cesme];
-    expect(ids("çeşme", both, [], { native: both })).toEqual(["town", "spring"]);
-    // … but not one the geocoder has after others (the one in Germany, for a map of France)
+    expect(ids("çeşme", both, [], { native: both })).toEqual(["spring", "town"]);
+    expect(ids("çeşme", [], [cesme])).toEqual(["town"]);
+    // … also one 40 km away that the geocoder has first around the map
+    const burg = { ...town("burg", "Burg"), lngLat: [9.47, 48.55] as LngLat };
+    const castle = at("castle", "Burg Derneck", [9.4, 48.33], { category: "historic=castle" });
+    for (const global of [[burg], [castle], []])
+      expect(ids("burg", [burg, castle], global)).toEqual(["castle", "burg"]);
+    const [abroad, home] = [
+      { ...burg, country: "be" },
+      { ...castle, country: "nl" },
+    ];
+    for (const global of [[abroad], []])
+      expect(ids("burg", [abroad, home], global)).toEqual(["castle", "burg"]);
+    expect(ids("burg", [abroad], [])).toEqual(["burg"]);
+    // … but not one the geocoder has after others
     const stade = town("stade", "Stade");
     const stadium = at("stadium", "Stade Lucien Desprats", [9.48, 48.2]);
     const france = at("france", "Stade de France", [2.36, 48.92], known("leisure=stadium"));
-    expect(ids("stade", [stadium], [france, stade])).toEqual(["stadium", "stade"]);
-    expect(ids("stade", [stadium], [stade, france])).toEqual(["stade", "stadium"]);
-    // … nor one in another country
-    const lead = (country: string) =>
-      ids("stade", [{ ...stadium, country }], [{ ...stade, country: "de" }])[0];
-    expect([lead("fr"), lead("de")]).toEqual(["stadium", "stade"]);
+    const pitch = at("pitch", "Stade municipal", [9.6, 48.2]);
+    expect(ids("stade", [stadium, pitch], [france, stade])).toEqual(["stadium", "pitch", "stade"]);
+    expect(ids("stade", [stadium, pitch], [stade, france])).toEqual(["stadium", "stade", "pitch"]);
+    // … nor one in another country: Stade in Germany, for a map of France
+    const second = (country: string) =>
+      ids("stade", [{ ...stadium, country }, pitch], [{ ...stade, country: "de" }])[1];
+    expect([second("fr"), second("de")]).toEqual(["pitch", "stade"]);
+    // … nor one only 64 km away that the geocoder has after others
+    const nearTown = { ...town("nearTown", "Radnice"), lngLat: [9.47, 48.6] as LngLat };
+    expect(ids("radnice", [stadium], [france, nearTown])[0]).toBe("stadium");
+    // … nor a village, which Photon calls a "city" too, or a municipality, before the pool there
+    const pool = at("pool", "Piscina comunale", [9.48, 48.15], {
+      category: "leisure=swimming_pool",
+    });
+    for (const category of ["place=village", "boundary=administrative"]) {
+      const village = at("village", "Piscina", [9.47, 48.156], {
+        ...known(category),
+        kind: "city",
+      });
+      expect(ids("piscina", [pool, village], [pool, village])).toEqual(["pool", "village"]);
+    }
+    const piscinaTown = { ...town("piscina", "Piscina"), lngLat: [9.47, 48.156] as LngLat };
+    expect(ids("piscina", [pool, piscinaTown], [pool, piscinaTown])[0]).toBe("piscina");
     const church = at("church", "Heilig-Kreuz-Kirche", [9.48, 48.15]);
     expect(ids("kirche", [church], [town("town", "Kirchen (Sieg)")])).toEqual(["church", "town"]);
 
