@@ -162,7 +162,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
     <p className="fact info" role="status">
       <Icon name="info" size={16} />
       <span>
-        {t(ended.partly && rows.length ? "noTimetableSome" : "noTimetableStop", {
+        {t(ended.partly ? "noTimetableSome" : "noTimetableStop", {
           date: formatDate(Date.parse(ended.from), "UTC"),
         })}
       </span>

@@ -40,6 +40,7 @@ const KIND: Record<string, number> = {
   RIDE_SHARING: 8,
   FLEX: 8,
   FERRY: 16,
+  TRANSIT: ~0,
   AIRPLANE: 32,
   FUNICULAR: 64,
   AERIAL_LIFT: 64,
@@ -49,9 +50,14 @@ const KIND: Record<string, number> = {
 const kindsOf = (modes: string | null) =>
   modes ? modes.split(",").reduce((bits, m) => bits | (KIND[m] ?? TRAIN), 0) : ~0;
 
-/** The squares of a hundredth of a degree that transit-ended.py sorts the stops into. */
-const cellOf = (lat: number, lon: number) =>
-  (Math.floor(lat * 100) + 9000) * 36000 + Math.floor(lon * 100) + 18000;
+/** The squares of a hundredth of a degree that transit-ended.py sorts the stops into. In the north there are many
+ * in a few hundred metres. */
+function* cellsIn(at: LatLon, lat: number, lon: number) {
+  const square = (degrees: number) => Math.floor(degrees * 100);
+  for (let y = square(at.lat - lat); y <= square(at.lat + lat); y++)
+    for (let x = square(at.lon - lon); x <= square(at.lon + lon); x++)
+      yield (y + 9000) * 36000 + x + 18000;
+}
 
 interface Ended {
   day: string;
@@ -96,11 +102,8 @@ export class EndedStops {
   private around(at: LatLon, radiusM: number, until: number, kinds = ~0): Ended[] {
     const lat = radiusM / 111_000;
     const lon = lat / Math.max(0.01, Math.cos((at.lat * Math.PI) / 180));
-    const cells = new Set<number>();
-    for (const y of [at.lat - lat, at.lat, at.lat + lat])
-      for (const x of [at.lon - lon, at.lon, at.lon + lon]) cells.add(cellOf(y, x));
     const files = new Map<number, Ended>();
-    for (const cell of cells) {
+    for (const cell of cellsIn(at, lat, lon)) {
       for (const r of this.in(cell)) {
         const [id, ends] = [Number(r.id), Number(r.at) * 1000];
         if (ends > until || !(Number(r.kinds) & kinds)) continue;
@@ -113,7 +116,7 @@ export class EndedStops {
     return [...files.values()].sort((a, b) => b.departures - a.departures);
   }
 
-  /** For a board of `rows`. */
+  /** For a board of `rows`, all that MOTIS answered. */
   board(query: URLSearchParams, rows: StopTime[], now = Date.now()): NoTimetable | undefined {
     const [lat, lon, ...more] = (query.get("center") ?? "").split(",").map(Number);
     const time = query.has("time") ? Date.parse(query.get("time") ?? "") : now;
@@ -129,9 +132,10 @@ export class EndedStops {
     // (the one with most departures says from when on)
     const ended = files.filter((f) => f.at <= time);
     if (!ended[0]) {
-      // The last evening: the board ends where the timetable does
+      // The last evening: the board ends where the timetable does. Not a full one: more leaves after it
       const { at: end, day } = files[0];
-      return times.some((t) => t >= end) ? undefined : { from: day };
+      const full = rows.length >= Number(query.get("n") ?? Infinity);
+      return full || times.some((t) => t >= end) ? undefined : { from: day };
     }
     const from = ended[0].day;
     const others = times.filter((t) => t < time + DAY_MS).length;
@@ -142,11 +146,13 @@ export class EndedStops {
   }
 
   /** For a trip between two places: at its start or its destination. */
-  trip(ends: Array<LatLon | undefined>, when: string | null): NoTimetable | undefined {
+  trip(ends: Array<LatLon | undefined>, query: URLSearchParams): NoTimetable | undefined {
+    const when = query.get("time");
     const time = when ? Date.parse(when) : Date.now();
+    const kinds = kindsOf(query.get("transitModes"));
     if (!Number.isFinite(time)) return;
     const days = ends.flatMap((at) => {
-      const files = at ? this.around(at, NEAR_M, time) : [];
+      const files = at ? this.around(at, NEAR_M, time, kinds) : [];
       const departures = files.reduce((sum, f) => sum + f.departures, 0);
       return files[0] && departures >= NEAR_DEPARTURES ? files[0].day : [];
     });

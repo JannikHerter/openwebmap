@@ -6,7 +6,7 @@ would say "no departures" for a whole city (docs/data-sources/transit.md#timetab
 
 FEEDS has the publishers' files as they were downloaded, not what MOTIS gets: that has no trips of last
 month, and without them nobody knows that there were any. OPTIONS are the lines "id|--drop-agency|name" of
-transit-feeds.sh: operators that another feed has.
+transit-feeds.sh: operators and lines that another feed has.
 
 **A file has ended** on the first day from which on it has less than a quarter of the trips it had in the two weeks
 before, on no day until its very end. Not the last day it names: some go on for months without a trip, or
@@ -14,9 +14,9 @@ with a handful, and one that has only trains left has lost the city's buses. A b
 back is none, whatever its length: school holidays, a ferry in winter.
 It can end in steps: Milan's trams first, the metro four days later. Then each stop has the day of its own.
 
-**A stop is told** only if it had departures in the last week before, has less than half of them on every day after,
-and never had a week without any since the file begins. So not a stop of school buses, a closed one, or one
-that a season's line called at.
+**A stop is told** of a kind of vehicle only if it had departures in the last week before, has less than half of them on
+every day after, and never had a week without any since the file begins. So not a stop of school buses, one that a
+season's line called at, or one that closed on a day when the rest of the file ran as usual.
 """
 
 import collections
@@ -44,6 +44,8 @@ FEED_LEFT = 1 / 4
 STOP_LEFT = 1 / 2
 # So many days in a row without a trip are a break: a stop that had one can have another
 BREAK = 7
+# What a day usually has: as much as the same day of so many weeks before
+WEEKS = 4
 # After so long nobody knows whether there is still something to miss
 FORGET = 90
 # How far a file is read, before the import and after it
@@ -106,6 +108,11 @@ def per_day(counts, masks, length):
     return out
 
 
+def weeks_before(day, begin, until):
+    """The same day of the weeks before `day`, from `begin` to before `until`."""
+    return [d for d in range(day - 7, day - 7 * WEEKS - 1, -7) if begin <= d < until]
+
+
 def ends_of(trips, lo, hi):
     """The days (indexes into `trips`, each day's number of them) in [lo, hi] from which on the file has ended,
     or what the step before had left of it. None of them if it goes on."""
@@ -119,17 +126,18 @@ def ends_of(trips, lo, hi):
 def end_of(trips, lo, hi, since):
     """The first one after the step `since`."""
     # (the most on any day from here on)
+    begin = next((i for i, n in enumerate(trips) if n), 0)
     rest = [0] * (len(trips) + 1)
     for i in range(len(trips) - 1, -1, -1):
         rest[i] = max(trips[i], rest[i + 1])
     for i in range(max(since + 1, lo - BREAK), min(hi, len(trips)) + 1):
         if rest[i] >= max(trips[max(since, i - BEFORE):i]) * FEED_LEFT:
             continue
-        # A file's last Sunday can have less than a quarter of a Friday's trips. It is a Sunday like those before
+        # A file's last Sunday can have less than a quarter of a Friday's trips, or none. It is a Sunday like those before
         end = i
-        while end < min(i + BREAK, len(trips)):
-            usual = max(trips[d] for d in range(end - 7, -1, -7) if d < i) if end >= 7 else 0
-            if not trips[end] or trips[end] < usual / 2 or not usual:
+        while end < min(i + BREAK, len(trips)) and (weeks := weeks_before(end, begin, i)):
+            usual = max(trips[d] for d in weeks)
+            if trips[end] < usual / 2:
                 break
             end += 1
         return end if lo <= end <= hi else None
@@ -147,14 +155,24 @@ def had_break(mask):
     return False
 
 
-def ended(path, first_day, days, drop=(), only=()):
+def closed(mask, trips, at):
+    """Whether a stop with departures on the days of `mask` lost them before the file ended on day `at`: it
+    has none on a day when it used to, and the file ran as usual."""
+    for day in range(mask.bit_length(), at):
+        weeks = weeks_before(day, 0, at)
+        if any(mask >> d & 1 for d in weeks) and trips[day] >= max(trips[d] for d in weeks) / 2:
+            return True
+    return False
+
+
+def ended(path, first_day, days, drop=(), only=(), lines=()):
     """[{"day", "at", "stops": [(lat, lon, departures a day, kinds)]}] for each step in which a file ends."""
     with zipfile.ZipFile(path) as z:
         names = {i.filename for i in z.infolist()}
         begin = first_day - dt.timedelta(days=BACK)
         length = BACK + AHEAD
         masks = services(z, names, begin, length)
-        left_out = gtfs.routes_left_out(z, drop, only) if drop or only else set()
+        left_out = gtfs.routes_left_out(z, drop, only, lines) if drop or only or lines else set()
         count = collections.Counter(r["service_id"] for r in gtfs.read_rows(z, "trips.txt")
                                     if r.get("route_id") not in left_out and r.get("service_id") in masks)
         trips = per_day(count, masks, length)
@@ -166,20 +184,26 @@ def ended(path, first_day, days, drop=(), only=()):
         near = {k: [start + d for d in days_of(v >> start)] for k, v in masks.items() if k in count and v >> start}
         kinds = {r["route_id"]: 1 << KINDS.index(kind(r.get("route_type"))) for r in gtfs.read_rows(z, "routes.txt")}
         # (only now: the ids of a country's trips take a gigabyte)
-        service = {r["trip_id"]: (r["service_id"], kinds.get(r.get("route_id"), 0)) for r in gtfs.read_rows(z, "trips.txt")
-                   if r.get("route_id") not in left_out and r.get("service_id") in masks}
-        calls, by = {}, collections.Counter()
+        rides, same = {}, {}
+        for r in gtfs.read_rows(z, "trips.txt"):
+            if r.get("route_id") not in left_out and r.get("service_id") in masks:
+                ride = (kinds.get(r.get("route_id"), 0), r["service_id"])
+                rides[r["trip_id"]] = same.setdefault(ride, ride)
+        calls = {}
         with z.open("stop_times.txt") as src:
             head = gtfs.header(src.readline())
             trip, stop = head.index("trip_id"), head.index("stop_id")
-            last = max(trip, stop) + 1
+            boards = head.index("pickup_type") if "pickup_type" in head else None
+            last = max(trip, stop, boards or 0) + 1
             for line in src:
                 c = gtfs.fields(line) if b'"' in line else line.decode("utf-8", "replace").rstrip("\r\n").split(",", last)
                 if len(c) < last:
                     continue
-                if ride := service.get(c[trip].strip()):
-                    calls.setdefault(c[stop].strip(), collections.Counter())[ride[0]] += 1
-                    by[c[stop].strip()] |= ride[1]
+                # (where one can only get off, there was no departure to miss)
+                if boards is not None and c[boards].strip() == "1":
+                    continue
+                if ride := rides.get(c[trip].strip()):
+                    calls.setdefault(c[stop].strip(), collections.Counter())[ride] += 1
         rows = {at: [] for at in ends}
         for r in gtfs.read_rows(z, "stops.txt"):
             n = calls.get((r.get("stop_id") or "").strip())
@@ -189,22 +213,24 @@ def ended(path, first_day, days, drop=(), only=()):
                 continue
             if not n or not (math.isfinite(lat) and math.isfinite(lon)) or lat == lon == 0:
                 continue
-            mask = 0
-            for s in n:
-                mask |= masks[s]
-            daily = collections.Counter()
-            for s, rides in n.items():
-                for d in near.get(s, ()):
-                    daily[d] += rides
-            for at in ends:
-                before = mask & ((1 << at) - 1)
-                if not before >> (at - BREAK) or had_break(before):
-                    continue
-                # (only days with trips at all: a file may begin the day before yesterday)
-                usual = [daily[d] for d in range(max(0, at - BEFORE), at) if trips[d]]
-                if max((v for d, v in daily.items() if d >= at), default=0) < max(usual) * STOP_LEFT:
-                    rows[at].append((lat, lon, max(1, round(sum(usual) / len(usual))), by[r["stop_id"].strip()]))
-                    break
+            # (each kind for itself: whoever asks for trains doesn't miss the buses)
+            for what in {k for k, _ in n}:
+                mask, daily = 0, collections.Counter()
+                for (k, s), times in n.items():
+                    if k != what:
+                        continue
+                    mask |= masks[s]
+                    for d in near.get(s, ()):
+                        daily[d] += times
+                for at in ends:
+                    before = mask & ((1 << at) - 1)
+                    if not before >> (at - BREAK) or had_break(before) or closed(before, trips, at):
+                        continue
+                    # (only days with trips at all: a file may begin the day before yesterday)
+                    usual = [daily[d] for d in range(max(0, at - BEFORE), at) if trips[d]]
+                    if max((v for d, v in daily.items() if d >= at), default=0) < max(usual) * STOP_LEFT:
+                        rows[at].append((lat, lon, max(1, round(sum(usual) / len(usual))), what))
+                        break
         zone = "UTC"
         if "agency.txt" in names:
             zone = next((r["agency_timezone"].strip() for r in gtfs.read_rows(z, "agency.txt") if r.get("agency_timezone")), zone)
@@ -223,9 +249,9 @@ def cell(lat, lon):
 
 
 def one(job):
-    fid, path, first_day, days, drop, only = job
+    fid, path, first_day, days, *left_out = job
     try:
-        return fid, ended(path, first_day, days, drop, only), None
+        return fid, ended(path, first_day, days, *left_out), None
     # (without it the apps say what they said before: no reason to stop an import)
     except (OSError, EOFError, KeyError, ValueError, IndexError, csv.Error, zipfile.BadZipFile, zlib.error) as e:
         return fid, [], repr(e)
@@ -233,15 +259,15 @@ def one(job):
 
 def main(argv):
     feeds, out, first, days, *ids = argv
-    drop, only = collections.defaultdict(list), collections.defaultdict(list)
+    left_out = {o: collections.defaultdict(list) for o in ("--drop-agency", "--only-agency", "--drop-line")}
     for line in sys.stdin:
         fid, _, rest = line.rstrip("\n").partition("|")
         option, _, value = rest.partition("|")
-        if option in ("--drop-agency", "--only-agency"):
-            (drop if option == "--drop-agency" else only)[fid].append(value)
+        if option in left_out:
+            left_out[option][fid].append(value)
     paths = {fid: os.path.join(feeds, f"{fid}.gtfs.zip") for fid in ids}
     # (the big ones first, so that none of them is left for the end)
-    jobs = sorted(((fid, p, dt.date.fromisoformat(first), int(days), drop[fid], only[fid])
+    jobs = sorted(((fid, p, dt.date.fromisoformat(first), int(days), *(names[fid] for names in left_out.values()))
                    for fid, p in paths.items() if os.path.exists(p)), key=lambda j: -os.path.getsize(j[1]))
     part = out + ".part"
     if os.path.exists(part):

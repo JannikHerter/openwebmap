@@ -25,6 +25,8 @@ interface Line {
   trips?: number;
   type?: number;
   agency?: string;
+  /** Where one can only get off. */
+  terminus?: string;
 }
 
 /** A file with these lines. `off`: days (YYYYMMDD) on which nothing runs. */
@@ -43,7 +45,9 @@ function feed(lines: Line[], off: string[] = []): Buffer {
       for (let n = 0; n < (line.trips ?? 40); n++) {
         trips.push(`r${i},s${i}-${j},t${i}-${j}-${n}`);
         for (const [k, stop] of line.stops.entries())
-          times.push(`t${i}-${j}-${n},8:0${k}:00,8:0${k}:00,${stop},${k}`);
+          times.push(
+            `t${i}-${j}-${n},8:0${k}:00,8:0${k}:00,${stop},${k},${stop === line.terminus ? 1 : 0}`,
+          );
       }
     }
   }
@@ -64,7 +68,10 @@ function feed(lines: Line[], off: string[] = []): Buffer {
     ),
     "calendar_dates.txt": table("service_id,date,exception_type", dates),
     "trips.txt": table("route_id,service_id,trip_id", trips),
-    "stop_times.txt": table("trip_id,arrival_time,departure_time,stop_id,stop_sequence", times),
+    "stop_times.txt": table(
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type",
+      times,
+    ),
   });
 }
 
@@ -123,7 +130,9 @@ test("a file that ends in steps: each stop from the day it is left without a tim
   const names = ["tram", "both", "metro"];
   expect(days(told(file, names))).toEqual([
     "tram 2026-12-28",
+    // (its trams, its metro)
     "both 2026-12-28",
+    "both 2027-01-01",
     "metro 2027-01-01",
   ]);
 });
@@ -189,12 +198,52 @@ test("the last Sunday is a Sunday, not the end", () => {
   expect(days(told(file, ["a", "b"]))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
 });
 
-test("an operator that another feed has doesn't count, and a file that can't be read stops nothing", () => {
+test("a file's last weekend without trips is a weekend like those before", () => {
+  // Friday 1 January is a day without a timetable, Saturday 2 January isn't
+  const until = (day: string) =>
+    told(feed([{ stops: ["a", "b"], runs: [[WEEKDAYS, "20260901", day]] }]), ["a", "b"]);
+  expect(days(until("20261231"))).toEqual(["a 2027-01-01", "b 2027-01-01"]);
+  expect(days(until("20270103"))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
+  expect(days(until("20270101"))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
+});
+
+test("a stop that closed some days before the file ends is closed", () => {
+  const rest: Line = { stops: ["a", "b"], runs: [YEAR] };
+  const closed: Line = { stops: ["closed"], runs: [[DAILY, "20260901", "20261225"]], trips: 5 };
+  // … but one that has no trips on holidays, when the others have few, isn't
+  const holidays: Line = {
+    stops: ["office"],
+    runs: [[WEEKDAYS, "20260901", "20261224"]],
+    trips: 5,
+  };
+  expect(days(told(feed([rest, closed]), ["a", "b", "closed"]))).toEqual([
+    "a 2027-01-01",
+    "b 2027-01-01",
+  ]);
+  const christmas = feed([
+    { ...rest, runs: [[DAILY, "20260901", "20261224"]] },
+    { ...rest, runs: [[DAILY, "20261225", "20261227"]], trips: 15 },
+    holidays,
+  ]);
+  expect(days(told(christmas, ["a", "b", "office"]))).toContain("office 2026-12-28");
+});
+
+test("each kind of vehicle for itself, and no departures where one can only get off", () => {
+  const file = feed([
+    { stops: ["both", "end"], runs: [YEAR], trips: 100, terminus: "end" },
+    { stops: ["both"], runs: [[DAILY, "20260901", "20270630"]], trips: 20, type: 2 },
+  ]);
+  // (8 is a bus)
+  expect(told(file, ["both", "end"])).toMatchObject([{ stop: "both", departures: 100, kinds: 8 }]);
+});
+
+test("a line or an operator that another feed has doesn't count, and a file that can't be read stops nothing", () => {
   const file = feed([
     { stops: ["a"], runs: [YEAR], agency: "B" },
     { stops: ["b"], runs: [[DAILY, "20260901", "20270630"]] },
   ]);
   const lines = "it-x|--drop-agency|Coaches\nit-x|--same-trips|merge\n";
   expect(told(file, ["a", "b"], undefined, lines)).toEqual([]);
+  expect(told(file, ["a", "b"], undefined, "it-x|--drop-line|0@Coaches\n")).toEqual([]);
   expect(told(Buffer.from("<html>"), [])).toEqual([]);
 });

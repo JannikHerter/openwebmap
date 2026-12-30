@@ -141,7 +141,7 @@ export function createApp(deps: AppDeps): Hono {
       nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
       const stopTimes = departures(board.stopTimes, c.req.query("arriveBy") === "true");
       boardNotices(stopTimes);
-      const noTimetable = deps.endedStops?.board(new URL(c.req.url).searchParams, stopTimes);
+      const noTimetable = deps.endedStops?.board(new URL(c.req.url).searchParams, board.stopTimes);
       return c.json({
         ...board,
         stopTimes,
@@ -184,7 +184,7 @@ export function createApp(deps: AppDeps): Hono {
       // Android 0.9 puts the last answer's publishers under every trip on the screen, also one from
       // an answer before: it always gets all it can have vehicles of
       const sharing = namesPublishers(params) ? used : TRANSIT_CREDITS.sharing;
-      const noTimetable = deps.endedStops?.trip([from, to], params.get("time"));
+      const noTimetable = deps.endedStops?.trip([from, to], params);
       return c.json({
         ...res,
         ...(noTimetable && { noTimetable }),

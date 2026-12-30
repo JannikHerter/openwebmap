@@ -5465,6 +5465,12 @@ open class AppFlowTest : AppTest() {
         waitForText(app.getString(R.string.noTimetableSome, day))
         pressBack()
 
+        // … also when none of theirs is on the list.
+        fakeHttp().changeBoard = { """{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""" }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText(app.getString(R.string.noTimetableSome, day))
+        pressBack()
+
         // A stop that never had a board stays without one.
         fakeHttp().changeBoard = { """{"stopTimes":[]}""" }
         compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }

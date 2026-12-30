@@ -146,9 +146,10 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         limit = FIRST_ROWS
     }
     val ended = answer?.noTimetable
+    val noTimetable = if (ended?.partly == true) R.string.noTimetableSome else R.string.noTimetableStop
     when {
         rows.isNotEmpty() -> {
-            ended?.let { NoTimetableNote(if (it.partly) R.string.noTimetableSome else R.string.noTimetableStop, it) }
+            ended?.let { NoTimetableNote(noTimetable, it) }
             if (failed == query) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -174,7 +175,7 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         }
         failed == query -> StatusRow(stringResource(if (arrivals) R.string.arrivalsError else R.string.departuresError), onRetry = retry)
         answer == null || answer.asked < asked -> StatusRow(stringResource(R.string.loading), loading = true)
-        ended != null -> NoTimetableNote(R.string.noTimetableStop, ended)
+        ended != null -> NoTimetableNote(noTimetable, ended)
         else -> StatusRow(stringResource(if (arrivals) R.string.noArrivals else R.string.noDepartures))
     }
 }

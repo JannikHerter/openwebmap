@@ -29,6 +29,7 @@ beforeAll(() => {
   put(45.4601, 9.1899, 2, 5, 8);
   put(45.6, 9.3, 1, 4, 8); // four buses a day
   // trams that ended earlier than the metro, which has more departures
+  put(69.65, 18.955, 1, 100, 8); // in Tromsø, where a hundredth of a degree is 390 m
   put(45.7, 9.4, 1, 30, 4);
   put(45.7, 9.4, 2, 300, 2);
   db.close();
@@ -89,6 +90,9 @@ it("says it on the last evening too, once the board is at its end", () => {
   expect(board("2026-12-31T22:00:00Z", [last])).toEqual({ from: "2027-01-01" });
   expect(board("2026-12-31T22:00:00Z", [last, "2027-01-01T07:00:00Z"])).toBeUndefined();
   expect(board("2026-12-30T07:00:00Z", [last])).toBeUndefined();
+  // a full list doesn't show where the timetable ends
+  expect(board("2026-12-31T22:00:00Z", [last, last], { n: "2" })).toBeUndefined();
+  expect(board("2026-12-31T22:00:00Z", [last, last], { n: "60" })).toEqual({ from: "2027-01-01" });
 });
 
 it("keeps to the board's stops and kinds of vehicles", () => {
@@ -105,11 +109,23 @@ it("tells a trip that starts or ends among such stops", () => {
     { lat: 45.4625, lon: 9.1901 },
     { lat: 45.5, lon: 9.0 },
   ];
-  const time = "2027-01-05T07:00:00Z";
+  const at = (time: string, more = {}) => new URLSearchParams({ time, ...more });
+  const time = at("2027-01-05T07:00:00Z");
   expect(ended.trip([stop, elsewhere], time)).toEqual({ from: "2027-01-01" });
   expect(ended.trip([elsewhere, stop], time)).toEqual({ from: "2027-01-01" });
-  expect(ended.trip([stop, elsewhere], "2026-12-31T07:00:00Z")).toBeUndefined();
+  expect(ended.trip([stop, elsewhere], at("2026-12-31T07:00:00Z"))).toBeUndefined();
   expect(ended.trip([elsewhere, undefined], time)).toBeUndefined();
+  const only = (transitModes: string) => at("2027-01-05T07:00:00Z", { transitModes });
+  expect(ended.trip([stop, elsewhere], only("BUS,TRAM"))).toEqual({ from: "2027-01-01" });
+  expect(ended.trip([stop, elsewhere], only("TRANSIT"))).toEqual({ from: "2027-01-01" });
+  expect(ended.trip([stop, elsewhere], only("REGIONAL_RAIL"))).toBeUndefined();
+  // two squares to the east, but near
+  expect(ended.trip([{ lat: 69.65, lon: 18.945 }, elsewhere], time)).toEqual({
+    from: "2027-01-01",
+  });
+  expect(ended.trip([{ lat: 69.65, lon: 18.9549 }, elsewhere], time)).toEqual({
+    from: "2027-01-01",
+  });
   // a village with four buses a day: few would have taken one
   expect(ended.trip([{ lat: 45.6, lon: 9.3 }, elsewhere], time)).toBeUndefined();
 });

@@ -294,10 +294,16 @@ test("a stop whose timetable has ended says so, not that nothing leaves", async 
 test("a stop with other lines says that departures may be missing", async () => {
   const { rows, $ } = await openStation((url) => ({
     ...answer(url),
+    // (none of a kind that is asked for)
+    ...(url.searchParams.has("mode") && { stopTimes: [] }),
     noTimetable: { from: "2026-11-15", partly: true },
   }));
+  const some =
+    /Some departures may be missing here: from Sunday, November 15, we don't have all timetables yet\./;
   expect(rows()).toHaveLength(12);
-  expect($(".departures")?.textContent).toMatch(
-    /Some departures may be missing here: from Sunday, November 15, we don't have all timetables yet\./,
-  );
+  expect($(".departures")?.textContent).toMatch(some);
+  // still so for a line that has no departure now, although others do
+  await change(screen.getByLabelText("Line"), "132");
+  await waitFor(() => expect(rows()).toHaveLength(0));
+  expect($(".departures")?.textContent).toMatch(some);
 });
