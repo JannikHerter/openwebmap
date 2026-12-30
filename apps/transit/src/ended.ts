@@ -23,6 +23,11 @@ const NEAR_M = 500;
 /** With fewer departures a day around a trip's end than this, few would have taken one. */
 const NEAR_DEPARTURES = 20;
 
+/** Less than this part of a board's other departures is a trifle: three coaches a day at a main station. */
+const TRIFLE = 1 / 4;
+/** The rows the apps ask for at first: the note stays when they ask for more. */
+const FIRST_ROWS = 60;
+
 /** The kinds of vehicles, as bits: KINDS in transit-ended.py. */
 const TRAIN = 1;
 const KIND: Record<string, number> = {
@@ -111,7 +116,10 @@ export class EndedStops {
     if (file.at > time)
       // The last evening: the board ends where the timetable does
       return times.some((t) => t >= file.at) ? undefined : { from: file.day };
-    return { from: file.day, ...(times.some((t) => t < time + DAY_MS) && { partly: true }) };
+    const others = times.filter((t) => t < time + DAY_MS).length;
+    if (!others) return { from: file.day };
+    if (file.departures < Math.min(others, FIRST_ROWS) * TRIFLE) return;
+    return { from: file.day, partly: true };
   }
 
   /** For a trip between two places: at its start or its destination. */

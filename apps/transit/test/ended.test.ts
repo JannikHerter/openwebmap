@@ -54,6 +54,16 @@ it("says from which day on a board has no timetable, and whether something else 
   });
 });
 
+it("says nothing when what is missing is a trifle next to the rest", () => {
+  // four buses a day are missing here
+  const at = { center: "45.6,9.3" };
+  const rows = (n: number) => Array.from({ length: n }, () => "2027-01-05T07:10:00Z");
+  expect(board("2027-01-05T07:00:00Z", rows(16), at)).toEqual({ from: "2027-01-01", partly: true });
+  expect(board("2027-01-05T07:00:00Z", rows(17), at)).toBeUndefined();
+  // … and a hundred here, however long a list was asked for
+  expect(board("2027-01-05T07:00:00Z", rows(150))).toMatchObject({ partly: true });
+});
+
 it("says it on the last evening too, once the board is at its end", () => {
   const last = "2026-12-31T22:50:00Z";
   expect(board("2026-12-31T22:00:00Z", [last])).toEqual({ from: "2027-01-01" });

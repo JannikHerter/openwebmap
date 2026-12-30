@@ -146,6 +146,9 @@
     <string name="arrivals">Aankomsttijden</string>
     <string name="noArrivals">Geen aankomsten in de komende uren.</string>
     <string name="noDepartures">Geen vertrekken in de komende uren.</string>
+    <string name="noTimetableStop">Voor deze halte hebben we vanaf %1$s nog geen dienstregeling. Er kunnen toch bussen en treinen rijden.</string>
+    <string name="noTimetableSome">Hier kunnen vertrekken ontbreken: vanaf %1$s hebben we nog niet alle dienstregelingen.</string>
+    <string name="noTimetableNear">In de buurt van je start of bestemming hebben we vanaf %1$s nog niet alle dienstregelingen. Er kunnen meer bussen en treinen rijden.</string>
     <string name="departuresError">Vertrektijden zijn nu niet beschikbaar.</string>
     <string name="arrivalsError">Aankomsttijden zijn nu niet beschikbaar.</string>
     <string name="chooseTime">Tijd kiezen</string>

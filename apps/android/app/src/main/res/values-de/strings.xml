@@ -146,6 +146,9 @@
     <string name="arrivals">Ankünfte</string>
     <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
     <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="noTimetableStop">Für diese Haltestelle haben wir ab %1$s noch keinen Fahrplan. Busse und Bahnen können trotzdem fahren.</string>
+    <string name="noTimetableSome">Hier können Abfahrten fehlen: Ab %1$s haben wir noch nicht alle Fahrpläne.</string>
+    <string name="noTimetableNear">In der Nähe von Start oder Ziel haben wir ab %1$s noch nicht alle Fahrpläne. Es können mehr Busse und Bahnen fahren.</string>
     <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
     <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
     <string name="chooseTime">Zeit wählen</string>

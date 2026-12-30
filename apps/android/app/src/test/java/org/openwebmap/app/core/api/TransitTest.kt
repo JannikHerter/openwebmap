@@ -15,6 +15,7 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.time.Instant
+import java.time.LocalDate
 
 /** Ports apps/web/src/transit/motis.test.ts (the fixtures are the web app's). */
 class TransitTest {
@@ -712,12 +713,28 @@ class TransitTest {
     }
 
     @Test
+    fun `knows from which day on a timetable is missing`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(9.19, 45.46)
+        val day = LocalDate.parse("2027-01-01")
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""") }
+        assertEquals(Board(emptyList(), NoTimetable(day, partly = true)), api.board(at, BoardQuery()))
+        // a day this app can't read costs only the note
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"soon"}}""") }
+        assertEquals(Board(emptyList()), api.board(at, BoardQuery()))
+        // a trip: the second question, with long walks, has the same
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""") }
+        assertEquals(NoTimetable(day), api.plan(TransitQuery(at, at)).noTimetable)
+    }
+
+    @Test
     fun `asks for a board's kind, time and arrivals`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
         val api = TransitApi(http) { "de" }
         suspend fun asked(query: BoardQuery): Map<String, String> {
-            assertEquals(8, api.board(LngLat(6.9589, 50.9432), query).size)
+            assertEquals(8, api.board(LngLat(6.9589, 50.9432), query).rows.size)
             return http.to("/api/transit/v6/stoptimes").last().query.toMap()
         }
         val plain = mapOf("center" to "50.943200,6.958900", "radius" to "150", "n" to "60", "language" to "de")

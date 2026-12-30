@@ -74,6 +74,7 @@ import org.openwebmap.app.core.api.withFacilities
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
+import org.openwebmap.app.core.api.Board
 import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.Forecast
@@ -2434,8 +2435,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /** The rows of a stop's board; null: no answer. */
-    suspend fun board(at: LngLat, server: String, query: BoardQuery): List<Departure>? = try {
+    /** A stop's board; null: no answer. */
+    suspend fun board(at: LngLat, server: String, query: BoardQuery): Board? = try {
         c.computeForServer(server) { c.transit.board(at, query) }
     } catch (_: TransitException) {
         null
