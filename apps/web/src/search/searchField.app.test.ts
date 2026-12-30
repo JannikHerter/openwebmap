@@ -4,6 +4,7 @@ import {
   type App,
   act,
   box,
+  click,
   fill,
   later,
   openApp,
@@ -182,6 +183,26 @@ test("the home page opens ready to type, with the suggestions closed until asked
   expect(searchBox().value).toBe("do");
   expect(results()).toEqual(["Kölner Dom"]);
 });
+
+test.each(["ArrowDown", "ArrowUp", "Enter", "click"])(
+  "%s shows which recent place Enter will open on the home page",
+  async (key) => {
+    const recent = [
+      { id: "park", name: "Rheinpark", lngLat: [6.98, 50.95] },
+      { id: "tower", name: "KölnTriangle", lngLat: [6.97, 50.94] },
+    ];
+    await openApp("/", { stored: { recent } });
+    const field = searchBox();
+    if (key === "click") await click(field);
+    else await press(key);
+    const first = screen.getByRole("option", { name: "Rheinpark" });
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.classList.contains("active")).toBe(true);
+    expect(field.getAttribute("aria-activedescendant")).toBe(first.id);
+    await press("Enter");
+    await screen.findByRole("article", { name: "Rheinpark" });
+  },
+);
 
 test("a street offers its number: the cursor goes between the street and its town", async () => {
   const app = await openApp("/", {
