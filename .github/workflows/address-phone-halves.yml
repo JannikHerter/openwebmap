@@ -6,8 +6,9 @@ on:
     paths: [.github/workflows/address-phone-halves.yml]
 permissions:
   contents: read
+  actions: read
 env:
-  asked: 1
+  asked: 2
   NEW: 8e06990e0e631a14b159d24b63160833f2f8a9cf
 jobs:
   slots:
