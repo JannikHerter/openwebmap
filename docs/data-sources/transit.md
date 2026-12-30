@@ -1636,31 +1636,33 @@ continued: nobody knows what changed.
    directions when that is so within 500 m of the start or the destination. An app or a server from before this just doesn't have the field.
 
 **When a file has ended.** On the first day from which on it never again has a quarter of the trips of the busiest of the 14 days before. Not
-on the last day it names: Bastia's goes on for months with 10 trips a day instead of 525. A gap after which the trips come back is none.
+on the last day it names: Bastia's goes on for months with 10 trips a day instead of 525. A gap after which the trips come back is none. A
+last weekend that is like those before belongs to the timetable: usual is the middle of what that day of the week had in the four weeks before.
 It can end in steps, each stop with the day of its own: Milan's has no trams and 18 of 130 bus lines from 28 December, the metro until the 31st.
 
-**Which stops are told.** Those with a departure in the last 7 days before, with less than half of their departures on every day after, and
-without a week-long break earlier in the file. A closed stop, one of school buses in the holidays or of a seasonal line stays silent. So does
-a stop without Sunday service: its file goes on. On a board with other departures, the service also needs a quarter as many missing ones as
+**Which stops are told.** Each kind of vehicle for itself: those with a departure in the last 7 days before, with less than half of their
+departures on every day after, without a week-long break earlier in the file, and not closed on a day when the rest of the file ran as usual.
+So a closed stop, one of school buses in the holidays or of a seasonal line stays silent. So does a stop without Sunday service: its file goes on. On a board with other departures, the service also needs a quarter as many missing ones as
 there are others: three coaches a day are no news at a main station. In directions, 20 a day.
 
-**Measured** on all 550 files of 30 December 2026 (GitHub's runner, about 2 min of the daily import, a file of 9 MB):
+**Measured** on all 550 files of 30 December 2026 (GitHub's runner, 1 to 2 min of the daily import, a file of 9 MB):
 
 | | |
 |---|---|
-| Files that end within the 60 imported days | 131, of them 70 by 5 January |
-| Their stops | 185,549, of them 29,754 by 5 January |
-| Told stops with nothing else within 150 m on 5 January | 25,945 (87 %) |
-| Told stops where another file has a line of the same name within about 100 m | 50 of 29,644 |
+| Files that end within the 60 imported days | 129, of them 69 by 5 January |
+| Their stops | 182,523, of them 29,164 by 5 January |
+| Told stops with nothing else within 150 m on 5 January | 25,396 (87 %) |
+| Told stops where another file has a line of the same name within about 100 m | 50 of 29,164 |
 
-The other 61 end later (Prague's last full day is 12 January, Paris' 27 January): there the note is for those who ask for a day further ahead.
+The other 60 end later (Prague's last full day is 12 January, Paris' 27 January): there the note is for those who ask for a day further ahead.
 
 What it gets wrong or doesn't see:
 
 - **Dinan** (`fr-dinamo`, `fr-distribus-2`) has no trips from 3 or 4 to 17 January and then goes on. School holidays look the same, so it stays silent.
-- **A season's operator** whose whole file ends with the season gets the note (`fr-estival-biscabus`, 5 stops).
+- **A season's operator** whose whole file ends with the season can get the note: nothing in the file says that it is one.
 - **Two files of one town**: when the old one ends and the new one has the same lines, its stops say that departures may be missing (46 stops
   of `fr-reseau-urbain-l-bus-2`). Those are most of the 50 above.
+- **A station whose trains leave far from its pin** (150 to 250 m) has no note on its board of trains only: it could be another station's.
 - **A new file that begins empty** has no trips to compare with: silent.
 - A file that loses less than three quarters of its trips is silent (`fr-metropole-aix-marseille-2`: 1,540 to 564).
 
