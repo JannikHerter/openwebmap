@@ -1,5 +1,6 @@
 name: Trial - the app's search for a postcode in two halves
-# Which question the ported test answers differently. To run it: change `asked` below.
+# Czechia cut for the phone: the eval's Czech questions to the app's search before and after "a postcode in two halves comes before the
+# houses of its numbers", and to the server's. To run it: change `asked` below.
 on:
   push:
     branches: [t3/address-reference]
@@ -8,37 +9,57 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
-  NEW: 8e06990e0e631a14b159d24b63160833f2f8a9cf
+  asked: 3
+  OLD: 5e58bc4ec66bcd20398001b9a56c33bc679ac880
+  NEW: 84c0a579413c54163438fb2a6595d055af1014f7
+  RUN: '52623758642'
+  GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 20 }
+    with: { jobs: 1, minutes: 60 }
   phone:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
+      - run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { ref: "${{ env.NEW }}", persist-credentials: false }
+        with: { ref: "${{ env.OLD }}", path: old, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", path: new, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with: { distribution: temurin, java-version: 21 }
-      - name: The test, saying what each question found
+      - name: The index, the region and the questions
+        run: |
+          set -o pipefail; mkdir -p out
+          (cd new/apps/geocoder && cargo build --release --locked 2>&1 | tail -1); g=new/apps/geocoder/target/release/geocoder
+          (cd new; OWM_COUNTRIES=cz scripts/data/download.sh photon 2>&1 | grep -a '^==>'); ls -l new/data/photon
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' new/scripts/data/import-geocoder.sh)"
+          zstd -dcq new/data/photon/*.zst | $g build --out index --tmp tmp --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+            --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -1
+          for p in old new; do mkdir -p $p/data/offline-search; done
+          $g offline --index index --bbox 12,48.5,18.9,51.1 --region cz --out new/data/offline-search/cz.sqlite 2>&1 | tail -1
+          cp new/data/offline-search/cz.sqlite old/data/offline-search/
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n final-questions-dump -D asked
+          grep -h '"country":"cz"' $(find asked -name europe.jsonl) > cz.jsonl; wc -l cz.jsonl
+      - name: The same questions to all three
         run: |
           set -o pipefail
-          python3 - <<'P'
-          p='app/src/test/java/org/openwebmap/app/core/offline/search/OfflineSearchTest.kt'
-          s=open(p).read()
-          i=s.index('a postcode in two halves comes before')
-          h,t=s[:i],s[i:]
-          a='val feature = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()'
-          assert a in t
-          t=t.replace(a,'println("TRIAL $q " + Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { f -> f.jsonObject["properties"]!!.jsonObject.let { listOf(it.s("name"), it.s("housenumber"), it.s("city"), it.s("postcode")) } })\n            '+a,1)
-          a='assertEquals(q, wanted, first(q))'
-          assert a in t
-          t=t.replace(a,'println("TRIAL $q wanted $wanted got " + first(q))',1)
-          open(p,'w').write(h+t)
-          P
-          ./gradlew :app:testDebugUnitTest --tests '*OfflineSearchTest' -i -Powm.quick 2>&1 | tee out.log | grep -E 'TRIAL|FAILED|BUILD|error:' || tail -60 out.log
-        working-directory: apps/android
+          new/apps/geocoder/target/release/geocoder serve --index index --listen 127.0.0.1:2401 > out/server.log 2>&1 &
+          port=2402
+          for p in old new; do
+            printf 'index=data/offline-search/cz.sqlite\nport=%s\nminutes=60\n' $port > $p/data/offline-search/eval-server.properties
+            (cd $p/apps/android && OWM_EVAL_SERVER=1 ./gradlew -Dorg.gradle.jvmargs="-Xmx3g" :app:testDebugUnitTest -Powm.quick --tests '*OfflineEvalServer*' --rerun > ../../../out/gradle-$p.txt 2>&1) &
+            curl -sS --retry 120 --retry-delay 5 --retry-all-errors -o out/first-$p.json "http://127.0.0.1:$port/api?q=Praha&limit=1" || { tail -40 out/gradle-$p.txt; exit 1; }
+            port=$((port + 1))
+          done
+          node new/apps/geocoder/eval/run.ts --queries cz.jsonl --engine server=http://127.0.0.1:2401 --engine phone-old=http://127.0.0.1:2402 --engine phone-new=http://127.0.0.1:2403 --out out/report.json | tee out/eval.txt
+          for p in old new; do touch $p/data/offline-search/eval-server.stop; done
+          { echo '```'; cat out/eval.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: phone-halves, path: out/, retention-days: 30 }

@@ -10,9 +10,9 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   OLD: 50f36ae549c5c82014ebec308e021f50031371d8
-  NEW: c1d4c560a83a20f4ae038d805e4bd0b5db5bbb33
+  NEW: 6e0a6f432db4707fd6de7eece6ead76fd6574401
   SEARCH: 7eeb50ae51a49e16072d2a0bdb0a84316fa6ea2c
   QUESTIONS_RUN: '52623758642'
   GH_TOKEN: ${{ github.token }}
@@ -43,7 +43,7 @@ jobs:
       - name: The programs
         run: |
           set -o pipefail; gzip -dc qrank.csv.gz > qrank.csv
-          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+          for d in . new; do (cd $d/apps/geocoder && cargo build --release --locked 2>&1 | tail -1); done
           for p in old new; do (cd $p/engine && cargo build --release --locked -p owm-places -p owm-living 2>&1 | tail -1); done
       - name: The dumps, the register and the questions
         run: |
@@ -75,11 +75,12 @@ jobs:
           import collections, json, sys
           n = collections.Counter(); areas = []
           for l in sys.stdin.buffer:
-              if not l.startswith(b'{"type":"Place"'): continue
+              if b'"type":"Place"' not in l[:20]: continue
               c = json.loads(l)["content"]; p = c[0]; cc = (p.get("country_code") or "").lower()
               if cc not in ("cz", "sk"): continue
               houses = [q for q in c if q.get("housenumber")]
               n[cc, "records"] += len(c)
+              n[cc, "second addresses"] += sum(bool(q.get("second")) for q in c); n[cc, "named with a second address"] += bool(c[-1].get("second") and p.get("name"))
               if houses: n[cc, "houses", len(c)] += 1; n[cc, "houses with street and place rows"] += len({(q.get("address") or {}).get("street") for q in houses}) > 1
               elif p.get("object_type") == "R" and p.get("osm_key") == "boundary": n[cc, "borders", len(c), p.get("osm_value")] += 1
           for k, v in sorted(n.items(), key=str): print(v, *k)
@@ -93,10 +94,11 @@ jobs:
           engines=(); port=2401
           for i in dump old new; do
             files=(ours/*-$i.jsonl.zst); [ $i = dump ] && files=(data/photon/*.zst)
-            zstd -dcq "${files[@]}" | /usr/bin/time -f "%E, %M KB: index $i" -a -o out/times.txt apps/geocoder/target/release/geocoder build --out index/$i --tmp tmp --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+            g=apps/geocoder/target/release/geocoder; [ $i = new ] && g=new/$g
+            zstd -dcq "${files[@]}" | /usr/bin/time -f "%E, %M KB: index $i" -a -o out/times.txt $g build --out index/$i --tmp tmp --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
               --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -2
             du -sb index/$i | tee -a out/times.txt
-            apps/geocoder/target/release/geocoder serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            $g serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
             curl -fsS --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
             engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
           done
