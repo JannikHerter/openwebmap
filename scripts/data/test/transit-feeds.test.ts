@@ -1469,6 +1469,7 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     // (the file's first day and today are 29 December, the counts go on for 120 days)
     const days = (empty: number, length: number) =>
       Array.from({ length: 120 }, (_, i) => (i >= empty && i < empty + length ? 0 : 5));
+    const from = (starts: string) => ({ starts, full: starts, seen: "2026-12-29T05:00:00+00:00" });
     const cases = {
       week: { trips: days(6, 7) },
       "no-end": { trips: days(4, 120) },
@@ -1479,14 +1480,20 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
       full: { trips: days(0, 0) },
       // named as one that ends
       ends: { trips: days(4, 120), last_day: "2027-01-01" },
-      // the next file is known and leaves no gap
-      next: {
-        trips: days(4, 120),
-        next: { starts: "2027-01-02", full: "2027-01-02", seen: "2026-12-29T05:00:00+00:00" },
-      },
+      // the next file begins within a week, before or after the last trips. One that comes later leaves a gap,
+      // and so does one that should be in use already
+      next: { trips: days(4, 120), next: from("2027-01-02") },
+      soon: { trips: days(4, 120), next: from("2027-01-08") },
+      "too-late": { trips: days(4, 120), next: from("2027-01-09") },
+      missed: { trips: days(4, 120), next: from("2026-12-29") },
+      // (a few trips in the days before the next file aren't none)
+      thin: { trips: days(9, 0).map((n, i) => (i < 4 ? 60 : n)), next: from("2027-01-08") },
       // counted for too few days to say
       few: { trips: [5, 0, 0, 0, 0, 0, 0] },
       uncounted: { trips: undefined },
+      undated: { last_day: undefined, trips: days(4, 120) },
+      // counted from tomorrow on: nobody knows about today
+      tomorrow: { from: "2026-12-30", trips: days(0, 6) },
     };
     const ids = Object.keys(cases);
     list(...ids.map((id) => ({ id })));
@@ -1500,7 +1507,8 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(code, out).toBe(0);
     expect(out).toContain(
       "**Files that go on but have no trips for 7 days or more**, so no departures then: " +
-        "now (none now, again from 2027-02-07), no-end (from 2027-01-02), week (from 2027-01-04, again from 2027-01-11)\n",
+        "now (none now, again from 2027-02-07), missed (from 2027-01-02), no-end (from 2027-01-02), " +
+        "too-late (from 2027-01-02, again from 2027-01-09), week (from 2027-01-04, again from 2027-01-11)\n",
     );
     // a day later that one begins within seven days
     const next = await run(["report"], { OWM_TODAY: "2026-12-30" });

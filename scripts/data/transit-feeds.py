@@ -766,19 +766,27 @@ def runs_out(stats, day):
     return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
 
 
-def empty_days(stats, day):
+def empty_days(feed, stats, day):
     """Of a file that goes on after ENDS_SOON_DAYS but has no trips for EMPTY_DAYS (or more) that begin
-    before: the first day without any and the next one with some, None when none was counted. Bastia's file
-    ran until the summer, with departures only until 1 January 2027."""
-    if "trips" not in stats or stats["last_day"] < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
+    before: the first day without any and the next one with some (of the next file too, if it is known), None when
+    none was counted. Bastia's file ran until the summer, with departures only until 1 January 2027."""
+    if "trips" not in stats or stats.get("last_day", "") < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
         return None
-    first = dt.date.fromisoformat(stats["from"])
+    first, known = dt.date.fromisoformat(stats["from"]), next_starts(feed, stats, day)
+    if day < first:
+        return None
     counted = len(stats["trips"]) - (day - first).days
     for i in range(min(ENDS_SOON_DAYS, counted - EMPTY_DAYS + 1)):
         since = day + dt.timedelta(days=i)
         if not any(trips_on(stats, since + dt.timedelta(days=n)) for n in range(EMPTY_DAYS)):
-            again = next((n for n in range(i + EMPTY_DAYS, counted) if trips_on(stats, day + dt.timedelta(days=n))), None)
-            return since, None if again is None else day + dt.timedelta(days=again)
+            again = next((day + dt.timedelta(days=n) for n in range(i + EMPTY_DAYS, counted)
+                          if trips_on(stats, day + dt.timedelta(days=n))), None)
+            # (on its day it was to be taken: if it wasn't, it doesn't help)
+            if known and known[0] > day:
+                if (known[0] - since).days < EMPTY_DAYS:
+                    return None
+                again = min(again or known[0], known[0])
+            return since, again
     return None
 
 
@@ -1939,7 +1947,7 @@ def report(out):
     empty = []
     for f in feeds:
         st = state.get(f["id"], {})
-        gap = os.path.exists(zip_of(f["id"])) and not follows(f, st, day) and empty_days(st, day)
+        gap = os.path.exists(zip_of(f["id"])) and empty_days(f, st, day)
         if gap:
             since, again = gap
             empty.append((since, f"{f['id']} ({'none now' if since == day else f'from {since}'}"
