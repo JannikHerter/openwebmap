@@ -21,8 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInParent
@@ -1692,23 +1694,24 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
                 .pointerInput(profileKey, shapeKey) {
-                    detectTapGestures(onPress = {
-                        hoverAt(it.x, size.width)
-                        // lifted, or the sheet scrolls: gone (a drag sideways shows it again
-                        // from its start)
-                        tryAwaitRelease()
-                        hover = null
-                    })
-                }
-                // sideways only: up and down still scroll the sheet
-                .pointerInput(profileKey, shapeKey) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { hoverAt(it.x, size.width) },
-                        onDragEnd = { hover = null },
-                        onDragCancel = { hover = null },
-                    ) { change, _ ->
-                        change.consume()
-                        hoverAt(change.position.x, size.width)
+                    // Keep the press and drag together so cancelling the press can't erase the
+                    // first sideways move. A vertical scroll cancels the wait for that move.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        hoverAt(down.position.x, size.width)
+                        try {
+                            val start = awaitHorizontalPointerSlopOrCancellation(down.id, down.type) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+                            hoverAt(start.position.x, size.width)
+                            horizontalDrag(start.id) { change ->
+                                change.consume()
+                                hoverAt(change.position.x, size.width)
+                            }
+                        } finally {
+                            hover = null
+                        }
                     }
                 },
         ) {
