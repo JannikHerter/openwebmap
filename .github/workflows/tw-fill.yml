@@ -1,0 +1,114 @@
+# The list of walks between stops, filled once on a runner instead of over weeks by our own server (docs/data-sources/transit.md#walks-between-stops), and
+# the timetable with four lists for tw-measure.yml: few (what is known today), south and short (as many as on 29 December), full. Not for main.
+name: Trial - fill the walks between stops
+on:
+  push:
+    branches: [t3/transit-walks-trial]
+    paths: [.github/workflows/tw-fill.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: tw-fill, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", IMAGE_RUN: "52596435417", IMAGE_NAME: "image-near", MOTIS_SHA: "f0d09338a52f694bef822f8b005e5eed58929091de1d950c41d87460a40697a4", MAP: "data-europe51-20261229", OWM_IMAGES: "ghcr.io/jannikherter/openwebmap" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 90 }
+  fill:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions: { contents: write, actions: read, packages: read } # (drafts are only visible with it; nothing here writes)
+    env: { TRANSIT_IMPORT_MEM: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 100 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-none, restore-keys: transit-walks- }
+      # The only step with the token that reads the store, and it can't write (TRANSIT_TRIAL)
+      - name: The image and the daily import's files
+        env: { GH_TOKEN: "${{ github.token }}", TRANSIT_TRIAL: "1" }
+        run: |
+          mkdir -p out lists dl; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$IMAGE_NAME" -D dl; zstd -dc dl/image.tar.zst | docker load -q; rm -r dl; docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | grep "^$MOTIS_SHA "
+          python3 -I scripts/data/transit-store.py restore; ls data/transit/feeds/*.gtfs.zip | wc -l
+          cp data/transit/walks.txt lists/few.txt; wc -l lists/few.txt
+      - name: The import's script, for several imports of the same files
+        run: |
+          f=scripts/data/import-transit.sh
+          # the unpacked files stay for the next import, and the Swiss forecast isn't asked for
+          sed -i 's|^  rm -rf "$T/build/feeds"/\*$|  : # (they stay)|; s|https://data.opentransportdata.swiss/|http://127.0.0.1:9/|' $f
+          sed -i 's|^  walks) walks ;;|  again) mkdir -p "$T/build/data"; rm -f "$T/build/data/meta/tt.json" "$WALKS_WANTED"; run_import config.yml ;;\n&|' $f
+          [[ $(grep -c '(they stay)' $f) == 2 && $(grep -c '^  again)' $f) == 1 && $(grep -c 'http://127.0.0.1:9/' $f) == 1 ]]; bash -n $f
+          python3 -I - <<'P'
+          import json, os
+          p = "scripts/data/transit-feeds.jsonl"; L = [json.loads(l) for l in open(p) if l.strip()]
+          for f in L:
+              if not os.path.exists(f"data/transit/feeds/{f['id']}.gtfs.zip"): f.setdefault("off", "trial")
+          open(p, "w").write("".join(json.dumps(f, ensure_ascii=False) + "\n" for f in L))
+          P
+          scripts/ci/runner-swap.sh; scripts/ci/runner-disk.sh
+          cat >"$RUNNER_TEMP/import.sh" <<'B'
+          # import.sh build|again NAME
+          set -eo pipefail; D=data/transit/build/data; s=$SECONDS
+          scripts/data/import-transit.sh "$1" 2>&1 | stdbuf -oL tr '\r' '\n' | sed -u 's/\x1b\[[0-9;]*[A-Za-z]//g; /^ *[a-z_]*: \[/d; /^$/d' >"out/import-$2.log" || { tail -60 "out/import-$2.log"; exit 1; }
+          { echo "== $2: $((SECONDS - s)) s, tt.bin $(stat -c %s $D/tt.bin) bytes, pairs wanted: $(wc -l <data/transit/build/walks-wanted.txt), known: $(wc -l <data/transit/walks.txt)"; grep -hE 'walks added' "out/import-$2.log" $D/logs/tt.txt | head -1 || true; } | tee -a out/summary.txt; df -h . | tail -1
+          B
+          cat >"$RUNNER_TEMP/pack.sh" <<'B'
+          # pack.sh NAME: what a server needs of the last import
+          set -eo pipefail; mkdir -p "$RUNNER_TEMP/tt"; tar -C data/transit/build/data --exclude='./gtfsrt.sqlite' --exclude='./occupancy.sqlite' --exclude='./transfer-times' --zstd -cf "$RUNNER_TEMP/tt/$1.tar.zst" .; ls -l "$RUNNER_TEMP/tt"; df -h . | tail -1
+          B
+      - name: Import with the walks known today
+        run: |
+          bash "$RUNNER_TEMP/import.sh" build few; D=data/transit/build/data
+          python3 -I trial/rt.py fetch $D/gtfsrt-feeds.json rt | cut -c1-2000 | tee out/rt.txt; mkdir -p "$RUNNER_TEMP/tt"; tar --zstd -cf "$RUNNER_TEMP/tt/rt.tar.zst" rt
+          bash "$RUNNER_TEMP/pack.sh" few; rm -rf $D   # (the graph needs the room)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-rt, path: "${{ runner.temp }}/tt/rt.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-few, path: "${{ runner.temp }}/tt/few.tar.zst", retention-days: 1, compression-level: 0 }
+      - name: Our map data's graph
+        env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+        run: |
+          rm -r "$RUNNER_TEMP/tt"; gh release download "$MAP" -p generation.json -D "$RUNNER_TEMP"
+          python3 -c 'import json,sys; p=sys.argv[1]; g=json.load(open(p)); g["url"]="https://github.com/JannikHerter/openwebmap/releases/download/"+g["generation"]; json.dump(g,open(p,"w"))' "$RUNNER_TEMP/generation.json"
+          python3 -I scripts/data/region-release.py fetch "$RUNNER_TEMP/generation.json" routing "$RUNNER_TEMP/part"; scripts/bench/stack/run.sh data "$RUNNER_TEMP/part"; rm -rf data/valhalla/lower-bounds; df -h . | tail -1
+          for c in $(git rev-list --first-parent HEAD); do if docker manifest inspect "$OWM_IMAGES/valhalla:$c" >/dev/null 2>&1; then echo "OWM_VERSION=$c" | tee -a "$GITHUB_ENV"; break; fi; done
+      - name: Ask, import, ask again
+        run: |
+          export UID GID; GID="$(id -g)"; c=(docker compose -f infra/docker-compose.yml -f infra/compose.images.yml -f scripts/bench/stack/compose.yml)
+          "${c[@]}" up -d --no-build --quiet-pull --no-deps valhalla 2>&1 | tail -3
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 600 >/dev/null || { "${c[@]}" logs --tail 40 valhalla; exit 1; }
+          for n in 1 2 3 4 5; do
+            s=$SECONDS; python3 -I scripts/data/transit-walks.py data/transit/walks.txt data/transit/build/walks-wanted.txt --url http://127.0.0.1:8002 --minutes 40 --parallel 4 2>&1 | tee -a out/summary.txt; echo "    (round $n: $((SECONDS - s)) s)" | tee -a out/summary.txt
+            cp data/transit/walks.txt "lists/round-$n.txt"; bash "$RUNNER_TEMP/import.sh" again "round-$n"
+            left=$(wc -l <data/transit/build/walks-wanted.txt); if ((left < 100)); then break; fi
+          done
+          "${c[@]}" down --timeout 20 >/dev/null 2>&1 || true; sudo rm -rf data/valhalla; df -h . | tail -1
+          cp data/transit/walks.txt lists/full.txt; rm lists/round-*.txt
+          python3 -I - <<'P' | tee -a out/summary.txt
+          import collections
+          R = [tuple(map(int, l.split())) for l in open("lists/full.txt")]; c = collections.Counter(); u = collections.Counter()
+          for r in R: k = r[0] // 500000 * 5; c[k] += 1; u[k] += 0 < r[4] <= 420
+          print(f"full: {len(R)} pairs, {sum(u.values())} usable (at most 7 minutes), {sum(r[4] == 0 for r in R)} without a way")
+          print("by latitude (pairs, usable):", ", ".join(f"{k}: {c[k]}, {u[k]}" for k in sorted(c)))
+          P
+          for x in south short; do python3 -I trial/walks.py $x lists/full.txt lists/$x.txt | tee -a out/summary.txt; done
+          (cd lists && sha256sum ./*.txt) | tee -a out/summary.txt
+      # (the list first: whatever fails later)
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: walks-lists, path: lists, retention-days: 1 }
+      - run: bash "$RUNNER_TEMP/pack.sh" full
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-full, path: "${{ runner.temp }}/tt/full.tar.zst", retention-days: 1, compression-level: 0 }
+      - name: Import with the shorter lists
+        run: |
+          rm -r "$RUNNER_TEMP/tt"; for x in south short; do cp lists/$x.txt data/transit/walks.txt; bash "$RUNNER_TEMP/import.sh" again $x; bash "$RUNNER_TEMP/pack.sh" $x; done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-south, path: "${{ runner.temp }}/tt/south.tar.zst", retention-days: 1, compression-level: 0 }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: tt-short, path: "${{ runner.temp }}/tt/short.tar.zst", retention-days: 1, compression-level: 0 }
+      - if: always()
+        run: cat out/summary.txt >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: fill-log, path: out, retention-days: 7 }
