@@ -413,11 +413,21 @@ fn main() {
             e[2 + (*round).min(8)] += len;
             sum += len;
         }
-        sections.entry("between (joined requests)".into()).or_insert([0; 12])[1] += t.bytes.saturating_sub(sum);
+        sections.entry("between (joined requests)".into()).or_insert([0; 12])[1] +=
+            t.bytes.saturating_sub(sum);
         trips.push(t.round_trips as f64);
         requests.push(t.requests as f64);
         kb.push(t.bytes as f64 / 1024.0);
         none += usize::from(route.is_none());
+        if route.is_none() {
+            println!(
+                "  no way: {},{} {},{}",
+                f64::from(a.0) / 1e6,
+                f64::from(a.1) / 1e6,
+                f64::from(b.0) / 1e6,
+                f64::from(b.1) / 1e6
+            );
+        }
         if let Some(r) = &route {
             inside.push(r.work.blocks as f64);
             settled.push(r.work.states as f64);
@@ -510,7 +520,12 @@ fn main() {
     println!("{:28} {:>7} {:>8}   KB by round trip", "section", "blocks", "KB");
     for (k, v) in &sections {
         let kb = |x: usize| x as f64 / 1024.0 / n as f64;
-        println!("{k:28} {:7.1} {:8.1}   {}", v[0] as f64 / n as f64, kb(v[1]), v[2..9].iter().map(|&x| format!("{:7.1}", kb(x))).collect::<String>());
+        println!(
+            "{k:28} {:7.1} {:8.1}   {}",
+            v[0] as f64 / n as f64,
+            kb(v[1]),
+            v[2..9].iter().map(|&x| format!("{:7.1}", kb(x))).collect::<String>()
+        );
     }
     show("round trips", &trips);
     show("requests", &requests);
