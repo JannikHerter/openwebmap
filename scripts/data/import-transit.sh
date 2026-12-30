@@ -206,11 +206,12 @@ prepare_feed() { # feed id
   stamp+="${own[*]}"
   echo "/transit/build/feeds/$id" >"$out.path"
   if [[ -d $out && -f "$out.from" && "$(cat "$out.from")" == "$stamp" ]]; then return; fi
-  rm -rf "$out" "$out.from" "$out.misplaced"
+  rm -rf "$out" "$out.from" "$out.misplaced" "$out.one-night"
   python3 -I "$ROOT/scripts/data/transit-prepare-feed.py" "$src" "$out" "${options[@]}" "${own[@]}" >&2 || rc=$?
   if [[ $rc == 0 ]]; then
     # (for the report: the publisher can put these right)
     sed -n "s/^ *\(.* stops in a wrong place: \)/- **$id**: \1/p" "$out.log" >"$out.misplaced" || true
+    sed -n "s/^ *\(.* that also run in the service day before: \)/- **$id**: \1/p" "$out.log" >"$out.one-night" || true
     echo "$stamp" >"$out.from"
   elif [[ $rc == 28 ]]; then
     return 28
@@ -270,7 +271,10 @@ prepare_feeds() {
     fi
   done
   # (the folders are gone when transit-feeds.py writes the day's report)
-  find "$T/build/feeds" -maxdepth 1 -name '*.misplaced' -size +0 -print0 | sort -z | xargs -0r cat >"$T/build/misplaced.md"
+  local what
+  for what in misplaced one-night; do
+    find "$T/build/feeds" -maxdepth 1 -name "*.$what" -size +0 -print0 | sort -z | xargs -0r cat >"$T/build/$what.md"
+  done
 }
 
 # A full disk is no feed's fault: every feed would seem broken, one after the other.

@@ -278,6 +278,45 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect((await imports("2026-12-26", 101)).code).toBe(1);
   });
 
+  it("reports night trips in two service days, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    await run(["download"]);
+    const imports = async (day: string, trips: number) => {
+      const line = `- **a**: ${trips} trips on 2026-12-30 left out, 9000 in all nights, that also run in the service day before: lines N1`;
+      writeFileSync(join(root, "data/transit/build/one-night.md"), trips ? `${line}\n` : "");
+      await run(["imported"], { OWM_TODAY: day });
+      const report = await run(["report"], { OWM_TODAY: day });
+      expect(
+        report.out.includes(
+          `**Night trips in two service days**, for their publishers:\n\n${line}\n`,
+        ),
+      ).toBe(trips > 0);
+      return report;
+    };
+    // (the first import with this check has nothing to compare with)
+    expect((await imports("2026-12-21", 500)).code).toBe(0);
+    expect((await imports("2026-12-22", 900)).code).toBe(0);
+    const many = await imports("2026-12-23", 1801);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1801 trips of one night in two service days, 900 in the import before.**",
+    );
+    // a feed with both kinds is one to look at, for two reasons
+    const st = state();
+    st.a.misplaced = ["2026-12-23", 500, 1];
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    writeFileSync(
+      join(root, "data/transit/build/misplaced.md"),
+      "- **a**: 500 of 9000 calls left out, at 2 stops in a wrong place: A\n",
+    );
+    const both = await run(["report"], { OWM_TODAY: "2026-12-23" });
+    expect(both.out).toContain("**Look at:** a (required or watched)\n");
+    expect(both.out.match(/ in the import before/g)).toHaveLength(2);
+    expect((await imports("2026-12-24", 0)).code).toBe(0);
+  });
+
   it("writes only plain characters of a message's id into the report", async () => {
     list({ id: "a", ...marked() });
     files["/a.zip"] = { body: gtfs(30), ...today };
