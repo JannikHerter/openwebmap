@@ -1631,20 +1631,21 @@ continued: nobody knows what changed.
 
 **When a file has ended.** On the first day from which on it never again has a quarter of the trips of the busiest of the 14 days before. Not
 on the last day it names: Bastia's goes on for months with 10 trips a day instead of 525. A gap after which the trips come back is none.
+It can end in steps, each stop with the day of its own: Milan's has no trams and 18 of 130 bus lines from 28 December, the metro until the 31st.
 
 **Which stops are told.** Those with a departure in the last 7 days before, with less than half of their departures on every day after, and
 without a week-long break earlier in the file. A closed stop, one of school buses in the holidays or of a seasonal line stays silent. So does
 a stop without Sunday service: its file goes on. On a board with other departures, the service also needs a quarter as many missing ones as
 there are others: three coaches a day are no news at a main station. In directions, 20 a day.
 
-**Measured** on all 550 files of 30 December 2026 (GitHub's runner, 83 s of the daily import, a file of 9 MB):
+**Measured** on all 550 files of 30 December 2026 (GitHub's runner, about 2 min of the daily import, a file of 9 MB):
 
 | | |
 |---|---|
 | Files that end within the 60 imported days | 131, of them 70 by 5 January |
-| Their stops | 184,182, of them 29,046 by 5 January |
-| Told stops with nothing else within 150 m on 5 January | 25,262 (87 %) |
-| Told stops where another file has a line of the same name within about 100 m | 50 of 28,936 |
+| Their stops | 185,549, of them 29,754 by 5 January |
+| Told stops with nothing else within 150 m on 5 January | 25,945 (87 %) |
+| Told stops where another file has a line of the same name within about 100 m | 50 of 29,644 |
 
 The other 61 end later (Prague's last full day is 12 January, Paris' 27 January): there the note is for those who ask for a day further ahead.
 
