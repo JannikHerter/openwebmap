@@ -63,6 +63,30 @@ describe("the place of a name near a Google link's cell", () => {
     expect(placeNamed("Volksgarten", HINT, [stop])).toBe(stop);
   });
 
+  it("keeps a short title uncertain when a landmark outranks an exact namesake", () => {
+    const basilica = at(1200, "Basilica of the Holy Family", {
+      localName: "Basílica de la Sagrada Família",
+      category: "amenity=place_of_worship",
+      tags: { wikidata: "Q1" },
+    });
+    const name = "Sagrada Família";
+    const stop = at(1150, name, { category: "railway=station", tags: { wikidata: "Q2" } });
+    const device = at(1151, name, {
+      category: "emergency=defibrillator",
+      tags: { wikidata: "Q2" },
+    });
+    expect(placeNamed(name, HINT, [basilica, stop, device])).toBeUndefined();
+
+    const museum = at(200, "Louvre Museum", {
+      category: "tourism=museum",
+      tags: { wikidata: "Q3" },
+    });
+    const taxi = at(50, "Louvre", { category: "amenity=taxi" });
+    expect(placeNamed("Louvre", HINT, [museum, taxi])).toBeUndefined();
+    expect(placeNamed("Louvre", HINT, [taxi, museum])).toBe(taxi);
+    expect(placeNamed("Louvre", HINT, [basilica, taxi])).toBe(taxi);
+  });
+
   it("isn't guessed between a quarter and what it is called after", () => {
     const wikidata = { tags: { wikidata: "Q1" } };
     const quarter = at(100, "Volksgarten", { category: "place=quarter", ...wikidata });
