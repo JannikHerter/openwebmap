@@ -206,7 +206,7 @@ export function fitTrip(
   // The legend buttons fit in the usual 80px unless a notch pushes them down.
   // Leave the room from the start: a layer can be switched on after the fit.
   if (isMobile()) {
-    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in styles.css
+    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
     // On a short screen still leave room for the 18px start marker.
     const room = window.innerHeight - (padding.bottom ?? 0) - START_SIZE;
     padding.top = Math.max(padding.top, Math.min(rowBottom + 40, room));
