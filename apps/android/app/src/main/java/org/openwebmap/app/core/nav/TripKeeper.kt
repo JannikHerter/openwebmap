@@ -92,10 +92,16 @@ class TripKeeper(
      * it doesn't [ask], and only a trip that is over its time goes.
      */
     fun look(ask: Boolean = true) {
-        if (trips.value != null || _question.value != null) return
+        fun busy() = trips.value != null || _question.value?.status == TripQuestion.Status.ROUTING
+        if (busy()) return
         scope.launch {
-            val trip = withContext(io) { store.read(now()) } ?: return@launch
-            if (ask && trips.value == null && _question.value == null) _question.value = TripQuestion(trip)
+            val trip = withContext(io) { store.read(now()) }
+            when {
+                busy() -> Unit
+                // (also one that was asked about hours ago, and left without an answer)
+                trip == null -> answered()
+                ask && _question.value == null -> _question.value = TripQuestion(trip)
+            }
         }
     }
 

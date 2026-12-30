@@ -251,9 +251,8 @@ class MainActivity : ComponentActivity() {
         closeStrayKeyboard()
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
-        // a link, a shortcut or a notification shows what it is for (a killed app's old intent doesn't count)
-        val forSomething = savedInstanceState == null && intent?.action != null && intent.action != Intent.ACTION_MAIN
-        vm.onOpened(forSomething)
+        // (a killed app's old intent doesn't count)
+        vm.onOpened(forSomething = savedInstanceState == null && isForSomething(intent))
         hadLocalNetwork = hasLocalNetwork()
         val folds = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
             .map { info -> info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull() }
@@ -362,7 +361,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+        if (isForSomething(intent)) vm.onOpened(forSomething = true)
     }
+
+    /** A link, a shortcut or a notification shows what it is for. */
+    private fun isForSomething(intent: Intent?) = intent?.action != null && intent.action != Intent.ACTION_MAIN
 
     private fun handleIntent(intent: Intent?) {
         if (intent?.action == ROUTE_SHORTCUT) {

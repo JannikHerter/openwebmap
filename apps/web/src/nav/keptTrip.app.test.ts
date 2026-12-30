@@ -85,7 +85,7 @@ test("a trip goes on after the tab is gone, with a fresh route from here", async
     REUTLINGEN,
   ]);
   // the address is what was planned here (nothing), not the trip: it can be shared
-  expect(window.location.href).not.toContain("Reutlingen");
+  expect(window.location.href + document.title).not.toContain("Reutlingen");
   // it is kept again, from here
   await waitFor(() => expect(kept().waypoints[0].lngLat).toEqual(BEFORE_TURN));
 

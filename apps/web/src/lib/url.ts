@@ -334,7 +334,7 @@ function paramsWithout(params: URLSearchParams, key: string): string {
 }
 
 /** The trip to share/restore: while navigating, the planned one (not the live reroute). */
-function tripOf(state: AppState): AppState["waypoints"] {
+export function tripOf(state: AppState): AppState["waypoints"] {
   return state.view === "navigating" && state.plannedWaypoints
     ? state.plannedWaypoints
     : state.waypoints;

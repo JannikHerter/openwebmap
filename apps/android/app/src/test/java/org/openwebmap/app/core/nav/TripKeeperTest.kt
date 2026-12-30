@@ -275,11 +275,16 @@ class TripKeeperTest {
         link.settle()
         assertNull(link.keeper.question.value)
         assertNotNull(store.trip)
+        // … nor is one still asked about that nobody answered
+        link.keeper.look()
+        link.settle()
+        assertNotNull(link.keeper.question.value)
         clock += TRIP_LASTS_MS + 1
         link.keeper.look(ask = false)
         link.settle()
         assertNull(store.trip)
         assertNull(store.route)
+        assertNull(link.keeper.question.value)
         link.kill()
     }
 

@@ -15,6 +15,7 @@ import {
   SHARING_PAGE,
   snapshotOf,
   stateFromUrl,
+  tripOf,
   urlFromState,
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
@@ -155,7 +156,7 @@ function UrlSync() {
     shownView === "place" && state.place
       ? state.place.name
       : shownView === "directions" || shownView === "navigating"
-        ? state.waypoints
+        ? tripOf(state)
             .flatMap((w) => (w ? [w.name] : []))
             .filter((_, i, all) => i === 0 || i === all.length - 1)
             .join(" → ") || t("directions")

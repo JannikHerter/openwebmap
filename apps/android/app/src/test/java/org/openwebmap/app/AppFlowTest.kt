@@ -1658,6 +1658,9 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aLinkIsShownInsteadOfTheTripThatNeverEnded() {
         interruptedTrip()
+        // (asked in the car already)
+        app.container.tripKeeper.look()
+        compose.waitUntil(5_000) { app.container.tripKeeper.question.value != null }
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("geo:50.936596,6.940605")).setClass(app, MainActivity::class.java))
         settle(1_000)
         compose.onNodeWithTag("continueTrip").assertDoesNotExist()

@@ -899,6 +899,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
 @Composable
 private fun ContinueTripDialog(vm: AppViewModel) {
     val question by vm.tripQuestion.collectAsStateWithLifecycle()
+    val asks by vm.asksAboutTrip.collectAsStateWithLifecycle()
+    if (!asks) return
     val (trip, status) = question ?: return
     AlertDialog(
         // (a tap beside it is no answer)
