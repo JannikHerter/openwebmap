@@ -14,6 +14,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
+import { RouteErrorText } from "../directions/RouteErrorText.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -1040,7 +1041,7 @@ function pageFailure(err: unknown) {
   if (err instanceof TransitError && err.noRoute) return "transitPageEmpty";
   if (err instanceof TransitError && err.busy) return "transitBusy";
   if (err instanceof TooManyRequests) return "tooManyRequests";
-  return navigator.onLine ? "transitPageError" : "routeOffline";
+  return "transitPageError";
 }
 
 /** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
@@ -1113,7 +1114,7 @@ export function RentalResults() {
   if (rentals.status === "error") {
     return (
       <p className="status error" role="alert">
-        {t(navigator.onLine ? "routeError" : "routeOffline")}{" "}
+        <RouteErrorText message="routeError" />{" "}
         <button
           type="button"
           className="link-button"
@@ -1221,7 +1222,7 @@ function Connections({
         ) : null}
         {message ? (
           <span className={empty ? "muted" : "status error"} role={empty ? "status" : "alert"}>
-            {t(message)}
+            {message === "transitPageError" ? <RouteErrorText message={message} /> : t(message)}
           </span>
         ) : null}
       </div>

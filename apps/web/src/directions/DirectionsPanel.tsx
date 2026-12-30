@@ -78,6 +78,7 @@ import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
+import { RouteErrorText } from "./RouteErrorText.tsx";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
@@ -1251,13 +1252,17 @@ export function DirectionsPanel() {
       ) : null}
       {routeStatus === "error" ? (
         <p className="status error" role="alert">
-          {!navigator.onLine
-            ? t("routeOffline")
-            : state.tooManyRequests
-              ? t("tooManyRequests")
-              : mode === "transit"
-                ? t(state.transitBusy ? "transitBusy" : "transitError")
-                : t("routeError")}{" "}
+          <RouteErrorText
+            message={
+              state.tooManyRequests
+                ? "tooManyRequests"
+                : mode === "transit"
+                  ? state.transitBusy
+                    ? "transitBusy"
+                    : "transitError"
+                  : "routeError"
+            }
+          />{" "}
           <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}
           </button>
