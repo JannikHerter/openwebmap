@@ -652,6 +652,7 @@
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="wheelchairNearbyPath">Prüfe Eingang und Etage bei %1$s. Die Route führt über einen Weg direkt daneben, um Stufen zu vermeiden.</string>
     <string name="wheelchairUnchecked">Bordsteine, Breite und Steigung sind nicht geprüft: Teile dieses Weges können mit dem Rollstuhl unpassierbar sein.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
     <string name="wheelchairUncheckedShort">Bordsteine, Breite, Steigung ungeprüft</string>

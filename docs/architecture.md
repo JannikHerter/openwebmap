@@ -154,7 +154,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
+  best route keeps steps it couldn't go round or needs a [path beside them](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont)
+  at the start or destination. Over 40 km these searches take seconds each:
   the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
   and the gateway queues them so that other people's routes pass
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android

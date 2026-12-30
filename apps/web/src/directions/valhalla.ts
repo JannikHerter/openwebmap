@@ -39,7 +39,6 @@ import {
 } from "./alternatives.ts";
 import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
-import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 import { CUT_OFF_M, MISSED_STOP_M, NO_ROAD_M, post } from "./trace.ts";
@@ -270,6 +269,8 @@ export interface Route {
   trafficIncomplete?: boolean;
   /** A car's stops (their indexes) that only a road nearby can stand in for. */
   nearbyStops?: number[];
+  /** Ends where avoiding steps needed an adjacent path. The entrance or floor may differ. */
+  wheelchairEnds?: number[];
   hasHighway: boolean;
   hasFerry: boolean;
   /** The most important street names along the route, for "via ..." labels. */
@@ -342,6 +343,7 @@ export interface ValhallaTrip {
   speedIncomplete?: boolean;
   /** Distances from the requested stops, measured in `request` while checking for closures. */
   gapsM?: number[];
+  wheelchairEnds?: number[];
   legs: Array<{
     shape: string;
     /** Omitted with directions_type: "none". */
@@ -654,6 +656,7 @@ function toRoute(
     legTimesS: id === "track" ? [trip.summary.time] : trip.legs.map(({ summary }) => summary?.time),
     ...(ends && when && { plannedLegs: plannedLegs(trip, ends, when) }),
     ...(trip.speedIncomplete && { speedIncomplete: true }),
+    ...(trip.wheelchairEnds && { wheelchairEnds: trip.wheelchairEnds }),
     hasToll: !!trip.summary.has_toll,
     crossesBorder: countries.size > 1,
     ...(countries.size && { countries: [...countries] }),
@@ -865,6 +868,8 @@ async function request(
     weights?: Record<string, unknown>;
     elevation?: boolean | undefined;
     nearby?: number[] | undefined;
+    /** A path right beside the steps at these ends (`withoutSteps`). */
+    wheelchairEnds?: number[];
     throughClosures?: boolean;
     /** Only walks with at most this many stretches of busy road (`busyRoads`). */
     maxBusyRoads?: number;
@@ -904,6 +909,7 @@ async function request(
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
       ...stopSearch(extra.nearby?.includes(i), passing(i)),
+      ...(extra.wheelchairEnds?.includes(i) && { radius: STEP_SEARCH_M }),
     })),
     costing,
     costing_options: costingOpts,
@@ -1426,8 +1432,51 @@ async function avoidOtherClosures(
   }
 }
 
+/** Keep the arrival check here so routing doesn't load the turn icons with the first map. */
+export function isArrival(type: number): boolean {
+  return type === 4 || type === 5 || type === 6;
+}
+
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine). */
 const STEPS = new Set([40, 41]); // steps, escalator
+/** Only a path right beside the steps. A car's 150 m search could pick a different entrance. */
+const STEP_SEARCH_M = 5;
+
+/** Radius only adds candidates. Check where each leg really went before dropping the warning. */
+function reachesSameStops(
+  trip: ValhallaTrip,
+  previous: LngLat[][],
+  waypoints: LngLat[],
+  ends: number[],
+): boolean {
+  const same = (i: number, before?: LngLat, after?: LngLat) => {
+    const pin = waypoints[i];
+    if (!before || !after || !pin) return false;
+    if (!ends.includes(i)) return before[0] === after[0] && before[1] === after[1];
+    return distanceM(before, after) <= STEP_SEARCH_M && distanceM(pin, after) <= STEP_SEARCH_M;
+  };
+  if (
+    trip.legs.length !== waypoints.length - 1 ||
+    trip.legs.length !== previous.length ||
+    tripHasSteps(trip)
+  )
+    return false;
+  if (!(trip.summary?.length > 0 && trip.summary.time > 0)) return false;
+  return trip.legs.every((leg, i) => {
+    const line = decodePolyline(leg.shape, 6);
+    const arrival = leg.maneuvers?.at(-1);
+    return (
+      line.length >= 2 &&
+      leg.maneuvers?.[0]?.begin_shape_index === 0 &&
+      leg.maneuvers.every((m) => m.type > 0 && m.instruction) &&
+      !!arrival &&
+      isArrival(arrival.type) &&
+      arrival.begin_shape_index === line.length - 1 &&
+      same(i, previous[i]?.[0], line[0]) &&
+      same(i + 1, previous[i]?.at(-1), line.at(-1))
+    );
+  });
+}
 
 /**
  * Valhalla's wheelchair profile still takes escalators (and sometimes steps): route again
@@ -1445,33 +1494,69 @@ async function withoutSteps(
 ): Promise<ValhallaResponse> {
   let best = first;
   const avoided = [...exclude];
-  for (let round = 0; round < 3; round++) {
-    const spots: ExcludedSpot[] = [];
-    for (const leg of best.trip?.legs ?? []) {
-      const shape = decodePolyline(leg.shape, 6);
-      for (const m of leg.maneuvers ?? []) {
-        const at = STEPS.has(m.type) ? shape[m.begin_shape_index] : undefined;
-        if (at) spots.push({ lon: at[0], lat: at[1] });
-      }
-    }
-    if (!spots.length || avoided.length + spots.length > MAX_EXCLUDED) return best;
-    avoided.push(...spots);
-    // the route shown instead: with its heights
-    const next = await request(
+  const ask = (wheelchairEnds?: number[]) =>
+    request(
       waypoints,
       mode,
       options,
       true,
       "single",
-      signal,
+      wheelchairEnds ? withTimeout(signal, 5000) : signal,
       when,
       avoided,
       true,
       true,
-      { elevation: true, underway },
-    ).catch(() => undefined);
-    if (!next?.trip) return best;
-    best = next;
+      {
+        elevation: true,
+        underway,
+        ...(wheelchairEnds && { wheelchairEnds, weights: { elevator_penalty: 0 } }),
+      },
+    );
+  for (let round = 0; round < 3; round++) {
+    const trip = best.trip;
+    if (!trip || !tripHasSteps(trip)) return best;
+    const lines: LngLat[][] = [];
+    const spots: ExcludedSpot[] = [];
+    const ends = new Set<number>();
+    for (const [i, leg] of trip.legs.entries()) {
+      const shape = decodePolyline(leg.shape, 6);
+      lines.push(shape);
+      for (const m of leg.maneuvers ?? []) {
+        const at = STEPS.has(m.type) ? shape[m.begin_shape_index] : undefined;
+        if (!at) continue;
+        spots.push({ lon: at[0], lat: at[1] });
+        if (
+          i === 0 &&
+          m.begin_shape_index === 0 &&
+          distanceM(at, waypoints[0] as LngLat) <= STEP_SEARCH_M
+        )
+          ends.add(0);
+        if (
+          i === trip.legs.length - 1 &&
+          m.end_shape_index === shape.length - 1 &&
+          distanceM(shape.at(-1) as LngLat, waypoints.at(-1) as LngLat) <= STEP_SEARCH_M
+        )
+          ends.add(waypoints.length - 1);
+      }
+    }
+    if (!spots.length || avoided.length + spots.length > MAX_EXCLUDED) return best;
+    avoided.push(...spots);
+    try {
+      const next = await ask();
+      if (!next.trip) return best;
+      best = next;
+    } catch (error) {
+      // Excluding the very way the pin snapped to can leave no path. Once, let the
+      // same pin find a path beside it, without penalising lifts over escalators.
+      if (!(error instanceof RoutingError && error.noRoute) || !ends.size || signal?.aborted)
+        return best;
+      const wheelchairEnds = [...ends];
+      const nearby = await ask(wheelchairEnds).catch(() => undefined);
+      if (!nearby?.trip || !reachesSameStops(nearby.trip, lines, waypoints, wheelchairEnds))
+        return best;
+      nearby.trip.wheelchairEnds = wheelchairEnds;
+      return nearby;
+    }
   }
   return best;
 }
@@ -2016,9 +2101,8 @@ async function moreAlternatives(
   const best = listed[0];
   if (!best || (mode === "bicycle" && lineLength(waypoints) > FAR_RIDE_M)) return [];
   const wheelchair = mode === "pedestrian" && options.wheelchair;
-  // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
-  // doesn't avoid them won't either
-  if (wheelchair && hasSteps(best)) return [];
+  // A probe that snaps back to the same steps won't avoid them either.
+  if (wheelchair && (hasSteps(best) || best.wheelchairEnds)) return [];
   // (no second try without the time: such an answer is no alternative now)
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {

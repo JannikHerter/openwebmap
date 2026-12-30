@@ -70,7 +70,7 @@ import { ElevationChart } from "./ElevationChart.tsx";
 import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
-import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { maneuverIcon } from "./maneuvers.ts";
 import { missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
@@ -87,6 +87,7 @@ import {
   fetchModeDuration,
   hasSteps,
   invalidTruck,
+  isArrival,
   isMotorised,
   type ModeTime,
   optimizeStopOrder,
@@ -1397,6 +1398,16 @@ export function DirectionsPanel() {
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
               ) : null}
+              {routeStatus === "ready" && mode === "pedestrian" && options.wheelchair
+                ? route.wheelchairEnds?.map((i) => (
+                    <p key={i} className="fact info small">
+                      <Icon name="wheelchair" size={16} />
+                      <span>
+                        {t("wheelchairNearbyPath", { name: waypoints[i]?.name ?? t("myLocation") })}
+                      </span>
+                    </p>
+                  ))
+                : null}
               {/* beside the time it is about. On refresh the new GPS fix can arrive while the old
                   route is still shown. */}
               {routeStatus === "ready" ? (

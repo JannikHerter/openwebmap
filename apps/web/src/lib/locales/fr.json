@@ -415,6 +415,7 @@
   "closedOnArrival": "{name} est fermé à votre arrivée à {time}",
   "closesDuringStay": "{name} ferme pendant votre visite, à {time}.",
   "wheelchairSteps": "Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.",
+  "wheelchairNearbyPath": "Vérifiez l’entrée et l’étage à {name}. L’itinéraire passe par un chemin tout proche pour éviter les marches.",
   "wheelchairUnchecked": "Les bordures de trottoir, la largeur et la pente ne sont pas vérifiées : certaines parties de cet itinéraire peuvent être impraticables en fauteuil roulant.",
   "recenter": "Recentrer",
   "routeOverview": "Afficher le reste de l’itinéraire",

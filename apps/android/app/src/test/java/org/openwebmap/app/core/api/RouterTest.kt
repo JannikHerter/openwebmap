@@ -1580,6 +1580,64 @@ class RouterTest {
     }
 
     @Test
+    fun `a wheelchair walk can leave beside the steps but cannot move the trip or hide a warning`() = runTest {
+        val options = RouteOptions(wheelchair = true)
+        val start = dom.copy(lat = dom.lat - 0.00003)
+        val lift = dom.copy(lat = dom.lat - 0.00004)
+        fun walk(from: LngLat, type: Int, to: LngLat = rheinpark): HttpResponse {
+            val shape = JsonPrimitive(encodePolyline(listOf(from, hauptbahnhof, to), 6))
+            return ok("""{"trip":{"summary":{"length":2,"time":1800},"legs":[{"shape":$shape,"maneuvers":[
+                {"type":$type,"instruction":"Change floors.","begin_shape_index":0,"end_shape_index":1},
+                {"type":8,"instruction":"Continue.","begin_shape_index":1,"end_shape_index":2},
+                {"type":4,"instruction":"Arrive.","begin_shape_index":2,"end_shape_index":2}]}]}}""")
+        }
+        val steps = walk(start, 40)
+        var excluded = error(442)
+        var nearby = walk(lift, 39)
+        http.on("/api/route/route") { request ->
+            when {
+                request.json["locations"]!!.jsonArray.any { "radius" in it.jsonObject } -> nearby
+                "exclude_locations" in request.json -> excluded
+                else -> steps
+            }
+        }
+        suspend fun route(): Route {
+            http.requests.clear()
+            return router.routes(listOf(dom, rheinpark), TravelMode.WALK, options, findMore = { true }).single()
+        }
+        val found = route()
+        assertFalse(hasSteps(found))
+        assertEquals(listOf(0), found.wheelchairEnds)
+        val (first, again, retry) = routeRequests().map { it.json }
+        assertEquals(3, routeRequests().size)
+        assertEquals(first["locations"], again["locations"])
+        val stops = first["locations"]!!.jsonArray
+        assertEquals(JsonObject(stops.first().jsonObject + ("radius" to JsonPrimitive(5))), retry["locations"]!!.jsonArray.first())
+        assertEquals(stops.last(), retry["locations"]!!.jsonArray.last())
+        assertEquals(again["exclude_locations"], retry["exclude_locations"])
+        assertEquals("wheelchair", retry.at("costing_options", "pedestrian", "type").text)
+        assertEquals(0.0, retry.at("costing_options", "pedestrian", "elevator_penalty")!!.jsonPrimitive.double, 0.0)
+
+        val refusedPaths = listOf(
+            walk(lift, 41),
+            walk(start.copy(lat = start.lat - 0.00003), 39), // near the old start but over 5 m from the pin
+            walk(dom.copy(lat = dom.lat + 0.00003), 39), // near the pin but over 5 m from the old start
+            walk(lift, 39, messe),
+            ok(straight(listOf(lift, rheinpark))),
+        )
+        for (refused in refusedPaths) {
+            nearby = refused
+            val original = route()
+            assertTrue(hasSteps(original))
+            assertTrue(original.wheelchairEnds.isEmpty())
+            assertEquals(start.lat, original.shape.first().lat, 0.000001)
+        }
+        excluded = HttpResponse(503, "{}")
+        assertTrue(hasSteps(route()))
+        assertEquals(2, routeRequests().size)
+    }
+
+    @Test
     fun `place time asks only for the chosen mode and never retries through a closure`() = runTest {
         http.on("/api/route/route") { ok(straight(listOf(dom, rheinpark))) }
         assertEquals(450.0, router.placeDuration(dom, rheinpark, TravelMode.CAR, RouteOptions()))

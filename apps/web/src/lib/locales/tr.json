@@ -415,6 +415,7 @@
   "closedOnArrival": "{name}, {time} saatindeki varışınızda kapalı",
   "closesDuringStay": "{name} siz oradayken kapanıyor, saat {time}.",
   "wheelchairSteps": "Basamaksız yol bulunamadı: bu güzergâhta basamak veya yürüyen merdiven var.",
+  "wheelchairNearbyPath": "{name} için girişi ve katı kontrol edin. Rota, basamaklardan kaçınmak için yakındaki bir yolu kullanıyor.",
   "wheelchairUnchecked": "Kaldırım kenarları, genişlik ve eğim kontrol edilmedi: bu yolun bazı bölümleri tekerlekli sandalyeyle geçilemeyebilir.",
   "recenter": "Yeniden ortala",
   "routeOverview": "Kalan rotayı göster",

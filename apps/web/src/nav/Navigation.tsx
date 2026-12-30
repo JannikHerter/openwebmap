@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { routeChoices } from "../directions/alternatives.ts";
-import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
+import { maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
   fetchRouteDetails,
@@ -16,6 +16,7 @@ import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import { MISSED_STOP_M } from "../directions/trace.ts";
 import {
   fetchLiveRoute,
+  isArrival,
   isMotorised,
   type Maneuver,
   type ManeuverSign,
@@ -1649,6 +1650,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             <span>{t(warning)}</span>
           </div>
         ) : null}
+        {/* A reroute can pick a path beside steps after the user left the planner. */}
+        {routeStatus === "ready"
+          ? selected?.wheelchairEnds?.map((i) =>
+              i === 0 && (arrived || (progress?.nextIndex ?? 0) > 1) ? null : (
+                <div key={i} className="nav-status" role="status">
+                  {t("wheelchairNearbyPath", { name: waypoints[i]?.name ?? t("myLocation") })}
+                </div>
+              ),
+            )
+          : null}
         {faster && !arrived ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}
