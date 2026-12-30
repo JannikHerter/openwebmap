@@ -9,11 +9,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
@@ -221,9 +223,14 @@ private fun KeySwatch(swatch: Swatch, onPhotos: Boolean) {
 /** An ordered scale with a name per colour (one more: hatched). `label`: what it measures, for screen readers. */
 @Composable
 internal fun LegendSteps(label: String, colors: List<Color>, steps: List<String>) {
-    Row(Modifier.semantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(
+        Modifier.semantics { contentDescription = label },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
         steps.forEachIndexed { i, step ->
-            Column(Modifier.weight(1f)) {
+            // Let the name size its swatch and move the pair to the next line together.
+            Column(Modifier.width(IntrinsicSize.Max)) {
                 val size = Modifier.fillMaxWidth().height(8.dp)
                 colors.getOrNull(i)?.let { ScaleSwatch(it, size) } ?: HatchSwatch(size)
                 Text(step, Modifier.padding(top = 3.dp), style = MaterialTheme.typography.labelSmall)
