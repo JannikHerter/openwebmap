@@ -205,6 +205,7 @@
   "roundTripLength": "Turun uzunluğu",
   "roundTripPlan": "Tur planla",
   "roundTripAnother": "Başka birini dene",
+  "roundTripLong": "Bu tur ({distance}) istediğinizden çok daha uzun. Başka bir yön deneyin.",
   "roundTripPoint": "Tur noktası",
   "roundTripNeedsStart": "Önce bir başlangıç noktası seçin.",
   "meetingPoint": "Buluşma noktası",

@@ -32,11 +32,20 @@ const LOOP_KM: Record<StreetMode, number[]> = {
 };
 function RoundTrip({ mode }: { mode: StreetMode }) {
   const { formatDistance } = useDistances();
-  const { waypoints } = useAppState();
+  const { waypoints, routes, selectedRoute, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const choices = LOOP_KM[mode];
   const [km, setKm] = useState(choices[1] ?? 10);
   const bearing = useRef(45);
+  const [drive, setDrive] = useState<{ km: number; stops: Place[] }>();
+  const route = routeStatus === "ready" ? routes[selectedRoute] : undefined;
+  // Only compare the generated drive. Edits replace the waypoint array.
+  const longDrive =
+    mode === "auto" &&
+    drive?.stops === waypoints &&
+    drive.km === km &&
+    route &&
+    route.lengthM >= 1.5 * km * 1000;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a sensible length for the new mode
   useEffect(() => setKm(choices[1] ?? 10), [mode]);
   const start = waypoints[0];
@@ -47,10 +56,9 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
     if (!start) return;
     bearing.current = (bearing.current + 137) % 360; // a new direction on every click
     const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current, mode);
-    dispatch({
-      type: "setWaypoints",
-      waypoints: [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start],
-    });
+    const points = [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start];
+    setDrive(mode === "auto" ? { km, stops: points } : undefined);
+    dispatch({ type: "setWaypoints", waypoints: points });
   };
 
   return (
@@ -73,6 +81,11 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
           <span>{loop ? t("roundTripAnother") : t("roundTripPlan")}</span>
         </button>
       </div>
+      {longDrive ? (
+        <p className="hint" role="status">
+          {t("roundTripLong", { distance: formatDistance(route.lengthM) })}
+        </p>
+      ) : null}
       {!start ? <p className="hint">{t("roundTripNeedsStart")}</p> : null}
       {start && replaces ? <p className="hint">{t("roundTripReplaces")}</p> : null}
     </div>

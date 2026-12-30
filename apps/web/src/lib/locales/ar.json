@@ -213,6 +213,7 @@
   "roundTripLength": "طول الرحلة الدائرية",
   "roundTripPlan": "خطّط لجولة",
   "roundTripAnother": "جرّب أخرى",
+  "roundTripLong": "هذه الجولة أطول بكثير مما طلبت، إذ تبلغ مسافتها {distance}. جرّب اتجاهًا آخر.",
   "roundTripPoint": "نقطة الرحلة الدائرية",
   "roundTripNeedsStart": "اختر نقطة بداية أولًا.",
   "meetingPoint": "نقطة لقاء",

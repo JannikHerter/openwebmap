@@ -56,6 +56,7 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
 import java.util.Locale
 import org.openwebmap.app.core.trip.isLoop
+import org.openwebmap.app.core.trip.longDriveLoop
 import org.openwebmap.app.core.trip.loopLengthsKm
 import org.openwebmap.app.data.Prefs
 
@@ -111,21 +112,28 @@ private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
     val choices = loopLengthsKm(mode)
     var km by rememberSaveable(mode) { mutableStateOf(choices[1]) }
     val stopName = stringResource(R.string.roundTripPoint)
-    val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
+    val stops = listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat)
+    val loop = isLoop(stops)
     val replaces = !loop && (ui.via.isNotEmpty() || ui.to != null)
     val lengthLabel = stringResource(R.string.roundTripLength)
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     Column {
         ToolTitle(stringResource(R.string.roundTrip))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).semantics { contentDescription = lengthLabel },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val locale = Locale.forLanguageTag(vm.strings.locale)
             for (c in choices) FilterChip(km == c, { km = c }, { Text(displayDistance(c * 1000.0, locale)) }, Modifier.testTag("loop$c"))
         }
         OutlinedButton(onClick = { vm.roundTrip(km, stopName) }, Modifier.padding(horizontal = 16.dp).testTag("roundTripPlan")) {
             OwmIcon(R.drawable.ic_directions, null, size = 16.dp)
             Text(stringResource(if (loop) R.string.roundTripAnother else R.string.roundTripPlan), Modifier.padding(start = 6.dp))
+        }
+        val route = ui.route
+        if (mode == TravelMode.CAR && ui.routeLoad == RouteLoad.READY && route != null &&
+            longDriveLoop(stops, km, ui.loopBearing, route.lengthM)
+        ) {
+            Hint(stringResource(R.string.roundTripLong, displayDistance(route.lengthM, locale)))
         }
         // (the start may be the device's position: then there is always one, once it is known)
         if (ui.from == null && !vm.hasLocationPermission) Hint(stringResource(R.string.roundTripNeedsStart))

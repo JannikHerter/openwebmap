@@ -1288,6 +1288,7 @@
     <string name="roundTripLength">Length of the round trip</string>
     <string name="roundTripPlan">Plan a loop</string>
     <string name="roundTripAnother">Try another</string>
+    <string name="roundTripLong">This loop is %1$s, much longer than requested. Try another direction.</string>
     <string name="roundTripNeedsStart">Choose a start first.</string>
     <string name="roundTripReplaces">Replaces the destination and stops of this trip.</string>
     <string name="roundTripPoint">Round trip point</string>

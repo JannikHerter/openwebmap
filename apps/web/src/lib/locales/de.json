@@ -205,6 +205,7 @@
   "roundTripLength": "Länge der Rundtour",
   "roundTripPlan": "Rundtour planen",
   "roundTripAnother": "Andere Tour",
+  "roundTripLong": "Diese Rundtour ist mit {distance} deutlich länger als gewünscht. Probiere eine andere Richtung aus.",
   "roundTripPoint": "Punkt der Rundtour",
   "roundTripNeedsStart": "Wählen Sie zuerst einen Start.",
   "meetingPoint": "Treffpunkt",

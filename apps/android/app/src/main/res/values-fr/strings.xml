@@ -1279,6 +1279,7 @@
     <string name="roundTripLength">Longueur de la boucle</string>
     <string name="roundTripPlan">Planifier une boucle</string>
     <string name="roundTripAnother">Essayer une autre</string>
+    <string name="roundTripLong">Cette boucle de %1$s est bien plus longue que prévu. Essayez une autre direction.</string>
     <string name="roundTripNeedsStart">Choisissez d\'abord un départ.</string>
     <string name="roundTripReplaces">Remplace la destination et les étapes de ce trajet.</string>
     <string name="roundTripPoint">Point de la boucle</string>

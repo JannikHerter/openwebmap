@@ -55,6 +55,15 @@ class TripToolsTest {
         assertTrue(!isLoop(listOf(start, b, start)))
     }
 
+    @Test
+    fun `only a large detour on the generated drive gets a warning`() {
+        val bank = LngLat(7.01061, 50.87073)
+        fun loop(bearing: Double) = listOf(bank) + roundTripPoints(bank, 25_000.0, bearing, TravelMode.CAR) + bank
+        assertTrue(longDriveLoop(loop(182.0), 25, 182.0, 58_648.0))
+        assertTrue(!longDriveLoop(loop(319.0), 25, 319.0, 31_358.0))
+        assertTrue(!longDriveLoop(loop(182.0).reversed(), 25, 182.0, 58_648.0))
+    }
+
     // two "12"s in different towns; the trip near Utrecht uses the near one
     private val junctions = indexJunctions(listOf(
         Junction(LngLat(5.1, 52.09), "12"),

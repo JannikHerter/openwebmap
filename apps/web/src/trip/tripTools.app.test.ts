@@ -5,6 +5,7 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   act,
   button,
+  change,
   click,
   fill,
   goBack,
@@ -121,6 +122,24 @@ test("a round trip goes through three stops back to the start, another one elsew
   await waitFor(() => expect(stops()[1]).not.toBe(first[1]));
   expect(stops()).toHaveLength(5);
   expect(stops()[0]).toBe(first[0]);
+});
+
+test("a long drive is flagged beside Try another until a closer loop is found", async () => {
+  let length = 58.648;
+  const { $ } = await openApp("/?dir=7.01061,50.87073;&mode=auto", {
+    routes: straightRoutes((body) => ({
+      trip: straightTrip(stopsOf(body), { summary: { length } }),
+    })),
+  });
+  await openTools();
+  await change(screen.getByLabelText("Length of the round trip"), "25 km");
+  await click(button("Plan a loop"));
+  await screen.findByText(/This loop is 59 km, much longer than requested/);
+
+  length = 31.358;
+  await click(button("Try another"));
+  await waitFor(() => expect($(".route-summary")?.textContent).toContain("31 km"));
+  expect(screen.queryByText(/much longer than requested/)).toBeNull();
 });
 
 test("a meeting point is the fairest for both, with each one's travel time", async () => {

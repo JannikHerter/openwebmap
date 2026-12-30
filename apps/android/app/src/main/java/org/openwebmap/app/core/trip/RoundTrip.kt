@@ -48,3 +48,10 @@ fun isLoop(stops: List<LngLat?>): Boolean {
     val last = stops.lastOrNull()
     return stops.size >= 4 && first != null && last != null && first.lon == last.lon && first.lat == last.lat
 }
+
+/** A big detour on the generated drive, never on a loop the user has since edited. */
+fun longDriveLoop(stops: List<LngLat?>, km: Int, bearing: Double, lengthM: Double): Boolean {
+    if (lengthM < 1.5 * km * 1000 || !isLoop(stops)) return false
+    val start = stops.first() ?: return false
+    return stops == listOf(start) + roundTripPoints(start, km * 1000.0, bearing, TravelMode.CAR) + start
+}

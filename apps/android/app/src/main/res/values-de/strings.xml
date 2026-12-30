@@ -1272,6 +1272,7 @@
     <string name="roundTripLength">Länge der Rundtour</string>
     <string name="roundTripPlan">Rundtour planen</string>
     <string name="roundTripAnother">Andere Tour</string>
+    <string name="roundTripLong">Diese Rundtour ist mit %1$s deutlich länger als gewünscht. Probiere eine andere Richtung aus.</string>
     <string name="roundTripNeedsStart">Wählen Sie zuerst einen Start.</string>
     <string name="roundTripReplaces">Ersetzt Ziel und Zwischenstopps dieser Fahrt.</string>
     <string name="roundTripPoint">Punkt der Rundtour</string>
