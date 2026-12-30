@@ -1666,6 +1666,183 @@ describe("transit-prepare-feed.py", () => {
     expect(log).toContain(`${codes.length} trips have a code as headsign`);
   });
 
+  describe("a night bus in two service days", () => {
+    type Trip = {
+      id: string;
+      on: string; // the service: December days, "10,11"
+      calls: string[]; // "stop time"
+      line?: string;
+      direction?: string;
+      block?: string;
+    };
+    const bus = (id: string, on: string, hour: number, more: Partial<Trip> = {}): Trip => ({
+      id,
+      on,
+      calls: [`a ${hour}:54:00`, `b ${hour + 1}:10:30`],
+      ...more,
+    });
+    /** Which trips run on which days of December then ("late 10 11"), and the log. */
+    function runs(
+      trips: Trip[],
+      more: Record<string, string> = {},
+      window = ["2026-12-10", "10"],
+      month = "202612",
+    ) {
+      rmSync(join(dir, "feed"), { recursive: true, force: true });
+      const services = [...new Set(trips.map((t) => t.on))];
+      const log = run(
+        feed({
+          "agency.txt": FILES["agency.txt"],
+          "routes.txt": "route_id,agency_id,route_short_name,route_type\nr,A,N1,3\nq,A,N2,3\n",
+          "stops.txt":
+            "stop_id,stop_name,stop_lat,stop_lon\na,A,51.5,0\nb,B,51.51,0\nc,C,51.52,0\n",
+          "calendar_dates.txt": `service_id,date,exception_type\n${services
+            .flatMap((s, i) => s.split(",").map((d) => `s${i},${month}${d},1\n`))
+            .join("")}`,
+          "trips.txt": `route_id,service_id,trip_id,direction_id,block_id\n${trips
+            .map(
+              (t) =>
+                `${t.line ?? "r"},s${services.indexOf(t.on)},${t.id},${t.direction ?? 0},${t.block ?? ""}\n`,
+            )
+            .join("")}`,
+          "stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${trips
+            .flatMap((t) =>
+              t.calls.map((c, i) => {
+                const [stop, time] = c.split(" ");
+                return `${t.id},${time},${time},${stop},${i + 1}\n`;
+              }),
+            )
+            .join("")}`,
+          ...more,
+        }),
+        "--first-day",
+        window[0] ?? "",
+        "--days",
+        window[1] ?? "",
+      );
+      const rows = (name: string) =>
+        out(name)
+          .trim()
+          .split("\n")
+          .slice(1)
+          .map((l) => l.split(","));
+      const days = rows("calendar_dates.txt");
+      const left = rows("trips.txt").map(([, service, id]) =>
+        [id, ...days.filter(([s]) => s === service).map(([, d]) => d?.slice(6))].join(" "),
+      );
+      const called = new Set(rows("stop_times.txt").map(([id]) => id));
+      expect([...called].sort()).toEqual(left.map((l) => l.split(" ")[0]).sort());
+      return { left, log };
+    }
+
+    it("runs once, in the service day before", () => {
+      const { left, log } = runs([bus("late", "10,11", 25), bus("early", "11,12", 1)]);
+      expect(left).toEqual(["late 10 11"]);
+      expect(log).toContain(
+        "1 trips on 2026-12-11 left out, 2 in all nights, that also run in the service day before: lines N1\n",
+      );
+    });
+
+    it("keeps the next day's in the nights that the day before doesn't have", () => {
+      // on the 11th it is the late trip of the 10th; that one doesn't run on the 13th
+      const { left } = runs([bus("late", "10", 25), bus("early", "11,14", 1)]);
+      expect(left).toEqual(["late 10", "early 14"]);
+      // the late trip of the 11th is another night's
+      expect(runs([bus("late", "11", 25), bus("early", "11", 1)]).left).toEqual([
+        "late 11",
+        "early 11",
+      ]);
+    });
+
+    it("keeps two that aren't the same to the second, at every stop, on one line and in one direction", () => {
+      const late = bus("late", "10", 25);
+      const others: Record<string, Trip> = {
+        second: { ...bus("early", "11", 1), calls: ["a 1:54:00", "b 2:10:31"] },
+        stop: { ...bus("early", "11", 1), calls: ["a 1:54:00", "c 2:10:30"] },
+        shorter: { ...bus("early", "11", 1), calls: ["a 1:54:00"] },
+        longer: { ...bus("early", "11", 1), calls: ["a 1:54:00", "b 2:10:30", "c 9:00:00"] },
+        line: bus("early", "11", 1, { line: "q" }),
+        direction: bus("early", "11", 1, { direction: "1" }),
+      };
+      for (const [what, early] of Object.entries(others))
+        expect(runs([late, early]).left, what).toEqual(["late 10", "early 11"]);
+      // one that comes from the evening isn't the one that starts at midnight, and one without a time isn't known
+      const evening = { ...late, calls: ["c 23:50:00", ...late.calls] };
+      expect(runs([evening, bus("early", "11", 1)]).left).toHaveLength(2);
+      const untimed = (hour: number) => [`a ${hour}:54:00`, "c ", `b ${hour + 1}:10:30`];
+      expect(
+        runs([
+          { ...late, calls: untimed(25) },
+          { ...bus("early", "11", 1), calls: untimed(1) },
+        ]).left,
+      ).toHaveLength(2);
+    });
+
+    it("keeps two real buses at the same time", () => {
+      // of one service day
+      const twice = [bus("a1", "10", 25), bus("a2", "10", 25)];
+      expect(runs(twice).left).toEqual(["a1 10", "a2 10"]);
+      expect(runs([bus("b1", "11", 1), bus("b2", "11", 1)]).left).toEqual(["b1 11", "b2 11"]);
+      // one for one: the late trip is only one of the two
+      expect(runs([bus("a1", "10", 25), bus("b1", "11", 1), bus("b2", "11", 1)]).left).toEqual([
+        "a1 10",
+        "b2 11",
+      ]);
+      expect(runs([...twice, bus("b1", "11", 1), bus("b2", "11", 1)]).left).toEqual([
+        "a1 10",
+        "a2 10",
+      ]);
+    });
+
+    it("leaves out a vehicle's run only as a whole", () => {
+      const run2 = (id: string, on: string, hour: number, block: string): Trip => ({
+        ...bus(id, on, hour, { block }),
+        calls: [`b ${hour + 1}:20:00`, `a ${hour + 1}:40:00`],
+      });
+      const late = [bus("l1", "10", 25, { block: "x" }), run2("l2", "10", 25, "x")];
+      const early = [bus("e1", "11", 1, { block: "y" }), run2("e2", "11", 1, "y")];
+      expect(runs([...late, ...early]).left).toEqual(["l1 10", "l2 10"]);
+      // people stay seated from e1 to a trip that the day before doesn't have
+      const goesOn = { ...bus("e3", "11", 5, { block: "y" }) };
+      expect(runs([...late, ...early, goesOn]).left).toHaveLength(5);
+      // (on a day without it they go)
+      expect(runs([...late, ...early, { ...goesOn, on: "12" }]).left).toEqual([
+        "l1 10",
+        "l2 10",
+        "e3 12",
+      ]);
+    });
+
+    it("keeps a trip that another file names", () => {
+      const { left } = runs([bus("late", "10", 25), bus("early", "11", 1)], {
+        "frequencies.txt": "trip_id,start_time,end_time,headway_secs\nearly,1:54:00,3:54:00,1800\n",
+      });
+      expect(left).toEqual(["late 10", "early 11"]);
+    });
+
+    it("keeps both in the night the clocks change: 25:54 isn't 1:54 then", () => {
+      const trips = [bus("late", "26,27", 25), bus("early", "27,28", 1)];
+      const { left } = runs(trips, {}, ["2027-03-25", "5"], "202703");
+      expect(left).toEqual(["late 26 27", "early 28"]);
+    });
+
+    it("leaves nothing out when a tenth of the day's trips would go", () => {
+      const many = (id: string, on: string, hour: number, n: number) =>
+        Array.from({ length: n }, (_, i) => ({
+          ...bus(`${id}${i}`, on, hour),
+          calls: [`a ${hour}:${10 + (i % 50)}:${10 + Math.floor(i / 50)}`, `b ${hour + 1}:59:00`],
+        }));
+      const { left, log } = runs([...many("l", "10", 25, 101), ...many("e", "11", 1, 101)]);
+      expect(left).toHaveLength(202);
+      expect(log).toContain(
+        "101 trips on 2026-12-11 NOT left out, too many, 101 in all nights, that also run in the service day before: lines N1\n",
+      );
+      expect(runs([...many("l", "10", 25, 100), ...many("e", "11", 1, 100)]).left).toHaveLength(
+        100,
+      );
+    });
+  });
+
   describe("a stop in a wrong place", () => {
     // on one line of longitude: a degree is 111.2 km
     const PLACES: Record<string, string> = {

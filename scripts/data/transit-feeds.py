@@ -311,11 +311,17 @@ def realtime(f):
 
 
 NOTED_RT = ("rt_names_trips", "rt_unread")
+# What transit-prepare-feed.py finds in a file and leaves out: a file with many more of it than the day before needs a look.
+# (what is counted, what its new file has then, the report's heading for all of them)
+FOUND = {
+    "misplaced": ("calls at stops in a wrong place", "wrong positions or times", "Stops in a wrong place"),
+    "one-night": ("trips of one night in two service days", "a night's trips twice, or wrong days", "Night trips in two service days"),
+}
 
 
 def noted(st):
     """What stays noted of a feed whatever becomes of its file (look_for_trips, imported)."""
-    return {k: st[k] for k in (*NOTED_RT, "misplaced") if k in st}
+    return {k: st[k] for k in (*NOTED_RT, *FOUND) if k in st}
 
 
 def names_trips(f, state):
@@ -1640,25 +1646,26 @@ def broken(fid, why):
     return 0
 
 
-def misplaced():
-    """What the import found at stops in a wrong place: feed → (calls, its line for the report). Written by import-transit.sh
-    from what transit-prepare-feed.py (11.) says."""
+def found(what):
+    """What the import found of this (FOUND): feed → (how many, its line for the report). Written by import-transit.sh
+    from what transit-prepare-feed.py (11., 12.) says."""
     try:
-        with open(os.path.join(ROOT, "data/transit/build/misplaced.md"), encoding="utf-8", errors="replace") as f:
-            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) of .*$", f.read(), re.M)}
+        with open(os.path.join(ROOT, f"data/transit/build/{what}.md"), encoding="utf-8", errors="replace") as f:
+            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) .*$", f.read(), re.M)}
     except FileNotFoundError:
         return {}
 
 
 def imported():
-    state, wrong = load_state(), misplaced()
+    state, now = load_state(), {what: found(what) for what in FOUND}
     for f in active():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
-            # [day, calls at stops in a wrong place, how many there were in the last import before that day]
-            day, was, before = st.get("misplaced", (None, None, None))
-            st["misplaced"] = [today().isoformat(), wrong.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
+            for what, those in now.items():
+                # [day, how many, how many there were in the last import before that day]
+                day, was, before = st.get(what, (None, None, None))
+                st[what] = [today().isoformat(), those.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
             for kept in ("prev", "alone"):
                 st.pop(kept, None)
                 if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
@@ -1912,12 +1919,13 @@ def report(out):
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
-    # (a new file with many more calls at stops in a wrong place: something happened to its positions)
-    wrong, jumped = {fid: line for fid, (_, line) in misplaced().items() if os.path.exists(zip_of(fid))}, []
-    for f in feeds:
-        _, calls, was = state.get(f["id"], {}).get("misplaced", (None, 0, None))
-        if f["id"] in wrong and was is not None and calls > max(100, 2 * was):
-            jumped.append((f["id"], calls, was))
+    lines = {what: {fid: line for fid, (_, line) in found(what).items() if os.path.exists(zip_of(fid))} for what in FOUND}
+    jumped = []
+    for what, those in lines.items():
+        for f in feeds:
+            _, many_now, was = state.get(f["id"], {}).get(what, (None, 0, None))
+            if f["id"] in those and was is not None and many_now > max(100, 2 * was):
+                jumped.append((f["id"], what, many_now, was))
     look += [fid for fid in named + blind if fid not in look]
     if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
         look += [fid for fid, *_ in jumped if fid not in look]
@@ -1930,16 +1938,17 @@ def report(out):
     for fid in blind:
         text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
                  "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
-    for fid, calls, was in jumped:
-        text += (f"\n**{fid}: {calls} calls at stops in a wrong place, {was} in the import before.** Its new file has wrong positions or "
-                 "times: look at its line below.\n")
+    for fid, what, many_now, was in jumped:
+        text += (f"\n**{fid}: {many_now} {FOUND[what][0]}, {was} in the import before.** Its new file has {FOUND[what][1]}: "
+                 "look at its line below.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
-    if wrong:
-        text += "\n**Stops in a wrong place**, for their publishers:\n\n" + "\n".join(wrong.values()) + "\n"
+    for what, those in lines.items():
+        if those:
+            text += f"\n**{FOUND[what][2]}**, for their publishers:\n\n" + "\n".join(those.values()) + "\n"
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

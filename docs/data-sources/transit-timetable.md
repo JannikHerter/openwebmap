@@ -97,6 +97,12 @@ Before the import, per file
    A file that would lose more than a tenth of its calls (and more than 100) stays as it is.
    The import's log and report have one line for every such file, with the stops farthest off, so that the publisher can be told
    ([`transit-prepare-feed.py`](../../scripts/data/transit-prepare-feed.py), 11.).
+7. **A night bus that a file has in two service days** runs once: Rome's file has the bus at 1:54 as 25:54 of the day before
+   and as 1:54 of the new day, so the boards showed it twice (up to 557 trips a night, 30 December 2026). The new day's copy goes, on the days when
+   the day before has the trip: Rome's live delays name the other one. It has to be the same line and direction, the same stops and the same
+   times to the second. Two such trips of one service day stay two, as they may be two buses. Trips that people can stay seated in for the next one go only
+   as the vehicle's whole run, and in a night when the clocks change nothing goes. A file that would lose more than a tenth of a day's
+   trips (and more than 100) stays as it is. The report has a line for every such file too (12. in the script).
 
 Everything else is copied byte for byte (stops, their names and coordinates, times), only empty lines
 are left out: MOTIS can stop reading the file there.

@@ -11,7 +11,7 @@
                             [--not-in-bus-line LINE@NAME]… [--same-trips merge|any-number]
 
 Writes the feed's files into OUT_DIR (through OUT_DIR.part, renamed when complete) and prints
-what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
+what it changed. Twelve reasons (docs/data-sources/transit.md#import-memory):
 
 1. **A folder, not a zip.** MOTIS (nigiri) unpacks each file of a zip into its heap, the
    whole stop_times.txt at once (4.5 GB for DELFI), next to the trips it is building from
@@ -129,6 +129,14 @@ what it changed. Eleven reasons (docs/data-sources/transit.md#import-memory):
    block that change over at such a stop aren't one ride for MOTIS any more.) A file that would lose more than MISPLACED_FILE_SHARE of its calls
    stays as it is. The line this prints is for the publisher, in the day's report, which also says when there are many
    more than the day before (transit-feeds.py).
+12. **A night bus in two service days** (`one_night`), in every file: Rome's has the bus at 1:54 as 25:54 of the day before and
+   as 1:54 of the new one, so a board shows it twice. The new day's copy goes, on the days when the day before has the trip:
+   that is the one Rome's realtime data doesn't name. Only a trip that is the same on the same line, in the same direction, with
+   the same stops and the same times to the second, and none that calls anywhere before midnight. Two such trips of one service
+   day stay two, they may be two buses, and against one trip of the day before only one goes. A trip that people may stay
+   seated in for the next one (block_id) only goes with all others its vehicle makes on that day, and one that another
+   file names stays. So do both in a night when the clocks change. A file that would lose more than ONE_NIGHT_SHARE of a day's
+   trips stays as it is. The day's report has the line this prints, as with 11.
 
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
 at the first one, without a word (one that ends in CRLF it takes for a row without values).
@@ -225,6 +233,9 @@ MISPLACED_SHARE = 1 / 3
 # Where more of a file's calls would go, and more than a few, its positions or times are wrong as a whole: nothing is
 # left out. (Guadeloupe's has 4 %, the next one 0.7 %)
 MISPLACED_FILE_SHARE, MISPLACED_FEW = 0.1, 100
+# 12.: with more trips than this share of a day's, and more than a few, the file's days are wrong as a whole: nothing is
+# left out. (Rome has 2 %)
+ONE_NIGHT_SHARE, ONE_NIGHT_FEW = 0.1, 100
 # A block with more trips isn't one vehicle's day, and comparing them all takes long
 BLOCK_MAX_TRIPS = 5_000
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
@@ -1402,12 +1413,13 @@ def copy(src, dst, size):
         size -= len(some)
 
 
-def misplaced_line(wrong, total, left_out, folder):
-    """What leave_out_misplaced() found, as one line for the import's log and report. (The names are the publisher's:
-    without the characters that mean something there)"""
-    def plain(text):
-        return re.sub(r"[^\w .,:/()'-]|::|//|www\.", " ", text or "")[:80]
+def plain(text):
+    """A publisher's name for the report: without the characters that mean something there."""
+    return re.sub(r"[^\w .,:/()'-]|::|//|www\.", " ", text or "")[:80]
 
+
+def misplaced_line(wrong, total, left_out, folder):
+    """What leave_out_misplaced() found, as one line for the import's log and report. """
     names = {r.get("stop_id"): plain(r.get("stop_name")) for r in read_rows(Folder(folder), "stops.txt")}
     worst = sorted(wrong.items(), key=lambda s: -s[1][1])
     return (f"    {sum(n for n, *_ in wrong.values())} of {total} calls "
@@ -1481,6 +1493,55 @@ def lines_without_numbers(z, names, regional=False):
         if unseen and (r.get("route_short_name") or "").strip() not in ("", "?"):
             lines.add(r.get("route_id"))
     return lines
+
+
+def write_days(folder, lo, gone, service, new, block=None):
+    """Writes an unpacked feed without the trips in `gone`, and with other days for those in `service` (trip → its service),
+    of which `new` are new (service → a bit for each day from lo), and another block for those in `block`."""
+    z, names = Folder(folder), set(os.listdir(folder))
+    # (in new files first: whatever goes wrong until then, the feed is as it was)
+    for name in ("trips.txt", "stop_times.txt"):
+        with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
+            first = src.readline()
+            dst.write(first)
+            head = header(first)
+            col = head.index("trip_id")
+            for line in src:
+                if col == 0 and not line.startswith(b'"'):
+                    tid = line.partition(b",")[0].decode("utf-8")
+                else:
+                    tid = cell(line, col)
+                if tid in gone:
+                    continue
+                if name == "trips.txt" and tid in service:
+                    r = fields(line)
+                    r[head.index("service_id")] = service[tid]
+                    if block and "block_id" in head and len(r) > head.index("block_id"):
+                        r[head.index("block_id")] = block[tid]
+                    line = csv_line(r, line)
+                dst.write(line)
+    dates = os.path.join(folder, "calendar_dates.txt")
+    with open(dates + ".new", "wb") as dst:
+        head, first = ["service_id", "date", "exception_type"], b""
+        if "calendar_dates.txt" in names:
+            with z.open("calendar_dates.txt") as src:
+                first = src.readline()
+                if set(head) <= set(header(first)):
+                    head = header(first)
+                    for line in (first, *src):
+                        # (a last line without a line break)
+                        dst.write(line if line.endswith(b"\n") else line + b"\n")
+                else:
+                    first = b""  # (an empty file)
+        if not first:
+            dst.write(",".join(head).encode() + b"\n")
+        for k, bits in new.items():
+            for i in range(bits.bit_length()):
+                if bits >> i & 1:
+                    row = {"service_id": k, "date": f"{lo + dt.timedelta(days=i):%Y%m%d}", "exception_type": "1"}
+                    dst.write((",".join(row.get(c, "") for c in head) + "\n").encode())
+    for name in ("calendar_dates.txt", "trips.txt", "stop_times.txt"):
+        os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
 
 
 def merge_days(folder, lo, hi, any_number=False):
@@ -1591,50 +1652,113 @@ def merge_days(folder, lo, hi, any_number=False):
         return 0
     if new.keys() & days.keys() or {b for b in block.values() if b} & blocks.keys():
         raise ValueError("a service or a block is already called same-trips-…")
-    # (in new files first: whatever goes wrong until then, the feed is as it was)
-    for name in ("trips.txt", "stop_times.txt"):
-        with z.open(name) as src, open(os.path.join(folder, name + ".new"), "wb") as dst:
-            first = src.readline()
-            dst.write(first)
-            head = header(first)
-            col = head.index("trip_id")
-            for line in src:
-                if col == 0 and not line.startswith(b'"'):
-                    tid = line.partition(b",")[0].decode("utf-8")
-                else:
-                    tid = cell(line, col)
-                if tid in gone:
-                    continue
-                if name == "trips.txt" and tid in service:
-                    r = fields(line)
-                    r[head.index("service_id")] = service[tid]
-                    if "block_id" in head and len(r) > head.index("block_id"):
-                        r[head.index("block_id")] = block[tid]
-                    line = csv_line(r, line)
-                dst.write(line)
-    dates = os.path.join(folder, "calendar_dates.txt")
-    with open(dates + ".new", "wb") as dst:
-        head, first = ["service_id", "date", "exception_type"], b""
-        if "calendar_dates.txt" in names:
-            with z.open("calendar_dates.txt") as src:
-                first = src.readline()
-                if set(head) <= set(header(first)):
-                    head = header(first)
-                    for line in (first, *src):
-                        # (a last line without a line break)
-                        dst.write(line if line.endswith(b"\n") else line + b"\n")
-                else:
-                    first = b""  # (an empty file)
-        if not first:
-            dst.write(",".join(head).encode() + b"\n")
-        for k, bits in new.items():
-            for i in range(bits.bit_length()):
-                if bits >> i & 1:
-                    row = {"service_id": k, "date": f"{lo + dt.timedelta(days=i):%Y%m%d}", "exception_type": "1"}
-                    dst.write((",".join(row.get(c, "") for c in head) + "\n").encode())
-    for name in ("calendar_dates.txt", "trips.txt", "stop_times.txt"):
-        os.replace(os.path.join(folder, name + ".new"), os.path.join(folder, name))
+    write_days(folder, lo, gone, service, new, block)
     return len(gone)
+
+
+def same_clock(z, names, lo, hi):
+    """The days (a bit for each from lo) on which 25:54 is 1:54 of the next day: not those before the clocks change."""
+    zones = {trim(r.get("agency_timezone") or "") for r in read_rows(z, "agency.txt")} if "agency.txt" in names else set()
+    if len(zones) != 1:
+        return 0
+    zone = zoneinfo.ZoneInfo(zones.pop())
+    # (GTFS counts a day's times from 12 hours before its noon)
+    noon = [dt.datetime.combine(lo + dt.timedelta(days=i), dt.time(12), zone).utcoffset() for i in range((hi - lo).days + 2)]
+    return sum(1 << i for i in range(len(noon) - 1) if noon[i] == noon[i + 1])
+
+
+def calls_at(folder, hours, among):
+    """The calls of the trips in `among` whose every call is at one of these hours: trip → (stop, arrival, departure, …)
+    of each, in their order and with the times counted from the first of these hours' midnight."""
+    begins = {b"%02d" % h for h in hours} | {b"%d:" % h for h in hours if h < 10}
+    midnight = min(hours) // 24 * 86400
+    calls, among = {}, {t.encode() for t in among}
+    with open(os.path.join(folder, "stop_times.txt"), "rb") as f:
+        head = header(f.readline())
+        trip, number, arrival, departure = map(head.index, ("trip_id", "stop_sequence", "arrival_time", "departure_time"))
+        others = [head.index(c) for c in ("stop_id", "pickup_type", "drop_off_type") if c in head]
+        last = max(trip, number, arrival, departure, *others) + 1
+        for line in f:
+            r = line.rstrip(b"\r\n").split(b",", last) if b'"' not in line else [x.encode() for x in fields(line)]
+            if len(r) < last:
+                r += [b""] * (last - len(r))
+            tid = r[trip]
+            if tid not in among:
+                continue
+            if r[arrival].strip()[:2] in begins and r[departure].strip()[:2] in begins:
+                calls.setdefault(tid, []).append((int(r[number]), r[arrival], r[departure], *(r[c] or b"0" for c in others)))
+            else:
+                among.discard(tid)
+                calls.pop(tid, None)
+    return {t.decode(): tuple((*(seconds(x.decode()) - midnight for x in c[1:3]), *c[3:]) for c in sorted(rows))
+            for t, rows in calls.items()}
+
+
+def one_night(folder, lo, hi):
+    """Lets a night's trip that the file has in two service days run once (12. above), in an unpacked feed. Returns
+    (trips in the night with the most, that night, trips in all nights, whether they are left out, their lines), or None."""
+    z, names = Folder(folder), set(os.listdir(folder))
+    if not {"trips.txt", "stop_times.txt"} <= names:
+        return None
+    days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
+    on, line, block, left, known = {}, {}, {}, named_trips(z, names), {}
+    for r in read_rows(z, "trips.txt"):
+        trip = r.get("trip_id")
+        if trip in on:
+            left.add(trip)
+        if trip and days.get(r.get("service_id")):
+            way = r.get("route_id"), r.get("direction_id") or ""
+            on[trip], line[trip] = days[r["service_id"]], known.setdefault(way, way)
+            if r.get("block_id") and (b := trim(r["block_id"])):
+                block[trip] = b
+
+    late = calls_at(folder, range(24, 48), on.keys() - left)
+    if not late:
+        return None
+    # (a trip with a call at another hour isn't one of them)
+    hours = range(max(max(c[:2]) for calls in late.values() for c in calls) // 3600 + 1)
+    lines, early = {line[t] for t in late}, {}
+    for t, calls in calls_at(folder, hours, {t for t in on.keys() - left - late.keys() if line[t] in lines}).items():
+        early.setdefault((line[t], calls), []).append(t)
+    clock, away = same_clock(z, names, lo, hi), {}
+    for t, calls in late.items():
+        # one for one: two such trips in the night after are two buses, or one of them is
+        free = (on[t] & clock) << 1
+        for u in early.get((line[t], calls), ()):
+            if both := free & on[u] & ~away.get(u, 0):
+                free, away[u] = free & ~both, away.get(u, 0) | both
+    # People stay seated from one trip of a block to the next: all that run on that day go, or none
+    whole = collections.defaultdict(lambda: -1)
+    for t, b in block.items():
+        whole[b] &= away.get(t, 0) | ~on[t]
+    away = {t: there for t, v in away.items() if (there := v & whole[block[t]] if t in block else v)}
+    if not away:
+        return None
+    nights = collections.Counter(i for v in away.values() for i in range(v.bit_length()) if v >> i & 1)
+    night, most = max(nights.items(), key=lambda n: (n[1], -n[0]))
+    running = sum(v >> night & 1 for v in on.values())
+    if fine := most <= max(ONE_NIGHT_FEW, running * ONE_NIGHT_SHARE):
+        known, new, service = {v: k for k, v in reversed(days.items())}, {}, {}
+        for t, nights_away in away.items():
+            if there := on[t] & ~nights_away:
+                if there not in known:
+                    known[there] = f"one-night-{len(new)}"
+                    new[known[there]] = there
+                service[t] = known[there]
+        if new.keys() & days.keys():
+            raise ValueError("a service is already called one-night-…")
+        write_days(folder, lo, away.keys() - service.keys(), service, new)
+    return most, lo + dt.timedelta(days=night), sum(nights.values()), fine, {line[t][0] for t in away}
+
+
+def one_night_line(most, night, total, left_out, lines, folder):
+    """What one_night() found, as one line for the import's log and report."""
+    names = {r.get("route_id"): plain(r.get("route_short_name") or r.get("route_long_name"))
+             for r in read_rows(Folder(folder), "routes.txt")}
+    lines = sorted({names.get(i, "?") for i in lines})
+    return (f"    {most} trips on {night} " + ("left out" if left_out else "NOT left out, too many")
+            + f", {total} in all nights, that also run in the service day before: lines "
+            + ", ".join(lines[:12]) + (" …" if len(lines) > 12 else ""))
 
 
 def without_empty_lines(path):
@@ -1813,6 +1937,12 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
             print(misplaced_line(wrong, *numbers, part))
     except (KeyError, ValueError, IndexError, OverflowError, csv.Error, MemoryError) as e:
         print(f"    no stop's position is checked: {e!r}")
+    if keep and first_day:
+        try:
+            if twice := one_night(part, lo, hi):
+                print(one_night_line(*twice, part))
+        except (KeyError, ValueError, TypeError, IndexError, OverflowError, csv.Error, MemoryError) as e:
+            print(f"    no night's trips are compared with the day before: {e!r}")
     if keep:
         # (only to make it smaller: whatever can't be read stays as it is)
         try:
