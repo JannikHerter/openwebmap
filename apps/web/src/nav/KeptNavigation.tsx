@@ -252,7 +252,14 @@ function ContinueTrip({ start, onTrack }: { start: Start; onTrack: (route: Route
     };
   }, [ask]);
   useEffect(() => {
-    if (trip && !ref.current?.open) ref.current?.showModal();
+    if (!trip) return;
+    if (!ref.current?.open) ref.current?.showModal();
+    // left open for hours: over its time, it goes
+    const seen = () => {
+      if (!document.hidden && !readTrip()) setTrip(undefined);
+    };
+    document.addEventListener("visibilitychange", seen);
+    return () => document.removeEventListener("visibilitychange", seen);
   }, [trip]);
   const destination = trip?.waypoints.at(-1);
   if (!trip || !destination) return null;

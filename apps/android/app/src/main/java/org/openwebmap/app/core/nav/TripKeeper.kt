@@ -88,19 +88,21 @@ class TripKeeper(
     }
 
     /**
-     * The app was opened, on the phone or in the car: is there a trip to go on with? Opened for something else
-     * it doesn't [ask], and only a trip that is over its time goes.
+     * The app was opened, on the phone or in the car: is there a trip to go on with? Opened for something else,
+     * or only shown again, it doesn't [ask], and only a trip that is over its time goes.
      */
     fun look(ask: Boolean = true) {
         fun busy() = trips.value != null || _question.value?.status == TripQuestion.Status.ROUTING
         if (busy()) return
+        // (one that is answered while this reads the trip isn't asked again)
+        val asked = _question.value != null
         scope.launch {
             val trip = withContext(io) { store.read(now()) }
             when {
                 busy() -> Unit
                 // (also one that was asked about hours ago, and left without an answer)
                 trip == null -> answered()
-                ask && _question.value == null -> _question.value = TripQuestion(trip)
+                ask && !asked && _question.value == null -> _question.value = TripQuestion(trip)
             }
         }
     }

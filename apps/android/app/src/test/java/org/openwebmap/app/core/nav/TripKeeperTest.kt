@@ -188,6 +188,8 @@ class TripKeeperTest {
         val no = Life(this)
         no.keeper.look()
         no.settle()
+        // (the other screen is opened at that moment, and reads what is about to go)
+        no.keeper.look()
         no.keeper.end()
         no.settle()
         assertNull(no.keeper.question.value)

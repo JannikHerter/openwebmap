@@ -1217,6 +1217,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
+        // a question left open for hours goes
+        c.tripKeeper.look(ask = false)
         started.value = true
         followWalk()
         resumeLiveViewer()
