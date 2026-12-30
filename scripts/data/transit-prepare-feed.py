@@ -132,10 +132,11 @@ what it changed. Twelve reasons (docs/data-sources/transit.md#import-memory):
 12. **A night bus in two service days** (`one_night`), in every file: Rome's has the bus at 1:54 as 25:54 of the day before and
    as 1:54 of the new one, so a board shows it twice. The new day's copy goes, on the days when the day before has the trip:
    that is the one Rome's realtime data doesn't name. Only a trip that is the same on the same line, in the same direction, with
-   the same stops and the same times to the second, and none that calls anywhere before midnight. Two such trips of one service
-   day stay two, they may be two buses, and against one trip of the day before only one goes. A trip that people may stay
-   seated in for the next one (block_id) only goes with all others its vehicle makes on that day, and one that another
-   file names stays. So do both in a night when the clocks change. A file that would lose more than ONE_NIGHT_SHARE of a day's
+   the same stops, the same times to the second and the same access (SAME_ACCESS), and none that calls anywhere before midnight.
+   Two such trips of one service day stay two here, they may be two buses (9. makes one of them, with or without this), and
+   against one trip of the day before only one goes. A trip that people may stay seated in for the next one (block_id) only goes
+   with all others its vehicle makes on that day, and only when one vehicle makes them all on the day before too. One that
+   another file names stays. So do both in a night when the clocks change. A file that would lose more than ONE_NIGHT_SHARE of any day's
    trips stays as it is. The day's report has the line this prints, as with 11.
 
 Everything else is copied byte for byte, but without empty lines: MOTIS stops reading a file
@@ -220,6 +221,10 @@ BUS_CHANGE_M = 72
 SAME_TRIP = ("route_id", "trip_headsign", "trip_short_name", "direction_id", "shape_id", "bikes_allowed",
              "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type", "ticketing_trip_id",
              "ticketing_type")
+# What two trips of a night bus must have in common besides (12.): without it one of them may be the only one a
+# passenger can take
+SAME_ACCESS = ("bikes_allowed", "cars_allowed", "wheelchair_accessible", "pickup_type", "trip_route_type",
+               "ticketing_type")
 # Regional to MOTIS: route types that aren't high-speed, long-distance or night trains
 REGIONAL_TRAINS = {2, 103, 104, 106, 107, 108, 109, 403, 404}
 # 11.: rides of up to MISPLACED_KM are never looked at, and a trip's first and last one only from END_KM on. Many
@@ -1667,17 +1672,18 @@ def same_clock(z, names, lo, hi):
     return sum(1 << i for i in range(len(noon) - 1) if noon[i] == noon[i + 1])
 
 
-def calls_at(folder, hours, among):
-    """The calls of the trips in `among` whose every call is at one of these hours: trip → (stop, arrival, departure, …)
-    of each, in their order and with the times counted from the first of these hours' midnight."""
-    begins = {b"%02d" % h for h in hours} | {b"%d:" % h for h in hours if h < 10}
+def calls_at(folder, hours, among, like=None):
+    """The calls of the trips in `among` whose every call is at one of these hours: trip → (arrival, departure, stop, …)
+    of each, in their order and with the times counted from the first of these hours' midnight. With `like` (trip → a
+    set of such calls) only of the trips whose every call is in their set: Germany's would take gigabytes."""
+    begins = {b"%02d" % h for h in hours} | {b"%d" % h for h in hours}
     midnight = min(hours) // 24 * 86400
     calls, among = {}, {t.encode() for t in among}
     with open(os.path.join(folder, "stop_times.txt"), "rb") as f:
         head = header(f.readline())
         trip, number, arrival, departure = map(head.index, ("trip_id", "stop_sequence", "arrival_time", "departure_time"))
-        others = [head.index(c) for c in ("stop_id", "pickup_type", "drop_off_type") if c in head]
-        last = max(trip, number, arrival, departure, *others) + 1
+        stop, others = head.index("stop_id"), [head.index(c) for c in ("pickup_type", "drop_off_type") if c in head]
+        last = max(trip, number, arrival, departure, stop, *others) + 1
         for line in f:
             r = line.rstrip(b"\r\n").split(b",", last) if b'"' not in line else [x.encode() for x in fields(line)]
             if len(r) < last:
@@ -1685,13 +1691,15 @@ def calls_at(folder, hours, among):
             tid = r[trip]
             if tid not in among:
                 continue
-            if r[arrival].strip()[:2] in begins and r[departure].strip()[:2] in begins:
-                calls.setdefault(tid, []).append((int(r[number]), r[arrival], r[departure], *(r[c] or b"0" for c in others)))
-            else:
-                among.discard(tid)
-                calls.pop(tid, None)
-    return {t.decode(): tuple((*(seconds(x.decode()) - midnight for x in c[1:3]), *c[3:]) for c in sorted(rows))
-            for t, rows in calls.items()}
+            if r[stop] and all(r[c].strip().partition(b":")[0] in begins for c in (arrival, departure)):
+                call = (seconds(r[arrival].decode()) - midnight, seconds(r[departure].decode()) - midnight,
+                        r[stop], *(r[c] or b"0" for c in others))
+                if like is None or call in like[tid.decode()]:
+                    calls.setdefault(tid, []).append((int(r[number]), call))
+                    continue
+            among.discard(tid)
+            calls.pop(tid, None)
+    return {t.decode(): tuple(call for _, call in sorted(rows)) for t, rows in calls.items()}
 
 
 def one_night(folder, lo, hi):
@@ -1707,7 +1715,7 @@ def one_night(folder, lo, hi):
         if trip in on:
             left.add(trip)
         if trip and days.get(r.get("service_id")):
-            way = r.get("route_id"), r.get("direction_id") or ""
+            way = r.get("route_id"), r.get("direction_id") or "", *(r.get(c) or "" for c in SAME_ACCESS)
             on[trip], line[trip] = days[r["service_id"]], known.setdefault(way, way)
             if r.get("block_id") and (b := trim(r["block_id"])):
                 block[trip] = b
@@ -1717,27 +1725,42 @@ def one_night(folder, lo, hi):
         return None
     # (a trip with a call at another hour isn't one of them)
     hours = range(max(max(c[:2]) for calls in late.values() for c in calls) // 3600 + 1)
-    lines, early = {line[t] for t in late}, {}
-    for t, calls in calls_at(folder, hours, {t for t in on.keys() - left - late.keys() if line[t] in lines}).items():
+    lines, early = {}, {}
+    for t, calls in late.items():
+        lines.setdefault(line[t], set()).update(calls)
+    like = {t: lines[line[t]] for t in on.keys() - left - late.keys() if line[t] in lines}
+    for t, calls in calls_at(folder, hours, like.keys(), like).items():
         early.setdefault((line[t], calls), []).append(t)
-    clock, away = same_clock(z, names, lo, hi), {}
+    clock, away, pairs = same_clock(z, names, lo, hi), {}, {}
     for t, calls in late.items():
         # one for one: two such trips in the night after are two buses, or one of them is
         free = (on[t] & clock) << 1
         for u in early.get((line[t], calls), ()):
             if both := free & on[u] & ~away.get(u, 0):
                 free, away[u] = free & ~both, away.get(u, 0) | both
-    # People stay seated from one trip of a block to the next: all that run on that day go, or none
-    whole = collections.defaultdict(lambda: -1)
+                pairs.setdefault(u, []).append((both, t))
+    # People stay seated from one trip of a block to the next: all that run on that day go, or none. And they
+    # only go when one block has them all on the day before too
+    chain, whole = {}, {}
     for t, b in block.items():
-        whole[b] &= away.get(t, 0) | ~on[t]
+        chain.setdefault(b, []).append(t)
+    for b in {block[t] for t in away if t in block}:
+        go = -1
+        for t in chain[b]:
+            go &= away.get(t, 0) | ~on[t]
+        for i in range(max(on[t].bit_length() for t in chain[b])):
+            before = [block.get(t) for u in chain[b] for there, t in pairs.get(u, ()) if there >> i & 1]
+            if len(before) > 1 and (None in before or len(set(before)) > 1):
+                go &= ~(1 << i)
+        whole[b] = go
     away = {t: there for t, v in away.items() if (there := v & whole[block[t]] if t in block else v)}
     if not away:
         return None
     nights = collections.Counter(i for v in away.values() for i in range(v.bit_length()) if v >> i & 1)
-    night, most = max(nights.items(), key=lambda n: (n[1], -n[0]))
-    running = sum(v >> night & 1 for v in on.values())
-    if fine := most <= max(ONE_NIGHT_FEW, running * ONE_NIGHT_SHARE):
+    too_many = {i: n for i, n in nights.items()
+                if n > ONE_NIGHT_FEW and n > ONE_NIGHT_SHARE * sum(v >> i & 1 for v in on.values())}
+    night, most = max((too_many or nights).items(), key=lambda n: (n[1], -n[0]))
+    if fine := not too_many:
         known, new, service = {v: k for k, v in reversed(days.items())}, {}, {}
         for t, nights_away in away.items():
             if there := on[t] & ~nights_away:
