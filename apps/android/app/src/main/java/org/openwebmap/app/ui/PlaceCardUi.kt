@@ -2,6 +2,8 @@ package org.openwebmap.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.graphics.Color
@@ -20,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -649,7 +653,7 @@ fun ReportDialog(
         onDismissRequest = onClose,
         title = { Text(stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem)) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 when (val r = result) {
                     is NoteResult.Sent -> {
@@ -661,11 +665,17 @@ fun ReportDialog(
                         )
                     }
                     else -> {
+                        Text(
+                            stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
+                            Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                         if (menuFor != null) {
                             OutlinedTextField(
                                 value = text,
                                 onValueChange = { text = it },
-                                label = { Text(stringResource(R.string.menuAddLabel)) },
+                                label = { Text(stringResource(R.string.menuLink)) },
+                                supportingText = { Text(stringResource(R.string.menuAddLabel)) },
                                 placeholder = { Text("https://") },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -677,16 +687,11 @@ fun ReportDialog(
                                 onValueChange = { text = it.take(NOTE_MAX) },
                                 label = { Text(stringResource(R.string.reportWhat)) },
                                 placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
-                                minLines = 4,
+                                minLines = 2,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
                             )
                         }
-                        Text(
-                            stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
-                            Modifier.padding(top = 6.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
                         if (length > 0 && !valid) {
                             Text(
                                 stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
@@ -695,11 +700,13 @@ fun ReportDialog(
                             )
                         }
                         if (r != null) {
+                            val failed = remember { BringIntoViewRequester() }
                             Text(
                                 stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
-                                Modifier.padding(top = 4.dp).testTag("reportError"),
+                                Modifier.padding(top = 4.dp).bringIntoViewRequester(failed).testTag("reportError"),
                                 color = MaterialTheme.colorScheme.error,
                             )
+                            LaunchedEffect(r) { failed.bringIntoView() }
                         }
                     }
                 }
@@ -712,6 +719,7 @@ fun ReportDialog(
                 val menuNote = stringResource(R.string.menuNote)
                 Button(
                     onClick = {
+                        result = null
                         sending = true
                         scope.launch {
                             result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text, overture)

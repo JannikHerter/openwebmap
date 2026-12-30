@@ -2460,6 +2460,36 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @Config(qualifiers = "w660dp-h320dp-land-xhdpi")
+    fun publicNoteOnAShortScreen() {
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("node/1", "Museum", LngLat(6.96, 50.94))) }
+        tap("reportProblem")
+        waitForTag("reportText")
+        fun assertFullyVisible(message: Int) {
+            val node = compose.onNodeWithText(app.getString(message)).assertIsDisplayed().fetchSemanticsNode()
+            assertEquals(node.size.height.toFloat(), node.boundsInRoot.height, 1f)
+        }
+        assertFullyVisible(R.string.reportHint)
+
+        val draft = "The entrance is on the other side."
+        enterText("reportText", draft)
+        for ((status, message) in listOf(503 to R.string.reportFailed, 429 to R.string.reportTooMany)) {
+            fakeHttp().noteStatus = status
+            tap("reportSend")
+            waitForText(app.getString(message))
+            // A failed send must show the error without a scroll, even when the field had focus.
+            assertFullyVisible(message)
+            compose.onNodeWithTag("reportText").performScrollTo().assertIsDisplayed().assertTextContains(draft)
+        }
+        fakeHttp().noteStatus = 201
+        tap("reportSend")
+        waitForTag("reportSent")
+        compose.onNodeWithTag("reportSent").assertIsDisplayed()
+    }
+
+    @Test
     fun fuelReportKeepsThePriceInView() {
         launch()
         val station = Place("way/196328598", "Total", LngLat(6.96215, 50.93139), category = "amenity=fuel")
