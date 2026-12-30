@@ -3,21 +3,27 @@ import { expect, test } from "vitest";
 import { act, button, click, openApp, press, screen, tick } from "../test/app.tsx";
 import { DRIVE, driveRoutes, START } from "../test/drive.ts";
 
-test("the sheet resizing for a measurement keeps the map on the chosen part of a trip", async () => {
+test.each(["fitted", "zoomed"])("resizing the sheet while measuring on a %s trip", async (view) => {
   const { map } = await openApp(DRIVE, {
     routes: driveRoutes,
     mobile: true,
     now: "2026-03-10T12:00:00Z",
   });
   await tick(1000);
-  expect(map.moves.some((m) => m.kind === "fitBounds")).toBe(true);
-  await act(async () => void map.jumpTo({ center: START, zoom: 16 }));
+  const fits = () => map.moves.filter((m) => m.kind === "fitBounds").length;
+  expect(fits()).toBeGreaterThan(0);
+  if (view === "zoomed") await act(async () => void map.easeTo({ center: START, zoom: 16 }));
   await act(async () => map.pointer("contextmenu", START));
   for (const action of ["Measure distance", "Done"]) {
+    const before = fits();
     await click(button(action));
-    await act(async () => void window.dispatchEvent(new Event("resize")));
+    await act(async () => {
+      map.resize();
+      window.dispatchEvent(new Event("resize"));
+    });
     await tick(500);
-    expect(map.getZoom()).toBe(16);
+    if (view === "zoomed") expect(map.getZoom()).toBe(16);
+    else expect(fits()).toBeGreaterThan(before);
   }
 });
 

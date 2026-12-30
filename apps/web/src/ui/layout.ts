@@ -322,6 +322,8 @@ export function useTripRefit(
     let last: Required<PaddingOptions> | undefined;
     const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
       last = e.tripPadding;
+      // Resizing the map or clearing its padding also fires movestart, without a move.
+      if (last === undefined && !map.isMoving()) return;
       movedFromFit.current = last === undefined;
       if (movedFromFit.current && measuringTrip()) zoomedIn.current = bounds.current;
     };
