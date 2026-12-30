@@ -1686,7 +1686,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ) : null}
       </div>
 
-      {!arrived ? (
+      {!arrived && live ? (
         <SpeedDisplay
           limit={limit}
           speedMps={fix?.speedMps}
