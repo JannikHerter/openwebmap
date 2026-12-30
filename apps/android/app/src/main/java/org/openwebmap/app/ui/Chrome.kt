@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -126,7 +127,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
             shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            HomeSearchRow(vm, near)
+            HomeSearchRow(vm, near, onMap = true)
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
@@ -136,11 +137,12 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
 
 /** Shared by the floating bar and the wide home panel. A place card has its own Directions button. */
 @Composable
-internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
-    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null, onMap: Boolean = false) {
+    @Composable
+    fun RowScope.SearchAndActions() {
         Row(
             Modifier.weight(1f).testTag("searchBar").clickable(role = Role.Button, onClick = { vm.openSearch(near = near) })
-                .heightIn(min = 52.dp).padding(start = 16.dp),
+                .heightIn(min = 52.dp).padding(start = if (onMap) 16.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OwmIcon(R.drawable.ic_search, null)
@@ -150,16 +152,30 @@ internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
                     near.isPin -> stringResource(R.string.searchNearPin)
                     else -> stringResource(R.string.searchNear, near.name)
                 },
-                Modifier.padding(start = 12.dp),
+                Modifier.padding(start = if (onMap) 12.dp else 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-        IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        Row {
+            IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
+            IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        }
+    }
+
+    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onMap) {
+            SearchAndActions()
+        } else {
+            // The side panel can be just 270 dp wide. Move Saved and Settings together below
+            // the prompt if it would be cut short, keeping Directions beside Search.
+            FlowRow(Modifier.weight(1f), Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+                SearchAndActions()
+            }
+        }
         if (near == null) {
-            FilledIconButton(onClick = { vm.openDirections() }) {
+            FilledIconButton(onClick = { vm.openDirections() }, Modifier.align(Alignment.Top).padding(top = 2.dp)) {
                 OwmIcon(R.drawable.ic_directions, stringResource(R.string.directions))
             }
         }
