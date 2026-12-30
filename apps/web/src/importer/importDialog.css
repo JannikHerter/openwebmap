@@ -62,3 +62,8 @@
   background: var(--bg-elevated);
   border-block-start: 1px solid var(--border);
 }
+
+.import-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}

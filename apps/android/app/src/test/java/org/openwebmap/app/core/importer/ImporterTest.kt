@@ -21,6 +21,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.toGPX
 import org.openwebmap.app.core.text.toGeoJSON
@@ -209,10 +210,24 @@ class ImporterTest {
     }
 
     @Test
+    fun `overlapping lists count each change once and a repeat offers no changes`() {
+        val start = "name,lat,lon\nStation,52.3779,4.8971\n"
+        val west = PickedFile("West.csv") { (start + "Viewpoint,52.38,4.90").byteInputStream() }
+        val east = PickedFile("East.csv") { (start + "Pier,52.3822,4.9002").byteInputStream() }
+        val review = ImportReview(readFiles(listOf(west, east)))
+        val choice = ImportChoice(review, emptyList(), "near")
+        assertEquals(3, choice.count)
+        val merged = mergePlaces(emptyList(), choice.places)
+        assertEquals(listOf("West", "East"), merged.saved.first().lists)
+        val again = ImportChoice(ImportReview(readFiles(listOf(west))), merged.saved, "near")
+        assertEquals(0, again.count)
+    }
+
+    @Test
     fun `what the review would save is also right after a lookup that found nothing`() {
         val review = ImportReview(read("a.csv", "name,lat,lon\nA,50,6".toByteArray()))
         val saved = listOf(SavedPlace(Place("n1", "B", LngLat(7.0, 51.0))))
-        val choice = ImportChoice(review, saved, review.chosen(saved, "near"), 0)
+        val choice = ImportChoice(review, saved, "near")
         // (the same items in another list)
         assertTrue(choice.isOf(review.copy(items = review.items.map { it.copy() }), saved.toList()))
         assertFalse(choice.isOf(review.copy(items = review.items.map { it.copy(name = "C") }), saved))

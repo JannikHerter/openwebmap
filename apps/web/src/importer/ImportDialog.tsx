@@ -104,16 +104,16 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
     );
     return toSaved(chosenItems([...ready, ...near], leftOut), saved);
   }, [ready, rough, leftOut, wanted, saved]);
-  const { skipped } = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const preview = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const { skipped } = preview;
+  const count = preview.added + preview.updated;
 
   const save = () => {
-    let merged = { added: 0, updated: 0, skipped: 0 };
+    let merged = preview;
     const kept = changeSaved((now) => {
-      const { saved: next, ...counts } = mergePlaces(now, places);
-      merged = counts;
-      return next;
+      merged = mergePlaces(now, places);
+      return merged.saved;
     });
-    // (also those saved already that came with a list)
     const n = merged.added + merged.updated;
     if (kept)
       outcome.current = merged.skipped
@@ -185,15 +185,13 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
         </section>
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
-      {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
-        <button
-          type="button"
-          className="action primary"
-          disabled={places.length === 0}
-          onClick={save}
-        >
-          {tn("importSave", places.length)}
+        {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
+        {places.length > 0 && count === 0 && skipped === 0 ? (
+          <p>{t("importAlreadySaved")}</p>
+        ) : null}
+        <button type="button" className="action primary" disabled={count === 0} onClick={save}>
+          {tn("importSave", count)}
         </button>
         <button type="button" className="action" onClick={() => dialog.current?.close()}>
           {t("cancel")}

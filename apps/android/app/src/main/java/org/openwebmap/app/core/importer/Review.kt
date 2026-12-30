@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.importer
 
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.text.mergePlaces
 
 /** A row appears in every list it belongs to, or in the group for no list (""). */
 private val ImportItem.reviewLists: List<String> get() = extra.lists.ifEmpty { listOf("") }
@@ -60,8 +61,18 @@ data class ImportReview(
     }
 }
 
-/** The places a review would save, and how many of them don't fit. */
-class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>, val places: List<SavedPlace>, val skipped: Int) {
+/** Keep every selected row for saving, but count only the places the merge would change. */
+class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>, roughAddress: String) {
+    val places = review.chosen(saved, roughAddress)
+    val count: Int
+    val skipped: Int
+
+    init {
+        val merged = mergePlaces(saved, places)
+        count = merged.added + merged.updated
+        skipped = merged.skipped
+    }
+
     /**
      * Whether it still is what the review shows: it is worked out in the background. (Compared by
      * value, as Compose does to know when to work it out anew: a lookup that finds nothing makes a
