@@ -526,7 +526,8 @@ goes through the stops by *arrival plus lower bound*, and the search back, which
 - **What has been searched already counts**, also beyond the limit. Otherwise a stop could seem much closer than its neighbor,
   and the search would take its arrival for final too early.
 
-The search back has bounds of its own, and rules for them that this doesn't touch.
+The search back has bounds of its own, and rules for them that this doesn't touch. Nor does it touch the two
+searches that go on when the quick ones have given up: they look as far as they did.
 
 Measured on GitHub's runners (2026-12-29, CPU time against the image without this patch, 420 trips): 6 % less with 29
 countries, 7 % less with Great Britain as well. Another 245 trips within Great Britain take 1 % less. All answers are the same,

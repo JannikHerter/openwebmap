@@ -1,8 +1,8 @@
 diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
-index ea700d35..19be2c3f 100644
+index ea700d35..d6558a5f 100644
 --- a/include/nigiri/routing/lower_bounds.h
 +++ b/include/nigiri/routing/lower_bounds.h
-@@ -70,6 +70,24 @@ struct lower_bounds {
+@@ -70,6 +70,25 @@ struct lower_bounds {
                                                      : lb_[l] <= max);
    }
  
@@ -10,10 +10,11 @@ index ea700d35..19be2c3f 100644
 +  // some more [minutes]. Whoever is further away rarely leads to the
 +  // destination, finding out how far exactly costs more than it saves.
 +  //
-+  // The search by time and the look back at it go on as if no lower bound was
-+  // more than far(). Of two neighbors, none may then be much closer than the
-+  // other one: so far() is the same for all, never gets less (only the first
-+  // call counts) and isn't less than what is settled already.
++  // The search by time and the look back at it go on as if whoever is further
++  // away than far() was one minute further. Of two neighbors, none may then be
++  // much closer than the other one: so far() is the same for all, never gets
++  // less (only the first call counts) and isn't less than what is settled
++  // already.
 +  void set_closest_start() {
 +    if (far_ == kUnknown) {
 +      far_ = radius_ < 0 || radius_ == kFinished ? kFinished
@@ -27,7 +28,7 @@ index ea700d35..19be2c3f 100644
    // A lower bound also for locations that aren't settled yet.
    dist_t at_least(std::uint32_t const l) const {
      return lb_[l] != kUnreachable || radius_ == kFinished
-@@ -97,6 +115,9 @@ struct lower_bounds {
+@@ -97,6 +116,9 @@ struct lower_bounds {
  
  private:
    static constexpr auto const kFinished = std::numeric_limits<int>::max();
@@ -37,7 +38,7 @@ index ea700d35..19be2c3f 100644
  
    // Settles the next closest locations. All of them settled: kFinished.
    void advance();
-@@ -108,6 +129,7 @@ private:
+@@ -108,6 +130,7 @@ private:
    void settle(location_idx_t, dist_t);
  
    int radius_{kFinished};  // all lower bounds <= radius_ are final
@@ -161,10 +162,10 @@ index eab89fbd..aeaf1e60 100644
                ping.set_too_many_lines(n_lines, start_time);
                for (auto const& j : s_state.results_) {
 diff --git a/test/routing/lower_bounds_test.cc b/test/routing/lower_bounds_test.cc
-index 99f7c81c..532b05bf 100644
+index 99f7c81c..f8552de6 100644
 --- a/test/routing/lower_bounds_test.cc
 +++ b/test/routing/lower_bounds_test.cc
-@@ -119,6 +119,60 @@ TEST(routing, lower_bounds_same_as_dijkstra) {
+@@ -119,6 +119,62 @@ TEST(routing, lower_bounds_same_as_dijkstra) {
    EXPECT_GT(n_unreachable, 0U);
  }
  
@@ -212,9 +213,11 @@ index 99f7c81c..532b05bf 100644
 +      }
 +      if (i % 100U == 99U) {
 +        lb.within(location(gen), max);  // Someone else has to know it.
-+        lb.set_closest_start();
-+        ASSERT_GE(lb.far(), far);
-+        n_grown += lb.far() > far ? 1U : 0U;
++        auto const now = lb.far();
++        ASSERT_GE(now, far);
++        n_grown += now > far ? 1U : 0U;
++        lb.set_closest_start();  // Only the first call counts.
++        ASSERT_EQ(now, lb.far());
 +      }
 +    }
 +  }
