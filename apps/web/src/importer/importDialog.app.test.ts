@@ -115,8 +115,30 @@ test("a rough Takeout pin warns without offering the warning as a copyable addre
   expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
   expect(card.getByRole("button", { name: "Copy plus code" })).toBeTruthy();
 
+  // The recipient gets the warning in their language, without the list or note.
+  const share = vi.fn<Navigator["share"]>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { share: { value: share } }));
+  await click(card.getByRole("button", { name: "Share" }));
+  const url = new URL(share.mock.calls[0]?.[0]?.url ?? "");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    place: "-8.484247,39.011902",
+    name: "Café Beispiel, West",
+    approx: "1",
+  });
+  expect(new URL(location.href).searchParams.get("approx")).toBe("1");
+
   await fill(box("Search places and addresses"), "Café Beispiel");
   expect((await option(/Café Beispiel/)).textContent).toContain("Approximate position");
+
+  await openApp(url.href, { stored: { language: "de" } });
+  const received = within(await screen.findByRole("article", { name: "Café Beispiel, West" }));
+  received.getByText("Ungefähre Position");
+  await click(received.getByRole("button", { name: "Route" }));
+  const destination = () =>
+    screen.findByRole("combobox", { name: "Ziel", description: "Ungefähre Position" });
+  await destination();
+  await openApp(location.href, { keepStorage: true });
+  await destination();
 });
 
 test("a warning saved in another language is still a warning", async () => {

@@ -16,6 +16,7 @@ import { anyVehicle } from "../directions/vehicleDefaults.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
 import type { OutingSettings } from "../outing/outing.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
+import { isApproximate } from "../place/approximate.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, reachChoice, type TransitTime } from "../state.tsx";
@@ -28,8 +29,10 @@ import { setTripNames, tripNamesFrom } from "./tripNames.ts";
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
+ *       (approx=1 for a rough position, e.g. from a Takeout list)
  *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ *       (approx=0,2 for rough stops, indexed like chg)
  *       (with nameEsc=1, "|" and "%" inside names are escaped before joining, see tripNames.ts)
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
@@ -135,6 +138,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       const name = params.get("name") ?? `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`;
       const osm = /^([nwr])(\d+)$/.exec(params.get("osm") ?? "");
       const p: Place = { id: osm ? `${osm[1]}${osm[2]}` : `pin:${place}`, name, lngLat };
+      if (params.get("approx") === "1") p.approximate = true;
       if (osm) {
         p.osm = {
           type: osm[1] === "n" ? "node" : osm[1] === "w" ? "way" : "relation",
@@ -163,6 +167,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
   if (dir) {
     const parts = dir.split(";");
     const names = tripNamesFrom(params, parts.length);
+    const approximate = new Set(params.get("approx")?.split(","));
     // stops that are charging stations (an electric car charges there: `chg=1,2`)
     // Keep chg compatible with older links and Android. chgKw follows the same order,
     // with an empty entry for a manual stop whose power we don't know.
@@ -188,6 +193,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
         name: names[i] || `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
         lngLat,
         isPin: true,
+        ...(approximate.has(String(i)) ? { approximate: true } : {}),
         ...(charging.has(i)
           ? { category: "amenity=charging_station", charger: charging.get(i) }
           : {}),
@@ -349,6 +355,7 @@ export function urlFromState(state: AppState): string {
     "parked",
     "place",
     "name",
+    "approx",
     "osm",
     "ov",
     "ovid",
@@ -388,6 +395,7 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
+    if (isApproximate(state.place)) params.set("approx", "1");
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
     for (const [key, value] of overtureParams(state.place)) params.set(key, value);
     if (state.place.category && state.view === "place") params.set("cat", state.place.category);
@@ -415,6 +423,8 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
       params,
       trip.map((w) => (w && !w.isMyLocation ? w.name : "")),
     );
+    const approximate = trip.flatMap((w, i) => (w && isApproximate(w) ? [i] : []));
+    if (approximate.length) params.set("approx", approximate.join(","));
     const charging = trip.flatMap((w, i) =>
       w?.category === "amenity=charging_station" && i > 0 && i < trip.length - 1 ? [i] : [],
     );

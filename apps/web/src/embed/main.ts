@@ -76,7 +76,8 @@ function link(text: string, href: string, className: string): HTMLAnchorElement 
 }
 
 function titleOf(c: EmbedContent): string | undefined {
-  if (c.kind === "place") return c.name;
+  if (c.kind === "place")
+    return c.approximate ? [t("importRoughAddress"), c.name].filter(Boolean).join(" · ") : c.name;
   if (c.kind === "route") {
     const names = c.waypoints.map((w) => w.name).filter(Boolean);
     return names.length === c.waypoints.length ? names.join(" → ") : undefined;
@@ -101,7 +102,11 @@ const larger = link(t("viewLargerMap"), appLink(embed.appQuery), "embed-larger")
 links.append(larger);
 if (content.kind === "place")
   links.append(
-    link(t("directions"), appLink(directionsQuery(content.lngLat, content.name)), "embed-dir"),
+    link(
+      t("directions"),
+      appLink(directionsQuery(content.lngLat, content.name, content.approximate)),
+      "embed-dir",
+    ),
   );
 card.append(links);
 
