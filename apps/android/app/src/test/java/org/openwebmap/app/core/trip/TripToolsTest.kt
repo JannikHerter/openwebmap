@@ -14,6 +14,7 @@ import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
@@ -26,27 +27,31 @@ import org.openwebmap.app.testing.text
 class TripToolsTest {
     private val start = LngLat(6.9583, 50.9413)
 
-    private fun loopLength(points: List<LngLat>): Double {
-        val loop = listOf(start) + points + start
-        return loop.zipWithNext { a, b -> distanceM(a, b) }.sum()
-    }
-
     @Test
-    fun `a round trip has three stops and leaves room for winding roads`() {
-        assertEquals(3, roundTripPoints(start, 20_000.0, 45.0).size)
-        val straight = loopLength(roundTripPoints(start, 20_000.0, 45.0))
-        assertTrue(straight in 12_000.0..16_000.0)
+    fun `a round trip leaves more room for driving detours, especially on short loops`() {
+        // Fraction of the requested length covered by straight lines between the pins.
+        fun straight(mode: TravelMode, km: Int): Double {
+            val points = roundTripPoints(start, km * 1000.0, 182.0, mode)
+            assertEquals(3, points.size)
+            return lineLength(listOf(start) + points + start) / (km * 1000.0)
+        }
+
+        assertEquals(0.56, straight(TravelMode.CAR, 50), 0.005)
+        assertEquals(0.64, straight(TravelMode.CAR, 100), 0.005)
+        assertEquals(0.69, straight(TravelMode.BIKE, 50), 0.005)
+        assertEquals(0.69, straight(TravelMode.WALK, 5), 0.005)
     }
 
     @Test
     fun `all stops are equally far from the circle's centre, another bearing another loop`() {
-        val (a, b, c) = roundTripPoints(start, 10_000.0, 0.0)
+        val points = roundTripPoints(start, 10_000.0, 0.0, TravelMode.BIKE)
+        val (a, b, c) = points
         // bearing 0: the middle stop is straight north of the start, across the circle
         assertEquals(start.lon, b.lon, 1e-5)
         assertTrue(b.lat > start.lat)
         assertEquals(distanceM(start, b), distanceM(a, c), 10.0)
-        assertNotEquals(roundTripPoints(start, 10_000.0, 0.0), roundTripPoints(start, 10_000.0, 120.0))
-        assertTrue(isLoop(listOf(start) + roundTripPoints(start, 10_000.0, 0.0) + start))
+        assertNotEquals(points, roundTripPoints(start, 10_000.0, 120.0, TravelMode.BIKE))
+        assertTrue(isLoop(listOf(start) + points + start))
         assertTrue(!isLoop(listOf(start, b, start)))
     }
 
