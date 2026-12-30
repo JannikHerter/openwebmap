@@ -64,6 +64,7 @@ function build(...parts: string[]) {
       HOME: root,
       OWM_DATA: join(root, "data"),
       LAYERS_READY: "1",
+      REGION_BBOX: "4.9,51.9,5.1,52.1", // Four cells per network, including 10-104.
       FAILS: fails,
     },
     encoding: "utf8",
