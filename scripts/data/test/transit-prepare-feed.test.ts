@@ -1799,6 +1799,15 @@ describe("transit-prepare-feed.py", () => {
       const { left, log } = runs([late("c 240000000:00:00"), early("c 2:00:00")]);
       expect(left).toHaveLength(2);
       expect(log).not.toContain("no night's trips are compared");
+      // a last line that is cut off is a call too
+      const cut = (end: string) =>
+        runs([bus("l", "10", 25), bus("e", "11", 1)], {
+          "stop_times.txt":
+            "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+            `l,25:54:00,25:54:00,a,1\nl,26:10:30,26:10:30,b,2\ne,1:54:00,1:54:00,a,1\ne,2:10:30,2:10:30,b,2\n${end}`,
+        }).left;
+      expect(cut("")).toEqual(["l 10"]);
+      expect(cut("e")).toHaveLength(2);
     });
 
     it("keeps two real buses at the same time", () => {
@@ -1844,6 +1853,18 @@ describe("transit-prepare-feed.py", () => {
           ).left,
           block,
         ).toHaveLength(4);
+      // the same when a stay-seated transfer names a trip of the late vehicle: MOTIS joins its others no more
+      const later = ["l3", "l4"].map((id, i) => ({
+        ...run2(id, "10", 26 + i, "x"),
+        calls: [`a ${27 + i}:00:00`, `a ${27 + i}:30:00`],
+      }));
+      const seated = "from_stop_id,to_stop_id,from_trip_id,to_trip_id,transfer_type\na,a,l3,l4,4\n";
+      expect(runs([...late, ...later, ...early]).left).toHaveLength(4);
+      expect(runs([...late, ...later, ...early], { "transfers.txt": seated }).left).toHaveLength(6);
+      // whichever the file has first, the vehicle with both is the one that stands for both
+      const other = bus("l0", "10", 25, { block: "z" });
+      expect(runs([other, ...late, ...early]).left).toEqual(["l0 10", "l1 10", "l2 10"]);
+      expect(runs([...late, other, ...early]).left).toHaveLength(3);
       // (each alone does)
       expect(runs([...late, bus("e1", "11", 1, { block: "y" })]).left).toEqual(["l1 10", "l2 10"]);
     });
@@ -1870,7 +1891,7 @@ describe("transit-prepare-feed.py", () => {
       const { left, log } = runs([...many("l", "10", 25, 101), ...many("e", "11", 1, 101)]);
       expect(left).toHaveLength(202);
       expect(log).toContain(
-        "101 trips on 2026-12-11 NOT left out, too many, 101 in all nights, that also run in the service day before: lines N1\n",
+        "101 trips on 2026-12-11 NOT left out, 101 on 2026-12-11 would be too many, 101 in all nights, that also run in the service day before: lines N1\n",
       );
       expect(runs([...many("l", "10", 25, 100), ...many("e", "11", 1, 100)]).left).toHaveLength(
         100,
@@ -1885,7 +1906,10 @@ describe("transit-prepare-feed.py", () => {
       ];
       const two = runs(nights);
       expect(two.left).toHaveLength(nights.length);
-      expect(two.log).toContain("101 trips on 2026-12-13 NOT left out, too many, 203 in all");
+      // (the first number is what the next import is compared with: always the most of any night)
+      expect(two.log).toContain(
+        "102 trips on 2026-12-11 NOT left out, 101 on 2026-12-13 would be too many, 203 in all",
+      );
     });
   });
 
