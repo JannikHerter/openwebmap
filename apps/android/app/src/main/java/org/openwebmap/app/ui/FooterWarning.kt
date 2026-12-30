@@ -1,6 +1,6 @@
 package org.openwebmap.app.ui
 
-/** What the directions footer's one line says, beside Start (most pressing first). */
+/** Which warning appears beside Start in the directions footer (most pressing first). */
 internal enum class FooterKind {
     /** Part of the route is closed to cars at this time (the route is the one outside it). */
     TIME_RESTRICTED,

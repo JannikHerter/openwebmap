@@ -1047,6 +1047,39 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @org.robolectric.annotation.Config(qualifiers = "+de")
+    fun preTripFooterKeepsTheArrivalAndActionsReadable() {
+        fakeHttp().routeFixture = "route/koeln-walk-de.json"
+        val trip = "https://openwebmap.org/?dir=;6.9745,50.948&names=|Rheinpark&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("routeSummary")
+
+        // The semantics still contain the full text when only "Sta…" is drawn.
+        fun readable(tag: String, text: String) {
+            val label = hasAnyAncestor(hasTestTag(tag)) and hasText(text, substring = true)
+            val node = compose.onNode(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            assertFalse("$tag truncated: ${layout.layoutInput.text}", layout.multiParagraph.didExceedMaxLines)
+            assertTrue("$tag clipped", node.boundsInRoot.height + 1 >= layout.size.height)
+        }
+        resizeMap(600, 960, fontScale = 1.3f)
+        readable("routeSummary", "Ankunft")
+        readable("startButton", "Starten")
+        readable("stepsButton", "Schritte")
+        saveScreen("footer-walk")
+
+        app.container.settings.update { it.copy(simulate = true) }
+        TimeZone.setDefault(TimeZone.getTimeZone("Europe/London"))
+        resizeMap(600, 960, fontScale = 2f)
+        readable("routeSummary", "Ortszeit")
+        readable("startButton", "Start (simuliert)")
+        readable("stepsButton", "Schritte")
+        saveScreen("footer-simulated")
+    }
+
+    @Test
     fun shortHomeKeepsMapButtonsBelowShortcutsEvenWithLayers() {
         launch()
         val layers = compose.onNodeWithContentDescription(app.getString(R.string.layers))
@@ -1459,6 +1492,13 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("startButton").assertIsEnabled()
         scrollToInSheet(hasText(border, substring = true)).assert(hasText(app.getString(R.string.routeHasToll), substring = true))
         saveScreen("route-border")
+
+        // With the buttons on separate rows there may only be room for the warning.
+        resizeMap(600, 380, fontScale = 2f)
+        compose.onNodeWithTag("footerWarning").assertIsDisplayed()
+        compose.onNodeWithTag("routeSummary").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithTag("stepsButton").assertIsDisplayed().assertIsEnabled()
     }
 
     @Test

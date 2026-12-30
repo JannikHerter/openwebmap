@@ -521,15 +521,16 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   opens below the edge raises the sheet. Panels open at half; directions further when their
   stops need it (all down to the chips and the top of the first route, up to 2/3 of the
   screen). The map buttons fade out when a high sheet pushes them under the status bar.
-  Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
-  screens): the chosen route's duration, distance and arrival with Start and Steps (and one
-  line for what may stop the route, the most pressing of: a part closed at this time, steps
+  Directions pin the chosen route's duration, distance and arrival with Start and Steps
+  to the bottom of the sheet or side panel. On narrow panels the summary and buttons wrap.
+  If space runs short, the details scroll above the buttons with the most pressing warning
+  in view first. Warnings include a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
   route, that a wheelchair walk's kerbs, width and slope aren't checked,
   an electric car's charging (no charger, or the stops suggested), a border crossing,
   a motorway despite the preference to avoid them, traffic reports or
-  planned works, the charger lookup on its way or failed, else a low-emission zone;
-  `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
+  planned works, the charger lookup on its way or failed, or a low-emission zone
+  (`ui/FooterWarning.kt`, unit-tested). The footer stays visible when the sheet folds. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
