@@ -64,7 +64,18 @@ export function matchesCharger(
 ): boolean {
   if (!filters.size) return true;
   if (!tags) return false;
-  if (filters.has("fast") && !isFastCharger(tags)) return false;
+  const fast = filters.has("fast");
+  if (fast && !isFastCharger(tags)) return false;
   const plugs = (["type2", "ccs", "chademo"] as const).filter((p) => filters.has(p));
-  return !plugs.length || plugs.some((p) => PLUG_TAGS[p].some((key) => hasSocket(tags[key])));
+  if (!plugs.length) return true;
+  return plugs.some((plug) =>
+    PLUG_TAGS[plug].some((key) => {
+      if (!hasSocket(tags[key])) return false;
+      if (!fast) return true;
+      // Prefer this socket's output to the station's rating.
+      const kw =
+        kilowatts(tags[`${key}:output`] ?? "") || kilowatts(tags["charging_station:output"] ?? "");
+      return kw > 0 ? kw >= FAST_CHARGING_KW : plug !== "type2";
+    }),
+  );
 }
