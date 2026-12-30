@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.geo.isElsewhere
@@ -29,6 +30,10 @@ import kotlin.math.abs
  * Times on the clock of the place they are about, marked "local time" where the phone's clock
  * shows another (web: lib/format.ts).
  */
+
+@Composable
+internal fun AppViewModel.currentMinute(): Long =
+    clockMinutes.collectAsStateWithLifecycle(initialValue = now() / 60_000 * 60_000).value
 
 /** The time of day as the device shows times (12 or 24 hours), on its own clock or on a zone's. */
 internal fun clockTime(context: Context, at: Long, zone: ZoneId? = null): String =

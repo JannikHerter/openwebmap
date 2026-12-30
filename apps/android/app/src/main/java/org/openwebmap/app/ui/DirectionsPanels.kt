@@ -1318,7 +1318,8 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
     if (ui.routes.any { it.baselineTimeS != null }) LaunchedEffect(prefs.serverUrl, ui.trafficCountries == null) { vm.loadTrafficCountries() }
     Column(Modifier.routeDim(dim).animateContentSize()) {
         // (a trip with stops has one route)
-        val times = ui.stopTimes(prefs)
+        val departure = ui.route?.departAt ?: if (withOuting(ui, prefs)) null else vm.currentMinute()
+        val times = departure?.let { ui.stopTimes(prefs, it) }
         val driving = ui.routes.size > 1 && ui.route?.mode == TravelMode.CAR
         val fastest = if (driving) ui.routes.fastestRouteIndex() else fastestIndex(ui.routes.map { it.timeS })
         val shortest = if (driving) ui.routes.shortestRouteIndex() else -1
@@ -1346,7 +1347,7 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 estimate = energy?.tenths?.get(i)?.let {
                     stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, energyNumber(it, options.electric, locale))
                 },
-                arrives = !withOuting(ui, prefs), times = times.takeIf { ui.via.isNotEmpty() },
+                departure = route.departAt ?: departure, times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
         }
         energy?.saving?.let { saving ->
@@ -1553,7 +1554,7 @@ private fun RouteCard(
     enabled: Boolean,
     traffic: TrafficSummary?,
     estimate: String?,
-    arrives: Boolean,
+    departure: Long?,
     /** When it is at its stops, on a trip with stops. */
     times: List<StopTime>?,
     onClick: () -> Unit,
@@ -1586,10 +1587,10 @@ private fun RouteCard(
                 // planned ahead: when it leaves and arrives; leaving now: when it arrives (web: `arriveAround`)
                 val context = LocalContext.current
                 val at = route.departAt
-                if (at != null || arrives) Text(
+                if (departure != null) Text(
                     if (at != null && stayS == 0) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
                     else {
-                        val arrival = arrivalClock(context, times, System.currentTimeMillis() + (route.timeS * 1000).toLong(), route.endZone)
+                        val arrival = arrivalClock(context, times, departure + (route.timeS * 1000).toLong(), route.endZone)
                         if (at != null) "${clockSpan(context, at, route.startZone)} – $arrival" else stringResource(R.string.arriveAround, arrival)
                     },
                     Modifier.testTag("routeClock"),
@@ -1826,7 +1827,10 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
                     // a trip planned ahead arrives after its own departure, not after now
-                    val arrival = arrivalClock(context, ui.stopTimes(prefs), (route.departAt ?: System.currentTimeMillis()) + (route.timeS * 1000).toLong(), route.endZone)
+                    val arrival = if (withOuting(ui, prefs)) null else {
+                        val departure = route.departAt ?: vm.currentMinute()
+                        arrivalClock(context, ui.stopTimes(prefs, departure), departure + (route.timeS * 1000).toLong(), route.endZone)
+                    }
                     // one line, as the web app's: the time first, then how far and when it arrives
                     Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
                         Text(
@@ -1837,7 +1841,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                             maxLines = 1,
                         )
                         Text(
-                            if (withOuting(ui, prefs)) displayDistance(route.lengthM, locale)
+                            if (arrival == null) displayDistance(route.lengthM, locale)
                             else "${displayDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
                             Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
                             style = MaterialTheme.typography.bodyMedium,

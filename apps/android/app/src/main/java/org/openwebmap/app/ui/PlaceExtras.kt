@@ -58,7 +58,6 @@ import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
@@ -89,14 +88,10 @@ internal fun openPage(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
 
-@Composable
-internal fun AppViewModel.openingTime(): Long =
-    openingMinutes.collectAsStateWithLifecycle(initialValue = now() / 60_000 * 60_000).value
-
 /** Whether the place is open now, and when that changes; asked again every minute. */
 @Composable
 internal fun AppViewModel.openingHours(place: Place, week: Boolean = false, zone: ZoneId = zoneAt(place.lngLat)): OpeningHours? {
-    val at = openingTime()
+    val at = currentMinute()
     return remember(place, at, week, zone) { place.openingHours(at, week, zone) }
 }
 
@@ -106,7 +101,7 @@ internal fun openState(vm: AppViewModel, hours: OpeningHours?, zone: ZoneId): Pa
     if (hours == null || hours.state == OpenState.UNKNOWN) return null
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val today = Instant.ofEpochMilli(vm.openingTime()).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(vm.currentMinute()).atZone(zone).toLocalDate()
     val open = hours.state == OpenState.OPEN
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
     val change = hours.nextChange ?: return open to word
