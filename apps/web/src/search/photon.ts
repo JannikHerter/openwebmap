@@ -625,21 +625,21 @@ export function mergeResults(
   // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
   // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
   const outside = (p: Place) => kind && calledSo(p) && !near(p);
-  // a county the geocoder has before the place of its name in it, which is much less known: Doubs is
-  // the département, not a village there
-  const beforeItsTown = (p: Place) => {
+  // a county the geocoder has before a village of its name in it (a "city" to Photon): Doubs is the
+  // département
+  const beforeItsVillage = (p: Place) => {
     if (p.kind !== "county" || !p.bbox || normalize(p.name) !== q) return false;
     const [w, s, e, n] = p.bbox;
     return global.some((o) => {
       const [lon, lat] = o.lngLat;
       const inside = lon >= w && lon <= e && lat >= s && lat <= n;
-      return inside && isMajor(o) && normalize(o.name) === q;
+      return inside && isMajor(o) && o.category === "place=village" && normalize(o.name) === q;
     });
   };
   const town = global
     .slice(0, 1)
     .find((p) => outside(p) && (!home || !p.country || p.country === home));
-  const lead = global.slice(0, 1).filter((p) => (isMajor(p) || beforeItsTown(p)) && mayLead(p));
+  const lead = global.slice(0, 1).filter((p) => (isMajor(p) || beforeItsVillage(p)) && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global

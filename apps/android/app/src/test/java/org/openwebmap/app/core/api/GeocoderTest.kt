@@ -127,12 +127,12 @@ class GeocoderTest {
     fun `keeps a county before the much smaller village of its name in it`() {
         // Doubs: the geocoder has the département first, a village on the same river second
         val county = place("R1", "Doubs", "county").copy(lngLat = LngLat(6.4, 47.1), bbox = listOf(5.7, 46.5, 7.1, 47.6))
-        val village = place("R2", "Doubs", "city").copy(address = "Doubs", lngLat = LngLat(6.35, 46.93))
+        val village = place("R2", "Doubs", "city").copy(category = "place=village", address = "Doubs", lngLat = LngLat(6.35, 46.93))
         fun order(vararg global: Place) = ids(mergeResults(emptyList(), global.toList(), "Doubs", 8))
         assertEquals(listOf("R1", "R2"), order(county, village))
-        // … of a town that Photon calls a district too
-        assertEquals(listOf("R1", "R2"), order(county, village.copy(kind = "district", category = "place=town")))
-        // … the geocoder decides, and a town elsewhere is no part of the county
+        // … but not before a town: Nuoro, whose province the geocoder has first
+        assertEquals("R2", order(county, village.copy(category = "place=town")).first())
+        // … the geocoder decides, and a village elsewhere is no part of the county
         assertEquals("R2", order(village, county).first())
         assertEquals("R2", order(county, village.copy(lngLat = LngLat(2.3, 48.9))).first())
     }

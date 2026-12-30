@@ -146,15 +146,15 @@ describe("mergeResults (search bias)", () => {
     };
     const village: Place = {
       ...place("R2", "Doubs", "city"),
+      category: "place=village",
       address: "Doubs",
       lngLat: [6.35, 46.93],
     };
     const ids = (...global: Place[]) => mergeResults([], global, "Doubs", 8).map((p) => p.id);
     expect(ids(county, village)).toEqual(["R1", "R2"]);
-    // … of a town that Photon calls a district too
-    const town: Place = { ...village, kind: "district", category: "place=town" };
-    expect(ids(county, town)).toEqual(["R1", "R2"]);
-    // … the geocoder decides, and a town elsewhere is no part of the county
+    // … but not before a town: Nuoro, whose province the geocoder has first
+    expect(ids(county, { ...village, category: "place=town" })[0]).toBe("R2");
+    // … the geocoder decides, and a village elsewhere is no part of the county
     expect(ids(village, county)[0]).toBe("R2");
     expect(ids(county, { ...village, lngLat: [2.3, 48.9] })[0]).toBe("R2");
   });
