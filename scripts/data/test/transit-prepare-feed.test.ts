@@ -1674,6 +1674,8 @@ describe("transit-prepare-feed.py", () => {
       line?: string;
       direction?: string;
       block?: string;
+      wheelchair?: string;
+      pickup?: string; // the whole trip's, a column of MOTIS' own
     };
     const bus = (id: string, on: string, hour: number, more: Partial<Trip> = {}): Trip => ({
       id,
@@ -1699,10 +1701,10 @@ describe("transit-prepare-feed.py", () => {
           "calendar_dates.txt": `service_id,date,exception_type\n${services
             .flatMap((s, i) => s.split(",").map((d) => `s${i},${month}${d},1\n`))
             .join("")}`,
-          "trips.txt": `route_id,service_id,trip_id,direction_id,block_id\n${trips
+          "trips.txt": `route_id,service_id,trip_id,direction_id,block_id,wheelchair_accessible,pickup_type\n${trips
             .map(
               (t) =>
-                `${t.line ?? "r"},s${services.indexOf(t.on)},${t.id},${t.direction ?? 0},${t.block ?? ""}\n`,
+                `${t.line ?? "r"},s${services.indexOf(t.on)},${t.id},${t.direction ?? 0},${t.block ?? ""},${t.wheelchair ?? ""},${t.pickup ?? ""}\n`,
             )
             .join("")}`,
           "stop_times.txt": `trip_id,arrival_time,departure_time,stop_id,stop_sequence\n${trips
@@ -1763,6 +1765,9 @@ describe("transit-prepare-feed.py", () => {
         longer: { ...bus("early", "11", 1), calls: ["a 1:54:00", "b 2:10:30", "c 9:00:00"] },
         line: bus("early", "11", 1, { line: "q" }),
         direction: bus("early", "11", 1, { direction: "1" }),
+        // (the late one may be no use to somebody)
+        wheelchair: bus("early", "11", 1, { wheelchair: "1" }),
+        pickup: bus("early", "11", 1, { pickup: "2" }),
       };
       for (const [what, early] of Object.entries(others))
         expect(runs([late, early]).left, what).toEqual(["late 10", "early 11"]);
@@ -1776,6 +1781,24 @@ describe("transit-prepare-feed.py", () => {
           { ...bus("early", "11", 1), calls: untimed(1) },
         ]).left,
       ).toHaveLength(2);
+    });
+
+    it("keeps a trip that calls at no stop, or at an hour that is none", () => {
+      const late = (call: string): Trip => ({
+        ...bus("late", "10", 25),
+        calls: ["a 25:54:00", call, "b 26:10:30"],
+      });
+      const early = (call: string): Trip => ({
+        ...bus("early", "11", 1),
+        calls: ["a 1:54:00", call, "b 2:10:30"],
+      });
+      expect(runs([late("c 26:00:00"), early("c 2:00:00")]).left).toEqual(["late 10"]);
+      // no stop isn't stop 0, and two calls without a stop needn't be at the same one
+      expect(runs([late(" 26:00:00"), early("0 2:00:00")]).left).toHaveLength(2);
+      expect(runs([late(" 26:00:00"), early(" 2:00:00")]).left).toHaveLength(2);
+      const { left, log } = runs([late("c 240000000:00:00"), early("c 2:00:00")]);
+      expect(left).toHaveLength(2);
+      expect(log).not.toContain("no night's trips are compared");
     });
 
     it("keeps two real buses at the same time", () => {
@@ -1811,6 +1834,18 @@ describe("transit-prepare-feed.py", () => {
         "l2 10",
         "e3 12",
       ]);
+      // nor does it go when the day before has the same trips, but for two vehicles, or for none it names
+      for (const block of ["z", undefined])
+        expect(
+          runs(
+            [bus("l1", "10", 25, { block: "x" }), run2("l2", "10", 25, "z"), ...early].map((t) =>
+              t.id === "l2" ? { ...t, block } : t,
+            ),
+          ).left,
+          block,
+        ).toHaveLength(4);
+      // (each alone does)
+      expect(runs([...late, bus("e1", "11", 1, { block: "y" })]).left).toEqual(["l1 10", "l2 10"]);
     });
 
     it("keeps a trip that another file names", () => {
@@ -1840,6 +1875,17 @@ describe("transit-prepare-feed.py", () => {
       expect(runs([...many("l", "10", 25, 100), ...many("e", "11", 1, 100)]).left).toHaveLength(
         100,
       );
+      // on any day, not only the one with the most: the 11th has 1,100 others
+      const nights = [
+        ...many("l", "10", 25, 102),
+        ...many("e", "11", 1, 102),
+        ...many("m", "11", 9, 1100),
+        ...many("n", "12", 25, 101),
+        ...many("f", "13", 1, 101),
+      ];
+      const two = runs(nights);
+      expect(two.left).toHaveLength(nights.length);
+      expect(two.log).toContain("101 trips on 2026-12-13 NOT left out, too many, 203 in all");
     });
   });
 

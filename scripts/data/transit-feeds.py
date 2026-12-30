@@ -1956,7 +1956,7 @@ def report(out):
                 jumped.append((f["id"], what, many_now, was))
     look += [fid for fid in named + blind if fid not in look]
     if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
-        look += [fid for fid, *_ in jumped if fid not in look]
+        look += [fid for fid in dict.fromkeys(j[0] for j in jumped) if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
