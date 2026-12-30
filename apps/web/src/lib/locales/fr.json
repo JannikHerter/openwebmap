@@ -615,6 +615,7 @@
   "penalizedRoute": "Fermeture de longue durée signalée – les itinéraires évitent cette route si possible",
   "notPlacedRoute": "Pas encore placé sur le réseau routier – les itinéraires peuvent encore emprunter cette route",
   "locate": "Afficher ma position",
+  "locateDenied": "Autorisez ce site à accéder à votre position dans votre navigateur, puis réessayez.",
   "zoomIn": "Zoom avant",
   "resetNorth": "Orienter la carte vers le nord",
   "zoomOut": "Zoom arrière",

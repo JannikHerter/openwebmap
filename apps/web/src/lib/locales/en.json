@@ -615,6 +615,7 @@
   "penalizedRoute": "Long-term closure report – routing avoids this road where possible",
   "notPlacedRoute": "Not placed on the road network yet – routes may still use this road",
   "locate": "Show my location",
+  "locateDenied": "Allow location access for this site in your browser, then try again.",
   "zoomIn": "Zoom in",
   "resetNorth": "Turn the map north up",
   "zoomOut": "Zoom out",

@@ -615,6 +615,7 @@
   "penalizedRoute": "Uzun süreli kapanma bildirimi – güzergâh hesaplaması mümkünse bu yoldan kaçınır",
   "notPlacedRoute": "Henüz yol ağına yerleştirilmedi – güzergâhlar bu yolu hâlâ kullanabilir",
   "locate": "Konumumu göster",
+  "locateDenied": "Tarayıcınızda bu sitenin konumunuza erişmesine izin verin ve tekrar deneyin.",
   "zoomIn": "Yakınlaştır",
   "resetNorth": "Haritayı kuzey yukarı olacak şekilde çevir",
   "zoomOut": "Uzaklaştır",
