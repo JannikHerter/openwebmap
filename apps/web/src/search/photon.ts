@@ -174,7 +174,10 @@ export function placeFromPhoton(f: PhotonFeature): Place {
   if (p.street_names?.length) place.streetNames = p.street_names;
   if (p.other_names?.length) place.otherNames = p.other_names;
   if (category) place.category = category;
-  if (p.type) place.kind = p.type;
+  // Photon has no type for the municipality of many cities, most of Poland's: Łódź is "other", and a
+  // village called so a "city"
+  if (p.type)
+    place.kind = p.type === "other" && category === "boundary=administrative" ? "city" : p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
   if (p.city && p.city !== name) place.city = p.city;
@@ -536,7 +539,7 @@ const hasName = (p: Place) =>
       p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
 const TOWNS = new Set(["place=city", "place=town"]);
-const TOWN_NODES = new Set([...TOWNS, "place=village"]);
+const TOWN_PLACES = new Set([...TOWNS, "place=village"]);
 
 /**
  * People search for it by name from far away. (The node of a city whose municipality is called
@@ -548,27 +551,29 @@ const isMajor = (p: Place) => MAJOR_KINDS.has(p.kind ?? "") || TOWNS.has(p.categ
  * A municipality's representative point can be kilometres from town (Oberstdorf).
  * Keep its card and outline, but use the settlement for directions. The node can be
  * a "district" and only appear in one of the queries, or in several under the same id.
+ * Without a node it can be the town's own area (Toruń is a municipality and a place=city).
  */
 function townCenters(places: Place[], candidates = places): Place[] {
-  const nodes = candidates.filter(
-    (p) => p.osm?.type === "node" && TOWN_NODES.has(p.category ?? ""),
-  );
-  if (!nodes.length) return places;
+  const towns = candidates.filter((p) => TOWN_PLACES.has(p.category ?? ""));
+  if (!towns.length) return places;
   const centers = new Map<string, Place>();
   for (const p of places) {
     if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
       continue;
     const [w, s, e, n] = p.bbox;
-    const matches = new Map<string, Place>();
-    for (const node of nodes) {
-      const [lon, lat] = node.lngLat;
-      if (lon < w || lon > e || lat < s || lat > n) continue;
-      // placeFromPhoton keeps city only when it names a different municipality.
-      if (node.country !== p.country || node.name !== p.name || node.city) continue;
-      matches.set(node.id, node);
-    }
-    const [town] = matches.values();
-    if (!town || matches.size !== 1) continue;
+    const only = (type: "node" | "relation") => {
+      const matches = new Map<string, Place>();
+      for (const town of towns) {
+        const [lon, lat] = town.lngLat;
+        if (town.osm?.type !== type || lon < w || lon > e || lat < s || lat > n) continue;
+        // placeFromPhoton keeps city only when it names a different municipality.
+        if (town.country !== p.country || town.name !== p.name || town.city) continue;
+        matches.set(town.id, town);
+      }
+      return matches.size === 1 ? [...matches.values()][0] : undefined;
+    };
+    const town = only("node") ?? only("relation");
+    if (!town) continue;
     const centered = { ...p, lngLat: town.lngLat };
     centers.set(p.id, centered);
     centers.set(town.id, centered);

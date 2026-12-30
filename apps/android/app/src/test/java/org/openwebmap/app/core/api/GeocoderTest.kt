@@ -113,6 +113,33 @@ class GeocoderTest {
     }
 
     @Test
+    fun `puts a city whose municipality has no type of Photon's before the villages of its name`() {
+        // Toruń, as the geocoder answers in Warszawa: the municipality (1) and the city's own area (2), the village (3)
+        fun at(id: Long, tag: String, type: String, lon: Double, lat: Double, extent: List<Double>? = null): Place {
+            val (key, value) = tag.split("=")
+            val properties = PhotonProperties(
+                osm_type = "R", osm_id = id, osm_key = key, osm_value = value, countrycode = "PL", type = type, name = "Toruń", extent = extent,
+            )
+            return placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(lon, lat)), properties), "en")!!
+        }
+        val extent = listOf(18.4606656, 53.0658981, 18.7422299, 52.9630691)
+        val city = at(1, "boundary=administrative", "other", 18.5965831, 53.0145361, extent)
+        val area = at(2, "place=city", "city", 18.6048094, 53.0102721, extent)
+        val village = at(3, "place=village", "city", 23.1326053, 51.0949792).copy(address = "Chełm")
+        val merged = mergeResults(listOf(area, village), listOf(city, village), "Toruń", 8)
+        // the city once, at its middle and not its area's
+        assertEquals(listOf(city.copy(lngLat = area.lngLat), village), merged)
+        assertEquals(city, mergeResults(emptyList(), listOf(city, village), "toru", 8).first())
+        assertEquals(city, firstSettlement(listOf(city, village)))
+        // … the town's node before its area
+        val node = area.copy(id = "N4", osmType = "node", osmId = 4, lngLat = LngLat(18.6, 53.01))
+        assertEquals(node.lngLat, mergeResults(listOf(area, node), listOf(city), "Toruń", 8).first().lngLat)
+        // … but no other kind of boundary
+        val park = at(5, "boundary=protected_area", "other", 18.6, 53.0, extent)
+        assertEquals(village, mergeResults(emptyList(), listOf(park, village), "Toruń", 8).first())
+    }
+
+    @Test
     fun `puts a city that Photon calls a district before the province of its name`() {
         // Konya: the node of the city, whose municipality is called otherwise
         val city = place("N1", "Konya", "district").copy(category = "place=city", address = "Karatay")
