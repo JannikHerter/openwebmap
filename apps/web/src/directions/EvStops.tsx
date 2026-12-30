@@ -4,7 +4,7 @@ import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatCount, formatDecimal, formatDuration, formatPercent } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { t } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -34,6 +34,9 @@ function between([low, high]: Span, format: (n: number) => string): string {
   const [a, b] = [format(low), format(high)];
   return a === b ? a : `${a}–${b}`;
 }
+
+// Below a litre or a kilogram, keep one significant digit so a short drive never reads as zero.
+const fraction = new Intl.NumberFormat(locale, { maximumSignificantDigits: 1 });
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 17–23 kWh" for the selected car route. */
 export function EnergyLine({
@@ -65,8 +68,9 @@ export function EnergyLine({
     const e = energyEstimate(route.maneuvers, false, fuel);
     if (e.amount <= 0) return null;
     used = [e.amount, e.amount];
-    amount = formatDecimal(e.amount);
-    text = t(label, { n: amount, co2: Math.round(e.co2Kg ?? 0) });
+    amount = e.amount < 1 ? fraction.format(e.amount) : formatDecimal(e.amount);
+    const kg = e.co2Kg ?? 0;
+    text = t(label, { n: amount, co2: kg < 1 ? fraction.format(kg) : formatCount(kg) });
   }
   return (
     <div className="fact">

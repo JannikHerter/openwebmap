@@ -152,6 +152,19 @@ test("the time without traffic arriving late doesn't plan the stops again", asyn
   expect(app.asked(ALONG)).toHaveLength(asked);
 });
 
+test.each([
+  // 1.7 km in about seven minutes, then just 300 m.
+  { lat: 52.3626, speed: 15, language: "en", expected: "≈ 0.2 l petrol · 0.4 kg CO₂" },
+  { lat: 52.3752, speed: 30, language: "de", expected: "≈ 0,02 l Benzin · 0,05 kg CO₂" },
+])("a short drive shows $expected", async ({ lat, speed, language, expected }) => {
+  const app = await openApp(`/?dir=9.7414,52.3779;9.7414,${lat}&mode=auto`, {
+    stored: { language },
+    routes: straightRoutes({ speed }),
+  });
+  await planned(app);
+  expect(app.$(".route-facts")?.textContent).toContain(expected);
+});
+
 test("changing the engine or typing an electric car's range keeps the route", async () => {
   const trip = "/?dir=6.9603,50.9375;7.0982,50.7374&names=Cologne|Bonn&mode=auto";
   const routes = straightRoutes();
