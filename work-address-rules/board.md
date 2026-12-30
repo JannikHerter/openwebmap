@@ -94,6 +94,9 @@ Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against 
 - 20th pull request (branch t3/address-rules-results-29-dec): where the town has no postcode of its own the municipality's is used. South of Zagreb: houses 22.4 -> 60.8 % (dump 20.6), held back 62.9 -> 82.3.
   Moonshot 22's totals (neighbours only / town's / + municipality's / dump): Croatia streets 24,607 / 26,616 / 27,560 / 22,012 of 34,159, villages 3,659 / 4,107 / 9,088 / 5,729 of 11,656;
   Slovakia streets 172,007 / 172,198 / 172,198 / 172,125 of 172,422, villages 164,157 / 165,377 / 165,377 / 163,678 of 165,926; Portugal 29,290 / 29,293 / 29,293 / 29,026 of 31,600. Its #1459 builds on this branch.
+- 30 Dec: #1528 (on #1491): a Czech or Slovak house on a street has a second address, "Stare Brno 274" (`Answer::in_place`). Found by Moonshot 22's search comparison: Czech addresses from the dump
+  97.7 (dump) / 69.7 (before) / 98.4 (now). Slovakia 99.9 / 99.7 / 99.7. Moonshot 22 stores it in #1529. Addresses only in the dump: 3,273 of 4.1 million in cz, 3,001 of 1.6 million in sk, looked through: fine.
+- Night run 52623784829 (rules of 9fb3f3c7e, map of 27 Dec). To check with Wallonia and Brussels: a city's district is no town (61b2129fe) may cost Flanders' POIs 0.14.
 
 ## Next
 1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
