@@ -1685,6 +1685,11 @@ def calls_at(folder, hours, among, like=None):
         stop, others = head.index("stop_id"), [head.index(c) for c in ("pickup_type", "drop_off_type") if c in head]
         last = max(trip, number, arrival, departure, stop, *others) + 1
         for line in f:
+            # (most lines are of trips that are out already: their id is enough, and Switzerland's are all quoted)
+            if trip == 0:
+                tid = line[1:line.find(b'",', 1)] if line[:1] == b'"' else line[:line.find(b",")]
+                if tid not in among and b'"' not in tid:
+                    continue
             r = line.rstrip(b"\r\n").split(b",", last) if b'"' not in line else [x.encode() for x in fields(line)]
             if len(r) < last:
                 r += [b""] * (last - len(r))
