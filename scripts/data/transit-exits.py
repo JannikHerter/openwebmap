@@ -134,7 +134,7 @@ if __name__ == "__main__":
             stations = list(station_exits(Path(folder)))
             result |= {f"{feed}_{stop}": found for stop, _, found in stations}
             ways += [(*at, e["lat"], e["lon"], e.get("in", -1), e.get("out", -1))
-                     for _, at, found in stations for e in found]
+                     for _, at, found in stations if all(map(math.isfinite, at)) for e in found]
         except (KeyError, OSError, ValueError, csv.Error) as e:
             print(f"    {feed}: no ways inside its stations ({e!r})", file=sys.stderr)
     if args.ways:

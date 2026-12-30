@@ -26,10 +26,10 @@ times in the file `NIGIRI_WALKS`. It lists the pairs it lacks in `NIGIRI_WALKS_W
 pairs, and what it brings and costs:
 [Walks between stops](../../../docs/data-sources/transit.md#walks-between-stops).
 
-This patch changes neither the default profile nor the timetable's format: a server needs no new
-image for it. Without the patch or its variables an import has no such walks, and MOTIS falls back
-to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
-with its own street graph, which we don't have (ADR 0012).
+This patch doesn't change the timetable's format: a server needs no new image for it. Without the patch
+or its variables an import has no such walks, and MOTIS falls back to the default profile. MOTIS can compute
+routed transfers itself (`osr_footpath`), but only with its own street graph, which we don't have (ADR 0012).
+
 Before that, `add_ways_inside()` in the same file makes the default footpaths between different stations longer where the
 file `NIGIRI_WAYS` knows the [ways inside a station](../../../docs/data-sources/transit.md#ways-inside-stations), and
 `add_walks()` counts them for its walks. `transit-exits.py` writes that file.

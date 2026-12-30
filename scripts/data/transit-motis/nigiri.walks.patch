@@ -26,10 +26,10 @@ index 0000000..4141d6b
 +}  // namespace nigiri::loader
 diff --git a/src/loader/add_walks.cc b/src/loader/add_walks.cc
 new file mode 100644
-index 0000000..26d9645
+index 0000000..91d3b51
 --- /dev/null
 +++ b/src/loader/add_walks.cc
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,404 @@
 +#include "nigiri/loader/add_walks.h"
 +
 +#include <algorithm>
@@ -140,11 +140,11 @@ index 0000000..26d9645
 +  return ways;
 +}
 +
-+location_idx_t station(timetable const& tt, location_idx_t l) {
-+  while (tt.locations_.parents_[l] != location_idx_t::invalid()) {
-+    l = tt.locations_.parents_[l];
-+  }
-+  return l;
++// Whether a file has its own time for the change, also if that is 0.
++bool is_given(timetable const& tt, location_idx_t const from, location_idx_t const to) {
++  auto const given = tt.locations_.preprocessing_footpaths_in_[to];
++  return std::any_of(begin(given), end(given),
++                     [&](footpath const& fp) { return fp.target() == from; });
 +}
 +
 +// The seconds that the ways inside the stations add to a change over the street.
@@ -170,11 +170,13 @@ index 0000000..26d9645
 +
 +  // Between two stations that both have ways only the longer one counts: they may be joined
 +  // below the street. 0 with a railway station that has none: it may be the same station in
-+  // another file.
++  // another file. Also 0 where a file gives the time for the change.
 +  double extra(location_idx_t const from, location_idx_t const to) const {
 +    auto const a = kind_[to_idx(from)], b = kind_[to_idx(to)];
 +    if ((a != kind::kWays && b != kind::kWays) || a == kind::kUnknown ||
-+        b == kind::kUnknown || station(tt_, from) == station(tt_, to)) {
++        b == kind::kUnknown ||
++        tt_.locations_.get_root_idx(from) == tt_.locations_.get_root_idx(to) ||
++        is_given(tt_, from, to)) {
 +      return 0.0;
 +    }
 +    return std::max(a == kind::kWays ? extra(from, to, &way::out_) : 0.0,
@@ -263,7 +265,7 @@ index 0000000..26d9645
 +      for (auto& fp : fps) {
 +        auto const from = is_out ? l : fp.target(), to = is_out ? fp.target() : l;
 +        auto const x = ways.extra(from, to);
-+        if (x == 0.0 || given_time(tt, from, to) != u8_minutes{0}) {
++        if (x == 0.0) {
 +          continue;
 +        }
 +        auto const d = std::max(
