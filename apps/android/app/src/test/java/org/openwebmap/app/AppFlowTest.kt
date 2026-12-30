@@ -1088,6 +1088,20 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the recorded drive ends at Rudolfplatz, 300 m east of the pin")
+    fun theLastStepShowsTheGapToTheDestinationEvenWhenTheStartIsFartherAway() {
+        val link = "https://openwebmap.org/?dir=6.95,50.9413;6.93654,50.936596&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        waitForTag("steps")
+        val end = app.getString(R.string.routeEndsShort, "300 m")
+        compose.onNodeWithTag("steps").performScrollToNode(hasText(end))
+        tap(hasText(end))
+        waitForTag("stepPreview")
+        compose.onNodeWithText(end).assertIsDisplayed()
+    }
+
+    @Test
     fun previewTurnsFromSteps() {
         val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=auto"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))

@@ -71,7 +71,7 @@ import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
 import { maneuverIcon } from "./maneuvers.ts";
-import { missedStops, stopsToReach } from "./missedStops.ts";
+import { type MissedStop, missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
@@ -442,23 +442,23 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
  * Say so, and that the time is without the rest (RouteLayer dots it on the map); on a hike
  * below the highest grade, its limit may be why.
  */
-function MissedStop({
+function MissedStopNote({
   route,
-  waypoints,
+  missed,
+  lastIndex,
   hike,
 }: {
   route: Route;
-  waypoints: Place[];
+  missed: MissedStop;
+  lastIndex: number;
   hike: boolean;
 }) {
   const { formatDistance } = useDistances();
-  const [missed] = missedStops(route, stopsToReach(waypoints));
-  if (!missed) return null;
   const distance = formatDistance(missed.meters);
   const text =
     missed.index === 0
       ? t("routeStartsFar", { distance })
-      : missed.index === waypoints.length - 1
+      : missed.index === lastIndex
         ? t("routeEndsShort", { distance })
         : t("routeMissesStop", { distance, n: missed.index });
   // a car park some way from the door is nothing unusual, a walk that doesn't get there is
@@ -1064,6 +1064,14 @@ export function DirectionsPanel() {
   const shape = route?.shape;
   const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
   const stops = useMemo(() => stopsToReach(waypoints), [waypoints]);
+  // The summary shows the largest gap. The last step needs the destination's own gap.
+  const gaps = route ? missedStops(route, stops) : [];
+  const endGap = gaps.find((gap) => gap.index === stops.length - 1);
+  // A refresh can give "Your location" a new position while the old route is still shown.
+  const endNote =
+    routeStatus === "loading" && waypoints.at(-1)?.isMyLocation
+      ? t("routeEnd")
+      : endGap && t("routeEndsShort", { distance: formatDistance(endGap.meters) });
   const compared = routes[choices?.fastest ?? 0];
   const current = useMemo((): ModeTime | undefined => {
     // During a refresh the old route can still start at the previous GPS position.
@@ -1411,10 +1419,11 @@ export function DirectionsPanel() {
                 : null}
               {/* beside the time it is about. On refresh the new GPS fix can arrive while the old
                   route is still shown. */}
-              {routeStatus === "ready" ? (
-                <MissedStop
+              {routeStatus === "ready" && gaps[0] ? (
+                <MissedStopNote
                   route={route}
-                  waypoints={waypoints.filter((w): w is Place => !!w)}
+                  missed={gaps[0]}
+                  lastIndex={stops.length - 1}
                   hike={
                     mode === "pedestrian" &&
                     !options.wheelchair &&
@@ -1581,7 +1590,12 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} legs={legs} />
+            <Maneuvers
+              maneuvers={route.maneuvers}
+              shape={route.shape}
+              legs={legs}
+              endNote={endNote}
+            />
           </div>
         </>
       ) : null}
@@ -1618,9 +1632,12 @@ const Maneuvers = memo(function Maneuvers({
   maneuvers,
   shape,
   legs,
-}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[] }) {
+  endNote,
+}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[]; endNote?: string }) {
   const { formatManeuverDistance } = useDistances();
   const map = useMap();
+  const last = maneuvers.at(-1);
+  const shortEnd = last && isArrival(last.type) ? endNote : undefined;
   const [preview, setPreview] = useState<{
     index: number;
     button: HTMLButtonElement;
@@ -1647,9 +1664,13 @@ const Maneuvers = memo(function Maneuvers({
               <Icon name={maneuverIcon(m)} />
               <span>
                 {/* Valhalla's language, English in an Arabic UI: its own direction */}
-                <bdi lang={speechLanguage}>
-                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-                </bdi>
+                {shortEnd && index === maneuvers.length - 1 ? (
+                  <bdi>{shortEnd}</bdi>
+                ) : (
+                  <bdi lang={speechLanguage}>
+                    {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                  </bdi>
+                )}
                 {isArrival(m.type) ? <Arrival leg={legs[(m.stop ?? legs.length) - 1]} /> : null}
                 {m.sign?.exitNumber || m.sign?.branch.length ? (
                   <span className="maneuver-sign">
@@ -1681,6 +1702,7 @@ const Maneuvers = memo(function Maneuvers({
             map={map}
             shape={shape}
             maneuvers={maneuvers}
+            endNote={shortEnd}
             initial={preview.index}
             onClose={() => {
               setPreview(undefined);

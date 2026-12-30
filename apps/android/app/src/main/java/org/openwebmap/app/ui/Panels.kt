@@ -153,6 +153,7 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.nav.PARKED_ID
+import org.openwebmap.app.core.nav.destinationGapM
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
@@ -1437,6 +1438,13 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
     val photos = !ui.offline && prefs.serverUrl.isNotEmpty()
     // The same roads and turns, with the times as they are now.
     val drive = ui.route ?: route
+    val endNote = route.destinationGapM(ui.to)?.let { stringResource(R.string.routeEndsShort, displayDistance(it, locale)) }
+    fun stepInstruction(index: Int): String {
+        val m = route.maneuvers[index]
+        if (index == route.maneuvers.lastIndex && m.isArrival && endNote != null) return endNote
+        return tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+    }
+
     val index = steps.index
     val step = steps.step
     val at = steps.point
@@ -1457,10 +1465,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(maneuverIcon(step.type, step.driveOnLeft), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        tidyInstruction(withOneLanguage(step.instruction, step.streetNames, strings.language), strings.language),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Text(stepInstruction(index), style = MaterialTheme.typography.titleMedium)
                     if (step.lengthM > 0) Text(
                         stringResource(R.string.stepLength, displayDistance(step.lengthM, locale)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
@@ -1518,7 +1523,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                 ) {
                     OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
                     val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
-                    val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+                    val instruction = stepInstruction(i)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         Text(if (leg == null) instruction else "${instruction.removeSuffix(".")} · ${leg.destination}")
                         leg?.durationFrom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
