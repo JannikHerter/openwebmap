@@ -42,8 +42,8 @@ disabled=()
 suffix=""
 # from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later
 patches+=(nigiri-starts)
-# (changes lines of nigiri-search, so it comes after it)
-patches+=(nigiri-bounds)
+# (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near)
+patches+=(nigiri-bounds nigiri-near)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;
