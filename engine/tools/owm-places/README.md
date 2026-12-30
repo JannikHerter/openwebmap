@@ -85,6 +85,7 @@ That makes 141,785,172 records, 7.0 GB in the store.
 
 It has the format of Photon's dumps, one JSON object per line: a header, the names of the countries, then a line for
 each place with all its records (a house with three numbers has three). An object with two main tags has two lines.
+A Czech or Slovak house on a street mostly has two: "Kopečná 274/36" and "Staré Brno 274" (`Answer::in_place` of the address rules).
 
 What differs from a downloaded dump:
 

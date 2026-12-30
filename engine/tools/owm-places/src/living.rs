@@ -46,7 +46,7 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 34;
+pub const VERSION: u32 = 35;
 /// The lowest bits of a preparation's number say the version of the program that made it.
 const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
@@ -2314,6 +2314,61 @@ mod tests {
         let _ = [at, clean].map(std::fs::remove_dir_all);
     }
 
+    /// "Hlavní 123/5" is "Dvorce 123" too: a record for each, with the same town and postcode.
+    #[test]
+    fn a_czech_house_on_a_street_has_a_record_in_its_village_too() {
+        let node = |id, x: i32, tags: &[(&str, &str)]| {
+            let tags = Tags::new(tags.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            Osm::Node(Node { id, version: 1, pos: Pos { lon: 166_000_000 + x, lat: 491_900_000 }, tags })
+        };
+        let city = node(1, 0, &[("place", "city"), ("name", "Brno")]);
+        let number = [("addr:housenumber", "123/5"), ("addr:conscriptionnumber", "123")];
+        let street = [("addr:street", "Hlavní")];
+        let house =
+            |id, more: &[(&str, &str)]| node(id, 3000 * id as i32, &[&number[..], &street, more].concat());
+        let place = ("addr:place", "Dvorce");
+        let mut state: BTreeMap<_, _> = [city, house(2, &[])].map(|o| (o.id(), o)).into();
+        let settings = Settings { home: "cz" };
+        let (at, clean) = (folder("in-place".into()), folder("in-place-clean".into()));
+        let mut store = built(&state, &at, &settings);
+        // (where it is, its number and its postcode, of each record of the house)
+        let records = |store: &Store| {
+            let mut out = vec![];
+            export(store, "", &mut out).unwrap();
+            let lines = String::from_utf8(out).unwrap();
+            let lines = lines.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
+            let line = lines.into_iter().find(|l| dump::id(&l["content"][0]) == "N2").unwrap();
+            let part = |r: &Value, key: &str| r[key].as_str().unwrap_or("-").to_owned();
+            let one = |r: &Value| {
+                assert_eq!(r["address"]["city"], "Brno");
+                format!(
+                    "{} {}, {}",
+                    part(&r["address"], "street"),
+                    part(r, "housenumber"),
+                    part(r, "postcode")
+                )
+            };
+            dump::records(&line).map(one).collect::<Vec<_>>()
+        };
+        assert_eq!(records(&store), ["Hlavní 123/5, -", "Brno 123, -"]);
+        let changes = [
+            (house(2, &[place]), ["Hlavní 123/5, -", "Dvorce 123, -"]),
+            // a neighbour gives the town a postcode: both records get it
+            (house(3, &[place, ("addr:postcode", "602 00")]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            // the neighbour says which part of the town it is
+            (house(2, &[]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            (house(2, &[place, ("addr:postcode", "603 00")]), ["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"]),
+        ];
+        for (one, expected) in changes {
+            state.insert(one.id(), one.clone());
+            change(&mut store, vec![vec![Change::Set(one)]], &settings);
+            let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
+            assert!(difference.different.is_empty(), "{expected:?}: {:?}", difference.different);
+            assert_eq!(records(&store), expected);
+        }
+        let _ = [at, clean].map(std::fs::remove_dir_all);
+    }
+
     /// The Netherlands' register writes the official name. A result shows the one on the map, and is found with both.
     #[test]
     fn a_house_is_found_with_the_official_name_of_its_town() {
@@ -2359,7 +2414,8 @@ mod tests {
         let both = json!({"street": "Laan", "city": names[0], "city:ru": names[1], "other": names});
         assert_eq!(address(&store), both);
         // (`addr:town` says the same)
-        let other_tag = tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:town", "'s-Gravenhage")]);
+        let other_tag =
+            tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:town", "'s-Gravenhage")]);
         let all = [house("Den Haag"), node(2, 3000, 0, other_tag), house("'s-Gravenhage")];
         for (one, as_on_map) in all.into_iter().zip([true, false, false]) {
             state.insert(one.id(), one.clone());

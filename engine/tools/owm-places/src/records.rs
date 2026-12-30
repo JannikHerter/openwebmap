@@ -190,7 +190,6 @@ pub struct Head<'a> {
     pub importance: f64,
     pub center: Pos,
     pub bounds: (Pos, Pos),
-    pub parts: &'a Parts,
 }
 
 fn degrees(v: i32) -> f64 {
@@ -198,8 +197,9 @@ fn degrees(v: i32) -> f64 {
 }
 
 impl Head<'_> {
-    /// A record for each house number, or one without. A place with neither number nor name has none.
-    pub fn line(&self, numbers: &[String]) -> Option<Value> {
+    /// A record for each house number of each of its addresses, or one without for an address that has none. A place with neither
+    /// number nor name has none.
+    pub fn line(&self, addresses: &[(Parts, &Vec<String>)]) -> Option<Value> {
         let mut name: Map<String, Value> = Map::new();
         for (l, n) in local_names(self.row.name.iter().map(|(k, v)| (&**k, &**v))) {
             name.insert(key("name", &l), n.into());
@@ -209,7 +209,7 @@ impl Head<'_> {
                 name.insert(k.into(), v.into());
             }
         }
-        if name.is_empty() && numbers.is_empty() {
+        if name.is_empty() && addresses.iter().all(|(_, numbers)| numbers.is_empty()) {
             return None;
         }
         let (osm_key, osm_value) = main_tag(self.row);
@@ -230,7 +230,7 @@ impl Head<'_> {
             matches!(k.split(':').next(), Some("short_name" | "official_name")) && !v.trim().is_empty()
         });
         extra.extend(more.map(|(k, v)| (k.clone(), v.trim().into())));
-        for (field, map) in [("name", name), ("address", self.parts.json()), ("extra", extra)] {
+        for (field, map) in [("name", name), ("extra", extra)] {
             if !map.is_empty() {
                 one[field] = map.into();
             }
@@ -240,12 +240,23 @@ impl Head<'_> {
                 one[field] = v.into();
             }
         }
-        let with = |number: &String| {
+        let mut all = vec![];
+        for (parts, numbers) in addresses {
             let mut one = one.clone();
-            one["housenumber"] = number.as_str().into();
-            one
-        };
-        let all = if numbers.is_empty() { vec![one] } else { numbers.iter().map(with).collect() };
+            let address = parts.json();
+            if !address.is_empty() {
+                one["address"] = address.into();
+            }
+            let with = |number: &String| {
+                let mut one = one.clone();
+                one["housenumber"] = number.as_str().into();
+                one
+            };
+            all.extend(numbers.iter().map(with));
+            if numbers.is_empty() {
+                all.push(one);
+            }
+        }
         Some(json!({"type": "Place", "content": all}))
     }
 }
@@ -280,10 +291,9 @@ mod tests {
             importance: 0.0,
             center: min,
             bounds: (min, max),
-            parts: &parts,
         };
         let numbers: Vec<_> = numbers.iter().map(|n| n.to_string()).collect();
-        head.line(&numbers).map_or(vec![], |l| l["content"].as_array().unwrap().clone())
+        head.line(&[(parts, &numbers)]).map_or(vec![], |l| l["content"].as_array().unwrap().clone())
     }
 
     fn row(key: &str, value: &str, name: Tags, extra: Tags) -> Row {
