@@ -72,8 +72,6 @@ import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_DOTS_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetPicture
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
@@ -87,6 +85,7 @@ import org.openwebmap.app.core.model.Polygons
 import org.openwebmap.app.core.model.WARNING_COLORS
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
+import org.openwebmap.app.core.model.onLevel
 import org.openwebmap.app.core.model.otherFloorPois
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
@@ -797,6 +796,7 @@ class MapController(
     // ---- indoor maps (web: IndoorLevels) ----------------------------------------------------
 
     private var indoorLevel: String? = null
+    private var indoorFilter = ""
     /** Several floors in view, a picker up: off the ground floor the map underneath recedes. */
     private var indoorPicking = false
     /** The basemap POIs of shops on other floors (core `otherFloorPois`), as JSON; "" for none. */
@@ -807,7 +807,9 @@ class MapController(
     private var poisFiltered = false
     /** Named rooms of the tiles loaded since a building came into view, by name, level, shape. */
     private val seenRooms = LinkedHashMap<String, IndoorFeature>()
-    private var rooms = emptyList<IndoorFeature>()
+    /** All loaded level tags for drawing during a pan, and nearby named rooms for POIs. */
+    class IndoorTiles(val tags: Set<String> = emptySet(), val rooms: List<IndoorFeature> = emptyList())
+    private var loadedIndoor = IndoorTiles()
 
     /**
      * The levels of the indoor maps drawn in `free` (the map no panel covers, in pixels),
@@ -818,7 +820,7 @@ class MapController(
         if (free.isEmpty || map.cameraPosition.zoom < INDOOR_MIN_ZOOM || style?.getLayer(INDOOR_HIT_LAYER) == null) return emptyList()
         // the tiles stop at z15, about a kilometre across: the floors are those drawn in view,
         // not under the panels (the hit layer has all of them)
-        return levelsOf(map.queryRenderedFeatures(free, INDOOR_HIT_LAYER).map { levelText(it.getProperty("level")) })
+        return levelsOf(map.queryRenderedFeatures(free, INDOOR_HIT_LAYER).mapTo(mutableSetOf()) { levelText(it.getProperty("level")) })
     }
 
     /**
@@ -827,11 +829,15 @@ class MapController(
      * basemap's tiles again. Those more than a couple of kilometres away go (the filter would
      * carry every building passed at this zoom).
      */
-    fun indoorRooms(): List<IndoorFeature> {
-        val source = style?.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return rooms
+    fun indoorTiles(): IndoorTiles {
+        val source = style?.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return loadedIndoor
+        val tags = mutableSetOf<String>()
         val at = center
         var changed = seenRooms.values.removeAll { farFrom(it.polygons, at) }
-        for (f in source.querySourceFeatures(arrayOf("indoor"), Expression.eq(get("indoor"), literal("room")))) {
+        for (f in source.querySourceFeatures(arrayOf("indoor"), null)) {
+            val level = levelText(f.getProperty("level"))
+            tags.add(level)
+            if (f.getStringProperty("indoor") != "room") continue
             val name = (f.getProperty("name") as? com.google.gson.JsonPrimitive)?.takeIf { it.isString }?.asString
             val geometry = f.geometry()
             if (name.isNullOrEmpty() || geometry == null) continue
@@ -841,7 +847,6 @@ class MapController(
                 else -> null
             } ?: continue
             val corner = outer.firstOrNull() ?: continue
-            val level = levelText(f.getProperty("level"))
             // a room's part in a tile, by its first corner and size: known ones aren't converted
             // again each poll
             val key = "$name|$level|${corner.longitude()},${corner.latitude()}|${outer.size}"
@@ -851,14 +856,16 @@ class MapController(
             seenRooms[key] = IndoorFeature(level, "room", name, polygons)
             changed = true
         }
-        if (changed) rooms = seenRooms.values.toList()
-        return rooms
+        if (changed || tags != loadedIndoor.tags) {
+            loadedIndoor = IndoorTiles(tags, if (changed) seenRooms.values.toList() else loadedIndoor.rooms)
+        }
+        return loadedIndoor
     }
 
     /** Zoomed out or the layer off: the rooms gathered go. */
-    fun forgetIndoorRooms() {
+    fun forgetIndoorTiles() {
         seenRooms.clear()
-        rooms = emptyList()
+        loadedIndoor = IndoorTiles()
     }
 
     private fun rings(rings: List<List<Point>>) = rings.map { ring -> ring.map { LngLat(it.longitude(), it.latitude()) } }
@@ -876,9 +883,11 @@ class MapController(
      * (several floors in view): off the ground floor the map underneath is dimmed, and the
      * basemap's POIs of shops mapped as rooms on another floor are hidden (it has no `level`).
      */
-    fun setIndoorLevel(level: String?, picking: Boolean, rooms: List<IndoorFeature>) {
-        val hidden = if (picking && level != null) otherFloorPois(rooms, level)?.toString().orEmpty() else ""
-        if (level == indoorLevel && picking == indoorPicking && hidden == indoorHidden) return
+    fun setIndoorLevel(level: String?, picking: Boolean, loaded: IndoorTiles) {
+        val filter = level?.let { onLevel(it, loaded.tags).toString() }.orEmpty()
+        val hidden = if (picking && level != null) otherFloorPois(loaded.rooms, level)?.toString().orEmpty() else ""
+        if (filter == indoorFilter && picking == indoorPicking && hidden == indoorHidden) return
+        indoorFilter = filter
         indoorLevel = level
         indoorPicking = picking
         indoorHidden = hidden
@@ -912,13 +921,10 @@ class MapController(
         val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
         style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
         syncPois(style)
-        val level = indoorLevel ?: return
-        // features on the level, those tagged with a list ("0;1") included
-        val quoted = Json.encodeToString(String.serializer(), level)
-        val onLevel = """["any",["==",["get","level"],$quoted],["in",${Json.encodeToString(String.serializer(), ";$level;")},["concat",";",["to-string",["get","level"]],";"]]]"""
+        if (indoorFilter.isEmpty()) return
         for (id in INDOOR_LAYERS) {
             val layer = style.getLayer(id) ?: continue
-            val filter = if (id == "owm-indoor-fill") Expression.raw("""["all",$onLevel,["==",["geometry-type"],"Polygon"]]""") else Expression.raw(onLevel)
+            val filter = if (id == "owm-indoor-fill") Expression.raw("""["all",$indoorFilter,["==",["geometry-type"],"Polygon"]]""") else Expression.raw(indoorFilter)
             when (layer) {
                 is FillLayer -> layer.setFilter(filter)
                 is LineLayer -> layer.setFilter(filter)

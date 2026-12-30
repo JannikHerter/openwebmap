@@ -1,4 +1,5 @@
 // @vitest-environment page
+import { featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import { expect, test } from "vitest";
 import {
   type App,
@@ -50,6 +51,10 @@ test("indoor maps show a floor picker where buildings have levels", async () => 
     properties: { indoor: "room", level, name },
   });
   map.features = [room("-2", "Gleis 1"), room("0", "Bäckerei"), room("1", "Buchhandlung")];
+  // Two rooms in the loaded tile are just outside the viewport (no hit layer).
+  const { layer: _list, ...shop } = room("0;2", "Store");
+  const { layer: _range, ...lift } = room("-2-3", "Lift");
+  map.features.push(shop, lift);
   await click(button("Map layers"));
   await click(button("Indoor maps"));
   const picker = await screen.findByRole("group", { name: "Floor" });
@@ -59,23 +64,43 @@ test("indoor maps show a floor picker where buildings have levels", async () => 
   const chosen = () => texts([...picker.querySelectorAll<HTMLElement>('[aria-pressed="true"]')]);
   // off the ground floor the street map underneath is dimmed, on it not
   const dim = () => map.getLayoutProperty("owm-indoor-dim", "visibility");
-  const rooms = () => JSON.stringify(map.getFilter("owm-indoor-fill"));
+  const draws = (level: string | number) => {
+    const filter = featureFilter(map.getFilter("owm-indoor-fill") as never, "layers[0].filter");
+    return filter.filter({ zoom: 17 }, { type: 3, properties: { level }, geometry: [] } as never);
+  };
   // the basemap doesn't know its shops' floors: those of the others hide (named before the
   // exceptions, the shops that are on this floor too)
   const pois = () => JSON.stringify(map.getFilter("pois")).split('["!",["match",["get","name"]')[0];
   expect(chosen()).toEqual(["0"]);
   expect(dim()).toBe("none");
-  expect(rooms()).toContain('["==",["get","level"],"0"]');
+  expect(draws(0)).toBe(true);
+  // Ready to draw during a pan, without adding 2 and 3 to the picker.
+  expect(draws("0;2")).toBe(true);
+  expect(draws("-2-3")).toBe(true);
+  expect(draws("1")).toBe(false);
   await waitFor(() => expect(pois()).toContain("Buchhandlung"));
   expect(pois()).not.toContain("Bäckerei");
   await floor("1");
   expect(chosen()).toEqual(["1"]);
   await waitFor(() => expect(dim()).toBe("visible"));
-  expect(rooms()).toContain('["==",["get","level"],"1"]');
+  expect(draws("1")).toBe(true);
+  expect(draws("0")).toBe(false);
   expect(pois()).toContain("Bäckerei");
   expect(pois()).not.toContain("Buchhandlung");
   await floor("0");
   await waitFor(() => expect(dim()).toBe("none"));
+
+  // Pan to a building with multi-floor rooms, still on the ground floor.
+  map.features = [room("-2-1", "Lift"), room("-2--1", "Stairs"), room("0;1", "Books")];
+  await act(async () => void map.fire("idle"));
+  expect(texts(within(picker).getAllByRole("button"))).toEqual(["1", "0", "-1", "-2"]);
+  expect(draws("-2-1")).toBe(true);
+  expect(draws("-2--1")).toBe(false);
+  expect(draws("0;1")).toBe(true);
+  await floor("-1");
+  expect(draws("-2-1")).toBe(true);
+  expect(draws("-2--1")).toBe(true);
+  expect(draws("0;1")).toBe(false);
 
   // one floor in view: nothing to pick, no shop to hide
   map.features = [room("0", "Bäckerei")];

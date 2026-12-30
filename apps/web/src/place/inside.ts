@@ -1,4 +1,5 @@
 import { withTimeout } from "../lib/http.ts";
+import { levelParts } from "../map/indoor.ts";
 import { normalize } from "../search/intent.ts";
 import { type Place, photonLang, placeFromPhoton } from "../search/photon.ts";
 import { CATEGORIES } from "../ui/categories.ts";
@@ -113,10 +114,7 @@ export async function placesInside(place: Place, signal?: AbortSignal): Promise<
 export function levelsOfPlace(place: Place): string[] {
   const level = place.tags?.level;
   if (!level) return [];
-  return level
-    .split(";")
-    .map((l) => l.trim())
-    .filter((l) => /^-?\d+(\.\d+)?$/.test(l));
+  return [...new Set(levelParts(level))].filter((l) => /^-?\d+(\.\d+)?$/.test(l));
 }
 
 export interface FloorGroup {

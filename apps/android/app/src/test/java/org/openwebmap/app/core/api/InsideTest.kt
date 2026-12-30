@@ -37,6 +37,7 @@ class InsideTest {
     fun splitsLevelListsAndDropsWhatIsNotANumber() {
         assertEquals(listOf("0", "1"), levelsOfPlace(place("a", "0;1")))
         assertEquals(listOf("-1"), levelsOfPlace(place("a", " -1 ")))
+        assertEquals(listOf("-1", "0", "1"), levelsOfPlace(place("a", "UG;-1-1")))
         assertEquals(emptyList<String>(), levelsOfPlace(place("a", "UG")))
         assertEquals(emptyList<String>(), levelsOfPlace(place("a")))
     }
@@ -44,7 +45,7 @@ class InsideTest {
     @Test
     fun groupsLowestFloorFirstUnknownLast() {
         val groups = groupByFloor(
-            listOf(place("café", "1"), place("shop", "0"), place("kiosk"), place("bakery", "-1;0"), place("books", "0"), place("x", "2.5")),
+            listOf(place("café", "1"), place("shop", "0"), place("kiosk"), place("bakery", "-1-1"), place("books", "0"), place("x", "2.5")),
         )
         assertEquals(
             listOf("-1" to listOf("bakery"), "0" to listOf("shop", "books"), "1" to listOf("café"), "2.5" to listOf("x"), null to listOf("kiosk")),
