@@ -589,6 +589,8 @@
   "areaMoreWarning_one": "+1 more",
   "areaMoreWarning_other": "+{n} more",
   "areaReports": "In this area",
+  "areaReportCentre": "At the centre of this area",
+  "areaReportOffset": "{distance} {dir} of centre",
   "areaReportsZoom": "Zoom in to see the reports in this area.",
   "areaReportsNone": "No jams, accidents or closures reported in view.",
   "areaReportsShown": "Showing {shown} of {total} reports.",
