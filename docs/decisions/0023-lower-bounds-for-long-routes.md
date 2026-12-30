@@ -111,6 +111,12 @@ Options looked at:
     another reader for the bounds in between (#966), so the cause isn't known. Nobody notices a few ms: look again only if short routes are reported as slow.
 - A file has a fingerprint of each tile it was made from and of the costs (profiles and Valhalla's version). With
   another graph or other costs it isn't used, and the router says so in its log.
+  - The graph stays the same until the router restarts. It computes each tile's fingerprint once from its
+    header and checks every file against them. Otherwise changing the kind of bike could read all the
+    headers again and make even drives wait for the disk.
+  - The router asks for just the pages with the headers, 64 tiles at a time. Already open files stay
+    available during the check. If a request is cancelled the next one can reuse the fingerprints so far,
+    but must still check its whole file.
 - The Valhalla image compiles the service from the release's source with the patch, instead of taking
   upstream's binary. Building the graph stays apart, with an image and patches of its own (scripts/data/valhalla-build).
 

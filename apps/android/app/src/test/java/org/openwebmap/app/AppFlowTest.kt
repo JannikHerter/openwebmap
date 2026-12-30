@@ -4729,6 +4729,26 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aTrainFoundBeyondTheLocalBusesStaysOnTheBoardWhenChoosingTrain() {
+        val http = fakeHttp()
+        http.localBoard = """{"stopTimes":[{"mode":"BUS","displayName":"42","headsign":"Market",
+            "place":{"name":"Köln Hbf","departure":"2026-11-20T17:51:00Z"}}]}"""
+        launch()
+        val model = vm()
+        val station = Place("station", "Köln Hauptbahnhof", COLOGNE, category = "railway=station", otherNames = listOf("Köln Hbf"))
+        compose.runOnIdle { model.showPlace(station, lookupAddress = false) }
+        waitForTag("boardKind-TRAIN")
+        compose.onNodeWithTag("departure-0").assertTextContains("Hennef Bf")
+        compose.onNodeWithTag("departure-2").assertTextContains("Market")
+        tap("boardKind-TRAIN")
+        compose.waitUntil("asked for trains", 10_000) { http.boardAsked.size >= 3 }
+        compose.onNodeWithTag("departure-2").assertTextContains("Wuppertal Oberbarmen Bf")
+        tap("boardArrivals")
+        waitForText(app.getString(R.string.fromPlace, "Köln Hansaring"))
+        assertEquals(listOf("150", "250", "250", "250"), http.boardAsked.map { it["radius"] })
+    }
+
+    @Test
     fun aStopsBoardHasKindsLinesAndArrivalsAndKeepsItsRowsWhenItCannotBeRefreshed() {
         launch()
         lateinit var vm: AppViewModel
