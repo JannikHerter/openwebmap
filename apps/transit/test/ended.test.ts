@@ -1,5 +1,5 @@
 // Stops whose timetable has ended (ended.ts), from the file scripts/data/transit-ended.py writes.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -28,12 +28,25 @@ beforeAll(() => {
   put(45.4601, 9.1899, 1, 100, 8); // a bus stop, at the edge of its square
   put(45.4601, 9.1899, 2, 5, 8);
   put(45.6, 9.3, 1, 4, 8); // four buses a day
+  // trams that ended earlier than the metro, which has more departures
+  put(45.7, 9.4, 1, 30, 4);
+  put(45.7, 9.4, 2, 300, 2);
   db.close();
-  const loaded = EndedStops.load(path);
+  const loaded = EndedStops.load(path, () => {});
   if (!loaded) throw new Error("not loaded");
   ended = loaded;
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+it("does without a file that is missing or broken", () => {
+  const said: string[] = [];
+  const log = (msg: string) => said.push(msg);
+  expect(EndedStops.load(join(dir, "none.sqlite"), log)).toBeUndefined();
+  expect(said).toEqual([]);
+  writeFileSync(join(dir, "broken.sqlite"), "half an upload, half an upload");
+  expect(EndedStops.load(join(dir, "broken.sqlite"), log)).toBeUndefined();
+  expect(said).toHaveLength(1);
+});
 
 const leaves = (time: string) =>
   ({ mode: "BUS", realTime: false, place: { scheduledDeparture: time } }) as StopTime;
@@ -52,6 +65,13 @@ it("says from which day on a board has no timetable, and whether something else 
     from: "2027-01-01",
     partly: true,
   });
+});
+
+it("goes by what has ended by then, not by a bigger one that ends within the day", () => {
+  const at = { center: "45.7,9.4" };
+  const metro = ["2027-01-19T21:10:00Z", "2027-01-20T01:00:00Z"];
+  expect(board("2027-01-19T21:00:00Z", metro, at)).toEqual({ from: "2027-01-01", partly: true });
+  expect(board("2027-01-21T21:00:00Z", [], at)).toEqual({ from: "2027-01-20" });
 });
 
 it("says nothing when what is missing is a trifle next to the rest", () => {
@@ -92,8 +112,4 @@ it("tells a trip that starts or ends among such stops", () => {
   expect(ended.trip([elsewhere, undefined], time)).toBeUndefined();
   // a village with four buses a day: few would have taken one
   expect(ended.trip([{ lat: 45.6, lon: 9.3 }, elsewhere], time)).toBeUndefined();
-});
-
-it("is not there with a timetable from before", () => {
-  expect(EndedStops.load(join(dir, "none.sqlite"))).toBeUndefined();
 });

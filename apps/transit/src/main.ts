@@ -117,7 +117,7 @@ const deps: AppDeps = {
   served: { publishers: config.served, transferTimes: config.transferTimes },
   timetable: timetableRange(motisConfig),
   addOccupancy: loadOccupancy(config.occupancy, log),
-  endedStops: EndedStops.load(join(dirname(config.credits), "ended-stops.sqlite")),
+  endedStops: EndedStops.load(join(dirname(config.credits), "ended-stops.sqlite"), log),
   motis,
   valhalla,
   stationExits,

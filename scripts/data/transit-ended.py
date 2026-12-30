@@ -12,6 +12,7 @@ transit-feeds.sh: operators that another feed has.
 before, on no day until its very end. Not the last day it names: some go on for months without a trip, or
 with a handful, and one that has only trains left has lost the city's buses. A break after which the trips come
 back is none, whatever its length: school holidays, a ferry in winter.
+It can end in steps: Milan's trams first, the metro four days later. Then each stop has the day of its own.
 
 **A stop is told** only if it had departures in the last week before, has less than half of them on every day after,
 and never had a week without any since the file begins. So not a stop of school buses, a closed one, or one
@@ -105,15 +106,24 @@ def per_day(counts, masks, length):
     return out
 
 
-def end_of(trips, lo, hi):
-    """The day (an index into `trips`, each day's number of them) from which on the file has ended, if that
-    is in [lo, hi]. None if it goes on."""
+def ends_of(trips, lo, hi):
+    """The days (indexes into `trips`, each day's number of them) in [lo, hi] from which on the file has ended,
+    or what the step before had left of it. None of them if it goes on."""
+    ends = []
+    while (at := end_of(trips, lo, hi, ends[-1] if ends else 0)) is not None:
+        ends.append(at)
+        lo = at + 1
+    return ends
+
+
+def end_of(trips, lo, hi, since):
+    """The first one after the step `since`."""
     # (the most on any day from here on)
     rest = [0] * (len(trips) + 1)
     for i in range(len(trips) - 1, -1, -1):
         rest[i] = max(trips[i], rest[i + 1])
-    for i in range(max(1, lo - BREAK), min(hi, len(trips)) + 1):
-        if rest[i] >= max(trips[max(0, i - BEFORE):i]) * FEED_LEFT:
+    for i in range(max(since + 1, lo - BREAK), min(hi, len(trips)) + 1):
+        if rest[i] >= max(trips[max(since, i - BEFORE):i]) * FEED_LEFT:
             continue
         # A file's last Sunday can have less than a quarter of a Friday's trips. It is a Sunday like those before
         end = i
@@ -138,7 +148,7 @@ def had_break(mask):
 
 
 def ended(path, first_day, days, drop=(), only=()):
-    """{"day", "at", "stops": [(lat, lon, departures a day, kinds)]} of a file that ends, else None."""
+    """[{"day", "at", "stops": [(lat, lon, departures a day, kinds)]}] for each step in which a file ends."""
     with zipfile.ZipFile(path) as z:
         names = {i.filename for i in z.infolist()}
         begin = first_day - dt.timedelta(days=BACK)
@@ -148,13 +158,12 @@ def ended(path, first_day, days, drop=(), only=()):
         count = collections.Counter(r["service_id"] for r in gtfs.read_rows(z, "trips.txt")
                                     if r.get("route_id") not in left_out and r.get("service_id") in masks)
         trips = per_day(count, masks, length)
-        at = end_of(trips, BACK - FORGET, BACK + days)
-        if at is None:
-            return None
-        # (of all its days only those two weeks and the few after count from here on)
-        start = max(0, at - BEFORE)
-        near = {k: [*days_of(v >> start)] for k, v in masks.items() if k in count and v >> start}
-        opened = [trips[d] > 0 for d in range(start, at)]
+        ends = ends_of(trips, BACK - FORGET, BACK + days)
+        if not ends:
+            return []
+        # (of all its days only the two weeks before and the few after count from here on)
+        start = max(0, ends[0] - BEFORE)
+        near = {k: [start + d for d in days_of(v >> start)] for k, v in masks.items() if k in count and v >> start}
         kinds = {r["route_id"]: 1 << KINDS.index(kind(r.get("route_type"))) for r in gtfs.read_rows(z, "routes.txt")}
         # (only now: the ids of a country's trips take a gigabyte)
         service = {r["trip_id"]: (r["service_id"], kinds.get(r.get("route_id"), 0)) for r in gtfs.read_rows(z, "trips.txt")
@@ -171,7 +180,7 @@ def ended(path, first_day, days, drop=(), only=()):
                 if ride := service.get(c[trip].strip()):
                     calls.setdefault(c[stop].strip(), collections.Counter())[ride[0]] += 1
                     by[c[stop].strip()] |= ride[1]
-        rows = []
+        rows = {at: [] for at in ends}
         for r in gtfs.read_rows(z, "stops.txt"):
             n = calls.get((r.get("stop_id") or "").strip())
             try:
@@ -183,25 +192,29 @@ def ended(path, first_day, days, drop=(), only=()):
             mask = 0
             for s in n:
                 mask |= masks[s]
-            before = mask & ((1 << at) - 1)
-            if not before >> (at - BREAK) or had_break(before):
-                continue
             daily = collections.Counter()
             for s, rides in n.items():
                 for d in near.get(s, ()):
                     daily[d] += rides
-            # (only days with trips at all: a file may begin the day before yesterday)
-            usual = [daily[d] for d, open_ in enumerate(opened) if open_]
-            if max((v for d, v in daily.items() if d >= at - start), default=0) >= max(usual) * STOP_LEFT:
-                continue
-            rows.append((lat, lon, max(1, round(sum(usual) / len(usual))), by[r["stop_id"].strip()]))
+            for at in ends:
+                before = mask & ((1 << at) - 1)
+                if not before >> (at - BREAK) or had_break(before):
+                    continue
+                # (only days with trips at all: a file may begin the day before yesterday)
+                usual = [daily[d] for d in range(max(0, at - BEFORE), at) if trips[d]]
+                if max((v for d, v in daily.items() if d >= at), default=0) < max(usual) * STOP_LEFT:
+                    rows[at].append((lat, lon, max(1, round(sum(usual) / len(usual))), by[r["stop_id"].strip()]))
+                    break
         zone = "UTC"
         if "agency.txt" in names:
             zone = next((r["agency_timezone"].strip() for r in gtfs.read_rows(z, "agency.txt") if r.get("agency_timezone")), zone)
-        day = begin + dt.timedelta(days=at)
-        when = dt.datetime.combine(day, dt.time(NIGHT_H), ZoneInfo(zone))
-        return {"day": day.isoformat(), "at": int(when.timestamp()), "stops": rows,
-                "before": max(trips[max(0, at - BEFORE):at]), "after": max(trips[at:], default=0)}
+        found = []
+        for at in ends:
+            day = begin + dt.timedelta(days=at)
+            when = dt.datetime.combine(day, dt.time(NIGHT_H), ZoneInfo(zone))
+            found.append({"day": day.isoformat(), "at": int(when.timestamp()), "stops": rows[at],
+                          "before": max(trips[max(0, at - BEFORE):at]), "after": max(trips[at:], default=0)})
+        return found
 
 
 def cell(lat, lon):
@@ -215,7 +228,7 @@ def one(job):
         return fid, ended(path, first_day, days, drop, only), None
     # (without it the apps say what they said before: no reason to stop an import)
     except (OSError, EOFError, KeyError, ValueError, IndexError, csv.Error, zipfile.BadZipFile, zlib.error) as e:
-        return fid, None, repr(e)
+        return fid, [], repr(e)
 
 
 def main(argv):
@@ -236,24 +249,25 @@ def main(argv):
     db = sqlite3.connect(part)
     db.executescript("""CREATE TABLE ends (id INTEGER PRIMARY KEY, feed TEXT, day TEXT, at INTEGER);
         CREATE TABLE stops (cell INTEGER, lat REAL, lon REAL, ended INTEGER, departures INTEGER, kinds INTEGER);""")
-    total = 0
+    total, feeds_ended = 0, set()
     with concurrent.futures.ProcessPoolExecutor() as pool:
         for fid, found, error in pool.map(one, jobs):
             if error:
                 print(f"    {fid}: {error}", file=sys.stderr)
-            if not found or not found["stops"]:
-                continue
-            total += len(found["stops"])
-            at = db.execute("INSERT INTO ends (feed, day, at) VALUES (?,?,?)", (fid, found["day"], found["at"])).lastrowid
-            db.executemany("INSERT INTO stops VALUES (?,?,?,?,?,?)",
-                           ((cell(lat, lon), lat, lon, at, n, kinds) for lat, lon, n, kinds in found["stops"]))
-            print(f"    {fid} until {found['day']}: {found['before']} trips a day, then {found['after']}; {len(found['stops'])} stops")
+            for end in found:
+                if not end["stops"]:
+                    continue
+                total += len(end["stops"])
+                feeds_ended.add(fid)
+                at = db.execute("INSERT INTO ends (feed, day, at) VALUES (?,?,?)", (fid, end["day"], end["at"])).lastrowid
+                db.executemany("INSERT INTO stops VALUES (?,?,?,?,?,?)",
+                               ((cell(lat, lon), lat, lon, at, n, kinds) for lat, lon, n, kinds in end["stops"]))
+                print(f"    {fid} until {end['day']}: {end['before']} trips a day, then {end['after']}; {len(end['stops'])} stops")
     db.execute("CREATE INDEX by_cell ON stops (cell)")
     db.commit()
-    n = db.execute("SELECT count(*) FROM ends").fetchone()[0]
     db.close()
     os.replace(part, out)
-    print(f"    {total} stops of {n} feeds have no timetable from some day on")
+    print(f"    {total} stops of {len(feeds_ended)} feeds have no timetable from some day on")
 
 
 if __name__ == "__main__":

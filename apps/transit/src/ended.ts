@@ -62,21 +62,34 @@ interface Ended {
 }
 
 export class EndedStops {
-  private readonly db: DatabaseSync;
   private readonly inCell;
+  private readonly log: (msg: string) => void;
 
-  private constructor(db: DatabaseSync) {
-    this.db = db;
-    this.inCell = this.db.prepare(
+  private constructor(db: DatabaseSync, log: (msg: string) => void) {
+    this.log = log;
+    this.inCell = db.prepare(
       `SELECT s.lat, s.lon, s.departures, s.kinds, e.id, e.day, e.at FROM stops s
         JOIN ends e ON e.id = s.ended WHERE s.cell = ?`,
     );
   }
 
-  /** None for a timetable from before transit-ended.py. */
-  static load(path: string): EndedStops | undefined {
+  /** None for a timetable from before transit-ended.py, nor from a broken file: only the note is lost. */
+  static load(path: string, log: (msg: string) => void): EndedStops | undefined {
     if (!existsSync(path)) return;
-    return new EndedStops(new DatabaseSync(path, { readOnly: true }));
+    try {
+      return new EndedStops(new DatabaseSync(path, { readOnly: true }), log);
+    } catch (error) {
+      log(`Stops whose timetable has ended unavailable: ${error}`);
+    }
+  }
+
+  private in(cell: number) {
+    try {
+      return this.inCell.all(cell);
+    } catch (error) {
+      this.log(`Stops whose timetable has ended: ${error}`);
+      return [];
+    }
   }
 
   /** Each file's stops near `at` that end before `until`, the file with most departures first. */
@@ -88,7 +101,7 @@ export class EndedStops {
       for (const x of [at.lon - lon, at.lon, at.lon + lon]) cells.add(cellOf(y, x));
     const files = new Map<number, Ended>();
     for (const cell of cells) {
-      for (const r of this.inCell.all(cell)) {
+      for (const r of this.in(cell)) {
         const [id, ends] = [Number(r.id), Number(r.at) * 1000];
         if (ends > until || !(Number(r.kinds) & kinds)) continue;
         if (distanceM(at, { lat: Number(r.lat), lon: Number(r.lon) }) > radiusM) continue;
@@ -108,18 +121,24 @@ export class EndedStops {
       return;
     const radius = Math.min(Number(query.get("radius")) || BOARD_M, NEAR_M);
     const at = { lat: Number(lat), lon: Number(lon) };
-    const [file] = this.around(at, radius, time + DAY_MS, kindsOf(query.get("mode")));
-    if (!file) return;
+    const files = this.around(at, radius, time + DAY_MS, kindsOf(query.get("mode")));
+    if (!files[0]) return;
     const times = rows.map(({ place: p }) =>
       Date.parse(p.scheduledDeparture ?? p.scheduledArrival ?? ""),
     );
-    if (file.at > time)
+    // (the one with most departures says from when on)
+    const ended = files.filter((f) => f.at <= time);
+    if (!ended[0]) {
       // The last evening: the board ends where the timetable does
-      return times.some((t) => t >= file.at) ? undefined : { from: file.day };
+      const { at: end, day } = files[0];
+      return times.some((t) => t >= end) ? undefined : { from: day };
+    }
+    const from = ended[0].day;
     const others = times.filter((t) => t < time + DAY_MS).length;
-    if (!others) return { from: file.day };
-    if (file.departures < Math.min(others, FIRST_ROWS) * TRIFLE) return;
-    return { from: file.day, partly: true };
+    if (!others) return { from };
+    const missing = ended.reduce((sum, f) => sum + f.departures, 0);
+    if (missing < Math.min(others, FIRST_ROWS) * TRIFLE) return;
+    return { from, partly: true };
   }
 
   /** For a trip between two places: at its start or its destination. */

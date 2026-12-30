@@ -1208,12 +1208,13 @@ has no forecast here. VBB's separate Fahrinfo API documents forecasts, but requi
    day doesn't count as a change. No street graph: `street_routing:
    false`, no `osm:` (see [Streets](#streets)).
 3. **Sharing feeds:** `gbfs-feeds.json` and `gbfs-header-feeds.json` (from [`sharing-feeds.jsonl`](#bike-and-scooter-sharing-gbfs)) for the transit service.
-4. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
-5. **Walks between stops** this import lacked, from Valhalla, for the next one
+4. **Stops whose timetable ends** (`transit-ended.py`), for the transit service ([Timetables that have ended](#timetables-that-have-ended)).
+5. **Swap:** reflink-copy to `data/transit/live` and restart `motis` and `transit`.
+6. **Walks between stops** this import lacked, from Valhalla, for the next one
    ([Walks between stops](#walks-between-stops)).
 
 Where it runs: daily on GitHub Actions (`.github/workflows/transit-import.yml`), which uploads
-the result to the box (`upload-transit.sh`) and then does step 5; the box checks it and does step 4
+the result to the box (`upload-transit.sh`) and then does step 6; the box checks it and does step 5
 (`TRANSIT_REFRESH=upload`). Or on the box itself, the fallback
 (`refresh-transit.sh`, [hosting.md#updating-data](../hosting.md#updating-data)).
 
@@ -1612,6 +1613,49 @@ Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 row
   ("ICE"), not by number.
 - **Arrivals** need `arriveBy=true` and `direction=LATER`: without a direction MOTIS answers with the arrivals before the time.
 - When a refresh fails, the rows still to come stay, and the board says that they couldn't be updated.
+
+### Timetables that have ended
+
+Many publishers put up next year's file late. From 1 January the apps would say "no departures" for all of Milan or Poznań, although the
+buses run. So they say **"We have no timetable for this stop from 1 Jan 2027 yet. Buses and trains may still run."** The old timetable isn't
+continued: nobody knows what changed.
+
+1. **The import finds out** (`scripts/data/transit-ended.py`, daily) from the publishers' files as downloaded. It writes
+   `data/ended-stops.sqlite` next to MOTIS' files: the stops, the day, and the departures a day that ended. If a publisher's download has
+   nothing new, `transit-store.py` keeps the last file, so last month's trips are still there to compare with. When a new file is in, the
+   next import leaves its stops out.
+2. **The transit service answers** (`apps/transit/src/ended.ts`) `/v6/stoptimes` and `/v6/plan` with
+   `noTimetable: { from: "2027-01-01", partly?: true }`. It looks the stops up in the file when asked, and holds none in memory.
+3. **The apps say it**: on a stop's board instead of "no departures", or with `partly` that some departures may be missing, and in
+   directions when that is so within 500 m of the start or the destination. An app or a server from before this just doesn't have the field.
+
+**When a file has ended.** On the first day from which on it never again has a quarter of the trips of the busiest of the 14 days before. Not
+on the last day it names: Bastia's goes on for months with 10 trips a day instead of 525. A gap after which the trips come back is none.
+
+**Which stops are told.** Those with a departure in the last 7 days before, with less than half of their departures on every day after, and
+without a week-long break earlier in the file. A closed stop, one of school buses in the holidays or of a seasonal line stays silent. So does
+a stop without Sunday service: its file goes on. On a board with other departures, the service also needs a quarter as many missing ones as
+there are others: three coaches a day are no news at a main station. In directions, 20 a day.
+
+**Measured** on all 550 files of 30 December 2026 (GitHub's runner, 83 s of the daily import, a file of 9 MB):
+
+| | |
+|---|---|
+| Files that end within the 60 imported days | 131, of them 70 by 5 January |
+| Their stops | 184,182, of them 29,046 by 5 January |
+| Told stops with nothing else within 150 m on 5 January | 25,262 (87 %) |
+| Told stops where another file has a line of the same name within about 100 m | 50 of 28,936 |
+
+The other 61 end later (Prague's last full day is 12 January, Paris' 27 January): there the note is for those who ask for a day further ahead.
+
+What it gets wrong or doesn't see:
+
+- **Dinan** (`fr-dinamo`, `fr-distribus-2`) has no trips from 3 or 4 to 17 January and then goes on. School holidays look the same, so it stays silent.
+- **A season's operator** whose whole file ends with the season gets the note (`fr-estival-biscabus`, 5 stops).
+- **Two files of one town**: when the old one ends and the new one has the same lines, its stops say that departures may be missing (46 stops
+  of `fr-reseau-urbain-l-bus-2`). Those are most of the 50 above.
+- **A new file that begins empty** has no trips to compare with: silent.
+- A file that loses less than three quarters of its trips is silent (`fr-metropole-aix-marseille-2`: 1,540 to 564).
 
 ### An open connection
 
