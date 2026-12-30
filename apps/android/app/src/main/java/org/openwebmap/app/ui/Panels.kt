@@ -62,6 +62,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -118,6 +120,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
+import org.openwebmap.app.core.api.DepartureEstimate
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.canCompareDepartures
 import org.openwebmap.app.core.api.feedSourceOf
@@ -1402,8 +1405,22 @@ internal class StepsState(val route: Route) {
     /** When the selected drive leaves, once its comparison with later departures was opened. */
     var departure by mutableStateOf<Long?>(null)
     var comparing by mutableStateOf(false)
-    /** A missing key is still loading. A null value means the router had no estimate. */
-    val later = mutableStateMapOf<Long, Double?>()
+
+    /** A missing key is still loading. Keep each answer at its original departure time. */
+    val later = mutableStateMapOf<Long, DepartureEstimate>()
+    var attempt by mutableIntStateOf(0)
+        private set
+
+    val canRetry: Boolean get() {
+        val start = departure ?: return false
+        return later.containsValue(DepartureEstimate.Failed) && laterDepartureTimes(start).all { it in later }
+    }
+
+    fun retryFailed() {
+        if (!canRetry) return
+        later.entries.removeAll { it.value == DepartureEstimate.Failed }
+        attempt++
+    }
 }
 
 /** The server to ask for later departures of the selected drive; null where they can't be compared. */
@@ -1421,11 +1438,11 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
 internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val server = departureServer(ui, prefs) ?: return
     val departure = steps.departure ?: return
-    LaunchedEffect(steps, server, departure) {
+    LaunchedEffect(steps, server, departure, steps.attempt) {
         // Coming back online can restart the effect. Keep the rows already answered.
         val pending = laterDepartureTimes(departure).filterNot { it in steps.later }
-        vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, pending, ui.route?.nearbyStops ?: steps.route.nearbyStops) { at, seconds ->
-            steps.later[at] = seconds
+        vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, pending, ui.route?.nearbyStops ?: steps.route.nearbyStops) { at, estimate ->
+            steps.later[at] = estimate
         }
     }
 }
@@ -1490,6 +1507,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                         stringResource(R.string.compareDepartures), steps.comparing,
                         onClick = {
                             if (steps.departure == null) steps.departure = drive.departAt ?: System.currentTimeMillis()
+                            if (!steps.comparing) steps.retryFailed()
                             steps.comparing = !steps.comparing
                         },
                         modifier = Modifier.testTag("compareDepartures"),
@@ -1499,9 +1517,12 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     if (steps.comparing && start != null) {
                         val later = steps.later
                         val stayS = staysS(ui.visits(prefs)).sum()
-                        DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
+                        DepartureRow(drive, start, DepartureEstimate.Duration(drive.timeS), strings, stayS, selected = true)
                         for (at in laterDepartureTimes(start)) {
-                            DepartureRow(drive, at, later[at], strings, stayS, loading = at !in later)
+                            DepartureRow(drive, at, later[at], strings, stayS)
+                        }
+                        if (steps.canRetry) TextButton(onClick = steps::retryFailed) {
+                            Text(stringResource(R.string.tryAgain))
                         }
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
@@ -1539,20 +1560,24 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 
 @Composable
 private fun DepartureRow(
-    route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false, loading: Boolean = false,
+    route: Route, at: Long, estimate: DepartureEstimate?, strings: AppStrings, stayS: Int, selected: Boolean = false,
 ) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
+        val seconds = (estimate as? DepartureEstimate.Duration)?.seconds
         val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
         else clockSpan(context, at, route.startZone, at + ((seconds + stayS) * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
-        val duration = when {
-            loading -> stringResource(R.string.loading)
-            seconds == null -> stringResource(R.string.noDepartureEstimate)
-            else -> formatDuration(seconds, strings)
+        val duration = when (estimate) {
+            null -> stringResource(R.string.loading)
+            DepartureEstimate.Unavailable -> stringResource(R.string.noDepartureEstimate)
+            DepartureEstimate.Failed -> stringResource(R.string.stateFailed)
+            is DepartureEstimate.Duration -> formatDuration(estimate.seconds, strings)
         }
-        Text(duration, color = color, fontWeight = FontWeight.Medium)
+        // A long translated error must leave room for the departure time.
+        val width = if (estimate == DepartureEstimate.Failed) Modifier.weight(1.5f) else Modifier
+        Text(duration, width, color = color, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }
 

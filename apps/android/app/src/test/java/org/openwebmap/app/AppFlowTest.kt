@@ -1192,7 +1192,10 @@ open class AppFlowTest : AppTest() {
         fun rows(text: String) = compose.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().size
         // Hold each answer until we have seen all the earlier ones on screen.
         val replies = List(3) { CompletableDeferred<Unit>() }
-        http.beforeRouteReply = { if (later(it)) replies[planned() - 1].await() }
+        http.routeReply = {
+            if (later(it)) replies[planned() - 1].await()
+            null
+        }
         try {
             tap("compareDepartures")
             for ((i, reply) in replies.withIndex()) {
@@ -1204,7 +1207,7 @@ open class AppFlowTest : AppTest() {
             }
         } finally {
             replies.forEach { it.complete(Unit) }
-            http.beforeRouteReply = null
+            http.routeReply = null
         }
         fun checkTimes() {
             compose.waitUntil(20_000) { rows(duration) == 4 }
@@ -1226,6 +1229,57 @@ open class AppFlowTest : AppTest() {
         waitForTag("steps")
         compose.onNodeWithTag("steps").performScrollToNode(hasTestTag("compareDepartures"))
         checkTimes()
+    }
+
+    @Test
+    @RecordedOnly("the router finds a drive, fails to answer and confirms no path, in that order")
+    fun retryOnlyFailedDepartureEstimates() {
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val held = CompletableDeferred<Unit>()
+        fakeHttp().routeReply = { body ->
+            if ("\"date_time\":{\"type\":1" !in body) null else {
+                requests += body
+                when (requests.size) {
+                    2 -> HttpResponse(502, "")
+                    3 -> HttpResponse(400, org.openwebmap.app.testing.fixture("route/error-442.json"))
+                    4 -> {
+                        held.await()
+                        HttpResponse(502, "")
+                    }
+                    else -> null
+                }
+            }
+        }
+        val retry = app.getString(R.string.tryAgain)
+        val missing = app.getString(R.string.noDepartureEstimate)
+        try {
+            tap("compareDepartures")
+            waitForText(retry)
+            waitForText(app.getString(R.string.stateFailed))
+            waitForText(missing)
+            assertEquals(3, requests.size)
+            tap(hasText(retry))
+            compose.waitUntil(20_000) { requests.size == 4 }
+            // Reopening during a retry must not start another one.
+            tap("compareDepartures")
+            tap("compareDepartures")
+            compose.onNodeWithText(retry).assertDoesNotExist()
+        } finally {
+            held.complete(Unit)
+        }
+        waitForText(retry)
+        tap("compareDepartures")
+        tap("compareDepartures")
+        val duration = "7 ${app.getString(R.string.minAbbr)}"
+        compose.waitUntil(20_000) {
+            compose.onAllNodesWithText(duration, useUnmergedTree = true).fetchSemanticsNodes().size == 3
+        }
+        waitForText(missing)
+        compose.onNodeWithText(retry).assertDoesNotExist()
+        assertEquals(listOf(requests[1], requests[1]), requests.drop(3))
     }
 
     @Test
