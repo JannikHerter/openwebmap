@@ -151,6 +151,8 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetPicture
+import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceKind
@@ -1142,6 +1144,29 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("startButton")
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
+    }
+
+    @Test
+    fun streetStepErrorLeavesBothArrowsClear() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        launch()
+        val model = vm()
+        // FakeHttp serves the picture but has no entry for either neighbour.
+        val picture = StreetPicture(
+            id = "2", collection = "sequence", lngLat = listOf(6.96, 50.94),
+            url = "/api/places/v1/image/panorama", sourceUrl = "https://api.panoramax.xyz/",
+            prev = StreetPictureRef("sequence", "1"), next = StreetPictureRef("sequence", "3"),
+        )
+        compose.runOnIdle { model.openViewpoint(picture, app.container.settings.serverUrl) }
+        waitForTag("streetPhoto")
+        compose.onNodeWithTag("streetNext").performClick()
+        waitForTag("streetError")
+        compose.onNodeWithTag("streetPhoto").assertIsDisplayed()
+        val error = compose.onNodeWithTag("streetError").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("streetPrev", "streetNext")) {
+            val arrow = compose.onNodeWithTag(tag).assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            assertFalse("$tag covers the error", arrow.overlaps(error))
+        }
     }
 
     @Test
