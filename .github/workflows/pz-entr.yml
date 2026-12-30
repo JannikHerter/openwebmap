@@ -1,0 +1,30 @@
+name: Trial - entrances, all feeds
+on:
+  push:
+    branches: [t3/transit-deep-trial]
+    paths: [trial/entrances.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-entr, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 15 }
+  ways:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # the store is a draft release: reading one needs this (TRANSIT_TRIAL: the script only reads)
+    permissions: { contents: write, actions: read }
+    env: { TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 -I scripts/data/transit-store.py restore; ls data/transit/feeds | wc -l; df -h . | tail -1
+      - run: |
+          mkdir out; python3 -I trial/entrances.py out/entrances.json data/transit/feeds/*.zip | tee out/entrances.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-entrances, path: out, retention-days: 1 }
