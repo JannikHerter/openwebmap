@@ -2514,7 +2514,7 @@ through one of the station's exits:
   count stairs).
 - **Not yet:** [walks between stops](#walks-between-stops), hikes, and where one gets to in time.
 
-**Who gives times** (files of 2026-12-30, all 413 looked at):
+**Who gives times** (files of 2026-12-30, all 550 looked at):
 
 | | Platforms with times | What they are |
 |---|---|---|
