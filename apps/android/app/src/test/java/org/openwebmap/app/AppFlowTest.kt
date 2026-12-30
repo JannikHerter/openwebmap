@@ -178,6 +178,7 @@ import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLog
@@ -3426,6 +3427,30 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("transferAdd").performClick()
         compose.waitUntil(5_000) { app.container.places.places.value.saved.size == MAX_SAVED }
         assertEquals("Kölner Dom", app.container.places.places.value.saved.last().place.name)
+    }
+
+    @Test
+    @Config(qualifiers = "w660dp-h320dp-land-mdpi")
+    fun listSharingExplainsTheLimitOnAShortScreen() {
+        val stations = List(201) { i ->
+            val place = Place("station$i", "Station $i", LngLat(6.9 + i * 0.001, 50.9))
+            SavedPlace(place, note = if (i == 0) "Meet here" else null)
+        }
+        val home = SavedPlace(Place("home", "Home", COLOGNE), PlaceLabel.HOME)
+        app.container.places.update { it.copy(saved = stations + home) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
+        tap("shareGeneralList")
+        waitForTag("shareListDialog")
+        compose.onNodeWithTag("shareListSend").assertIsNotEnabled()
+
+        // Even when the first line fits, the advice to export as a file can be cut off.
+        val warning = compose.onNodeWithTag("shareListTooMany").assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        warning.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse(layouts.single().didOverflowHeight)
+        assertEquals(warning.size.height.toFloat(), warning.boundsInRoot.height, 1f)
+        compose.onNodeWithTag("shareListNotes").performScrollTo().assertIsDisplayed()
     }
 
     @Test
