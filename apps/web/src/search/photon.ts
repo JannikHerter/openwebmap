@@ -262,6 +262,10 @@ function inBounds([lon, lat]: LngLat, [w, s, e, n]: NonNullable<Place["bbox"]>) 
   return lon >= w && lon <= e && lat >= s && lat <= n;
 }
 
+function called(p: Place, text: string, key = normalize) {
+  return key(p.name) === text || (!!p.localName && key(p.localName) === text);
+}
+
 const STATION_QUALIFIER = / (?:central|main)$/i;
 
 function railResults(
@@ -274,12 +278,12 @@ function railResults(
 ) {
   const first = results[0];
   const key = (s: string) => brandWords(s).join(" ");
-  const called = (p: Place, text: string) =>
-    key(p.name) === text || (!!p.localName && key(p.localName) === text);
   const text = key(query);
   if (
     first &&
-    (hasWord(first) || called(first, text) || called(first, text.replace(/ station$/, "")))
+    (hasWord(first) ||
+      called(first, text, key) ||
+      called(first, text.replace(/ station$/, ""), key))
   )
     return results;
   // Match the whole name even across punctuation ("Brussels-Central"). A prefix
@@ -287,14 +291,14 @@ function railResults(
   const typed = key(name);
   const town = typed.replace(STATION_QUALIFIER, "");
   // A station may outrank a city of the same name elsewhere ("Victoria").
-  const match = filtered.find((p) => called(p, town));
+  const match = filtered.find((p) => called(p, town, key));
   const city = match?.category === "place=city" ? match : undefined;
   const named = (p: Place) =>
-    called(p, typed) ||
-    called(p, `${typed} station`) ||
+    called(p, typed, key) ||
+    called(p, `${typed} station`, key) ||
     p.otherNames?.some((n) => key(n) === typed);
   const inTown = (p: Place) =>
-    called(p, town) ||
+    called(p, town, key) ||
     (!!p.city &&
       (key(p.city) === town ||
         (city && city.country === p.country && (p.city === city.name || p.city === city.city))));
@@ -342,8 +346,6 @@ const stationService = (p: Place) =>
 function missingStation(query: string, name: string, filtered: Place[], results: Place[]) {
   const first = results[0];
   if (!first) return;
-  const called = (p: Place, text: string) =>
-    normalize(p.name) === text || (!!p.localName && normalize(p.localName) === text);
   const matches = (p: Place) => isStation(p) && called(p, name);
   // A service may carry the station's name, or appear a second time as its address.
   const service =
@@ -692,12 +694,14 @@ export function mergeResults(
   // département
   const beforeItsVillage = (p: Place) => {
     if (p.kind !== "county" || !p.bbox || normalize(p.name) !== q) return false;
-    const [w, s, e, n] = p.bbox;
-    return global.some((o) => {
-      const [lon, lat] = o.lngLat;
-      const inside = lon >= w && lon <= e && lat >= s && lat <= n;
-      return inside && isMajor(o) && o.category === "place=village" && normalize(o.name) === q;
-    });
+    const bounds = p.bbox;
+    return global.some(
+      (o) =>
+        inBounds(o.lngLat, bounds) &&
+        isMajor(o) &&
+        o.category === "place=village" &&
+        normalize(o.name) === q,
+    );
   };
   const town = global
     .slice(0, 1)
