@@ -153,7 +153,7 @@ pub enum Counted {
 /// Whether houses have a number in their village or part of a town, beside one on their street, and an address with either is
 /// right. Czechia: a number is there once in a part of a municipality (law 128/2000, § 31), and without a street the part and that
 /// number are the address (decree 359/2011, § 6). Slovakia: https://wiki.openstreetmap.org/wiki/Key:addr:conscriptionnumber, and in
-/// the register the municipality's.
+/// the register each is there once in a municipality, or in a district of Bratislava or Košice.
 pub fn numbers_places(country: &str) -> Option<Counted> {
     match country {
         "cz" => Some(Counted::InPart),
