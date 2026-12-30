@@ -275,8 +275,8 @@ test("a route can be sent to a phone as a QR code and saved as a GPX file", asyn
   const files = catchDownloads();
   await click(await screen.findByRole("button", { name: "Send to phone" }));
   const dialog = screen.getByRole("dialog", { name: "Send to phone" });
-  const code = within(dialog).getByRole("img", { name: "QR code with the link" });
-  await waitFor(() => expect(code.querySelector("path")).not.toBeNull());
+  const code = await within(dialog).findByRole("img", { name: "QR code with the link" });
+  expect(code.querySelector("path")).not.toBeNull();
   expect(new URL(dialog.dataset.url ?? "").searchParams.get("names")).toBe("Cologne|Düsseldorf");
   await click(within(dialog).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Send to phone" })).toBeNull());
