@@ -346,7 +346,8 @@ it). The legal notices link to the page too.
 - Unzipped ~4.9 GB (`stop_times.txt` alone 4 GB, 539k stops, 30k routes); includes
   `shapes.txt`, `pathways.txt` and `transfers.txt`.
 - **Station exits (web and Android).** At import, `transit-exits.py` follows directed pathways
-  from each platform through junctions in the same station to street exits. It keeps
+  from each platform through junctions in the same station to street exits, with
+  [the time that takes](#ways-inside-stations). It keeps
   DELFI's `stop_desc` without the leading “Zugang ” in `station-exits.json` beside the
   timetable. On the final walk the service returns `nearbyExit` for the first unambiguous
   match within 5 m of a routed segment, excluding straight links at the ends. For example,
@@ -2500,6 +2501,64 @@ deleted on 2026-12-18). Only `apps/transit/scripts/walkcmp.ts` is left (MOTIS wi
 `TRANSIT_STREET_GRAPH=1` ([Import](#import)) into a `data/transit` of its own:
 `import-transit.sh` always writes into `data/transit` (in a worktree, a link to the main
 checkout's), and its default target swaps the result into the running stack.
+
+## Ways inside stations
+
+A stop is a point on the map, and a walk to it used to end on the street above. But the way from the
+street down to the platform takes one to three minutes in many stations, and some have their only entrance at the far
+end. Some publishers say in their file (`pathways.txt`) how many seconds each part of the way takes. Where they do, a walk leads
+through one of the station's exits:
+
+- **Import:** `transit-exits.py` finds the quickest way between each platform and each exit, in both directions,
+  and writes it to `station-exits.json`. A way with a part that has no time isn't used. We make up no time.
+- **Walks** (`throughExit` in `apps/transit/src/exits.ts`): the walk to the exit plus the publisher's time, over the
+  exit where the sum is smallest. Never quicker than the straight line between exit and platform, because Budapest counts only the
+  stairs. The line on the map goes to that exit too.
+- **Shared vehicles and park and ride** reach a stop by other ways, so they get an estimate of what the
+  station adds (`extraInside`). Otherwise a bike would seem quicker than it is.
+- **As before:** stops only buses call at, platforms without times, and trips in a wheelchair (the times
+  count stairs).
+- **Not yet:** [walks between stops](#walks-between-stops), hikes, and where one gets to in time.
+
+**Who gives times** (files of 2026-12-30, all 550 looked at):
+
+| | Platforms with times | What they are |
+|---|---|---|
+| Germany (`de`) | 8,795 | from the regions' planners, per lift, stairs and corridor. Berlin, Munich, Stuttgart and Dortmund have them, Hamburg, Cologne and Leipzig don't |
+| Austria's railways (`at-oebb`) | 2,597 | the same kind. They agree with the file's own times to change (half of 1,436 pairs and more to the second). Vienna's metro is in another file, without ways |
+| Paris (`fr-idfm`) | 1,488 | **an estimate without depth**: always 1.27 s per metre of the straight line between entrance and platform. The places of the entrances are real, but a deep station gets no more time than a shallow one: 14 s for Abbesses, 36 m below the street. So walks in Paris are still too short at deep stations |
+| Budapest (`hu-bkk`) | 103 | per flight of stairs or escalator, in steps of 15 s |
+| Mallorca (`es-mallorca`) | 2 | |
+
+Prague, Sofia and the Basque Country have ways without times, or with times for lifts and escalators only.
+
+**What it changes** (2026-12-30, 12 random places per city, walks of up to 15 min; trips on 2027-01-12):
+
+| | Median, seconds more | 90 % below | Trips that arrive later |
+|---|---|---|---|
+| Dortmund | 91 | 140 | 2 of 10 |
+| Munich | 61 | 112 | 1 of 10 |
+| Budapest | 31 | 109 | 2 of 12 |
+| Paris | 18 | 62 | 7 of 12, by 1 to 4 min |
+| Stuttgart | 15 | 98 | 4 of 10 |
+| Berlin | 8 | 86 | 1 of 11 |
+
+Those who arrive later now would have missed the train they were shown, by the publisher's own times (in Paris by its estimate).
+
+**Checked against an official planner** (EFA-BW, 48 trips, 86 walks to or from platforms with times in Stuttgart, Munich,
+Dortmund and Berlin): 25 of our walks were more than 2 min shorter than EFA's, now 12 are. The median gap went from 122 s to 27 s in Munich and from 132 s to 91 s in Dortmund. EFA also walks more slowly than we do.
+
+Few walks become longer than they really are. Of the 86, this many were longer than EFA's:
+
+| Longer than EFA's by | Before | Now | Newly | No longer |
+|---|---|---|---|---|
+| more than 1 min | 9 | 10 | 2 | 1 |
+| more than 2 min | 7 | 7 | 2 | 2 |
+| more than 3 min | 3 | 2 | 0 | 1 |
+
+51 walks came closer to EFA's time by more than 5 s, 22 moved away from it.
+
+It costs 6.5 MB of memory and up to 25 ms of computing per 30-minute walk in the middle of Paris.
 
 ## Walks between stops
 
