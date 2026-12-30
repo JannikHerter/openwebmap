@@ -1105,10 +1105,10 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         val near = if (filtered) BoardAnswer(emptyList(), query.n) else boardAt(place.lngLat, query, 150)
         if (!station || (!query.wider && near.rows.any { it.vehicle == VehicleKind.TRAIN })) return near
         val further = try {
-            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250)
+            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250).rows
         } catch (e: TransitException) {
             // Keep a first local answer. After a match the card needs the error to keep its trains.
-            if (query.wider || near.rows.isEmpty()) throw e
+            if (query.wider || (near.rows.isEmpty() && near.noTimetable == null)) throw e
             return near
         }
         return near.withTrains(place, further)

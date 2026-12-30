@@ -18,13 +18,20 @@ beforeAll(() => {
   const path = join(dir, "ended-stops.sqlite");
   const db = new DatabaseSync(path);
   db.exec(`CREATE TABLE ends (id INTEGER PRIMARY KEY, feed TEXT, day TEXT, at INTEGER);
-    CREATE TABLE stops (cell INTEGER, lat REAL, lon REAL, ended INTEGER, departures INTEGER, kinds INTEGER)`);
+    CREATE TABLE stops (cell INTEGER, lat REAL, lon REAL, ended INTEGER, departures INTEGER, kinds INTEGER, arrivals INTEGER)`);
   const end = db.prepare("INSERT INTO ends VALUES (?, ?, ?, ?)");
   end.run(1, "it-city", "2027-01-01", Date.parse("2027-01-01T02:00:00Z") / 1000);
   end.run(2, "it-coaches", "2027-01-20", Date.parse("2027-01-20T02:00:00Z") / 1000);
-  const stop = db.prepare("INSERT INTO stops VALUES (?, ?, ?, ?, ?, ?)");
-  const put = (lat: number, lon: number, file: number, departures: number, kinds: number) =>
-    stop.run(cell(lat, lon), lat, lon, file, departures, kinds);
+  const stop = db.prepare("INSERT INTO stops VALUES (?, ?, ?, ?, ?, ?, ?)");
+  const put = (
+    lat: number,
+    lon: number,
+    file: number,
+    departures: number,
+    kinds: number,
+    arrivals = 1,
+  ) => stop.run(cell(lat, lon), lat, lon, file, departures, kinds, arrivals);
+  put(45.8, 9.5, 1, 100, 8, 0); // where one can only get on
   put(45.4601, 9.1899, 1, 100, 8); // a bus stop, at the edge of its square
   put(45.4601, 9.1899, 2, 5, 8);
   put(45.6, 9.3, 1, 4, 8); // four buses a day
@@ -99,6 +106,9 @@ it("keeps to the board's stops and kinds of vehicles", () => {
   const time = "2027-01-05T07:00:00Z";
   expect(board(time, [], { mode: "BUS,COACH" })).toEqual({ from: "2027-01-01" });
   expect(board(time, [], { mode: "TRAM" })).toBeUndefined();
+  expect(board(time, [], { arriveBy: "true" })).toEqual({ from: "2027-01-01" });
+  expect(board(time, [], { center: "45.8,9.5" })).toEqual({ from: "2027-01-01" });
+  expect(board(time, [], { center: "45.8,9.5", arriveBy: "true" })).toBeUndefined();
   expect(board(time, [], { center: "45.4599,9.1950" })).toBeUndefined();
   expect(board(time, [], { center: "it-city_1" })).toBeUndefined();
   expect(board("nonsense")).toBeUndefined();

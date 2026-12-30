@@ -205,6 +205,40 @@ test("a file's last weekend without trips is a weekend like those before", () =>
   expect(days(until("20261231"))).toEqual(["a 2027-01-01", "b 2027-01-01"]);
   expect(days(until("20270103"))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
   expect(days(until("20270101"))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
+  // … in a file from this week too, whose calendar has the weekend
+  const short = feed([{ stops: ["a", "b"], runs: [[WEEKDAYS, "20261228", "20270103"]] }]);
+  expect(days(told(short, ["a", "b"]))).toEqual(["a 2027-01-04", "b 2027-01-04"]);
+});
+
+test("one busy Sunday before Christmas doesn't make a Sunday timetable", () => {
+  const week: Line["runs"][number] = ["1,1,1,1,1,1,0", "20260901", "20270103"];
+  const extra: Line["runs"][number] = [DAILY, "20261220", "20261220"];
+  const shops: Line = { stops: ["shop"], runs: [week, extra] };
+  expect(days(told(feed([shops]), ["shop"]))).toEqual(["shop 2027-01-04"]);
+  const daily: Line = { stops: ["a"], runs: [[DAILY, "20260901", "20270103"]] };
+  expect(days(told(feed([daily, shops]), ["a", "shop"]))).toEqual([
+    "a 2027-01-04",
+    "shop 2027-01-04",
+  ]);
+});
+
+test("after a first step, the lines that are left are compared with themselves", () => {
+  const trams: Line = { stops: ["tram"], runs: [[DAILY, "20260901", "20261227"]], trips: 100 };
+  const weekdays: Line = {
+    stops: ["bus"],
+    runs: [[WEEKDAYS, "20260901", "20270103"]],
+    trips: 20,
+  };
+  expect(days(told(feed([trams, weekdays]), ["tram", "bus"]))).toEqual([
+    "tram 2026-12-28",
+    "bus 2027-01-04",
+  ]);
+  const daily: Line = { ...weekdays, runs: [YEAR] };
+  const closed: Line = { stops: ["closed"], runs: [[DAILY, "20260901", "20261228"]], trips: 5 };
+  expect(days(told(feed([trams, daily, closed]), ["tram", "bus", "closed"]))).toEqual([
+    "tram 2026-12-28",
+    "bus 2027-01-01",
+  ]);
 });
 
 test("a stop that closed some days before the file ends is closed", () => {
@@ -233,6 +267,9 @@ test("each kind of vehicle for itself, and no departures where one can only get 
     { stops: ["both", "end"], runs: [YEAR], trips: 100, terminus: "end" },
     { stops: ["both"], runs: [[DAILY, "20260901", "20270630"]], trips: 20, type: 2 },
   ]);
+  // (403 and 404 are suburban trains to MOTIS, 1 is a train)
+  const suburban = feed([{ stops: ["s"], runs: [YEAR], type: 403 }]);
+  expect(told(suburban, ["s"])).toMatchObject([{ kinds: 1 }]);
   // (8 is a bus)
   expect(told(file, ["both", "end"])).toMatchObject([{ stop: "both", departures: 100, kinds: 8 }]);
 });

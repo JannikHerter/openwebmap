@@ -74,7 +74,7 @@ export class EndedStops {
   private constructor(db: DatabaseSync, log: (msg: string) => void) {
     this.log = log;
     this.inCell = db.prepare(
-      `SELECT s.lat, s.lon, s.departures, s.kinds, e.id, e.day, e.at FROM stops s
+      `SELECT s.lat, s.lon, s.departures, s.kinds, s.arrivals, e.id, e.day, e.at FROM stops s
         JOIN ends e ON e.id = s.ended WHERE s.cell = ?`,
     );
   }
@@ -99,14 +99,20 @@ export class EndedStops {
   }
 
   /** Each file's stops near `at` that end before `until`, the file with most departures first. */
-  private around(at: LatLon, radiusM: number, until: number, kinds = ~0): Ended[] {
+  private around(
+    at: LatLon,
+    radiusM: number,
+    until: number,
+    kinds: number,
+    arrivals = false,
+  ): Ended[] {
     const lat = radiusM / 111_000;
     const lon = lat / Math.max(0.01, Math.cos((at.lat * Math.PI) / 180));
     const files = new Map<number, Ended>();
     for (const cell of cellsIn(at, lat, lon)) {
       for (const r of this.in(cell)) {
         const [id, ends] = [Number(r.id), Number(r.at) * 1000];
-        if (ends > until || !(Number(r.kinds) & kinds)) continue;
+        if (ends > until || !(Number(r.kinds) & kinds) || (arrivals && !r.arrivals)) continue;
         if (distanceM(at, { lat: Number(r.lat), lon: Number(r.lon) }) > radiusM) continue;
         const file = files.get(id) ?? { day: String(r.day), at: ends, departures: 0 };
         file.departures += Number(r.departures);
@@ -124,7 +130,8 @@ export class EndedStops {
       return;
     const radius = Math.min(Number(query.get("radius")) || BOARD_M, NEAR_M);
     const at = { lat: Number(lat), lon: Number(lon) };
-    const files = this.around(at, radius, time + DAY_MS, kindsOf(query.get("mode")));
+    const arrivals = query.get("arriveBy") === "true";
+    const files = this.around(at, radius, time + DAY_MS, kindsOf(query.get("mode")), arrivals);
     if (!files[0]) return;
     const times = rows.map(({ place: p }) =>
       Date.parse(p.scheduledDeparture ?? p.scheduledArrival ?? ""),

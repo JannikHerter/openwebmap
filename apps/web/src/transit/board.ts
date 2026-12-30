@@ -94,20 +94,20 @@ export async function fetchBoard(
   const near = filtered ? none : await fetchStopTimes(place.lngLat, 150, query, signal);
   if (!station || (!wider && near.rows.some((d) => d.vehicle === "train"))) return near;
   signal?.throwIfAborted();
-  const further = await fetchStopTimes(
+  const { rows: further } = await fetchStopTimes(
     place.lngLat,
     250,
     { ...query, kind: "train" },
     signal,
   ).catch((err: unknown) => {
     // Keep a first local answer. After a match the card needs the error to keep its trains.
-    if (wider || !near.rows.length || signal?.aborted) throw err;
+    if (wider || !(near.rows.length || near.noTimetable) || signal?.aborted) throw err;
     return none;
   });
   // A shared link lacks the station's aliases. Reuse the card's lookup only when matching
   // trains further out, so the details arriving never restart an ordinary board.
   const full =
-    further.rows.length && place.osm && !place.tags
+    further.length && place.osm && !place.tags
       ? await lookupPlace(place, signal).catch(() => undefined)
       : undefined;
   signal?.throwIfAborted();
@@ -115,7 +115,7 @@ export async function fetchBoard(
 }
 
 /** Keep the stops around the pin. Further out, even another station can be close. */
-function withTrains(place: Place, board: BoardAnswer, further: BoardAnswer): BoardAnswer {
+function withTrains(place: Place, board: BoardAnswer, further: Departure[]): BoardAnswer {
   // As on the card, "Connolly" and "Dublin Connolly" name one place. Abbreviations
   // and other aliases from search must match in full.
   const matches = (stop: string) =>
@@ -123,12 +123,10 @@ function withTrains(place: Place, board: BoardAnswer, further: BoardAnswer): Boa
     (place.localName && namesOnePlace(place.localName, stop)) ||
     place.otherNames?.some((name) => sameName(name, stop));
   const atStation = (d: Departure) => d.vehicle === "train" && matches(d.stopName);
-  const trains = further.rows.filter(atStation);
-  // What one of the two answers doesn't know, the other one's rows don't make up for.
-  const others = board.noTimetable ? trains : board.rows;
-  const ended = board.noTimetable ?? further.noTimetable;
-  const noTimetable = ended && (others.length ? { ...ended, partly: true } : ended);
-  if (!trains.length) return { ...board, noTimetable };
+  const trains = further.filter(atStation);
+  if (!trains.length) return board;
+  // (what the wider answer says can be about another station)
+  const noTimetable = board.noTimetable && { ...board.noTimetable, partly: true };
   // Show more can now reach a train on both boards. MOTIS groups its listings
   // together in the wider answer.
   const local = board.rows.filter((d) => !atStation(d));

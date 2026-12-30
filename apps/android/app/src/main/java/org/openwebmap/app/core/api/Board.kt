@@ -28,23 +28,21 @@ internal fun isTrainStation(place: Place) = place.category in STATIONS && place.
 data class BoardAnswer(val rows: List<Departure>, val asked: Int, val wider: Boolean = false, val noTimetable: NoTimetable? = null)
 
 /** Keep the stops around the pin. Further out, even another station can be close. */
-internal fun BoardAnswer.withTrains(place: Place, further: BoardAnswer): BoardAnswer {
+internal fun BoardAnswer.withTrains(place: Place, further: List<Departure>): BoardAnswer {
     // As on the card, "Connolly" and "Dublin Connolly" name one place. Abbreviations
     // and other aliases from search must match in full.
     fun matches(stop: String) = namesOnePlace(place.name, stop) ||
         (place.localName != null && namesOnePlace(place.localName, stop)) ||
         place.otherNames.any { sameName(it, stop) }
     fun atStation(d: Departure) = d.vehicle == VehicleKind.TRAIN && matches(d.stopName)
-    val trains = further.rows.filter(::atStation)
-    // What one of the two answers doesn't know, the other one's rows don't make up for.
-    val others = if (noTimetable != null) trains else rows
-    val ended = (noTimetable ?: further.noTimetable)?.let { it.copy(partly = it.partly || others.isNotEmpty()) }
-    if (trains.isEmpty()) return copy(noTimetable = ended)
+    val trains = further.filter(::atStation)
+    if (trains.isEmpty()) return this
     // Show more can now reach a train on both boards. MOTIS groups its listings
     // together in the wider answer.
     val local = rows.filterNot(::atStation)
     val all = if (local.isEmpty()) trains else (local + trains).sortedBy { it.expected }.take(MAX_ROWS)
-    return BoardAnswer(all, asked, wider = true, noTimetable = ended)
+    // (what the wider answer says can be about another station)
+    return BoardAnswer(all, asked, wider = true, noTimetable = noTimetable?.copy(partly = true))
 }
 
 /** The MOTIS modes [vehicleKind] makes each kind of. */
