@@ -1,13 +1,16 @@
 package org.openwebmap.app.car
 
+import android.os.SystemClock
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
@@ -88,6 +91,38 @@ class DestinationsScreenTest : CarTest() {
         rows[1].click()
         idle()
         assertTrue(screens.screensPushed.last() is RoutePreviewScreen)
+    }
+
+    @Test
+    fun `location off skips the wait and retry waits for a new position`() {
+        location.emit(Fix(COLOGNE, elapsedMs = SystemClock.elapsedRealtime()))
+        location.isEnabled = false
+        idle(61_000)
+        val screen = show(NearbyScreen(env, Category.FUEL))
+        assertFalse((screen.onGetTemplate() as ListTemplate).isLoading)
+        val retry = rows(screen.onGetTemplate()).single()
+        assertEquals("Try again", retry.title.toString())
+        assertEquals(carContext.getString(R.string.locationOff), retry.texts.single().toString())
+        assertTrue(http.requests.isEmpty())
+
+        location.isEnabled = true
+        retry.click()
+        idle(19_000)
+        assertTrue((screen.onGetTemplate() as ListTemplate).isLoading)
+        assertTrue(http.requests.isEmpty())
+        driveTo(COLOGNE)
+        idle(100)
+        assertEquals("Total", rows(screen.onGetTemplate()).first().title.toString())
+        assertTrue(http.requests.single().startsWith("GET /api/search/reverse"))
+    }
+
+    @Test
+    fun `location off prevents a nearby search even with a recent position`() {
+        location.isEnabled = false
+        val screen = show(NearbyScreen(env, Category.FUEL))
+        idle(100)
+        assertTrue(http.requests.isEmpty())
+        assertEquals("Try again", rows(screen.onGetTemplate()).single().title.toString())
     }
 
     @Test
