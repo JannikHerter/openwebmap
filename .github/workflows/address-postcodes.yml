@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 2
   RUN: '52623758642'
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -50,7 +50,8 @@ jobs:
               print("==", name, len(only), "| of these the other has records with it:", sum(bool(y[1][c]) for c in only))
               for c in only: print(c, *x[0][c][0], x[0][c][1], "| has it here:", dict(x[1][c]), x[2][c], "| there:", dict(y[1][c]), y[2][c], sep="\t")
           P
-          python3 -I count.py data/photon/czech*.zst $(ls ours/*czech*.zst) | tee out/postcodes.txt | cut -c1-200 | head -60
+          zstd -dcq ours/twelve.jsonl.zst | LC_ALL=C grep -aF '"country_code":"cz"' | zstd -q -T2 -o cz.jsonl.zst; ls -l cz.jsonl.zst
+          python3 -I count.py data/photon/czech*.zst cz.jsonl.zst | tee out/postcodes.txt | cut -c1-200 | head -60
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: postcodes, path: out/, retention-days: 30 }
