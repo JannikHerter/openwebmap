@@ -5,6 +5,7 @@ import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
+import { legendMounted } from "./layout.ts";
 
 /**
  * The parts every map layer explains itself with: what its colours mean, and why the map shows
@@ -111,6 +112,7 @@ export function LayerLegend({
     return (
       <InLayerStack>
         <button
+          ref={legendMounted}
           type="button"
           className={`legend-folded${state === "failed" ? " failed" : ""}`}
           aria-expanded={false}

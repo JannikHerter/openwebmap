@@ -230,19 +230,21 @@ function safeAreaTop(): number {
 // The four map overlays share the same sheet and attribution. Measure them once per
 // change and retire the observers when their last subscriber leaves.
 const sheetListeners = new Set<() => void>();
-const creditListeners = new Set<() => void>();
+const tripListeners = new Set<(edge: "top" | "bottom") => void>();
 let stopObserving: (() => void) | undefined;
+
+/** A button may need the top margin even after the satellite note has gone. */
+export function legendMounted(button: HTMLButtonElement | null) {
+  if (button) for (const listener of tripListeners) listener("top");
+}
 
 /** The satellite note appears after a lookup and may wrap differently after a move. */
 export function observeImageryCredit(el: HTMLDivElement | null) {
   if (!el) return;
   const resize = new ResizeObserver(() => {
-    if (isMobile()) for (const listener of creditListeners) listener();
+    for (const listener of tripListeners) listener("bottom");
   });
   resize.observe(el);
-  // While the note uses part of the top margin, a key may appear there too.
-  const stack = document.querySelector(".layer-stack");
-  if (stack) resize.observe(stack);
   return () => resize.disconnect();
 }
 
@@ -307,24 +309,23 @@ export function useTripRefit(
   }, [fit, bounds]);
   useSheetHeight(onSheetChange);
 
-  // Only a taller note or a new row of keys above the same note can correct a fit.
-  // Zooming out can itself change publishers, and a pan or zoom belongs to the user.
+  // Only check the edge that changed. A shorter note frees space at the top, but
+  // refitting for that alone could change publishers again. A pan cancels either check.
   useLayoutEffect(() => {
     if (!map || view !== "directions") return;
     let last: Required<PaddingOptions> | undefined;
     const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
       last = e.tripPadding;
     };
-    const onCredit = () => {
-      if (!last || !bounds.current || questionOpen()) return;
-      const { top, bottom } = mapPadding(undefined, true);
-      if (bottom > last.bottom || (bottom === last.bottom && top > last.top)) fit(300);
+    const onOverlay = (edge: "top" | "bottom") => {
+      if (!last || !bounds.current || !isMobile() || questionOpen()) return;
+      if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
     };
     map.on("movestart", moved);
-    creditListeners.add(onCredit);
+    tripListeners.add(onOverlay);
     return () => {
       map.off("movestart", moved);
-      creditListeners.delete(onCredit);
+      tripListeners.delete(onOverlay);
     };
   }, [map, view, bounds, fit]);
 }
