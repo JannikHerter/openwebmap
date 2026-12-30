@@ -1119,12 +1119,18 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let (key, value) = (Some("place".into()), Some("postcode".into()));
             let tags = vec![TagFilter { kind: TagKind::Include, key, value }];
             let filter = Filter { tags, ..ctx.filter.clone() };
-            let part = |i| if (at..at + n).contains(&i) { Part::NameWord } else { Part::Anywhere };
-            let needs = words.iter().enumerate().map(|(i, w)| ctx.need(w, part(i))).collect();
+            // (written in one word, as its document has it too: "00-110" has both halves of "110 00")
+            let joined = words[at..at + n].concat();
+            let mut needs = ctx.needs(&words[..at], Part::Anywhere);
+            needs.push(ctx.need(&joined, Part::NameWord));
+            needs.extend(ctx.needs(&words[at + n..], Part::Anywhere));
             let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 5)?.ids;
-            for h in hits.iter_mut().filter(|h| h.score <= best) {
+            // (several stay in their order)
+            let mut score = best;
+            for h in hits.iter_mut().rev().filter(|h| h.score <= best) {
                 if matches!(h.target, Target::Doc(id) if there.contains(&id)) {
-                    h.score = best + 0.001;
+                    score += 0.001;
+                    h.score = score;
                 }
             }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));

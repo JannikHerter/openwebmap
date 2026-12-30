@@ -1738,6 +1738,10 @@ fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
             // a postcode of another town
             postcode(15, "110 00", r#""city":"Praha""#),
             house(16, "110", "Zvole", "252 45"),
+            // the same postcode in another country, and one with its halves the other way round
+            house(17, "110", "Praha", "118 00"),
+            postcode(90, "110 00", r#""city":"Pramanta""#),
+            postcode(91, "00-110", r#""city":"Pragowiec""#),
         ],
     );
     let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
@@ -1750,6 +1754,10 @@ fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
     assert_eq!(first("Zvole 252, 252 45"), 14);
     assert_eq!(first("Děčín 11"), 11);
     assert_eq!(first("110 00 Zvole"), 16);
+    // the one nearer to the map stays the first
+    let near = |at: &str| ids(&e, &format!("q=110+00+Pra&lon=14.2&lat={at}&zoom=12"));
+    assert_eq!(near("50.15")[..3], [15, 90, 17]);
+    assert_eq!(near("50.90")[..3], [90, 15, 17]);
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
