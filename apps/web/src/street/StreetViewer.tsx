@@ -549,11 +549,12 @@ export function StreetViewer({
               <select
                 aria-label={t("streetDate")}
                 value={picture.id}
-                disabled={status === "loading"}
+                aria-disabled={status === "loading"}
                 onChange={(e) => step(dates.find((d) => d.id === e.target.value))}
               >
+                {/* Disabling the select itself drops keyboard focus on every date change. */}
                 {dates.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <option key={d.id} value={d.id} disabled={status === "loading"}>
                     {d.takenAt ? monthYear(d.takenAt) : "?"}
                   </option>
                 ))}
