@@ -1124,7 +1124,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let mut needs = ctx.needs(&words[..at], Part::Anywhere);
             needs.push(ctx.need(&joined, Part::NameWord));
             needs.extend(ctx.needs(&words[at + n..], Part::Anywhere));
-            let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 5)?.ids;
+            let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 20)?.ids;
             // (several stay in their order)
             let mut score = best;
             for h in hits.iter_mut().rev().filter(|h| h.score <= best) {

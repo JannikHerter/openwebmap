@@ -407,7 +407,7 @@ class OfflineSearchTest {
         )) {
             assertEquals(q, wanted, first(q))
         }
-        // the same postcode in another country: the one nearer to the map stays the first
+        // the same postcode in another town: the one nearer to the map stays the first
         for ((lat, towns) in listOf("50.15" to listOf("Praha", "Pramanta"), "50.9" to listOf("Pramanta", "Praha"))) {
             val places = found("q" to "110 00 Pra", "lon" to "14.2", "lat" to lat, "zoom" to "12")
             assertEquals(lat, towns, places.take(2).map { it.s("city") })

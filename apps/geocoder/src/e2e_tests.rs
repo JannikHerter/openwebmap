@@ -1738,7 +1738,7 @@ fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
             // a postcode of another town
             postcode(15, "110 00", r#""city":"Praha""#),
             house(16, "110", "Zvole", "252 45"),
-            // the same postcode in another country, and one with its halves the other way round
+            // the same postcode in another town, and one with its halves the other way round
             house(17, "110", "Praha", "118 00"),
             postcode(90, "110 00", r#""city":"Pramanta""#),
             postcode(91, "00-110", r#""city":"Pragowiec""#),
