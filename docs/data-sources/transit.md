@@ -1179,7 +1179,7 @@ further disclosure", "subject to paragraphs (2) and (3)":
 - **Old versions of a timetable stay in the files** next to the new one. On 13 January these many trips have a twin (same operator, line, ends and times): 6,762 of 19,733 in Wales, 5,308 of 44,171 in Scotland, 6,341 of
   128,629 in London, 4,441 of 46,140 in the North West. It is a matter of some operators (First, FlixBus, Arriva London, London United, Blackburn, Burnley), most have none. Old versions with other times come on top.
 - **Days are missing.** Six Tube lines (Central, Jubilee, Metropolitan, Northern, Piccadilly, Victoria) have no trips at all on any bank holiday, **and none on Scotland's**: 2 and 4 January and 2 August 2027 are ordinary days in
-  London. TfL's own planner has the Victoria line on 1, 2 and 4 January. The Waterloo & City line has none on England's bank holidays, Manchester's Metrolink none on 2 and 4 January.
+  London. TfL's own planner has the Victoria line on 1, 2 and 4 January. The Bakerloo, Circle, District and Hammersmith & City lines and the DLR have none on 31 December, TfL's planner has the District line. The Waterloo & City line has none on England's bank holidays, Manchester's Metrolink none on 2 and 4 January.
 - **Northern Ireland** (`gb-northern-ireland`) stays `off`: its file comes from Ireland's National Transport Authority, whose dataset page lists no licence for it.
 - **Live data** (positions, and delays worked out from them) needs an account and a key: not used.
 
