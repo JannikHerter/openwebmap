@@ -83,7 +83,10 @@ interface Change {
 }
 
 const chanceOf = (c: Change) => lateChance(c.arriving.mode, c.slackMin);
-const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
+/** Only wheelchair plans get walk warnings from `withoutSteps`. */
+export const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
+const canSuggest = (it: MotisItinerary) =>
+  stepFree(it) && !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
 
 export function changesOf(it: MotisItinerary): Change[] {
@@ -338,7 +341,9 @@ export function withoutPointlessChanges(weighed: Weighed[]): Weighed[] {
         const longer =
           Math.max(0, ms(b.it.startTime) - ms(a.it.startTime)) +
           Math.max(0, ms(a.it.endTime) - ms(b.it.endTime));
-        return fewer > 0 && runs(a.it) && a.lossMin <= b.lossMin && longer / MIN <= fewer * worth;
+        return (
+          fewer > 0 && canSuggest(a.it) && a.lossMin <= b.lossMin && longer / MIN <= fewer * worth
+        );
       }),
   );
 }
@@ -410,7 +415,7 @@ export async function suggest(
 ): Promise<MotisItinerary[]> {
   const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
-  const usable = kept.filter(({ it }) => runs(it));
+  const usable = kept.filter(({ it }) => canSuggest(it));
   const best = Math.min(...usable.map((w) => w.cost));
   const top = o.firstPage && kept.length > 1 ? usable.find((w) => w.cost === best) : undefined;
   return kept.map((w) => ({
