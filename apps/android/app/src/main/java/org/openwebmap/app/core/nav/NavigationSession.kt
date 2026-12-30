@@ -315,7 +315,7 @@ data class NavState(
         }
 }
 
-private fun Route.destinationGapM(destination: Place?): Double? {
+internal fun Route.destinationGapM(destination: Place?): Double? {
     val end = shape.lastOrNull() ?: return null
     return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
 }
