@@ -250,6 +250,8 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
   // popup, not about what the live feed measures right now
   await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  // Keep the height of Home independent of today's weather and traffic.
+  await page.route("**/api/search/reverse?*", (route) => route.fulfill({ json: { features: [] } }));
   // A detailed shape reused on the next speed refresh. Exercise the partial update
   // through MapLibre's workers and hit testing, not just the source's in-memory data.
   const line: Array<[number, number]> = Array.from({ length: 25 }, (_, i) => [
@@ -334,6 +336,29 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await expect(page.locator(".traffic-popup .muted")).toHaveText(
     "≈ 50 km/u bij vrije doorstroming",
   );
+
+  await test.step("the popup stays clickable as Home grows above it", async () => {
+    // Pan the point just below where a trip pinned in another tab will appear.
+    await page.evaluate(
+      ({ x, y }) => {
+        const map = (window as unknown as DevMap).__owmMap;
+        map.panBy([x - 90, y - 215], { animate: false });
+      },
+      { x, y },
+    );
+    await mapIdle(page);
+    await page.evaluate(() => {
+      const key = "owm:pinned-routes";
+      localStorage.setItem(
+        key,
+        JSON.stringify(["dir=4.89,52.37;4.48,51.92&names=Amsterdam|Rotterdam&mode=auto"]),
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    await expect(page.locator(".pinned-routes")).toBeVisible();
+    await page.locator(".maplibregl-popup-close-button").click();
+    await expect(page.locator(".traffic-popup")).toHaveCount(0);
+  });
 });
 
 type TrafficEventMock = {
