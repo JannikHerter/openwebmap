@@ -232,7 +232,12 @@ test("a nearby category lists places, also under a failed search", {
   await page.route("**/api/search/api?*", (route) => route.fulfill({ status: 502, body: "down" }));
   await page.goto("/#map=14/50.9375/6.9603");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Dom");
-  await expect(page.getByText("Search is not available right now.")).toBeVisible();
+  const error = page.getByText("Search is not available right now.");
+  await expect(error).toBeVisible();
+  // The light theme's red needs the list background even under the pointer.
+  const background = await error.evaluate((row) => getComputedStyle(row).backgroundColor);
+  await error.hover();
+  await expect(error).toHaveCSS("background-color", background);
   // must be clickable while the error is shown (no overlay on top of the chips)
   await page.getByRole("button", { name: "Restaurants" }).click({ timeout: 5_000 });
   await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 15_000 });

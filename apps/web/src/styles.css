@@ -589,9 +589,7 @@ details[open] > summary:not(.plain)::after {
   inset-inline-start: 0;
   inset-inline-end: 0;
   top: calc(100% + 6px);
-  margin: 0;
   padding: 6px 0;
-  list-style: none;
   background: var(--bg-elevated);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -612,8 +610,9 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.place-results > div.active,
-.place-results > div:hover {
+/* The hover tint puts both muted and red status text below 4.5:1 contrast. */
+.place-results > div:hover:not([data-theme="light"] .result-status),
+.place-results > .active {
   background: var(--bg-hover);
 }
 
