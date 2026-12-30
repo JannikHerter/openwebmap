@@ -46,7 +46,7 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 35;
+pub const VERSION: u32 = 36;
 /// The lowest bits of a preparation's number say the version of the program that made it.
 const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
@@ -206,14 +206,16 @@ pub const NO_POSTCODE: &str = "\u{1}";
 /// The same as it is in a line, and in the store.
 const IN_LINE: &str = r#","postcode":"\u0001""#;
 const IN_STORE: char = '\u{1}';
+/// Stand for the addresses.
+const ADDRESS: [char; 2] = ['\0', '\u{2}'];
 
 /// About an object: its lines, the postcode it was counted for, and what can still get one.
 #[derive(Default, PartialEq)]
 pub struct Written {
-    /// `"address":{…}` as it is in the lines. Most of a line is that, in every language there is, and the houses of a
-    /// place have the same: a block has each only once.
-    address: Arc<str>,
-    /// The lines with a zero in its place, which no line has, and a one where a postcode is missing.
+    /// `"address":{…}` as it is in the lines, and the second one if there is. Most of a line is that, in every language there
+    /// is, and the houses of a place have the same: a block has each only once.
+    addresses: [Arc<str>; 2],
+    /// The lines with `ADDRESS` in their place, which no line has, and a one where a postcode is missing.
     rest: Arc<str>,
     stated: Option<Stated>,
     /// Of each record without a postcode the places whose postcode it can get: of the first that has one.
@@ -224,17 +226,23 @@ impl Written {
     pub fn new(lines: &[Value], stated: Option<Stated>, silent: Vec<Vec<Town>>) -> io::Result<Written> {
         let mut text = vec![];
         lines.iter().try_for_each(|line| dump::write(line, &mut text))?;
-        let text = String::from_utf8(text).map_err(io::Error::other)?;
-        let address = lines.iter().flat_map(dump::records).find_map(|r| r.get("address"));
-        let address = address.map_or(String::new(), |a| format!("\"address\":{a}"));
-        let rest = if address.is_empty() { text } else { text.replace(&address, "\0") };
+        let mut rest = String::from_utf8(text).map_err(io::Error::other)?;
+        let mut all = lines.iter().flat_map(dump::records).filter_map(|r| r.get("address")).peekable();
+        let first = all.peek().copied();
+        let addresses = [first, all.find(|a| Some(*a) != first)]
+            .map(|a| a.map_or(String::new(), |a| format!("\"address\":{a}")));
+        for (address, letter) in addresses.iter().zip(ADDRESS).filter(|(a, _)| !a.is_empty()) {
+            rest = rest.replace(address, letter.encode_utf8(&mut [0; 1]));
+        }
+        let addresses = addresses.map(Arc::from);
         let rest = if silent.is_empty() { rest } else { rest.replace(IN_LINE, &IN_STORE.to_string()) };
-        Ok(Written { address: address.into(), rest: rest.into(), stated, silent })
+        Ok(Written { addresses, rest: rest.into(), stated, silent })
     }
 
     /// Its lines, where `code` gives the postcode of a town or a municipality.
     pub fn lines(&self, mut code: impl FnMut(&Town) -> io::Result<Option<String>>) -> io::Result<String> {
-        let all = self.rest.replace('\0', &self.address);
+        let [first, second] = &self.addresses;
+        let all = self.rest.replace(ADDRESS[0], first).replace(ADDRESS[1], second);
         if self.silent.is_empty() {
             return Ok(all);
         }
@@ -320,10 +328,12 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
     let (mut addresses, mut homes, mut out) = (vec![], vec![], Writer::default());
     let (mut lack, mut lacked) = (BTreeMap::<&Vec<Town>, usize>::new(), vec![]);
     for written in records.values() {
-        numbers.entry(&written.address).or_insert_with(|| {
-            addresses.push(&written.address);
-            addresses.len() - 1
-        });
+        for address in &written.addresses {
+            numbers.entry(address).or_insert_with(|| {
+                addresses.push(address);
+                addresses.len() - 1
+            });
+        }
         if let Some(Stated { home, .. }) = &written.stated {
             places.entry(home).or_insert_with(|| {
                 homes.push(home);
@@ -350,7 +360,7 @@ fn encode_records(piece: Cell, records: &Records) -> io::Result<Vec<u8>> {
         let silent = !written.silent.is_empty();
         out.u((id.kind as u64) << 2 | (silent as u64) << 1 | written.stated.is_some() as u64);
         out.i(id.id);
-        out.u(numbers[&*written.address] as u64);
+        written.addresses.iter().for_each(|a| out.u(numbers[&**a] as u64));
         out.bytes(written.rest.as_bytes());
         if let Some(Stated { key, place: Place { at, size }, home }) = &written.stated {
             write_key(&mut out, key, *at);
@@ -382,7 +392,8 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
     while !r.is_empty() && r.ok() {
         let head = r.u();
         let id = ObjId { kind: kind(head >> 2)?, id: r.i() };
-        let address = addresses.get(r.u() as usize).cloned().ok_or_else(|| broken("records"))?;
+        let mut address = || addresses.get(r.u() as usize).cloned().ok_or_else(|| broken("records"));
+        let addresses = [address()?, address()?];
         let rest = text(r.bytes())?;
         let stated = if head & 1 == 1 {
             let (key, at) = read_key(&mut r);
@@ -398,7 +409,7 @@ fn decode_records(block: &[u8]) -> io::Result<Records> {
         if rest.matches(IN_STORE).count() != silent.len() {
             return Err(broken("records"));
         }
-        records.insert(id, Written { address, rest, stated, silent });
+        records.insert(id, Written { addresses, rest, stated, silent });
     }
     if r.ok() { Ok(records) } else { Err(broken("records")) }
 }
@@ -2324,10 +2335,9 @@ mod tests {
         let city = node(1, 0, &[("place", "city"), ("name", "Brno")]);
         let number = [("addr:housenumber", "123/5"), ("addr:conscriptionnumber", "123")];
         let street = [("addr:street", "Hlavní")];
-        let house =
-            |id, more: &[(&str, &str)]| node(id, 3000 * id as i32, &[&number[..], &street, more].concat());
+        let house = |id, x, more: &[(&str, &str)]| node(id, x, &[&number[..], &street, more].concat());
         let place = ("addr:place", "Dvorce");
-        let mut state: BTreeMap<_, _> = [city, house(2, &[])].map(|o| (o.id(), o)).into();
+        let mut state: BTreeMap<_, _> = [city, house(2, 0, &[])].map(|o| (o.id(), o)).into();
         let settings = Settings { home: "cz" };
         let (at, clean) = (folder("in-place".into()), folder("in-place-clean".into()));
         let mut store = built(&state, &at, &settings);
@@ -2352,12 +2362,19 @@ mod tests {
         };
         assert_eq!(records(&store), ["Hlavní 123/5, -", "Brno 123, -"]);
         let changes = [
-            (house(2, &[place]), ["Hlavní 123/5, -", "Dvorce 123, -"]),
-            // a neighbour gives the town a postcode: both records get it
-            (house(3, &[place, ("addr:postcode", "602 00")]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
-            // the neighbour says which part of the town it is
-            (house(2, &[]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
-            (house(2, &[place, ("addr:postcode", "603 00")]), ["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"]),
+            (house(2, 0, &[place]), ["Hlavní 123/5, -", "Dvorce 123, -"]),
+            // a house 870 m away gives the town a postcode: both records get it
+            (
+                house(3, 120_000, &[("addr:postcode", "602 00")]),
+                ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"],
+            ),
+            (house(2, 0, &[]), ["Hlavní 123/5, 602 00", "Brno 123, 602 00"]),
+            // a neighbour says which part of the town it is
+            (house(4, 3000, &[place]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            (
+                house(2, 0, &[place, ("addr:postcode", "603 00")]),
+                ["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"],
+            ),
         ];
         for (one, expected) in changes {
             state.insert(one.id(), one.clone());
@@ -2414,8 +2431,7 @@ mod tests {
         let both = json!({"street": "Laan", "city": names[0], "city:ru": names[1], "other": names});
         assert_eq!(address(&store), both);
         // (`addr:town` says the same)
-        let other_tag =
-            tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:town", "'s-Gravenhage")]);
+        let other_tag = tags(&[("addr:housenumber", "1"), ("addr:street", "Laan"), ("addr:town", "'s-Gravenhage")]);
         let all = [house("Den Haag"), node(2, 3000, 0, other_tag), house("'s-Gravenhage")];
         for (one, as_on_map) in all.into_iter().zip([true, false, false]) {
             state.insert(one.id(), one.clone());

@@ -85,7 +85,8 @@ That makes 141,785,172 records, 7.0 GB in the store.
 
 It has the format of Photon's dumps, one JSON object per line: a header, the names of the countries, then a line for
 each place with all its records (a house with three numbers has three). An object with two main tags has two lines.
-A Czech or Slovak house on a street mostly has two: "Kopečná 274/36" and "Staré Brno 274" (`Answer::in_place` of the address rules).
+A Czech or Slovak house on a street mostly has two addresses, "Kopečná 274/36" and "Staré Brno 274" (`Answer::in_place` of the
+address rules), and records of both in its line.
 
 What differs from a downloaded dump:
 
@@ -94,6 +95,8 @@ What differs from a downloaded dump:
   its own (`boundary=postal_code`) counts like one house
 - a postcode is in the town that most of its houses are in, as the address rules say (`postcodes::answer`). It can also be found
   with every other town that one house in 20 is in
+- the records of a house's second address have `"second": true`: the search finds the house with it, but shows a named place, and
+  what is at a point of the map, with the first
 - houses that are on the map only as a line from one number to another (`addr:interpolation`) have the line's id, and
   `"on_line": true`: the search then shows them without an id, or all of them were one place for the apps. Which numbers
   there are and where decide the address rules (`Evidence::houses_along`)

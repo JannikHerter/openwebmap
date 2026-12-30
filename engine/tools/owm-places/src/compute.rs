@@ -208,7 +208,12 @@ impl Knowledge<'_> {
                 Named::Object(id) => (Some(*id), None),
                 Named::Text(name) => (None, Some(&**name)),
             };
-            addresses.push((parts(Some(place)), &second.numbers));
+            let second = (parts(Some(place)), &second.numbers);
+            // (in a village without streets that is the same)
+            let street = |parts: &Parts| parts.json().get("street").cloned();
+            if second.1 != addresses[0].1 || street(&second.0) != street(&addresses[0].0) {
+                addresses.push(second);
+            }
         }
         let own = self.views.importance(&o.thing.tags)?;
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();

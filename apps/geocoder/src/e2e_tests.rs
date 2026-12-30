@@ -1745,6 +1745,37 @@ fn czech_addresses() {
     assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
 }
 
+/// A Czech house on a street has a second address in its village, which our own records mark (`second`). The house is found with
+/// both, but a café there is one place, shown with its street, and so is what a point of the map gives.
+#[test]
+fn a_second_address_finds_the_place_of_the_first() {
+    let record = |id: u64, what: &str, address: &str, at: &str| {
+        format!(r#"{{"object_type":"N","object_id":{id},{what},{address},"postcode":"603 00","country_code":"cz","importance":0.0001,"centroid":[{at}]}}"#)
+    };
+    let line = |id: u64, what: &str, at: &str| {
+        let street = record(id, what, r#""housenumber":"274/36","address":{"street":"Kopečná","city":"Brno"}"#, at);
+        // (sorted before the street)
+        let village = record(id, what, r#""housenumber":"274","address":{"street":"Horní Ves","city":"Brno"},"second":true"#, at);
+        format!(r#"{{"type":"Place","content":[{street},{village}]}}"#)
+    };
+    let cafe = r#""osm_key":"amenity","osm_value":"cafe","address_type":"house","name":{"name":"Kavárna Slunce"}"#;
+    let house = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
+    let (_dir, e) = index_of("second", vec![line(1, cafe, "16.6,49.19"), line(2, house, "16.61,49.2")]);
+    let addresses = |query: &str, reverse: bool| -> Vec<(u64, String)> {
+        let text = |p: &Value| format!("{} {}", p["street"].as_str().unwrap(), p["housenumber"].as_str().unwrap());
+        let all = features(&e, query, reverse);
+        all.iter().map(|f| &f["properties"]).map(|p| (p["osm_id"].as_u64().unwrap(), text(p))).collect()
+    };
+    let street = |id| vec![(id, "Kopečná 274/36".to_string())];
+    assert_eq!(addresses("q=Kavárna+Slunce", false), street(1));
+    assert_eq!(addresses("lon=16.6&lat=49.19&radius=0.1&limit=5", true), street(1));
+    assert_eq!(addresses("lon=16.61&lat=49.2&radius=0.1&limit=5", true), street(2));
+    let village = addresses("q=Horní+Ves+274,+Brno", false);
+    assert!(village.contains(&street(1)[0]) && village.contains(&(2, "Horní Ves 274".into())), "{village:?}");
+    let both = addresses("q=Kopečná+274/36,+Brno", false);
+    assert!(both.contains(&street(1)[0]) && both.contains(&street(2)[0]), "{both:?}");
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
 /// take a few MB of whole lines each, and the second house is in the last, short one.

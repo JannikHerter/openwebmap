@@ -197,8 +197,8 @@ fn degrees(v: i32) -> f64 {
 }
 
 impl Head<'_> {
-    /// A record for each house number of each of its addresses, or one without for an address that has none. A place with neither
-    /// number nor name has none.
+    /// A record for each house number of each of its addresses, or one without for an address that has none. Those after the first
+    /// address are marked (`second`). A place with neither number nor name has none.
     pub fn line(&self, addresses: &[(Parts, &Vec<String>)]) -> Option<Value> {
         let mut name: Map<String, Value> = Map::new();
         for (l, n) in local_names(self.row.name.iter().map(|(k, v)| (&**k, &**v))) {
@@ -241,8 +241,11 @@ impl Head<'_> {
             }
         }
         let mut all = vec![];
-        for (parts, numbers) in addresses {
+        for (i, (parts, numbers)) in addresses.iter().enumerate() {
             let mut one = one.clone();
+            if i > 0 {
+                one["second"] = true.into();
+            }
             let address = parts.json();
             if !address.is_empty() {
                 one["address"] = address.into();

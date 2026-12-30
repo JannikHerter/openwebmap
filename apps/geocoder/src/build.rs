@@ -282,6 +282,9 @@ const R_HOUSE: u8 = b'H';
 /// `place_id` and the way of a street
 const R_WAY: u8 = b'P';
 
+/// `HnTmp::place` of a house's second address: no document, and no point of its own for reverse lookups, which find the first
+const SECOND: u64 = u64::MAX - 1;
+
 fn put_house(out: &mut Vec<u8>, hn: &str, p: &Place, place: Option<u64>, addr: u32) {
     out.push(R_HOUSE);
     wire::put_str(out, hn);
@@ -710,6 +713,8 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
         };
+        // the last record that isn't another address of the one before
+        let mut first = None;
         for (k, item) in items.into_iter().enumerate() {
             match item {
                 Item::Other => {}
@@ -723,7 +728,11 @@ impl<'a> Parser<'a> {
                 }
                 Item::Place(mut p) => {
                     self.s.extra_names.visit(&mut p, line_no, k);
-                    self.place(*p, place_id(line_no, k))?;
+                    let id = place_id(line_no, k);
+                    if !p.second {
+                        first = Some(id);
+                    }
+                    self.place(*p, id, first.filter(|f| *f != id))?;
                 }
             }
         }
@@ -749,7 +758,8 @@ impl<'a> Parser<'a> {
         Ok(self.addresses.get(&key))
     }
 
-    fn place(&mut self, mut p: Place, id: u64) -> io::Result<()> {
+    /// `first`: of a place's second address the document with its first one.
+    fn place(&mut self, mut p: Place, id: u64, first: Option<u64>) -> io::Result<()> {
         let named = !p.names.is_empty();
         // unnamed shops, ATMs … with an address: documents too (found by category and reverse
         // lookups, like in Photon); plain houses stay house numbers only
@@ -757,7 +767,7 @@ impl<'a> Parser<'a> {
             && p.housenumber.is_some()
             && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
         let facility = facilities::id(&p.osm, &p.key, &p.value);
-        if let Some(fid) = facility {
+        if let Some(fid) = facility.filter(|_| first.is_none()) {
             self.out.facilities.push((fid, id, facilities::public(&p.value, &p.extra)));
         }
         let is_doc = named || poi || facility.is_some();
@@ -777,7 +787,7 @@ impl<'a> Parser<'a> {
         let way_key = way.then(|| key(&mut self.norm, &p.names["default"]));
         if let (Some((hn, _)), Some(key)) = (houses, &hn_key) {
             // a named place at this address: the house number is that place
-            let place = (is_doc && !way).then_some(id);
+            let place = (is_doc && !way).then_some(first.unwrap_or(id)).or(first.and(Some(SECOND)));
             // one record per number of "1;3" / "1,3" lists (PhotonDocAddressSet)
             for one in hn.split([';', ',']).map(str::trim).filter(|s| !s.is_empty() && s.len() < 20) {
                 self.buf.clear();
@@ -788,6 +798,7 @@ impl<'a> Parser<'a> {
         } else if p.housenumber.is_some() && !named {
             self.out.dropped += 1;
         }
+        let is_doc = is_doc && first.is_none();
         if is_doc {
             let kv = format!("{}={}", p.key, p.value);
             if named || poi {
@@ -1443,7 +1454,7 @@ impl Group {
                 let rec = HnRec {
                     lon: store::enc_coord(h.lon),
                     lat: store::enc_coord(h.lat),
-                    osm: if h.place.is_some() { store::HN_DOC_UNLINKED } else { h.osm },
+                    osm: if h.place.is_some_and(|p| p != SECOND) { store::HN_DOC_UNLINKED } else { h.osm },
                     hn: hb,
                     postcode,
                     parts: if h.ld == (0, 0) { 0 } else { self.ld.get(&h.ld) + 1 },
@@ -1576,7 +1587,8 @@ impl<'a> HouseList<'a> {
         Ok(())
     }
 
-    fn next(&mut self) -> io::Result<HnRec> {
+    /// The next house number, and whether reverse lookups find it (a named place has its own point).
+    fn next(&mut self) -> io::Result<(HnRec, bool)> {
         while self.at >= self.groups[self.partition].houses {
             *self = HouseList::open(self.groups, self.strings, self.ld, self.places, self.partition + 1)?;
         }
@@ -1594,14 +1606,15 @@ impl<'a> HouseList<'a> {
         if r.parts != 0 {
             r.parts = self.ld[self.partition][r.parts as usize - 1] + 1;
         }
-        if let Some((_, place)) = self.link.filter(|l| l.0 == self.at) {
+        let link = self.link.filter(|l| l.0 == self.at);
+        if let Some((_, place)) = link {
             if let Ok(i) = self.places.binary_search_by_key(&place, |p| p.0) {
                 r.osm = store::HN_DOC | self.places[i].1 as u64;
             }
             self.next_link()?;
         }
         self.at += 1;
-        Ok(r)
+        Ok((r, link.is_none()))
     }
 }
 
@@ -2018,9 +2031,8 @@ fn pack_houses(
     while at < end {
         block.clear();
         for i in at..total.min(at + block_size) {
-            let r = list.next()?;
-            // (a named place has its own point)
-            if r.osm != store::HN_DOC_UNLINKED && store::hn_doc(r.osm).is_none() {
+            let (r, found) = list.next()?;
+            if found {
                 put_point(points, r.lon, r.lat, store::REV_HN | i as u32)?;
             }
             block.push(r);
@@ -2244,7 +2256,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
         let (n_names, mut added) = (extra_names.len(), 0u64);
         for p in extra_names.missing() {
             added += 1;
-            parser.place(p, place_id(n_lines + added_facilities + added, 0))?;
+            parser.place(p, place_id(n_lines + added_facilities + added, 0), None)?;
         }
         parsed.push(parser.finish()?);
         log(
