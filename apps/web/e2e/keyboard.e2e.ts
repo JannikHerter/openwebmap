@@ -53,8 +53,16 @@ test("the map by keyboard: numbers open what is drawn, keys zoom, open the menu 
   await page.keyboard.press("Minus");
   await expect(announcement).toContainText("Zoom 16.", { timeout: 10_000 });
 
+  // In landscape the menu can be taller than the space on either side of the point.
+  await page.setViewportSize({ width: 896, height: 414 });
   await page.keyboard.press("Shift+F10");
   await expect(page.getByRole("button", { name: "Directions from here" })).toBeFocused();
+  const actions = page.locator(".context-menu button");
+  await actions.first().click({ trial: true }); // above the search chips
+  const count = await actions.count();
+  for (let i = 1; i < count; i++) await page.keyboard.press("Tab");
+  await expect(actions.last()).toBeFocused();
+  await expect(actions.last()).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Escape");
   await expect(canvas).toBeFocused();
 
