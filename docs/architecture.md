@@ -307,7 +307,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   as the count to begin with; a trip along a GPX track always does that. Simulated drives aren't
   stored. On the web the tab that navigates holds a Web Lock, which the browser frees when the
   tab is gone: a second tab neither asks about nor overwrites its trip. A shared link is shown
-  instead of the question, which then waits for the next start.
+  instead of the question, which then waits for the next start. The address and the history keep what
+  was planned on that page before, not the continued trip: a stop added on the way is in neither.
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
