@@ -139,6 +139,27 @@ it("shows the operators' notices with the timetables that require them", () => {
   }
 });
 
+it("says what the Bus Open Data Service asks of apps that use it, in each language", () => {
+  const bods = {
+    credit: "Department for Transport, Bus Open Data Service",
+    licence: "OGL-UK-3.0",
+    country: "gb",
+    updated: "2026-12-28",
+  };
+  const said = new Set<string | undefined>();
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    // (the eleven regional files: once)
+    const page = creditsPage([bods, { ...bods }], lang);
+    const notices = page.match(/<p>[^<]*Bus Open Data Service[^<]*OpenWebMap[^<]*<\/p>/g) ?? [];
+    expect(notices).toHaveLength(1);
+    said.add(notices[0]);
+    expect(page).toContain('datetime="2026-12-28"');
+    expect(creditsPage(FEEDS, lang)).not.toContain("Bus Open Data Service");
+  }
+  expect(said.size).toBe(6);
+  expect(creditsPage([bods], "en")).toContain("cannot warrant its accuracy or quality");
+});
+
 it("shows the latest served live file alongside the publisher, separately from the timetable day", () => {
   const listing = { id: "pl-city", credit: "Transit", updated: "2026-12-02" };
   const page = creditsPage(

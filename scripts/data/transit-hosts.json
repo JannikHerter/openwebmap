@@ -7,5 +7,9 @@
     "downloads": 1,
     "retries": 1,
     "why": "Belgium's portal: 100 requests a day and 10 a minute without an account, failed ones and our trials included (docs/data-sources/transit.md#belgium-be)"
+  },
+  "data.bus-data.dft.gov.uk": {
+    "downloads": 1,
+    "why": "Great Britain's files, up to 300 MB each. On 2026-12-28 it gave error pages instead of files for a while, with two at once and with one: asked gently"
   }
 }

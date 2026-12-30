@@ -702,7 +702,7 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
 |---|---|---|
 | Initial groups | DE 1, 4,732 · CH and LI 1, 1,768 · NL 1, 1,075 · LU 1, 33 · CZ 3, 199 (Prague, Brno, Plzeň) · FR 376, at most 3,900 _(estimate)_ (without Paris) · coaches 2, 29 · SK 1, 46 · SI 1, 13 · HR 1, 128 · RS 3, 109 · AL 1, 28 · LV 1, 0.2 · IS 1, 29 · FI 1, 2,206 · NO 1, 907 · SE 1, 424 · IE 2, 573 · AT 1, 17 (ÖBB) · ES 10, 641 · PT 2, 1,637 · IT 7, 799 · PL 5, 351 · DK 1, 204 · LT 1, 87 · BG 1, 62 (Sofia) · CY 7, 44 · RO 2, 1.1 (through [our server](data-sources/transit.md#romania-ro)) | 436 feeds, at most 20.1 GB |
 | 1, what is left | LV 1 (buses: refuses GitHub's runners), 6 | 1 feed |
-| 2 | GB 12, 9,593 (buses) | 12 feeds, 9.6 GB |
+| 2 | GB 11 (buses, coaches, trams, ferries; [what is in them](data-sources/transit.md#great-britain)) | 11 feeds |
 
 - **France:** SNCF's file and those of 375 networks and operators, together less than Germany's one. Each is one more
   download that can fail in the morning. The size is by the 49.4 million rows of 409 files, at 79 bytes each as in the 285 files measured before. 33 of the 409 (Toulouse is the
@@ -715,7 +715,10 @@ below records earlier `stop_times.txt` sizes before the import's 60-day window.
   import's report doesn't name `eu-flixbus`: a file that breaks during that import, with no older copy, leaves both out until the next one. What it brings: [transit-timetable.md](data-sources/transit-timetable.md#coaches-across-borders).
 - **MOTIS' memory** (600 searches of all kinds on a runner, 2026-12-25)**:** give it 3 GB, `MOTIS_MEMORY=3g VALHALLA_MEMORY=8.5g` ([hosting.md](hosting.md)).
   With all countries in that trial it read next to nothing twice from disk. At 2.5 GB it answered as fast but read 7 GB again.
-  With only the seven small countries 2.5 GB are enough, at 2 GB it read 3.7 GB again. With Great Britain 3 GB don't do: old searches took 1.2 to 1.6 times the CPU.
+  With only the seven small countries 2.5 GB are enough, at 2 GB it read 3.7 GB again. With Great Britain (2026-12-28, 1,630 searches on a runner, with live data)
+  3 GB still do: MOTIS' own memory grew from 0.8 to 1.0 GB and 0.3 GB were read again. But the searches elsewhere took 1.1 to 1.2 times the CPU, coaches 1.3 to 1.5 times.
+  With lower bounds that end 60 minutes beyond the closest start (2026-12-29, 330 searches with live data on three runners) searches that don't end in Great
+  Britain take 1.02 times the CPU of today's: the median is a little faster, the slowest 5 % are up to 17 % slower (up to 9 % when each pair of places counts once). The whole stack passes the load test at 5 times the busiest minute.
 - **To add a group:** its codes in `TIMETABLES`, `node scripts/data/transit-credits.ts` (the publishers the apps name), and the countries
   in the apps' coverage lists (`apps/web/src/transit/coverage.ts`, Android's `TransitCoverage.kt`), also in the list of gaps there if big parts are missing.
   Run `node scripts/data/coverage.ts` and deploy the changes before the next daily import. Until then the server refuses the whole upload if a new

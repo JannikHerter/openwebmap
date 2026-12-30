@@ -81,4 +81,16 @@ class TransitCoverageTest {
         assertEquals("pt" to TransitGap.NO_TRAINS_OR_METROS, partialTransitCoverage(listOf(madrid, lisbon)))
         assertEquals("fr" to TransitGap.SOME, partialTransitCoverage(listOf(paris, madrid)))
     }
+    @Test
+    fun saysForTheUnitedKingdomThatItsTrainsAreMissing() {
+        val belfast = LngLat(-5.9301, 54.5973)
+        val cities = listOf(LngLat(-0.1276, 51.5072), LngLat(-3.1883, 55.9533), LngLat(-3.1791, 51.4816), belfast)
+        val gap = "gb" to TransitGap.NO_TRAINS_OR_NORTHERN_IRELAND
+        for (p in cities) {
+            assertEquals(null, outsideTransitCoverage(listOf(p)))
+            assertEquals(gap, partialTransitCoverage(listOf(p)))
+        }
+        assertEquals(gap, partialTransitCoverage(listOf(LngLat(-6.2471, 53.3532), belfast)))
+        assertEquals(gap, partialTransitCoverage(listOf(LngLat(2.3522, 48.8566), cities[0])))
+    }
 }

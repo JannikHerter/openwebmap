@@ -260,8 +260,8 @@ test("by public transport: no area without saying why", async () => {
   await open();
   await screen.findByText(/No stop within 20 min on foot/);
   // a country we have no timetables of
-  await open("-0.1276,51.5072&name=London");
-  await screen.findByText(/United Kingdom: public transport is not available yet/);
+  await open("32.8597,39.9334&name=Ankara");
+  await screen.findByText(/Türkiye: public transport is not available yet/);
   answer = () => ({ type: "FeatureCollection", features: [], none: "no-departures" });
   await open();
   await screen.findByText(/nothing leaves near here in this hour/);

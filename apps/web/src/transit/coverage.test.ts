@@ -98,6 +98,32 @@ describe("outsideTransitCoverage", () => {
     expect(partialTransitCoverage([paris, madrid])).toEqual({ country: "fr", gap: "some" });
   });
 
+  it("says for the United Kingdom that its trains are missing", () => {
+    const gap = { country: "gb", gap: "noTrainsOrNorthernIreland" };
+    for (const p of [
+      [-0.1276, 51.5072], // London
+      [-3.1883, 55.9533], // Edinburgh
+      [-3.1791, 51.4816], // Cardiff
+      [-5.9301, 54.5973], // Belfast
+    ] as const) {
+      expect(outsideTransitCoverage([[p[0], p[1]]])).toBeUndefined();
+      expect(partialTransitCoverage([[p[0], p[1]]])).toEqual(gap);
+    }
+    // Dublin to Belfast, and before a country with only some timetables
+    expect(
+      partialTransitCoverage([
+        [-6.2471, 53.3532],
+        [-5.9301, 54.5973],
+      ]),
+    ).toEqual(gap);
+    expect(
+      partialTransitCoverage([
+        [2.3522, 48.8566],
+        [-0.1276, 51.5072],
+      ]),
+    ).toEqual(gap);
+  });
+
   it("knows Austrian cities", () => {
     for (const p of [
       [16.3725, 48.2083], // Wien

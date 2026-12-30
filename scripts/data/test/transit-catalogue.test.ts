@@ -138,6 +138,10 @@ describe("transit-feeds.jsonl", () => {
       ),
       ..."es-madrid-interurban es-madrid-rail es-malaga es-mallorca es-metro-bilbao".split(" "),
       ..."es-renfe es-renfe-cercanias es-valencia eu-blablacar-bus eu-flixbus fi".split(" "),
+      ..."gb-east-anglia gb-east-midlands gb-london gb-north-east gb-north-west gb-scotland".split(
+        " ",
+      ),
+      ..."gb-south-east gb-south-west gb-wales gb-west-midlands gb-yorkshire".split(" "),
       ..."hr-gradski-parking hr-hz hr-zagreb hu-bkk hu-mor ie ie-ferries is it-bologna it-calabria".split(
         " ",
       ),
@@ -172,8 +176,8 @@ describe("transit-feeds.jsonl", () => {
         " ",
       ),
       "pt-carris-metropolitana",
-      "merged 384",
-      "prepare 477",
+      "merged 395",
+      "prepare 499",
     ]);
     expect(ids.filter((id) => id.startsWith("fr-")).length).toBeGreaterThan(300);
     for (const id of ["de", "nl", "lu", "ch"]) {

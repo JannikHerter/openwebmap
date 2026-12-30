@@ -89,6 +89,7 @@
   "transitNoTrains": "{country}: tarifeleri bizde olmadığı için burada trenlerin çoğu eksik. Hiçbiri gösterilmese de bir tren olabilir. Şimdilik yalnızca bazı şehir ve bölgelerin yerel ulaşımı dahil, bir kısmı yalnızca önümüzdeki günler için.",
   "transitNoTrainsOrMetros": "{country}: tarifeleri bizde olmadığı için burada trenlerin çoğu ve bazı şehirlerin metrosu eksik. Hiçbiri gösterilmese de bir tren veya metro olabilir. Şimdilik yalnızca bazı şehir ve bölgelerin yerel ulaşımı dahil, bir kısmı yalnızca önümüzdeki günler için.",
   "transitNoTrainsOrWarsawMetro": "{country}: Birçok tren ve Varşova metrosu burada eksik. Bazı POLREGIO seferleri ve birkaç şehir ve bölgenin yerel ulaşımı dahil, bazen yalnızca önümüzdeki birkaç gün için.",
+  "transitNoTrainsOrNorthernIreland": "{country}: tarifeleri bizde olmadığı için burada trenler ve Kuzey İrlanda'nın otobüsleri eksik. Hiçbiri gösterilmese de bir tren olabilir. İngiltere, İskoçya ve Galler'in otobüsleri, tramvayları ve metroları dahil.",
   "transitNoCities": "{country}: trenlerin çoğu dahil, ancak birçok şehir ve bölgenin otobüs, tramvay ve metroları henüz eksik. Gösterilenlerden daha iyi bir bağlantı olabilir.",
   "routeError": "Güzergâh hesaplama şu anda kullanılamıyor.",
   "transitError": "Toplu taşıma planlaması şu anda kullanılamıyor.",

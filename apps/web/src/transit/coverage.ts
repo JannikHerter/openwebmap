@@ -36,12 +36,14 @@ const TIMETABLES: ReadonlySet<string> = new Set([
   "ee",
   "mc",
   "ro",
+  "gb",
 ]);
 
 /**
  * What the open timetables of a country lack: most trains (`noTrains`: a trip by bus must not look
  * as if there were no train; `noTrainsOrMetros`: some cities' metros too; `noTrainsOrWarsawMetro`
- * names the one that Warsaw's file lacks), many cities' and regions' buses, trams and
+ * names the one that Warsaw's file lacks, `noTrainsOrNorthernIreland` the part of the United Kingdom
+ * without any), many cities' and regions' buses, trams and
  * metros (`noCities`), or a bit of all
  * (`some`: only single regions, cities or operators).
  */
@@ -49,6 +51,7 @@ export type TransitGap =
   | "noTrains"
   | "noTrainsOrMetros"
   | "noTrainsOrWarsawMetro"
+  | "noTrainsOrNorthernIreland"
   | "noCities"
   | "some";
 /** What to say about it. */
@@ -56,6 +59,7 @@ export const TRANSIT_GAP_TEXTS: Record<TransitGap, MessageKey> = {
   noTrains: "transitNoTrains",
   noTrainsOrMetros: "transitNoTrainsOrMetros",
   noTrainsOrWarsawMetro: "transitNoTrainsOrWarsawMetro",
+  noTrainsOrNorthernIreland: "transitNoTrainsOrNorthernIreland",
   noCities: "transitNoCities",
   some: "transitIncomplete",
 };
@@ -63,6 +67,7 @@ export const GAPS: ReadonlyMap<string, TransitGap> = new Map([
   ["pt", "noTrainsOrMetros"],
   ["it", "noTrainsOrMetros"],
   ["pl", "noTrainsOrWarsawMetro"],
+  ["gb", "noTrainsOrNorthernIreland"],
   ["hr", "noCities"],
   ["rs", "noTrains"],
   ["bg", "noTrains"],
