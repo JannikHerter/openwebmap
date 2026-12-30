@@ -685,34 +685,41 @@ function StickySummary({ children }: { children: ReactNode }) {
 function OptimizeStops() {
   const state = useAppState();
   const { waypoints, mode, options } = state;
-  const basedOn = waypoints.length >= 4 ? tripKey(state) : "";
+  // A fixed visit rules out reordering even when it doesn't change the route request.
+  const basedOn =
+    waypoints.length >= 4 && !waypoints.slice(1, -1).some((w) => isFixed(w?.visit))
+      ? tripKey(state)
+      : "";
   const dispatch = useDispatch();
   const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
+  const pending = useRef<AbortController | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset when the trip changes
-  useEffect(() => setStatus("idle"), [basedOn]);
-  if (
-    mode === "transit" ||
-    invalidTruck(mode, options) ||
-    waypoints.length < 4 ||
-    !waypoints.every(Boolean) ||
-    // the shortest order knows nothing of the times to be somewhere
-    waypoints.slice(1, -1).some((w) => isFixed(w?.visit))
-  )
+  useEffect(() => {
+    setStatus("idle");
+    return () => pending.current?.abort();
+  }, [basedOn]);
+  if (!basedOn || mode === "transit" || invalidTruck(mode, options) || !waypoints.every(Boolean))
     return null;
   const places = waypoints as Place[];
   const run = () => {
     setStatus("busy");
+    const controller = new AbortController();
+    pending.current = controller;
     optimizeStopOrder(
       places.map((p) => p.lngLat),
       mode,
       options,
+      controller.signal,
     )
       .then((order) => {
+        if (controller.signal.aborted) return;
         setStatus("idle");
         // dropped by the reducer if the stops were changed meanwhile
         if (order.some((i, n) => i !== n)) dispatch({ type: "reorderWaypoints", order, basedOn });
       })
-      .catch(() => setStatus("failed"));
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("failed");
+      });
   };
   return (
     <>

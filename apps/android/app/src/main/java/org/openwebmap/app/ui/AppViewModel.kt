@@ -1090,6 +1090,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var suggestions = phoneSuggestions()
     private var placeJob: Job? = null
     private var routeJob: Job? = null
+    private var optimizeJob: Job? = null
 
     /** Earlier and later connections, for both lists. */
     private val transitPages = CoroutineScope(viewModelScope.coroutineContext + SupervisorJob(viewModelScope.coroutineContext.job))
@@ -1397,6 +1398,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun stopPreview() {
         modeComparison = null
         routeJob?.cancel()
+        optimizeJob?.cancel()
         transitPages.coroutineContext.cancelChildren()
         rentalJob?.cancel()
         modeTimesJob?.cancel()
@@ -3530,7 +3532,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.update {
                     it.withoutServerList().copy(
                         routes = if (interrupted) emptyList() else it.routes,
-                        routeServer = null, routeWarnings = null, along = null,
+                        routeServer = null, routeWarnings = null, along = null, optimizeLoad = Load.IDLE,
                         rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
                         transitSearch = it.transitSearch?.let { search ->
                             fun TransitPlan.withoutPages() = copy(earlierCursor = null, laterCursor = null)
@@ -4791,6 +4793,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         if (index !in s.via.indices || s.via[index].visit == visit) return
         // (an order being looked up is of the trip before)
+        optimizeJob?.cancel()
         _ui.update { it.copy(via = it.via.mapIndexed { i, stop -> if (i == index) stop.copy(visit = visit) else stop }, optimizeLoad = Load.IDLE) }
         // the walk and the ride take as long whenever they go, and a time to be there by moves a
         // departure only on the way to an arrival: nothing to ask the router
@@ -4819,25 +4822,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun optimizeStops() {
         val s = _ui.value
-        val to = s.to ?: return
         if (s.via.size < 2 || prefs.value.transit || s.optimizeLoad == Load.LOADING) return
-        val start = s.from?.lngLat ?: s.routesFrom ?: s.route?.shape?.firstOrNull() ?: return
+        fun UiState.points(): List<LngLat>? {
+            val start = from?.lngLat ?: routesFrom ?: route?.shape?.firstOrNull() ?: return null
+            val end = to?.lngLat ?: return null
+            return listOf(start) + via.map { it.lngLat } + end
+        }
+        val points = s.points() ?: return
         _ui.update { it.copy(optimizeLoad = Load.LOADING) }
-        viewModelScope.launch {
+        optimizeJob = viewModelScope.launch {
             val order = try {
-                c.router.optimizeStopOrder(listOf(start) + s.via.map { it.lngLat } + to.lngLat, prefs.value.mode, routing)
+                c.router.optimizeStopOrder(points, prefs.value.mode, routing)
             } catch (_: RoutingException) {
                 null
             }
-            // A new charging estimate belongs to the same trip. Keep it when applying the order.
-            val current = _ui.value.via
-            fun stops(via: List<Place>) = via.map { it.copy(plannedChargingMinutes = 0) }
-            if (stops(current) != stops(s.via) || _ui.value.to != to) return@launch
+            // A new route request or visit edit cancels this job, even if the stops are the same.
+            ensureActive()
+            // A pending location fix can also move an endpoint while the router works.
+            val trip = _ui.value
+            if (trip.points() != points) {
+                _ui.update { it.copy(optimizeLoad = Load.IDLE) }
+                return@launch
+            }
             // (start and destination stay where they are, or the answer is no use)
             if (order == null || order.first() != 0 || order.last() != order.lastIndex) {
                 _ui.update { it.copy(optimizeLoad = Load.ERROR) }
                 return@launch
             }
+            // Reorder the current stops to keep any new charging estimates.
+            val current = trip.via
             val via = order.drop(1).dropLast(1).map { current[it - 1] }
             _ui.update { it.copy(optimizeLoad = Load.IDLE, via = via) }
             if (via != current) loadRoutes(keepShown = true)
@@ -5390,6 +5403,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val destination = s.to ?: return
         val server = c.settings.serverUrl
         routeJob?.cancel()
+        optimizeJob?.cancel()
         transitPages.coroutineContext.cancelChildren()
         incidentsJob?.cancel()
         warningsJob?.cancel()
