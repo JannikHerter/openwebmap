@@ -594,14 +594,17 @@ build() {
     echo "    realtime index unavailable" >&2
     rm -f "$calls"
   fi
-  # Only the DELFI folder used for this import. No stale exits on a build without it.
-  local exits="$T/build/data/station-exits.json" de="$T/build/feeds/de"
+  # The stations' exits and the ways to the platforms, only from the folders used for this import.
+  local exits="$T/build/data/station-exits.json" id folder with_ways=()
   rm -f "$exits"
-  if [[ " ${CONFIG_DATASETS[*]} " == *" de "* && -f "$de.from" && -s "$de/pathways.txt" ]]; then
-    if ! python3 -I "$ROOT/scripts/data/transit-exits.py" "$de" >"$exits"; then
-      echo "    could not read DELFI station exits, leaving them out" >&2
-      rm -f "$exits"
-    fi
+  for id in "${CONFIG_DATASETS[@]}"; do
+    folder="$T/build/feeds/$id"
+    if [[ -f "$folder.from" && -s "$folder/pathways.txt" ]]; then with_ways+=("$id=$folder"); fi
+  done
+  if ((${#with_ways[@]})) &&
+    ! python3 -I "$ROOT/scripts/data/transit-exits.py" "${with_ways[@]}" >"$exits"; then
+    echo "    could not read the stations' exits, leaving them out" >&2
+    rm -f "$exits"
   fi
   # Optional, like the forecast on a ride. Never carry yesterday's index into a new
   # build or let a missing forecast prevent the timetables from going live.

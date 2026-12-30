@@ -253,8 +253,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             )
         }
         if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
-        val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
-        ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
+        ModeTabs(prefs, ui, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
@@ -1158,9 +1157,17 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
  * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
  */
 @Composable
-private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boolean, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
-    fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
+    val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val partWay = stringResource(R.string.modePartWay)
+    fun timeOf(key: String): String? {
+        val time = ui.modeTimes[key] ?: return if (key in ui.modeTimes) "–" else null
+        // Ignore the points used to shape a loop. A GPS start counts even while the route is loading.
+        if (comparing && time.missed.any { it == 0 || stops.getOrNull(it) != null }) return partWay
+        return formatDuration(time.seconds, strings)
+    }
     // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
     val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
@@ -1415,9 +1422,9 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         }
         AlongName(vm, along)
         val note = when {
-            along?.load != Load.DONE -> null
+            along?.load != Load.DONE || along.places.isEmpty() -> null
             !along.complete -> stringResource(R.string.alongPartial)
-            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
             else -> null
         }
         note?.let {
@@ -1428,6 +1435,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
             along.load == Load.ERROR ->
                 StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
+            along.places.isEmpty() && !along.complete -> StatusRow(stringResource(R.string.alongPartial), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS

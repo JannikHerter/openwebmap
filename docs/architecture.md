@@ -99,9 +99,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
 - **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
-  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes and the best order of stops the apps send
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes, meeting points and the best order of stops the apps send
   `search_filter.exclude_ferry` with every stop, but not where someone is while on the way, nor where a detour leaves the route: that can be on
-  a ferry. Matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
+  a ferry. Detour matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
   misses by 5 km or more (`NO_ROAD_M`) gets "no route", unless a closure is the reason: Kaliningrad was routed from a road 33 km away. In a
   served country the nearest road stays the answer at any distance: a hut, a glacier. So it does for a stop in between, with the note about
   its last metres below, and for a round trip's points, which can be at sea.
@@ -200,8 +200,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
     counts as done.
   - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
-  (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
-  line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
+  (`directions_type: none`, 1–5 kB). Each leg still has its line. If the route misses the start,
+  a requested stop or the destination by at least 200 m, the tab says "Part way". Opening it
+  shows the route's duration and the distance to the missed stop. The comparison then uses the
+  full route. With the car tab open, a bike trip of 20 km or more (straight line) is asked for
+  in full instead, exactly as the Bike tab asks when it opens: the router
   takes 0.3 s to a few seconds for it, and opening the tab then uses that answer, or joins the search while
   it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
   the gateway, so the opened tab then also asks without queueing, takes the first answer and
@@ -297,7 +300,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track. “Original GPX track” draws each recorded segment as a separate line in file order,
+  GPX track. When the matrix has no meeting place everyone can drive to, both apps check
+  up to three missing drives with direct routes. A place needs a journey for everyone,
+  each starting and ending less than 200 m from its pins.
+  “Original GPX track” draws each recorded segment as a separate line in file order,
   including overlaps. The distance sums those lines and excludes gaps. Viewing the file is local
   and has no routing distance limit.
   Only when the user asks for directions does the app match a track to roads (`trace_route`).
@@ -780,6 +786,10 @@ At zoom 4 and below a position gives no location score. It says the country (pla
 0.25, well-known ones nothing) and how far away a short name is (the third rule). The apps ask their
 "anywhere" request that way, with the map's centre to 0.1°.
 
+A city that it has first leads the list. Photon has no type for the municipality of many cities ("other": most of
+Poland's), while a village is a "city": the apps read such an area (`boundary=administrative`) as a city too, or
+"Łódź" would be a village 290 km away.
+
 The apps put its best-known answer first only when nothing near the map is called what was typed
 (`mergeResults`). When its name only begins so ("hno" → Hnojné in Slovakia), anything called so within
 100 km comes first ("HNO-Arzt Ehingen"); with none, it is the landmark being typed ("eiffelt"). The same
@@ -853,7 +863,11 @@ quarter (except for exact names), so that nearby places come before well-known f
 Duplicates: Photon's `StreetDupesRemover`, the same OSM object under two tags, and ways or
 areas of one feature (same name and class — street, waterway, railway, place/boundary, land
 use, water …) within 1 km of each other or of the other's extent are shown once; further
-candidates in selection order fill the freed places. A street merged from several ways is
+candidates in selection order fill the freed places. A county, state or country and a town of its name in it
+are two results (Pisa, the city and the province), unless the town fills the area. The town comes before the
+county or state (`town_first`): the name means the city, and the middle of the province is 30 km away. Not one
+that is much less important than the area: Doubs is the département, not a village on the same river. A street
+merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
 district, or the municipality of its village (not just its county or state), gives it a bonus
 (for the municipality a smaller one: the house in the town itself comes first), and results of the

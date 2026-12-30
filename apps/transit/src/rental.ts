@@ -1,5 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess } from "./access.ts";
+import { extraInside } from "./exits.ts";
 import type { Circle, GbfsStore, GbfsView } from "./gbfs/store.ts";
 import type { Pickup, ReturnStation } from "./gbfs/types.ts";
 import { distanceM, type LatLon, nearDistanceM, swapLatLon } from "./geo.ts";
@@ -203,6 +204,10 @@ function treePath(tree: TreePaths, reach: Reach, point: LatLon): Path {
     shape: async () => tree.path(reach, point),
   };
 }
+
+/** A walk to or from a platform, with what the way inside the station takes more. */
+const withInside = (path: Path, insideS: number): Path =>
+  insideS ? { ...path, timeS: path.timeS + insideS } : path;
 
 /**
  * Bike trees for one trip side, shared between points within SHARE_TREE_M of each other.
@@ -529,6 +534,16 @@ class TripPlan {
     return out;
   }
 
+  /** What the way inside the station takes more, between a stop and a place near it. */
+  private insideS(
+    { exits, reverse }: WalkAccess,
+    at: LatLon,
+    stop: MotisStop,
+    speed?: number,
+  ): number {
+    return extraInside(at, stop, exits, reverse, this.valhalla.walkSpeed, speed);
+  }
+
   // ---- start side: O → walk → pickup → ride → stop (or station → walk → stop) ----------
 
   private async startSide(
@@ -543,7 +558,19 @@ class TripPlan {
     const bikeRadius = bikeRadiusM(maxS, this.valhalla.bikeSpeed);
     const stops = await this.motis.stopsNear(walk.point, bikeRadius, signal);
     const best = new Map<string, Chain>();
-    const consider = (stop: MotisStop, c: Chain) => {
+    const consider = (stop: MotisStop, found: Chain) => {
+      // without a station the ride goes on to the exit
+      const insideS = found.station
+        ? this.insideS(walk, found.station, stop)
+        : this.insideS(walk, found.pickup, stop, this.valhalla.bikeSpeed);
+      const onFoot = { timeS: 0, distM: 0, shape: async () => straight(stop, stop) };
+      const c = insideS
+        ? {
+            ...found,
+            walk2: withInside(found.walk2 ?? onFoot, insideS),
+            totalS: found.totalS + insideS,
+          }
+        : found;
       // only where it beats walking there
       if (c.totalS > latestS(walk, stop, maxS)) return;
       if (!worthRiding(c.ride, this.valhalla.walkSpeed)) return;
@@ -678,9 +705,11 @@ class TripPlan {
       for (const stop of stops) {
         let bestEst: { id: string; est: number } | undefined;
         for (const [id, v] of viaStation) {
-          const d = distanceM(v.chain.station as ReturnStation, stop);
+          const station = v.chain.station as ReturnStation;
+          const d = distanceM(station, stop);
           if (d > NEAR_STOP_M) continue;
-          const est = v.arriveS + (d * DETOUR) / this.valhalla.walkSpeed;
+          const walkS = (d * DETOUR) / this.valhalla.walkSpeed + this.insideS(walk, station, stop);
+          const est = v.arriveS + walkS;
           if (est <= maxS && (!bestEst || est < bestEst.est)) bestEst = { id, est };
         }
         const v = bestEst && viaStation.get(bestEst.id);
@@ -990,7 +1019,8 @@ class TripPlan {
           for (const { pickup, leastS } of grid.get(`${y},${x}`) ?? []) {
             const dist = nearDistanceM(stop, pickup);
             if (dist > NEAR_STOP_M) continue;
-            const walk1S = (dist * DETOUR) / this.valhalla.walkSpeed;
+            const walk1S =
+              (dist * DETOUR) / this.valhalla.walkSpeed + this.insideS(walk, pickup, stop);
             if (walk1S + leastS <= latest)
               near.push({ pickup, dist, walk1S, leastS: walk1S + leastS, nth: near.length });
           }
@@ -1036,7 +1066,10 @@ class TripPlan {
       if (!t) return;
       targets.forEach((stop, i) => {
         const r = t.reaches[i];
-        walks.set(stop.stopId, r && treePath(t.tree, r, stop));
+        walks.set(
+          stop.stopId,
+          r && withInside(treePath(t.tree, r, stop), this.insideS(walk, p, stop)),
+        );
         if (budget < walkAll && !(r && r.snapM <= SNAP_SLACK_M))
           doubtful.push({ pickup: p, stop, snapM: r?.snapM ?? Number.POSITIVE_INFINITY });
       });
@@ -1124,11 +1157,12 @@ class TripPlan {
           late.set(stop.stopId, routed);
         }
         const r = await routed;
+        const timeS = (r?.timeS ?? 0) + this.insideS(walk, c.pickup, stop);
         const exactChain: Chain = r
           ? {
               ...c,
               walk1: {
-                timeS: r.timeS,
+                timeS,
                 distM: r.distM,
                 shape: async () =>
                   [
@@ -1137,7 +1171,7 @@ class TripPlan {
                     [c.pickup.lat, c.pickup.lon],
                   ] as Pts,
               },
-              totalS: c.totalS - c.walk1.timeS + r.timeS,
+              totalS: c.totalS - c.walk1.timeS + timeS,
             }
           : c;
         return this.chainLegs(

@@ -1074,7 +1074,7 @@ describe("long bike and walking searches nobody is waiting for", () => {
 
   it("queues the bike and walking tabs' times on a long trip, never the car's", async () => {
     const asked = answer();
-    expect((await times(far)).every((s) => s === muenster.trip.summary.time)).toBe(true);
+    expect((await times(far)).every((t) => t?.seconds === muenster.trip.summary.time)).toBe(true);
     expect(asked.map((a) => [a.costing, a.lane])).toEqual([
       ["auto", null],
       ["bicycle", "background-far"],
@@ -1269,7 +1269,7 @@ describe("opening the Bike tab after its time", () => {
   it("shows the route of the tab's time, the same as a new request's", async () => {
     const { sent, release } = router();
     release();
-    expect(await time()).toBe(trip.summary.time);
+    expect((await time())?.seconds).toBe(trip.summary.time);
     const opened = await open(fromKey as RouteOptions);
     expect(sent).toHaveLength(1);
     forgetTabRide();
@@ -1517,13 +1517,13 @@ describe("fetchModeDuration: the router's distance limits", () => {
   it("asks for a walk of 150 km in a straight line (Stuttgart → Frankfurt)", async () => {
     const { costings, times } = await asked([8.6821, 50.1109]);
     expect(costings).toEqual(["auto", "bicycle", "pedestrian"]);
-    expect(times.pedestrian).toBe(3600);
+    expect(times.pedestrian?.seconds).toBe(3600);
   });
 
   it("doesn't ask for a walk or a ride of 400 km, which the Bike tab itself would (Stuttgart → Hannover)", async () => {
     const { costings, times } = await asked([9.732, 52.3759]);
     expect(costings).toEqual(["auto"]);
-    expect(times).toEqual({ auto: 3600, bicycle: null, pedestrian: null });
+    expect(times).toEqual({ auto: { seconds: 3600, missed: [] }, bicycle: null, pedestrian: null });
   });
 
   it("names the limit of each vehicle (valhalla-limits.sh)", () => {
@@ -1583,7 +1583,9 @@ describe("the deadline of a far ride or walk", () => {
 
   it("gives the tabs' times of a far trip 45 s by bike and on foot, 15 s by car", async () => {
     const deadlines = router();
-    expect(await times(frankfurt)).toEqual(Array(3).fill(recorded.trip.summary.time));
+    expect((await times(frankfurt)).map((t) => t?.seconds)).toEqual(
+      Array(3).fill(recorded.trip.summary.time),
+    );
     expect(deadlines.sort()).toEqual([
       ["auto", 15_000],
       ["bicycle", 45_000],

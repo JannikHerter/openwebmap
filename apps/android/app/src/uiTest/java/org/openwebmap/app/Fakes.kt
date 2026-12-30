@@ -35,6 +35,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
+    /** What the search along the route answers instead of the recorded fuel stations. */
+    @Volatile
+    var alongResponse: String? = null
+
     /** A card can show its first photo and description while the rest are held. */
     @Volatile
     var galleryHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -106,6 +110,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var fuelPrices: String? = null
 
+    /** Hold a charger's answer on return to its card, or make the live feeds unavailable. */
+    @Volatile
+    var chargingReply: (suspend () -> HttpResponse)? = null
+
+    @Volatile
+    var liveDown = false
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -148,6 +159,8 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (liveDown && path in setOf("/api/places/v1/parking", "/api/places/v1/fuel", "/api/places/v1/charging")) return HttpResponse(503, "")
+        if (path == "/api/places/v1/charging") chargingReply?.let { return it() }
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
@@ -204,7 +217,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
-            path == "/api/search/along" ->
+            path == "/api/search/along" -> alongResponse ?:
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {

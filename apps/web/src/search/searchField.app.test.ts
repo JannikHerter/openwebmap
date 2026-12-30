@@ -4,6 +4,7 @@ import {
   type App,
   act,
   box,
+  click,
   fill,
   later,
   openApp,
@@ -52,6 +53,24 @@ const queries = ({ asked }: App) =>
 const results = () =>
   [...document.querySelectorAll("[role=listbox] .result-name")].map((el) => el.textContent);
 
+test("arrow keys don't point to an option when search shows only a status", async () => {
+  const search = later();
+  await openApp("/", { routes: { "/api/search/api": () => search.promise } });
+  const field = searchBox();
+  await fill(field, "Dom");
+  await screen.findByText("Searching…");
+  await press("ArrowUp");
+  expect(field.getAttribute("aria-activedescendant")).toBeNull();
+
+  await search.resolve(new Response("down", { status: 502 }));
+  await screen.findByText("Search is not available right now.");
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole("option")).toBeNull();
+  await press("ArrowDown");
+  await press("ArrowUp");
+  expect(field.getAttribute("aria-activedescendant")).toBeNull();
+});
+
 test("typing straight after choosing a start goes into the destination", async () => {
   await openApp("/?dir=;&mode=auto", {
     now: NOW,
@@ -63,8 +82,12 @@ test("typing straight after choosing a start goes into the destination", async (
   await act(async () => start.focus());
   await press("ArrowDown"); // Your location
   await press("ArrowDown"); // Kölner Dom
+  expect(start.getAttribute("aria-activedescendant")).toBe(
+    screen.getByRole("option", { name: "Kölner Dom", selected: true }).id,
+  );
   await press("Enter");
   expect(start.value).toBe("Kölner Dom");
+  expect(start.getAttribute("aria-activedescendant")).toBeNull();
   expect(document.activeElement).toBe(destination);
   await type("B");
   await tick(250);
@@ -160,6 +183,26 @@ test("the home page opens ready to type, with the suggestions closed until asked
   expect(searchBox().value).toBe("do");
   expect(results()).toEqual(["Kölner Dom"]);
 });
+
+test.each(["ArrowDown", "ArrowUp", "Enter", "click"])(
+  "%s shows which recent place Enter will open on the home page",
+  async (key) => {
+    const recent = [
+      { id: "park", name: "Rheinpark", lngLat: [6.98, 50.95] },
+      { id: "tower", name: "KölnTriangle", lngLat: [6.97, 50.94] },
+    ];
+    await openApp("/", { stored: { recent } });
+    const field = searchBox();
+    if (key === "click") await click(field);
+    else await press(key);
+    const first = screen.getByRole("option", { name: "Rheinpark" });
+    expect(first.getAttribute("aria-selected")).toBe("true");
+    expect(first.classList.contains("active")).toBe(true);
+    expect(field.getAttribute("aria-activedescendant")).toBe(first.id);
+    await press("Enter");
+    await screen.findByRole("article", { name: "Rheinpark" });
+  },
+);
 
 test("a street offers its number: the cursor goes between the street and its town", async () => {
   const app = await openApp("/", {

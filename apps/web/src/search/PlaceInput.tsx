@@ -279,6 +279,12 @@ export function PlaceInput({
     if (quietFocus) inputRef.current?.focus({ preventScroll: true });
   }, []);
 
+  function openSuggestions() {
+    // Show which suggestion Enter will choose before the user types anything.
+    if (quiet && options.length) setActive(0);
+    endQuiet();
+  }
+
   function endQuiet() {
     if (!quiet) return;
     setQuiet(false);
@@ -716,12 +722,14 @@ export function PlaceInput({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          aria-activedescendant={
+            open && active >= 0 && active <= lastIndex ? `${listId}-${active}` : undefined
+          }
           placeholder={placeholder}
           value={nearbyQuery ?? text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
-          onClick={endQuiet}
+          onClick={openSuggestions}
           onChange={(e) => {
             cancelLocation();
             onEdit?.();
@@ -796,7 +804,7 @@ export function PlaceInput({
             if (quiet && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
               // Open the suggestions first: Enter mustn't choose one nobody has seen.
               e.preventDefault();
-              endQuiet();
+              openSuggestions();
               return;
             }
             if (e.key === "ArrowDown") {

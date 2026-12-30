@@ -3,7 +3,7 @@
 import { act, fireEvent } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
-import { type App, box, click, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { type App, box, click, fill, openApp, screen, waitFor, within } from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
 import { askedRouter, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
@@ -113,6 +113,38 @@ test("a chain typed is searched by name, a kind of place by its tags", async () 
   await click(within(await along()).getByRole("button", { name: "Cafés" }));
   expect(typed.value).toBe("");
   await waitFor(() => expect(asked.at(-1)).toMatch(/^null .*amenity:cafe/));
+});
+
+test("an incomplete search with no places can be retried without typing the name again", async () => {
+  const asked: (string | null)[] = [];
+  const app = await openApp(`${TRIP}&mode=auto`, {
+    routes: {
+      ...straightRoutes(),
+      "/api/search/along": (_, { searchParams }) => {
+        const name = searchParams.get("q");
+        asked.push(name);
+        if (asked.length === 1) return { features: [], total: 0, complete: false };
+        const features = name ? [place(1, name, "shop:supermarket", HALFWAY)] : [];
+        return { features, total: features.length, complete: true };
+      },
+    },
+  });
+  const section = within(await along());
+  await fill(section.getByRole("searchbox"), "Lidl");
+  await click(section.getByRole("button", { name: "Search along route" }));
+  await section.findByText("Not all of the route could be searched.");
+  expect(section.queryByText("Nothing found close to this route.")).toBeNull();
+  expect(asked).toEqual(["Lidl"]);
+  await click(section.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(names(app)).toEqual(["Lidl"]));
+  expect(asked).toEqual(["Lidl", "Lidl"]);
+  expect(section.queryByText("Not all of the route could be searched.")).toBeNull();
+
+  // A complete search with no places really is empty.
+  await click(section.getByRole("button", { name: "Cafés" }));
+  await section.findByText("Nothing found close to this route.");
+  expect(section.queryByText("Not all of the route could be searched.")).toBeNull();
+  expect(section.queryByRole("button", { name: "Try again" })).toBeNull();
 });
 
 /** A search server without `/along`. */

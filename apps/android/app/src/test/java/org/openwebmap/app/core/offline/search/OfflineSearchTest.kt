@@ -286,6 +286,36 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a town before the province of its name`() {
+        // search.rs `a_town_before_the_province_of_its_name`
+        val region = open(File("src/test/resources/fixtures/offline/towns-and-areas.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, vararg at: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        val views = listOf(
+            emptyArray(),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "4"),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "12"),
+            arrayOf("lat" to "43.47", "lon" to "10.68", "zoom" to "12", "location_bias_scale" to "0.3"),
+        )
+        for (at in views) {
+            assertEquals(listOf("2", "1"), ids("Pisa", *at))
+            assertEquals(listOf("5", "4"), ids("Konya", *at))
+            assertEquals(listOf("6", "7"), ids("Toscana", *at))
+            assertEquals(listOf("9"), ids("Trieste", *at))
+            assertEquals(listOf("10", "11"), ids("Molise", *at))
+            assertEquals(listOf("13", "12"), ids("Isernia", *at))
+            assertEquals(listOf("13", "12"), ids("Isernua", *at))
+            assertEquals(listOf("14"), ids("Malta", *at))
+        }
+        assertEquals(listOf("1"), ids("Pisa", "layer" to "county"))
+    }
+
+    @Test
     fun `a village that the address does not have is typed`() {
         // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
         val region = open(File("src/test/resources/fixtures/offline/near-village.search.sqlite"))

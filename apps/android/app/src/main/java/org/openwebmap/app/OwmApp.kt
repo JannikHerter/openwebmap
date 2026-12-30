@@ -245,10 +245,10 @@ class AppContainer(
         traffic,
         strings::arriveAtStop,
     )
-    val charging = ChargingApi(http)
-    val parking = ParkingApi(http)
+    val charging = ChargingApi(http) { clock() }
+    val parking = ParkingApi(http) { clock() }
     val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
-    val fuel = org.openwebmap.app.core.api.FuelApi(http)
+    val fuel = org.openwebmap.app.core.api.FuelApi(http) { clock() }
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
     val transit = TransitApi(http) { strings.language }

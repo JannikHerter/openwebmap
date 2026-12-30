@@ -340,6 +340,8 @@ interface LegSummary {
 
 interface ValhallaTrip {
   speedIncomplete?: boolean;
+  /** Distances from the requested stops, measured in `request` while checking for closures. */
+  gapsM?: number[];
   legs: Array<{
     shape: string;
     /** Omitted with directions_type: "none". */
@@ -1030,6 +1032,7 @@ async function request(
     if (missing && missing !== "none") data.missingTraffic = missing.split(",");
   }
   const missed = missedBy(waypoints, data.trip);
+  data.trip.gapsM = missed;
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
   if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
@@ -2218,15 +2221,27 @@ export async function fetchPlaceDuration(
   to: LngLat,
   mode: StreetMode,
   options: RouteOptions,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
+  meeting = false,
 ): Promise<number | null> {
   if (distanceM(from, to) > routeLimitM(mode, options) || invalidTruck(mode, options)) return null;
-  const { trip } = await request([from, to], mode, options, true, "place", signal);
+  const { trip } = await request(
+    [from, to],
+    mode,
+    options,
+    true,
+    "place",
+    signal,
+    undefined,
+    [],
+    true,
+    !meeting,
+  );
   const leg = trip?.legs[0];
   if (!trip || !leg?.shape || !Number.isFinite(trip.summary.time) || trip.summary.time <= 0)
     return null;
-  // As on Android, omit walks and rides that fall short, and wheelchair trips over steps.
-  if (mode !== "auto") {
+  // A meeting time must reach both pins even by car. There's no warning about the last metres.
+  if (meeting || mode !== "auto") {
     const shape = decodePolyline(leg.shape, 6);
     const end = shape.at(-1);
     if (
@@ -2284,6 +2299,12 @@ export async function fetchDepartureDuration(
  */
 const WHOLE_RIDE_M = 20_000;
 
+/** Keep the indices of missed stops with the time, including after a tab switch. */
+export interface ModeTime {
+  seconds: number;
+  missed?: number[];
+}
+
 /** Travel time for one of the other mode tabs. The selected tab uses its full route. */
 export async function fetchModeDuration(
   waypoints: LngLat[],
@@ -2293,7 +2314,7 @@ export async function fetchModeDuration(
   when?: TransitTime,
   /** The tab that is open. */
   selected?: TravelMode,
-): Promise<number | null> {
+): Promise<ModeTime | null> {
   // Beyond the router's limit for this mode it answers 400 anyway.
   const distanceM = lineLength(waypoints);
   if (distanceM > routeLimitM(mode, options)) return null;
@@ -2323,10 +2344,13 @@ export async function fetchModeDuration(
     distanceM >= WHOLE_RIDE_M &&
     !savesData() &&
     !slowConnection();
-  const result = whole
+  const { trip } = whole
     ? await tabRide.ask(rideKey(waypoints, options), (signal) => ask("alternates", signal), signal)
     : await ask("summary", signal);
-  return result.trip?.summary.time ?? null;
+  if (!trip || !Number.isFinite(trip.summary.time)) return null;
+  // Even a summary has each leg's line. Reuse its end points without decoding it again.
+  const missed = trip.gapsM?.flatMap((gap, i) => (gap >= MISSED_STOP_M ? [i] : []));
+  return { seconds: trip.summary.time, missed };
 }
 
 /**
@@ -2361,8 +2385,8 @@ export const MAX_MATRIX_PAIRS = 100;
 
 /**
  * Seconds from each source to each target; null where the router found no way. It misses some a
- * route finds, to and from the service areas of motorways above all. `extra`: nobody waits for
- * them, so they leave a part of what this connection may ask to its routes (ADR 0030).
+ * route finds, to and from the service areas of motorways above all. Detours start and end on
+ * the route (possibly on a ferry) and leave part of this connection's share to routes (ADR 0030).
  */
 export async function travelTimes(
   sources: LngLat[],
@@ -2371,12 +2395,12 @@ export async function travelTimes(
   options: RouteOptions,
   live: boolean,
   signal?: AbortSignal,
-  extra = false,
+  detour = false,
 ): Promise<Array<Array<number | null>>> {
-  const at = ([lon, lat]: LngLat) => ({ lon, lat });
+  const at = ([lon, lat]: LngLat) => ({ lon, lat, ...(!detour && stopSearch()) });
   const res = await fetch("/api/route/sources_to_targets", {
     method: "POST",
-    headers: { "content-type": "application/json", ...(extra && { "x-owm-lane": "background" }) },
+    headers: { "content-type": "application/json", ...(detour && { "x-owm-lane": "background" }) },
     body: JSON.stringify({
       sources: sources.map(at),
       targets: targets.map(at),
@@ -2386,10 +2410,39 @@ export async function travelTimes(
     signal: withTimeout(signal),
   });
   if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
-  const data = (await res.json()) as {
-    sources_to_targets: Array<Array<{ time?: number | null }>>;
+  type Point = { lon: number; lat: number };
+  type Cell = {
+    time?: number | null;
+    begin_lon?: number;
+    begin_lat?: number;
+    end_lon?: number;
+    end_lat?: number;
   };
-  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
+  const data = (await res.json()) as {
+    sources_to_targets: Cell[][];
+    sources?: Point[];
+    targets?: Point[];
+  };
+  const rows = data.sources_to_targets;
+  if (detour) return rows.map((row) => row.map((cell) => cell.time ?? null));
+  if (rows.length !== sources.length || rows.some((row) => row.length !== targets.length))
+    throw new Error("Incomplete meeting matrix");
+  // The driving matrix gives the actual road per pair. On foot and by bike it can give only
+  // the road per pin. Don't count a trip to a distant road as reaching the meeting place.
+  const reached = (pin: LngLat, lon?: number, lat?: number) =>
+    lon != null && lat != null && distanceM(pin, [lon, lat]) < MISSED_STOP_M;
+  return sources.map((from, i) =>
+    targets.map((to, j) => {
+      const cell = rows[i]?.[j];
+      if (cell?.time == null || !Number.isFinite(cell.time) || cell.time < 0) return null;
+      const start = data.sources?.[i];
+      const end = data.targets?.[j];
+      return reached(from, cell.begin_lon ?? start?.lon, cell.begin_lat ?? start?.lat) &&
+        reached(to, cell.end_lon ?? end?.lon, cell.end_lat ?? end?.lat)
+        ? cell.time
+        : null;
+    }),
+  );
 }
 
 /**
