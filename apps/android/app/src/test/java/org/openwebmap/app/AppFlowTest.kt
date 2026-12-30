@@ -1376,6 +1376,44 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("a walk with an elevation profile and enough routes to scroll")
+    fun elevationGestureFollowsTheFirstSidewaysMoveAndYieldsToScrolling() {
+        fakeHttp().routeFixture = "route/koeln-walk-de.json"
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.9745,50.948&names=Dom%7CRheinpark&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("elevationChart")
+        val model = vm()
+        val readout = scrollToInSheet("elevationReadout")
+        val plot = scrollToInSheet("elevationPlot")
+        fun reading() = readout.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        val range = reading()
+        plot.performTouchInput { down(center) }
+        val middle = reading()
+        val dot = model.sketch.value.getValue("elevation").single()
+        plot.performTouchInput { up() }
+
+        // Hold after just one move. A second move used to bring the missing reading back.
+        plot.performTouchInput { down(Offset(width * 0.1f, center.y)) }
+        assertNotEquals(middle, reading())
+        plot.performTouchInput { moveTo(center) }
+        readout.assertTextEquals(middle)
+        assertEquals(dot, model.sketch.value["elevation"]?.single())
+        plot.performTouchInput { up() }
+        readout.assertTextEquals(range)
+        assertNull(model.sketch.value["elevation"])
+
+        val top = plot.fetchSemanticsNode().boundsInRoot.top
+        plot.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 24.dp.toPx()))
+        }
+        assertTrue(plot.fetchSemanticsNode().boundsInRoot.top > top)
+        readout.assertTextEquals(range)
+        assertNull(model.sketch.value["elevation"])
+        plot.performTouchInput { up() }
+    }
+
+    @Test
     @RecordedOnly("uses the recorded walk and its two alternatives")
     fun returningToAWalkLetsMeStartTheSecondRoute() {
         app.container.settings.update { it.copy(mode = TravelMode.WALK) }
