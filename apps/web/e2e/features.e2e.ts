@@ -444,7 +444,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
 
 // (walking, dates, credits and what is fetched ahead: src/street/street.app.test.ts)
 test("street photos: a 360° picture is drawn with WebGL, and one walks on by its arrow", {
-  tag: "@desktop",
+  tag: "@phone",
 }, async ({ page }) => {
   const C = "c0000000-0000-4000-8000-000000000000";
   const ref = (id: string, northM: number) => ({
@@ -466,9 +466,14 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
   await page.route("**/test-pano*.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
-  await page.route("**/api/places/v1/street?*", (route) =>
-    route.fulfill({ json: { picture: pano(here, { next: north }) } }),
-  );
+  const picture = pano(here, {
+    next: north,
+    takenAt: "2025-09-11",
+    related: [{ ...ref("3", 0), takenAt: "2024-06-21" }],
+    author: "Street photographer",
+    license: "CC BY-SA 4.0",
+  });
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: { picture } }));
   await page.route(`**/api/places/v1/street/${C}/${north.id}`, (route) =>
     route.fulfill({
       json: { picture: pano(north, { prev: here, url: "/test-pano-north.png" }) },
@@ -482,7 +487,16 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
   // not the flat picture for browsers without WebGL
   await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
   await ahead;
-  await dialog.getByRole("button", { name: "Walk north, 6 m" }).click();
+  // Turn the phone sideways with the browser bars up. The date and credits wrap,
+  // but the arrow must stay on the picture, clear of the header.
+  await page.setViewportSize({ width: 568, height: 289 });
+  const arrow = dialog.getByRole("button", { name: "Walk north, 6 m" });
+  const photo = await dialog.locator("canvas.street-sphere").boundingBox();
+  const box = await arrow.boundingBox();
+  expect(photo && box && box.y >= photo.y && box.y + box.height <= photo.y + photo.height).toBe(
+    true,
+  );
+  await arrow.tap();
   await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
   await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
 });
