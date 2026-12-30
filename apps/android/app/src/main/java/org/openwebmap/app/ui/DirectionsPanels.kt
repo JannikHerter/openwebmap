@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1216,7 +1217,9 @@ private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (Tr
         activeBorderColor = MaterialTheme.colorScheme.outline,
         inactiveBorderColor = MaterialTheme.colorScheme.outline,
     )
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+    // Leave room for the comparison even in the narrow side panel.
+    val padding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(IntrinsicSize.Min)) {
         TravelMode.entries.forEachIndexed { i, mode ->
             val chosen = !prefs.transit && prefs.mode == mode
             // the car tab says what drives: "Truck" with truck routing on (as the web app's)
@@ -1228,9 +1231,10 @@ private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (Tr
                 onClick = { onMode(mode) },
                 shape = SegmentedButtonDefaults.itemShape(i, count),
                 colors = colors,
+                contentPadding = padding,
                 icon = {},
                 // the chosen one is wider: its name is written out
-                modifier = Modifier.weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+                modifier = Modifier.fillMaxHeight().weight(if (chosen) 1.8f else 1f).testTag("mode-${mode.name}").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
             ) { ModeLabel(mode.icon, name, chosen, time ?: pending) }
         }
         val name = stringResource(R.string.transit)
@@ -1240,8 +1244,9 @@ private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (Tr
             onClick = onTransit,
             shape = SegmentedButtonDefaults.itemShape(count - 1, count),
             colors = colors,
+            contentPadding = padding,
             icon = {},
-            modifier = Modifier.weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
+            modifier = Modifier.fillMaxHeight().weight(if (prefs.transit) 1.8f else 1f).testTag("mode-TRANSIT").semantics { contentDescription = listOfNotNull(name, time).joinToString(", ") },
         ) { ModeLabel(R.drawable.ic_train, stringResource(R.string.transitShort), prefs.transit, time ?: pending) }
     }
 }
@@ -1255,7 +1260,7 @@ internal fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) 
             // four names don't fit a phone's width: the icons tell the others apart
             if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
     }
 }
 
