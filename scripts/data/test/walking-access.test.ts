@@ -22,6 +22,20 @@ it("only adds foot=yes to a marked walk, keeping metadata, node order and vehicl
   ).toHaveLength(1);
 });
 
+it("doesn't let mountain bike difficulty open a newly walkable path to bicycles", async () => {
+  const path = way.replace("track", "path").replace(" N", ",surface=gravel,mtb:name=Trail N");
+  for (const tag of [
+    "mtb:scale=1,mtb:scale:uphill=1",
+    "mtb:scale:imba=2",
+    "mtb:description=A%20%B",
+  ]) {
+    const rated = path.replace("Thighway", `T${tag},highway`);
+    expect(await changes(rated)).toEqual([path.replace(" N", ",foot=yes N")]);
+    const existing = rated.replace(" N", ",bicycle=yes N");
+    expect(await changes(existing)).toEqual([existing.replace(" N", ",foot=yes N")]);
+  }
+});
+
 it("requires a marked walk or a vehicle restriction on the way itself", async () => {
   for (const r of [
     "",

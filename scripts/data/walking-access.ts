@@ -101,6 +101,25 @@ export async function walkingCandidates(lines: Lines) {
   return [...ways.values()].filter((w) => w.supported);
 }
 
+// Valhalla 3.9.3 drops ways with no permitted mode in graph.lua. Once walking
+// keeps one in the graph, pbfgraphparser.cc treats even an MTB description as
+// bicycle permission. Omit those hints from the routing copy. Keep the existing
+// MTB handling on ways already routed for a vehicle (it also sets the surface).
+function allowWalking(way: Way) {
+  return way.line.replace(/ T([^ ]+)/, (_, raw: string) => {
+    const pairs = raw.split(",");
+    const routed = pairs.some((p) =>
+      /^(bicycle|vehicle|motor_vehicle|motorcar|motorcycle|moped|hgv|bus|psv|taxi)=(yes|designated|official|permissive)$/.test(
+        p,
+      ),
+    );
+    const keep = routed
+      ? pairs
+      : pairs.filter((p) => !/^mtb:(scale|scale:uphill|scale:imba|description)=/.test(p));
+    return ` T${keep.join(",")},foot=yes`;
+  });
+}
+
 export async function walkingChanges(ways: Way[], lines: Lines) {
   const allowed = new Set<number>();
   for await (const line of lines) {
@@ -113,9 +132,7 @@ export async function walkingChanges(ways: Way[], lines: Lines) {
     if (countryAt([x, y]) === "de") allowed.add(Number.parseInt(line.slice(1), 10));
   }
   // Every node must pass the checks, including at the national border.
-  return ways
-    .filter((w) => w.nodes.every((n) => allowed.has(n)))
-    .map((w) => w.line.replace(/ T([^ ]+)/, " T$1,foot=yes"));
+  return ways.filter((w) => w.nodes.every((n) => allowed.has(n))).map(allowWalking);
 }
 
 if (import.meta.main) {

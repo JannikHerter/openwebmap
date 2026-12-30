@@ -32,6 +32,13 @@ The merge stops if Osmium cannot retrieve all the requested nodes. Every node of
 the way must fall in Germany according to the shared country boundaries, which
 can be off by about 330 m. Other access values, including `private` and `no`, stay as mapped.
 
+Valhalla 3.9.3 first drops ways without a permitted mode in `graph.lua`. For the ways
+it keeps, `pbfgraphparser.cc` can grant bicycle access based on mountain-bike difficulty
+or even a description. To keep a new walking connection from also opening a bicycle
+shortcut, the routing copy omits `mtb:scale`, `mtb:scale:uphill`, `mtb:scale:imba` and
+`mtb:description` on these ways unless a vehicle mode already has explicit permission.
+On those existing routes the ratings also affect the surface Valhalla uses.
+
 The merge reads the German extract after applying closures and applies the additions
 once, after merging overlapping country extracts. It keeps the original access tags
 for vehicles, all geometry and the snapshot date. The downloaded files, OpenStreetMap
