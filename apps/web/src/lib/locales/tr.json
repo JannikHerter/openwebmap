@@ -820,6 +820,7 @@
   "sacPartT3": "T3 veya daha zor",
   "hardestPath": "En zor patika: {level}",
   "noGradedPaths": "Dereceli dağ patikası yok",
+  "modePartWay": "Kısmi",
   "routeEndsShort": "Rota hedefe {distance} kala bitiyor.",
   "routeStartsFar": "Rota başlangıç noktanızdan {distance} uzakta başlıyor.",
   "routeMissesStop": "Rota {n}. durağa {distance} mesafeden geçiyor.",

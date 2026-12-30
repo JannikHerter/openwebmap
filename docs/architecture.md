@@ -200,8 +200,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
     counts as done.
   - "Optimise stop order" isn't offered with a time on the clock: it knows only distances.
 - **The other tabs' times** come from a search of their own per tab, normally without the turns
-  (`directions_type: none`, 1–5 kB). With the car tab open, a bike trip of 20 km or more (straight
-  line) is asked for in full instead, exactly as the Bike tab asks when it opens: the router
+  (`directions_type: none`, 1–5 kB). Each leg still has its line. If the route misses the start,
+  a requested stop or the destination by at least 200 m, the tab says "Part way". Opening it
+  shows the route's duration and the distance to the missed stop. The comparison then uses the
+  full route. With the car tab open, a bike trip of 20 km or more (straight line) is asked for
+  in full instead, exactly as the Bike tab asks when it opens: the router
   takes 0.3 s to a few seconds for it, and opening the tab then uses that answer, or joins the search while
   it runs (`sharedSearch.ts`, `fetchModeDuration`). A search over 40 km may still be queued at
   the gateway, so the opened tab then also asks without queueing, takes the first answer and

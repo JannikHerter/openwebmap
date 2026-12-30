@@ -87,6 +87,7 @@ import {
   hasSteps,
   invalidTruck,
   isMotorised,
+  type ModeTime,
   optimizeStopOrder,
   type Route,
   type RouteOptions,
@@ -109,8 +110,8 @@ import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 import "./refreshRoute.css";
 
 /** The quickest of a list of connections (seconds), if any. */
-const shortest = (list: Array<{ durationS: number }>) =>
-  list.length ? Math.min(...list.map((i) => i.durationS)) : undefined;
+const shortest = (list: Array<{ durationS: number }>): ModeTime | undefined =>
+  list.length ? { seconds: Math.min(...list.map((i) => i.durationS)) } : undefined;
 
 /** `short`: the name on the mode tab (the full one is in the vehicle select). */
 const VEHICLES: Array<{ id: Vehicle; label: MessageKey; short: MessageKey }> = [
@@ -811,7 +812,7 @@ interface Trip {
   options: RouteOptions;
   when: TransitTime;
   mode: TravelMode;
-  currentS?: number;
+  current?: ModeTime;
   attempt: number;
 }
 
@@ -820,9 +821,9 @@ interface Trip {
  * "avoid tolls" replans the drive but doesn't need another train, bike or walking route.
  * Switching tabs uses the selected mode's full result, even if a preview was still loading.
  */
-function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, attempt }: Trip) {
+function useModeTime(tab: TravelMode, { points, options, when, mode, current, attempt }: Trip) {
   const selected = tab === mode;
-  const own = selected ? currentS : undefined;
+  const own = selected ? current : undefined;
   const from = points?.[0];
   const to = points?.at(-1);
   const transit =
@@ -845,11 +846,11 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
             tab === "auto" && when.time !== undefined ? [when, options.avoidPlanned] : null,
           ],
     );
-  const [answer, setAnswer] = useState<{ key: string; seconds: number | null; attempt: number }>();
+  const [answer, setAnswer] = useState<{ key: string; time: ModeTime | null; attempt: number }>();
   // Refresh retries missing times too, without discarding successful previews.
   const cached =
-    answer && answer.key === key && (answer.seconds !== null || answer.attempt === attempt)
-      ? answer.seconds
+    answer && answer.key === key && (answer.time !== null || answer.attempt === attempt)
+      ? answer.time
       : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: key represents the request for this tab
   useEffect(() => {
@@ -858,7 +859,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
       return;
     }
     if (own !== undefined) {
-      if (own !== cached) setAnswer({ key, seconds: own, attempt });
+      if (own !== cached) setAnswer({ key, time: own, attempt });
       return;
     }
     if (cached !== undefined) return;
@@ -867,7 +868,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
 
     const controller = new AbortController();
     const { signal } = controller;
-    let time: Promise<number | null>;
+    let time: Promise<ModeTime | null>;
     if (tab === "transit") {
       if (!transit) return;
       time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
@@ -878,8 +879,8 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     }
     time
       .catch(() => null)
-      .then((seconds) => {
-        if (!signal.aborted) setAnswer({ key, seconds, attempt });
+      .then((result) => {
+        if (!signal.aborted) setAnswer({ key, time: result, attempt });
       });
     return () => controller.abort();
   }, [key, selected, own, cached, attempt]);
@@ -891,14 +892,14 @@ function useModeDurations(
   options: RouteOptions,
   when: TransitTime,
   mode: TravelMode,
-  currentS: number | undefined,
+  current: ModeTime | undefined,
   attempt = 0,
 ) {
   const points =
     waypoints && waypoints.length >= 2 && waypoints.every(Boolean)
       ? waypoints.map((w) => (w as Place).lngLat)
       : undefined;
-  const trip = { points, options, when, mode, currentS, attempt };
+  const trip = { points, options, when, mode, current, attempt };
   return {
     auto: useModeTime("auto", trip),
     bicycle: useModeTime("bicycle", trip),
@@ -1059,18 +1060,21 @@ export function DirectionsPanel() {
   const { itineraries } = state;
   const shape = route?.shape;
   const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
+  const stops = useMemo(() => stopsToReach(waypoints), [waypoints]);
+  const compared = routes[choices?.fastest ?? 0];
+  const current = useMemo((): ModeTime | undefined => {
+    // During a refresh the old route can still start at the previous GPS position.
+    if (routeStatus !== "ready") return;
+    if (mode === "transit") return shortest(itineraries);
+    if (!compared) return;
+    return { seconds: compared.timeS, missed: missedStops(compared, stops).map((m) => m.index) };
+  }, [routeStatus, mode, itineraries, compared, stops]);
   const durations = useModeDurations(
     following ? undefined : waypoints,
     options,
     transitTime,
     mode,
-    // the quickest connection listed, not the next one (it may wait or go round)
-    // During a refresh the old route can still start at the previous GPS position.
-    routeStatus !== "ready"
-      ? undefined
-      : mode === "transit"
-        ? shortest(itineraries)
-        : routes[choices?.fastest ?? 0]?.timeS,
+    current,
     state.routeAttempt,
   );
   // MOTIS ignores any intermediate stops left over from driving (RouteController).
@@ -1094,11 +1098,18 @@ export function DirectionsPanel() {
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
-  const modeTimes: Partial<Record<TravelMode, number | null>> = following
+  const modeTimes: Partial<Record<TravelMode, ModeTime | null>> = following
     ? routes[0]
-      ? { [mode]: routes[0].timeS }
+      ? { [mode]: { seconds: routes[0].timeS } }
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
+  function timeOf(tab: TravelMode) {
+    const time = modeTimes[tab];
+    if (time === undefined) return "\u00a0";
+    if (time === null) return "–";
+    // A round trip's generated points only shape the loop.
+    return time.missed?.some((i) => stops[i]) ? t("modePartWay") : formatDuration(time.seconds);
+  }
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
   const { trip, onHeights } = useTripUse(electric ? route : undefined);
   const energy = useMemo(
@@ -1186,13 +1197,7 @@ export function DirectionsPanel() {
           >
             <Icon name={m.icon} />
             <span>{modeLabel(m.mode, m.label)}</span>
-            <span className="mode-time">
-              {typeof modeTimes[m.mode] === "number"
-                ? formatDuration(modeTimes[m.mode] as number)
-                : modeTimes[m.mode] === null
-                  ? "–"
-                  : "\u00a0"}
-            </span>
+            <span className="mode-time">{timeOf(m.mode)}</span>
           </button>
         ))}
       </div>

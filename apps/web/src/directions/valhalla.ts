@@ -340,6 +340,8 @@ interface LegSummary {
 
 interface ValhallaTrip {
   speedIncomplete?: boolean;
+  /** Distances from the requested stops, measured in `request` while checking for closures. */
+  gapsM?: number[];
   legs: Array<{
     shape: string;
     /** Omitted with directions_type: "none". */
@@ -1030,6 +1032,7 @@ async function request(
     if (missing && missing !== "none") data.missingTraffic = missing.split(",");
   }
   const missed = missedBy(waypoints, data.trip);
+  data.trip.gapsM = missed;
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
   if (mode === "auto" && live && timed && untimedRetry && !extra.throughClosures) {
@@ -2284,6 +2287,12 @@ export async function fetchDepartureDuration(
  */
 const WHOLE_RIDE_M = 20_000;
 
+/** Keep the indices of missed stops with the time, including after a tab switch. */
+export interface ModeTime {
+  seconds: number;
+  missed?: number[];
+}
+
 /** Travel time for one of the other mode tabs. The selected tab uses its full route. */
 export async function fetchModeDuration(
   waypoints: LngLat[],
@@ -2293,7 +2302,7 @@ export async function fetchModeDuration(
   when?: TransitTime,
   /** The tab that is open. */
   selected?: TravelMode,
-): Promise<number | null> {
+): Promise<ModeTime | null> {
   // Beyond the router's limit for this mode it answers 400 anyway.
   const distanceM = lineLength(waypoints);
   if (distanceM > routeLimitM(mode, options)) return null;
@@ -2323,10 +2332,13 @@ export async function fetchModeDuration(
     distanceM >= WHOLE_RIDE_M &&
     !savesData() &&
     !slowConnection();
-  const result = whole
+  const { trip } = whole
     ? await tabRide.ask(rideKey(waypoints, options), (signal) => ask("alternates", signal), signal)
     : await ask("summary", signal);
-  return result.trip?.summary.time ?? null;
+  if (!trip || !Number.isFinite(trip.summary.time)) return null;
+  // Even a summary has each leg's line. Reuse its end points without decoding it again.
+  const missed = trip.gapsM?.flatMap((gap, i) => (gap >= MISSED_STOP_M ? [i] : []));
+  return { seconds: trip.summary.time, missed };
 }
 
 /**

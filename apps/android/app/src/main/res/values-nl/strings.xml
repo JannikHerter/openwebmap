@@ -641,6 +641,7 @@
     <string name="sacPartT3">T3 of zwaarder</string>
     <string name="hardestPath">Moeilijkste pad: %1$s</string>
     <string name="noGradedPaths">Geen beoordeelde bergpaden</string>
+    <string name="modePartWay">Deels</string>
     <string name="routeEndsShort">De route eindigt %1$s van de bestemming.</string>
     <string name="routeStartsFar">De route begint %1$s van je vertrekpunt.</string>
     <string name="routeMissesStop">De route komt niet dichter dan %1$s bij tussenstop %2$d.</string>

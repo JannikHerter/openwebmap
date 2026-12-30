@@ -820,6 +820,7 @@
   "sacPartT3": "T3 ou plus difficile",
   "hardestPath": "Sentier le plus difficile : {level}",
   "noGradedPaths": "Aucun sentier de montagne coté",
+  "modePartWay": "Partiel",
   "routeEndsShort": "L’itinéraire s’arrête à {distance} de la destination.",
   "routeStartsFar": "L’itinéraire commence à {distance} de votre départ.",
   "routeMissesStop": "L’itinéraire passe à {distance} de l’étape {n}.",

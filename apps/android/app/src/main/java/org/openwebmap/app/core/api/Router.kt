@@ -993,6 +993,11 @@ private fun missedBy(waypoints: List<LngLat>, trip: VTrip): List<Double> = waypo
     if (at == null) 0.0 else distanceM(stop, at)
 }
 
+/** Keep the stops missed by the route whose time the tab would show, including after a tab switch. */
+data class ModeTime(val seconds: Double, val missed: List<Int> = emptyList())
+
+internal fun Route.modeTime(points: List<LngLat>) = ModeTime(timeS, missedStops(this, points).map { it.index })
+
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
 
@@ -1920,7 +1925,7 @@ class Router(
 
     /**
      * How long the trip takes by car, bike and on foot, for the mode tabs (web: valhalla.ts
-     * `fetchModeDurations`): null where a mode has no route (or the router no answer), `skip`
+     * `fetchModeDuration`): null where a mode has no route (or the router no answer), `skip`
      * (the mode whose routes are asked for anyway) left out. Each request calls [onTime]
      * as it finishes, so the tabs needn't wait for the slowest one.
      */
@@ -1930,8 +1935,8 @@ class Router(
         skip: TravelMode?,
         planned: PlannedTime? = null,
         bikeTab: BikeTab? = null,
-        onTime: suspend (TravelMode, Double?) -> Unit = { _, _ -> },
-    ): Map<TravelMode, Double?> = coroutineScope {
+        onTime: suspend (TravelMode, ModeTime?) -> Unit = { _, _ -> },
+    ): Map<TravelMode, ModeTime?> = coroutineScope {
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
         TravelMode.entries.filter { it != skip }.map { m ->
             m to async {
@@ -1944,7 +1949,11 @@ class Router(
                     request(
                         waypoints, m, options, live = carPlanned == null, alternates = if (ride == null) 0 else 2,
                         purpose = Purpose.MODE_TIME, planned = carPlanned, bikeTab = ride,
-                    ).trip?.summary?.time
+                    ).trip?.let { trip ->
+                        // Even a summary has each leg's line. The points were decoded in request.
+                        val gaps = missedBy(waypoints, trip)
+                        ModeTime(trip.summary.time, gaps.indices.filter { gaps[it] >= MISSED_STOP_M })
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {

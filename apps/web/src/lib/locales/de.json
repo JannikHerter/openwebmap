@@ -820,6 +820,7 @@
   "sacPartT3": "T3 oder schwerer",
   "hardestPath": "Schwierigster Weg: {level}",
   "noGradedPaths": "Keine bewerteten Bergwege",
+  "modePartWay": "Teilroute",
   "routeEndsShort": "Die Route endet {distance} vor dem Ziel.",
   "routeStartsFar": "Die Route beginnt {distance} von deinem Start entfernt.",
   "routeMissesStop": "Die Route kommt nur bis {distance} an Zwischenziel {n} heran.",
