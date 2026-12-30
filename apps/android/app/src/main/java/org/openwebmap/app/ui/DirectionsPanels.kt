@@ -200,7 +200,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
     }
     val sharing = ui.transitSearch?.sharing
     val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
-    // While trips with shared vehicles may still come, the phone's sheet is as high as it can get:
+    // While more trips may still come, the phone's sheet is as high as it can get:
     // it would rise with them under a short list, and the map with it.
     val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
     Column(high.verticalScroll(scroll.state).testTag("directionsPanel")) {
@@ -341,8 +341,13 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 }
                 ui.transitSearch?.plan?.noTimetable?.let { NoTimetableNote(R.string.noTimetableNear, it) }
                 if (ui.transitSearch?.preferredModesMissing == true) {
+                    val note = when {
+                        sharing == null -> R.string.transitModesUnavailable
+                        sharing.rentalsFirst -> R.string.transitModesFirst
+                        else -> R.string.transitModesUnshared
+                    }
                     Text(
-                        stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
+                        stringResource(note),
                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.bodyMedium,
                     )

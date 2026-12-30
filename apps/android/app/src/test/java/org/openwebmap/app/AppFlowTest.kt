@@ -49,6 +49,7 @@ import org.openwebmap.app.core.api.formatCost
 import org.openwebmap.app.core.api.costOf
 import org.openwebmap.app.core.api.Span
 import org.openwebmap.app.core.api.TransitFilters
+import org.openwebmap.app.core.api.usesSharing
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
@@ -4682,10 +4683,10 @@ open class AppFlowTest : AppTest() {
         assertNull(plans.last()["time"])
     }
 
-    /** The connections of a trip looked for with shared bikes; their answer waits for the returned one. */
-    private fun openTripWithSharing(): kotlinx.coroutines.CompletableDeferred<Boolean> {
+    /** One of the two answers waits for the test to release it. */
+    private fun openTripWithSharing(rentalsFirst: Boolean = false): kotlinx.coroutines.CompletableDeferred<Boolean> {
         val held = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        fakeHttp().sharingHeld = held
+        if (rentalsFirst) fakeHttp().ordinaryHeld = held else fakeHttp().sharingHeld = held
         clock("17:45")
         app.container.settings.update { it.copy(routeOptions = it.routeOptions.copy(sharing = true)) }
         launch()
@@ -4767,6 +4768,36 @@ open class AppFlowTest : AppTest() {
         waitForTag("sharingTitle")
         compose.waitForIdle()
         assertEquals(before, tops())
+    }
+
+    @Test
+    fun tripsWithoutRentalsAreStillOfferedWhenRentalTripsComeFirst() {
+        app.container.settings.update { it.copy(chances = true) }
+        val held = openTripWithSharing(rentalsFirst = true)
+        val model = vm()
+        compose.waitUntil(5_000) { model.ui.value.transitSearch?.plan?.itineraries?.firstOrNull()?.chances != null }
+        val title = app.getString(R.string.moreWithoutRentals)
+        scrollToInSheet("sharingLine").assertTextContains(title)
+        val before = top("itinerary-0")
+        val selected = model.ui.value.defaultTrip!!
+        assertTrue(selected.usesSharing)
+        held.complete(true)
+        waitForTag("shared-0")
+        compose.waitUntil(5_000) { model.ui.value.transitSearch?.sharing?.plan?.itineraries?.firstOrNull()?.chances != null }
+        assertEquals(before, top("itinerary-0"))
+        assertEquals(selected, model.ui.value.defaultTrip)
+        tap("sharingLine")
+        compose.onNodeWithTag("sharingTitle").assertTextContains(title)
+        tap("shared-0")
+        waitForTag("transitTripPanel")
+        assertFalse(model.ui.value.itinerary!!.usesSharing)
+        pressBack()
+        fakeHttp().changePlan = { it.replace("2026-11-20T", "2026-11-21T") }
+        tap("shared-later")
+        waitForTag("shared-3")
+        tap("itinerary-later")
+        waitForTag("itinerary-3")
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK", "WALK,RENTAL"), listed())
     }
 
     @Test

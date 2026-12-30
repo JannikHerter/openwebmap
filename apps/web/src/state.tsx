@@ -204,13 +204,17 @@ export interface AppState {
   /** Around the start or destination of the plan. */
   noTimetable?: TransitPlan["noTimetable"];
   /**
-   * The trips with shared vehicles come later than the others and are a list of their own below
-   * them, with its own pages. Both are in `itineraries`. Unset: there is one list.
+   * Two lists with independent pages. The first can contain both rentals and ordinary trips,
+   * so its length in `itineraries` marks the start of the second. Unset: there is one list.
    */
   sharing?: {
     status: "loading" | "ready" | "error";
+    firstCount: number;
+    rentalsFirst: boolean;
     cursors?: TransitCursors;
-    /** Pages of the first list still to be looked at for shared vehicles (transit/pages.ts). */
+    /** Ask for arrival estimates only if the second answer added trips. */
+    chances?: TransitPlan["chances"];
+    /** Pages of the first list still to be looked at for the second (transit/pages.ts). */
     behind?: { page: TransitPage }[];
   };
   /**
@@ -442,12 +446,12 @@ export type Action =
       noTimetable?: TransitPlan["noTimetable"];
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: TransitPage;
-      /** The trips with shared vehicles are still to come. With `page`: it is one of theirs. */
+      /** Waiting for the other answer. With `page`: a page of the second list. */
       sharing?: "loading" | "page" | undefined;
     }
   /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
   | { type: "chancesLoaded"; asked: string; trips: Map<string, TripChances> }
-  /** The whole plan after the trips without shared vehicles. None: it failed. */
+  /** The second answer. None: it failed. */
   | { type: "sharingLoaded"; plan?: TransitPlan }
   | { type: "showSharing"; from: number }
   | { type: "leaveSharing" }
@@ -1346,19 +1350,23 @@ export function reducer(state: AppState, action: Action): AppState {
         // keep the selection on the same itinerary while the list grows
         const selected = state.itineraries[state.selectedRoute];
         const { sharing } = state;
-        const theirs = action.sharing === "page";
-        // (the other list stays as it is)
-        const own = (it: TransitItinerary) => !sharing || usesSharing(it) === theirs;
-        const grown = mergeItineraries(state.itineraries.filter(own), action.itineraries);
-        const other = state.itineraries.filter((it) => !own(it));
-        const merged = theirs ? [...other, ...grown] : [...grown, ...other];
-        const cursors = { ...(theirs ? sharing?.cursors : state.transitCursors) };
+        const second = action.sharing === "page";
+        const split = sharing?.firstCount ?? state.itineraries.length;
+        const firstList = state.itineraries.slice(0, split);
+        const secondList = state.itineraries.slice(split);
+        const other = second ? firstList : secondList;
+        const page = sharing?.rentalsFirst
+          ? missingTrips(action.itineraries, other)
+          : action.itineraries;
+        const grown = mergeItineraries(second ? secondList : firstList, page);
+        const merged = second ? [...other, ...grown] : [...grown, ...other];
+        const cursors = { ...(second ? sharing?.cursors : state.transitCursors) };
         if (action.page === "earlier") cursors.earlier = action.cursors?.earlier;
         else cursors.later = action.cursors?.later;
         return {
           ...state,
           itineraries: merged,
-          ...(theirs
+          ...(second
             ? sharing && {
                 sharing: { ...withoutPage(sharing, action.page), status: "ready", cursors },
               }
@@ -1367,6 +1375,7 @@ export function reducer(state: AppState, action: Action): AppState {
                 ...(sharing && {
                   sharing: {
                     ...sharing,
+                    firstCount: grown.length,
                     behind: [...(sharing.behind ?? []), { page: action.page }],
                   },
                 }),
@@ -1385,7 +1394,14 @@ export function reducer(state: AppState, action: Action): AppState {
         transitRequestedAt: action.requestedAt ?? 0,
         noTimetable: action.noTimetable,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
-        sharing: action.sharing === "loading" ? { status: "loading" } : undefined,
+        sharing:
+          action.sharing === "loading"
+            ? {
+                status: "loading",
+                firstCount: action.itineraries.length,
+                rentalsFirst: action.itineraries.some(usesSharing),
+              }
+            : undefined,
         atSharing: undefined,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
@@ -1407,40 +1423,45 @@ export function reducer(state: AppState, action: Action): AppState {
           ...((suggests ? recommended : before) ? { recommended: true } : {}),
         };
       });
-      // the list with shared vehicles comes later and leaves the first one's suggestion alone
-      const isOther = (it: TransitItinerary) => !!state.sharing && usesSharing(it);
-      const first = state.itineraries.filter((it) => !isOther(it));
-      const answered = itineraries.filter((it) => !isOther(it));
+      // Only the first list's own estimates can update its suggestion.
+      const split = state.sharing?.firstCount ?? itineraries.length;
+      const first = state.itineraries.slice(0, split);
+      if (!first.some(isAsked)) return { ...state, itineraries };
       const next = {
         ...state,
-        itineraries: [
-          ...(first.some(isAsked) ? suggestInTime(answered) : answered),
-          ...itineraries.filter(isOther),
-        ],
+        itineraries: [...suggestInTime(itineraries.slice(0, split)), ...itineraries.slice(split)],
       };
-      // the selection follows to the trip suggested now, but not from one somebody has chosen, or
-      // may be reading by the time of a second page, nor from or to one with a shared vehicle
-      const isFirst = first.some(isAsked) && !first.some(knownChances);
-      const selected = state.itineraries[state.selectedRoute];
-      const follows = isFirst && !state.isRouteChosen && !(selected && isOther(selected));
+      // Don't move a manual selection, one in the second list or one read while paging.
+      const follows =
+        !state.isRouteChosen && state.selectedRoute < split && !first.some(knownChances);
       return follows ? selectTransitDefault(next, true) : next;
     }
     case "sharingLoaded": {
       const { plan } = action;
-      if (!plan) return { ...state, sharing: { status: "error" } };
+      const { sharing } = state;
+      if (!sharing) return state;
+      if (!plan) return { ...state, sharing: { ...sharing, status: "error" } };
       const cursors = { earlier: plan.earlierCursor, later: plan.laterCursor };
+      const added = sharing.rentalsFirst
+        ? missingTrips(plan.itineraries, state.itineraries)
+        : plan.itineraries.filter(usesSharing);
       return {
         ...state,
         // after the others: their order and the selected one stay as they are
-        itineraries: [...state.itineraries, ...plan.itineraries.filter(usesSharing)],
-        sharing: { ...state.sharing, status: "ready", cursors },
+        itineraries: [...state.itineraries, ...added],
+        sharing: {
+          ...sharing,
+          status: "ready",
+          cursors,
+          chances: added.length ? plan.chances : undefined,
+        },
       };
     }
     case "showSharing":
       // (a page of its own, so the small card beside the directions closes)
       return { ...state, view: "directions", atSharing: action.from };
     case "sharedPageFailed":
-      // The first list succeeded. A later page can still check for bikes with the same cursor.
+      // The first list succeeded. A later page can still check the other list with the same cursor.
       return state.sharing
         ? {
             ...state,
@@ -1630,8 +1651,9 @@ function byTransfers(state: AppState) {
 
 function selectTransitDefault(state: AppState, onlyFirst = false): AppState {
   const all = transitOrder(state);
-  // From the first list, unless only trips with shared vehicles use a preferred mode.
-  const rows = state.sharing ? all.filter(([, it]) => !usesSharing(it)) : all;
+  // From the first list, unless only trips in the second use a preferred mode.
+  const { sharing } = state;
+  const rows = sharing ? all.filter(([index]) => index < sharing.firstCount) : all;
   const prefers = ([, it]: (typeof all)[number]) => usesPreferredMode(it, state);
   const preferred = (onlyFirst || rows.some(prefers) ? rows : all).filter(prefers);
   const choices = preferred.length ? preferred : rows;
@@ -1678,12 +1700,18 @@ function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
   });
 }
 
-/** One page less to be looked at for shared vehicles. */
+/** One page less to be looked at for the second list. */
 function withoutPage(sharing: NonNullable<AppState["sharing"]>, page: TransitPage) {
   const behind = [...(sharing.behind ?? [])];
   const at = behind.findIndex((asked) => asked.page === page);
   if (at >= 0) behind.splice(at, 1);
   return { ...sharing, behind };
+}
+
+/** Keep trips common to both answers in the list where they first appeared. */
+function missingTrips(trips: TransitItinerary[], shown: TransitItinerary[]) {
+  const known = new Set(shown.map((trip) => trip.id));
+  return trips.filter((trip) => !known.has(trip.id));
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */

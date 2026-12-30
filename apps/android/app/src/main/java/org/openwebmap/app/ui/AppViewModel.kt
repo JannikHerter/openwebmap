@@ -53,7 +53,8 @@ import org.openwebmap.app.core.api.SharedTrips
 import org.openwebmap.app.core.api.SharingLoad
 import org.openwebmap.app.core.api.cursor
 import org.openwebmap.app.core.api.planInSteps
-import org.openwebmap.app.core.api.sharedTripsOf
+import org.openwebmap.app.core.api.forList
+import org.openwebmap.app.core.api.usesSharing
 import org.openwebmap.app.core.api.withPage
 import org.openwebmap.app.core.api.SLOW_SEARCH_TIMEOUT_MS
 import org.openwebmap.app.core.api.isSlowSearch
@@ -4926,19 +4927,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Earlier (or later) connections than the ones on the screen. */
     fun moreTransit(earlier: Boolean) {
-        transitPages.launch { loadPage(earlier, shared = false) }
+        transitPages.launch { loadPage(earlier, second = false) }
     }
 
-    /** The same for the list with shared bikes and scooters. */
+    /** The same for the second list. */
     fun moreShared(earlier: Boolean) {
-        transitPages.launch { loadPage(earlier, shared = true) }
+        transitPages.launch { loadPage(earlier, second = true) }
     }
 
     /** The one before it: pages of the second list come one after the other. */
     private var followed: Job? = null
 
     /**
-     * While there are no trips with shared vehicles, their list has no buttons of its own: it
+     * While the second list is empty it has no buttons of its own: it
      * follows the first one, page by page, once its own first answer is there (web: transit/pages.ts).
      */
     private fun followWithSharing(earlier: Boolean) {
@@ -4946,7 +4947,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         followed = transitPages.launch {
             before?.join()
             val sharing = _ui.map { it.transitSearch?.sharing }.first { it?.load != SharingLoad.LOADING }
-            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadPage(earlier, shared = true)
+            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadPage(earlier, second = true)
         }
     }
 
@@ -4956,29 +4957,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         it.copy(transitSearch = search.copy(sharing = change(sharing)))
     }
 
-    /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled past the line above the first one. */
+    /** To the second list; `from`: how far the panel is scrolled past the line above the first one. */
     fun showShared(from: Int) = updateSharing { it.copy(from = from) }
 
     /** Only replace the requested list. On failure keep both its trips and its cursor for a retry. */
-    private suspend fun loadPage(earlier: Boolean, shared: Boolean) {
+    private suspend fun loadPage(earlier: Boolean, second: Boolean) {
         val s = _ui.value
         val search = s.transitSearch ?: return
-        val busy = if (shared) search.sharing?.page?.status == PageStatus.LOADING else s.transitPaging
+        val busy = if (second) search.sharing?.page?.status == PageStatus.LOADING else s.transitPaging
         if (busy) return
-        val shown = (if (shared) search.sharing?.plan else search.plan) ?: return
+        val shown = (if (second) search.sharing?.plan else search.plan) ?: return
         val cursor = shown.cursor(earlier) ?: return
         val server = s.routeServer ?: return
         val query = transitQuery(transitFrom ?: return, s.to?.lngLat ?: return, s, routing, cursor)
         // (the plan on the screen by then: how sure its arrivals are may have come meanwhile)
         fun show(status: PageStatus?, change: (TransitPlan) -> TransitPlan = { it }) {
             val page = status?.let { TransitPage(earlier, it) }
-            if (shared) updateSharing { it.copy(page = page, plan = change(it.plan)) }
+            if (second) updateSharing { it.copy(page = page, plan = change(it.plan)) }
             else _ui.update { it.copy(transitSearch = it.transitSearch?.let { now -> now.copy(page = page, plan = change(now.plan)) }) }
         }
         show(PageStatus.LOADING)
         val answer = try {
-            // (of two lists the first has no shared vehicles)
-            c.computeForServer(server) { c.transit.plan(if (shared || search.sharing == null) query else query.copy(sharing = false)) }
+            val sharing = search.sharing
+            c.computeForServer(server) { c.transit.plan(if (sharing == null) query else query.copy(sharing = second != sharing.rentalsFirst)) }
         } catch (e: TransitException) {
             return show(when {
                 e.noRoute -> PageStatus.EMPTY
@@ -4987,11 +4988,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else -> PageStatus.ERROR
             })
         }
-        val found = if (shared) sharedTripsOf(answer) else answer
+        // The other list may have grown while this page was on its way.
+        val found = _ui.value.transitSearch?.forList(answer, second) ?: return
         val isEmpty = shown.withPage(found, earlier).itineraries.size == shown.itineraries.size
         show(if (isEmpty) PageStatus.EMPTY else null) { it.withPage(found, earlier) }
         loadChances(found)
-        if (!shared && search.sharing != null) followWithSharing(earlier)
+        if (!second && search.sharing != null) followWithSharing(earlier)
     }
 
     private fun transitQuery(start: LngLat, to: LngLat, s: UiState, options: RouteOptions, cursor: String? = null, quick: Boolean = false) =
@@ -5057,14 +5059,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 c.transit.planInSteps(transitQuery(start, to.lngLat, s, options)) { first ->
                     withContext(Dispatchers.Main.immediate) {
                         c.ensureServer(server)
-                        show(first, SharedTrips())
+                        show(first, SharedTrips(rentalsFirst = first.itineraries.any { it.usesSharing }))
                         listed = true
                     }
                 }
             }
             if (!listed) return show(plan)
             // the trips on the screen stay as they are, and so does the map
-            val shared = sharedTripsOf(plan)
+            val shared = _ui.value.transitSearch?.forList(plan, second = true) ?: return
             updateSharing { it.copy(load = SharingLoad.READY, plan = shared) }
             loadChances(shared)
             val quickest = quickestS(shared) ?: return
@@ -5073,7 +5075,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 it.copy(modeTimes = it.modeTimes + (TRANSIT_TAB to ModeTime(best)))
             }
         } catch (e: TransitException) {
-            // (the trips on the screen are right without the shared vehicles)
+            // Either answer is useful on its own.
             if (listed) return updateSharing { it.copy(load = SharingLoad.ERROR) }
             val outside = if (e.noRoute) outsideRegion(transitEndpoints()) else null
             val load = if (e.noRoute) noRoute(outside) else if (e.busy) RouteLoad.BUSY else RouteLoad.ERROR

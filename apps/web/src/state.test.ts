@@ -950,10 +950,16 @@ describe("preferred transit modes", () => {
   it("selects a trip with a shared vehicle only when no other uses the modes", () => {
     const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
     const byBike = { ...metro, legs: [...metro.legs, rental] };
-    const chosen = (...trips: AppState["itineraries"]) =>
-      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
-    expect(chosen(direct, byBike)).toBe(1);
-    expect(chosen(direct, byBike, bus)).toBe(2);
+    const chosen = (...trips: AppState["itineraries"]) => {
+      const state = prefer({
+        sharing: { status: "ready", firstCount: trips.length, rentalsFirst: false },
+        selectedRoute: trips.length,
+        itineraries: [...trips, byBike],
+      });
+      return state.itineraries[state.selectedRoute];
+    };
+    expect(chosen(direct)).toBe(byBike);
+    expect(chosen(direct, bus)).toBe(bus);
   });
 });
 
@@ -1120,7 +1126,10 @@ describe("how sure the arrivals are", () => {
     const first = reducer(search, answer(chancesId, [0.97, 0.99, 0.4]));
     expect(reducer(first, answer("of an older search", [0.5]))).toBe(first);
     const both = reducer(
-      { ...first, sharing: { status: "loading" } },
+      {
+        ...first,
+        sharing: { status: "loading", firstCount: first.itineraries.length, rentalsFirst: false },
+      },
       { type: "sharingLoaded", plan: { itineraries: bikes } },
     );
     const now = reducer(both, answer("with bikes", []));
