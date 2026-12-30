@@ -1,5 +1,6 @@
 import type { GeoJSONSource, MapLayerMouseEvent } from "maplibre-gl";
 import { useEffect, useState } from "react";
+import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
@@ -11,6 +12,7 @@ import { type CategoryId, type ListedId, useAppState, useDispatch } from "../sta
 import { ScrollRow } from "../ui/CategoryChips.tsx";
 import { CATEGORIES } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { LicensedText } from "../ui/LicensedText.tsx";
 import {
   type AlongAnswer,
   type AlongPlace,
@@ -127,6 +129,7 @@ export function AlongRoute({ route }: { route: Route }) {
   // A chip neither waits for the dictionary nor repeats its search when it arrives.
   const kinds = category ? null : table;
   const found = asked && typeof answer === "object" ? answer : undefined;
+  const chargers = found?.charging;
   useAlongLayer(found?.places);
 
   // Keep the search when a faster route arrives. Only a new mode changes the categories.
@@ -293,6 +296,16 @@ export function AlongRoute({ route }: { route: Route }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {chargers?.length ? (
+        <p className="muted small charging-source">
+          <LicensedText
+            text={[
+              chargingSourcesLine(chargers.map((loc) => loc.source)),
+              ...new Set(chargers.flatMap((loc) => loc.publisher ?? [])),
+            ].join("; ")}
+          />
+        </p>
       ) : null}
     </section>
   );

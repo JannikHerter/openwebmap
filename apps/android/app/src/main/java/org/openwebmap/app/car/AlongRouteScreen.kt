@@ -20,6 +20,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.ui.CHARGING_SOURCES
 import org.openwebmap.app.ui.alongCategories
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
@@ -75,6 +76,10 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
 
     init {
         lifecycleScope.launch { env.drives.collect { if (it == null) finish() } }
+        onServerChanged(env.container) {
+            job?.cancel()
+            finish()
+        }
         load()
     }
 
@@ -88,10 +93,14 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
             val carAlongM = nav.progress?.takeIf { it.onRoute }?.snap?.alongM ?: 0.0
             state = try {
                 // only what is still ahead: a fuel station passed is no stop to add
-                val ahead = searchNextAlongRoute(
-                    env.container.geocoder, route.shape, AlongQuery(category.osmTags), aheadOfM = carAlongM,
-                    enough = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST), carChargersOnly = category == Category.CHARGING,
-                )
+                val enough = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
+                val ahead = env.container.computeForServer(env.container.settings.serverUrl) {
+                    searchNextAlongRoute(
+                        env.container.geocoder, route.shape, AlongQuery(category.osmTags), aheadOfM = carAlongM,
+                        enough = enough, carChargersOnly = category == Category.CHARGING,
+                        charging = env.container.alongCharging(carContext.getString(R.string.charging)),
+                    )
+                }
                 State.Found(ahead.places, ahead.complete, route, carAlongM)
             } catch (e: CancellationException) {
                 throw e
@@ -142,6 +151,10 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
                         if (found.offRouteM > 150) append(" · ").append(carContext.getString(R.string.offRoute, formatDistance(found.offRouteM, env.locale, env.distanceUnits)))
                     }
                     row.addText(where)
+                    found.charging?.let { loc ->
+                        // Auto rows take plain text, with space for one more line.
+                        row.addText(listOfNotNull(loc.publisher?.forCar(), CHARGING_SOURCES[loc.source] ?: loc.source.forCar()).joinToString(", "))
+                    }
                     list.addItem(row.build())
                 }
                 template.setSingleList(list.build())

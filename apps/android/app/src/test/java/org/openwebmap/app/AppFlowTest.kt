@@ -4030,6 +4030,29 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet("stopField-0").assert(hasText("Total", substring = true))
     }
 
+    @Test
+    @RecordedOnly("the charging feed has a station absent from the search index")
+    fun aChargerMissingFromTheIndexCanBeAddedAlongTheRoute() {
+        val http = fakeHttp()
+        http.alongResponse = """{"features":[],"total":0,"complete":true}"""
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("along-CHARGING")
+        waitForText("City power")
+        waitForText("Bundesnetzagentur")
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+        http.alongResponse = """{"features":[],"total":0,"complete":false}"""
+        enterText("alongName", "charging station")
+        compose.waitUntil(10_000) { shown("alongPlace") == 0 }
+        tap("alongSearch")
+        waitForText(app.getString(R.string.alongPartial))
+        tap(hasTestTag("alongAdd") and hasContentDescription("City power", substring = true))
+        waitForTag("stopField-0")
+        scrollToInSheet("stopField-0").assert(hasText("City power", substring = true))
+    }
+
     /** Ignore duration estimates and alternative probes with extra coordinates. */
     private fun tripsAsked() = fakeHttp().routeRequests.filter {
         "exclude_locations" !in it && "\"directions_type\":\"none\"" !in it

@@ -5209,7 +5209,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val found = c.computeForServer(server) {
                     val query = search.category?.let { AlongQuery(it.osmTags) }
                         ?: alongQuery(search.text.orEmpty(), c.strings.language)
-                    searchAlongRoute(c.geocoder, route.shape, query)
+                    searchAlongRoute(
+                        c.geocoder, route.shape, query,
+                        charging = c.alongCharging(getApplication<Application>().getString(R.string.charging)),
+                    )
                 }
                 show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
                 // (the phone's own router has no answer to this)
