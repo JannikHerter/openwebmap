@@ -1,0 +1,89 @@
+// Stops whose timetable has ended (ended.ts), from the file scripts/data/transit-ended.py writes.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import type { StopTime } from "../src/departures.ts";
+import { EndedStops } from "../src/ended.ts";
+
+const dir = mkdtempSync(join(tmpdir(), "ended-"));
+let ended: EndedStops;
+
+/** Python's cell(), written down once: both sides must sort the stops into the same squares. */
+const cell = (lat: number, lon: number) =>
+  (Math.floor(lat * 100) + 9000) * 36000 + Math.floor(lon * 100) + 18000;
+
+beforeAll(() => {
+  const path = join(dir, "ended-stops.sqlite");
+  const db = new DatabaseSync(path);
+  db.exec(`CREATE TABLE ends (id INTEGER PRIMARY KEY, feed TEXT, day TEXT, at INTEGER);
+    CREATE TABLE stops (cell INTEGER, lat REAL, lon REAL, ended INTEGER, departures INTEGER, kinds INTEGER)`);
+  const end = db.prepare("INSERT INTO ends VALUES (?, ?, ?, ?)");
+  end.run(1, "it-city", "2027-01-01", Date.parse("2027-01-01T02:00:00Z") / 1000);
+  end.run(2, "it-coaches", "2027-01-20", Date.parse("2027-01-20T02:00:00Z") / 1000);
+  const stop = db.prepare("INSERT INTO stops VALUES (?, ?, ?, ?, ?, ?)");
+  const put = (lat: number, lon: number, file: number, departures: number, kinds: number) =>
+    stop.run(cell(lat, lon), lat, lon, file, departures, kinds);
+  put(45.4601, 9.1899, 1, 100, 8); // a bus stop, at the edge of its square
+  put(45.4601, 9.1899, 2, 5, 8);
+  put(45.6, 9.3, 1, 4, 8); // four buses a day
+  db.close();
+  const loaded = EndedStops.load(path);
+  if (!loaded) throw new Error("not loaded");
+  ended = loaded;
+});
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const leaves = (time: string) =>
+  ({ mode: "BUS", realTime: false, place: { scheduledDeparture: time } }) as StopTime;
+/** A board at the stop, asked for from a place next to it, across the edge of the square. */
+const board = (time: string, rows: string[] = [], more = {}) =>
+  ended.board(
+    new URLSearchParams({ center: "45.4599,9.1901", radius: "150", time, ...more }),
+    rows.map(leaves),
+  );
+
+it("says from which day on a board has no timetable, and whether something else leaves", () => {
+  expect(board("2027-01-05T07:00:00Z")).toEqual({ from: "2027-01-01" });
+  // (the next trips on the board are weeks away)
+  expect(board("2027-01-05T07:00:00Z", ["2027-01-18T07:00:00Z"])).toEqual({ from: "2027-01-01" });
+  expect(board("2027-01-05T07:00:00Z", ["2027-01-05T07:10:00Z"])).toEqual({
+    from: "2027-01-01",
+    partly: true,
+  });
+});
+
+it("says it on the last evening too, once the board is at its end", () => {
+  const last = "2026-12-31T22:50:00Z";
+  expect(board("2026-12-31T22:00:00Z", [last])).toEqual({ from: "2027-01-01" });
+  expect(board("2026-12-31T22:00:00Z", [last, "2027-01-01T07:00:00Z"])).toBeUndefined();
+  expect(board("2026-12-30T07:00:00Z", [last])).toBeUndefined();
+});
+
+it("keeps to the board's stops and kinds of vehicles", () => {
+  const time = "2027-01-05T07:00:00Z";
+  expect(board(time, [], { mode: "BUS,COACH" })).toEqual({ from: "2027-01-01" });
+  expect(board(time, [], { mode: "TRAM" })).toBeUndefined();
+  expect(board(time, [], { center: "45.4599,9.1950" })).toBeUndefined();
+  expect(board(time, [], { center: "it-city_1" })).toBeUndefined();
+  expect(board("nonsense")).toBeUndefined();
+});
+
+it("tells a trip that starts or ends among such stops", () => {
+  const [stop, elsewhere] = [
+    { lat: 45.4625, lon: 9.1901 },
+    { lat: 45.5, lon: 9.0 },
+  ];
+  const time = "2027-01-05T07:00:00Z";
+  expect(ended.trip([stop, elsewhere], time)).toEqual({ from: "2027-01-01" });
+  expect(ended.trip([elsewhere, stop], time)).toEqual({ from: "2027-01-01" });
+  expect(ended.trip([stop, elsewhere], "2026-12-31T07:00:00Z")).toBeUndefined();
+  expect(ended.trip([elsewhere, undefined], time)).toBeUndefined();
+  // a village with four buses a day: few would have taken one
+  expect(ended.trip([{ lat: 45.6, lon: 9.3 }, elsewhere], time)).toBeUndefined();
+});
+
+it("is not there with a timetable from before", () => {
+  expect(EndedStops.load(join(dir, "none.sqlite"))).toBeUndefined();
+});
