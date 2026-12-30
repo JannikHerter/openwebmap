@@ -113,6 +113,58 @@ class GeocoderTest {
     }
 
     @Test
+    fun `puts a city whose municipality has no type of Photon's before the villages of its name`() {
+        // Toruń, as the geocoder answers in Warszawa: the municipality (1) and the city's own area (2), the village (3)
+        fun at(id: Long, tag: String, type: String, lon: Double, lat: Double, extent: List<Double>? = null): Place {
+            val (key, value) = tag.split("=")
+            val properties = PhotonProperties(
+                osm_type = "R", osm_id = id, osm_key = key, osm_value = value, countrycode = "PL", type = type, name = "Toruń", extent = extent,
+            )
+            return placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(lon, lat)), properties), "en")!!
+        }
+        val extent = listOf(18.4606656, 53.0658981, 18.7422299, 52.9630691)
+        val city = at(1, "boundary=administrative", "other", 18.5965831, 53.0145361, extent)
+        val area = at(2, "place=city", "city", 18.6048094, 53.0102721, extent)
+        val village = at(3, "place=village", "city", 23.1326053, 51.0949792).copy(address = "Chełm")
+        val merged = mergeResults(listOf(area, village), listOf(city, village), "Toruń", 8)
+        // the city once, at its middle and not its area's
+        assertEquals(listOf(city.copy(lngLat = area.lngLat), village), merged)
+        assertEquals(city, mergeResults(emptyList(), listOf(city, village), "toru", 8).first())
+        assertEquals(city, firstSettlement(listOf(city, village)))
+        // … the town's node before its area
+        val node = area.copy(id = "N4", osmType = "node", osmId = 4, lngLat = LngLat(18.6, 53.01))
+        assertEquals(node.lngLat, mergeResults(listOf(area, node), listOf(city), "Toruń", 8).first().lngLat)
+        // … but no other kind of boundary
+        val park = at(5, "boundary=protected_area", "other", 18.6, 53.0, extent)
+        assertEquals(village, mergeResults(emptyList(), listOf(park, village), "Toruń", 8).first())
+    }
+
+    @Test
+    fun `puts a city that Photon calls a district before the province of its name`() {
+        // Konya: the node of the city, whose municipality is called otherwise
+        val city = place("N1", "Konya", "district").copy(category = "place=city", address = "Karatay")
+        val province = place("R2", "Konya", "state").copy(category = "place=province")
+        fun order(vararg global: Place) = ids(mergeResults(listOf(place("N3", "Konya", "house").copy(address = "Ankara")), global.toList(), "Konya", 8))
+        assertEquals(listOf("N1", "R2", "N3"), order(city, province))
+        // … but not any district
+        assertEquals("R2", order(city.copy(category = "place=village"), province).first())
+    }
+
+    @Test
+    fun `keeps a county before the much smaller village of its name in it`() {
+        // Doubs: the geocoder has the département first, a village on the same river second
+        val county = place("R1", "Doubs", "county").copy(lngLat = LngLat(6.4, 47.1), bbox = listOf(5.7, 46.5, 7.1, 47.6))
+        val village = place("R2", "Doubs", "city").copy(category = "place=village", address = "Doubs", lngLat = LngLat(6.35, 46.93))
+        fun order(vararg global: Place) = ids(mergeResults(emptyList(), global.toList(), "Doubs", 8))
+        assertEquals(listOf("R1", "R2"), order(county, village))
+        // … but not before a town: Nuoro, whose province the geocoder has first
+        assertEquals("R2", order(county, village.copy(category = "place=town")).first())
+        // … the geocoder decides, and a village elsewhere is no part of the county
+        assertEquals("R2", order(village, county).first())
+        assertEquals("R2", order(county, village.copy(lngLat = LngLat(2.3, 48.9))).first())
+    }
+
+    @Test
     fun `trusts the global ranking for cities even when the localized name differs`() {
         // en: "München" → Munich (city) first, villages named München are type district
         val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))

@@ -108,7 +108,7 @@ function MeetingPoint({
   const { waypoints } = state;
   const following = activeTrack(state) !== undefined;
   const dispatch = useDispatch();
-  const [status, setStatus] = useState<"idle" | "busy" | "none" | "failed">("idle");
+  const [status, setStatus] = useState<"idle" | "busy" | "none" | "noRoute" | "failed">("idle");
   const people = waypoints.filter((w): w is Place => !!w);
   const key = JSON.stringify([people.map((p) => p.lngLat), mode]);
   const [results, setResults] = useState<MeetingPlace[]>(() => meetingResults.get(key) ?? []);
@@ -137,9 +137,10 @@ function MeetingPoint({
       controller.signal,
     )
       .then((found) => {
-        meetingResults.set(key, found);
-        setResults(found);
-        setStatus(found.length ? "idle" : "none");
+        if (controller.signal.aborted) return;
+        meetingResults.set(key, found ?? NO_PLACES);
+        setResults(found ?? NO_PLACES);
+        setStatus(!found ? "noRoute" : found.length ? "idle" : "none");
       })
       .catch((err: Error) => {
         if (err.name !== "AbortError") setStatus("failed");
@@ -154,6 +155,7 @@ function MeetingPoint({
         <span>{status === "busy" ? t("meetingSearching") : t("meetingFind")}</span>
       </button>
       {status === "none" ? <p className="hint">{t("meetingNone")}</p> : null}
+      {status === "noRoute" ? <p className="hint">{t("meetingNoRoute")}</p> : null}
       {status === "failed" ? <p className="status error">{t("meetingFailed")}</p> : null}
       {results.length ? (
         <ul className="meeting-list">

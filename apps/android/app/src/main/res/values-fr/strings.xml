@@ -146,6 +146,9 @@
     <string name="arrivals">Arrivées</string>
     <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
     <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="noTimetableStop">Nous n\'avons pas encore d\'horaires pour cet arrêt à partir du %1$s. Des bus et des trains peuvent quand même circuler.</string>
+    <string name="noTimetableSome">Des départs peuvent manquer ici : à partir du %1$s, nous n\'avons pas encore tous les horaires.</string>
+    <string name="noTimetableNear">Près du départ ou de l\'arrivée, nous n\'avons pas encore tous les horaires à partir du %1$s. D\'autres bus et trains peuvent circuler.</string>
     <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
     <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
     <string name="chooseTime">Choisir l’heure</string>
@@ -641,6 +644,7 @@
     <string name="sacPartT3">T3 ou plus difficile</string>
     <string name="hardestPath">Sentier le plus difficile : %1$s</string>
     <string name="noGradedPaths">Aucun sentier de montagne coté</string>
+    <string name="modePartWay">Partiel</string>
     <string name="routeEndsShort">L’itinéraire s’arrête à %1$s de la destination.</string>
     <string name="routeStartsFar">L’itinéraire commence à %1$s de votre départ.</string>
     <string name="routeMissesStop">L’itinéraire passe à %1$s de l’étape %2$d.</string>
@@ -871,6 +875,8 @@
     <string name="venueCount">Comptage %1$s</string>
     <string name="venueUsual">Fréquentation habituelle par heure</string>
     <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
+    <string name="lastKnownAvailability">Dernière disponibilité connue</string>
+    <string name="lastKnownPrices">Derniers prix connus</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>
@@ -1231,6 +1237,7 @@
     <string name="meetingFind">Trouver un lieu de rencontre équitable</string>
     <string name="meetingSearching">Recherche…</string>
     <string name="meetingNone">Aucun café ou restaurant trouvé autour du milieu.</string>
+    <string name="meetingNoRoute">Impossible de trouver des itinéraires pour tout le monde. Essayez un autre mode de déplacement ou un autre point de départ.</string>
     <string name="meetingFailed">Le point de rencontre n\'a pas pu être calculé.</string>
     <string name="trackOriginal">Trace GPX originale</string>
     <string name="trackOriginalHint">La ligne suit exactement le fichier. L’itinéraire calculé peut être différent.</string>

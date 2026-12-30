@@ -157,6 +157,18 @@ export function Departures({ place }: { place: Place }) {
     </button>
   );
 
+  const ended = answer?.noTimetable;
+  const noTimetable = ended ? (
+    <p className="fact info" role="status">
+      <Icon name="info" size={16} />
+      <span>
+        {t(ended.partly ? "noTimetableSome" : "noTimetableStop", {
+          date: formatDate(Date.parse(ended.from), "UTC"),
+        })}
+      </span>
+    </p>
+  ) : null;
+
   return (
     <section className="departures" aria-label={title}>
       <h3 className="visually-hidden">{title}</h3>
@@ -228,6 +240,7 @@ export function Departures({ place }: { place: Place }) {
       </div>
       {shown.length ? (
         <>
+          {noTimetable}
           {failed === key ? (
             <p role="status" className="delay">
               {t("boardStale")} {retry}
@@ -286,6 +299,8 @@ export function Departures({ place }: { place: Place }) {
         <p role="status" className="status muted">
           {t(arrivals ? "arrivalsError" : "departuresError")} {retry}
         </p>
+      ) : noTimetable && !expired ? (
+        noTimetable
       ) : (
         <p role="status" className="status muted">
           {t(

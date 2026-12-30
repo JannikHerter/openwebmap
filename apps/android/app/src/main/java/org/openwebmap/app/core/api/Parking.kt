@@ -93,7 +93,10 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
     }
 
     /** The car parks with live counts in a box; none when the service has no answer. */
-    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> {
+    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> = inBoxOrNull(box, cachedOnly).orEmpty()
+
+    /** On the card a failed check (null) keeps the last count. An empty answer withdraws it. */
+    suspend fun inBoxOrNull(box: BBox, cachedOnly: Boolean = false): List<ParkingSite>? {
         // the list's area answers the availability of its car parks and a card opened from it
         val boxes = box.feedBoxes()
         val stored = cachedOnly || boxes.size > 1
@@ -106,7 +109,7 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
         val replies = http.feedReplies<ParkingResponse>("/api/places/v1/parking", boxes, cache.server,
             parameter = if (stored) "cachedBbox" else "bbox", extra = listOf("riders" to "1"))
-        if (replies.isEmpty() || cache !== areas.current()) return emptyList()
+        if (replies.isEmpty() || cache !== areas.current()) return null
         val sites = replies.singleOrNull()?.sites ?: replies.flatMap { it.sites }.distinctBy { it.id }
         if (replies.size == boxes.size) synchronized(recent) {
             recent.add(0, Recent(box, now, sites, stored))

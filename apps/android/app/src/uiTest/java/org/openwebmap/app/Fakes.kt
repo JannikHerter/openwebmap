@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.location.LocationProvider
 
@@ -19,8 +21,8 @@ val TRAM_STOP = LngLat(6.9399481, 50.9361799)
 
 /**
  * The gateway's answers from files recorded from a real stack (androidTest/assets/fixtures),
- * so the UI tests need no server: search knows "Rudolfplatz", every route is the recorded one
- * from the cathedral to Rudolfplatz.
+ * so the UI tests need no server: search knows "Rudolfplatz", routes go from the cathedral
+ * to Rudolfplatz and a track follows the line the app sent.
  */
 class FakeHttp(private val context: Context) : Http {
     // (on the JVM the tests' assets are files, not in the app's)
@@ -34,6 +36,10 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, the search's answers wait for it: a test acts in the meantime. */
     @Volatile
     var searchHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** What the search along the route answers instead of the recorded fuel stations. */
+    @Volatile
+    var alongResponse: String? = null
 
     /** A card can show its first photo and description while the rest are held. */
     @Volatile
@@ -106,6 +112,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var fuelPrices: String? = null
 
+    /** Hold a charger's answer on return to its card, or make the live feeds unavailable. */
+    @Volatile
+    var chargingReply: (suspend () -> HttpResponse)? = null
+
+    @Volatile
+    var liveDown = false
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -115,6 +128,9 @@ class FakeHttp(private val context: Context) : Http {
 
     @Volatile
     var boardDown = false
+
+    @Volatile
+    var changeBoard: (String) -> String = { it }
 
     /** A station whose local stops are closer to its pin than its trains. */
     @Volatile
@@ -148,6 +164,8 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (liveDown && path in setOf("/api/places/v1/parking", "/api/places/v1/fuel", "/api/places/v1/charging")) return HttpResponse(503, "")
+        if (path == "/api/places/v1/charging") chargingReply?.let { return it() }
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
@@ -204,7 +222,9 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
-            path == "/api/search/along" ->
+            path == "/api/places/v1/charging/along" && query.none { it.first == "minKw" } ->
+                """{"locations":[{"id":"A","operator":"City power","lngLat":[6.95,50.94],"source":"bnetza"}]}"""
+            path == "/api/search/along" -> alongResponse ?:
                 org.json.JSONObject(fixture("nearby-fuel.json")).put("total", if (q.isEmpty()) 90 else 4).put("complete", q.isEmpty()).toString()
             path == "/api/search/reverse" -> fixture("reverse-dom.json")
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {
@@ -266,7 +286,7 @@ class FakeHttp(private val context: Context) : Http {
             ).replaceFirst(
                 "{",
                 """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"realtime":[{"name":"DELFI e.V.","licence":"CC BY-SA 4.0"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
-            )
+            ).let(changeBoard)
             // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
             path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
                 """{"legs":[{"tripId":"20261120_18:29_de_3485715792",
@@ -552,8 +572,16 @@ class FakeHttp(private val context: Context) : Http {
                 HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), missingTraffic = missingTraffic)
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
-                else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/trace_route" -> if ("\"shape\":" in body) {
+                val shape = org.json.JSONObject(body).getJSONArray("shape")
+                val points = List(shape.length()) { i ->
+                    val p = shape.getJSONObject(i)
+                    LngLat(p.getDouble("lon"), p.getDouble("lat"))
+                }
+                val line = org.json.JSONObject.quote(encodePolyline(points, 6))
+                val km = lineLength(points) / 1000
+                HttpResponse(200, """{"trip":{"legs":[{"shape":$line,"maneuvers":[{"type":4,"begin_shape_index":${points.lastIndex}}]}],"summary":{"length":$km,"time":400}}}""")
+            } else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             // five minutes everywhere, also from the first to the last (a stop's way without the stop)
             "/api/route/sources_to_targets" -> {
                 val asked = org.json.JSONObject(body)

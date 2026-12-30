@@ -2146,6 +2146,67 @@ open class AppFlowTest : AppTest() {
         chips.onFirst().performScrollTo().assertIsDisplayed().performClick()
     }
 
+    private fun returnToCard(utc: String) {
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        clock(utc)
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    @Test
+    @RecordedOnly("holds the charging reply while returning to the station")
+    fun returningToAChargerAgesTheCountBeforeTheReply() {
+        val station = Place("N1", "Dom", COLOGNE, category = "amenity=charging_station")
+        val http = fakeHttp()
+        fun reply(free: Int, checked: String) = HttpResponse(200, """{"locations":[{"id":"1","name":"Dom","lngLat":[6.9583,50.9413],
+            "source":"ocpdb","updated":"2026-11-17T17:45:00Z","connectors":[{"plug":"type2","powerKw":11,"total":3,"available":$free}]}],
+            "fetched":{"ocpdb":"2026-11-20T$checked:00Z"}}""")
+        http.chargingReply = { reply(2, "17:45") }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(station, lookupAddress = false) }
+        waitForTag("chargingInfo")
+        compose.onNodeWithText(app.getString(R.string.chargingFree, "2", "3")).assertExists()
+        val asked = CompletableDeferred<Unit>()
+        val update = CompletableDeferred<HttpResponse>()
+        http.chargingReply = { asked.complete(Unit); update.await() }
+        returnToCard("18:16")
+        compose.waitUntil(10_000) { asked.isCompleted }
+        val age = app.getString(R.string.chargingChecked, app.getString(R.string.minutesAgo, "31"))
+        compose.onNodeWithText(age, substring = true).assertExists()
+        compose.onNodeWithText(app.getString(R.string.lastKnownAvailability)).assertExists()
+        update.complete(reply(0, "18:16"))
+        waitForText(app.getString(R.string.chargingBusy, "3"))
+        compose.onNodeWithText(app.getString(R.string.chargingLive)).assertExists()
+        http.liveDown = true
+        returnToCard("18:17")
+        waitForText(app.getString(R.string.lastKnownAvailability))
+        compose.onNodeWithText(app.getString(R.string.chargingBusy, "3")).assertExists()
+    }
+
+    @Test
+    @RecordedOnly("the car park and fuel station stop answering on the next check")
+    fun aFailedRefreshLabelsTheLastKnownParkingCountAndFuelPrice() {
+        launch()
+        val model = vm()
+        val park = Place("N1", "Total", LngLat(6.96215, 50.93139), category = "amenity=parking")
+        compose.runOnIdle { model.showPlace(park, lookupAddress = false) }
+        waitForTag("usualOccupancy")
+        fakeHttp().liveDown = true
+        returnToCard("17:47")
+        waitForText(app.getString(R.string.lastKnownAvailability))
+        compose.onNodeWithText(app.getString(R.string.parkingFreeOf, "12", "300")).assertExists()
+        compose.onNodeWithTag("usualOccupancy").assertExists()
+
+        fakeHttp().liveDown = false
+        compose.runOnIdle { model.showPlace(park.copy(id = "N2", category = "amenity=fuel"), lookupAddress = false) }
+        waitForTag("fuelInfo")
+        fakeHttp().liveDown = true
+        returnToCard("17:49")
+        waitForText(app.getString(R.string.lastKnownPrices))
+        val locale = java.util.Locale.forLanguageTag(app.container.strings.locale)
+        compose.onNodeWithText(org.openwebmap.app.core.api.formatFuelPrice(1.729, locale)).assertExists()
+    }
+
     @Test
     fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
         launch()
@@ -3215,6 +3276,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("savedList")
         saveScreen("saved-lists")
+        compose.onNodeWithContentDescription(app.getString(R.string.listOnMapNamed, "Eat out")).performClick()
+        assertEquals(setOf("🍽️ Eat out"), hidden())
         compose.onNodeWithText("Eat out").performClick()
         waitForTag("listPlaces")
         compose.onNodeWithContentDescription(app.getString(R.string.deleteList)).performClick()
@@ -3232,6 +3295,16 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
         compose.waitUntil(5_000) { lists().size == 2 }
         assertEquals(listOf(listOf("🏛️ Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
+        assertEquals(setOf("🍽️ Eat out"), hidden())
+
+        // A new list of the same name starts on the map, even without restarting the app.
+        val vm = vm()
+        scenario!!.onActivity {
+            vm.deleteList("🍽️ Eat out", andPlaces = true)
+            vm.addToNewList(dom.place.id, "🍽️ Eat out")
+        }
+        assertEquals(listOf(listOf("🏛️ Sights", "🍽️ Eat out")), lists())
+        assertTrue(hidden().isEmpty())
     }
 
     @Test
@@ -3434,9 +3507,13 @@ open class AppFlowTest : AppTest() {
         waitForTag("routeEndsShort")
         compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"), substring = true)
 
-        // a drive too: the rest is on foot, and not in the time
+        // The unselected tab and the full route just opened both miss the new start.
+        val partial = app.getString(R.string.modePartWay)
+        compose.waitUntil(10_000) { "CAR" in model.ui.value.modeTimes }
+        compose.onNodeWithTag("mode-CAR").assert(hasContentDescription("${app.getString(R.string.car)}, $partial"))
         tap("mode-CAR")
         compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.CAR }
+        compose.onNodeWithTag("mode-BIKE").assert(hasContentDescription("${app.getString(R.string.bike)}, $partial"))
         waitForTag("routeEndsShort")
         compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeGapNotInTime), substring = true)
     }
@@ -3916,6 +3993,32 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the geocoder runs out of time on the first search")
+    fun anIncompleteSearchAlongTheRouteCanBeRetriedBeforeSayingNothingWasFound() {
+        val http = fakeHttp()
+        http.alongResponse = """{"features":[],"total":0,"complete":false}"""
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("along-FUEL")
+        waitForText(app.getString(R.string.alongPartial))
+        compose.onNodeWithText(app.getString(R.string.nothingAlong)).assertDoesNotExist()
+
+        http.alongResponse = null
+        tap(hasText(app.getString(R.string.tryAgain)) and hasAnyAncestor(hasTestTag("alongRoute")))
+        waitForTag("alongPlace")
+        compose.onNodeWithTag("along-FUEL", useUnmergedTree = true).assertIsSelected()
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+
+        http.alongResponse = """{"features":[],"total":0,"complete":true}"""
+        enterText("alongName", "IKEA")
+        tap("alongSearch")
+        waitForText(app.getString(R.string.nothingAlong))
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+    }
+
+    @Test
     fun placesAlongTheRouteSayWhatTheyCostAndOneBecomesAStop() {
         launch()
         searchAndChoose("Rudolfplatz")
@@ -3937,6 +4040,29 @@ open class AppFlowTest : AppTest() {
         scrollToInSheet(hasTestTag("alongAdd") and hasContentDescription("Total", substring = true)).performClick()
         waitForTag("stopField-0")
         scrollToInSheet("stopField-0").assert(hasText("Total", substring = true))
+    }
+
+    @Test
+    @RecordedOnly("the charging feed has a station absent from the search index")
+    fun aChargerMissingFromTheIndexCanBeAddedAlongTheRoute() {
+        val http = fakeHttp()
+        http.alongResponse = """{"features":[],"total":0,"complete":true}"""
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("along-CHARGING")
+        waitForText("City power")
+        waitForText("Bundesnetzagentur")
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+        http.alongResponse = """{"features":[],"total":0,"complete":false}"""
+        enterText("alongName", "charging station")
+        compose.waitUntil(10_000) { shown("alongPlace") == 0 }
+        tap("alongSearch")
+        waitForText(app.getString(R.string.alongPartial))
+        tap(hasTestTag("alongAdd") and hasContentDescription("City power", substring = true))
+        waitForTag("stopField-0")
+        scrollToInSheet("stopField-0").assert(hasText("City power", substring = true))
     }
 
     /** Ignore duration estimates and alternative probes with extra coordinates. */
@@ -4049,7 +4175,7 @@ open class AppFlowTest : AppTest() {
             carTab.assert(hasContentDescription(app.getString(R.string.car)))
             routes.complete(Unit)
             compose.waitUntil(10_000) { "CAR" in vm.ui.value.modeTimes && "WALK" in vm.ui.value.modeTimes }
-            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]), vm.strings)
+            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]).seconds, vm.strings)
             carTab.assert(hasContentDescription("${app.getString(R.string.car)}, $time"))
             bikeTab.assert(hasContentDescription(app.getString(R.string.bike)))
             assertEquals(before, bounds())
@@ -5465,6 +5591,56 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("root")
         assertEquals(0, shown("trafficPanel"))
+    }
+
+    @Test
+    fun aStopWhoseTimetableHasEndedSaysSoInsteadOfNoDepartures() {
+        val day = "Jan 1, 2027"
+        fakeHttp().changeBoard = { """{"stopTimes":[],"noTimetable":{"from":"2027-01-01"}}""" }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText(app.getString(R.string.noTimetableStop, day))
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.noDepartures)).fetchSemanticsNodes().size)
+        pressBack()
+
+        // Other operators still leave there.
+        fakeHttp().changeBoard = { it.replaceFirst("{", """{"noTimetable":{"from":"2027-01-01","partly":true},""") }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText("S 12")
+        waitForText(app.getString(R.string.noTimetableSome, day))
+        pressBack()
+
+        // … also when none of theirs is on the list.
+        fakeHttp().changeBoard = { """{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""" }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText(app.getString(R.string.noTimetableSome, day))
+        pressBack()
+
+        // A stop that never had a board stays without one.
+        fakeHttp().changeBoard = { """{"stopTimes":[]}""" }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForTag("placeForecast")
+        assertEquals(0, shown("placeDepartures"))
+        assertEquals(0, shown("noTimetable"))
+    }
+
+    @Test
+    fun aTripToWhereTheTimetableHasEndedSaysThatMoreMayRun() {
+        fakeHttp().changePlan = { it.replaceFirst("{", """{"noTimetable":{"from":"2027-01-01"},""") }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.directionsTo(Place("dom", "Kölner Dom", LngLat(6.9583, 50.9413))) }
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        waitForText(app.getString(R.string.noTimetableNear, "Jan 1, 2027"))
+
+        // … and when nothing goes there at all.
+        fakeHttp().changePlan = { """{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""" }
+        compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
+        waitForText(app.getString(R.string.transitNone))
+        waitForText(app.getString(R.string.noTimetableNear, "Jan 1, 2027"))
     }
 
     @Test

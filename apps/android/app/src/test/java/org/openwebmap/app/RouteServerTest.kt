@@ -202,7 +202,7 @@ class RouteServerTest : ViewModelTestBase() {
         val shown = vm.ui.value
         assertEquals(2, shown.routes.size)
         assertEquals(1, shown.selectedRoute)
-        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"])
+        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"]?.seconds)
         vm.selectRoute(0)
         primary.complete(Unit)
         idle()
