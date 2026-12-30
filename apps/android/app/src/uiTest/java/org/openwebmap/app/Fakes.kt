@@ -494,6 +494,8 @@ class FakeHttp(private val context: Context) : Http {
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
     var routeFixture = "route-car.json"
+    @Volatile
+    var localRoute = false
 
     /** The country the router names for the route ("DE"), where its recording has none. */
     @Volatile
@@ -629,7 +631,7 @@ class FakeHttp(private val context: Context) : Http {
         return when (path) {
             "/api/route/route" -> {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
-                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), missingTraffic = missingTraffic)
+                HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), local = localRoute, missingTraffic = missingTraffic)
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) {

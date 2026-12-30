@@ -1531,6 +1531,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the router fell back to the phone while Android still reports a connection")
+    fun localDriveShowsMissingLiveDataBeforeAndAfterStart() {
+        fakeHttp().localRoute = true
+        launch()
+        val model = vm()
+        scenario!!.onActivity { model.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
+        waitForTag("startButton")
+        compose.onNodeWithTag("offlineBadge").assertDoesNotExist()
+        val message = app.getString(R.string.routeOnPhone)
+        fun checkNote(parent: String) {
+            val node = compose.onNode(hasAnyAncestor(hasTestTag(parent)) and hasText(message), useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertFalse("The end about closures is cut off in $parent", layouts.single().hasVisualOverflow)
+        }
+        checkNote("footerWarning")
+        compose.onNodeWithTag("startButton").assertIsEnabled().performClick()
+        waitForTag("navBanner")
+        checkNote("navBanner")
+    }
+
+    @Test
     fun planFromTheMapBeforeChoosingADestination() {
         launch()
         compose.onNodeWithTag("locate").performClick()

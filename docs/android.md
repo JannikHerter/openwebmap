@@ -528,7 +528,7 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
   route, that a wheelchair walk's kerbs, width and slope aren't checked,
   an electric car's charging (no charger, or the stops suggested), a border crossing,
-  a motorway despite the preference to avoid them, traffic reports or
+  a drive calculated on the phone without live traffic, a motorway despite the preference to avoid them, traffic reports or
   planned works, the charger lookup on its way or failed, or a low-emission zone
   (`ui/FooterWarning.kt`, unit-tested). The footer stays visible when the sheet folds. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
@@ -1892,6 +1892,11 @@ A route the phone computed by car says so on the directions panel and in the car
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
 takes such a route as "faster": its time has no jams in it, the current route's has.
+
+If the router fails while the phone still has a connection, the offline badge stays hidden.
+The phone then shows the local route warning beside Start as well. During guidance the
+turn banner shows it for the current drive, including after a reroute. More urgent warnings
+take priority in both places.
 
 Navigation keeps what it heard of the traffic for while it hears nothing (`KnownTraffic`):
 the reports on the route, and the closures within 5 km of it (`/v1/events/along?closing=1`,

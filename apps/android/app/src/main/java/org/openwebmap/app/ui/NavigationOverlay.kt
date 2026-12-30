@@ -409,6 +409,8 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         R.drawable.ic_warning, stringResource(R.string.routeTrafficIncompleteNav),
                         Modifier.clearAndSetSemantics { contentDescription = full },
                     )
+                } else if (state.route.onPhone && state.route.mode.motorised && state.notice == null && state.ahead == null) {
+                    NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeOnPhone), maxLines = 3)
                 }
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
