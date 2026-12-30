@@ -166,6 +166,18 @@ fn a_czech_house_on_a_street_has_an_address_in_its_village_too() {
         other("cz", "addr:housenumber=123/5, addr:street=Hlavní").as_deref(),
         Some("Dvorce 123 (part)")
     );
+    // if nobody says which part it is: the number is there once in a Slovak municipality, but in a Czech one maybe twice
+    let nobody = |country: &str| {
+        let border = area(
+            Id::Relation(1),
+            (-900.0, -900.0),
+            (900.0, 900.0),
+            "boundary=administrative, admin_level=8, name=Obec",
+        );
+        ask(country, &[border], &[], &point(9, (130.0, 15.0), both)).in_place
+    };
+    assert_eq!(nobody("sk").map(|p| (p.place, p.why)), Some((Named::Object(Id::Relation(1)), "town")));
+    assert_eq!(nobody("cz"), None);
     // nobody says whose number that is, or it is one of another count
     assert_eq!(other("cz", "addr:housenumber=5, addr:street=Hlavní"), None);
     assert_eq!(other("cz", "addr:housenumber=ev.5, addr:provisionalnumber=5, addr:street=Hlavní"), None);
@@ -748,16 +760,19 @@ fn where_the_village_is_the_town_a_citys_district_is_not() {
         let what = format!("boundary=administrative, {what}");
         area(Id::Relation(id), (-half, -half), (half, half), &what)
     };
-    let town_of = |place: &str| {
+    let town_in = |country: &str, level: u8, place: &str| {
         let things = [
-            border(1, 5000.0, "admin_level=7, name=Stadt"),
+            border(1, 5000.0, &format!("admin_level={level}, name=Stadt")),
             border(2, 900.0, "admin_level=9, name=Ort"),
             point(1, (0.0, 0.0), &format!("place={place}, name=Ort")),
         ];
-        ask("ee", &things, &[], &point(9, (10.0, 0.0), "shop=bakery")).town.unwrap().0
+        ask(country, &things, &[], &point(9, (10.0, 0.0), "shop=bakery")).town.unwrap().0
     };
+    let town_of = |place: &str| town_in("ee", 7, place);
     assert_eq!(town_of("village"), Named::Object(Id::Node(1)));
     assert_eq!(town_of("suburb"), Named::Object(Id::Relation(1)));
+    // but in Belgium it is: "2610 Wilrijk"
+    assert_eq!(town_in("be", 8, "suburb"), Named::Object(Id::Node(1)));
 }
 
 #[test]
