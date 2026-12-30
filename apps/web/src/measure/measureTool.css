@@ -93,4 +93,86 @@ body:has(.measure-bar) .offline-notice {
   body:has(.live-banner) .measure-bar {
     top: calc(env(safe-area-inset-top) + 208px);
   }
+
+  /* Directions has no search box above the map. Let the sheet make room for the
+     actual height of the measuring tool, including when its buttons wrap. */
+  .view-directions:has(> .measure-bar) {
+    display: flex;
+    flex-direction: column;
+
+    & > :is(.measure-bar, .live-banner, .layer-stack, .imagery-credit) {
+      position: static;
+      margin-inline: 12px var(--controls-space);
+    }
+
+    /* visibleCentre aims between the bottom of the bar and the sheet. */
+    & > :is(.measure-bar, .live-banner, .layer-stack) {
+      order: -2;
+      flex: none;
+      max-block-size: 20%;
+      overflow-y: auto;
+    }
+
+    /* The stack is always present, even with no layers. Leave the inset
+       outside it so the sheet's percentage height stays relative to the map. */
+    & > .layer-stack {
+      margin-block-start: max(4px, env(safe-area-inset-top));
+    }
+
+    /* Keep up to the usual 136px above the tool for the trip's draggable
+       pins. Leave 26rem for the tool, map and first rows of the sheet.
+       On short screens the layer cards share the pins' space. */
+    &:has(.marker.start, .marker.end) > .layer-stack {
+      --pin-gap: clamp(0px, 80dvh - 26rem, 128px);
+      padding-block-start: var(--pin-gap);
+      min-block-size: clamp(0px, 100% - 26rem, 128px);
+      max-block-size: calc(20% + var(--pin-gap));
+      align-content: safe end;
+    }
+
+    & > .live-banner {
+      inline-size: auto;
+      transform: none;
+    }
+
+    & > .measure-bar {
+      order: -1;
+      margin-block-start: 4px;
+      max-block-size: 40%;
+    }
+
+    /* Leave some map to aim and tap on even with Options open. On very short
+       screens give the toolbar and the first row of the sheet priority. */
+    &::before {
+      content: "";
+      pointer-events: none;
+      flex: 1 0 clamp(0px, 100% - var(--attrib-h, 34px) - 15rem, 4rem);
+    }
+
+    & > .imagery-credit {
+      margin-block-end: 4px;
+    }
+
+    & > .directions-panel {
+      position: relative;
+      margin-block-start: var(--attrib-h, 34px);
+      min-block-size: 0;
+    }
+
+    /* Landscape or the keyboard open: keep the reading and actions in reach. */
+    @media (height < 400px) {
+      & > .measure-bar {
+        padding-block: 4px;
+        gap: 4px;
+      }
+
+      & > .measure-bar .muted {
+        display: none;
+      }
+
+      & > .measure-bar button {
+        padding-block: 4px;
+      }
+    }
+  }
 }
