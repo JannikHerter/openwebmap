@@ -487,7 +487,7 @@ fun mergeResults(
     // the département, not a village there
     fun beforeItsTown(p: Place): Boolean {
         val (w, s, e, n) = p.bbox?.takeIf { p.kind == "county" && name(p) == q } ?: return false
-        return global.any { it.kind == "city" && name(it) == q && it.lngLat.lon in w..e && it.lngLat.lat in s..n }
+        return global.any { isMajor(it) && name(it) == q && it.lngLat.lon in w..e && it.lngLat.lat in s..n }
     }
     val lead = global.take(1).filter { (isMajor(it) || beforeItsTown(it)) && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)

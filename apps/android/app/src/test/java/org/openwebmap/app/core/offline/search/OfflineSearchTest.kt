@@ -288,7 +288,8 @@ class OfflineSearchTest {
     @Test
     fun `a town before the province of its name`() {
         // search.rs `a_town_before_the_province_of_its_name`
-        val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/towns-and-areas.search.sqlite"))) }
+        val region = open(File("src/test/resources/fixtures/offline/towns-and-areas.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
         fun ids(q: String, vararg at: Pair<String, String>): List<String?> {
             val answer = local.answer("/api", listOf("q" to q) + at)
             assertEquals(answer.body, 200, answer.status)

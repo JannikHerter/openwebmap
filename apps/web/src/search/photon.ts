@@ -633,7 +633,7 @@ export function mergeResults(
     return global.some((o) => {
       const [lon, lat] = o.lngLat;
       const inside = lon >= w && lon <= e && lat >= s && lat <= n;
-      return inside && o.kind === "city" && normalize(o.name) === q;
+      return inside && isMajor(o) && normalize(o.name) === q;
     });
   };
   const town = global
