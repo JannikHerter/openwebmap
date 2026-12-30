@@ -4296,13 +4296,6 @@ details[open] > summary:not(.plain)::after {
     max-width: 420px;
   }
 
-  /* The floor picker's width depends on the language. Without anchors allow for a long label. */
-  .indoor-levels ~ .layer-stack {
-    --legend-inset: 108px;
-    inset-inline-start: calc(anchor(--floors end) + 6px);
-    overflow-wrap: anywhere;
-  }
-
   /* A narrow card must not push Play past the edge of the scroll area. */
   .app:not(.view-navigating) .layer-stack :is(.radar-bar, .warnings-times) {
     flex-wrap: wrap;
@@ -4326,23 +4319,22 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
+  .app {
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+  }
+
   .radar-bar,
   .layer-stack {
     inset-inline-start: 8px;
     inset-inline-end: var(--controls-space);
     width: auto;
     transform: none;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    bottom: var(--legend-bottom);
   }
 
-  .layer-stack {
-    max-height: calc(
-      100dvh -
-      var(--sheet-h, 0px) -
-      var(--attrib-h, 34px) -
-      40px -
-      var(--legend-top, 136px)
-    );
+  .layer-stack,
+  .indoor-levels {
+    max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
   /* Directions puts the search fields in the sheet, leaving the top of the map free. */
@@ -6474,8 +6466,9 @@ details[open] > summary:not(.plain)::after {
   }
 }
 
-/* indoor maps: floor picker on the left, above the scale */
+/* indoor maps: floor picker above the scale */
 .indoor-levels {
+  anchor-name: --floors;
   position: absolute;
   z-index: 2;
   inset-inline-start: 12px;
@@ -6483,20 +6476,19 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   box-shadow: var(--shadow);
   background: var(--bg-elevated);
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    anchor-name: --floors;
     inset-inline-start: calc(var(--panel-width) + 32px);
-    scrollbar-width: thin;
   }
 }
 @media (width < 768px) {
   .indoor-levels {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
+    bottom: var(--legend-bottom);
   }
 }
 .indoor-levels-head {

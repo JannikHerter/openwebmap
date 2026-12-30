@@ -7,6 +7,7 @@ import { useDrawnState, useWholeZoom } from "./layerState.ts";
 import { useMapLayers } from "./layers.ts";
 import { LEGEND_LAYERS, type LegendLayerId } from "./legend.ts";
 import { useMap } from "./MapView.tsx";
+import "./mapLegends.css";
 
 /** Name and icon as in the layer picker (ui/LayersPanel.tsx). */
 const NAMES: Record<LegendLayerId, [icon: string, title: MessageKey]> = {
