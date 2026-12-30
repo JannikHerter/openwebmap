@@ -125,6 +125,61 @@ describe("RentalPlanner", () => {
     expect(legs?.[1]?.to.stopId).toBe("s");
   });
 
+  it("counts the way inside the station, as the walk to it does", async () => {
+    const scooter = offset(O, 0, 60);
+    const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500), modes: ["SUBWAY"] };
+    const exits = new Map([["s", [{ ...stop, in: 150, out: 90 }]]]);
+    const input = {
+      from: O,
+      to: O,
+      preMaxS: 1200,
+      postMaxS: 1200,
+      directMaxS: 1200,
+      direct: false,
+      time: new Date("2026-12-02T07:30:00Z"),
+      arriveBy: false,
+    };
+    const leg = {
+      mode: "BIKE",
+      duration: 600,
+      startTime: "2026-12-02T07:30:00Z",
+      endTime: "2026-12-02T07:40:00Z",
+      scheduledStartTime: "2026-12-02T07:30:00Z",
+      scheduledEndTime: "2026-12-02T07:40:00Z",
+      realTime: false,
+      legGeometry: { points: "", precision: 6, length: 0 },
+    };
+    const S = { name: "S", stopId: "s", lat: stop.lat, lon: stop.lon };
+    const X = { name: "X", lat: O.lat, lon: O.lon };
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const sides = async (vehicle: LatLon, e?: typeof exits) => {
+      const v = new FakeValhalla([scooter, stop, vehicle, O]);
+      const walk = (reverse: boolean) =>
+        walkAccess(motis, v, O, 900, reverse, undefined, "pedestrian", e);
+      const planner = () => new RentalPlanner(fakeStore([pickup(vehicle)]), motis, v);
+      const walkFrom = await walk(false);
+      const walkTo = await walk(true);
+      if (!walkFrom || !walkTo) throw new Error("no walks");
+      const { start } = await planner().plan({ ...input, walkFrom, pre: true, post: false });
+      const { dest } = await planner().plan({ ...input, walkTo, pre: false, post: true });
+      return { start, dest };
+    };
+    const before = await sides(scooter);
+    const { start } = await sides(scooter, exits);
+    const minutes = (side?: typeof start) => (side?.offsets[0]?.duration ?? Number.NaN) / 60;
+    expect(minutes(start) - minutes(before.start)).toBeCloseTo(2.5, -0.3);
+    const legs = await start?.legsFor({ ...leg, from: X, to: S });
+    expect(legs?.map((l) => [l.mode, l.duration]).at(-1)).toEqual(["WALK", 150]);
+
+    // a scooter at the stop, for the ride from there
+    const parked = offset(stop, 0, 30);
+    const { dest } = await sides(parked, exits);
+    const out = await dest?.legsFor({ ...leg, from: S, to: X });
+    expect(minutes(dest) - minutes((await sides(parked)).dest)).toBeCloseTo(1.5, -0.3);
+    expect(out?.[0]?.mode).toBe("WALK");
+    expect(out?.[0]?.duration).toBeCloseTo(30 / 1.2 + 90, -1);
+  });
+
   it.each([
     // the station is of no use to the stop 150 m before it, but to the one 610 m after it
     { stationM: 250, stopsM: [100, 860], found: { stopId: "860", duration: 660 } },

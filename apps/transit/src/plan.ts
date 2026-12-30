@@ -165,13 +165,18 @@ export function walkSide(access: WalkAccess | undefined, exits?: StationExits): 
       // MOTIS hands parent stations on to their platforms: those we place on the tree here
       const reach = known?.reach ?? access.tree.snap(stopPlace.lat, stopPlace.lon);
       if (!reach) return [leg];
-      const shape = access.tree.path(reach, stopPlace);
-      const exit = stopPlace.stopId && nearbyExit(exits?.get(stopPlace.stopId), shape);
+      const shape = access.tree.path(reach, known?.exit ?? stopPlace);
+      // (the line has no floors: from the exit straight to the platform)
+      if (known?.exit) shape[access.reverse ? "unshift" : "push"]([stopPlace.lat, stopPlace.lon]);
+      const exit =
+        exits &&
+        stopPlace.stopId &&
+        (known?.exit?.label ?? nearbyExit(exits.get(stopPlace.stopId), shape));
       return [
         {
           ...leg,
           ...(exit ? { nearbyExit: exit } : {}),
-          distance: Math.round(reach.distM),
+          distance: Math.round(known?.distM ?? reach.distM),
           legGeometry: {
             points: encodePolyline(shape.map(swapLatLon), 6),
             precision: 6,
@@ -308,7 +313,10 @@ function cachedWalk(
   let v = accessCache.get(key);
   if (!v) {
     // not tied to this request's signal: another request may use it
-    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing));
+    const exits = costing === "wheelchair" ? undefined : deps.stationExits;
+    v = detach(() =>
+      walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing, exits),
+    );
     v.catch(() => accessCache.delete(key));
     // a longer walk (the app's second try) is a tree of up to ~4 MB: shared only while it
     // is being computed, not kept
@@ -813,7 +821,12 @@ async function planTrips(
       : undefined,
     parkRide && deps.carParks
       ? parkRideSide(
-          { motis: deps.motis, valhalla: deps.valhalla, carParks: deps.carParks },
+          {
+            motis: deps.motis,
+            valhalla: deps.valhalla,
+            carParks: deps.carParks,
+            stationExits: deps.stationExits,
+          },
           from,
           deps.maxPrePostS,
           signal,
