@@ -1227,6 +1227,7 @@
     <string name="meetingFind">Eerlijke ontmoetingsplek zoeken</string>
     <string name="meetingSearching">Zoeken…</string>
     <string name="meetingNone">Geen cafés of restaurants in het midden gevonden.</string>
+    <string name="meetingNoRoute">Geen routes voor iedereen gevonden. Probeer een andere manier van reizen of een ander vertrekpunt.</string>
     <string name="meetingFailed">De ontmoetingsplek kon niet worden berekend.</string>
     <string name="trackOriginal">Originele GPX-track</string>
     <string name="trackOriginalHint">De lijn volgt het bestand precies. De routebeschrijving kan afwijken.</string>

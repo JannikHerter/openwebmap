@@ -1243,6 +1243,7 @@
     <string name="meetingFind">Find a fair place to meet</string>
     <string name="meetingSearching">Searching…</string>
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
+    <string name="meetingNoRoute">Couldn’t find routes for everyone. Try a different travel mode or starting point.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
     <string name="trackOriginal">Original GPX track</string>
     <string name="trackOriginalHint">The line follows the file exactly. Directions may take a different path.</string>

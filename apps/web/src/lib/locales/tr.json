@@ -210,6 +210,7 @@
   "meetingFind": "Buluşmak için adil bir yer bul",
   "meetingSearching": "Aranıyor…",
   "meetingNone": "Ortada kafe veya restoran bulunamadı.",
+  "meetingNoRoute": "Herkes için rota bulunamadı. Farklı bir ulaşım türü veya başlangıç noktası deneyin.",
   "meetingFailed": "Buluşma noktası hesaplanamadı.",
   "trackOriginal": "Orijinal GPX izi",
   "trackOriginalHint": "Çizgi dosyayı aynen takip eder. Yol tarifi farklı bir yol izleyebilir.",

@@ -696,10 +696,20 @@ internal data class VEdge(
 )
 
 @Serializable
-internal data class VCell(val time: Double? = null)
+internal data class VCell(
+    val time: Double? = null,
+    val begin_lon: Double? = null,
+    val begin_lat: Double? = null,
+    val end_lon: Double? = null,
+    val end_lat: Double? = null,
+)
 
 @Serializable
-internal data class VMatrix(val sources_to_targets: List<List<VCell>> = emptyList())
+internal data class VMatrix(
+    val sources_to_targets: List<List<VCell>> = emptyList(),
+    val sources: List<LngLat?> = emptyList(),
+    val targets: List<LngLat?> = emptyList(),
+)
 
 /** At most this many points of an imported track in one request (web: valhalla.ts). */
 private const val MAX_TRACK_POINTS = 1500
@@ -1888,12 +1898,12 @@ class Router(
     }
 
     /** One mode, leaving now, without alternatives or a traffic comparison. */
-    suspend fun placeDuration(from: LngLat, to: LngLat, mode: TravelMode, options: RouteOptions): Double? {
+    suspend fun placeDuration(from: LngLat, to: LngLat, mode: TravelMode, options: RouteOptions, meeting: Boolean = false): Double? {
         if (distanceM(from, to) > routeLimitM(mode, options)) return null
         return try {
-            val trip = request(listOf(from, to), mode, options, live = true, alternates = 0, purpose = Purpose.PLACE_TIME).trip ?: return null
-            // Directions warns when a walk or ride falls short, or a wheelchair route has steps.
-            if (mode != TravelMode.CAR) {
+            val trip = request(listOf(from, to), mode, options, live = true, alternates = 0, purpose = Purpose.PLACE_TIME, retries = !meeting).trip ?: return null
+            // A meeting time must reach both pins even by car. There's no warning about the last metres.
+            if (meeting || mode != TravelMode.CAR) {
                 val points = trip.legs.single().points
                 if (distanceM(from, points.first()) >= MISSED_STOP_M || distanceM(to, points.last()) >= MISSED_STOP_M) return null
                 if (mode == TravelMode.WALK && options.wheelchair && tripHasSteps(trip)) return null
@@ -2419,10 +2429,12 @@ class Router(
      */
     suspend fun travelTimes(
         sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean = true,
+        meeting: Boolean = false,
     ): List<List<Double?>> {
         fun at(p: LngLat) = buildJsonObject {
             put("lon", p.lon)
             put("lat", p.lat)
+            if (meeting) stopSearch(nearby = false)
         }
         val res = http.postJson(
             "/api/route/sources_to_targets",
@@ -2435,7 +2447,24 @@ class Router(
         )
         if (!res.ok) throw ApiException("travel times: HTTP ${res.status}")
         val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("travel times: no matrix")
-        return data.sources_to_targets.map { row -> row.map { it.time } }
+        val rows = data.sources_to_targets
+        if (!meeting) return rows.map { row -> row.map { it.time } }
+        if (rows.size != sources.size || rows.any { it.size != targets.size }) throw ApiException("incomplete meeting matrix")
+        // The driving matrix gives the actual road per pair. On foot and by bike it can give only
+        // the road per pin. Don't count a trip to a distant road as reaching the meeting place.
+        fun reached(pin: LngLat, lon: Double?, lat: Double?) =
+            lon != null && lat != null && distanceM(pin, LngLat(lon, lat)) < MISSED_STOP_M
+        return rows.mapIndexed { i, row ->
+            val start = data.sources.getOrNull(i)
+            row.mapIndexed { j, cell ->
+                val end = data.targets.getOrNull(j)
+                cell.time?.takeIf {
+                    it.isFinite() && it >= 0 &&
+                        reached(sources[i], cell.begin_lon ?: start?.lon, cell.begin_lat ?: start?.lat) &&
+                        reached(targets[j], cell.end_lon ?: end?.lon, cell.end_lat ?: end?.lat)
+                }
+            }
+        }
     }
 
     /**

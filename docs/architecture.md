@@ -99,9 +99,9 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   would be worse. Closures of a trip planned ahead (`exclude_locations`) don't move an end:
   there the router says "no path".
 - **Stops without a road** (web and Android): the router puts a stop on the nearest way within 35 km, and a ferry line counts as one. So
-  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes and the best order of stops the apps send
+  6 km across Tenerife were 2,626 km by ferry while the map had no roads there. For routes, meeting points and the best order of stops the apps send
   `search_filter.exclude_ferry` with every stop, but not where someone is while on the way, nor where a detour leaves the route: that can be on
-  a ferry. Matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
+  a ferry. Detour matrices and isochrones go without it. And a start or destination outside the served countries (or far out at sea) that its route
   misses by 5 km or more (`NO_ROAD_M`) gets "no route", unless a closure is the reason: Kaliningrad was routed from a road 33 km away. In a
   served country the nearest road stays the answer at any distance: a hut, a glacier. So it does for a stop in between, with the note about
   its last metres below, and for a round trip's points, which can be at sea.
@@ -300,7 +300,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
 - **Trip tools** (`src/trip`): round trips (three generated stops on a circle), a meeting
   point (search candidates around the middle, ranked with one `sources_to_targets` matrix),
   bike and walking trips by junction numbers (`data-sources/map-layers.md`) and following a
-  GPX track. “Original GPX track” draws each recorded segment as a separate line in file order,
+  GPX track. When the matrix has no meeting place everyone can drive to, both apps check
+  up to three missing drives with direct routes. A place needs a journey for everyone,
+  each starting and ending less than 200 m from its pins.
+  “Original GPX track” draws each recorded segment as a separate line in file order,
   including overlaps. The distance sums those lines and excludes gaps. Viewing the file is local
   and has no routing distance limit.
   Only when the user asks for directions does the app match a track to roads (`trace_route`).

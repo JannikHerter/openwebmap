@@ -1234,6 +1234,7 @@
     <string name="meetingFind">Trouver un lieu de rencontre équitable</string>
     <string name="meetingSearching">Recherche…</string>
     <string name="meetingNone">Aucun café ou restaurant trouvé autour du milieu.</string>
+    <string name="meetingNoRoute">Impossible de trouver des itinéraires pour tout le monde. Essayez un autre mode de déplacement ou un autre point de départ.</string>
     <string name="meetingFailed">Le point de rencontre n\'a pas pu être calculé.</string>
     <string name="trackOriginal">Trace GPX originale</string>
     <string name="trackOriginalHint">La ligne suit exactement le fichier. L’itinéraire calculé peut être différent.</string>
