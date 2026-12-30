@@ -4024,6 +4024,46 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the meeting matrix times the walk to one café")
+    fun meetingTimesAndPinsFollowTheWalkingSpeed() {
+        val slowWalk = CompletableDeferred<Pair<Int, Int>>()
+        fakeHttp().meetingTimes = { speed -> if (speed == 2.0) slowWalk.await() else 574 to 603 }
+        val trip = "https://openwebmap.org/?dir=6.9583,50.9413;6.940605,50.936596&mode=pedestrian"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        val model = vm()
+        fun pins() = onMap { map, _ ->
+            val markers = map.style!!.getSource("owm-markers")!!
+            Shadow.extract<ShadowGeoJsonSource>(markers).shown?.features().orEmpty().count { it.getStringProperty("role") == "meet" }
+        }
+        tap("tripToolsToggle")
+        tap("meetingFind")
+        waitForTag("meetingPlace0")
+        assertEquals(listOf(574.0, 603.0), model.ui.value.meeting!!.places!!.single().timesS)
+        assertEquals(1, pins())
+
+        tap("optionsChip")
+        tap("routeSpeed")
+        enterText("numberField", "2", replace = true)
+        compose.onNodeWithTag("numberOk").performClick()
+        compose.waitUntil(10_000) { fakeHttp().routeRequests.any { "\"walking_speed\":2" in it } && shown("routesReloading") == 0 }
+        tap("tripToolsToggle")
+        waitForTag("meetingFind")
+        assertEquals(0, shown("meetingPlace0"))
+        assertEquals(0, pins())
+
+        // Starting another search must not put the old times under the new options.
+        tap("meetingFind")
+        waitForText(app.getString(R.string.meetingSearching))
+        assertEquals(0, shown("meetingPlace0"))
+        assertEquals(0, pins())
+        slowWalk.complete(1423 to 1510)
+        waitForTag("meetingPlace0")
+        assertEquals(listOf(1423.0, 1510.0), model.ui.value.meeting!!.places!!.single().timesS)
+        assertEquals(1, pins())
+    }
+
+    @Test
     fun aPersonalWalkingSpeedIsSavedAndSentToTheRouter() {
         launch()
         searchAndChoose("Rudolfplatz")

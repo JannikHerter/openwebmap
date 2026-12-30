@@ -41,12 +41,14 @@ import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.awaitDrawn
 import org.openwebmap.app.nav.TripService
 import org.openwebmap.app.core.api.Said
 import org.openwebmap.app.core.api.canFollow
+import org.openwebmap.app.core.api.costingOptions
 import org.openwebmap.app.core.api.leavingFrom
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SharedTrips
@@ -428,6 +430,16 @@ enum class SearchTarget { EXPLORE, FROM, TO, VIA }
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
+/** The matrix request, including the mode and just the options the router uses. */
+data class MeetingKey(val people: List<LngLat?>, val costing: JsonObject)
+
+data class MeetingSearch(
+    val key: MeetingKey,
+    val load: Load = Load.LOADING,
+    /** Empty when no venues were found, null when none had a route for everyone. */
+    val places: List<MeetingPlace>? = emptyList(),
+)
+
 /** An Outing's plan: being asked, there, or why not (no start known, no way there, failed). */
 enum class OutingStatus { IDLE, BUSY, DONE, NO_START, NO_APPROACH, NO_RETURN, FAILED }
 
@@ -601,12 +613,8 @@ data class UiState(
     val track: FollowedTrack? = null,
     /** Local GPX preview, separate from the route that directions may calculate. */
     val gpxPreview: List<GpxTrack>? = null,
-    /** Empty when no venues were found, null when none had a route for everyone. */
-    val meeting: List<MeetingPlace>? = emptyList(),
-    /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
-    val meetingLoad: Load = Load.IDLE,
-    /** The trip and mode the places to meet were asked for (`meetingKey`): shown only while they are the same. */
-    val meetingFor: String? = null,
+    /** Keep the last search for Back from a place card. */
+    val meeting: MeetingSearch? = null,
     /** When to leave, or to arrive (`arriveBy`), epoch ms; null: now. An Outing's is its Approach's. */
     val tripTime: Long? = null,
     val arriveBy: Boolean = false,
@@ -714,19 +722,16 @@ data class UiState(
     val transit get() = transitSearch?.results
     val transitPaging get() = transitSearch?.page?.status == PageStatus.LOADING
 
-    /**
-     * The people meeting and how they travel (web: TripTools' `key`, the places and the mode):
-     * "my location" stands for itself, not for where the phone is just now.
-     */
-    fun meetingKey(mode: TravelMode): String =
-        (listOf(from?.lngLat) + via.map { it.lngLat } + listOf(to?.lngLat))
-            .joinToString(";") { p -> p?.let { "${it.lon},${it.lat}" } ?: "here" } + "|" + mode
+    /** "My location" stands for itself, not for where the phone is just now. */
+    fun meetingKey(prefs: Prefs): MeetingKey? {
+        val options = linkOptions ?: prefs.routing
+        if (prefs.transit || (prefs.mode == TravelMode.CAR && options.invalidTruck)) return null
+        val people = listOf(from?.lngLat) + via.map { it.lngLat } + listOf(to?.lngLat)
+        return MeetingKey(people, costingOptions(prefs.mode, options, live = true))
+    }
 
-    /** The places to meet found for this trip and mode; none after a place or the mode changed. */
-    fun meetingShown(mode: TravelMode): List<MeetingPlace> = if (meetingFor == meetingKey(mode)) meeting.orEmpty() else emptyList()
-
-    /** `meetingLoad` for this trip and mode (IDLE when it was asked for another). */
-    fun meetingLoadShown(mode: TravelMode): Load = if (meetingFor == meetingKey(mode)) meetingLoad else Load.IDLE
+    /** The list, its status and the numbered pins all belong to the same request. */
+    fun meetingShown(prefs: Prefs): MeetingSearch? = meeting?.takeIf { it.key == meetingKey(prefs) }
 
     /** The track the trip follows, while start and destination are its ends and there are no stops. */
     val activeTrack: FollowedTrack?
@@ -3608,7 +3613,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 routeLoad = RouteLoad.IDLE, optimizeLoad = Load.IDLE, modeTimes = emptyMap(), modeTimesFor = null,
                 transitSearch = null, itinerary = null, tripTime = null, arriveBy = false, outing = null,
                 linkOptions = null, linkFuel = null, tripOnly = false,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                track = null, meeting = null,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3847,7 +3852,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = trip.timeMs, arriveBy = trip.arriveBy, linkOptions = options.takeIf { o -> o != own },
                 linkFuel = null, tripOnly = options.invalidTruck,
                 outing = outingFrom(trip.params, trip.mode),
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                track = null, meeting = null,
             )
         }
         push(Panel.DIRECTIONS)
@@ -3871,7 +3876,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Keep the pin flag so toReach skips these points even though they have a label.
             pin(it, stopName).copy(isPin = true)
         }
-        _ui.update { it.copy(from = start, via = stops, to = start, loopBearing = loopBearing, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
+        _ui.update { it.copy(from = start, via = stops, to = start, loopBearing = loopBearing, track = null, meeting = null) }
         loadRoutes()
     }
 
@@ -3895,7 +3900,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 from = pin(track.first(), startName), to = pin(track.last(), endName), via = emptyList(),
                 track = FollowedTrack(track, junctions = junctionRoute != null),
-                meeting = emptyList(), meetingLoad = Load.IDLE,
+                meeting = null,
             )
         }
         if (junctionRoute == null) loadRoutes() else requestRoutes(junctionRoute = junctionRoute)
@@ -3965,26 +3970,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val people = listOfNotNull(startPlace()) + s.via + listOfNotNull(s.to)
         if (people.size < 2) return
+        val settings = prefs.value
+        val search = MeetingSearch(s.meetingKey(settings) ?: return)
+        val options = s.linkOptions ?: settings.routing
         meetingJob?.cancel()
-        val mode = prefs.value.mode
-        _ui.update { it.copy(meetingLoad = Load.LOADING, meetingFor = it.meetingKey(mode)) }
-        val options = routing
+        _ui.update { it.copy(meeting = search) }
         meetingJob = viewModelScope.launch {
-            val found = try {
+            val result = try {
                 val at = people.map { it.lngLat }
                 val centre = meetingCentre(at)
                 val radius = meetingRadiusKm(at, centre)
                 // the middle of two towns is often a field
                 val near = c.geocoder.nearby(centre, MEETING_TAGS, radius, 40).ifEmpty { c.geocoder.nearby(centre, MEETING_TAGS, minOf(25.0, radius * 3), 40) }
                 val candidates = meetingCandidates(near, centre, people.size)
-                meetingPlaces(c.router, at, candidates, mode, options)
-            } catch (e: CancellationException) {
-                throw e
+                val found = meetingPlaces(c.router, at, candidates, settings.mode, options)
+                search.copy(load = Load.DONE, places = found)
             } catch (_: Exception) {
-                _ui.update { it.copy(meeting = emptyList(), meetingLoad = Load.ERROR) }
-                return@launch
+                search.copy(load = Load.ERROR)
             }
-            _ui.update { it.copy(meeting = found, meetingLoad = Load.DONE) }
+            // An interrupted response can be retried, but a cancelled search must never publish.
+            ensureActive()
+            _ui.update { state ->
+                if (state.meeting != search) state
+                else state.copy(meeting = result.takeIf { it.key == state.meetingKey(prefs.value) })
+            }
         }
     }
 
@@ -4296,7 +4305,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tripTime = leave, arriveBy = false,
                 linkOptions = newHikeOptions, tripOnly = true,
                 outing = OutingSettings(approach), tourDesign = null,
-                meeting = emptyList(), meetingLoad = Load.IDLE,
+                meeting = null,
             )
         }
         push(Panel.DIRECTIONS)
@@ -5419,6 +5428,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun requestRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false, junctionRoute: Route? = null) {
         val s = _ui.value
+        if (s.meeting?.load == Load.LOADING && s.meetingShown(prefs.value) == null) {
+            meetingJob?.cancel()
+            _ui.update { it.copy(meeting = null) }
+        }
         val destination = s.to ?: return
         val server = c.settings.serverUrl
         routeJob?.cancel()

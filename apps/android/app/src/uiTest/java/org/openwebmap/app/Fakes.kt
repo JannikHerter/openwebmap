@@ -233,6 +233,8 @@ class FakeHttp(private val context: Context) : Http {
             }
             path == "/api/search/reverse" && query.any { it == ("osm_tag" to "leisure:playground") } ->
                 """{"features":[{"geometry":{"type":"Point","coordinates":[6.959,50.9413]},"properties":{"osm_type":"N","osm_id":1,"osm_key":"leisure","osm_value":"playground","name":"Räuberwald"}}]}"""
+            path == "/api/search/reverse" && meetingTimes != null && query.contains("osm_tag" to "amenity:cafe") ->
+                """{"features":[{"geometry":{"coordinates":[6.95,50.939]},"properties":{"name":"Café","osm_type":"N","osm_id":11,"osm_key":"amenity","osm_value":"cafe"}}]}"""
             path == "/api/search/reverse" && query.any { it.first == "osm_tag" } -> fixture("nearby-fuel.json")
             path == "/api/places/v1/charging/along" && query.none { it.first == "minKw" } ->
                 """{"locations":[{"id":"A","operator":"City power","lngLat":[6.95,50.94],"source":"bnetza"}]}"""
@@ -599,9 +601,18 @@ class FakeHttp(private val context: Context) : Http {
         return answer.toString()
     }
 
+    /** Time each walk to the café at the speed in the matrix request. */
+    @Volatile
+    var meetingTimes: (suspend (Double) -> Pair<Int, Int>)? = null
+
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/transit/v6/follow") return HttpResponse(200, followedTrip(body))
         if (path == "/api/route/optimized_route") optimizeReply?.let { return it() }
+        if (path == "/api/route/sources_to_targets") meetingTimes?.let { times ->
+            val request = org.json.JSONObject(body)
+            val (a, b) = times(request.getJSONObject("costing_options").getJSONObject("pedestrian").optDouble("walking_speed"))
+            return HttpResponse(200, """{"sources":${request.get("sources")},"targets":${request.get("targets")},"sources_to_targets":[[{"time":$a}],[{"time":$b}]]}""")
+        }
         if (path == "/api/route/route") routeRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
         if (path == "/api/places/v1/notes") notes += body
