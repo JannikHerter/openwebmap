@@ -130,10 +130,14 @@ def ends_of(count, masks, length, lo, hi, covers):
     return ends
 
 
+def begin_of(trips):
+    return next((i for i, n in enumerate(trips) if n), 0)
+
+
 def end_of(trips, lo, hi, since, covers):
     """The first one after the step `since`, a day as an index into `trips`."""
     # (the most on any day from here on)
-    begin = next((i for i, n in enumerate(trips) if n), 0)
+    begin = begin_of(trips)
     rest = [0] * (len(trips) + 1)
     for i in range(len(trips) - 1, -1, -1):
         rest[i] = max(trips[i], rest[i + 1])
@@ -166,8 +170,9 @@ def had_break(mask):
 def closed(mask, trips, at):
     """Whether a stop with departures on the days of `mask` lost them before the file ended on day `at`: it
     has none on a day when it used to, and the file ran as usual."""
+    begin = begin_of(trips)
     for day in range(mask.bit_length(), at):
-        weeks = weeks_before(day, 0, at)
+        weeks = weeks_before(day, begin, at)
         used_to = sum(mask >> d & 1 for d in weeks) * 2 >= len(weeks)
         if weeks and used_to and trips[day] >= statistics.median_low(trips[d] for d in weeks) / 2:
             return True
@@ -198,7 +203,7 @@ def ended(path, first_day, days, drop=(), only=(), lines=()):
             if r.get("route_id") not in left_out and r.get("service_id") in masks:
                 ride = (kinds.get(r.get("route_id"), 0), r["service_id"])
                 rides[r["trip_id"]] = same.setdefault(ride, ride)
-        calls, arrives = {}, collections.Counter()
+        calls, arrives = {}, {}
         with z.open("stop_times.txt") as src:
             head = gtfs.header(src.readline())
             trip, stop = head.index("trip_id"), head.index("stop_id")
@@ -213,8 +218,8 @@ def ended(path, first_day, days, drop=(), only=(), lines=()):
                     continue
                 if ride := rides.get(c[trip].strip()):
                     calls.setdefault(c[stop].strip(), collections.Counter())[ride] += 1
-                    if off is None or c[off].strip() != "1":
-                        arrives[c[stop].strip()] |= ride[0]
+                    if off is not None and c[off].strip() != "1":
+                        arrives.setdefault(c[stop].strip(), set()).add(ride)
         rows = {at: [] for at, _ in ends}
         for r in gtfs.read_rows(z, "stops.txt"):
             n = calls.get((r.get("stop_id") or "").strip())
@@ -241,7 +246,9 @@ def ended(path, first_day, days, drop=(), only=(), lines=()):
                     usual = [daily[d] for d in range(max(0, at - BEFORE), at) if trips[d]]
                     if max((v for d, v in daily.items() if d >= at), default=0) < max(usual) * STOP_LEFT:
                         rows[at].append((lat, lon, max(1, round(sum(usual) / len(usual))), what,
-                                         int(arrives[r["stop_id"].strip()] & what > 0)))
+                                         # (of those that ended, whether one could get off)
+                                         int(off is None or any(k == what and not masks[s] >> at for k, s in
+                                                                arrives.get(r["stop_id"].strip(), ())))))
                         break
         zone = "UTC"
         if "agency.txt" in names:

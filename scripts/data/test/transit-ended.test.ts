@@ -27,6 +27,8 @@ interface Line {
   agency?: string;
   /** Where one can only get off. */
   terminus?: string;
+  /** One can only get on, everywhere. */
+  boarding?: boolean;
 }
 
 /** A file with these lines. `off`: days (YYYYMMDD) on which nothing runs. */
@@ -46,7 +48,7 @@ function feed(lines: Line[], off: string[] = []): Buffer {
         trips.push(`r${i},s${i}-${j},t${i}-${j}-${n}`);
         for (const [k, stop] of line.stops.entries())
           times.push(
-            `t${i}-${j}-${n},8:0${k}:00,8:0${k}:00,${stop},${k},${stop === line.terminus ? 1 : 0}`,
+            `t${i}-${j}-${n},8:0${k}:00,8:0${k}:00,${stop},${k},${stop === line.terminus ? 1 : 0},${line.boarding ? 1 : 0}`,
           );
       }
     }
@@ -69,7 +71,7 @@ function feed(lines: Line[], off: string[] = []): Buffer {
     "calendar_dates.txt": table("service_id,date,exception_type", dates),
     "trips.txt": table("route_id,service_id,trip_id", trips),
     "stop_times.txt": table(
-      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type",
+      "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type",
       times,
     ),
   });
@@ -93,6 +95,7 @@ function told(file: Buffer, names: string[], today = "2026-12-30", options = "")
     day: r.day,
     departures: r.departures,
     kinds: r.kinds,
+    arrivals: r.arrivals,
     at: new Date(Number(r.at) * 1000).toISOString(),
   }));
 }
@@ -102,7 +105,13 @@ const YEAR: Line["runs"][number] = [DAILY, "20260901", "20261231"];
 test("a city's file ends with the year: every stop, from the morning after", () => {
   const file = feed([{ stops: ["a", "b"], runs: [YEAR], type: 0 }]);
   // (4 is a tram; the night's last trips leave after midnight)
-  const both = { day: "2027-01-01", departures: 40, kinds: 4, at: "2027-01-01T02:00:00.000Z" };
+  const both = {
+    day: "2027-01-01",
+    departures: 40,
+    kinds: 4,
+    arrivals: 1,
+    at: "2027-01-01T02:00:00.000Z",
+  };
   expect(told(file, ["a", "b"])).toEqual([
     { stop: "a", ...both },
     { stop: "b", ...both },
@@ -244,6 +253,12 @@ test("after a first step, the lines that are left are compared with themselves",
 test("a stop that closed some days before the file ends is closed", () => {
   const rest: Line = { stops: ["a", "b"], runs: [YEAR] };
   const closed: Line = { stops: ["closed"], runs: [[DAILY, "20260901", "20261225"]], trips: 5 };
+  // … also in a file that is only two weeks old
+  const fresh = feed([
+    { ...rest, runs: [[DAILY, "20261218", "20261231"]] },
+    { ...closed, runs: [[DAILY, "20261218", "20261226"]] },
+  ]);
+  expect(days(told(fresh, ["a", "b", "closed"]))).toEqual(["a 2027-01-01", "b 2027-01-01"]);
   // … but one that has no trips on holidays, when the others have few, isn't
   const holidays: Line = {
     stops: ["office"],
@@ -271,7 +286,15 @@ test("each kind of vehicle for itself, and no departures where one can only get 
   const suburban = feed([{ stops: ["s"], runs: [YEAR], type: 403 }]);
   expect(told(suburban, ["s"])).toMatchObject([{ kinds: 1 }]);
   // (8 is a bus)
-  expect(told(file, ["both", "end"])).toMatchObject([{ stop: "both", departures: 100, kinds: 8 }]);
+  expect(told(file, ["both", "end"])).toMatchObject([
+    { stop: "both", departures: 100, kinds: 8, arrivals: 1 },
+  ]);
+  // Buses end that nobody arrives with. Those that people arrive with go on.
+  const start = feed([
+    { stops: ["start"], runs: [YEAR], trips: 100, boarding: true },
+    { stops: ["start"], runs: [[DAILY, "20260901", "20270630"]], trips: 20 },
+  ]);
+  expect(told(start, ["start"])).toMatchObject([{ departures: 120, arrivals: 0 }]);
 });
 
 test("a line or an operator that another feed has doesn't count, and a file that can't be read stops nothing", () => {
