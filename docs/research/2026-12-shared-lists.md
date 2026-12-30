@@ -84,7 +84,7 @@ What it costs:
 
 - **A store that survives restarts.** ADR 0009's relay is in memory on purpose (a position is
   only useful for minutes). A list must last months, so it goes to disk: a new kind of data on
-  our server, and a new decision (proposed: [ADR 0017](../decisions/0017-encrypted-list-store.md)).
+  our server, and a [proposed encrypted store](../decisions/0017-encrypted-list-store.md).
 - **Abuse:** an anonymous encrypted blob store can be misused as file hosting. Small blobs
   (64 KB), rate limits per client (as `LIVE_SHARES_PER_HOUR`), a total cap and expiry make it
   worthless for that. We can't see what's stored; on a notice we can delete a list by its id.
@@ -177,10 +177,10 @@ lines), UI (join, members' link, restore), the Android port.
 ### Recommendation for collaborative lists
 
 Feasible within "no accounts, no tracking". Build it as a second step when there's demand,
-after ADR 0017 is accepted: store, view links that stay up to date (option B), then edit
+after the encrypted store proposal is accepted: store, view links that stay up to date (option B), then edit
 links with the merge above. Don't use a CRDT library.
 
-**Decision (2026-12-09):** shared lists stay snapshots for now. ADR 0017 is deferred, not
+**Decision (2026-12-09):** shared lists stay snapshots for now. The encrypted store is deferred, not
 accepted; nothing is stored on a server.
 
 ## Android app

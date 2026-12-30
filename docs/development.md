@@ -98,14 +98,13 @@ scripts/data/download.sh
 #    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1;
 #    likewise ten German states' once Overture has deleted the pinned release, ~60 days
 #    after it: docs/data-sources/addresses.md#a-new-release):
-#    ~10 min on 4 cores, own memory ~2 GB (GEOCODER_MEM_MB=2500), index ~3.5 GB;
+#    Seven countries took ~10 min on 4 cores, ~2 GB of own memory and 3.4 GB of index space.
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
 scripts/data/import-geocoder.sh
 
-# 3. Build the routing graph with all cores (~25 min) and start Valhalla with our limits.
-#    Includes elevation: the first build downloads 94 SRTM tiles (~1 GB download, 2.3 GB
-#    on disk in data/valhalla-elevation, ~9 min), later builds reuse them.
+# 3. Build the routing graph. See “Updating the data” for a four-country run including
+#    elevation. Later builds reuse those files. Start Valhalla with our limits.
 #    (Steps 2 and 3 can run at the same time — or use scripts/data/update-region.sh,
 #    which does download + 2 + 3 + tiles in parallel; see below.)
 scripts/data/build-routing.sh

@@ -122,7 +122,7 @@ REMOTE
   [[ -z $shrunk ]] || echo "backup: saved, but the server lost something since $last:
 $shrunk" >&2
 
-  # What the feeds said (PR #791, docs/data-sources/archive.md), once the server records it. Up to
+  # What the feeds said (PR #791, docs/hosting.md#backup), once the server records it. Up to
   # 20 GB, so only what is new, and not encrypted: published open data, nothing secret in it.
   # Its files only grow: one that is shorter on the server is damaged there, and the copy stays.
   [[ -d $DEST/archive ]] || new=(--ignore-missing-args)
