@@ -102,7 +102,14 @@ In the search (Moonshot 22, 30 December 2026, the same questions before and afte
 | Slovak addresses from the dump | 1,599 | 99.9 % | 99.7 % | 99.7 % |
 | Slovakia's register | 2,000 | 87.3 % | 87.3 % | 87.2 % |
 
-The price is one more record for 1.48 of 3.08 million houses in Czechia and 0.74 of 1.69 million in Slovakia.
+The price is one more record for 1.48 of 3.08 million houses in Czechia and 0.74 of 1.69 million in Slovakia. No question asked for such an address in Slovakia, and the
+dump there has nearly none, so what it is worth there is only known from the register.
+
+Of all addresses of the houses in both, 3,273 of 4.1 million in Czechia and 3,001 of 1.6 million in Slovakia are only in the dump. In the part of the map that may be looked at, those
+in Czechia are of two kinds, both left out on purpose:
+
+- A shop in a house has the house's second address there too (174 of 219). Ours has the first only: the house beside it is found by the second.
+- The street has the name of the place ("Veveří 491/63" and "Veveří 491", 45 of 219). A search finds 491 in "491/63" already.
 
 ### Who may speak: borders
 
