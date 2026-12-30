@@ -61,13 +61,14 @@ export const OVERLAY_LAYERS = [
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
   "owm-air-stations",
+  // CategoryPanel opens the result with its list for Back
+  "owm-nearby-dots",
 ];
 
 const POINTER_LAYERS = [
   ...POI_LAYERS,
   ...OVERLAY_LAYERS,
   ...TRANSIT_CLICK_LAYERS,
-  "owm-nearby-dots",
   SAVED_LAYER,
   SAVED_NAMES_LAYER,
 ];
