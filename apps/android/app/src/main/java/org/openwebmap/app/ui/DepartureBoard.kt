@@ -50,7 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
-import org.openwebmap.app.core.api.Board
+import org.openwebmap.app.core.api.BoardAnswer
 import org.openwebmap.app.core.api.BoardFilter
 import org.openwebmap.app.core.api.BoardLine
 import org.openwebmap.app.core.api.BoardQuery
@@ -60,6 +60,7 @@ import org.openwebmap.app.core.api.FIRST_ROWS
 import org.openwebmap.app.core.api.NoTimetable
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.boardRows
+import org.openwebmap.app.core.api.isTrainStation
 import org.openwebmap.app.core.api.kindsOf
 import org.openwebmap.app.core.api.nextLimit
 import org.openwebmap.app.core.api.rowsToAsk
@@ -83,11 +84,6 @@ private val VehicleKind.label: Int
         VehicleKind.PLANE -> R.string.ptPlane
     }
 
-private class Answer(board: Board, val asked: Int) {
-    val rows = board.rows
-    val noTimetable = board.noTimetable
-}
-
 /**
  * What leaves or arrives next at a stop, on its place card (web: transit/Departures.tsx): new every
  * minute while the card is looked at, not behind another app and not after it was closed. Nothing
@@ -99,11 +95,12 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     var filter by rememberSaveable { mutableStateOf(BoardFilter()) }
     var limit by rememberSaveable { mutableIntStateOf(FIRST_ROWS) }
     // by what was asked for: while an answer is on its way (or fails), an earlier one is there
-    val answers = remember { mutableStateMapOf<BoardQuery, Answer>() }
+    val answers = remember { mutableStateMapOf<BoardQuery, BoardAnswer>() }
     var failed by remember { mutableStateOf<BoardQuery?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     // (saved like the filter: without them there are no chips to take it back)
     var lines by rememberSaveable { mutableStateOf(emptyList<BoardLine>()) }
+    var wider by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(vm.now()) }
     var selected by remember { mutableStateOf<Departure?>(null) }
     val zone = zoneAt(place.lngLat)
@@ -112,16 +109,19 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     val board = BoardQuery(arrivals, filter.time)
     val query = board.copy(kind = filter.line?.vehicle ?: filter.kind)
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(query, asked, attempt, owner) {
+    // Filling in an address doesn't change the board.
+    val station = if (isTrainStation(place)) listOf(place.name, place.localName ?: place.name) + place.otherNames else null
+    LaunchedEffect(place.lngLat, station, query, asked, attempt, owner) {
         owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val found = vm.board(place.lngLat, server, query.copy(n = asked))
+                val answer = vm.board(place, server, query.copy(n = asked, wider = wider))
                 now = vm.now()
-                if (found != null) {
-                    answers[query] = Answer(found, asked)
-                    lines = withLines(lines, found.rows)
+                if (answer != null) {
+                    if (answer.wider) wider = true
+                    answers[query] = answer
+                    lines = withLines(lines, answer.rows)
                 }
-                failed = query.takeIf { found == null }
+                failed = query.takeIf { answer == null }
                 delay(DEPARTURES_REFRESH_MS)
             }
         }

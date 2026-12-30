@@ -312,9 +312,6 @@ data class TransitPlan(
     val groups by lazy { departureGroups(itineraries) }
 }
 
-/** What a stop's board shows. */
-data class Board(val rows: List<Departure>, val noTimetable: NoTimetable? = null)
-
 /** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
 data class Departure(
     val tripId: String,
@@ -1102,12 +1099,27 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-    suspend fun board(at: LngLat, query: BoardQuery): Board {
+    suspend fun board(place: Place, query: BoardQuery): BoardAnswer {
+        val station = (query.kind == null || query.kind == VehicleKind.TRAIN) && isTrainStation(place)
+        val filtered = station && query.wider && query.kind == VehicleKind.TRAIN
+        val near = if (filtered) BoardAnswer(emptyList(), query.n) else boardAt(place.lngLat, query, 150)
+        if (!station || (!query.wider && near.rows.any { it.vehicle == VehicleKind.TRAIN })) return near
+        val further = try {
+            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250)
+        } catch (e: TransitException) {
+            // Keep a first local answer. After a match the card needs the error to keep its trains.
+            if (query.wider || near.rows.isEmpty()) throw e
+            return near
+        }
+        return near.withTrains(place, further)
+    }
+
+    private suspend fun boardAt(at: LngLat, query: BoardQuery, radius: Int): BoardAnswer {
         val res = get<MotisStopTimesResponse>(
             "/api/transit/v6/stoptimes",
             buildList {
                 add("center" to latLon(at))
-                add("radius" to "150")
+                add("radius" to radius.toString())
                 add("n" to query.n.toString())
                 add("language" to language())
                 query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
@@ -1120,7 +1132,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             },
         )
         keep(res.credits)
-        return Board(parseDepartures(res, query.arrivals), parseNoTimetable(res.noTimetable))
+        return BoardAnswer(parseDepartures(res, query.arrivals), query.n, noTimetable = parseNoTimetable(res.noTimetable))
     }
 
     /** The trip as it goes now, one small request for each ride still to come. */

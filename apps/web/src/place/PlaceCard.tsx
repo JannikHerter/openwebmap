@@ -429,7 +429,7 @@ export function PlaceCard({
       ) : null}
 
       {isTransitStop(place) ? (
-        <Departures key={`board-${place.lngLat}`} lngLat={place.lngLat} cardName={place.name} />
+        <Departures key={`board-${place.id}-${place.lngLat}`} place={place} />
       ) : null}
 
       {/* (SavedDetails, its sibling, has the bare id as key) */}

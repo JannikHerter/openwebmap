@@ -1603,7 +1603,13 @@ platforms outlined in red, cancelled trips struck through, service alerts as
 ### Stop boards
 
 The place card of a stop lists what leaves next within 150 m of it (`/v6/stoptimes`, web `transit/Departures.tsx` and `board.ts`,
-Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 rows are only 2 to 7 minutes, so:
+Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). A railway station's pin can be far from the platforms
+(Dublin Connolly is 236 m from the timetable's Connolly). When a named railway station or its building has no
+trains in that answer, the apps ask once more for trains within 250 m. Only trains matching the station's name,
+local name or an alias join the local services, in time order. Buses and trams keep their 150 m radius.
+The open card remembers a match for refreshes, filters and Show more.
+
+At a big station 12 rows are only 2 to 7 minutes, so:
 
 - The apps ask for 60 rows (7 kB, 12 are 3 kB) and show 12, then more on request, up to 150. MOTIS refuses more than 200, and
   one minute at Berlin Hbf can have over ten beyond what was asked for. It is one longer list each time and not pages: only within one answer can

@@ -119,6 +119,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var changeBoard: (String) -> String = { it }
 
+    /** A station whose local stops are closer to its pin than its trains. */
+    @Volatile
+    var localBoard: String? = null
+
     /** The publishers of the aerial photos in a view, by its west edge; null: the request fails. */
     @Volatile
     var imagery: (Double) -> List<String>? = { null }
@@ -154,6 +158,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/transit/v6/stoptimes") {
             boardAsked += query.toMap()
             if (boardDown) return HttpResponse(503, "")
+            if (query.contains("radius" to "150")) localBoard?.let { return HttpResponse(200, it) }
         }
         if (path == "/api/search/reverse" && query.any { it.first == "osm_tag" }) nearbyAsked += query.toMap()
         val q = query.firstOrNull { it.first == "q" }?.second.orEmpty().lowercase()
