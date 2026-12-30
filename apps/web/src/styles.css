@@ -4177,6 +4177,11 @@ details[open] > summary:not(.plain)::after {
   pointer-events: none;
 }
 
+/* The stack follows the map, so at the same z-index it would cover a popup's actions. */
+.map:has(> .maplibregl-popup:not(.context-menu)) ~ .layer-stack {
+  z-index: 1;
+}
+
 .layer-stack > * {
   pointer-events: auto;
 }
