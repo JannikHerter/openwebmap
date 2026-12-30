@@ -566,7 +566,9 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
-                    ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
+                    ui.searchLoad == Load.DONE && ui.results.isEmpty() && own.isEmpty() && category == null -> item {
+                        StatusRow(stringResource(R.string.noResults))
+                    }
                     ui.searchLoad == Load.LOADING && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.searching), loading = true) }
                 }
                 if (ui.resultsFromPhone && ui.searchLoad == Load.DONE) item(key = "offlineHint") { OfflineHint() }
