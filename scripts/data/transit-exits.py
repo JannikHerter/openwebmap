@@ -142,4 +142,5 @@ if __name__ == "__main__":
         args.ways.write_text("".join(
             " ".join(str(math.floor(abs(x) * 1e5 + 0.5) * (1 if x >= 0 else -1)) for x in way[:4])
             + f" {way[4]} {way[5]}\n" for way in ways), encoding="ascii")
+    print(f"    ways inside stations: {len(result)} platforms", file=sys.stderr)
     json.dump(result, sys.stdout, ensure_ascii=False, separators=(",", ":"))

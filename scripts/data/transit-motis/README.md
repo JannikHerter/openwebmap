@@ -30,7 +30,11 @@ This patch changes neither the default profile nor the timetable's format: a ser
 image for it. Without the patch or its variables an import has no such walks, and MOTIS falls back
 to the default profile. MOTIS can compute routed transfers itself (`osr_footpath`), but only
 with its own street graph, which we don't have (ADR 0012).
-`scripts/ci/smoke-transit-walks.py` checks it on a tiny feed.
+Before that, `add_ways_inside()` in the same file makes the default footpaths between different stations longer where the
+file `NIGIRI_WAYS` knows the [ways inside a station](../../../docs/data-sources/transit.md#ways-inside-stations), and
+`add_walks()` counts them for its walks. `transit-exits.py` writes that file.
+
+`scripts/ci/smoke-transit-walks.py` checks both on a tiny feed.
 
 ## A publisher's time to change
 

@@ -2518,7 +2518,13 @@ through one of the station's exits:
   station adds (`extraInside`). Otherwise a bike would seem quicker than it is.
 - **As before:** stops only buses call at, platforms without times, and trips in a wheelchair (the times
   count stairs).
-- **Not yet:** [walks between stops](#walks-between-stops), hikes, and where one gets to in time.
+- **Changes to a stop of another station** take at least the straight line plus the way inside, and
+  [walks between stops](#walks-between-stops) their time plus the way inside (`add_ways_inside` in `nigiri.walks.patch`, which
+  reads the same ways from `station-ways.txt`). Between two stations that both have ways only the longer one counts,
+  because they may be joined below the street. Nothing is added where the other stop is a railway station without ways (it may be
+  the same station in another file), and where the file has its own time for the change. This counts in wheelchair
+  plans too: a way with lifts is seldom quicker.
+- **Not yet:** walks to and from the stops of hikes, and where one gets to in time.
 
 **Who gives times** (files of 2026-12-30, all 550 looked at):
 
