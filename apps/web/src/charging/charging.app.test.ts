@@ -45,6 +45,17 @@ test("a station's live counts are in the list and on its card, with their publis
   await waitFor(() => expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free"));
   expect($(".category .charging-source")?.textContent).toContain("Source: NDW (DOT-NL)");
 
+  await click(button("CCS"));
+  expect($(".category .charging-badge.busy")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("CCS"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free");
+  await click(button("Type 2"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 3 free");
+
   await click($(".category .list-item"));
   const card = await screen.findByRole("region", { name: "Charging points" });
   expect(card.textContent).toContain("11 kW2 of 3 free");
