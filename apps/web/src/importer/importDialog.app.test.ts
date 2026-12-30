@@ -14,7 +14,8 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
-import { bodyOf, driveRoutes, recorded } from "../test/drive.ts";
+import { bodyOf, driveRoutes } from "../test/drive.ts";
+import { followTrace } from "../test/router.ts";
 
 const fixture = (name: string) =>
   new File([readFileSync(`${import.meta.dirname}/fixtures/${name}`)], name);
@@ -237,7 +238,7 @@ test("an imported place becomes the one of the index when its card opens", async
 test("a GPX without places offers its tracks and routes only the one chosen", async () => {
   const trace = "/api/route/trace_route";
   const { asked, requests, $ } = await pick([sharedFile("two-tracks.gpx")], {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
   const preview = await screen.findByRole("region", { name: "Original GPX track" });
   expect(asked(trace)).toEqual([]);
@@ -327,7 +328,7 @@ test("Takeout preview, cancel, storage failure and retry preserve earlier places
 test("Trip tools lets the user choose the first GPX track without joining it to the second", async () => {
   const trace = "/api/route/trace_route";
   const { $, requests, asked } = await openApp("/?dir=;&mode=bicycle", {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
   await click(button("Trip tools"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;

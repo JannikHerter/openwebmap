@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.location.LocationProvider
 
@@ -19,8 +21,8 @@ val TRAM_STOP = LngLat(6.9399481, 50.9361799)
 
 /**
  * The gateway's answers from files recorded from a real stack (androidTest/assets/fixtures),
- * so the UI tests need no server: search knows "Rudolfplatz", every route is the recorded one
- * from the cathedral to Rudolfplatz.
+ * so the UI tests need no server: search knows "Rudolfplatz", routes go from the cathedral
+ * to Rudolfplatz and a track follows the line the app sent.
  */
 class FakeHttp(private val context: Context) : Http {
     // (on the JVM the tests' assets are files, not in the app's)
@@ -568,8 +570,16 @@ class FakeHttp(private val context: Context) : Http {
                 HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), missingTraffic = missingTraffic)
             }
             "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
-            "/api/route/trace_route" -> if ("\"shape\":" in body) HttpResponse(200, fixture(routeFixture))
-                else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
+            "/api/route/trace_route" -> if ("\"shape\":" in body) {
+                val shape = org.json.JSONObject(body).getJSONArray("shape")
+                val points = List(shape.length()) { i ->
+                    val p = shape.getJSONObject(i)
+                    LngLat(p.getDouble("lon"), p.getDouble("lat"))
+                }
+                val line = org.json.JSONObject.quote(encodePolyline(points, 6))
+                val km = lineLength(points) / 1000
+                HttpResponse(200, """{"trip":{"legs":[{"shape":$line,"maneuvers":[{"type":4,"begin_shape_index":${points.lastIndex}}]}],"summary":{"length":$km,"time":400}}}""")
+            } else HttpResponse(200, """{"trip":{"summary":{"time":400}}}""")
             // five minutes everywhere, also from the first to the last (a stop's way without the stop)
             "/api/route/sources_to_targets" -> {
                 val asked = org.json.JSONObject(body)

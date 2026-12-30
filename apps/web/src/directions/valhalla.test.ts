@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { distanceM } from "../lib/geo.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 import {
@@ -194,19 +194,78 @@ describe("costingOptions on foot", () => {
   });
 });
 
-describe("a split GPX trace", () => {
+describe("following a GPX track", () => {
   afterEach(() => vi.unstubAllGlobals());
   const points = [0, 1, 2, 3].map((i): [number, number] => [7 + i / 1000, 51]);
-  const trip = (i: number) => ({
+  const piece = (line: LngLat[], length = 0.07) => ({
     legs: [
       {
-        shape: encodePolyline(points.slice(i, i + 2), 6),
+        shape: encodePolyline(line, 6),
         maneuvers: [{ type: 4, instruction: "Arrive", begin_shape_index: 1, end_shape_index: 1 }],
       },
     ],
-    summary: { length: 0.07, time: 15 },
+    summary: { length, time: 15 },
   });
+  const trip = (i: number) => piece(points.slice(i, i + 2));
   const split = { trip: trip(0), alternates: [{ trip: trip(2) }] };
+
+  it("keeps the recorded points on a sparse motorway between two dense stretches", async () => {
+    // Taking every third point turned three 1.1 km stretches into a gap over 3 km.
+    const dense = (lon: number) =>
+      Array.from({ length: 1500 }, (_, i): LngLat => [lon + i / 10000, 51]);
+    const sparse = [7.15, 7.166, 7.182, 7.198].map((lon): LngLat => [lon, 51]);
+    const track = [...dense(7), ...sparse, ...dense(7.199)];
+    let sent: LngLat[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const { shape } = JSON.parse(String(init.body)) as { shape: { lon: number; lat: number }[] };
+      sent = shape.map(({ lon, lat }) => [lon, lat]);
+      return Response.json({ trip: piece(track, 25) });
+    });
+    await fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(sent.length).toBeLessThanOrEqual(1500);
+    expect(sent[0]).toEqual(track[0]);
+    expect(sent.at(-1)).toEqual(track.at(-1));
+    expect(sent).toEqual(expect.arrayContaining(sparse));
+    expect(sent.slice(1).every((p, i) => distanceM(sent[i] as LngLat, p) < 2000)).toBe(true);
+  });
+
+  it("rejects a successful match that dropped an isolated start or destination", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ trip: trip(0) }));
+    const matched = points.slice(0, 2);
+    const follow = (track: LngLat[]) => fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    // A small snap is fine. A missing end can also be too close to split the trace.
+    await expect(follow([...matched, [7.0013, 51]])).resolves.toMatchObject({ shape: matched });
+    for (const lon of [7.01, 7.3]) {
+      await expect(follow([[lon, 51], ...matched])).rejects.toMatchObject({ noRoute: true });
+      await expect(follow([...matched, [lon, 51]])).rejects.toMatchObject({ noRoute: true });
+    }
+  });
+
+  it("accepts a straight road over 2 km only when the router follows the same segment", async () => {
+    const from: LngLat = [7.001, 51];
+    const to: LngLat = [7.034, 51];
+    const line: LngLat[] = [[7, 51], from, to, [7.035, 51]];
+    const parts = { trip: piece(line.slice(0, 2)), alternates: [{ trip: piece(line.slice(2)) }] };
+    let link = piece([from, to], 2.32);
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.endsWith("/trace_route") ? parts : { trip: link }),
+    );
+    const follow = (track = line) => fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect((await follow()).shape).toEqual(line);
+    // Valhalla can round one end differently or repeat the other.
+    const rounded: LngLat = [7.001001, 51];
+    link = piece([rounded, to, to], 2.32);
+    expect((await follow([[7, 51], rounded, to, [7.035, 51]])).lengthM).toBeCloseTo(2460);
+    const bend: LngLat = [7.02, 51.001];
+    // The match skipped a bend in the file, or the link adds a detour or moves a matched end.
+    await expect(follow([...line.slice(0, 2), bend, ...line.slice(2)])).rejects.toMatchObject({
+      noRoute: true,
+    });
+    link = piece([from, bend, to], 2.4);
+    await expect(follow()).rejects.toMatchObject({ noRoute: true });
+    link = piece([[7.0011, 51], to], 2.31);
+    await expect(follow()).rejects.toMatchObject({ noRoute: true });
+  });
 
   it("routes the gap without adding a stop or losing the destination", async () => {
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {

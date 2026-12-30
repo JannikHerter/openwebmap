@@ -1,8 +1,8 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
 import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
-import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
-import { noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { bodyOf, DRIVE, driveRoutes } from "../test/drive.ts";
+import { followTrace, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
 
@@ -92,7 +92,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
       .join("")}</trkseg></trk>`;
   const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
   const TRACE = "/api/route/trace_route";
-  const routes = { ...driveRoutes, [TRACE]: { trip: recorded.trip } };
+  const routes = { ...driveRoutes, [TRACE]: followTrace() };
   const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
   await openTools();
   await click(button("Calculate a route from GPX"));

@@ -338,7 +338,7 @@ interface LegSummary {
   }[];
 }
 
-interface ValhallaTrip {
+export interface ValhallaTrip {
   speedIncomplete?: boolean;
   /** Distances from the requested stops, measured in `request` while checking for closures. */
   gapsM?: number[];
@@ -767,7 +767,6 @@ export function isLongSearch(mode: StreetMode, waypoints: LngLat[]): boolean {
   return mode !== "auto" && lineLength(waypoints) > LONG_SEARCH_M;
 }
 
-const MAX_TRACK_POINTS = 1500;
 /** Valhalla's default limit is 50; a planned trip rarely meets more than a few closures. */
 const MAX_EXCLUDED = 20;
 /**
@@ -1279,8 +1278,8 @@ export async function fetchTrackRoute(
   // (in between it may lead through one)
   const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
   if (refused) await refused;
-  const step = Math.max(1, Math.ceil(track.length / MAX_TRACK_POINTS));
-  const shape = track.filter((_, i) => i % step === 0 || i === track.length - 1);
+  const { trackShape, connectTrace } = await import("./track.ts");
+  const shape = trackShape(track);
   const res = await fetch("/api/route/trace_route", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -1301,35 +1300,7 @@ export async function fetchTrackRoute(
   if (!res.ok || !data.trip) {
     throw new RoutingError(data.error ?? `track: HTTP ${res.status}`, res.status === 400);
   }
-  const trip = data.alternates?.length
-    ? await connectTrace(data.trip, data.alternates, mode, options, signal)
-    : data.trip;
-  const speed = mode === "auto" && routeSpeed(mode, options);
-  if (speed) await adjustMotorwayTime(trip, speed, false, signal);
-  return toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
-}
-
-/**
- * A split trace puts the rest of the track in "alternates", in travel order. Route
- * short gaps between the matched ends. Bound the work and refuse a partial trip if
- * the router cannot connect them, or moves either end away from the matched road.
- */
-async function connectTrace(
-  first: ValhallaTrip,
-  rest: { trip: ValhallaTrip }[],
-  mode: StreetMode,
-  options: RouteOptions,
-  signal?: AbortSignal,
-): Promise<ValhallaTrip> {
-  const failed = new RoutingError("Disconnected track", true);
-  if (rest.length > 4) throw failed;
-  const trips = [first];
-  let previous = first;
-  for (const { trip } of rest) {
-    const from = decodePolyline(previous.legs.at(-1)?.shape ?? "", 6).at(-1);
-    const to = decodePolyline(trip.legs[0]?.shape ?? "", 6)[0];
-    if (!from || !to || distanceM(from, to) > 2000) throw failed;
-    const ends = [from, to];
+  const trip = await connectTrace(shape, data.trip, data.alternates ?? [], async (ends) => {
     const { trip: link } = await request(
       ends,
       mode,
@@ -1344,24 +1315,26 @@ async function connectTrace(
       { elevation: mode !== "auto" },
     );
     if (
-      !link?.legs[0]?.shape ||
+      link?.legs.length !== 1 ||
+      !link.legs[0]?.shape ||
       link.summary.length > 5 ||
       missedBy(ends, link).some((m) => m > 20)
     )
-      throw failed;
-    trips.push(link, trip);
-    previous = trip;
+      return;
+    return link;
+  });
+  if (!trip) throw new RoutingError("Disconnected track", true);
+  const speed = mode === "auto" && routeSpeed(mode, options);
+  if (speed) await adjustMotorwayTime(trip, speed, false, signal);
+  const route = toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
+  // Even a single, successful match can silently leave out one end of the track.
+  for (const i of [0, -1]) {
+    const stop = shape.at(i);
+    const at = route.shape.at(i);
+    if (!stop || !at || route.shape.length < 2 || distanceM(stop, at) >= MISSED_STOP_M)
+      throw new RoutingError("Incomplete track", true);
   }
-  return {
-    legs: trips.flatMap((t) => t.legs),
-    summary: {
-      length: trips.reduce((n, t) => n + t.summary.length, 0),
-      time: trips.reduce((n, t) => n + t.summary.time, 0),
-      has_toll: trips.some((t) => t.summary.has_toll),
-      has_highway: trips.some((t) => t.summary.has_highway),
-      has_ferry: trips.some((t) => t.summary.has_ferry),
-    },
-  };
+  return route;
 }
 
 /**
