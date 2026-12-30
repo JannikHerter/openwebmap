@@ -4261,20 +4261,6 @@ details[open] > summary:not(.plain)::after {
   bottom: 116px;
 }
 
-.legend-band {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72em;
-  color: var(--fg-muted);
-}
-
-.legend-band > :nth-child(2) {
-  flex: 1;
-  height: 6px;
-  border-radius: 3px;
-}
-
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
    squeezing the slider away or running into the legend */
 .radar-time {
