@@ -135,6 +135,15 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
     ("€0.47–€0.57/kWh").
   - 60 % of the sites have a price (2026-12-09; e-clearing.net's 14,000 sites have none: all
     its tariffs are net without a VAT rate).
+- **Register coordinates**. Some operators supply a city centre for a street several
+  kilometres away. For postcodes with at least five rows we leave out points over 15 km
+  from the median position. In urban districts (`Kreisfreie Stadt`, `Stadtkreis`) we also
+  leave out points over 5 km away if the same street and house number plus two other
+  numbers on that street appear within 2 km of the median. We use the first number of
+  a range. Villages can share a postcode and repeat street names, so they keep the wider
+  limit. We never move a charger to another site's coordinates. The 2026-12-08 register
+  lost four listings under the urban rule, including one in central Cologne whose
+  address the register also places 6.7 km away.
 - **Register duplicates**: a register entry (rows of one site merged: only when all have ids)
   is left out when every point has an EVSE id and the
   OCPDB has all of them within 1 km (only a third of the register's points carry one, often in
