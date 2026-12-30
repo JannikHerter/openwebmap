@@ -19,8 +19,7 @@ import kotlin.math.sqrt
 /*
  * How much longer the trip gets with a stop (the web app's directions/detours.ts): the way from
  * a point of the route before the place to it and on to a point after it, minus the way between
- * the two points. Only that part of the route changes, so this needs no route for the whole
- * trip, and one small question to the router answers for several places near each other.
+ * the two points. One matrix answers for several places near each other.
  */
 
 /**
@@ -73,6 +72,10 @@ private fun timeTo(route: Route, cum: DoubleArray, alongM: Double): Double {
 suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, options: RouteOptions, tell: (String, Double?) -> Unit) = coroutineScope {
     val reach = reachOf(route.mode)
     val cum = cumulative(route.shape)
+    val lengthM = cum.lastOrNull() ?: 0.0
+    // On a short walk a stop can change the street all the way to the destination.
+    // Use the real ends (or intervening stops) when the walk fits in one group span.
+    val marginM = if (route.mode == TravelMode.WALK && lengthM <= reach.spanM) lengthM else reach.leadM
     val stopsM = route.maneuvers.filter { it.stop != null }.map { cum.getOrElse(it.beginShapeIndex) { 0.0 } }
     // The matrix doesn't know a speed of one's own on motorways, the route's times do: all without it.
     val own = route.mode == TravelMode.CAR && options.routeSpeed(route.mode) != null
@@ -82,8 +85,8 @@ suspend fun findDetours(router: Router, route: Route, places: List<AlongPlace>, 
         async {
             val first = group.first().alongM
             val last = group.last().alongM
-            val from = max(max(first - reach.leadM, 0.0), stopsM.filter { it <= first }.maxOrNull() ?: 0.0)
-            val to = min(min(last + reach.leadM, cum.last()), stopsM.filter { it > last }.minOrNull() ?: cum.last())
+            val from = max(max(first - marginM, 0.0), stopsM.filter { it <= first }.maxOrNull() ?: 0.0)
+            val to = min(min(last + marginM, lengthM), stopsM.filter { it > last }.minOrNull() ?: lengthM)
             val (before, after) = listOf(from, to).map { pointAlong(route.shape, cum, it).point }
             val stops = group.map { it.place.lngLat }
             val live = route.departAt == null

@@ -200,8 +200,11 @@ describe("what a stop costs", () => {
     ms: Maneuver[],
     alongM: number[],
     straight: number,
-    missed?: number,
-    own = {},
+    {
+      missed,
+      own = {},
+      walk,
+    }: { missed?: number; own?: Partial<RouteOptions>; walk?: LngLat[] } = {},
   ) {
     const ends: string[] = [];
     const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
@@ -212,9 +215,9 @@ describe("what a stop costs", () => {
     const seconds: Array<number | null> = [];
     try {
       await findDetours(
-        { shape: line, maneuvers: ms },
+        { shape: walk ?? line, maneuvers: ms },
         alongM.map(at),
-        { mode: "auto", options: own as RouteOptions, live: true },
+        { mode: walk ? "pedestrian" : "auto", options: own as RouteOptions, live: true },
         (_, s) => void seconds.push(s),
         new AbortController().signal,
       );
@@ -236,6 +239,17 @@ describe("what a stop costs", () => {
     expect(ends).toEqual(["50.00 - 50.10", "50.10 - 50.20"]);
   });
 
+  it("allows a different street all the way to the end of a short walk", async () => {
+    const walk = line.slice(0, 4); // 3.3 km
+    const trip = [maneuver(0, 3, 1500)];
+    expect((await detours(trip, [0, 400], 1500, { walk })).ends).toEqual(["50.00 - 50.03"]);
+    expect((await detours(trip, [3200], 1500, { walk })).ends).toEqual(["50.00 - 50.03"]);
+    // On a longer walk the matrix stays local.
+    expect((await detours([maneuver(0, 20, 15000)], [0], 1500, { walk: line })).ends).toEqual([
+      "50.00 - 50.01",
+    ]);
+  });
+
   it("compares with the chosen route where that is slower than the router's", async () => {
     expect((await detours([maneuver(0, 20, 1900)], [12_000], 1500)).seconds).toEqual([100]);
     // (a little is only timed differently)
@@ -244,7 +258,7 @@ describe("what a stop costs", () => {
 
   it("asks for a route where the matrix misses the way to a service area", async () => {
     const trip = vi.spyOn(router, "tripTime").mockResolvedValue(2100);
-    const missed = await detours([maneuver(0, 20, 1500)], [5_000, 6_000], 1500, 1);
+    const missed = await detours([maneuver(0, 20, 1500)], [5_000, 6_000], 1500, { missed: 1 });
     expect(missed.seconds).toEqual([600, 500]);
     expect(trip.mock.calls.map(([points]) => points[1])).toEqual([at(5_000).lngLat]);
     trip.mockRestore();
@@ -252,8 +266,8 @@ describe("what a stop costs", () => {
 
   it("compares like with like for a driver with a motorway speed of their own", async () => {
     // the route's time has it, the matrix doesn't: 400 s slower is the driver, not the route
-    const own = { vehicle: "car", speeds: { auto: 90 } };
-    const { seconds } = await detours([maneuver(0, 20, 1900)], [5_000], 1500, undefined, own);
+    const own = { vehicle: "car", speeds: { auto: 90 } } as const;
+    const { seconds } = await detours([maneuver(0, 20, 1900)], [5_000], 1500, { own });
     expect(seconds).toEqual([500]);
   });
 });
