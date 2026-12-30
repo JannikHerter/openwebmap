@@ -117,6 +117,10 @@ similar names for `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_
 `apps/geocoder/testdata/towns-and-areas.jsonl` of the geocoder's test `a_town_before_the_province_of_its_name`:
 towns and the provinces and regions of their names, simplified, and Malta's island, some extents and numbers made up; box 9,35,36,46).
 
+`offline/sight-town.search.sqlite` is made the same way from `apps/geocoder/testdata/sight-town.jsonl`
+for `a_sight_named_with_its_town`. It includes simplified names of sights and made-up namesakes
+in the same town and county. Use `--bbox 3,49,14,53 --region sight-town`.
+
 `offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
 and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
 name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).

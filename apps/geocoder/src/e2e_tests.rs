@@ -2117,6 +2117,32 @@ fn a_sight_before_its_stops_in_the_town_typed() {
     assert_eq!(first("Hauptstraße Berlin", near), 6);
 }
 
+/// A visitor may name the town even when it is only in the sight's address, or translate the
+/// noun when the map has no such English name. A castle elsewhere in the county still matches
+/// the words as typed, but the castle of the town comes first.
+#[test]
+fn a_sight_named_with_its_town() {
+    let dir = TempDir::new("sight-town");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sight-town.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let find = |q: &str| ids(&e, &format!("q={}&lang=en", q.replace(' ', "+")));
+    for (q, id) in [
+        ("Belfry of Bruges", 1),
+        ("Royal Palace of Brussels", 2),
+        ("Royal Palace of Laeken", 3),
+        ("Berlin TV Tower", 4),
+        ("Vianden Castle", 5),
+        ("Castle of Vianden", 5),
+    ] {
+        assert_eq!(find(q).first(), Some(&id), "{q}");
+    }
+    // Neither the café nor the viewpoint, the namesake outside town or another castle in town.
+    assert_eq!(find("Vianden Castle"), [5, 6]);
+    assert!(!find("Belfry of Brussels").contains(&1));
+    assert!(!find("Belfry of Bruges&bbox=4,50,5,51").contains(&1));
+}
+
 /// A place is found by its abbreviation and its official name, and shown with its name.
 #[test]
 fn short_and_official_names_find_a_place() {
