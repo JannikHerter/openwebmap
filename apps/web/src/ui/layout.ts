@@ -354,12 +354,12 @@ function observeSheet() {
       root.style.setProperty("--below-panel", `${below}px`);
       // The scale and the aerial photo publishers share the row above the credits.
       root.style.setProperty("--imagery-h", `${observedImagery?.offsetHeight ?? 0}px`);
-      // Let the map be dragged through the credit unless the list itself needs scrolling.
-      observedImagery?.classList.toggle(
-        "scrollable",
-        observedImagery.scrollHeight > observedImagery.clientHeight,
-      );
     }
+    // Let the map be dragged through the credit unless the list itself needs scrolling.
+    observedImagery?.classList.toggle(
+      "scrollable",
+      observedImagery.scrollHeight > observedImagery.clientHeight,
+    );
     const attribution = attributionHeight();
     root.style.setProperty("--attrib-h", `${attribution}px`);
     // Room for the map buttons between the search bar (and chips) and the sheet. On a short

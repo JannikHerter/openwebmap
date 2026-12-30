@@ -90,6 +90,13 @@ test("a route from a shared place fits clear of the directions panel", async ({
     })
     .toBeGreaterThan(0);
   await expectReachableMarkers(page);
+
+  // The trip bar replaces the sheet. Both credits used to sit behind its buttons.
+  await page.locator(".start-button").click();
+  await expect(page.locator(".nav-footer")).toBeVisible();
+  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
+  await page.locator(".maplibregl-ctrl-attrib summary").click();
+  await page.locator(".maplibregl-ctrl-attrib-inner a").first().click({ trial: true });
 });
 
 async function expectReachableMarkers(page: Page) {
