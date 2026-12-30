@@ -85,13 +85,14 @@ fun din33466S(distanceM: Double, ascentM: Double, descentM: Double): Double {
 }
 
 /**
- * The Tour's time: DIN 33466 on foot when the route has heights, the router's otherwise (by
- * bike, and in a wheelchair: DIN is for hikers).
+ * Use DIN 33466 for walks with heights. A personal walking speed can lengthen the
+ * Tour, but must never cut the time allowed for climbs and descents.
  */
-fun tourDuration(route: Route, wheelchair: Boolean = false): Pair<Double, Boolean> {
+fun tourDuration(route: Route, options: RouteOptions = RouteOptions()): Pair<Double, Boolean> {
     val elevation = route.elevation
-    if (route.mode == TravelMode.WALK && !wheelchair && elevation != null) {
-        return din33466S(route.lengthM, elevation.ascentM.toDouble(), elevation.descentM.toDouble()) to true
+    if (route.mode == TravelMode.WALK && !options.wheelchair && elevation != null) {
+        val seconds = din33466S(route.lengthM, elevation.ascentM.toDouble(), elevation.descentM.toDouble())
+        if (options.routeSpeed(route.mode) == null || seconds >= route.timeS) return seconds to true
     }
     return route.timeS to false
 }
@@ -189,7 +190,7 @@ private suspend fun firstRoute(deps: OutingDeps, waypoints: List<LngLat>, mode: 
 suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.currentTimeMillis()): OutingPlan = coroutineScope {
     val tourFrom = input.tour.shape.firstOrNull() ?: throw IllegalStateException("empty tour")
     val tourTo = input.tour.shape.last()
-    val (tourS, tourDin) = tourDuration(input.tour, input.options.wheelchair)
+    val (tourS, tourDin) = tourDuration(input.tour, input.options)
     val tourMs = (tourS * 1000).roundToLong()
     val time = input.timeMs ?: now
     val homeZone = zoneAt(input.home)

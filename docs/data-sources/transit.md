@@ -3076,12 +3076,13 @@ up to 45 min, is the honest answer.
   the way back priced for it leaves, else estimated with that way back's ride after the hike.
   By car it drives to each hikers' car park and comes back to it (the same way: different
   paths up and down, which #178 asked for where they add little time, are left for later).
-- The best get the hike's DIN 33466 time with heights (one route start → goal → end each);
-  one that then misses its way back, or was estimated, asks for the next one. A Tour home
-  only the next day is dropped (the Outing plans the Return up to midnight), and the next
-  best pair takes its place, up to five pairs checked. A design takes up to 13 plans (4
+- For the best pairs, the app routes each hike from start to goal to end. As in the Outing,
+  it uses DIN 33466 with heights, or the route time at a personal walking speed if longer.
+  If the hike misses the connection or the return was estimated, the app asks for the next
+  one. If the next departure is tomorrow, the next best pair takes its place. The app
+  checks up to five pairs. A design takes up to 13 plans (4
   there, 4 back, 5 checked) and a tour-starts request of the rate limit's 30. By car every
-  car park (four at most) gets its DIN time before they are ranked.
+  car park (four at most) gets its hike time before they are ranked.
 - When the requests that decide fail (every way there, or every way back), the card says it
   failed; with starts but no connection there and back that day it says that, not "no stop".
 - A chosen Tour's hike, its wheelchair setting off and its departure are for its trip only:

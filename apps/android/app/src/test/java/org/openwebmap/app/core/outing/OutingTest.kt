@@ -60,8 +60,14 @@ class OutingTest {
     }
 
     @Test
-    fun `the Tour's time is DIN on foot with heights, the router's otherwise`() {
-        assertEquals(15_840.0 to true, tourDuration(tour))
+    fun `keeps hiking time by default and when a personal pace would shorten it`() {
+        val options = RouteOptions(speeds = mapOf(TravelMode.WALK to 4.0))
+        assertEquals(15_840.0 to true, tourDuration(tour, options))
+        assertEquals(15_840.0 to true, tourDuration(tour.copy(timeS = 6 * 3600.0)))
+    }
+
+    @Test
+    fun `uses the router's time for bikes and walks without heights`() {
         assertEquals(3 * 3600.0 to false, tourDuration(tour.copy(mode = TravelMode.BIKE)))
         assertEquals(999.0 to false, tourDuration(route(listOf(start, end), 999.0)))
     }
@@ -110,6 +116,25 @@ class OutingTest {
         assertEquals(plan.tourEnd + h / 2, plan.ret?.start)
         assertEquals(t0 + 11 * h, plan.lastReturn?.start)
         assertFalse(plan.late)
+    }
+
+    @Test
+    fun `at 2 km per hour the 12 km walk from 17-00 misses the last train at 22-00`() = runTest {
+        val last = itinerary(t0 + 14 * h, t0 + 15 * h)
+        val fakes = Fakes({ q ->
+            when {
+                q.to == start -> listOf(itinerary(t0 + 8 * h, t0 + 9 * h))
+                q.arriveBy || q.time!! <= last.start -> listOf(last)
+                else -> emptyList()
+            }
+        }, emptyMap())
+        val trip = input(ApproachMode.TRANSIT, t0 + 8 * h, tour = tour.copy(timeS = 6 * 3600.0))
+            .copy(options = RouteOptions(speeds = mapOf(TravelMode.WALK to 2.0)))
+        val plan = planOuting(trip, fakes)
+        assertEquals(t0 + 15 * h, fakes.asked.first { it.from == end && !it.arriveBy }.time)
+        assertFalse(plan.tourDin)
+        assertNull(plan.ret)
+        assertTrue(plan.late)
     }
 
     @Test
@@ -253,7 +278,7 @@ class OutingTest {
 
     @Test
     fun `in a wheelchair the Tour takes the router's time, not a hiker's`() {
-        assertEquals(3 * 3600.0 to false, tourDuration(tour, wheelchair = true))
+        assertEquals(3 * 3600.0 to false, tourDuration(tour, RouteOptions(wheelchair = true)))
     }
 
     private val carRoutes = mapOf(
