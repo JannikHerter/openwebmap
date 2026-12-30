@@ -33,7 +33,7 @@ jobs:
         run: |
           read -r run name <trial/walks.from
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D wa
-          f=$(find wa -name 'walks*' -type f | head -1); case $f in *.zst) zstd -dq "$f" -o data/transit/walks.txt ;; *.gz) gzip -dc "$f" >data/transit/walks.txt ;; *) cp "$f" data/transit/walks.txt ;; esac
+          f=$(find wa -name full.txt -o -name 'walks*.zst' | head -1); case $f in *.zst) zstd -dq "$f" -o data/transit/walks.txt ;; *.gz) gzip -dc "$f" >data/transit/walks.txt ;; *) cp "$f" data/transit/walks.txt ;; esac
           wc -l data/transit/walks.txt
       - run: bash trial/twice.sh
       - name: The same trips in both
