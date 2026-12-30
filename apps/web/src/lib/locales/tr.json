@@ -1246,6 +1246,7 @@
   "driveTo": "{place} konumuna {duration} araba",
   "transferMin": "Aktarma: {min} dk",
   "recommendedConnection": "Önerilen",
+  "tripStartPast": "Önerilen başlangıç saati geçti.",
   "onCallBooking": "Talep üzerine sefer · Genellikle önceden rezervasyon gerekir",
   "checkBooking": "Önceden rezervasyon gerekip gerekmediğini işletmeciye sorun",
   "riskyChange": "{stop} durağında kısa aktarma ({min} dk): kaçırırsanız {later} daha geç varırsınız.",

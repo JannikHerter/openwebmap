@@ -1246,6 +1246,7 @@
   "driveTo": "{duration} rijden naar {place}",
   "transferMin": "Overstap: {min} min",
   "recommendedConnection": "Aanbevolen",
+  "tripStartPast": "De voorgestelde starttijd is voorbij.",
   "onCallBooking": "Vervoer op afroep · Meestal vooraf reserveren",
   "checkBooking": "Vraag de vervoerder of je vooraf moet reserveren",
   "riskyChange": "Krappe overstap in {stop} ({min} min): mis je die, dan kom je {later} later aan.",

@@ -399,6 +399,7 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="tripStartPast">Die vorgeschlagene Startzeit ist vorbei.</string>
     <string name="onCallBooking">Rufverkehr · Meist ist eine Voranmeldung nötig</string>
     <string name="checkBooking">Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>

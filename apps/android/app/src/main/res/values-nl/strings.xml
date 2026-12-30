@@ -399,6 +399,7 @@
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
     <string name="recommendedConnection">Aanbevolen</string>
+    <string name="tripStartPast">De voorgestelde starttijd is voorbij.</string>
     <string name="onCallBooking">Vervoer op afroep · Meestal vooraf reserveren</string>
     <string name="checkBooking">Vraag de vervoerder of je vooraf moet reserveren</string>
     <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>

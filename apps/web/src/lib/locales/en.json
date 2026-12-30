@@ -1246,6 +1246,7 @@
   "driveTo": "Drive {duration} to {place}",
   "transferMin": "Change: {min} min",
   "recommendedConnection": "Recommended",
+  "tripStartPast": "The suggested start time has passed.",
   "onCallBooking": "On-call service · Usually needs advance booking",
   "checkBooking": "Check with the operator whether advance booking is needed",
   "riskyChange": "Short change in {stop} ({min} min): miss it and you arrive {later} later.",

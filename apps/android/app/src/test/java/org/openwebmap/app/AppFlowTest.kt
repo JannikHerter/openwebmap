@@ -4568,6 +4568,41 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun leaveNowRecommendationOnReturnFromTheStationBoard() {
+        val http = fakeHttp()
+        var refreshed = false
+        http.changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            if (refreshed) trips.remove(0)
+            trips.getJSONObject(0).put("recommended", true)
+            plan.toString()
+        }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("itinerary-0")
+        val first = scrollToInSheet("itinerary-0")
+        first.assertTextContains("RB 48")
+        assertEquals(1, shown("itinerary-0-recommended"))
+        val searches = http.planQueries.size
+
+        // The walk starts at 17:50 UTC, the train at 17:52. The passenger might be on it.
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        clock("17:55")
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        first.assertTextContains("RB 48")
+        saveScreen("transit-leave-now")
+        assertEquals(0, shown("itinerary-0-recommended"))
+        assertEquals(searches, http.planQueries.size)
+        refreshed = true
+        tap(hasText(app.getString(R.string.tripSearchAgain)))
+        compose.waitUntil(5_000) { http.planQueries.size > searches }
+        waitForTag("itinerary-0")
+        first.assertTextContains("ICE 104")
+        assertEquals(1, shown("itinerary-0-recommended"))
+    }
+
+    @Test
     fun anOpenConnectionFollowsItsTrains() {
         val rb = "20261120_18:52_de_3485890759"
         val ice = "20261120_12:00_de_3486155551"
