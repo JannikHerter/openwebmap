@@ -1456,6 +1456,7 @@ export function reducer(state: AppState, action: Action): AppState {
         // the lookups of the card of then: a restored card waits only for PlaceView's own
         lookingUp: _lookingUp,
         lookedUp: _lookedUp,
+        resolvedFrom: _resolved,
         outing: _outing,
         beforeTour: _beforeTour,
         addPlace: _addPlace,

@@ -208,7 +208,7 @@ interface Tapped {
   warnings: WeatherWarning[];
   gap: WarningGap | undefined;
   /** The place's card tells it all: only the exact areas are drawn. */
-  quiet: boolean;
+  pinId: string | undefined;
   /** The texts couldn't be loaded. */
   failed?: boolean;
 }
@@ -222,7 +222,7 @@ export function WarningsLayer() {
   const map = useMap();
   const [layers] = useMapLayers();
   // (a route has its own warnings, and the road should stay clear)
-  const { view: panel } = useAppState();
+  const { view: panel, place, resolvedFrom } = useAppState();
   const on = layers.warnings && panel !== "navigating";
   const { data, failed, now, load } = useWarnings(on);
   const [picked, setPicked] = useState(0);
@@ -274,18 +274,18 @@ export function WarningsLayer() {
   latest.current = { data, span };
   useEffect(() => {
     if (!on) return;
-    const stop = onTapWarnings((at, quiet) => {
+    const stop = onTapWarnings((at, pinId) => {
       const { data, span } = latest.current;
       if (!data) return;
       const found = warningsAt(data.read, at, span);
       setTapped(
-        found.warnings.length || (found.gap && !quiet)
+        found.warnings.length || (found.gap && !pinId)
           ? // (their texts follow)
             {
               id: ++taps.current,
               at,
               gap: found.gap,
-              quiet,
+              pinId,
               warnings: found.warnings.map((w) => ({ ...w, headline: "" })),
             }
           : undefined,
@@ -296,6 +296,13 @@ export function WarningsLayer() {
       setTapped(undefined);
     };
   }, [on]);
+
+  // A pin can turn into its house after the address lookup. It is still the same card.
+  if (
+    tapped?.pinId &&
+    (panel !== "place" || (place?.id !== tapped.pinId && resolvedFrom !== tapped.pinId))
+  )
+    setTapped(undefined);
 
   const view = useSettledView(map, on);
   const countryAt = useCountryAt(on);
@@ -313,7 +320,7 @@ export function WarningsLayer() {
   return (
     <>
       {/* (a tap's popup says it all itself, and needs the room) */}
-      {tapped && !tapped.quiet ? null : (
+      {tapped && !tapped.pinId ? null : (
         <LayerLegend
           id="warnings"
           icon="warning"
@@ -333,7 +340,10 @@ export function WarningsLayer() {
                       key={i}
                       type="button"
                       aria-pressed={i === picked}
-                      onClick={() => setPicked(i)}
+                      onClick={() => {
+                        if (i !== picked) setTapped(undefined);
+                        setPicked(i);
+                      }}
                     >
                       {spanName(i, s)}
                     </button>
@@ -392,7 +402,7 @@ function WarningsPopup({
   // biome-ignore lint/correctness/useExhaustiveDependencies: made once for each tap (its key)
   useEffect(() => {
     const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(320) });
-    if (!tapped.quiet) {
+    if (!tapped.pinId) {
       keepPopupInView(popup, map);
       popup.setLngLat(tapped.at).setDOMContent(root).addTo(map);
     }
@@ -420,6 +430,7 @@ function WarningsPopup({
         controller.signal,
       )
         .then(({ warnings, areas }) => {
+          if (controller.signal.aborted) return;
           // (none: they ended a moment ago)
           if (warnings.length) change({ warnings });
           draw(areas);
