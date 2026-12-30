@@ -1113,6 +1113,22 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
+    } else if let Some(&(at, n)) = postcodes.iter().find(|&&(_, n)| n > 1) {
+        // "407 11 Děčín": both numbers are the postcode's. In that town it comes before the houses 407 and 11
+        if let Some(best) = hits.iter().find(|h| matches!(h.target, Target::Hn(_))).map(|h| h.score) {
+            let (key, value) = (Some("place".into()), Some("postcode".into()));
+            let tags = vec![TagFilter { kind: TagKind::Include, key, value }];
+            let filter = Filter { tags, ..ctx.filter.clone() };
+            let part = |i| if (at..at + n).contains(&i) { Part::NameWord } else { Part::Anywhere };
+            let needs = words.iter().enumerate().map(|(i, w)| ctx.need(w, part(i))).collect();
+            let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 5)?.ids;
+            for h in hits.iter_mut().filter(|h| h.score <= best) {
+                if matches!(h.target, Target::Doc(id) if there.contains(&id)) {
+                    h.score = best + 0.001;
+                }
+            }
+            sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+        }
     }
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be

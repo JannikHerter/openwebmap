@@ -385,6 +385,33 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a postcode in two halves comes before the houses of its numbers`() {
+        // search.rs `a_postcode_in_two_halves_before_the_houses_of_its_numbers`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-halves.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun first(q: String): String? {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            val feature = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()
+            return feature.jsonObject["properties"]!!.jsonObject.let { it.s("housenumber") ?: it.s("name") }
+        }
+        for ((q, wanted) in listOf(
+            "407 11 Děčín" to "407 11",
+            "Decin 407 11" to "407 11",
+            // while the town is being typed
+            "407 11 Děč" to "407 11",
+            // the postcode's houses are in two villages, and it is in the other one
+            "252 45 Zvole" to "252 45",
+            // the house with its postcode, and one where the postcode isn't
+            "Zvole 252, 252 45" to "252",
+            "Děčín 11" to "11",
+            "110 00 Zvole" to "110",
+        )) {
+            assertEquals(q, wanted, first(q))
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
