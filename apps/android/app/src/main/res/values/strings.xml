@@ -743,7 +743,6 @@
     <string name="tripCostSaved">Your price is from %1$s.</string>
     <string name="tripCostOnDevice">Your price stays on this device.</string>
     <string name="tripCostHint">Leave it empty to use the published price around the start, where there is one.</string>
-    <string name="switchToRoute">Switch to the %1$s route</string>
     <string name="lessLitres">≈ %1$s l less</string>
     <string name="lessKwh">≈ %1$s kWh less</string>
     <string name="driveFaster">%1$d min faster</string>
