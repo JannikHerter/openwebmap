@@ -1,3 +1,46 @@
+diff --git a/src/baldr/graphreader.cc b/src/baldr/graphreader.cc
+--- a/src/baldr/graphreader.cc
++++ b/src/baldr/graphreader.cc
+@@ -6,7 +6,9 @@
+ #include "midgard/util.h"
+ #include "shortcut_recovery.h"
+
++#include <sys/mman.h>
+ #include <sys/stat.h>
++#include <unistd.h>
+
+ #include <cstring>
+ #include <filesystem>
+@@ -693,6 +695,16 @@
+   std::erase_if(failed_downloads_, [](const auto& failure) { return is_retryable(failure.second); });
+ }
+
++void GraphReader::PrefetchGraphTileHeader(const GraphId& graphid) const {
++  auto tile = tile_extract_->tiles.find(graphid.tile_base());
++  if (tile != tile_extract_->tiles.cend() && tile->second.second >= sizeof(GraphTileHeader)) {
++    static const auto page = getpagesize();
++    char* header = tile->second.first;
++    const auto offset = reinterpret_cast<uintptr_t>(header) % page;
++    madvise(header - offset, offset + sizeof(GraphTileHeader), MADV_WILLNEED);
++  }
++}
++
+ std::optional<GraphTileHeader> GraphReader::GetGraphTileHeader(const GraphId& graphid) {
+   if (!graphid.is_valid()) {
+     return std::nullopt;
+diff --git a/valhalla/baldr/graphreader.h b/valhalla/baldr/graphreader.h
+--- a/valhalla/baldr/graphreader.h
++++ b/valhalla/baldr/graphreader.h
+@@ -484,6 +484,9 @@
+    * @return the tile's header, or nullopt if the tile is not found
+    */
+   std::optional<GraphTileHeader> GetGraphTileHeader(const GraphId& graphid);
++
++  // Ask the disk for the pages of a tile's header in the mmapped extract, without waiting.
++  void PrefetchGraphTileHeader(const GraphId& graphid) const;
+
+   /**
+    * Get a pointer to a graph tile object given a GraphId. This method also
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 index f9db27a..f64c257 100644
 --- a/CMakeLists.txt
@@ -64,7 +107,7 @@ index fc211bf..e04b54f 100644
 +                                    const Options& options) {
 +  bounds_forward_.Clear();
 +  bounds_reverse_.Clear();
-+  const auto fit = bounds_finder_.Find(options, graphreader);
++  const auto fit = bounds_finder_.Find(options, graphreader, interrupt);
 +  if (!fit || (desired_paths_count_ > 1 && costing_->UseHierarchyLimits() &&
 +      PointLL(origin.ll().lng(), origin.ll().lat())
 +              .Distance({destination.ll().lng(), destination.ll().lat()}) <
@@ -672,7 +715,7 @@ index b1b882f..bb713b1 100644
                                origin.correlation().edges(0).ll().lat());
    midgard::PointLL destination_new(destination.correlation().edges(0).ll().lng(),
                                     destination.correlation().edges(0).ll().lat());
-+  const auto fit = bounds_finder_.Find(options, graphreader);
++  const auto fit = bounds_finder_.Find(options, graphreader, interrupt);
 +  bounds_.Clear();
 +  if (fit) {
 +    bounds_.Init(fit, FORWARD,

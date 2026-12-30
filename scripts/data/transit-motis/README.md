@@ -512,6 +512,32 @@ Measured on GitHub's runners (2026-12-29, 420 trips, CPU time against the same t
 
 Tests: `routing.bounds_graph_*`, `routing.lower_bounds_same_as_dijkstra`, and `scripts/ci/smoke-transit-walks.py` for the import.
 
+### Lower bounds no further than needed
+
+`nigiri-near.patch`. The searches from the start asked for the lower bound of every stop they came by, up to the time they had
+left. With Great Britain, that was a large part of its cost: many more stops around the destination, and no way through most of
+them. Now a search looks no further than the start that is closest to the destination, and 60 minutes more. A stop beyond that
+counts as just beyond it: it stays in the search a bit longer, but nobody finds out how far away it is exactly.
+
+The answers stay the same, because a lower bound may be too low, never too high. Two rules keep the search by time right, which
+goes through the stops by *arrival plus lower bound*, and the search back, which asks it what it has been through:
+
+- **One limit for a whole search**, set when the closest start is known. Both look at the same lower bounds then.
+- **What has been searched already counts**, also beyond the limit. Otherwise a stop could seem much closer than its neighbor,
+  and the search would take its arrival for final too early.
+
+The search back has bounds of its own, and rules for them that this doesn't touch. Nor does it touch the two
+searches that go on when the quick ones have given up: they look as far as they did.
+
+Measured on GitHub's runners (2026-12-29, CPU time against the image without this patch, 420 trips): 6 % less with 29
+countries, 7 % less with Great Britain as well. Another 245 trips within Great Britain take 1 % less. All answers are the same,
+also with recorded live data (330). A few searches get slower, as they visit more lines: 3 of the 665 by more than 10 % and
+50 ms, up to 180 ms. With fewer than 60 minutes, or a part of the travel time instead, it wasn't less CPU time.
+
+Tests: `routing.lower_bounds_not_too_far` has both rules. `routing.quick_search_*` compares the answers, but its networks are
+small, so 60 minutes rarely matter there. Before a change here, run it with `kFurther = 0` and other seeds, too. (Half the limit
+for the search back, a mistake on purpose, was found with 2 of 16 seeds. Without the second rule, only the first test fails.)
+
 ## Equal arrival and departure times once
 
 `nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop

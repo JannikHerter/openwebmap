@@ -52,6 +52,24 @@ const queries = ({ asked }: App) =>
 const results = () =>
   [...document.querySelectorAll("[role=listbox] .result-name")].map((el) => el.textContent);
 
+test("arrow keys don't point to an option when search shows only a status", async () => {
+  const search = later();
+  await openApp("/", { routes: { "/api/search/api": () => search.promise } });
+  const field = searchBox();
+  await fill(field, "Dom");
+  await screen.findByText("Searching…");
+  await press("ArrowUp");
+  expect(field.getAttribute("aria-activedescendant")).toBeNull();
+
+  await search.resolve(new Response("down", { status: 502 }));
+  await screen.findByText("Search is not available right now.");
+  expect(document.activeElement).toBe(field);
+  expect(screen.queryByRole("option")).toBeNull();
+  await press("ArrowDown");
+  await press("ArrowUp");
+  expect(field.getAttribute("aria-activedescendant")).toBeNull();
+});
+
 test("typing straight after choosing a start goes into the destination", async () => {
   await openApp("/?dir=;&mode=auto", {
     now: NOW,
@@ -63,8 +81,12 @@ test("typing straight after choosing a start goes into the destination", async (
   await act(async () => start.focus());
   await press("ArrowDown"); // Your location
   await press("ArrowDown"); // Kölner Dom
+  expect(start.getAttribute("aria-activedescendant")).toBe(
+    screen.getByRole("option", { name: "Kölner Dom", selected: true }).id,
+  );
   await press("Enter");
   expect(start.value).toBe("Kölner Dom");
+  expect(start.getAttribute("aria-activedescendant")).toBeNull();
   expect(document.activeElement).toBe(destination);
   await type("B");
   await tick(250);

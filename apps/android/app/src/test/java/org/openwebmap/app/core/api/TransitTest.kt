@@ -11,6 +11,7 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
@@ -582,7 +583,7 @@ class TransitTest {
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
-        api.board(at, BoardQuery())
+        api.board(Place("stop", "Stop", at), BoardQuery())
         assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
         // only a page of the server itself is linked
         api.directRentals(at, at)
@@ -716,8 +717,9 @@ class TransitTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
         val api = TransitApi(http) { "de" }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
         suspend fun asked(query: BoardQuery): Map<String, String> {
-            assertEquals(8, api.board(LngLat(6.9589, 50.9432), query).size)
+            assertEquals(8, api.board(station, query).rows.size)
             return http.to("/api/transit/v6/stoptimes").last().query.toMap()
         }
         val plain = mapOf("center" to "50.943200,6.958900", "radius" to "150", "n" to "60", "language" to "de")
@@ -729,6 +731,48 @@ class TransitTest {
         // each kind is asked for by the modes that make it
         for ((kind, modes) in MODES_OF) assertEquals(setOf(kind), modes.split(",").map(::vehicleKind).toSet())
         assertEquals(VehicleKind.entries.toSet(), MODES_OF.keys)
+    }
+
+    @Test
+    fun `a station can find its platforms further out without picking up other stops`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Dublin Connolly", LngLat(-6.2471357, 53.3527247), category = "railway=station")
+        val path = "/api/transit/v6/stoptimes"
+        val local = """{"stopTimes":[]}"""
+        val trains = """{"stopTimes":[
+            {"mode":"REGIONAL_RAIL","place":{"name":"Connolly","arrival":"2026-11-20T17:55:00Z"}},
+            {"mode":"BUS","place":{"name":"Connolly"}},
+            {"mode":"SUBURBAN","place":{"name":"Dublin Pearse"}}]}"""
+        http.on(path) { ok(if (it.query.toMap()["radius"] == "150") local else trains) }
+        val query = BoardQuery(arrivals = true, time = ms("2026-11-20T17:50:00Z"), n = 150)
+        val board = api.board(station, query)
+        assertEquals(ms("2026-11-20T17:55:00Z"), board.rows.single().expected)
+        val (near, further) = http.requests.map { it.query.toMap() }
+        assertEquals("150", near["radius"])
+        assertEquals(near + mapOf("radius" to "250", "mode" to MODES_OF.getValue(VehicleKind.TRAIN)), further)
+        http.requests.clear()
+        for (other in listOf("highway=bus_stop", "railway=stop", "railway=tram_stop", "public_transport=station")) {
+            assertTrue(api.board(station.copy(category = other), query).rows.isEmpty())
+        }
+        assertTrue(api.board(station, query.copy(kind = VehicleKind.BUS)).rows.isEmpty())
+        assertEquals(List(5) { "150" }, http.requests.map { it.query.toMap()["radius"] })
+    }
+
+    @Test
+    fun `a station building keeps the local board if looking further fails`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Central", LngLat(2.0, 48.0), category = "building=train_station")
+        http.on("/api/transit/v6/stoptimes") {
+            if (it.query.toMap()["radius"] == "150") ok("""{"stopTimes":[{"mode":"BUS","displayName":"42"}]}""")
+            else HttpResponse(503, "")
+        }
+        assertEquals("42", api.board(station, BoardQuery()).rows.single().line)
+        assertEquals(2, http.requests.size)
+        // After the card has found trains, let it keep its previous board and show the error.
+        val refresh = runCatching { api.board(station, BoardQuery(wider = true)) }
+        assertTrue(refresh.exceptionOrNull() is TransitException)
     }
 
     @Test

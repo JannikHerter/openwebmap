@@ -601,6 +601,21 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aSavedLabelCountsAsASearchResult() {
+        val saved = SavedPlace(Place("node/1", "Rudolfplatz", COLOGNE), ownLabel = "Granny")
+        app.container.places.update { it.copy(saved = listOf(saved)) }
+        launch()
+        tap("searchBar")
+        enterText("searchField", "Gran")
+        waitForTag("addMissingPlace") // the search by name has finished
+        compose.onNodeWithText("Granny").assertHasClickAction()
+        compose.onNodeWithText(app.getString(R.string.noResults)).assertDoesNotExist()
+
+        enterText("searchField", "Grandview", replace = true)
+        waitForText(app.getString(R.string.noResults))
+    }
+
+    @Test
     fun aStreetOffersItsNumberWithTheCursorBeforeTheTown() {
         launch()
         compose.onNodeWithTag("searchBar").performClick()
@@ -2397,8 +2412,9 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("searchBar").performClick()
         // Polish, no language of the app
         enterText("searchField", "plac zabaw")
-        waitForTag("searchCategory")
+        waitForTag("addMissingPlace") // the search by name has finished
         compose.onNodeWithTag("searchCategory").assertTextContains(name)
+        compose.onNodeWithText(app.getString(R.string.noResults)).assertDoesNotExist()
         saveScreen("search-kind")
         compose.onNodeWithTag("searchCategory").performClick()
         waitForText("Räuberwald")
@@ -4710,6 +4726,26 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
         tap("closeTripStops")
         compose.onNodeWithTag("departure-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTrainFoundBeyondTheLocalBusesStaysOnTheBoardWhenChoosingTrain() {
+        val http = fakeHttp()
+        http.localBoard = """{"stopTimes":[{"mode":"BUS","displayName":"42","headsign":"Market",
+            "place":{"name":"Köln Hbf","departure":"2026-11-20T17:51:00Z"}}]}"""
+        launch()
+        val model = vm()
+        val station = Place("station", "Köln Hauptbahnhof", COLOGNE, category = "railway=station", otherNames = listOf("Köln Hbf"))
+        compose.runOnIdle { model.showPlace(station, lookupAddress = false) }
+        waitForTag("boardKind-TRAIN")
+        compose.onNodeWithTag("departure-0").assertTextContains("Hennef Bf")
+        compose.onNodeWithTag("departure-2").assertTextContains("Market")
+        tap("boardKind-TRAIN")
+        compose.waitUntil("asked for trains", 10_000) { http.boardAsked.size >= 3 }
+        compose.onNodeWithTag("departure-2").assertTextContains("Wuppertal Oberbarmen Bf")
+        tap("boardArrivals")
+        waitForText(app.getString(R.string.fromPlace, "Köln Hansaring"))
+        assertEquals(listOf("150", "250", "250", "250"), http.boardAsked.map { it["radius"] })
     }
 
     @Test
