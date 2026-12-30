@@ -39,7 +39,6 @@ import {
 } from "./alternatives.ts";
 import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
-import { isArrival } from "./maneuvers.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 import { CUT_OFF_M, MISSED_STOP_M, NO_ROAD_M, post } from "./trace.ts";
@@ -1458,6 +1457,11 @@ async function avoidOtherClosures(
     const stillOn = spotsOn(line.shape);
     if (!closures.some((event) => event !== allowed.event && stillOn(event).length)) return next;
   }
+}
+
+/** Keep the arrival check here so routing doesn't load the turn icons with the first map. */
+export function isArrival(type: number): boolean {
+  return type === 4 || type === 5 || type === 6;
 }
 
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine). */

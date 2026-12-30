@@ -70,7 +70,7 @@ import { ElevationChart } from "./ElevationChart.tsx";
 import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx";
 import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
-import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { maneuverIcon } from "./maneuvers.ts";
 import { missedStops, stopsToReach } from "./missedStops.ts";
 import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
@@ -87,6 +87,7 @@ import {
   fetchModeDuration,
   hasSteps,
   invalidTruck,
+  isArrival,
   isMotorised,
   type ModeTime,
   optimizeStopOrder,

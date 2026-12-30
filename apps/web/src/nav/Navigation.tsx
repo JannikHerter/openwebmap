@@ -2,7 +2,7 @@ import type * as maplibregl from "maplibre-gl";
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { routeChoices } from "../directions/alternatives.ts";
-import { isArrival, maneuverIcon } from "../directions/maneuvers.ts";
+import { maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
 import {
   fetchRouteDetails,
@@ -16,6 +16,7 @@ import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import { MISSED_STOP_M } from "../directions/trace.ts";
 import {
   fetchLiveRoute,
+  isArrival,
   isMotorised,
   type Maneuver,
   type ManeuverSign,
