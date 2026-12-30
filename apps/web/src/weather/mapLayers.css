@@ -68,6 +68,21 @@
   overflow-wrap: anywhere;
 }
 
+/* On small landscape screens the map buttons share the turn's row, just
+   as they do with traffic and street photo warnings alone. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 540px) {
+  .view-navigating:has(.radar-scale) .map-controls {
+    grid-row: 4 / 5;
+    bottom: 100px;
+    max-height: calc(100% - 104px);
+  }
+
+  .view-navigating:has(.radar-scale) .nav-banner {
+    padding-block: 3px;
+    font-size: 13px;
+  }
+}
+
 /* On wider landscape phones the turn and playback share the first column.
    The street photo warning, when present, stays below navigation. */
 @media (max-height: 480px) and (orientation: landscape) and (width > 540px) {

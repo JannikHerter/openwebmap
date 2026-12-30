@@ -6295,11 +6295,11 @@ details[open] > summary::after {
     text-overflow: ellipsis;
   }
   .view-navigating:has(.traffic-alert, .street-alert) .navigation {
-    grid-row: -2 / -1;
+    grid-row: 3 / 4;
     padding-block-start: 2px;
   }
-  .view-navigating:has(.traffic-alert, .street-alert, .radar-scale) .map-controls {
-    grid-row: -2 / -1;
+  .view-navigating:has(.traffic-alert, .street-alert) .map-controls {
+    grid-row: 3 / 4;
     bottom: 100px;
     max-height: calc(100% - 104px);
   }
@@ -6315,7 +6315,7 @@ details[open] > summary::after {
     flex-basis: 100%;
     line-height: 1.15;
   }
-  .view-navigating:has(.traffic-alert, .street-alert, .radar-scale) .nav-banner {
+  .view-navigating:has(.traffic-alert, .street-alert) .nav-banner {
     padding-block: 3px;
     font-size: 13px;
   }
