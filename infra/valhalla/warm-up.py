@@ -5,8 +5,8 @@ background; docs/hosting.md#after-a-start-of-valhalla).
 With nothing in memory yet, the first long drives wait for thousands of small reads. Large ones,
 several at once, get the same from the disk in seconds:
 
-- each tile's first page: the first route that uses a file of lower bounds compares it with every
-  tile of the graph (LowerBoundsFile::Open)
+- each tile's first page, for the fingerprints that all files of lower bounds are checked against
+  (LowerBoundsFile::Open)
 - the arcs in the lower bounds for cars: a long drive looks at thousands of them, and
   the important ones are spread over the whole file
 - the graph's motorways (level 0). The other levels and the bounds for bikes and
