@@ -189,7 +189,6 @@ stage() {
   mv -T "$RUN/$1/$2" "$DATA/$3"
   rm -rf "${RUN:?}/$1"
 }
-swap() { env "$@"; }
 
 start() {
   local image inputs=() new
@@ -248,7 +247,7 @@ search() {
     fi
     # (a leftover of remote-build.sh: which index the serve host built itself)
     rm -f "$DATA/jobs/search.staged"
-    swap SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
+    env SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
       GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" bash "$SCRIPTS/swap-staged.sh" "$ROOT" search
   else
     rm -rf "$DATA/geocoder/index.old" # (cut while swap-staged.sh deleted it)
@@ -311,7 +310,7 @@ layers() {
     (cd "$up" && { stat -c '%n %i %s' -- *.*; [[ ! -d junctions ]] || find junctions -name '*.json' -printf '%p %i %s\n'; } | sort >.done.tmp &&
       mv .done.tmp .done)
   fi
-  swap STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
+  env STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
   # inputs of a search index built here (import-geocoder.sh)
   for f in geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
     [[ -s $RUN/layers/$f ]] || continue
@@ -371,7 +370,7 @@ terrain() {
     return 0
   fi
   tiles_stage terrain # (checks the disk itself, once the size is known)
-  swap STAGED_TILES_REQUEST="$(stage_request terrain)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  env STAGED_TILES_REQUEST="$(stage_request terrain)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
 }
 
 # the graph's large files, in the order of a release (by name)
@@ -413,7 +412,7 @@ graph() {
     drop "$DATA/valhalla-next.deleted"
     fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
   fi
-  swap STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
+  env STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
   rm -f "$WENT_BACK"
 }
 
@@ -473,7 +472,7 @@ basemap() {
     fail "the routing graph of $generation isn't live: the step graph comes first"
   fi
   tiles_stage basemap
-  swap STAGED_TILES_REQUEST="$(stage_request basemap)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  env STAGED_TILES_REQUEST="$(stage_request basemap)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
   drop_previous_graph # (still there if the basemap was staged before)
 }
 
