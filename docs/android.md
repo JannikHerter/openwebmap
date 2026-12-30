@@ -1583,6 +1583,12 @@ install it from the track's opt-in link on the phone.
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
   move to a new phone with a device-to-device transfer (older versions only have the cloud
   backup, so nothing moves there). Requests go only to the configured server; map tiles too.
+- The trip under way (destination, stops, options, route) is stored on the phone until it ends, for
+  "Continue to X?" after Android killed the app ([how](architecture.md), "A trip that goes on"). It
+  is in preferences files of its own (`TripPrefs`), which no backup and no transfer to a new phone
+  includes, and gone after 4 h at the next start. The phone asks unless a link, a shortcut or a
+  notification opened the app; the car asks when it connects (`ContinueTripScreen`), about trips by
+  motor vehicle only. An answer on one of them counts for both.
 - Settings → Navigation → Guidance voice lists installed offline voices for the app's
   language. Test voice speaks a fixed example even when directions are muted. The choice
   stays on this phone. If it disappears or the language changes, Automatic picks a

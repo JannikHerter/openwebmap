@@ -169,10 +169,11 @@ class NavigationController(
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
         phonePlan: PhonePlan? = null,
+        reached: Int = 0,
     ) {
         this.phonePlan = phonePlan
         val mode = settings.prefs.value.voiceMode
-        session.start(route, waypoints, options, fastestTimeS, simulation, voiceMode = mode)
+        session.start(route, waypoints, options, fastestTimeS, simulation, voiceMode = mode, reached = reached)
         if (mode == VoiceMode.ALERTS_ONLY) voice.prepare()
         locationJob?.cancel()
         locationJob = if (simulation != null) null else scope.launch {

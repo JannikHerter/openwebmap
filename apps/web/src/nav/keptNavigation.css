@@ -1,0 +1,17 @@
+/* One answer to hit without looking for it: this can be asked on the road. */
+.continue-trip[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.continue-trip .action {
+  justify-content: center;
+  min-height: 48px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.continue-trip .action.primary {
+  min-height: 72px;
+  font-size: 1.25em;
+  font-weight: 600;
+}

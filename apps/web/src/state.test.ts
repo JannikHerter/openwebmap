@@ -66,6 +66,17 @@ describe("reducer", () => {
     expect(found).not.toHaveProperty("underLabel");
   });
 
+  it("a route taken over as it is counts as asked for only while it is there", () => {
+    const route = { shape: [], maneuvers: [] } as unknown as AppState["routes"][number];
+    const waypoints = [place(6), place(8)];
+    const taken = reducer(initialState, { type: "takeRoute", waypoints, route });
+    expect(taken.takenRoute).toBe(routeRequestKey(taken));
+    const walk = reducer(taken, { type: "setMode", mode: "pedestrian" });
+    const back = reducer(walk, { type: "setMode", mode: "auto" });
+    expect(back.routes).toEqual([]);
+    expect(back.takenRoute).toBeUndefined();
+  });
+
   it("directions to a pin discard an unfinished navigation link search", () => {
     const pending = reducer(initialState, {
       type: "openNavigation",

@@ -1218,6 +1218,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * again (the loop's delay doesn't count while the phone sleeps).
      */
     fun onStarted() {
+        // a question left open for hours goes
+        c.tripKeeper.look(ask = false)
         started.value = true
         followWalk()
         resumeLiveViewer()
@@ -5603,6 +5605,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 s.linkOptions, s.linkFuel, s.tripOnly, s.track, s.tripTime, s.arriveBy, s.outing,
             ),
         )
+    }
+
+    /** A trip that never ended, to go on with (`TripKeeper`). */
+    val tripQuestion = c.tripKeeper.question
+    fun continueTrip() = c.tripKeeper.goOn()
+    fun endKeptTrip() = c.tripKeeper.end()
+
+    private var opened = false
+
+    /** Not over what a link or a notification opened, though the car may ask meanwhile. */
+    val asksAboutTrip = MutableStateFlow(true)
+
+    /** The activity is there: the first time (not after a rotation) an interrupted trip is asked about. */
+    fun onOpened(forSomething: Boolean) {
+        if (forSomething) asksAboutTrip.value = false
+        if (!opened) c.tripKeeper.look(ask = !forSomething)
+        opened = true
     }
 
     fun stopNavigation() {

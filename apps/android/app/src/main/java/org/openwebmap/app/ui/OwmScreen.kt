@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -101,6 +103,7 @@ import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TripQuestion
 import org.openwebmap.app.core.nav.TurnGuide
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
@@ -888,7 +891,43 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             }
             Box(area, contentAlignment = Alignment.Center) { NoServerCard(Modifier, onOpenSettings = vm::openSettings) }
         }
+        ContinueTripDialog(vm)
     }
+}
+
+/** One answer to hit without looking for it: this can be asked on the road. */
+@Composable
+private fun ContinueTripDialog(vm: AppViewModel) {
+    val question by vm.tripQuestion.collectAsStateWithLifecycle()
+    val asks by vm.asksAboutTrip.collectAsStateWithLifecycle()
+    if (!asks) return
+    val (trip, status) = question ?: return
+    AlertDialog(
+        // (a tap beside it is no answer)
+        onDismissRequest = {},
+        title = { Text(stringResource(R.string.tripInterrupted)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (status == TripQuestion.Status.FAILED) Text(stringResource(R.string.routeError), color = MaterialTheme.colorScheme.error)
+                Button(
+                    vm::continueTrip,
+                    Modifier.fillMaxWidth().heightIn(min = 72.dp).testTag("continueTrip"),
+                    enabled = status != TripQuestion.Status.ROUTING,
+                ) {
+                    Text(
+                        when {
+                            status == TripQuestion.Status.ROUTING -> stringResource(R.string.routeFromHere)
+                            trip.destination.isMyLocation -> stringResource(R.string.continueToStart)
+                            else -> stringResource(R.string.continueTo, trip.destination.name)
+                        },
+                        style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(vm::endKeptTrip, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("endKeptTrip")) { Text(stringResource(R.string.stopNavigation)) }
+            }
+        },
+        confirmButton = {},
+    )
 }
 
 @Composable
