@@ -278,6 +278,37 @@ test("Enter before the results opens the best one for what is typed", async () =
   await waitFor(() => expect(location.search).toContain("name=Bonn"));
 });
 
+test("Enter on a named railway station waits for the app's city lookup", async () => {
+  await openPage();
+  holdClock();
+  const early = vi.fn(async () => Response.json(COLOGNE));
+  vi.stubGlobal("fetch", early);
+  type("Varna railway station");
+  document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
+  expect(early).not.toHaveBeenCalled();
+  const station = {
+    geometry: { type: "Point", coordinates: [27.912, 43.198] },
+    properties: {
+      name: "Varna",
+      osm_type: "N",
+      osm_id: 1,
+      osm_key: "railway",
+      osm_value: "station",
+    },
+  };
+  const app = await openApp("/", {
+    mobile: true,
+    routes: {
+      "/api/search/*": (r) => {
+        const params = new URL(r.url).searchParams;
+        return { features: params.get("osm_tag") === "railway:station" ? [station] : [] };
+      },
+    },
+  });
+  await waitFor(() => expect(app.$(".place-card")?.textContent).toContain("Varna"));
+  expect(location.search).toContain("osm=n1");
+});
+
 test("an answer that comes after the choice brings no list", async () => {
   await openPage();
   const answers: Array<(found: unknown) => void> = [];

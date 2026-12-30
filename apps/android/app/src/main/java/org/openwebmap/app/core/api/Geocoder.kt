@@ -262,6 +262,53 @@ private val SPACES = Regex("\\s+")
 private val ABOUT_PARKING = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE)
 private val STARTS_WITH_NUMBER = Regex("^-?\\d")
 
+private val STATION_QUALIFIER = Regex(" (?:central|main)$", RegexOption.IGNORE_CASE)
+private val RAIL_STATION = Regex("^(?:railway|rail|train) station,? (?:(?:in|near) )?|,? (?:railway|rail|train) station$", RegexOption.IGNORE_CASE)
+
+/** "Varna railway station" or "train station in Varna" can be called just "Varna". */
+private fun railStationName(query: String): String? {
+    if (!query.contains("station", ignoreCase = true)) return null
+    val text = query.trim().replace(SPACES, " ")
+    return text.replaceFirst(RAIL_STATION, "").takeIf { it != text }
+}
+
+private fun railResults(
+    query: String, name: String, filtered: List<Place>, results: List<Place>, global: List<Place>, hasWord: (Place) -> Boolean,
+): List<Place> {
+    val first = results.firstOrNull()
+    fun key(s: String) = brandWords(s).joinToString(" ")
+    fun called(p: Place, text: String) = key(p.name) == text || (p.localName ?: p.tags["name"])?.let(::key) == text
+    val text = key(query)
+    if (first != null && (hasWord(first) || called(first, text) || called(first, text.removeSuffix(" station")))) return results
+    // Match the whole name even across punctuation ("Brussels-Central"). A prefix
+    // would also accept "Värnamo" for "Varna".
+    val typed = key(name)
+    val town = typed.replace(STATION_QUALIFIER, "")
+    // A station may outrank a city of the same name elsewhere ("Victoria").
+    val city = filtered.firstOrNull { called(it, town) }?.takeIf { it.category == "place=city" }
+    fun named(p: Place) = called(p, typed) || called(p, "$typed station") || p.otherNames.any { key(it) == typed }
+    fun inTown(p: Place) = called(p, town) || (p.city != null && (key(p.city) == town ||
+        (city != null && city.country == p.country && (p.city == city.name || p.city == city.city))))
+    fun rail(p: Place) = p.category == "railway=station"
+    fun building(p: Place) = p.category == "building=train_station"
+    if (first != null && (rail(first) || building(first)) && (named(first) || inTown(first))) return results
+    // A station named like the city can be in another country.
+    fun sameCountry(p: Place) = city == null || p.country == city.country
+    val stations = filtered.filter { rail(it) && sameCountry(it) }
+    // The address can name the city in the UI language ("Nürnberg" for
+    // "Nuremberg"). Use its bounds only as a fallback for ordinary results.
+    val fallback = (if (city != null) results + global else results).filter {
+        (building(it) || rail(it)) && sameCountry(it) &&
+            (named(it) || inTown(it) || city?.bounds?.contains(it.lngLat) == true)
+    }
+    val found = stations.firstOrNull(::named) ?: stations.firstOrNull(::inTown) ?:
+        fallback.firstOrNull(::building) ?: fallback.firstOrNull()
+    if (found != null) return listOf(results.firstOrNull { it.id == found.id } ?: found) + results
+    // When the city is known but its station isn't, don't let Enter choose a place
+    // matching only "railway station".
+    return if (city != null) results.filter(hasWord) else results
+}
+
 private val STATION_TYPE = Regex("air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police", RegexOption.IGNORE_CASE)
 
 /** A name followed by "Station". Leave searches for a kind of station alone. */
@@ -592,8 +639,9 @@ fun mergeResults(
         else stations.firstOrNull {
             name(it) == name(p) && distanceM(it.lngLat, p.lngLat) < STATION_M
         } ?: p
-    val stationName = if (filtered.isEmpty()) null else stationQuery(q)
-    val airports = if (stationName != null) emptyList() else filtered
+    val rail = railStationName(q)
+    val stationName = if (rail != null || filtered.isEmpty()) null else stationQuery(q)
+    val airports = if (rail != null || stationName != null) emptyList() else filtered
     // … and the airport itself instead of its terminal, if both are among the answers to "airport"
     val airfields = if (kind) (candidates + airports).filter { it.category == "aeroway=aerodrome" } else emptyList()
     fun asAirport(p: Place): Place =
@@ -624,8 +672,9 @@ fun mergeResults(
     val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
-    val (far, close) = stationsForListings(order, stations)
+    val (far, eligible) = stationsForListings(order, stations)
         .map { asAirport(asStation(it)) }.filter { it.id != town?.id }.partition(::tooFar)
+    val close = if (rail != null && !kind && brand.isEmpty()) railResults(q, rail, filtered, eligible, global, ::hasWord) else eligible
     val station = if (stationName != null && !kind && brand.isEmpty()) missingStation(q, stationName, filtered, close) else null
     // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
     val head = station ?: close.firstOrNull { !outside(it) } ?: close.firstOrNull()
@@ -784,19 +833,26 @@ class Geocoder(
         // levels tighter than the view (see the web app).
         val bias = bias(near, zoom)
         val view = searchView(near, zoom)
-        val station = stationQuery(q)
+        val rail = railStationName(q)
+        val station = rail?.replace(STATION_QUALIFIER, "") ?: stationQuery(q)
         val filteredQuery = if (station != null) {
-            listOf("q" to station, "limit" to "5", "lang" to lang, "osm_tag" to "railway:station")
+            // Match an English rail query against English and local names even in another UI language.
+            buildList {
+                add("q" to station)
+                add("limit" to "5")
+                add("lang" to if (rail != null) "en" else lang)
+                add("osm_tag" to "railway:station")
+                if (rail != null) add("osm_tag" to "place:city")
+            }
         } else {
             listOf("q" to q, "limit" to "1", "lang" to lang, "osm_tag" to "aeroway:aerodrome")
         }
         // The phone searches every region and language in one go.
         suspend fun phoneMode(local: Found): Found {
-            // Only a regional index can return a shop or an amenity. Map labels alone
-            // cannot answer the filtered lookup. Airport codes need it in lower case too.
-            val tenant = station != null && phoneAnswers() &&
-                local.places.any { stationShop(it) || it.category in STATION_SERVICES }
-            val filtered = if (!tenant && queryAsAirportCode(query) == null) emptyList() else try {
+            // An explicit rail search can miss the station even when no tenant matched.
+            val findStation = station != null && phoneAnswers() &&
+                (rail != null || local.places.any { stationShop(it) || it.category in STATION_SERVICES })
+            val filtered = if (!findStation && queryAsAirportCode(query) == null) emptyList() else try {
                 search(filteredQuery).takeIf { it.fromPhone }?.places.orEmpty()
             } catch (e: CancellationException) {
                 throw e
