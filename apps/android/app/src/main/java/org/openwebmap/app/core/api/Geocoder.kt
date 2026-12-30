@@ -663,13 +663,30 @@ fun mergeResults(
     // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
     // (of a kind of place only if the geocoder has none in the view: it knows the next one)
     val hasAirport = kind && biased.any { near(it) && it.category in AIRFIELDS }
-    val airport = airports
-        .filter { byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it) && !hasAirport)) }
-        .take(1)
-    val codeFirst = airport.any(::byCode)
+    val airport = airports.firstOrNull {
+        byCode(it) || (hasWord(it) && (q.length >= 5 || exact.isNotEmpty()) && (!kind || near(it) && !hasAirport))
+    }
     // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
     val settlements = others.filterNot(::notAStore)
-    val order = if (codeFirst) airport + lead + exact + local + settlements else lead + exact + airport + local + settlements
+    val order = buildList {
+        addAll(lead)
+        addAll(exact)
+        addAll(local)
+        addAll(settlements)
+        if (airport != null) {
+            // A distant airfield can share the words of a nearby landmark. Keep the landmark
+            // first and still offer the airfield, unless the airport is well known or named in full.
+            val best = local.firstOrNull()
+            val index = when {
+                byCode(airport) -> 0
+                lead.isNotEmpty() || exact.isNotEmpty() -> lead.size + exact.size
+                !wellKnown(airport) && !around(airport) && name(airport) != q &&
+                    best != null && wellKnown(best) && around(best) && hasWord(best) -> 1
+                else -> 0
+            }
+            add(index, airport)
+        }
+    }
     // of a kind of place, whatever else is far away comes after all that is around
     fun tooFar(p: Place) = !mayLead(p) && !around(p)
     val (far, eligible) = stationsForListings(order, stations)

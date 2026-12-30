@@ -864,19 +864,34 @@ export function mergeResults(
   // (of a kind of place only if the geocoder has none in the view: it knows the next one)
   const hasAirport =
     kind && biased.some((p) => near(p) && /^aeroway=(aerodrome|terminal)$/.test(p.category ?? ""));
-  const airport = airports
-    .filter(
-      (p) =>
-        byCode(p) ||
-        (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || (near(p) && !hasAirport))),
-    )
-    .slice(0, 1);
-  const codeFirst = airport.some(byCode);
+  const airport = airports.find(
+    (p) =>
+      byCode(p) ||
+      (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || (near(p) && !hasAirport))),
+  );
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
   const settlements = others.filter((p) => !notAStore(p));
-  const order = codeFirst
-    ? [...airport, ...lead, ...exact, ...local, ...settlements]
-    : [...lead, ...exact, ...airport, ...local, ...settlements];
+  const order = [...lead, ...exact, ...local, ...settlements];
+  if (airport) {
+    // A distant airfield can share the words of a nearby landmark. Keep the landmark
+    // first and still offer the airfield, unless the airport is well known or named in full.
+    const best = local[0];
+    let index = lead.length + exact.length;
+    if (byCode(airport)) index = 0;
+    else if (
+      index === 0 &&
+      !wellKnown(airport) &&
+      !around(airport) &&
+      normalize(airport.name) !== q &&
+      best &&
+      wellKnown(best) &&
+      around(best) &&
+      hasWord(best)
+    ) {
+      index = 1;
+    }
+    order.splice(index, 0, airport);
+  }
   // of a kind of place, whatever else is far away comes after all that is around
   const tooFar = (p: Place) => !mayLead(p) && !around(p);
   const rest = stationsForListings(order, stations)

@@ -631,6 +631,26 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps a nearby landmark ahead of a distant airfield sharing its words`() {
+        val paris = SearchView(LngLat(2.353, 48.856), 10.0)
+        val cathedral = at("W1", "Cathedral of Notre Dame", 2.35, 48.853, "amenity=place_of_worship", "Q2981")
+        val field = at("N2", "Altisurface de Notre-Dame-de-la-Salette", 5.963, 44.842, "aeroway=aerodrome")
+        val hotel = at("N3", "Hôtel Notre Dame", 2.351, 48.852)
+        fun results(airport: Place, global: List<Place> = listOf(cathedral), view: SearchView = paris) =
+            ids(mergeResults(listOf(cathedral, hotel), global, "Notre Dame", 8, view, emptyList(), listOf(airport)))
+        assertEquals(listOf("W1", "N2", "N3"), results(field))
+        // From the next town, the landmark is just outside the view.
+        assertEquals("W1", results(field, view = paris.copy(center = LngLat(2.1, 48.85))).first())
+        assertEquals(listOf("W1", "N2", "N3"), results(field, emptyList())) // the optional global lookup failed
+        val city = place("R4", "Notre Dame", "city")
+        assertEquals(listOf("R4", "N2", "W1", "N3"), results(field, listOf(city)))
+        // A close airport, its whole name or a well-known airport still wins.
+        assertEquals("N2", results(field.copy(lngLat = LngLat(2.55, 49.01))).first())
+        assertEquals("N2", results(field.copy(name = "Notre Dame")).first())
+        assertEquals("N2", results(field.copy(tags = mapOf("wikidata" to "Q2"))).first())
+    }
+
+    @Test
     fun `Schiphol is the airport, Frankfurt the city and then its airport`() {
         val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
         val hamlet = at("R1", "Schiphol", 4.76, 52.31, kind = "district")
