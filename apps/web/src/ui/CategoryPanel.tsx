@@ -11,7 +11,12 @@ import type {
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
-import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
+import type {
+  GeoJSONSource,
+  LngLatBounds,
+  MapLayerMouseEvent,
+  Map as MapLibreMap,
+} from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
@@ -54,7 +59,7 @@ import type { HistorySnapshot } from "../lib/url.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { trafficReportAt } from "../map/MapInteractions.tsx";
-import { currentView, useMap } from "../map/MapView.tsx";
+import { useMap } from "../map/MapView.tsx";
 import {
   assignSites,
   fetchParking,
@@ -78,7 +83,7 @@ import {
 } from "../search/intent.ts";
 import { categoryName, FILTER_LABEL, NOTE_TEXT } from "../search/intentLabels.ts";
 import { brandStores, namedNearby, nearbyStep, type Place, tidyName } from "../search/photon.ts";
-import { type Bounds, lastPosition, searchPivot } from "../search/pivot.ts";
+import { lastPosition, searchPivot } from "../search/pivot.ts";
 import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
 import { type ListedId, type NearbyList, useAppState, useDispatch } from "../state.tsx";
 import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
@@ -569,7 +574,7 @@ async function knownPosition(): Promise<LngLat | undefined> {
 // Back closes the panel but leaves its fit on the map. The canvas centre can be well
 // away from the search point and the fit can zoom out below AREA_MIN_ZOOM. Keep the
 // point until the next camera move, including a pan on Home.
-type SearchArea = { center: LngLat; bounds: Bounds | null };
+type SearchArea = { center: LngLat; bounds: LngLatBounds };
 const fittedAreas = new WeakMap<MapLibreMap, SearchArea>();
 
 function rememberFit(map: MapLibreMap, area: SearchArea) {
@@ -611,7 +616,7 @@ function showNearest(
   if (inView) return;
   const box = bboxOf(pts);
   // A wider fit can bring a previously offscreen GPS fix into view.
-  const { bounds } = fittedAreas.get(map) ?? currentView();
+  const bounds = fittedAreas.get(map)?.bounds ?? map.getBounds();
   fitWhenTaller(map, () => {
     map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 });
     // A chain can be looked up even from the country overview.
@@ -846,14 +851,19 @@ export function CategoryPanel() {
     } else if (map && (brand || fitted || map.getZoom() >= AREA_MIN_ZOOM)) {
       // around the user while they are on the map, else around the map's middle (a chain's
       // stores at any zoom: where its suggestions were looked up)
-      const view = fitted ?? currentView();
-      const pivot = searchPivot(view.center, view.bounds, lastPosition(), Date.now());
+      const bounds = fitted?.bounds ?? map.getBounds();
+      const pivot = searchPivot(
+        fitted?.center ?? map.getCenter().toArray(),
+        [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        lastPosition(),
+        Date.now(),
+      );
       setCenter(pivot);
       // a chain's stores are fitted into view once they're in
       if (map.getZoom() < 14 && !brand) {
         if (fitted) {
           map.easeTo({ center: pivot, zoom: 15, padding: mapPadding(), duration: 500 });
-          rememberFit(map, { center: pivot, bounds: view.bounds });
+          rememberFit(map, { center: pivot, bounds });
         } else map.easeTo({ zoom: 15, duration: 500 });
       }
     } else if (map) {
