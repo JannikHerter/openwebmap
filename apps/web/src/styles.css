@@ -4835,6 +4835,14 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.9em;
 }
 
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .live-banner {
+  position: static;
+  transform: none;
+  order: -1;
+  margin-inline: auto;
+}
+
 .live-dot {
   width: 10px;
   height: 10px;
