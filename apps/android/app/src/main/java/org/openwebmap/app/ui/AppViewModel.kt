@@ -96,6 +96,8 @@ import org.openwebmap.app.core.api.StreetResult
 import org.openwebmap.app.core.api.TransitArea
 import org.openwebmap.app.core.api.TransitException
 import org.openwebmap.app.core.api.TransitItinerary
+import org.openwebmap.app.core.api.PageStatus
+import org.openwebmap.app.core.api.TransitPage
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.preferredTrip
 import org.openwebmap.app.core.api.TransitQuery
@@ -573,8 +575,6 @@ data class UiState(
     /** Direct shared rides, kept separate so Back restores the bike routes or connections. */
     val rentals: TransitPlan? = null,
     val rentalLoad: Load = Load.IDLE,
-    /** Earlier or later connections are being fetched. */
-    val transitPaging: Boolean = false,
     /** The connection that is open (its legs are on the map). */
     val itinerary: TransitItinerary? = null,
     /** The trip's options when they differ from the phone's, including edits made on this trip. */
@@ -704,6 +704,7 @@ data class UiState(
         listOf(from?.lngLat ?: routesFrom) + via.map { it.toReach(roundTripPoint) } + to?.lngLat
 
     val transit get() = transitSearch?.results
+    val transitPaging get() = transitSearch?.page?.status == PageStatus.LOADING
 
     /**
      * The people meeting and how they travel (web: TripTools' `key`, the places and the mode):
@@ -3509,13 +3510,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         routes = if (interrupted) emptyList() else it.routes,
                         routeServer = null, routeWarnings = null, along = null,
                         rentalLoad = if (it.rentalLoad == Load.LOADING) Load.ERROR else it.rentalLoad,
-                        transitPaging = false,
                         transitSearch = it.transitSearch?.let { search ->
                             fun TransitPlan.withoutPages() = copy(earlierCursor = null, laterCursor = null)
                             search.copy(
-                                plan = search.plan.withoutPages(),
+                                plan = search.plan.withoutPages(), page = null,
                                 sharing = search.sharing?.let { shared ->
-                                    shared.copy(load = if (shared.load == SharingLoad.LOADING) SharingLoad.ERROR else shared.load, plan = shared.plan.withoutPages(), paging = false)
+                                    shared.copy(load = if (shared.load == SharingLoad.LOADING) SharingLoad.ERROR else shared.load, plan = shared.plan.withoutPages(), page = null)
                                 },
                             )
                         },
@@ -4865,26 +4865,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Earlier (or later) connections than the ones on the screen. */
     fun moreTransit(earlier: Boolean) {
-        val s = _ui.value
-        val search = s.transitSearch ?: return
-        if (s.transitPaging || search.plan.cursor(earlier) == null) return
-        _ui.update { it.copy(transitPaging = true) }
-        transitPages.launch {
-            val page = transitPage(earlier, shared = false)
-            _ui.update {
-                // (none: the connections on the screen stay, the button can be tapped again)
-                it.copy(transitPaging = false, transitSearch = it.transitSearch?.let { now -> if (page == null) now else now.copy(plan = now.plan.withPage(page, earlier)) })
-            }
-            if (page != null && search.sharing != null) followWithSharing(earlier)
-        }
+        transitPages.launch { loadPage(earlier, shared = false) }
     }
 
     /** The same for the list with shared bikes and scooters. */
     fun moreShared(earlier: Boolean) {
-        val sharing = _ui.value.transitSearch?.sharing ?: return
-        if (sharing.paging || sharing.plan.cursor(earlier) == null) return
-        updateSharing { it.copy(paging = true) }
-        transitPages.launch { loadSharedPage(earlier) }
+        transitPages.launch { loadPage(earlier, shared = true) }
     }
 
     /** The one before it: pages of the second list come one after the other. */
@@ -4899,13 +4885,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         followed = transitPages.launch {
             before?.join()
             val sharing = _ui.map { it.transitSearch?.sharing }.first { it?.load != SharingLoad.LOADING }
-            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadSharedPage(earlier)
+            if (sharing?.load == SharingLoad.READY && sharing.plan.itineraries.isEmpty()) loadPage(earlier, shared = true)
         }
-    }
-
-    private suspend fun loadSharedPage(earlier: Boolean) {
-        val page = transitPage(earlier, shared = true)
-        updateSharing { it.copy(paging = false, plan = if (page == null) it.plan else it.plan.withPage(sharedTripsOf(page), earlier)) }
     }
 
     private fun updateSharing(change: (SharedTrips) -> SharedTrips) = _ui.update {
@@ -4917,19 +4898,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** To the list with shared bikes and scooters; `from`: how far the panel is scrolled past the line above the first one. */
     fun showShared(from: Int) = updateSharing { it.copy(from = from) }
 
-    /** One page of a list, if it can be had. */
-    private suspend fun transitPage(earlier: Boolean, shared: Boolean): TransitPlan? {
+    /** Only replace the requested list. On failure keep both its trips and its cursor for a retry. */
+    private suspend fun loadPage(earlier: Boolean, shared: Boolean) {
         val s = _ui.value
-        val search = s.transitSearch ?: return null
-        val cursor = (if (shared) search.sharing?.plan else search.plan)?.cursor(earlier) ?: return null
-        val server = s.routeServer ?: return null
-        val query = transitQuery(transitFrom ?: return null, s.to?.lngLat ?: return null, s, routing, cursor)
-        return try {
+        val search = s.transitSearch ?: return
+        val busy = if (shared) search.sharing?.page?.status == PageStatus.LOADING else s.transitPaging
+        if (busy) return
+        val shown = (if (shared) search.sharing?.plan else search.plan) ?: return
+        val cursor = shown.cursor(earlier) ?: return
+        val server = s.routeServer ?: return
+        val query = transitQuery(transitFrom ?: return, s.to?.lngLat ?: return, s, routing, cursor)
+        fun show(status: PageStatus?, plan: TransitPlan = shown) {
+            val page = status?.let { TransitPage(earlier, it) }
+            if (shared) updateSharing { it.copy(page = page, plan = plan) }
+            else _ui.update { it.copy(transitSearch = it.transitSearch?.copy(page = page, plan = plan)) }
+        }
+        show(PageStatus.LOADING)
+        val answer = try {
             // (of two lists the first has no shared vehicles)
             c.computeForServer(server) { c.transit.plan(if (shared || search.sharing == null) query else query.copy(sharing = false)) }
-        } catch (_: TransitException) {
-            null
+        } catch (e: TransitException) {
+            return show(when {
+                e.noRoute -> PageStatus.EMPTY
+                e.busy -> PageStatus.BUSY
+                e.tooManyRequests -> PageStatus.TOO_MANY
+                else -> PageStatus.ERROR
+            })
         }
+        val merged = shown.withPage(if (shared) sharedTripsOf(answer) else answer, earlier)
+        show(if (merged.itineraries.size == shown.itineraries.size) PageStatus.EMPTY else null, merged)
+        if (!shared && search.sharing != null) followWithSharing(earlier)
     }
 
     private fun transitQuery(start: LngLat, to: LngLat, s: UiState, options: RouteOptions, cursor: String? = null, quick: Boolean = false) =
@@ -5308,12 +5306,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             // what was found along the routes of before is not along the new ones
             if (keepShown && !transit && !invalidTruck && it.routes.isNotEmpty()) {
-                it.copy(routeLoad = RouteLoad.LOADING, transitPaging = false, along = null, optimizeLoad = Load.IDLE, ev = null)
+                it.copy(routeLoad = RouteLoad.LOADING, along = null, optimizeLoad = Load.IDLE, ev = null)
             } else it.copy(
                 routes = emptyList(), selectedRoute = 0, routeLoad = if (invalidTruck) RouteLoad.IDLE else RouteLoad.LOADING,
                 incidents = emptyList(), along = null,
                 optimizeLoad = Load.IDLE, ev = null,
-                transitSearch = null, itinerary = null, transitPaging = false,
+                transitSearch = null, itinerary = null,
             )
         }
         if (invalidTruck) {

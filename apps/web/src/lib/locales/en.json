@@ -1271,6 +1271,8 @@
   "transitNoStops": "Public transport routes go from start to destination; stops are left out.",
   "earlierConnections": "Earlier connections",
   "laterConnections": "Later connections",
+  "transitPageError": "Couldn’t load more connections. Try again.",
+  "transitPageEmpty": "No new connections found for this time range.",
   "departures": "Departures",
   "journeyTimes": "Full journey · {times}",
   "noDepartures": "No departures in the next hours.",

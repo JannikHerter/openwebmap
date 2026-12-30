@@ -4237,6 +4237,39 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFailedPageCanBeRetriedWithoutLosingConnections() {
+        launch()
+        val model = vm()
+        scenario!!.onActivity {
+            model.openDirections(Place("koeln", "Köln Hbf", LngLat(6.9583, 50.9430)), Place("duesseldorf", "Düsseldorf Hbf", LngLat(6.7942, 51.2199)))
+        }
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-1")
+        val plan = checkNotNull(model.ui.value.transit)
+        val error = app.getString(R.string.transitPageError)
+        fakeHttp().changePlan = { throw org.openwebmap.app.core.api.ApiException("timeout", java.io.InterruptedIOException()) }
+        tap("itinerary-earlier")
+        waitForText(error)
+        assertEquals(plan, model.ui.value.transit)
+        compose.onNodeWithTag("itinerary-earlier").assertIsEnabled()
+        saveScreen("transit-page-error")
+
+        fakeHttp().changePlan = { it.replace("2026-11-20T", "2026-11-19T") }
+        tap("itinerary-earlier")
+        waitForTag("itinerary-5")
+        assertEquals(listOf(plan.earlierCursor, plan.earlierCursor), fakeHttp().planQueries.mapNotNull { it["pageCursor"] })
+        compose.onNodeWithText(error).assertDoesNotExist()
+        assertEquals(plan.itineraries, model.ui.value.transit?.itineraries?.drop(3))
+
+        fakeHttp().changePlan = { """{"itineraries":[],"direct":[]}""" }
+        tap("itinerary-later")
+        waitForText(app.getString(R.string.transitPageEmpty))
+        compose.onNodeWithTag("itinerary-later").assertDoesNotExist()
+        compose.onNodeWithTag("itinerary-earlier").assertIsEnabled()
+        compose.onNodeWithTag("itinerary-5").assertExists()
+    }
+
+    @Test
     fun laterConnectionsAreATapAwayWhenThereIsOnlyTheWalk() {
         fakeHttp().walkOnly = true
         launch()
@@ -4357,12 +4390,19 @@ open class AppFlowTest : AppTest() {
         pressBack()
         compose.waitUntil(5_000) { line.isDisplayed() }
         assertEquals(Panel.DIRECTIONS, vm().ui.value.panel)
-        // each list has pages of its own
+        // Each list has pages of its own. A busy server shouldn't cost either list.
+        fakeHttp().sharingHeld = CompletableDeferred(false)
+        tap("shared-later")
+        waitForText(app.getString(R.string.transitBusy))
+        compose.onNodeWithTag("shared-later").assertIsEnabled()
+        compose.onNodeWithTag("shared-2").assertExists()
+        fakeHttp().sharingHeld = null
         tap("shared-later")
         waitForTag("shared-3")
+        compose.onNodeWithText(app.getString(R.string.transitBusy)).assertDoesNotExist()
         assertEquals(3, (0..5).sumOf { shown("itinerary-$it") })
-        // one search without shared vehicles, then one with them, and its page
-        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL"), listed())
+        // one search without shared vehicles, then one with them, its page and the retry
+        assertEquals(listOf("WALK", "WALK,RENTAL", "WALK,RENTAL", "WALK,RENTAL"), listed())
         pressBack()
         assertNotEquals(Panel.DIRECTIONS, vm().ui.value.panel)
     }
@@ -4394,6 +4434,20 @@ open class AppFlowTest : AppTest() {
         waitForTag("shared-0")
         assertEquals("LATER|1795201800", fakeHttp().planQueries.last()["pageCursor"])
         assertEquals("WALK,RENTAL", fakeHttp().planQueries.last()["directModes"])
+    }
+
+    @Test
+    fun aFailedCheckForSharedBikesKeepsTheNewTrains() {
+        fakeHttp().sharedTrips = false
+        openTripWithSharing().complete(true)
+        waitForText(app.getString(R.string.sharingNone))
+        fakeHttp().sharingHeld = CompletableDeferred(false)
+        fakeHttp().changePlan = { it.replace("2026-11-20T", "2026-11-21T") }
+        tap("itinerary-later")
+        waitForTag("itinerary-5")
+        waitForText(app.getString(R.string.sharingUnknown))
+        compose.onNodeWithTag("itinerary-later").assertIsEnabled()
+        assertEquals(0, shown("sharingTitle"))
     }
 
     @Test

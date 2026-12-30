@@ -1271,6 +1271,8 @@
   "transitNoStops": "ÖPNV-Verbindungen gehen vom Start zum Ziel; Zwischenstopps werden ausgelassen.",
   "earlierConnections": "Frühere Verbindungen",
   "laterConnections": "Spätere Verbindungen",
+  "transitPageError": "Weitere Verbindungen konnten nicht geladen werden. Versuche es noch einmal.",
+  "transitPageEmpty": "Für diesen Zeitraum wurden keine weiteren Verbindungen gefunden.",
   "departures": "Abfahrten",
   "journeyTimes": "Gesamte Fahrt · {times}",
   "noDepartures": "Keine Abfahrten in den nächsten Stunden.",

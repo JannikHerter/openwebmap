@@ -1271,6 +1271,8 @@
   "transitNoStops": "OV-reizen gaan van start naar bestemming; tussenstops worden overgeslagen.",
   "earlierConnections": "Eerdere reizen",
   "laterConnections": "Latere reizen",
+  "transitPageError": "Meer reizen laden is niet gelukt. Probeer het opnieuw.",
+  "transitPageEmpty": "Geen nieuwe reizen gevonden voor deze periode.",
   "departures": "Vertrektijden",
   "journeyTimes": "Hele reis · {times}",
   "noDepartures": "Geen vertrekken in de komende uren.",

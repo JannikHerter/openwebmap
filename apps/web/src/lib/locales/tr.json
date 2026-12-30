@@ -1271,6 +1271,8 @@
   "transitNoStops": "Toplu taşıma güzergâhları başlangıçtan varış noktasına gider; ara duraklar dikkate alınmaz.",
   "earlierConnections": "Daha erken bağlantılar",
   "laterConnections": "Daha geç bağlantılar",
+  "transitPageError": "Diğer bağlantılar yüklenemedi. Tekrar deneyin.",
+  "transitPageEmpty": "Bu zaman aralığında yeni bağlantı bulunamadı.",
   "departures": "Kalkışlar",
   "journeyTimes": "Tüm yolculuk · {times}",
   "noDepartures": "Önümüzdeki saatlerde kalkış yok.",

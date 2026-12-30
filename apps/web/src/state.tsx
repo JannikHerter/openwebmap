@@ -429,7 +429,7 @@ export type Action =
   | { type: "sharingLoaded"; plan?: TransitPlan }
   | { type: "showSharing"; from: number }
   | { type: "leaveSharing" }
-  | { type: "sharedPageFailed"; page: TransitPage }
+  | { type: "sharedPageFailed"; page: TransitPage; noRoute?: boolean }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -1310,7 +1310,9 @@ export function reducer(state: AppState, action: Action): AppState {
           ...state,
           itineraries: merged,
           ...(theirs
-            ? sharing && { sharing: { ...withoutPage(sharing, action.page), cursors } }
+            ? sharing && {
+                sharing: { ...withoutPage(sharing, action.page), status: "ready", cursors },
+              }
             : {
                 transitCursors: cursors,
                 ...(sharing && {
@@ -1354,7 +1356,16 @@ export function reducer(state: AppState, action: Action): AppState {
       // (a page of its own, so the small card beside the directions closes)
       return { ...state, view: "directions", atSharing: action.from };
     case "sharedPageFailed":
-      return state.sharing ? { ...state, sharing: withoutPage(state.sharing, action.page) } : state;
+      // The first list succeeded. A later page can still check for bikes with the same cursor.
+      return state.sharing
+        ? {
+            ...state,
+            sharing: {
+              ...withoutPage(state.sharing, action.page),
+              status: action.noRoute ? "ready" : "error",
+            },
+          }
+        : state;
     case "leaveSharing":
       return { ...state, atSharing: undefined };
     case "setFewerTransfers": {
