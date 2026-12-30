@@ -19,7 +19,7 @@ import { keepTransitCredits } from "./sources.ts";
  */
 
 /** Gateway prefix: /api/transit/v6/plan → MOTIS /api/v6/plan (infra/caddy/Caddyfile). */
-const BASE = "/api/transit";
+export const BASE = "/api/transit";
 
 // ---- MOTIS API subset ------------------------------------------------------------------
 
@@ -878,7 +878,7 @@ export function allowedModes({
 /** Marks our cursors of a plan with long walks: its pages need the same limits. */
 const LONG_WALK = "long:";
 
-const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
+export const latLon = ([lon, lat]: LngLat) => `${lat.toFixed(6)},${lon.toFixed(6)}`;
 
 /** Shared bikes and scooters are no option in a wheelchair, nor with a bike of one's own. */
 const asksForSharing = (q: TransitQuery) => !!q.sharing && !q.wheelchair && !q.bike;
@@ -1100,7 +1100,7 @@ export async function planInSteps(
 }
 
 /** The MOTIS modes `vehicleKind` makes each kind of. */
-const MODES_OF: Record<VehicleKind, string> = {
+export const MODES_OF: Record<VehicleKind, string> = {
   train: "HIGHSPEED_RAIL,LONG_DISTANCE,NIGHT_RAIL,REGIONAL_RAIL,REGIONAL_FAST_RAIL,SUBURBAN,OTHER",
   subway: "SUBWAY",
   tram: "TRAM",
@@ -1109,39 +1109,6 @@ const MODES_OF: Record<VehicleKind, string> = {
   plane: "AIRPLANE",
   cable: "FUNICULAR,AERIAL_LIFT,CABLE_CAR",
 };
-
-export interface BoardQuery {
-  arrivals: boolean;
-  /** Epoch ms; none: from now on. */
-  time?: number;
-  kind?: VehicleKind;
-  /** Rows, at most `MAX_ROWS` (board.ts). */
-  n: number;
-}
-
-/** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-export async function fetchStopTimes(
-  at: LngLat,
-  radius: number,
-  { arrivals, time, kind, n }: BoardQuery,
-  signal?: AbortSignal,
-): Promise<Departure[]> {
-  const params = new URLSearchParams({
-    center: latLon(at),
-    radius: String(radius),
-    n: String(n),
-    language,
-  });
-  if (time !== undefined) params.set("time", new Date(time).toISOString());
-  if (kind) params.set("mode", MODES_OF[kind]);
-  if (arrivals) {
-    params.set("arriveBy", "true");
-    // (else MOTIS lists the arrivals before the time)
-    params.set("direction", "LATER");
-  }
-  const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-  return parseDepartures(res, arrivals);
-}
 
 /** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */
 export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {

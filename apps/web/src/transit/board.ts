@@ -1,8 +1,19 @@
+import type { LngLat } from "../lib/geo.ts";
+import { language } from "../lib/i18n.ts";
 import { namesOnePlace, sameName } from "../place/saved.ts";
 import { lookupPlace, type Place } from "../search/photon.ts";
-import { type BoardQuery, type Departure, fetchStopTimes, type VehicleKind } from "./motis.ts";
+import {
+  BASE,
+  type Departure,
+  getJson,
+  latLon,
+  MODES_OF,
+  type MotisStopTimesResponse,
+  parseDepartures,
+  type VehicleKind,
+} from "./motis.ts";
 
-// What a stop's board shows of the rows it has. Android: core/api/Board.kt.
+// What a stop's board asks for and shows. Android: core/api/Board.kt and Transit.kt.
 
 /** Rows at first, and how many more each "Show more" brings. */
 export const FIRST_ROWS = 12;
@@ -25,6 +36,41 @@ const STATIONS = new Set([
 const isTrainStation = (place: Place) =>
   STATIONS.has(place.category ?? "") && place.name.trim() !== "";
 
+interface BoardQuery {
+  arrivals: boolean;
+  /** Epoch ms; none: from now on. */
+  time?: number;
+  kind?: VehicleKind;
+  /** Rows, at most `MAX_ROWS`. */
+  n: number;
+  /** The mixed board found trains beyond the local stops. */
+  wider?: boolean;
+}
+
+/** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
+async function fetchStopTimes(
+  at: LngLat,
+  radius: number,
+  { arrivals, time, kind, n }: BoardQuery,
+  signal?: AbortSignal,
+): Promise<Departure[]> {
+  const params = new URLSearchParams({
+    center: latLon(at),
+    radius: String(radius),
+    n: String(n),
+    language,
+  });
+  if (time !== undefined) params.set("time", new Date(time).toISOString());
+  if (kind) params.set("mode", MODES_OF[kind]);
+  if (arrivals) {
+    params.set("arriveBy", "true");
+    // (else MOTIS lists the arrivals before the time)
+    params.set("direction", "LATER");
+  }
+  const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
+  return parseDepartures(res, arrivals);
+}
+
 export interface BoardAnswer {
   rows: Departure[];
   asked: number;
@@ -35,7 +81,7 @@ export interface BoardAnswer {
 /** Only the place card needs to match a station to its platforms. */
 export async function fetchBoard(
   place: Place,
-  query: BoardQuery & { wider?: boolean },
+  query: BoardQuery,
   signal?: AbortSignal,
 ): Promise<BoardAnswer> {
   const { kind, wider } = query;
