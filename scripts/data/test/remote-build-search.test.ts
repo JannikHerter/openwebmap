@@ -183,6 +183,7 @@ function remoteBuild(
 }
 
 describe("remote-build.sh, SEARCH_ON=serve", () => {
+  // The retry starts after the failed upload. Each fetch has its own 60 s timeout.
   it("blocks competing uploads and local imports until a failed upload releases the stage", async () => {
     const incoming = join(root, "build/data/geocoder/index");
     const partial = join(serveData(), "geocoder/index.next.partial");
@@ -193,16 +194,23 @@ describe("remote-build.sh, SEARCH_ON=serve", () => {
       join(root, "bin/rsync"),
       `set -e
 cp "${incoming}/meta.json" "${partial}/"
+echo "partial index copied"
 flock "${gate}" true
 exit "$STUB_UPLOAD"`,
     );
     const lock = openSync(gate, "w");
-    const fetch = (code: number) =>
-      remoteBuild({ SEARCH_ON: "build", STUB_UPLOAD: String(code) }, ["fetch"]);
+    const fetch = (code: number, onLine?: (line: string) => void) =>
+      remoteBuild({ SEARCH_ON: "build", STUB_UPLOAD: String(code) }, ["fetch"], onLine);
     execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
-    const upload = fetch(23);
+    // Let rsync tell us when it holds the stage, even if starting the fetch is slow.
+    const copied = Promise.withResolvers<void>();
+    const upload = fetch(23, (line) => {
+      if (line === "partial index copied") copied.resolve();
+    });
     try {
-      await expect.poll(() => build("index.next.partial"), { timeout: 15_000 }).toBe("remote");
+      const earlyExit = await Promise.race([copied.promise, upload]);
+      expect(earlyExit, earlyExit?.out).toBeUndefined();
+      expect(build("index.next.partial")).toBe("remote");
       const second = join(root, "other");
       mkdirSync(join(second, "data/valhalla-next"), { recursive: true });
       const other = await remoteBuild({ STEPS: "routing", BUILD_DIR: second }, ["fetch"]);
@@ -213,14 +221,16 @@ exit "$STUB_UPLOAD"`,
       expect(competing.out).toContain("a search index is already being staged");
     } finally {
       closeSync(lock);
-      expect((await upload).code).toBe(23);
+      await upload;
     }
+    const failed = await upload;
+    expect(failed.code, failed.out).toBe(23);
     expect(build("index.next")).toBeUndefined();
     expect(build("index")).toBe("old");
     const retry = await fetch(0);
     expect(retry.code, retry.out).toBe(0);
     expect(build("index.next")).toBe("remote");
-  });
+  }, 120_000);
 
   it("does not reserve space occupied by other services' stages for a routing upload", async () => {
     // The destination has 1 GiB free. A previous search import and a sparse
