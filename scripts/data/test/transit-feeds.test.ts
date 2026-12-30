@@ -1454,6 +1454,50 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(existsSync(zipPath("a"))).toBe(true);
   });
 
+  it("names files that go on but have no trips for a week or more", async () => {
+    // (the file's first day and today are 29 December, the counts go on for 120 days)
+    const days = (empty: number, length: number) =>
+      Array.from({ length: 120 }, (_, i) => (i >= empty && i < empty + length ? 0 : 5));
+    const cases = {
+      week: { trips: days(6, 7) },
+      "no-end": { trips: days(4, 120) },
+      now: { trips: days(0, 40) },
+      // six days are a holiday, and a week that begins later is named later
+      short: { trips: days(3, 6) },
+      later: { trips: days(7, 30) },
+      full: { trips: days(0, 0) },
+      // named as one that ends
+      ends: { trips: days(4, 120), last_day: "2027-01-01" },
+      // the next file is known and leaves no gap
+      next: {
+        trips: days(4, 120),
+        next: { starts: "2027-01-02", full: "2027-01-02", seen: "2026-12-29T05:00:00+00:00" },
+      },
+      // counted for too few days to say
+      few: { trips: [5, 0, 0, 0, 0, 0, 0] },
+      uncounted: { trips: undefined },
+    };
+    const ids = Object.keys(cases);
+    list(...ids.map((id) => ({ id })));
+    for (const id of ids) files[`/${id}.zip`] = { body: gtfs(30) };
+    await run(["download"]);
+    const st = state();
+    for (const [id, given] of Object.entries(cases))
+      Object.assign(st[id], { from: "2026-12-29", last_day: "2027-06-01" }, given);
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    const { code, out } = await run(["report"], { OWM_TODAY: "2026-12-29" });
+    expect(code, out).toBe(0);
+    expect(out).toContain(
+      "**Files that go on but have no trips for 7 days or more**, so no departures then: " +
+        "now (none now, again from 2027-02-07), no-end (from 2027-01-02), week (from 2027-01-04, again from 2027-01-11)\n",
+    );
+    // a day later that one begins within seven days
+    const next = await run(["report"], { OWM_TODAY: "2026-12-30" });
+    expect(next.out).toContain("later (from 2027-01-05, again from 2027-02-04)");
+    rmSync(zipPath("now"));
+    expect((await run(["report"], { OWM_TODAY: "2026-12-29" })).out).not.toContain("now (none");
+  });
+
   it("notices when most of a file's trips end soon, though a few go on for months", async () => {
     // metro and buses for 14 days, trains until March
     const service = (id: string, end: string) => `${id},1,1,1,1,1,1,1,20261201,${end}\n`;

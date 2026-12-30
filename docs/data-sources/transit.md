@@ -170,7 +170,8 @@ import. So does a container that didn't start or was killed (out of memory, Dock
 feed's fault.
 
 **The report** (`transit-feeds.py report`): every feed that failed, with the file used instead, and those of
-our server whose publisher hasn't confirmed the file for more than 24 hours.
+our server whose publisher hasn't confirmed the file for more than 24 hours. It also names the files that end within
+seven days, and those that go on but have no trips for seven days or more, beginning within the next seven (Bastia's from 2 January 2027).
 It ends up on the workflow run's page and in the box's log. It calls for a look (exit 1, the
 monitor alerts) only when a watched feed is missing, has ended or loses most of its trips within three days (with the end
 of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch and Pabianice 1; Germany's, Luxembourg's,

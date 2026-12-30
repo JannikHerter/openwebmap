@@ -227,6 +227,9 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
+# and those that go on but have no trips at all for this long. Shorter ones are holidays and weekends:
+# ten files had none from 30 December 2026 to 3 January 2027
+EMPTY_DAYS = 7
 # and asks for a look at a watched one this many days before (nearly) nothing departs any more: time to
 # find out why there is no new file. Many publishers renew theirs late, so not earlier.
 ENDS_NOW_DAYS = 3
@@ -761,6 +764,22 @@ def runs_out(stats, day):
     while i > 0 and stats["trips"][i - 1] < busiest / 2:
         i -= 1
     return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
+
+
+def empty_days(stats, day):
+    """Of a file that goes on after ENDS_SOON_DAYS but has no trips for EMPTY_DAYS (or more) that begin
+    before: the first day without any and the next one with some, None when none was counted. Bastia's file
+    ran until the summer, with departures only until 1 January 2027."""
+    if "trips" not in stats or stats["last_day"] < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
+        return None
+    first = dt.date.fromisoformat(stats["from"])
+    counted = len(stats["trips"]) - (day - first).days
+    for i in range(min(ENDS_SOON_DAYS, counted - EMPTY_DAYS + 1)):
+        since = day + dt.timedelta(days=i)
+        if not any(trips_on(stats, since + dt.timedelta(days=n)) for n in range(EMPTY_DAYS)):
+            again = next((n for n in range(i + EMPTY_DAYS, counted) if trips_on(stats, day + dt.timedelta(days=n))), None)
+            return since, None if again is None else day + dt.timedelta(days=again)
+    return None
 
 
 def starts_fully(new, old):
@@ -1916,6 +1935,15 @@ def report(out):
     soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
                   and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
                   < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
+    # (nor is this: Dinan's buses have no trips in their file for the two weeks after the holidays)
+    empty = []
+    for f in feeds:
+        st = state.get(f["id"], {})
+        gap = os.path.exists(zip_of(f["id"])) and not follows(f, st, day) and empty_days(st, day)
+        if gap:
+            since, again = gap
+            empty.append((since, f"{f['id']} ({'none now' if since == day else f'from {since}'}"
+                                 f"{f', again from {again}' if again else ''})"))
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
@@ -1944,6 +1972,9 @@ def report(out):
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
+    if empty:
+        text += (f"\n**Files that go on but have no trips for {EMPTY_DAYS} days or more**, so no departures then: "
+                 + ", ".join(line for _, line in sorted(empty)) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
     for what, those in lines.items():
