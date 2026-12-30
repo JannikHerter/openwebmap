@@ -210,6 +210,7 @@
   "meetingFind": "Trouver un lieu de rencontre équitable",
   "meetingSearching": "Recherche…",
   "meetingNone": "Aucun café ou restaurant trouvé autour du milieu.",
+  "meetingNoRoute": "Impossible de trouver des itinéraires pour tout le monde. Essayez un autre mode de déplacement ou un autre point de départ.",
   "meetingFailed": "Le point de rencontre n'a pas pu être calculé.",
   "trackOriginal": "Trace GPX originale",
   "trackOriginalHint": "La ligne suit exactement le fichier. L’itinéraire calculé peut être différent.",

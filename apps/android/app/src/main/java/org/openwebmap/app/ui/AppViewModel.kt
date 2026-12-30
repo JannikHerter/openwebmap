@@ -239,9 +239,9 @@ import org.openwebmap.app.core.trip.MEETING_TAGS
 import org.openwebmap.app.core.trip.MeetingPlace
 import org.openwebmap.app.core.trip.meetingCandidates
 import org.openwebmap.app.core.trip.meetingCentre
+import org.openwebmap.app.core.trip.meetingPlaces
 import org.openwebmap.app.core.trip.meetingRadiusKm
 import org.openwebmap.app.core.trip.parseJunctionNumbers
-import org.openwebmap.app.core.trip.rankMeetingPlaces
 import org.openwebmap.app.core.trip.roundTripPoints
 import org.openwebmap.app.core.importer.GpxTrack
 import org.openwebmap.app.core.importer.MAX_TRACK_M
@@ -593,8 +593,8 @@ data class UiState(
     val track: List<LngLat>? = null,
     /** Local GPX preview, separate from the route that directions may calculate. */
     val gpxPreview: List<GpxTrack>? = null,
-    /** The trip tools' fair places to meet (web: TripTools' MeetingPoint). */
-    val meeting: List<MeetingPlace> = emptyList(),
+    /** Empty when no venues were found, null when none had a route for everyone. */
+    val meeting: List<MeetingPlace>? = emptyList(),
     /** LOADING while asked; ERROR when it failed; DONE with none found = "none". */
     val meetingLoad: Load = Load.IDLE,
     /** The trip and mode the places to meet were asked for (`meetingKey`): shown only while they are the same. */
@@ -715,7 +715,7 @@ data class UiState(
             .joinToString(";") { p -> p?.let { "${it.lon},${it.lat}" } ?: "here" } + "|" + mode
 
     /** The places to meet found for this trip and mode; none after a place or the mode changed. */
-    fun meetingShown(mode: TravelMode): List<MeetingPlace> = if (meetingFor == meetingKey(mode)) meeting else emptyList()
+    fun meetingShown(mode: TravelMode): List<MeetingPlace> = if (meetingFor == meetingKey(mode)) meeting.orEmpty() else emptyList()
 
     /** `meetingLoad` for this trip and mode (IDLE when it was asked for another). */
     fun meetingLoadShown(mode: TravelMode): Load = if (meetingFor == meetingKey(mode)) meetingLoad else Load.IDLE
@@ -3934,8 +3934,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // the middle of two towns is often a field
                 val near = c.geocoder.nearby(centre, MEETING_TAGS, radius, 40).ifEmpty { c.geocoder.nearby(centre, MEETING_TAGS, minOf(25.0, radius * 3), 40) }
                 val candidates = meetingCandidates(near, centre, people.size)
-                if (candidates.isEmpty()) emptyList()
-                else rankMeetingPlaces(candidates, c.router.travelTimes(at, candidates.map { it.lngLat }, mode, options)).take(3)
+                meetingPlaces(c.router, at, candidates, mode, options)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

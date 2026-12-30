@@ -210,6 +210,7 @@
   "meetingFind": "Find a fair place to meet",
   "meetingSearching": "Searching…",
   "meetingNone": "No cafés or restaurants found around the middle.",
+  "meetingNoRoute": "Couldn’t find routes for everyone. Try a different travel mode or starting point.",
   "meetingFailed": "The meeting point could not be calculated.",
   "trackOriginal": "Original GPX track",
   "trackOriginalHint": "The line follows the file exactly. Directions may take a different path.",

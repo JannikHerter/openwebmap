@@ -1224,6 +1224,7 @@
     <string name="meetingFind">Fairen Treffpunkt finden</string>
     <string name="meetingSearching">Suche…</string>
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
+    <string name="meetingNoRoute">Es wurden keine Routen für alle gefunden. Versuche ein anderes Verkehrsmittel oder einen anderen Startpunkt.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
     <string name="trackOriginal">Originaler GPX-Track</string>
     <string name="trackOriginalHint">Die Linie entspricht genau der Datei. Die Wegbeschreibung kann davon abweichen.</string>

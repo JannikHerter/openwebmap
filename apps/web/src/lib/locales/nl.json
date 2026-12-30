@@ -210,6 +210,7 @@
   "meetingFind": "Eerlijke ontmoetingsplek zoeken",
   "meetingSearching": "Zoeken…",
   "meetingNone": "Geen cafés of restaurants in het midden gevonden.",
+  "meetingNoRoute": "Geen routes voor iedereen gevonden. Probeer een andere manier van reizen of een ander vertrekpunt.",
   "meetingFailed": "De ontmoetingsplek kon niet worden berekend.",
   "trackOriginal": "Originele GPX-track",
   "trackOriginalHint": "De lijn volgt het bestand precies. De routebeschrijving kan afwijken.",

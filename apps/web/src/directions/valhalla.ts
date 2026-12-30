@@ -2218,15 +2218,27 @@ export async function fetchPlaceDuration(
   to: LngLat,
   mode: StreetMode,
   options: RouteOptions,
-  signal: AbortSignal,
+  signal: AbortSignal | undefined,
+  meeting = false,
 ): Promise<number | null> {
   if (distanceM(from, to) > routeLimitM(mode, options) || invalidTruck(mode, options)) return null;
-  const { trip } = await request([from, to], mode, options, true, "place", signal);
+  const { trip } = await request(
+    [from, to],
+    mode,
+    options,
+    true,
+    "place",
+    signal,
+    undefined,
+    [],
+    true,
+    !meeting,
+  );
   const leg = trip?.legs[0];
   if (!trip || !leg?.shape || !Number.isFinite(trip.summary.time) || trip.summary.time <= 0)
     return null;
-  // As on Android, omit walks and rides that fall short, and wheelchair trips over steps.
-  if (mode !== "auto") {
+  // A meeting time must reach both pins even by car. There's no warning about the last metres.
+  if (meeting || mode !== "auto") {
     const shape = decodePolyline(leg.shape, 6);
     const end = shape.at(-1);
     if (
@@ -2361,8 +2373,8 @@ export const MAX_MATRIX_PAIRS = 100;
 
 /**
  * Seconds from each source to each target; null where the router found no way. It misses some a
- * route finds, to and from the service areas of motorways above all. `extra`: nobody waits for
- * them, so they leave a part of what this connection may ask to its routes (ADR 0030).
+ * route finds, to and from the service areas of motorways above all. Detours start and end on
+ * the route (possibly on a ferry) and leave part of this connection's share to routes (ADR 0030).
  */
 export async function travelTimes(
   sources: LngLat[],
@@ -2371,12 +2383,12 @@ export async function travelTimes(
   options: RouteOptions,
   live: boolean,
   signal?: AbortSignal,
-  extra = false,
+  detour = false,
 ): Promise<Array<Array<number | null>>> {
-  const at = ([lon, lat]: LngLat) => ({ lon, lat });
+  const at = ([lon, lat]: LngLat) => ({ lon, lat, ...(!detour && stopSearch()) });
   const res = await fetch("/api/route/sources_to_targets", {
     method: "POST",
-    headers: { "content-type": "application/json", ...(extra && { "x-owm-lane": "background" }) },
+    headers: { "content-type": "application/json", ...(detour && { "x-owm-lane": "background" }) },
     body: JSON.stringify({
       sources: sources.map(at),
       targets: targets.map(at),
@@ -2386,10 +2398,39 @@ export async function travelTimes(
     signal: withTimeout(signal),
   });
   if (!res.ok) throw new Error(`travel times: HTTP ${res.status}`);
-  const data = (await res.json()) as {
-    sources_to_targets: Array<Array<{ time?: number | null }>>;
+  type Point = { lon: number; lat: number };
+  type Cell = {
+    time?: number | null;
+    begin_lon?: number;
+    begin_lat?: number;
+    end_lon?: number;
+    end_lat?: number;
   };
-  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
+  const data = (await res.json()) as {
+    sources_to_targets: Cell[][];
+    sources?: Point[];
+    targets?: Point[];
+  };
+  const rows = data.sources_to_targets;
+  if (detour) return rows.map((row) => row.map((cell) => cell.time ?? null));
+  if (rows.length !== sources.length || rows.some((row) => row.length !== targets.length))
+    throw new Error("Incomplete meeting matrix");
+  // The driving matrix gives the actual road per pair. On foot and by bike it can give only
+  // the road per pin. Don't count a trip to a distant road as reaching the meeting place.
+  const reached = (pin: LngLat, lon?: number, lat?: number) =>
+    lon != null && lat != null && distanceM(pin, [lon, lat]) < MISSED_STOP_M;
+  return sources.map((from, i) =>
+    targets.map((to, j) => {
+      const cell = rows[i]?.[j];
+      if (cell?.time == null || !Number.isFinite(cell.time) || cell.time < 0) return null;
+      const start = data.sources?.[i];
+      const end = data.targets?.[j];
+      return reached(from, cell.begin_lon ?? start?.lon, cell.begin_lat ?? start?.lat) &&
+        reached(to, cell.end_lon ?? end?.lon, cell.end_lat ?? end?.lat)
+        ? cell.time
+        : null;
+    }),
+  );
 }
 
 /**

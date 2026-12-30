@@ -1,6 +1,8 @@
 package org.openwebmap.app.core.trip
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -18,7 +20,6 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.testing.text
-import kotlinx.serialization.json.jsonArray
 
 /** Port of the web app's trip/roundTrip.test.ts, junctions.test.ts and meeting.test.ts, plus the router's requests. */
 class TripToolsTest {
@@ -113,6 +114,38 @@ class TripToolsTest {
         val times = Router(http, { "en" }) { "" }.travelTimes(listOf(start, start), listOf(start, start), TravelMode.BIKE, RouteOptions())
         assertEquals(listOf(listOf(60.0, null), listOf(120.0, null)), times)
         assertEquals("bicycle", http.requests.single().json["costing"].text)
+    }
+
+    @Test
+    fun `where the matrix misses the way out, check a few drives and keep only places everyone reaches`() = runTest {
+        val museum = LngLat(6.964, 50.9315)
+        val people = listOf(start, museum)
+        val cafes = (0..3).map { Place("$it", "Café $it", LngLat(6.96 + it * 0.001, 50.937)) }
+        val http = FakeHttp()
+        val router = Router(http, { "en" }) { "" }
+        http.on("/api/route/sources_to_targets") { r ->
+            // Even the one time from the museum starts at a road over a kilometre away.
+            ok("""{"sources":${r.json["sources"]},"targets":${r.json["targets"]},"sources_to_targets":[
+                [{"time":180},{"time":240},{"time":300},{"time":1200}],
+                [{"time":null},{"time":null},{"time":60,"begin_lon":6.964,"begin_lat":50.95},{"time":null}]]}""")
+        }
+        http.on("/api/route/route") { r ->
+            val to = r.json["locations"]!!.jsonArray.last().jsonObject["lon"].text!!.toDouble()
+            if (to == cafes[2].lngLat.lon) return@on HttpResponse(400, fixture("route/error-442.json"))
+            // One good route and one ending far from the café.
+            val shape = encodePolyline(listOf(museum, if (to == cafes[0].lngLat.lon) cafes[0].lngLat else start), 6)
+            ok("""{"trip":{"summary":{"length":2,"time":420},"legs":[{"shape":"$shape"}]}}""")
+        }
+        suspend fun find() = meetingPlaces(router, people, cafes, TravelMode.CAR, RouteOptions(avoidTolls = true))
+        assertEquals(listOf(MeetingPlace(cafes[0], listOf(180.0, 420.0))), find())
+        val drives = http.to("/api/route/route")
+        assertEquals(3, drives.size)
+        val matrix = http.to("/api/route/sources_to_targets").single().json
+        assertTrue(drives.all { it.json["costing_options"] == matrix["costing_options"] })
+        assertTrue(drives.all { it.json["locations"]!!.jsonArray.first().jsonObject["lat"].text == "50.9315" })
+        http.on("/api/route/route") { HttpResponse(400, fixture("route/error-442.json")) }
+        assertEquals(null, find())
+        assertEquals(emptyList<MeetingPlace>(), meetingPlaces(router, people, emptyList(), TravelMode.CAR, RouteOptions()))
     }
 
     @Test
