@@ -824,6 +824,16 @@ a number missing there is no reason to answer with a similar street's. One of th
 the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
 may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
 correct costs 0.1.
+
+On a city map (search zoom 13 or closer), a distant shop may have the exact spelling typed for a
+nearby sight ("checkpoint charly" in Berlin). If nothing has a fair name match nearby and the
+first result is a point at least 50 km away with importance below 0.3, keep it and check a three-letter
+name prefix in the surrounding cells. Look at the first 12 matches by importance and add at most one
+point per index within 10 km with importance at least 0.3, at the usual typo penalty. The whole
+displayed or local name must be within one edit of the query (two from 14 letters on). This takes
+at least eight letters, skips numbers, kinds and filtered searches, and never starts the fuzzy
+word search.
+
 Three things keep the typo search affordable on an index of Europe. The words within an edit or two
 are found by walking the word list only where one can still follow; tantivy's own query also reads
 all the places next to it, four times the work. The last words found are kept, as an address asks for
