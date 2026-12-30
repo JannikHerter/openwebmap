@@ -1,0 +1,85 @@
+# What the walks between stops cost and bring, with the timetables of tw-fill.yml: the same questions as our transit service asks them (trial/ask.ts), one image,
+# one server per list. south: as many walks as on 29 December in the morning (the reference), -ctl: the same again, full: all, short: fewer, few: today's. Not for main.
+name: Trial - measure the walks between stops
+on:
+  push:
+    branches: [t3/transit-walks-trial]
+    paths: [.github/workflows/tw-measure.yml]
+permissions: { contents: read, actions: read }
+concurrency: { group: tw-measure, cancel-in-progress: true }
+defaults: { run: { shell: bash } }
+env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TT_RUN: "52725560153", IMAGE_RUN: "52722629324", IMAGE_NAME: "image-main" }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 45 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.slot] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: cpu, slot: 0, servers: "south south-ctl full" }
+          - { part: live, slot: 1, servers: "south south-ctl full" }
+          - { part: less, slot: 2, servers: "south short few" }
+    env: { PART: "${{ matrix.part }}", SERVERS: "${{ matrix.servers }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile --filter @openwebmap/transit...
+      # The only step with the token
+      - name: Timetables and image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          W=$RUNNER_TEMP/w; echo "W=$W" >>"$GITHUB_ENV"; mkdir -p "$W/logs" "$W/dl" "$W/rt"; gh run download "$IMAGE_RUN" -R "$GITHUB_REPOSITORY" -n "$IMAGE_NAME" -D "$W/dl"; zstd -dc "$W/dl/image.tar.zst" | docker load -q; rm "$W/dl/image.tar.zst"
+          docker run --rm --entrypoint sha256sum "$MOTIS_IMAGE" /motis | tee "$W/logs/image.txt"
+          sudo swapoff -a; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          for x in $(tr ' ' '\n' <<<"$SERVERS" | sed 's/-.*//' | sort -u); do gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n "tt-$x" -D "$W/dl"; mkdir "$W/$x"; tar -C "$W/$x" --zstd -xf "$W/dl/$x.tar.zst"; rm "$W/dl/$x.tar.zst"; ls -l "$W/$x/tt.bin" "$W/$x/tt_bounds.bin"; done | tee "$W/logs/sizes.txt"
+          if [[ $PART == live ]]; then gh run download "$TT_RUN" -R "$GITHUB_REPOSITORY" -n tt-rt -D "$W/dl"; tar -C "$W" --zstd -xf "$W/dl/rt.tar.zst"; ls "$W/rt" | wc -l; fi
+          sudo apt-get install -y -qq python3-yaml >/dev/null 2>&1 || true; python3 -c 'import yaml'; lscpu | grep Model | tee "$W/logs/cpu.txt"; free -m; df -h / | tail -1
+      - name: Ask
+        run: |
+          python3 - "$W" "$PART" $SERVERS <<'P'
+          import os, re, shutil, sys, yaml
+          w, part = sys.argv[1:3]
+          for t in sorted({s.split("-")[0] for s in sys.argv[3:]}):
+              f = f"{w}/{t}/config.yml"; c = yaml.safe_load(open(f)); c.pop("gbfs", None); n = 0; os.makedirs(f"{w}/{t}/dump_rt", exist_ok=True)
+              c["timetable"]["datasets"] = {("no" if k is False else k): v for k, v in c["timetable"]["datasets"].items()}   # (YAML reads Norway as false)
+              for name, d in c["timetable"]["datasets"].items():
+                  d["rt"] = [x for x in d.get("rt") or [] if part == "live" and os.path.exists(f"{w}/rt/" + x["url"].rsplit("/", 1)[1])]
+                  if not d["rt"]: d.pop("rt")
+                  for x in d.get("rt", []): shutil.copy(f"{w}/rt/" + x["url"].rsplit("/", 1)[1], f"{w}/{t}/dump_rt/{name}-" + re.sub(r"[^0-9a-zA-Z]", "_", x["url"]))
+                  n += len(d.get("rt", []))
+              if part == "live": c["timetable"]["canned_rt"] = True
+              yaml.safe_dump(c, open(f, "w"), sort_keys=False); print(t, len(c["timetable"]["datasets"]), "files,", n, "live feeds")
+          P
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null; args=(); port=18200
+          if [[ $PART == live ]]; then   # MOTIS takes the machine's day for the live data
+            sudo timedatectl set-ntp false; sudo systemctl stop chrony systemd-timesyncd 2>/dev/null || true; echo "$(date +%s) $(cut -d. -f1 /proc/uptime)" >"$W/clock"; sudo date -u -s "@$(($(find "$W/rt" -type f -printf '%T@\n' | sort -n | tail -1 | cut -d. -f1) + 60))"; fi
+          for n in $SERVERS; do
+            p=$((++port)); docker run -d --name "$n" --cpus 3 --memory 5g --memory-swap 5g -v "$W/${n%%-*}:/data" -w /data -p "127.0.0.1:$p:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null
+            scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 600 >/dev/null || docker logs --tail 30 "$n"
+            args+=("$n=$p=/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$n").scope"); done
+          if [[ $PART == live ]]; then
+            for x in $SERVERS; do timeout 600 bash -c "until docker logs $x 2>&1 | grep -c 'rt update. finished' >/dev/null; do sleep 2; done" || true; echo "$x: $(docker logs "$x" 2>&1 | grep "update stats" | grep -c "total_entities=[1-9]" || true) messages with something in them"; done
+            cat trial/q40slow.txt trial/q-dear.txt | python3 -I trial/dates.py >q; export TODAY=1
+          else
+            # (not those that never use these walks, or that ask more than ask.ts can)
+            { head -300 trial/q600.txt; cat trial/q-hard.txt trial/q-cross.txt; } | grep -vE '^(via|wheel|ride|one|later) ' | awk '{ k = $1; if (n[k]++ % 2 == 0) print }' | python3 -I trial/dates.py >q
+          fi
+          wc -l q; node trial/ask.ts "$W/logs" q 4 "${args[@]}" 2>&1 | tee "$W/logs/$PART.txt"
+          read -ra s <<<"$SERVERS"; for x in "${s[@]:1}"; do node trial/better.ts "${s[0]}" "$x" "$W/logs/results.json" | tee "$W/logs/better-$x.txt" | head -1; done
+          free -m; for x in $SERVERS; do echo "$x: own memory $(awk '/^anon /{print int($2/1048576)}' "/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$x").scope/memory.stat") MiB, restarts $(docker inspect -f '{{.RestartCount}}' "$x")"; done | tee "$W/logs/servers.txt"
+          grep -hE '^all|own memory' "$W/logs/$PART.txt" "$W/logs/servers.txt" >>"$GITHUB_STEP_SUMMARY"
+      - if: always()
+        run: if [[ -f $W/clock ]]; then read -r t u <"$W/clock"; sudo date -u -s "@$((t + $(cut -d. -f1 /proc/uptime) - u))"; fi
+      # Answers only, no timetable
+      - if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: "measure-${{ matrix.part }}", path: "${{ env.W }}/logs", retention-days: 7, if-no-files-found: error }
