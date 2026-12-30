@@ -285,9 +285,10 @@ export function useSheetHeight(onChange: () => void): void {
 }
 
 /** When the sheet is down for a street photo or a sign, keep the map there on resize.
- * Once the sheet opens again, the map follows the place or trip as usual. */
+ * A sign also needs this beside a wide sidebar, where the sheet never folds. */
 export const sheetDownForPhotoOrSign = () =>
-  document.querySelector(".app:has(.panel.collapsed) :is(.sign-facts, .street-marker)") !== null;
+  document.querySelector(".app:has(.panel.collapsed) :is(.sign-facts, .street-marker)") !== null ||
+  (!isMobile() && !!document.querySelector(".sign-facts"));
 
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
