@@ -34,7 +34,7 @@
 
   /* Only a short screen needs extra room for the notice and a row to edit below it. */
   .directions-panel:has(.location-fallback, .live-banner) {
-    max-height: clamp(55%, 14rem, 85%);
+    max-height: min(max(55%, 14rem), var(--sheet-limit));
   }
 }
 
