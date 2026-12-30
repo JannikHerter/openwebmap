@@ -15,6 +15,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
+import { straightRoutes } from "../test/router.ts";
 
 const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6) as LngLat[];
 const DIR = "9.402225,48.234986;9.211414,48.491951";
@@ -41,6 +42,48 @@ async function simulate(
 async function drive(seconds: number) {
   for (let i = 0; i < seconds; i++) await tick(1_000);
 }
+
+// A 210 m street. At four times 60 km/h the first fix is within parking range.
+const street = "/?dir=6.95,50.94;6.953,50.94&mode=auto";
+
+const parked = () => JSON.parse(localStorage.getItem("owm:parking") ?? "null");
+
+test("simulated arrival and End leave the parked car and its ticket alone", async () => {
+  const parking = {
+    lngLat: [6.9583, 50.9413],
+    at: "2026-03-10T11:00:00Z",
+    note: "Level 3",
+    until: "2026-03-10T13:00:00Z",
+  };
+  const { $ } = await simulate(straightRoutes(), `${street}&simulate=1`, { parking });
+  await drive(4);
+  expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect(parked()).toEqual(parking);
+  await click(button("End"));
+  expect(parked()).toEqual(parking);
+});
+
+test("ending a simulated drive near the destination creates no parked car", async () => {
+  const { $ } = await simulate(straightRoutes(), `${street}&simulate=offroute`);
+  await drive(1);
+  expect($(".nav-eta")?.textContent).toContain("150 m");
+  await click(button("End"));
+  expect(parked()).toBeNull();
+});
+
+test("device GPS still parks the car on arrival or End nearby", async () => {
+  for (const arrive of [true, false]) {
+    const { device } = await openApp(street, { position: null, routes: straightRoutes() });
+    await click(await screen.findByRole("button", { name: "Start" }));
+    const at: LngLat = [arrive ? 6.953 : 6.951, 50.94];
+    await device.move(at);
+    if (!arrive) {
+      expect(parked()).toBeNull();
+      await click(button("End"));
+    }
+    expect(parked()?.lngLat).toEqual(at);
+  }
+});
 
 test("the trip stays in the URL while driving, the way driven is grey, and Back ends both", async () => {
   const { $, map } = await simulate();
