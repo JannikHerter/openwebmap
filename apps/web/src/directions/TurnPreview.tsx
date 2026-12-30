@@ -10,6 +10,7 @@ import { Icon } from "../ui/Icon.tsx";
 import { mapPadding, useSheetHeight } from "../ui/layout.ts";
 import { maneuverIcon } from "./maneuvers.ts";
 import type { Route } from "./valhalla.ts";
+import "./turnPreview.css";
 
 /** Reuse the route already on the map. The list stays mounted at its scroll position. */
 export function TurnPreview({
