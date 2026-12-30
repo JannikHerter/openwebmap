@@ -511,6 +511,8 @@
     <string name="transitError">OV-informatie is nu niet beschikbaar.</string>
     <string name="transitBusy">Er worden nu heel veel reizen gepland. Probeer het zo opnieuw.</string>
     <string name="transitLater">Later</string>
+    <string name="transitPageError">Meer reizen laden is niet gelukt. Probeer het opnieuw.</string>
+    <string name="transitPageEmpty">Geen nieuwe reizen gevonden voor deze periode.</string>
     <string name="transitNone">Geen verbinding gevonden.</string>
     <string name="transitSearching">Verbindingen zoeken…</string>
     <string name="transitShort">OV</string>
