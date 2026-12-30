@@ -328,8 +328,19 @@ data class Route(
 /** Through [endIndex] of the route shape, from departure to arrival (epoch ms). */
 data class PlannedLeg(val endIndex: Int, val leave: Long, val arrive: Long)
 
-/** Heights along a route, a sample every 30 m, with what there is to climb. */
-data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)
+/** Heights along a route, sampled every 30 m and at each stop, with what there is to climb. */
+data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int) {
+    /** Switch samples at their midpoint, even where an interval ends early at a stop. */
+    fun nearestSample(distanceM: Double): Int {
+        var lo = 0
+        var hi = distancesM.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (distanceM < (distancesM[mid] + distancesM[mid + 1]) / 2) hi = mid else lo = mid + 1
+        }
+        return lo
+    }
+}
 
 /** A position from the device (or the simulation). */
 data class Fix(

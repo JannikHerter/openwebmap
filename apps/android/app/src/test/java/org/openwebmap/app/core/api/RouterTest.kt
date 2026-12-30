@@ -2386,6 +2386,18 @@ class RouterTest {
     }
 
     @Test
+    fun `partial elevation intervals end at the stop and at the trip distance`() {
+        val leg = VLeg(summary = VSummary(length = 0.035), elevation = listOf(20.0, 21.0, 20.0), elevation_interval = 30.0)
+        // The leg lengths and the trip total can round independently to the nearest metre.
+        val trip = VTrip(listOf(leg, leg), VSummary(length = 0.069))
+        val profile = toElevation(trip)!!
+        assertEquals(listOf(0.0, 30.0, 35.0, 35.0, 65.0, 69.0), profile.distancesM)
+        // The finger crosses into the final sample halfway between 65 and 69 m.
+        assertEquals(4, profile.nearestSample(66.0))
+        assertEquals(5, profile.nearestSample(67.0))
+    }
+
+    @Test
     fun `a spike of one sample and a metre of noise are not a climb`() {
         // a bridge over a valley reads as the valley floor for one sample
         assertEquals(listOf(100.0, 100.0, 100.0, 100.0, 100.0), smoothHeights(listOf(100.0, 100.0, 60.0, 100.0, 100.0)))
