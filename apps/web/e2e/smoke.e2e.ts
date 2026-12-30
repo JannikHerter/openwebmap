@@ -315,7 +315,7 @@ test("mobile: the place sheet lets the map finish zooming to the search result",
     .toBe(true);
 });
 
-test("mobile: a long route and the traffic toggle stay above the bottom sheet", {
+test("mobile: a long route, the traffic toggle and the map menu stay in reach with Directions open", {
   tag: "@phone",
 }, async ({ page, devBuild }) => {
   // the map starts in Berlin: the markers are only on the screen once it has fitted the route
@@ -354,6 +354,11 @@ test("mobile: a long route and the traffic toggle stay above the bottom sheet", 
     expect(await positions()).toEqual(all);
   }
   await toggle.click({ timeout: 5_000 });
+
+  // The last action can be inside the viewport but behind Directions.
+  await page.mouse.click(width / 2, (await sheetTop()) / 2, { button: "right" });
+  await page.getByRole("button", { name: "Report a map problem here" }).tap();
+  await expect(page.getByRole("dialog", { name: "Report a problem" })).toBeVisible();
 });
 
 test("mobile: search results cover the sheet below them (settings)", { tag: "@phone" }, async ({
