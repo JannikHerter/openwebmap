@@ -3916,6 +3916,32 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the geocoder runs out of time on the first search")
+    fun anIncompleteSearchAlongTheRouteCanBeRetriedBeforeSayingNothingWasFound() {
+        val http = fakeHttp()
+        http.alongResponse = """{"features":[],"total":0,"complete":false}"""
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("along-FUEL")
+        waitForText(app.getString(R.string.alongPartial))
+        compose.onNodeWithText(app.getString(R.string.nothingAlong)).assertDoesNotExist()
+
+        http.alongResponse = null
+        tap(hasText(app.getString(R.string.tryAgain)) and hasAnyAncestor(hasTestTag("alongRoute")))
+        waitForTag("alongPlace")
+        compose.onNodeWithTag("along-FUEL", useUnmergedTree = true).assertIsSelected()
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+
+        http.alongResponse = """{"features":[],"total":0,"complete":true}"""
+        enterText("alongName", "IKEA")
+        tap("alongSearch")
+        waitForText(app.getString(R.string.nothingAlong))
+        compose.onNodeWithText(app.getString(R.string.alongPartial)).assertDoesNotExist()
+    }
+
+    @Test
     fun placesAlongTheRouteSayWhatTheyCostAndOneBecomesAStop() {
         launch()
         searchAndChoose("Rudolfplatz")

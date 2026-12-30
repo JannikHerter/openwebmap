@@ -1415,9 +1415,9 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         }
         AlongName(vm, along)
         val note = when {
-            along?.load != Load.DONE -> null
+            along?.load != Load.DONE || along.places.isEmpty() -> null
             !along.complete -> stringResource(R.string.alongPartial)
-            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
             else -> null
         }
         note?.let {
@@ -1428,6 +1428,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
             along.load == Load.ERROR ->
                 StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
+            along.places.isEmpty() && !along.complete -> StatusRow(stringResource(R.string.alongPartial), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS
