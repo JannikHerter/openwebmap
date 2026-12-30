@@ -15,6 +15,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.ModeTime
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.ValidatedRouteResponse
 import org.openwebmap.app.core.geo.LngLat
@@ -531,7 +532,7 @@ class OfflineRegionsTest {
         )
         val router = Router(engine, { "en" }) { "" }
         val times = router.modeDurations(listOf(dom, LngLat(6.94, 50.936)), RouteOptions(), skip = TravelMode.CAR)
-        assertEquals(mapOf(TravelMode.WALK to 10.0, TravelMode.BIKE to 10.0), times)
+        assertEquals(mapOf(TravelMode.WALK to ModeTime(10.0), TravelMode.BIKE to ModeTime(10.0)), times)
         assertTrue(http.requests.isEmpty())
     }
 

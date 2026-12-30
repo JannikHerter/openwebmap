@@ -3495,9 +3495,13 @@ open class AppFlowTest : AppTest() {
         waitForTag("routeEndsShort")
         compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeStartsFar, "350 m"), substring = true)
 
-        // a drive too: the rest is on foot, and not in the time
+        // The unselected tab and the full route just opened both miss the new start.
+        val partial = app.getString(R.string.modePartWay)
+        compose.waitUntil(10_000) { "CAR" in model.ui.value.modeTimes }
+        compose.onNodeWithTag("mode-CAR").assert(hasContentDescription("${app.getString(R.string.car)}, $partial"))
         tap("mode-CAR")
         compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.CAR }
+        compose.onNodeWithTag("mode-BIKE").assert(hasContentDescription("${app.getString(R.string.bike)}, $partial"))
         waitForTag("routeEndsShort")
         compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeGapNotInTime), substring = true)
     }
@@ -4136,7 +4140,7 @@ open class AppFlowTest : AppTest() {
             carTab.assert(hasContentDescription(app.getString(R.string.car)))
             routes.complete(Unit)
             compose.waitUntil(10_000) { "CAR" in vm.ui.value.modeTimes && "WALK" in vm.ui.value.modeTimes }
-            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]), vm.strings)
+            val time = formatDuration(checkNotNull(vm.ui.value.modeTimes["CAR"]).seconds, vm.strings)
             carTab.assert(hasContentDescription("${app.getString(R.string.car)}, $time"))
             bikeTab.assert(hasContentDescription(app.getString(R.string.bike)))
             assertEquals(before, bounds())

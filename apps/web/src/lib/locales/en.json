@@ -820,6 +820,7 @@
   "sacPartT3": "T3 or harder",
   "hardestPath": "Hardest path: {level}",
   "noGradedPaths": "No graded mountain paths",
+  "modePartWay": "Part way",
   "routeEndsShort": "The route ends {distance} from the destination.",
   "routeStartsFar": "The route starts {distance} from your start.",
   "routeMissesStop": "The route passes {distance} from stop {n}.",

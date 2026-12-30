@@ -641,6 +641,7 @@
     <string name="sacPartT3">T3 ou plus difficile</string>
     <string name="hardestPath">Sentier le plus difficile : %1$s</string>
     <string name="noGradedPaths">Aucun sentier de montagne coté</string>
+    <string name="modePartWay">Partiel</string>
     <string name="routeEndsShort">L’itinéraire s’arrête à %1$s de la destination.</string>
     <string name="routeStartsFar">L’itinéraire commence à %1$s de votre départ.</string>
     <string name="routeMissesStop">L’itinéraire passe à %1$s de l’étape %2$d.</string>
