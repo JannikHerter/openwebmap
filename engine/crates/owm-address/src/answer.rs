@@ -28,6 +28,16 @@ pub struct Street {
     pub road: Option<Id>,
 }
 
+/// The other address of a house on a street, where houses are numbered in their village or part of a town too
+/// ([`country::numbers_places`]): "Dvorce 123" for "Hlavní 123/5, Dvorce". Everything else is the same in both.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct InPlace {
+    pub numbers: Vec<String>,
+    /// It stands where the street would.
+    pub place: Named,
+    pub why: Why,
+}
+
 /// Which rule gave an answer (`docs/address-rules.md`), for finding out why something is wrong.
 pub type Why = &'static str;
 
@@ -53,6 +63,7 @@ pub struct Answer {
     /// Its house numbers, one row each.
     pub numbers: Vec<String>,
     pub street: Option<(Street, Why)>,
+    pub in_place: Option<InPlace>,
     pub postcode: Option<(String, Why)>,
     /// The town as people write it on a letter.
     pub town: Option<(Named, Why)>,
@@ -125,6 +136,18 @@ pub fn numbers(tags: &Tags) -> Vec<String> {
 /// Those that no other house on the street has. In Czechia and Slovakia "123/5" is number 123 of the village and 5 of the street
 /// (https://wiki.openstreetmap.org/wiki/Key:addr:streetnumber).
 pub(crate) const STREET_NUMBER: [&str; 2] = ["addr:streetnumber", "addr:housenumber"];
+
+/// The numbers that a house has in its place and not on its street: 123 of "123/5". If it only has one and doesn't say which it
+/// is, that is mostly the street's. (A provisional one, "ev.12", is left out: those are counted apart.)
+fn place_numbers(tags: &Tags) -> Vec<String> {
+    let both = || tags.get("addr:housenumber").filter(|n| n.contains('/'));
+    let written = tags.get("addr:conscriptionnumber").or_else(both).unwrap_or("");
+    let mut numbers = split_numbers(written);
+    numbers.iter_mut().for_each(|n| n.truncate(n.find('/').unwrap_or(n.len())));
+    numbers.retain(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+    numbers.dedup();
+    numbers
+}
 
 fn street_numbers(tags: &Tags) -> Vec<String> {
     tags.first(&STREET_NUMBER).map_or(Vec::new(), split_numbers)
@@ -265,6 +288,7 @@ impl Evidence {
         let part = case.part(&street_keys);
         case.places(&mut answer, town, part, &parts);
         answer.numbers = numbers(&thing.tags);
+        answer.in_place = case.in_place(&answer, &street_keys);
         (answer.same_as, answer.seat) = case.twins(&around);
         answer.kind = case.kind(&answer, &parts);
         case.only_larger(&mut answer, &parts);
@@ -641,6 +665,29 @@ impl<'a> Case<'a> {
         let part =
             self.poll(Fact::Part, on(street), is_news).or_else(|| self.poll(Fact::Part, near, is_news))?;
         Some(self.e.words.text(part).to_string())
+    }
+
+    /// See [`InPlace`]. The place is the one it names, else the one that houses near it name, the smallest one with a border, or
+    /// the town.
+    fn in_place(&self, answer: &Answer, street_keys: &[Word]) -> Option<InPlace> {
+        let (street, why) = answer.street.as_ref()?;
+        let numbers = place_numbers(&self.thing.tags);
+        if *why == "own place" || numbers.is_empty() || !country::numbers_places(&self.country) {
+            return None;
+        }
+        let part = || Some((Named::Text(self.part(street_keys)?), "part"));
+        let (place, why) = if let Some(own) = self.own(&["addr:place"]) {
+            (Named::Text(own.to_string()), "own place")
+        } else if let Some(part) = part() {
+            part
+        } else if let Some(section) = self.section {
+            (Named::Object(section.id), "section")
+        } else {
+            (answer.town.clone()?.0, "town")
+        };
+        // (some write the village as the street too)
+        let is_street = matches!(&place, Named::Text(p) if key(p) == key(&street.name));
+        (!is_street).then_some(InPlace { numbers, place, why })
     }
 
     /// The town as it is written in addresses here.

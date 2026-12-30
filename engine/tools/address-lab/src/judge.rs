@@ -66,6 +66,20 @@ pub struct Score {
 }
 
 impl Score {
+    pub fn add(&mut self, verdict: Result<(), bool>) {
+        match verdict {
+            Ok(()) => self.right += 1,
+            Err(false) => self.wrong += 1,
+            Err(true) => self.missing += 1,
+        }
+    }
+
+    pub fn sum(&mut self, more: &Score) {
+        self.right += more.right;
+        self.wrong += more.wrong;
+        self.missing += more.missing;
+    }
+
     pub fn all(self) -> u64 {
         self.right + self.wrong + self.missing
     }
@@ -291,6 +305,22 @@ impl Register {
         let others: BTreeMap<&Vec<String>, &Truth> =
             self.around(truth.at, 500.0).into_iter().map(|(_, t)| (&t.street, t)).collect();
         !others.values().any(|t| t.street != truth.street && like(t) >= own)
+    }
+
+    /// The number in its place and the names of that place, if the register has two numbers for this house (its lines are as
+    /// `truth.sh` writes them for Czechia and Slovakia: all together, on the street, in the place) or only one, on a street.
+    pub fn in_place<'a>(witnesses: &[&'a Truth]) -> Option<(&'a str, &'a [String])> {
+        let of = |t: &'a Truth| {
+            let on_street = !same(&t.street, &t.place);
+            on_street.then(|| Some((t.numbers.last()?.as_str(), &t.place[..])))?
+        };
+        let first = of(witnesses.first()?)?;
+        witnesses.iter().all(|w| of(w) == Some(first)).then_some(first)
+    }
+
+    /// Whether an address "place number" is the one of [`Register::in_place`].
+    pub fn is_in_place(truth: (&str, &[String]), numbers: &[String], place: &[String]) -> bool {
+        numbers.iter().any(|n| number(n) == truth.0) && same_place(place, truth.1)
     }
 
     /// The fields of the places in a row that are another locality of the register.

@@ -146,6 +146,39 @@ fn a_czech_house_has_a_number_of_its_street() {
 }
 
 #[test]
+fn a_czech_house_on_a_street_has_an_address_in_its_village_too() {
+    let near = [
+        road(1, (0.0, 300.0), 0.0, "highway=residential, name=Hlavní"),
+        point(1, (100.0, 15.0), "addr:conscriptionnumber=9, addr:street=Hlavní, addr:place=Dvorce"),
+    ];
+    let other = |country: &str, tags: &str| {
+        let in_place = ask(country, &near, &[], &point(9, (130.0, 15.0), tags)).in_place?;
+        let Named::Text(place) = in_place.place else { panic!("{:?}", in_place.place) };
+        Some(format!("{place} {} ({})", in_place.numbers.join(";"), in_place.why))
+    };
+    let both = "addr:housenumber=123/5, addr:conscriptionnumber=123, addr:streetnumber=5, addr:street=Hlavní";
+    let named = format!("{both}, addr:place=Lhota");
+    assert_eq!(other("cz", &named).as_deref(), Some("Lhota 123 (own place)"));
+    assert_eq!(other("sk", &named).as_deref(), Some("Lhota 123 (own place)"));
+    // its neighbour says which village it is
+    assert_eq!(other("cz", both).as_deref(), Some("Dvorce 123 (part)"));
+    assert_eq!(
+        other("cz", "addr:housenumber=123/5, addr:street=Hlavní").as_deref(),
+        Some("Dvorce 123 (part)")
+    );
+    // nobody says whose number that is, or it is one of another count
+    assert_eq!(other("cz", "addr:housenumber=5, addr:street=Hlavní"), None);
+    assert_eq!(other("cz", "addr:housenumber=ev.5, addr:provisionalnumber=5, addr:street=Hlavní"), None);
+    // that is its only address already
+    assert_eq!(other("cz", "addr:housenumber=123, addr:conscriptionnumber=123, addr:place=Dvorce"), None);
+    let twice = "addr:housenumber=123, addr:conscriptionnumber=123, addr:street=Dvorce, addr:place=Dvorce";
+    assert_eq!(other("cz", twice), None);
+    // in Hungary it is the land register's number, elsewhere "123/5" is a flat or half a house
+    assert_eq!(other("hu", &named), None);
+    assert_eq!(other("at", &named), None);
+}
+
+#[test]
 fn a_back_road_whose_houses_name_another_street_loses() {
     let mut town = vec![
         road(1, (-200.0, 200.0), 0.0, "highway=residential, name=Hauptstraße"),

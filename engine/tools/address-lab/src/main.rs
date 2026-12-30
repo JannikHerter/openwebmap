@@ -2,6 +2,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
+use std::iter::once;
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -835,12 +836,12 @@ fn compare(
     let [road, area] = widest(&things);
     let widest = [road, area, elsewhere(&rows, &by_id)];
     let mut result = Tables { alone, widest, ..Tables::default() };
-    let Tables { tables, whys, .. } = &mut result;
+    let Tables { tables, whys, in_places, .. } = &mut result;
     let list: Vec<(&Id, &Row)> = rows.iter().collect();
     // (an answer is bigger than what is asked about)
     let judged = list.chunks(BATCH).flat_map(|batch| {
-        in_parallel(batch, |(id, theirs)| {
-            let thing = by_id[id];
+        in_parallel(batch, |(id, row)| {
+            let (thing, theirs) = (by_id[id], *row);
             let mut answer = evidence.ask(&rules, thing, country).unwrap_or_default();
             postcodes::fill(&mut answer, &towns);
             let ours = row::ours(theirs, thing, &answer, &by_id);
@@ -850,11 +851,23 @@ fn compare(
             let theirs = others.fold(register.judge(theirs, &witnesses), |verdict, row| {
                 best(verdict, register.judge(row, &witnesses))
             });
-            (answer, theirs, register.judge(&ours, &witnesses), ours)
+            let second = in_place(
+                &witnesses,
+                thing,
+                &answer,
+                once(*row).chain(more.get(*id).into_iter().flatten()),
+                &by_id,
+            );
+            (answer, theirs, register.judge(&ours, &witnesses), ours, second)
         })
     });
-    for ((id, theirs), (answer, a, b, ours)) in list.iter().zip(judged) {
+    for ((id, theirs), (answer, a, b, ours, second)) in list.iter().zip(judged) {
         let back = usize::from(held_back(theirs.at));
+        if let Some(([dump, right], why)) = second {
+            let [theirs, ours] = in_places.entry((back, why)).or_default();
+            theirs.add(dump);
+            ours.add(right);
+        }
         count(&mut tables[back][0], theirs.sort, &a);
         count(&mut tables[back][1], theirs.sort, &b);
         let why = [
@@ -912,6 +925,28 @@ fn compare(
     Ok(())
 }
 
+/// Whether the dump and we have the other address of a house on a street, and by which rule.
+fn in_place<'a>(
+    witnesses: &[&Truth],
+    thing: &Thing,
+    answer: &Answer,
+    mut rows: impl Iterator<Item = &'a Row>,
+    by_id: &HashMap<Id, &Thing>,
+) -> Option<([Result<(), bool>; 2], String)> {
+    thing.tags.get("addr:street")?;
+    let truth = Register::in_place(witnesses)?;
+    let right = |numbers: &[String], place: &[String]| Register::is_in_place(truth, numbers, place);
+    let theirs = rows.any(|r| right(r.number.as_slice(), &r.parts[STREET]));
+    let theirs = if theirs { Ok(()) } else { Err(true) };
+    let Some(ours) = &answer.in_place else { return Some(([theirs, Err(true)], "none".into())) };
+    let place = match &ours.place {
+        Named::Object(id) => by_id.get(id).map_or(Vec::new(), |t| row::shown(&t.tags)),
+        Named::Text(text) => vec![text.clone()],
+    };
+    let ours_right = if right(&ours.numbers, &place) { Ok(()) } else { Err(false) };
+    Some(([theirs, ours_right], ours.why.to_string()))
+}
+
 /// What `compare` counts.
 #[derive(Default)]
 struct Tables {
@@ -919,6 +954,8 @@ struct Tables {
     tables: [[Table; 2]; 2],
     /// How often each rule is right.
     whys: BTreeMap<(Sort, usize, String), Score>,
+    /// The other address of a house on a street, "village number", for the dump and for us: by the part of the map and our rule.
+    in_places: BTreeMap<(usize, String), [Score; 2]>,
     /// As in [`Case`].
     alone: BTreeMap<Sort, [u64; 2]>,
     /// Kilometres: the longest piece of a road between two points, and the widest border or settlement that a piece of a country only
@@ -970,6 +1007,10 @@ impl Tables {
         self.alone.iter().try_for_each(|(sort, [all, left])| {
             line(5, *sort, 0, "", &Score { right: all - left, wrong: 0, missing: *left })
         })?;
+        self.in_places
+            .iter()
+            .flat_map(|(k, s)| s.iter().enumerate().map(move |(n, s)| (k, n, s)))
+            .try_for_each(|((back, why), n, s)| line(7 + 2 * back + n, Sort::House, 0, why, s))?;
         let metres = self.widest.map(|km| (km * 1000.0) as u64);
         line(6, Sort::Other, 0, "", &Score { right: metres[0], wrong: metres[1], missing: metres[2] })?;
         out.flush()
@@ -992,6 +1033,8 @@ impl Tables {
                 continue;
             }
             let score = match table {
+                7..11 => &mut self.in_places.entry(((table - 7) / 2, f[3].to_string())).or_default()
+                    [(table - 7) % 2],
                 0..4 => self.tables[table / 2][table % 2].entry((sort, field)).or_default(),
                 _ => self.whys.entry((sort, field, f[3].to_string())).or_default(),
             };
@@ -1032,6 +1075,20 @@ impl Tables {
         println!(
             "  a road has a point every {road:.1} km (has to be under 14), a border below the counties or a settlement is {area:.1} km wide (under 80)"
         );
+        for (back, name) in ["seen", "held back"].iter().enumerate() {
+            let rows: Vec<_> = self.in_places.iter().filter(|((b, _), _)| *b == back).collect();
+            if rows.is_empty() {
+                continue;
+            }
+            println!("houses on a street, asked as \"village number\": {name}, dump %, ours %");
+            let mut all = [Score::default(); 2];
+            for ((_, why), [a, b]) in rows {
+                println!("  {why:28} {:9} {:7.2} {:7.2}", a.all(), 100.0 * a.share(), 100.0 * b.share());
+                all.iter_mut().zip([a, b]).for_each(|(all, s)| all.sum(s));
+            }
+            let [a, b] = all;
+            println!("  {:28} {:9} {:7.2} {:7.2}", "all", a.all(), 100.0 * a.share(), 100.0 * b.share());
+        }
         println!("which rule is how often right");
         for ((sort, field, why), s) in self.whys.iter().filter(|w| w.1.all() > 0) {
             println!(
