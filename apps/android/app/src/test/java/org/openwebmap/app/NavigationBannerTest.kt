@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.FontScale
@@ -38,11 +39,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.espresso.Espresso
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -135,6 +138,11 @@ class NavigationBannerTest {
 
     private var state by mutableStateOf(driving)
     private var units by mutableStateOf(DistanceUnits.KILOMETRES)
+
+    private val deviceZone = TimeZone.getDefault()
+
+    @After
+    fun resetZone() = TimeZone.setDefault(deviceZone)
 
     private val layersAndCredits: @Composable () -> Unit = {
         NavigationMapButtons(
@@ -446,6 +454,8 @@ class NavigationBannerTest {
 
     @Test
     fun resizingDuringATurnKeepsTheControlsAndLanesVisible() {
+        // Force a different clock from the destination in Cologne, even on a German test machine.
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         val turn = route.maneuvers[1].copy(type = 10, instruction = "Turn right onto Spandauer Straße.", sign = null)
         state = driving.copy(
             simulated = true,
@@ -491,7 +501,16 @@ class NavigationBannerTest {
             assertTrue("Overlapping panels at $size", banner.bottom <= footer.top && !speed.overlaps(banner) && !speed.overlaps(footer))
             assertTrue("Lanes clipped at $size", bounds("navLanes").height >= 27 * dp)
             bounds("navInstruction")
-            bounds("navEta")
+            val eta = bounds("navEta")
+            if (width > height) {
+                // Semantics still include "local" when it has been ellipsized on screen.
+                val node = compose.onNodeWithTag("navEta").assertTextContains("local", substring = true).fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val line = layouts.single()
+                assertEquals(1, line.lineCount)
+                assertTrue("Arrival clipped at $size", eta.width + 1 >= line.multiParagraph.intrinsics.maxIntrinsicWidth)
+            }
             for (tag in listOf("navOverview", "navSearch", "navVoice", "navStop")) {
                 val button = bounds(tag)
                 assertTrue("$tag clipped at $size", button.width >= 39 * dp && !button.overlaps(speed))

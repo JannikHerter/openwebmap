@@ -1421,6 +1421,7 @@
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
     <string name="localTime">%1$s local time</string>
+    <string name="navLocalTime">%1$s local</string>
     <string name="localTimeLabel">local time</string>
     <string name="localTimes">Times are local to each stop.</string>
     <string name="chooseCategory">Choose one or more categories.</string>
