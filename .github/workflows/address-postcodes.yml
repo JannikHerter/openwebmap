@@ -8,7 +8,7 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
+  asked: 3
   RUN: '52623758642'
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -36,12 +36,13 @@ jobs:
                   r = json.loads(l)
                   if r["type"] != "Place": continue
                   for p in r["content"][:1]:
-                      if (p.get("country_code") or "").lower() != "cz" or not p.get("postcode"): continue
+                      if (p.get("country_code") or "").lower() != "cz" or not (p.get("postcode") or p.get("osm_value") == "postcode"): continue
+                      if p.get("osm_value") == "postcode": places[(p.get("name") or {}).get("name")] = (p["centroid"], (p.get("address") or {}).get("city")); continue
                       c = p["postcode"]
-                      if p.get("osm_value") == "postcode": places[c] = (p["centroid"], (p.get("address") or {}).get("city")); continue
                       kind = "house" if p.get("housenumber") and not p.get("name") else "street" if p.get("osm_key") == "highway" else "named"
                       has[c][kind] += 1
                       if len(seen[c]) < 4: seen[c].append(f"{p.get('object_type')}{p.get('object_id')}")
+              assert places and has, path
               return places, has, seen
           a, b = read(sys.argv[1]), read(sys.argv[2])
           print("postcodes: dump", len(a[0]), "ours", len(b[0]), "both", len(a[0].keys() & b[0].keys()))
