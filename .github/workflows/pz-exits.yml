@@ -1,0 +1,31 @@
+name: Trial - times inside stations, Germany, Austria, Budapest
+on:
+  push:
+    branches: [t3/transit-deep-trial]
+    paths: [trial/exits.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-exits, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 10 }
+  exits:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # the store is a draft release: reading one needs this (TRANSIT_TRIAL: the script only reads)
+    permissions: { contents: write, actions: read }
+    env: { TRANSIT_TRIAL: 1 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: python3 -I scripts/data/transit-store.py restore
+      - run: |
+          mkdir out; F=data/transit/feeds
+          for f in de at-oebb hu-bkk fr-idfm; do python3 -I trial/exits.py $F/$f.gtfs.zip out/$f.json >out/$f.txt 2>&1 & done; wait; tail -n 200 out/*.txt
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-exits, path: out, retention-days: 1 }
