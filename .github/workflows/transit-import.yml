@@ -320,7 +320,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           rc=0
-          python3 -I scripts/data/transit-store.py save-walks data/transit/walks.txt | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          python3 -I scripts/data/transit-store.py save-walks data/transit/walks.txt 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
           echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - if: steps.report.outputs.look != '0'
         run: |
