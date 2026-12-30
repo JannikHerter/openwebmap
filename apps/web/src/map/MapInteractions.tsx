@@ -240,29 +240,34 @@ export function MapInteractions() {
     if (!map) return;
     const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
+    // Two taps can drop different pins at the same spot. Back/Forward can also restore
+    // a copy of a pin, so comparing the card to the original object would miss it.
+    const pendingPins = new Map<string, Place>();
+
     /**
      * A pin's card at once; its address fills in when the lookup answers. Tapped on a building
      * with an address, the card becomes that house, as if its address had been searched.
      */
     const showPin = async (lngLat: LngLat, building?: Outline) => {
       const pin = pinAt(lngLat);
+      const { id } = pin;
+      pendingPins.set(id, pin);
       dispatch({ type: "showPlace", place: pin, tapped: true });
       // a few: the building's own address isn't always the nearest point (a shop at its door)
       const nearby = await nearbyAt(lngLat, building ? 5 : 1);
+      const label = namedPin(pin, nearby[0]);
+      const current = pendingPins.get(id) === pin;
+      if (current) pendingPins.delete(id);
       const now = stateRef.current;
-      if (now.view !== "place" || now.place?.id !== pin.id) {
+      if (!current || now.view !== "place" || now.place?.id !== id) {
         // added to the trip meanwhile: the stop gets the name
-        dispatch({ type: "nameWaypoint", pin, place: namedPin(pin, nearby[0]) });
+        dispatch({ type: "nameWaypoint", pin, place: label });
         return;
       }
       const house = building && houseIn(nearby, building);
-      if (house) {
-        // saved while the lookup ran: the bookmark is that house too
-        changeSaved((prev) => withResolved(prev, pin.id, house));
-        dispatch({ type: "showPlace", place: house });
-        return;
-      }
-      dispatch({ type: "showPlace", place: namedPin(pin, nearby[0]) });
+      // saved while the lookup ran: the bookmark is that house too
+      if (house) changeSaved((prev) => withResolved(prev, id, house));
+      dispatch({ type: "showPlace", place: house ?? label });
     };
 
     const openMenu = (lngLat: LngLat) => {
