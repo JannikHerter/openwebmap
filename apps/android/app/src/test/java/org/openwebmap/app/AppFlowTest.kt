@@ -51,6 +51,7 @@ import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.timeline.TimelinePoint
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -76,6 +77,7 @@ import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.clockTime
+import org.openwebmap.app.ui.dayBounds
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -327,6 +329,20 @@ open class AppFlowTest : AppTest() {
         }
         compose.onNodeWithText("20 m").assertIsDisplayed()
         saveScreen("map-scale")
+    }
+
+    @Test
+    fun aDayAtOnePlaceShowsNoTravelTime() {
+        val day = java.time.LocalDate.of(2026, 11, 20)
+        val start = dayBounds(day).first + 8 * 3_600_000L
+        app.container.timeline.positions.add((0..360 step 3).map { TimelinePoint(start + it * 60_000L, COLOGNE) })
+
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.openTimeline(day) }
+        waitForTag("timelineSummary")
+        compose.onNodeWithTag("timelineRow").assertTextContains("6 h", substring = true)
+        compose.onNodeWithTag("timelineSummary").assertTextEquals("1 place · 0 m · 0 min")
     }
 
     @Test
