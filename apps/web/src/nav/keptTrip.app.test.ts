@@ -101,7 +101,7 @@ test("without a connection it goes on on the stored route", async () => {
   const app = await reopen("/", { routes: {} });
   await click(await screen.findByRole("button", { name: "Continue to Reutlingen" }));
   await waitFor(() => expect(guided()).toContain("Im Brünnle"));
-  expect(app.speech.said.join()).toContain("Im Brünnle");
+  await waitFor(() => expect(app.speech.said.join()).toContain("Im Brünnle"));
 });
 
 test("a stop that was reached isn't driven to again, nor told again", async () => {
@@ -117,12 +117,13 @@ test("a stop that was reached isn't driven to again, nor told again", async () =
   await waitFor(() => expect(kept()).not.toBeNull());
   await first.device.move(BEFORE_TURN, { accuracy: 3 });
   await waitFor(() => expect(kept().reached).toBe(1));
-  expect(first.speech.said.join()).toContain("Bakery");
+  await waitFor(() => expect(first.speech.said.join()).toContain("Bakery"));
 
   // offline, on the route that still leads by it
   const offline = await reopen("/", { routes: {} });
   await click(await screen.findByRole("button", { name: "Continue to Reutlingen" }));
   await waitFor(() => expect(guided()).toContain("Im Brünnle"));
+  await waitFor(() => expect(offline.speech.said.join()).toContain("Im Brünnle"));
   expect(offline.speech.said.join()).not.toContain("Bakery");
   expect(kept().reached).toBe(1);
 
