@@ -58,10 +58,13 @@ class FakeHttp(private val context: Context) : Http {
         return HttpResponse(200, media.toString())
     }
 
+    @Volatile
+    var panoramaAvailable = true
+
     override suspend fun getBytes(pathAndQuery: String, maxBytes: Int, server: String?): ByteArray? {
         if (pathAndQuery.startsWith("/api/places/v1/weather-map/")) return forecastPictures[pathAndQuery.substringAfterLast('/')]
         val gallery = galleryHeld != null && pathAndQuery == "/api/places/v1/image/def?src=y"
-        if (!gallery && pathAndQuery != "/api/places/v1/image/panorama") return null
+        if (!gallery && (pathAndQuery != "/api/places/v1/image/panorama" || !panoramaAvailable)) return null
         val image = android.graphics.Bitmap.createBitmap(64, 32, android.graphics.Bitmap.Config.RGB_565)
         val bytes = java.io.ByteArrayOutputStream()
         image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
