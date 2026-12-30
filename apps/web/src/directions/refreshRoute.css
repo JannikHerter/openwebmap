@@ -15,13 +15,44 @@
     position: fixed;
     --map-middle: calc((100dvh - var(--sheet-h) - var(--attrib-h, 34px)) / 2);
     --safe-top: env(safe-area-inset-top);
-    inset-block-start: clamp(var(--safe-top), var(--map-middle) - 7rem, var(--safe-top) + 136px);
+    inset-block-start: clamp(
+      var(--live-min, var(--safe-top)),
+      var(--map-middle) -
+      7rem,
+      var(--safe-top) +
+      136px
+    );
     inset-inline: 8px var(--controls-space);
     inline-size: fit-content;
   }
 
   .directions-panel > .live-banner > span {
     overflow-wrap: anywhere;
+  }
+
+  /* Use the gap above the folded sheet's live banner. On short screens
+     reserve a few lines there without resizing the sheet or moving the map. */
+  .view-directions:has(.directions-panel.collapsed > .live-banner):has(.offline-notice):not(
+    :has(.map-failed)
+  ) {
+    --notice-top: max(8px, env(safe-area-inset-top));
+    --notice-room: min(15dvh, 128px - var(--notice-top));
+    --live-min: calc(var(--notice-top) + var(--notice-room) + 8px);
+
+    /* Folded layer buttons occupy the first row. */
+    &:has(.legend-folded):not(:has(.layer-stack .radar-bar)) {
+      --notice-top: calc(max(4px, env(safe-area-inset-top)) + 40px);
+    }
+
+    .offline-notice {
+      inset-block-start: var(--notice-top);
+      inset-inline: 8px var(--controls-space);
+      margin-inline: auto;
+      inline-size: auto;
+      transform: none;
+      max-block-size: var(--notice-room);
+      overflow-y: auto;
+    }
   }
 
   /* Above the header, even when Options grows the sheet to 85% of the screen. */
