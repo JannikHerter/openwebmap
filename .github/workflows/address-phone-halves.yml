@@ -1,0 +1,43 @@
+name: Trial - the app's search for a postcode in two halves
+# Which question the ported test answers differently. To run it: change `asked` below.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-phone-halves.yml]
+permissions:
+  contents: read
+env:
+  asked: 1
+  NEW: 8e06990e0e631a14b159d24b63160833f2f8a9cf
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  phone:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21 }
+      - name: The test, saying what each question found
+        run: |
+          set -o pipefail
+          python3 - <<'P'
+          p='app/src/test/java/org/openwebmap/app/core/offline/search/OfflineSearchTest.kt'
+          s=open(p).read()
+          i=s.index('a postcode in two halves comes before')
+          h,t=s[:i],s[i:]
+          a='val feature = Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.first()'
+          assert a in t
+          t=t.replace(a,'println("TRIAL $q " + Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { f -> f.jsonObject["properties"]!!.jsonObject.let { listOf(it.s("name"), it.s("housenumber"), it.s("city"), it.s("postcode")) } })\n            '+a,1)
+          a='assertEquals(q, wanted, first(q))'
+          assert a in t
+          t=t.replace(a,'println("TRIAL $q wanted $wanted got " + first(q))',1)
+          open(p,'w').write(h+t)
+          P
+          ./gradlew :app:testDebugUnitTest --tests '*OfflineSearchTest' -i -Powm.quick 2>&1 | tee out.log | grep -E 'TRIAL|FAILED|BUILD|error:' || tail -60 out.log
+        working-directory: apps/android
