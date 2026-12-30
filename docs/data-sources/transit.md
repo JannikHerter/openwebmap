@@ -53,7 +53,7 @@ unclear one, conversions by third parties, feeds whose trips another feed has, a
 is broken at the publisher.
 Austria includes [ÖBB trains](#finland-norway-sweden-ireland-and-öbb) and [Vienna](#regional-and-city-timetables).
 
-**France**: 411 feeds are on (Monaco's buses are `mc`'s feed), 29 of them [with times to change of their
+**France**: 413 feeds are on (Monaco's buses are `mc`'s feed), 32 of them [with times to change of their
 own](transit-timetable.md#files-with-times-to-change-of-their-own). The original 409 were tried on a GitHub runner on
 2026-12-23, together with the four feeds then in use (DE, NL, LU, CH). All 413 downloaded and imported:
 
@@ -206,7 +206,7 @@ import would never run.
 | `ch` | [opentransportdata.swiss](https://opentransportdata.swiss/en/cookbook/timetable-cookbook/gtfs/) (SBB for the Federal Office of Transport) — "Timetable {year} (GTFS2020)" | All of Switzerland and Liechtenstein: SBB and every other operator, buses, trams, boats, cable cars | [opentransportdata.swiss terms](https://opentransportdata.swiss/en/terms-of-use/): "Commercial Allowed / Reference Not Required" (credited anyway) | weekly | GTFS-RT needs a free API key (see "Not included") |
 | `cz-pid` | [PID](https://pid.cz/o-systemu/opendata/) (Pražská integrovaná doprava, ROPID) | Prague and Central Bohemia: metro, trams, buses, ferries, and the trains of its tariff area | CC BY | daily | PID line alerts, trip updates need a key |
 | `cz-brno` | [KORDIS JMK, Data Brno](https://data.brno.cz/datasets/379d2e9a7907460c8ca7fda1f3e84328/about) | Brno and South Moravia (IDS JMK): trams, trolleybuses, buses, boats, trains | CC BY | weekly | vehicle positions only, no delays |
-| `fr-…` (411 feeds) | SNCF and 410 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (269), ODbL 1.0 (141), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 247 addresses |
+| `fr-…` (413 feeds) | SNCF and 412 networks and operators, from [transport.data.gouv.fr](https://transport.data.gouv.fr) | France in part: [below](#france-fr) | Licence Ouverte 2.0 (268), ODbL 1.0 (144), Licence Mobilités (1) | by the publisher, some daily | GTFS-RT of 139 feeds, 247 addresses |
 | `cz-pmdp` | [PMDP](https://opendata.plzen.eu/public/opendata/detail/187) | Plzeň's trams, trolleybuses and buses | CC BY 4.0 | when it changes | none found |
 | `sk-zsr` | [Železnice Slovenskej republiky](https://data.slovensko.sk/datasety/ebeeedf1-aca2-451a-bdc0-35d536714888) (ŽSR) | [Slovakia's trains](#slovakias-trains): ZSSK, RegioJet, Leo Express | CC BY 1.0 | when it changes | none found |
 | `sk-bratislava` | [City of Bratislava](https://data.bratislava.sk/datasets/aba12fd2cbac4843bc7406151bc66106/about) | [Bratislava's city transport](#seven-small-countries) | CC BY 4.0 | when it changes | not used |
@@ -614,8 +614,8 @@ downloaded daily, and the import's report calls for a look when most of its trip
   city networks of Marseille, Toulouse, Lille, Bordeaux, Nice, Nantes, Strasbourg, Rennes, Montpellier, Grenoble, Caen and about 300
   others; most regional coaches; some ferries.
 - **Missing:** the local transport of **Lyon** (the open file is a changed copy from a third party, the
-  operator's own asks for a login), and [six small networks](transit-timetable.md#files-with-times-to-change-of-their-own) whose
-  files are about to end. [Four records](../research/2026-12-licences-west.md#france-and-cross-border-services) still lack an unambiguous grant.
+  operator's own asks for a login), and [three small networks](transit-timetable.md#files-with-times-to-change-of-their-own) whose
+  files end on 31 December 2026. [Four records](../research/2026-12-licences-west.md#france-and-cross-border-services) still lack an unambiguous grant.
 - **Hauts-de-France.** The region's catalogue specifies ODbL for the bus files. We use seven covering Nord,
   Aisne, Somme and Pas-de-Calais. Oise waits for republication of adjusted transfers. School services stay out.
 - **Files that end soon.** Of 375 files downloaded on 2026-12-23 one ended within a week, 66 more within two (mostly

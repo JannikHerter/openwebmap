@@ -168,6 +168,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://www.digitraffic.fi/en/terms-of-service/",
   },
   {
+    name: "Oùra",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/le-37-horaires-theoriques-du-reseau-de-transport-urbain-de-la-communaute-de-communes-entre-bievre-et-rhone",
+  },
+  {
     name: "COMMUNAUTE DE COMMUNES COEUR DE MAURIENNE ARVAN",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/transport-urbain-3cma-bus",
@@ -208,9 +213,19 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/reseau-lagglo-bus-de-lagglo-foix-varilhes",
   },
   {
+    name: "Fluo Grand Est",
+    licence: "Licence Ouverte 2.0",
+    url: "https://transport.data.gouv.fr/datasets/agregat-des-reseaux-urbains-et-interurbains-en-region-grand-est",
+  },
+  {
     name: "Syndicat mixte Atoumod",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/base-de-donnees-multimodale-des-reseaux-de-transport-public-normands",
+  },
+  {
+    name: "Nouvelle-Aquitaine Mobilités",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/arrets-horaires-et-parcours-theoriques-des-reseaux-nva-mobilite-agreges-1",
   },
   {
     name: "Région Auvergne-Rhône-Alpes",
@@ -221,11 +236,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-airemob-communaute-de-communes-de-laire-cantilienne",
-  },
-  {
-    name: "Nouvelle-Aquitaine Mobilités",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/offre-de-transport-coban",
   },
   {
     name: "ALEO",
@@ -271,11 +281,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Communauté d'Agglomération du Caudrésis et du Catésis",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/gtfs-reseau-arc-en-ciel-secteur-nord-perimetre-caudresis-catesis",
-  },
-  {
-    name: "Oùra",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/arche-agglo-le-bus-horaires-du-reseau-de-lagglomeration-de-tain-tournon-07",
   },
   {
     name: "Communauté Urbaine d'Arras",
@@ -341,11 +346,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "COMMUNAUTE D'AGGLOMERATION DES 2 BAIES EN MONTREUILLOIS",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/reseau-ca2bm-a-compter-du-1er-juin-2025",
-  },
-  {
-    name: "Fluo Grand Est",
-    licence: "Licence Ouverte 2.0",
-    url: "https://transport.data.gouv.fr/datasets/fr-200052264-t0001-0000-1",
   },
   {
     name: "Communauté d'Agglomération Hérault Méditerranée",
@@ -1028,6 +1028,11 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     url: "https://transport.data.gouv.fr/datasets/tiva-a-la-demande-service-de-transport-a-la-demande-intercom-de-la-vire-au-noireau-2025-2026",
   },
   {
+    name: "Oise Mobilité - Syndicat mixte des transports collectifs de l'Oise",
+    licence: "ODbL 1.0",
+    url: "https://transport.data.gouv.fr/datasets/donnees-theoriques-et-temps-reel-du-reseau-le-libellule-communaute-du-liancourtois-la-vallee-doree",
+  },
+  {
     name: "TADAO",
     licence: "ODbL 1.0",
     url: "https://transport.data.gouv.fr/datasets/gtfs-tadao",
@@ -1221,11 +1226,6 @@ export const TIMETABLES: Array<{ name: string; licence: string; url: string }> =
     name: "Saint-Nazaire agglo - La CARENE",
     licence: "Licence Ouverte 2.0",
     url: "https://transport.data.gouv.fr/datasets/yceo-arrets-horaires-et-lignes-urbaines-et-scolaires-gtfs-1",
-  },
-  {
-    name: "Trans-Landes",
-    licence: "ODbL 1.0",
-    url: "https://transport.data.gouv.fr/datasets/reseau-yego-macs",
   },
   {
     name: "Keolis Menton Riviera",
