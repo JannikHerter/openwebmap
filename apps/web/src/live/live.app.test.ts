@@ -203,9 +203,9 @@ test("the aerial photos of the sharer's area name their publisher", async () => 
   );
 });
 
-test("a still phone keeps sharing until GPS fails, then waits for a new fix", async () => {
+async function shareWithSlowUpdate() {
   const pending = later();
-  let puts = 0;
+  const puts: { request: Request; at: number }[] = [];
   const { $, device } = await openApp("/", {
     now: NOW,
     routes: {
@@ -214,24 +214,57 @@ test("a still phone keeps sharing until GPS fails, then waits for a new fix", as
         token: "t",
         expiresAt: new Date(NOW + 3_600_000).toISOString(),
       },
-      [`/api/places/v1/live/${ID}`]: () => (++puts === 2 ? pending.promise : {}),
+      [`/api/places/v1/live/${ID}`]: (request) => {
+        puts.push({ request, at: Date.now() });
+        return puts.length === 2 ? pending.promise : {};
+      },
     },
   });
   await click(button("Settings"));
   await click(button("Start sharing"));
   await screen.findByText(/^Last update/);
-  expect(puts).toBe(1);
+  expect(puts).toHaveLength(1);
+  return { $, device, puts, pending };
+}
+
+test("a slow live update sends only the latest fix when movement stops", async () => {
+  const { $, device, puts, pending } = await shareWithSlowUpdate();
+  const key = await importKey(new URL($(".live-share")?.dataset.url ?? "").hash.slice(3));
+  if (!key) throw new Error("no key in the link");
+
+  await tick(10_000);
+  await device.move([13.406, 52.52]);
+  await waitFor(() => expect(puts).toHaveLength(2));
+  await tick(2000);
+  await device.move([13.4064, 52.52]);
+  await tick(2000);
+  await device.move([13.4066, 52.52]);
+  const repliedAt = Date.now();
+  await pending.resolve({});
+  await tick(3000);
+  await waitFor(() => expect(puts).toHaveLength(3));
+  const latest = puts[2];
+  if (!latest) throw new Error("no final update");
+  expect(latest.at - repliedAt).toBeGreaterThanOrEqual(2500);
+  expect(await decryptPosition(key, await latest.request.json())).toMatchObject({
+    lon: 13.4066,
+    lat: 52.52,
+  });
+});
+
+test("a still phone keeps sharing until GPS fails, then waits for a new fix", async () => {
+  const { $, device, puts, pending } = await shareWithSlowUpdate();
 
   // The phone is still. The relay answers its next update only after GPS has failed.
   await tick(120_000);
-  await waitFor(() => expect(puts).toBe(2));
+  await waitFor(() => expect(puts).toHaveLength(2));
   await device.move("timeout");
   await pending.resolve({});
   expect($(".live-share .hint")?.textContent).toContain("not available");
   await tick(120_000);
-  expect(puts).toBe(2);
+  expect(puts).toHaveLength(2);
 
   await device.move(BERLIN);
   await screen.findByText(/^Last update/);
-  expect(puts).toBe(3);
+  expect(puts).toHaveLength(3);
 });
