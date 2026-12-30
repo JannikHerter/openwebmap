@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
@@ -99,12 +99,27 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
   }, [inside]);
 
   const expanded = !!filters;
-  useEffect(() => {
-    const body = section.current?.closest(".panel-body");
-    if (!expanded || !section.current || !body) return;
+  useLayoutEffect(() => {
+    const list = section.current;
+    const card = list?.closest(".place-card");
+    const body = card?.closest(".panel-body");
+    if (!expanded || !list || !card || !body) return;
     // Only the card: scrollIntoView would also push the whole app up, under the search bar.
-    const offset = section.current.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    body.scrollTo(0, body.scrollTop + offset);
+    // Details can still arrive above the directory. Keep it in view until the user takes over.
+    const align = () => {
+      body.scrollTop += list.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    };
+    const size = new ResizeObserver(align);
+    size.observe(card);
+    align();
+    const input = new AbortController();
+    const stop = () => {
+      size.disconnect();
+      input.abort();
+    };
+    for (const event of ["pointerdown", "wheel", "keydown"])
+      window.addEventListener(event, stop, { capture: true, passive: true, signal: input.signal });
+    return stop;
   }, [expanded]);
   const kinds = useMemo(() => {
     const present = new Set(inside.places.map(insideKind));
