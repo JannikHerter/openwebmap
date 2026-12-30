@@ -1,0 +1,113 @@
+name: Trial - the second address of Czech and Slovak houses
+# Czechia and Slovakia with the records before and after "a house has a record for its second address", GraphHopper's dumps next to them,
+# and the same questions to all three. The Czech ones are those of the run over twelve countries. The search is main's.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-second.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  OLD: 50f36ae549c5c82014ebec308e021f50031371d8
+  NEW: c1d4c560a83a20f4ae038d805e4bd0b5db5bbb33
+  SEARCH: 7eeb50ae51a49e16072d2a0bdb0a84316fa6ea2c
+  QUESTIONS_RUN: '52623758642'
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 120 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.SEARCH }}", persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", path: new, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.OLD }}", path: old, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: qrank
+        with: { path: qrank.csv.gz, key: qrank-2026-12 }
+      - if: steps.qrank.outputs.cache-hit != 'true'
+        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
+      - name: The programs
+        run: |
+          set -o pipefail; gzip -dc qrank.csv.gz > qrank.csv
+          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -1)
+          for p in old new; do (cd $p/engine && cargo build --release --locked -p owm-places -p owm-living 2>&1 | tail -1); done
+      - name: The dumps, the register and the questions
+        run: |
+          set -o pipefail; mkdir -p out/questions data
+          OWM_COUNTRIES="cz sk" scripts/data/download.sh photon 2>&1 | grep -a '^==>'; ls -l data/photon
+          scripts/data/download-addresses.sh ov-sk 2>&1 | tail -3; zstd -dq --rm data/addresses/jsonl/*.zst; ls -l data/addresses/jsonl
+          gh run download "$QUESTIONS_RUN" --repo "$GITHUB_REPOSITORY" -n final-questions-dump -D asked; gh run download "$QUESTIONS_RUN" --repo "$GITHUB_REPOSITORY" -n final-questions-ours -D asked-ours
+          grep -h '"country":"cz"' $(find asked -name europe.jsonl) > out/questions/cz.jsonl
+          grep -h '"country":"cz"' $(find asked-ours -name from-ours.jsonl) > out/questions/cz-from-ours.jsonl
+          node apps/geocoder/eval/gen-europe.ts --dumps data/photon --files slovakia --n 200 --out out/questions/sk.jsonl | tail -3; wc -l out/questions/*
+      - name: The records
+        run: |
+          set -o pipefail; mkdir -p ours
+          for c in czech-republic slovakia; do
+            curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 --retry-all-errors -o map.osm.pbf "https://download.geofabrik.de/europe/$c-261226.osm.pbf"
+            new/engine/target/release/owm-living build map.osm.pbf store 1024 | tail -1; rm map.osm.pbf
+            for p in old new; do
+              cp -r store store-$p; before=$(du -sm store-$p | cut -f1)
+              /usr/bin/time -f "%E, %U s of all cores, %M KB: $c, $p" -a -o out/times.txt $p/engine/target/release/owm-places records --views qrank.csv store-$p 2>&1 | tail -1
+              echo "$c, $p: records are $(($(du -sm store-$p | cut -f1) - before)) MB in the store" | tee -a out/times.txt
+              $p/engine/target/release/owm-places records store-$p - | zstd -q -T4 -o ours/$c-$p.jsonl.zst
+              rm -r store-$p
+            done; rm -r store
+          done; cat out/times.txt; ls -l ours; df -h /
+      - name: How many records of one object
+        run: |
+          cat > count.py <<'P'
+          """count.py < records: houses by country and how many records their object has, and areas with more than one record."""
+          import collections, json, sys
+          n = collections.Counter(); areas = []
+          for l in sys.stdin.buffer:
+              if not l.startswith(b'{"type":"Place"'): continue
+              c = json.loads(l)["content"]; p = c[0]; cc = (p.get("country_code") or "").lower()
+              if cc not in ("cz", "sk"): continue
+              houses = [q for q in c if q.get("housenumber")]
+              n[cc, "records"] += len(c)
+              if houses: n[cc, "houses", len(c)] += 1; n[cc, "houses with street and place rows"] += len({(q.get("address") or {}).get("street") for q in houses}) > 1
+              elif p.get("object_type") == "R" and p.get("osm_key") == "boundary": n[cc, "borders", len(c), p.get("osm_value")] += 1
+          for k, v in sorted(n.items(), key=str): print(v, *k)
+          P
+          for p in old new; do echo "== $p"; for c in czech-republic slovakia; do zstd -dcq ours/$c-$p.jsonl.zst; done | python3 -I count.py; done | tee out/counts.txt
+          { echo "== dump"; for c in czech-republic slovakia; do zstd -dcq data/photon/$c*.zst; done | python3 -I count.py; } | tee -a out/counts.txt
+      - name: The same questions to all three
+        run: |
+          set -o pipefail
+          eval "$(grep -E '^(EXTRA_TAGS|LANGUAGES|PLACE_LANGUAGES)\+?=' scripts/data/import-geocoder.sh)"
+          engines=(); port=2401
+          for i in dump old new; do
+            files=(ours/*-$i.jsonl.zst); [ $i = dump ] && files=(data/photon/*.zst)
+            zstd -dcq "${files[@]}" | /usr/bin/time -f "%E, %M KB: index $i" -a -o out/times.txt apps/geocoder/target/release/geocoder build --out index/$i --tmp tmp --mem-mb 4000 --threads 4 --max-bad-ratio 0.001 \
+              --languages "$LANGUAGES" --place-languages "$PLACE_LANGUAGES" --extra-tags "$EXTRA_TAGS" 2>&1 | tail -2
+            du -sb index/$i | tee -a out/times.txt
+            apps/geocoder/target/release/geocoder serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i.log" 2>&1 &
+            curl -fsS --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i=http://127.0.0.1:$port"); port=$((port + 1))
+          done
+          for q in out/questions/*.jsonl; do s=$(basename "$q" .jsonl); echo "== $s"; node apps/geocoder/eval/run.ts --queries "$q" "${engines[@]}" --by-country --out "out/$s-report.json"; done | tee out/eval.txt
+          port=2401
+          for i in dump old new; do
+            echo "== $i"; node apps/geocoder/addresses/coverage.ts --engine "http://127.0.0.1:$port" --per-source 2000 --samples samples.jsonl --out "out/registers-$i.json" data/addresses/jsonl/*.jsonl; port=$((port + 1))
+          done | tee out/registers.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/{times,counts,eval,registers}.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"; df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: address-second, path: out/, retention-days: 30 }
