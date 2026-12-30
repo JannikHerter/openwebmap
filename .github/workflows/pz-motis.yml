@@ -1,0 +1,33 @@
+name: Trial - MOTIS with the ways inside stations
+on:
+  push:
+    branches: [t3/transit-changes-trial]
+    paths: [trial/motis.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-motis, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 50 }
+  motis:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: motis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
+      - run: |
+          if [[ '${{ steps.motis.outputs.cache-hit }}' == true ]]; then docker load -i motis.tar
+          else scripts/data/build-transit-motis.sh; docker save -o motis.tar "$MOTIS_IMAGE"; fi
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "${{ steps.motis.outputs.cache-primary-key }}" }
+      - run: python3 -I scripts/ci/smoke-transit-walks.py
