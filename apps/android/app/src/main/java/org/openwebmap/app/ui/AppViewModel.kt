@@ -793,6 +793,8 @@ data class FuelBadge(
  * while the card is open: `fuel` its own prices, else `fuelMax` the country's caps (BE, LU).
  */
 data class PlaceLive(
+    /** When this card asked for its answer, independent of the operator's last change. Null after a failed check. */
+    val requestedAtMs: Long? = null,
     val charger: ChargeLocation? = null,
     val chargerFetched: String? = null,
     val parking: ParkingSite? = null,
@@ -3130,18 +3132,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // cancelled this feed. Don't follow it with a new request there.
             if (feed.job.isCancelled || _ui.value.placeExtras.id != place.id) return
         }
-        fun publish(live: PlaceLive) = _ui.update { if (it.placeExtras.id == place.id) it.copy(placeExtras = it.placeExtras.copy(live = live)) else it }
+        val requestedAt = now()
+        fun publish(live: PlaceLive?) = _ui.update {
+            val extras = it.placeExtras
+            if (extras.id != place.id) return@update it
+            // A failed refresh keeps the last reading, its credit, any chart and an open report.
+            val shown = live?.copy(requestedAtMs = requestedAt) ?: extras.live.copy(requestedAtMs = null)
+            it.copy(placeExtras = extras.copy(live = shown))
+        }
         val live = when {
             isChargingStation(place) -> try {
                 val res = c.charging.inBox(boxAround(place.lngLat, 250.0))
                 val found = locationFor(res.locations, place)
                 PlaceLive(charger = found, chargerFetched = found?.let { res.fetched[it.source] })
             } catch (_: ApiException) {
-                return
+                return publish(null)
             }
             // with its name: "P2" takes P2's count, not the closer P3's
             isCarPark(place) -> {
-                val site = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), c.parking.inBox(boxAround(place.lngLat, 200.0)))[place.id]
+                val sites = c.parking.inBoxOrNull(boxAround(place.lngLat, 200.0)) ?: return publish(null)
+                val site = assignSites(listOf(ParkSpot(place.id, place.name, place.lngLat)), sites)[place.id]
                 // the count at once, with the chart shown so far; then the chart (cached for an
                 // hour by the API: the two-minute refresh doesn't ask again)
                 val shown = _ui.value.placeExtras.takeIf { it.id == place.id }?.live?.parkingTypical?.takeIf { it.id == site?.id }
@@ -3150,8 +3160,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 PlaceLive(parking = site, parkingTypical = c.parking.typical(site.id))
             }
             isFuelStation(place) -> {
-                // no answer: the card keeps the prices it shows (and an open report its text)
-                val res = c.fuel.inBox(boxAround(place.lngLat, 200.0)) ?: return
+                val res = c.fuel.inBox(boxAround(place.lngLat, 200.0)) ?: return publish(null)
                 val station = if (isFeedStation(place.id)) res.stations.firstOrNull { it.id == place.id } else assignStations(listOf(place), res.stations)[place.id]
                 PlaceLive(
                     fuel = station,

@@ -1041,6 +1041,8 @@
   "venueUsual": "Saate göre ortalama sayı",
   "venueUsualAt": "{hour}: ortalama sensör sayımı {count}",
   "venueSensorNote": "Sensörler açık olunan saatler dışında da çalışır ve aynı kişiyi birden fazla kez sayabilir.",
+  "lastKnownAvailability": "Bilinen son müsaitlik durumu",
+  "lastKnownPrices": "Bilinen son fiyatlar",
   "parkingLive": "Şu anda boş yerler",
   "parkingFreeOf_one": "{total} yerden {n} boş",
   "parkingFreeOf_other": "{total} yerden {n} boş",

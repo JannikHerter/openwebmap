@@ -110,6 +110,13 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var fuelPrices: String? = null
 
+    /** Hold a charger's answer on return to its card, or make the live feeds unavailable. */
+    @Volatile
+    var chargingReply: (suspend () -> HttpResponse)? = null
+
+    @Volatile
+    var liveDown = false
+
     /** While set, a car park's usual chart (`/v1/parking/typical`) waits for it. */
     @Volatile
     var typicalHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -152,6 +159,8 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/search/api") searchAsked += query.toMap()
         if (path == "/api/search/api") searchHeld?.await()
         if (path == "/api/places/v1/parking/typical") typicalHeld?.await()
+        if (liveDown && path in setOf("/api/places/v1/parking", "/api/places/v1/fuel", "/api/places/v1/charging")) return HttpResponse(503, "")
+        if (path == "/api/places/v1/charging") chargingReply?.let { return it() }
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()

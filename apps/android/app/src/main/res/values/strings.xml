@@ -886,6 +886,8 @@
     <string name="venueCount">Sensor count %1$s</string>
     <string name="venueUsual">Usual count by hour</string>
     <string name="venueSensorNote">Sensors can count people more than once, even outside opening hours.</string>
+    <string name="lastKnownAvailability">Last known availability</string>
+    <string name="lastKnownPrices">Last known prices</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>

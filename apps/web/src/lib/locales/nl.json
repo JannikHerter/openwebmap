@@ -1041,6 +1041,8 @@
   "venueUsual": "Gebruikelijk aantal per uur",
   "venueUsualAt": "{hour}: gebruikelijke sensortelling {count}",
   "venueSensorNote": "Sensoren kunnen mensen meermaals tellen, ook buiten de openingstijden.",
+  "lastKnownAvailability": "Laatst bekende beschikbaarheid",
+  "lastKnownPrices": "Laatst bekende prijzen",
   "parkingLive": "Vrije plekken nu",
   "parkingFreeOf_one": "{n} van {total} plekken vrij",
   "parkingFreeOf_other": "{n} van {total} plekken vrij",

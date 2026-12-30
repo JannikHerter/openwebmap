@@ -1041,6 +1041,8 @@
   "venueUsual": "Übliche Anzahl pro Stunde",
   "venueUsualAt": "{hour}: übliche Sensorzählung {count}",
   "venueSensorNote": "Sensoren können Personen mehrfach zählen, auch außerhalb der Öffnungszeiten.",
+  "lastKnownAvailability": "Letzte bekannte Verfügbarkeit",
+  "lastKnownPrices": "Zuletzt bekannte Preise",
   "parkingLive": "Freie Plätze jetzt",
   "parkingFreeOf_one": "{n} von {total} Plätzen frei",
   "parkingFreeOf_other": "{n} von {total} Plätzen frei",
