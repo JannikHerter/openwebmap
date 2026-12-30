@@ -65,7 +65,13 @@ fn collect(region: &Region) -> io::Result<(Vec<Object>, Vec<Group>)> {
     Ok((all, groups))
 }
 
-fn parts<'a>(answer: &Answer, own: Option<Id>, tags: impl Fn(Id) -> Option<&'a thing::Tags>) -> Parts {
+/// `street`: the road and its name, or what stands in its place.
+fn parts<'a>(
+    answer: &Answer,
+    street: Option<(Option<Id>, Option<&str>)>,
+    own: Option<Id>,
+    tags: impl Fn(Id) -> Option<&'a thing::Tags>,
+) -> Parts {
     let what = word(answer.kind);
     let mut parts = Parts::default();
     // the tags of an object, or a name that is only written somewhere
@@ -74,8 +80,8 @@ fn parts<'a>(answer: &Answer, own: Option<Id>, tags: impl Fn(Id) -> Option<&'a t
         // (of two that are the same the last counts)
         parts.add(what, kind, &tags.chain(name.map(|n| ("name", n))).collect::<Vec<_>>());
     };
-    if let Some((street, _)) = &answer.street {
-        add("street", street.road, Some(&street.name));
+    if let Some((road, name)) = street {
+        add("street", road, name);
     }
     let town = answer.town.iter().map(|(n, _)| ("city", n));
     for (kind, n) in town.clone().chain(answer.parts.iter().map(|(r, n)| (part(r), n))) {
@@ -188,9 +194,26 @@ impl Knowledge<'_> {
         let places = owm_address::postcodes::lacks(answer);
         let lacks = !places.is_empty();
         let postcode = answer.postcode.as_ref().map(|p| &*p.0).or(lacks.then_some(NO_POSTCODE));
-        let mut parts = parts(answer, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
-        if let Some(town) = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]) {
-            parts.calls_itself_in(town);
+        let own_town = o.thing.tags.first(&["addr:city", "addr:town", "addr:village", "addr:hamlet"]);
+        let parts = |street| {
+            let mut parts = parts(answer, street, Some(o.thing.id), |id| Some(&self.by_id.get(&id)?.tags));
+            own_town.iter().for_each(|town| parts.calls_itself_in(town));
+            parts
+        };
+        let street = answer.street.as_ref().map(|(street, _)| (street.road, Some(&*street.name)));
+        let mut addresses = vec![(parts(street), &answer.numbers)];
+        // "Dvorce 123" for "Hlavní 123/5, Dvorce": the village stands where the street does
+        if let Some(second) = &answer.in_place {
+            let place = match &second.place {
+                Named::Object(id) => (Some(*id), None),
+                Named::Text(name) => (None, Some(&**name)),
+            };
+            let second = (parts(Some(place)), &second.numbers);
+            // (in a village without streets that is the same)
+            let street = |parts: &Parts| parts.json().get("street").cloned();
+            if second.1 != addresses[0].1 || street(&second.0) != street(&addresses[0].0) {
+                addresses.push(second);
+            }
         }
         let own = self.views.importance(&o.thing.tags)?;
         let mut rows: Vec<_> = o.rows.iter().map(|r| (Cow::Borrowed(r), o.center, own)).collect();
@@ -219,9 +242,8 @@ impl Knowledge<'_> {
                 importance,
                 center,
                 bounds: o.bounds,
-                parts: &parts,
             };
-            head.line(&answer.numbers)
+            head.line(&addresses)
         };
         let lines: Vec<Value> = rows.into_iter().filter_map(line).collect();
         if lacks {
@@ -238,7 +260,7 @@ pub fn postcode<'a>(
     tags: impl Fn(Id) -> Option<&'a thing::Tags>,
 ) -> Option<Value> {
     let answer = owm_address::postcodes::answer(country, code, &houses.homes, |id| tags(id)?.get("name"));
-    let mut parts = parts(&answer, None, &tags);
+    let mut parts = parts(&answer, None, None, &tags);
     // the other towns can be searched for, if one house in 20 is there. (A town can lie in two municipalities, and be its
     // point for some houses, its border for others and a text for more: each can have names that the others don't.)
     let mut towns: BTreeMap<Result<String, Id>, (u64, BTreeSet<&Named>)> = BTreeMap::new();

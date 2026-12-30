@@ -288,6 +288,11 @@ fn put_house(out: &mut Vec<u8>, hn: &str, p: &Place, place: Option<u64>, addr: u
     wire::put_point(out, p.lon, p.lat);
     wire::put_opt_str(out, p.postcode.as_deref());
     let osm = if p.on_line { store::HN_ON_LINE } else { store::enc_osm(&p.osm) };
+    let osm = match p.second {
+        true if osm >> 62 == 0 => store::HN_DOC_UNLINKED,
+        true => osm | store::HN_DOC,
+        false => osm,
+    };
     wire::put_varint(out, osm << 2 | osm >> 62);
     wire::put_varint(out, place.map_or(0, |p| p + 1));
     wire::put_varint(out, addr as u64);
@@ -710,6 +715,8 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
         };
+        // the last record that isn't another address of the one before
+        let mut first = None;
         for (k, item) in items.into_iter().enumerate() {
             match item {
                 Item::Other => {}
@@ -723,7 +730,11 @@ impl<'a> Parser<'a> {
                 }
                 Item::Place(mut p) => {
                     self.s.extra_names.visit(&mut p, line_no, k);
-                    self.place(*p, place_id(line_no, k))?;
+                    let id = place_id(line_no, k);
+                    if !p.second {
+                        first = Some(id);
+                    }
+                    self.place(*p, id, first.filter(|f| *f != id))?;
                 }
             }
         }
@@ -749,7 +760,8 @@ impl<'a> Parser<'a> {
         Ok(self.addresses.get(&key))
     }
 
-    fn place(&mut self, mut p: Place, id: u64) -> io::Result<()> {
+    /// `first`: of a place's second address the document with its first one.
+    fn place(&mut self, mut p: Place, id: u64, first: Option<u64>) -> io::Result<()> {
         let named = !p.names.is_empty();
         // unnamed shops, ATMs … with an address: documents too (found by category and reverse
         // lookups, like in Photon); plain houses stay house numbers only
@@ -757,7 +769,7 @@ impl<'a> Parser<'a> {
             && p.housenumber.is_some()
             && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
         let facility = facilities::id(&p.osm, &p.key, &p.value);
-        if let Some(fid) = facility {
+        if let Some(fid) = facility.filter(|_| first.is_none()) {
             self.out.facilities.push((fid, id, facilities::public(&p.value, &p.extra)));
         }
         let is_doc = named || poi || facility.is_some();
@@ -777,7 +789,7 @@ impl<'a> Parser<'a> {
         let way_key = way.then(|| key(&mut self.norm, &p.names["default"]));
         if let (Some((hn, _)), Some(key)) = (houses, &hn_key) {
             // a named place at this address: the house number is that place
-            let place = (is_doc && !way).then_some(id);
+            let place = (is_doc && !way).then_some(first.unwrap_or(id));
             // one record per number of "1;3" / "1,3" lists (PhotonDocAddressSet)
             for one in hn.split([';', ',']).map(str::trim).filter(|s| !s.is_empty() && s.len() < 20) {
                 self.buf.clear();
@@ -788,6 +800,7 @@ impl<'a> Parser<'a> {
         } else if p.housenumber.is_some() && !named {
             self.out.dropped += 1;
         }
+        let is_doc = is_doc && first.is_none();
         if is_doc {
             let kv = format!("{}={}", p.key, p.value);
             if named || poi {
@@ -2019,8 +2032,8 @@ fn pack_houses(
         block.clear();
         for i in at..total.min(at + block_size) {
             let r = list.next()?;
-            // (a named place has its own point)
-            if r.osm != store::HN_DOC_UNLINKED && store::hn_doc(r.osm).is_none() {
+            // (a named place has its own point, and a house only that of its first address)
+            if r.osm & store::HN_DOC == 0 {
                 put_point(points, r.lon, r.lat, store::REV_HN | i as u32)?;
             }
             block.push(r);
@@ -2244,7 +2257,7 @@ pub fn build(input: impl Read, opts: &Options) -> io::Result<()> {
         let (n_names, mut added) = (extra_names.len(), 0u64);
         for p in extra_names.missing() {
             added += 1;
-            parser.place(p, place_id(n_lines + added_facilities + added, 0))?;
+            parser.place(p, place_id(n_lines + added_facilities + added, 0), None)?;
         }
         parsed.push(parser.finish()?);
         log(

@@ -293,7 +293,8 @@ class OfflineGeocoder(private val regions: SearchEngines) {
         if (hn.place >= 0) e.index.info(hn.place)?.osm?.takeIf { it.isNotEmpty() }?.let { return it }
         // its own OSM object: a named place's number of a place outside the region stands for
         // that place, as in its region; a bare one for itself, with its number (one object
-        // tagged "11;13" is two numbers, as on the server)
+        // tagged "11;13" is two numbers, as on the server; its second address, `named` too, is
+        // another one than its first)
         hn.osm?.takeIf { it.isNotEmpty() }?.let { return if (hn.named) it else "$it#${hn.text}" }
         // (format 1) its street, the same OSM way in every region, and its number
         val street = e.index.info(h.target.doc)?.osm.orEmpty()

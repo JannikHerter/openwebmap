@@ -128,7 +128,7 @@ pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String
 pub struct House {
     pub lon: i32,
     pub lat: i32,
-    /// OSM id; type in the top two bits (1 node, 2 way, 3 relation, 0 none), or HN_DOC
+    /// OSM id; type in the top two bits (1 node, 2 way, 3 relation, 0 none), and HN_DOC
     pub osm: u64,
     /// as written in OSM
     pub number: String,
@@ -151,7 +151,8 @@ pub fn enc_osm(osm: &str) -> u64 {
 }
 
 /// Hn.osm of a house number that belongs to a named place: no OSM id of its own, but the
-/// place's document id (type bits 0, this bit set).
+/// place's document id (type bits 0, this bit set). With an OSM id it marks a house's second
+/// address: reverse lookups find the first.
 pub const HN_DOC: u64 = 1 << 61;
 
 /// Written by the builder until the place's document id is known; never a document id.
@@ -174,7 +175,7 @@ pub fn dec_osm(v: u64) -> Option<(&'static str, u64)> {
         3 => "R",
         _ => return None,
     };
-    Some((t, v & ((1 << 62) - 1)))
+    Some((t, v & (HN_DOC - 1)))
 }
 
 /// A reverse point (rev.bin with its cell from revcells.bin)

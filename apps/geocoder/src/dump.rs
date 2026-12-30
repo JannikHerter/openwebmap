@@ -86,6 +86,9 @@ struct PlaceJson<'a> {
     /// only in our own records (engine/tools/owm-places): a house along a line, see `on_line`
     #[serde(default)]
     on_line: bool,
+    /// only in our own records: another address of the same place, see `Place::second`
+    #[serde(default)]
+    second: bool,
     #[allow(dead_code)]
     geometry: Option<IgnoredAny>,
 }
@@ -314,6 +317,9 @@ pub struct Place {
     pub housenumber: Option<String>,
     /// a house that OSM has only as a number on a line: `osm` is the line, and all its houses have it
     pub on_line: bool,
+    /// another address of the place in the records before it, "Staré Brno 274" of "Kopečná 274/36": the search finds the place
+    /// with it, and shows a named one with the first
+    pub second: bool,
     /// street, locality, district, city, county, state (index = PARTS)
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
@@ -655,6 +661,7 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         || matches!(kind, "city" | "county" | "state" | "country");
     let more: &[String] = if known { &cfg.place_languages } else { &[] };
     let mut p = Place {
+        second: d.second,
         osm: match (&d.object_type, d.object_id) {
             (Some(t), Some(id)) => format!("{}{id}", t.0),
             _ => String::new(),
