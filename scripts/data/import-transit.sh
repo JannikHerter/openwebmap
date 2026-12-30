@@ -585,6 +585,14 @@ build() {
   write_gbfs_feeds "$T/build/data"
   write_rt_feeds "$T/build/data/gtfsrt-feeds.json"
   python3 -I "$ROOT/scripts/data/transit-short-transfers.py" "$T/build" "${CONFIG_DATASETS[@]}"
+  # the stops whose timetable ends, for the apps to say so (without it they say "no departures")
+  local ended="$T/build/data/ended-stops.sqlite"
+  rm -f "$ended"
+  if ! printf '%s\n' "${TRANSIT_PREPARE[@]}" |
+    python3 -I "$ROOT/scripts/data/transit-ended.py" "$T/feeds" "$ended" "$FIRST_DAY" "$DAYS" "${CONFIG_DATASETS[@]}"; then
+    echo "    could not look for timetables that end" >&2
+    rm -f "$ended" "$ended.part"
+  fi
   # Match live predictions and notices only to this import. A failed index loses
   # those updates, never a timetable or a day of other publishers' predictions.
   local calls="$T/build/data/gtfsrt.sqlite"

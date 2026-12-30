@@ -5559,6 +5559,56 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aStopWhoseTimetableHasEndedSaysSoInsteadOfNoDepartures() {
+        val day = "Jan 1, 2027"
+        fakeHttp().changeBoard = { """{"stopTimes":[],"noTimetable":{"from":"2027-01-01"}}""" }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText(app.getString(R.string.noTimetableStop, day))
+        assertEquals(0, compose.onAllNodesWithText(app.getString(R.string.noDepartures)).fetchSemanticsNodes().size)
+        pressBack()
+
+        // Other operators still leave there.
+        fakeHttp().changeBoard = { it.replaceFirst("{", """{"noTimetable":{"from":"2027-01-01","partly":true},""") }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText("S 12")
+        waitForText(app.getString(R.string.noTimetableSome, day))
+        pressBack()
+
+        // … also when none of theirs is on the list.
+        fakeHttp().changeBoard = { """{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""" }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForText(app.getString(R.string.noTimetableSome, day))
+        pressBack()
+
+        // A stop that never had a board stays without one.
+        fakeHttp().changeBoard = { """{"stopTimes":[]}""" }
+        compose.runOnIdle { model.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
+        waitForTag("placeForecast")
+        assertEquals(0, shown("placeDepartures"))
+        assertEquals(0, shown("noTimetable"))
+    }
+
+    @Test
+    fun aTripToWhereTheTimetableHasEndedSaysThatMoreMayRun() {
+        fakeHttp().changePlan = { it.replaceFirst("{", """{"noTimetable":{"from":"2027-01-01"},""") }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.directionsTo(Place("dom", "Kölner Dom", LngLat(6.9583, 50.9413))) }
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        waitForText(app.getString(R.string.noTimetableNear, "Jan 1, 2027"))
+
+        // … and when nothing goes there at all.
+        fakeHttp().changePlan = { """{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""" }
+        compose.onNodeWithContentDescription(app.getString(R.string.refreshRoute)).performClick()
+        waitForText(app.getString(R.string.transitNone))
+        waitForText(app.getString(R.string.noTimetableNear, "Jan 1, 2027"))
+    }
+
+    @Test
     fun aStationTheSearchIndexDoesNotKnowStillGetsItsDepartures() {
         launch()
         // the search index has nothing of that name (the fake answers "nothing" to it): what

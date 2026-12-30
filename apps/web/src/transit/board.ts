@@ -9,6 +9,7 @@ import {
   latLon,
   MODES_OF,
   type MotisStopTimesResponse,
+  type NoTimetable,
   parseDepartures,
   type VehicleKind,
 } from "./motis.ts";
@@ -53,7 +54,7 @@ async function fetchStopTimes(
   radius: number,
   { arrivals, time, kind, n }: BoardQuery,
   signal?: AbortSignal,
-): Promise<Departure[]> {
+): Promise<BoardAnswer> {
   const params = new URLSearchParams({
     center: latLon(at),
     radius: String(radius),
@@ -68,7 +69,8 @@ async function fetchStopTimes(
     params.set("direction", "LATER");
   }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-  return parseDepartures(res, arrivals);
+  const rows = parseDepartures(res, arrivals);
+  return { rows, asked: n, wider: false, noTimetable: res.noTimetable };
 }
 
 export interface BoardAnswer {
@@ -76,6 +78,7 @@ export interface BoardAnswer {
   asked: number;
   /** Show more and line filters must reach the platforms that supplied the choices. */
   wider: boolean;
+  noTimetable?: NoTimetable | undefined;
 }
 
 /** Only the place card needs to match a station to its platforms. */
@@ -87,19 +90,19 @@ export async function fetchBoard(
   const { kind, wider } = query;
   const station = (!kind || kind === "train") && isTrainStation(place);
   const filtered = station && wider && kind === "train";
-  const rows = filtered ? [] : await fetchStopTimes(place.lngLat, 150, query, signal);
-  const near = { rows, asked: query.n, wider: false };
-  if (!station || (!wider && rows.some((d) => d.vehicle === "train"))) return near;
+  const none: BoardAnswer = { rows: [], asked: query.n, wider: false };
+  const near = filtered ? none : await fetchStopTimes(place.lngLat, 150, query, signal);
+  if (!station || (!wider && near.rows.some((d) => d.vehicle === "train"))) return near;
   signal?.throwIfAborted();
-  const further = await fetchStopTimes(
+  const { rows: further } = await fetchStopTimes(
     place.lngLat,
     250,
     { ...query, kind: "train" },
     signal,
   ).catch((err: unknown) => {
     // Keep a first local answer. After a match the card needs the error to keep its trains.
-    if (wider || !rows.length || signal?.aborted) throw err;
-    return [];
+    if (wider || !(near.rows.length || near.noTimetable) || signal?.aborted) throw err;
+    return none;
   });
   // A shared link lacks the station's aliases. Reuse the card's lookup only when matching
   // trains further out, so the details arriving never restart an ordinary board.
@@ -122,13 +125,15 @@ function withTrains(place: Place, board: BoardAnswer, further: Departure[]): Boa
   const atStation = (d: Departure) => d.vehicle === "train" && matches(d.stopName);
   const trains = further.filter(atStation);
   if (!trains.length) return board;
+  // (what the wider answer says can be about another station)
+  const noTimetable = board.noTimetable && { ...board.noTimetable, partly: true };
   // Show more can now reach a train on both boards. MOTIS groups its listings
   // together in the wider answer.
   const local = board.rows.filter((d) => !atStation(d));
   const rows = local.length
     ? [...local, ...trains].sort((a, b) => a.expected - b.expected).slice(0, MAX_ROWS)
     : trains;
-  return { rows, asked: board.asked, wider: true };
+  return { rows, asked: board.asked, wider: true, noTimetable };
 }
 
 /** What a board can be filtered by. */

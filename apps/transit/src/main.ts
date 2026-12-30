@@ -8,6 +8,7 @@ import { terrainHeight } from "@openwebmap/shared/terrain";
 import { Airports } from "./airports.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
+import { EndedStops } from "./ended.ts";
 import { loadStationExits } from "./exits.ts";
 import { withinServiceHours } from "./gbfs/bikes.ts";
 import { loadFeedList } from "./gbfs/poller.ts";
@@ -116,6 +117,7 @@ const deps: AppDeps = {
   served: { publishers: config.served, transferTimes: config.transferTimes },
   timetable: timetableRange(motisConfig),
   addOccupancy: loadOccupancy(config.occupancy, log),
+  endedStops: EndedStops.load(join(dirname(config.credits), "ended-stops.sqlite"), log),
   motis,
   valhalla,
   stationExits,

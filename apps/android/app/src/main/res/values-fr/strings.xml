@@ -146,6 +146,9 @@
     <string name="arrivals">Arrivées</string>
     <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
     <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="noTimetableStop">Nous n\'avons pas encore d\'horaires pour cet arrêt à partir du %1$s. Des bus et des trains peuvent quand même circuler.</string>
+    <string name="noTimetableSome">Des départs peuvent manquer ici : à partir du %1$s, nous n\'avons pas encore tous les horaires.</string>
+    <string name="noTimetableNear">Près du départ ou de l\'arrivée, nous n\'avons pas encore tous les horaires à partir du %1$s. D\'autres bus et trains peuvent circuler.</string>
     <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
     <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
     <string name="chooseTime">Choisir l’heure</string>

@@ -127,6 +127,9 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var boardDown = false
 
+    @Volatile
+    var changeBoard: (String) -> String = { it }
+
     /** A station whose local stops are closer to its pin than its trains. */
     @Volatile
     var localBoard: String? = null
@@ -279,7 +282,7 @@ class FakeHttp(private val context: Context) : Http {
             ).replaceFirst(
                 "{",
                 """{"credits":{"timetables":[{"name":"DELFI e.V.","licence":"CC BY 4.0"},{"name":"SNCF","licence":"ODbL"}],"realtime":[{"name":"DELFI e.V.","licence":"CC BY-SA 4.0"}],"sharing":[],"page":"/api/transit/v1/credits"},""",
-            )
+            ).let(changeBoard)
             // A short test run for the board's first S 12, with a call on each side of Köln Hbf.
             path == "/api/transit/v6/trip" && query.toMap()["tripId"] == "20261120_18:29_de_3485715792" ->
                 """{"legs":[{"tripId":"20261120_18:29_de_3485715792",

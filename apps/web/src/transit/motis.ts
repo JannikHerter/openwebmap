@@ -154,8 +154,17 @@ export interface MotisItinerary {
   recommended?: boolean;
 }
 
+/** Stops whose timetable has ended: nobody knows what still runs (apps/transit/src/ended.ts). */
+export interface NoTimetable {
+  /** The first day without one (YYYY-MM-DD). */
+  from: string;
+  /** Other departures are there. */
+  partly?: boolean;
+}
+
 export interface MotisPlanResponse {
   itineraries: MotisItinerary[];
+  noTimetable?: NoTimetable;
   direct: MotisItinerary[];
   previousPageCursor?: string;
   nextPageCursor?: string;
@@ -182,6 +191,7 @@ export interface MotisStopTime {
 
 export interface MotisStopTimesResponse {
   stopTimes: MotisStopTime[];
+  noTimetable?: NoTimetable;
   place: MotisPlace;
   previousPageCursor?: string;
   nextPageCursor?: string;
@@ -304,6 +314,7 @@ export interface TransitPlan {
   walk?: TransitItinerary;
   earlierCursor?: string;
   laterCursor?: string;
+  noTimetable?: NoTimetable;
 }
 
 /** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
@@ -689,6 +700,7 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   }
   if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
   if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
+  if (res.noTimetable) plan.noTimetable = res.noTimetable;
   return plan;
 }
 
@@ -1053,6 +1065,7 @@ export async function planTransit(
   return {
     itineraries: far.itineraries,
     ...(walk ? { walk } : {}),
+    ...(far.noTimetable ? { noTimetable: far.noTimetable } : {}),
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
   };

@@ -16,6 +16,7 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.time.Instant
+import java.time.LocalDate
 
 /** Ports apps/web/src/transit/motis.test.ts (the fixtures are the web app's). */
 class TransitTest {
@@ -710,6 +711,30 @@ class TransitTest {
         assertEquals(CallTime(ms("2026-11-20T18:20:00Z"), null, false), trip.calls.last().arrival)
         assertNull(api.trip(row.copy(stationId = "other-station")))
         assertNull(api.trip(row.copy(scheduled = row.expected)))
+    }
+
+    @Test
+    fun `knows from which day on a timetable is missing`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(9.19, 45.46)
+        val day = LocalDate.parse("2027-01-01")
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""") }
+        val stop = Place("stop", "Duomo", at)
+        assertEquals(NoTimetable(day, partly = true), api.board(stop, BoardQuery()).noTimetable)
+        // a day this app can't read costs only the note
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"soon"}}""") }
+        assertNull(api.board(stop, BoardQuery()).noTimetable)
+        // a station whose own stops have none, but trains further out
+        val trains = fixture("transit/stoptimes-koeln-hbf.json")
+        http.on("/api/transit/v6/stoptimes") {
+            ok(if ("radius" to "150" in it.query) """{"stopTimes":[],"noTimetable":{"from":"2027-01-01"}}""" else trains)
+        }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
+        assertEquals(NoTimetable(day, partly = true), api.board(station, BoardQuery()).noTimetable)
+        // a trip: the second question, with long walks, has the same
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""") }
+        assertEquals(NoTimetable(day), api.plan(TransitQuery(at, at)).noTimetable)
     }
 
     @Test

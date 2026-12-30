@@ -2440,7 +2440,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun reportMenu(place: Place, link: String, label: String): NoteResult =
         c.placeInfo.reportProblem(place.lngLat, menuNoteText(place.name, place.osmType, place.osmId, link, label))
 
-    /** The rows of a stop's board; null: no answer. */
+    /** A stop's board; null: no answer. */
     suspend fun board(place: Place, server: String, query: BoardQuery): BoardAnswer? = try {
         c.computeForServer(server) { c.transit.board(place, query) }
     } catch (_: TransitException) {
