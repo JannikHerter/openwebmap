@@ -54,7 +54,7 @@
   "avoidTolls": "Éviter les péages",
   "avoidHighways": "Éviter si possible les autoroutes",
   "avoidFerries": "Éviter les ferries",
-  "usesMotorwayAnyway": "Cet itinéraire passe quand même par une autoroute – il n'y a pas d'alternative raisonnable.",
+  "routeUsesMotorway": "Cet itinéraire emprunte une autoroute.",
   "routeTimeRestricted": "Une partie de cet itinéraire est interdite aux voitures à cette heure (p. ex. une zone piétonne avec horaires de livraison) : voici l'itinéraire en dehors de ces heures.",
   "routeTrafficIncomplete": "Les données de trafic en direct étaient incomplètes lors du calcul de cet itinéraire. Il peut emprunter une route fermée.",
   "routePassesClosure": "Aucun itinéraire ne contourne une route fermée : celui-ci la traverse. La route est peut-être impraticable.",

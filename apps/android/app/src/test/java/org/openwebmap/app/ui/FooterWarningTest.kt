@@ -17,7 +17,8 @@ class FooterWarningTest {
         passesClosure: Boolean = false,
         crossesBorder: Boolean = false,
         wheelchair: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder, wheelchair)
+        motorway: Boolean = false,
+    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway)
 
     @Test
     fun `nothing to say`() {
@@ -65,6 +66,12 @@ class FooterWarningTest {
         assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
         assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
+    }
+
+    @Test
+    fun `a motorway despite the preference comes before routine reports but after closures`() {
+        assertEquals(FooterKind.MOTORWAY, pick(motorway = true, reports = 1))
+        assertEquals(FooterKind.CLOSURE, pick(motorway = true, closure = true))
     }
 
     @Test

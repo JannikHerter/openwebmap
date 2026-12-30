@@ -54,7 +54,7 @@
   "avoidTolls": "Ücretli yollardan kaçın",
   "avoidHighways": "Otoyollardan mümkünse kaçın",
   "avoidFerries": "Feribotlardan kaçın",
-  "usesMotorwayAnyway": "Bu güzergâh yine de otoyol kullanıyor – makul bir alternatif yok.",
+  "routeUsesMotorway": "Bu güzergâh otoyoldan geçiyor.",
   "routeTimeRestricted": "Bu güzergâhın bir kısmı şu anda araçlara kapalı (ör. teslimat saatleri olan bir yaya bölgesi): gösterilen, bu saatlerin dışındaki güzergâhtır.",
   "routeTrafficIncomplete": "Bu rota hesaplanırken canlı trafik bilgileri eksikti. Rota kapalı bir yoldan geçebilir.",
   "routePassesClosure": "Bir yol kapanmasının etrafından geçen bir yol yok: bu güzergâh oradan geçiyor. Yol geçilemez olabilir.",

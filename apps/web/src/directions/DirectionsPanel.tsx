@@ -1539,7 +1539,7 @@ export function DirectionsPanel() {
                 // Valhalla treats "avoid" as a strong preference, not a ban
                 <p className="fact info">
                   <Icon name="info" size={16} />
-                  <span>{t("usesMotorwayAnyway")}</span>
+                  <span>{t("routeUsesMotorway")}</span>
                 </p>
               ) : null}
               {detour && avoided.length > 1 ? (
