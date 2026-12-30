@@ -6,6 +6,7 @@
 
 .forecast-time {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -17,7 +18,12 @@
 }
 
 .forecast-when {
+  /* Wrap below the slider only when their minimum widths no longer fit. Using the
+     date's full width to decide would move the slider as the forecast plays. */
+  flex: 1;
   min-width: 8.5em;
+  max-inline-size: max-content;
+  text-wrap: balance;
   font-variant-numeric: tabular-nums;
 }
 
