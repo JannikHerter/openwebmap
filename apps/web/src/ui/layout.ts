@@ -277,6 +277,8 @@ export function useSheetHeight(onChange: () => void): void {
 export const questionOpen = () =>
   document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
 
+const measuringTrip = () => isMobile() && document.querySelector(".view-directions > .measure-bar");
+
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
  * appears, the sheet is collapsed), but not under a card opened over the trip. Nor after it, when
@@ -298,9 +300,13 @@ export function useTripRefit(
     const seen = map.getBounds();
     zoomedIn.current = seen.contains([b[0], b[1]]) && seen.contains([b[2], b[3]]) ? undefined : b;
   }, [map, view, bounds]);
+  // A phone's sheet makes room for the measuring tool. Keep the stretch the user
+  // zoomed or panned to before or during a measurement, including through Done.
+  const movedFromFit = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
     clearTimeout(timer.current);
+    if (movedFromFit.current && measuringTrip()) zoomedIn.current = bounds.current;
     timer.current = setTimeout(() => {
       if (questionOpen()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
@@ -316,6 +322,8 @@ export function useTripRefit(
     let last: Required<PaddingOptions> | undefined;
     const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
       last = e.tripPadding;
+      movedFromFit.current = last === undefined;
+      if (movedFromFit.current && measuringTrip()) zoomedIn.current = bounds.current;
     };
     const onOverlay = (edge: "top" | "bottom") => {
       if (!last || !bounds.current || !isMobile() || questionOpen()) return;
