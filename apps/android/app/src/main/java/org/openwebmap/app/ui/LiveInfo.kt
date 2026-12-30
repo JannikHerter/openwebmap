@@ -260,7 +260,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null,
             else -> stringResource(R.string.parkingFree, label.free.toString())
         }
         Text(
-            count + riderNote(site.standardSpacesFor) + if (!stale && site.open == false) " · ${stringResource(R.string.closedNow)}" else "",
+            count + riderNote(site.standardSpacesFor) + if (site.open == false) " · ${stringResource(R.string.closedNow)}" else "",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             color = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else freeColor(label.free > 0),
             fontWeight = FontWeight.SemiBold,

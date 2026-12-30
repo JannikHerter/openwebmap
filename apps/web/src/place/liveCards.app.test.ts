@@ -89,6 +89,7 @@ test("a failed car park refresh ages the last count and an empty answer withdraw
     lngLat,
     capacity: 20,
     free: 12,
+    open: false,
     source: "rdw",
     updated: NOW,
   } as const;
@@ -96,13 +97,14 @@ test("a failed car park refresh ages the last count and an empty answer withdraw
     sites: [site],
   } satisfies ParkingResponse);
   expect(text()).toContain("Free spaces now");
+  expect(text()).toContain("12 of 20 spaces free · Closed");
   respond(() => new Response("", { status: 503 }));
   await tick(MINUTE);
   expect(text()).toContain("reported 1 min ago");
   expect(refreshes()).toBe(0);
   await tick(MINUTE);
   expect(text()).toContain("Last known availability");
-  expect(text()).toContain("12 of 20 spaces free");
+  expect(text()).toContain("12 of 20 spaces free · Closed");
   expect(text()).toContain("Source: RDW");
   expect(text()).not.toContain("Free spaces now");
   respond(() => {
@@ -113,7 +115,7 @@ test("a failed car park refresh ages the last count and an empty answer withdraw
   expect(text()).toContain("reported 6 min ago");
   await hidden(true);
   await tick(31 * MINUTE);
-  respond(() => ({ sites: [{ ...site, free: 0, updated: new Date().toISOString() }] }));
+  respond(() => ({ sites: [{ ...site, open: true, free: 0, updated: new Date().toISOString() }] }));
   await hidden(false);
   await waitFor(() => expect(text()).toContain("Full"));
   expect(text()).toContain("Free spaces now");

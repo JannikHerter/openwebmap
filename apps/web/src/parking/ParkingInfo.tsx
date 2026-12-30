@@ -41,7 +41,7 @@ export function ParkingInfo({ place }: { place: Place }) {
         {site.standardSpacesFor
           ? ` · ${t("parkingRiders", { network: site.standardSpacesFor })}`
           : ""}
-        {!feed.stale && site.open === false ? ` · ${t("closedNow")}` : ""}
+        {site.open === false ? ` · ${t("closedNow")}` : ""}
       </p>
       <p className="muted small">
         <LicensedText
