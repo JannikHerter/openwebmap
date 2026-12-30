@@ -661,6 +661,7 @@
   "notUpdated": "لا توجد بيانات بعد",
   "items": "البلاغات: {n}",
   "matched": "على شبكة الطرق: {n}",
+  "sourceUpdateFailed": "تعذّر إجراء آخر تحديث",
   "sourceError": "خطأ: {error}",
   "liveRouting": "مقاطع طرق بسرعات مباشرة مستخدمة في حساب المسارات: {n} (المغلقة: {closed})",
   "reportedBy": "المصدر: {source}",

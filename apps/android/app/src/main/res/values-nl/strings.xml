@@ -1310,6 +1310,7 @@
     <string name="notUpdated">Nog geen gegevens</string>
     <string name="items">%1$s meldingen</string>
     <string name="matched">%1$s op het wegennet geplaatst</string>
+    <string name="sourceUpdateFailed">Laatste update mislukt</string>
     <string name="sourceError">Fout: %1$s</string>
     <string name="srcAutobahn">Autobahn GmbH – verkeersmeldingen</string>
     <string name="srcNdwSpeed">NDW – snelheden van meetlussen</string>

@@ -1317,6 +1317,7 @@
     <string name="notUpdated">Pas encore de données</string>
     <string name="items">%1$s signalements</string>
     <string name="matched">%1$s sur le réseau routier</string>
+    <string name="sourceUpdateFailed">Échec de la dernière mise à jour</string>
     <string name="sourceError">Erreur : %1$s</string>
     <string name="srcAutobahn">Autobahn GmbH – infos trafic</string>
     <string name="srcNdwSpeed">NDW – vitesses des capteurs routiers</string>

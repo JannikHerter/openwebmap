@@ -114,7 +114,10 @@ export function TrafficPanel() {
               {s.matchedCount ? ` · ${t("matched", { n: formatCount(s.matchedCount) })}` : ""}
             </div>
             {s.lastError ? (
-              <div className="status error">{t("sourceError", { error: s.lastError })}</div>
+              <details className="status error">
+                <summary>{t("sourceUpdateFailed")}</summary>
+                <div className="muted small">{t("sourceError", { error: s.lastError })}</div>
+              </details>
             ) : null}
             <div className="muted small">
               <a href={s.homepage} target="_blank" rel="noopener noreferrer">

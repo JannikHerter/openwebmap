@@ -1310,6 +1310,7 @@
     <string name="notUpdated">Noch keine Daten</string>
     <string name="items">%1$s Meldungen</string>
     <string name="matched">%1$s im Straßennetz zugeordnet</string>
+    <string name="sourceUpdateFailed">Letzte Aktualisierung fehlgeschlagen</string>
     <string name="sourceError">Fehler: %1$s</string>
     <string name="srcAutobahn">Autobahn GmbH – Verkehrsmeldungen</string>
     <string name="srcNdwSpeed">NDW – Geschwindigkeiten von Messschleifen</string>
