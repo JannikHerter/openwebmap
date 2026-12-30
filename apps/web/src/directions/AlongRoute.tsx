@@ -244,8 +244,19 @@ export function AlongRoute({ route }: { route: Route }) {
         {asked && answer === "too-many" ? (
           <p className="status error">{t("tooManyRequests")}</p>
         ) : null}
-        {found && !found.places.length ? <p className="muted">{t("nothingAlong")}</p> : null}
-        {found && !found.complete ? <p className="muted">{t("alongPartial")}</p> : null}
+        {found?.complete && !found.places.length ? (
+          <p className="muted">{t("nothingAlong")}</p>
+        ) : null}
+        {found && !found.complete ? (
+          <p className="muted">
+            {t("alongPartial")}{" "}
+            {asked && !found.places.length ? (
+              <button type="button" className="link-button" onClick={() => setAsked({ ...asked })}>
+                {t("tryAgain")}
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         {found?.complete && found.total > found.places.length && found.places.length ? (
           <p className="muted">
             {t("alongSome", { shown: found.places.length, total: found.total })}
