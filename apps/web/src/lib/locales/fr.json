@@ -1247,6 +1247,7 @@
   "driveTo": "{duration} en voiture jusqu’à {place}",
   "transferMin": "Correspondance : {min} min",
   "recommendedConnection": "Recommandé",
+  "tripStartPast": "L’heure de départ proposée est passée.",
   "onCallBooking": "Transport à la demande · Réservation généralement nécessaire",
   "checkBooking": "Vérifiez auprès du transporteur si vous devez réserver à l’avance",
   "riskyChange": "Correspondance courte à {stop} ({min} min) : si vous la manquez, vous arrivez {later} plus tard.",

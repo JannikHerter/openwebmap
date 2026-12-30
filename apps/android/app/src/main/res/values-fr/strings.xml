@@ -402,6 +402,7 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="recommendedConnection">Recommandé</string>
+    <string name="tripStartPast">L’heure de départ proposée est passée.</string>
     <string name="onCallBooking">Transport à la demande · Réservation généralement nécessaire</string>
     <string name="checkBooking">Vérifiez auprès du transporteur si vous devez réserver à l’avance</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>

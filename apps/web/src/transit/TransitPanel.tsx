@@ -11,8 +11,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -490,11 +492,13 @@ function IfMissed({
 
 function ItineraryOption({
   itinerary,
+  recommended,
   everyMin,
   selected,
   onSelect,
 }: {
   itinerary: TransitItinerary;
+  recommended: boolean;
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
@@ -519,9 +523,7 @@ function ItineraryOption({
     >
       <span className="itinerary-times">
         {formatSpan(...endsOf(itinerary, zoneAt))}
-        {itinerary.recommended ? (
-          <span className="recommended">{t("recommendedConnection")}</span>
-        ) : null}
+        {recommended ? <span className="recommended">{t("recommendedConnection")}</span> : null}
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
@@ -1238,6 +1240,35 @@ export function RentalResults() {
   );
 }
 
+/** Keep the whole minute shown for the start of the walk, including any live delay.
+ * The passenger may already be travelling. Only retire the recommendation. */
+function usePastStart(start: number | undefined) {
+  const until = start === undefined ? undefined : start - (start % 60_000) + 60_000;
+  const watch = useCallback(
+    (update: () => void) => {
+      if (until === undefined) return () => {};
+      let timer: ReturnType<typeof setTimeout>;
+      const check = () => {
+        clearTimeout(timer);
+        if (document.hidden) return;
+        const left = until - Date.now();
+        if (left > 0) timer = setTimeout(check, Math.min(left, 86_400_000));
+        update();
+      };
+      check();
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("pageshow", check);
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("pageshow", check);
+      };
+    },
+    [until],
+  );
+  return useSyncExternalStore(watch, () => until !== undefined && Date.now() >= until);
+}
+
 /** One list of connections, with those before and after them a tap away. */
 function Connections({
   groups,
@@ -1257,10 +1288,16 @@ function Connections({
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
-  const { rentals } = useAppState();
+  const { rentals, transitTime, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
   const { paging, load, cursors: pages } = usePaging(theirs);
+  const { refresh, locating } = useRefreshRoute();
+  const suggested =
+    rentals || transitTime.time !== undefined
+      ? undefined
+      : groups.find(({ trip }) => trip.recommended);
+  const past = usePastStart(suggested?.trip.start) ? suggested : undefined;
   const cursors = rentals ? undefined : pages;
   // Then every day's connections get its date. (Not for what the other list has: these stay put.)
   const showDates = groups.some(isOtherDay);
@@ -1306,6 +1343,7 @@ function Connections({
               ) : null}
               <ItineraryOption
                 itinerary={group.trip}
+                recommended={!!group.trip.recommended && group !== past}
                 everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                 selected={group === current}
                 onSelect={(e) => {
@@ -1314,6 +1352,19 @@ function Connections({
                 }}
               />
               <JourneyDepartures group={group} />
+              {group === past ? (
+                <div role="status">
+                  {t("tripStartPast")}{" "}
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={locating || routeStatus === "loading"}
+                    onClick={refresh}
+                  >
+                    {t("tripSearchAgain")}
+                  </button>
+                </div>
+              ) : null}
             </li>
           );
         })}
