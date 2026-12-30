@@ -93,6 +93,17 @@ Houses on a street whose second address is the register's, as `compare` counts t
 
 The dump has it only where the house itself has `addr:place`.
 
+In the search (Moonshot 22, 30 December 2026, the same questions before and after), the right house comes first for:
+
+| | Questions | Dump | Without the second address | With it |
+|---|---|---|---|---|
+| Czech addresses from the dump | 1,599 | 97.7 % | 69.7 % | 98.4 % |
+| Czech addresses from our own records | 1,600 | 98.0 % | 98.6 % | 98.5 % |
+| Slovak addresses from the dump | 1,599 | 99.9 % | 99.7 % | 99.7 % |
+| Slovakia's register | 2,000 | 87.3 % | 87.3 % | 87.2 % |
+
+The price is one more record for 1.48 of 3.08 million houses in Czechia and 0.74 of 1.69 million in Slovakia.
+
 ### Who may speak: borders
 
 A house across the road can be in another town, with another postcode. So only witnesses in the same section say something about town, part
