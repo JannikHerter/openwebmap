@@ -1,0 +1,57 @@
+name: Trial - a postcode in two halves before the houses of its numbers
+# Both indexes of the twelve countries (GraphHopper's dumps, our records) with main's search and with the fix, and all of the eval's questions.
+# To run it: change `asked` below, or start an old run again.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-halves.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  OLD: 5e58bc4ec66bcd20398001b9a56c33bc679ac880
+  NEW: 8e06990e0e631a14b159d24b63160833f2f8a9cf
+  RUN: '52623758642'
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.OLD }}", path: old, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", path: new, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: The programs, the indexes and the questions
+        run: |
+          set -o pipefail; mkdir -p index out asked
+          for p in old new; do (cd $p/apps/geocoder && cargo build --release --locked 2>&1 | tail -1); done
+          for i in dump ours; do
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n "final-index-$i" -D "index/$i"
+            gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n "final-questions-$i" -D "asked/$i"
+          done; df -h /
+      - name: The same questions to all four
+        run: |
+          set -o pipefail
+          engines=(); port=2401
+          for i in dump ours; do for p in old new; do
+            $p/apps/geocoder/target/release/geocoder serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i-$p.log" 2>&1 &
+            curl -fsS --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i-$p=http://127.0.0.1:$port"); port=$((port + 1))
+          done; done
+          for q in $(find asked -name '*.jsonl'); do s=$(basename "$q" .jsonl); echo "== $s"; node new/apps/geocoder/eval/run.ts --queries "$q" "${engines[@]}" --by-country --out "out/$s-report.json"; done | tee out/eval.txt
+      - if: always()
+        run: |
+          { echo '```'; cat out/eval.txt || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: address-halves, path: out/, retention-days: 30 }
