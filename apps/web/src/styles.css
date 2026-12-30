@@ -2958,6 +2958,17 @@ details[open] > summary:not(.plain)::after {
     background: none;
   }
 
+  /* The background tint disappears. Keep the selected option solid even when hovered. */
+  .place-results > [role="option"]:hover {
+    outline: 2px dashed CanvasText;
+    outline-offset: -4px;
+  }
+
+  .place-results > [role="option"].active {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
+  }
+
   /* the stop dots match the map's markers: keep their colours */
   .waypoint-dot {
     forced-color-adjust: none;
