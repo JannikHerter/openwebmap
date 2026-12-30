@@ -938,7 +938,7 @@ open class AppFlowTest : AppTest() {
     fun aPlusCodeInSearchIsASpotWhoseCardShowsTheCode() {
         launch()
         // a short code alone needs a spot to be near: the map's, once it has drawn
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        waitForMapCenter()
         // a short code alone is found near the user, with no request; it runs every regex of
         // PlusCode.kt on the device's ICU engine, which differs from the JVM's (a crash once)
         searchAndChoose("F9VQ+93")
@@ -2425,7 +2425,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun carParksShowTheirFreeSpacesInTheListAndOnTheCard() {
         launch()
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        waitForMapCenter()
         tapShortcut(hasText(app.getString(R.string.parking)))
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("liveCount", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -2462,7 +2462,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun gasStationsShowTheirPricesAndTakeAReport() {
         launch()
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        waitForMapCenter()
         tapShortcut(hasText(app.getString(R.string.fuel)))
         waitForTag("categoryResults")
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("fuelPrice", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -2668,7 +2668,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aWordForACategoryInTheSearchOffersThosePlacesNearby() {
         launch()
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        waitForMapCenter()
         compose.onNodeWithTag("searchBar").performClick()
         enterText("searchField", "Tankstelle")
         // first, before the places with the word in their name
@@ -2682,7 +2682,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aKindOfPlaceWithoutAChipListsItsPlacesTooAndATownBesideAWordIsWhereToLook() {
         launch()
-        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        waitForMapCenter()
         val playground = kindWords(app.getString(R.string.languageCode)).phrases["spielplatz"] as PlaceKind
         val name = playground.name(app.getString(R.string.languageCode))
         compose.onNodeWithTag("searchBar").performClick()
@@ -2776,8 +2776,12 @@ open class AppFlowTest : AppTest() {
         }
     }
 
-    @Test
-    fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
+    private fun waitForMapCenter() {
+        val model = vm()
+        compose.waitUntil(15_000) { model.viewCenter != null }
+    }
+
+    private fun launchWithoutLocation() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             app.containerOverride = AppContainer(
                 app,
@@ -2788,6 +2792,36 @@ open class AppFlowTest : AppTest() {
             ).also { it.askForNotifications = false }
         }
         launch()
+    }
+
+    @Test
+    fun nearbyNeedsAnAreaOnTheFirstMapWithoutALocation() {
+        launchWithoutLocation()
+        waitForMapCenter()
+        tapShortcut(hasText(app.getString(R.string.restaurant)))
+        waitForText(app.getString(R.string.nearbyZoomIn))
+        compose.onNodeWithTag("searchThisArea").assertDoesNotExist()
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
+        assertNull(app.container.settings.prefs.value.camera)
+        saveScreen("nearby-area")
+
+        // A zoom button, like a pinch, gives the user control of the camera.
+        val model = vm()
+        compose.runOnIdle { model.zoomBy(1.0) }
+        compose.waitUntil(15_000) { app.container.settings.prefs.value.camera != null }
+        lookAt(COLOGNE)
+        waitForTag("searchThisArea")
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
+        tap("searchThisArea")
+        waitForText("Lunch 2")
+        val asked = fakeHttp().nearbyAsked.first()
+        assertEquals(COLOGNE.lat, asked["lat"]!!.toDouble(), 1e-3)
+        assertEquals(COLOGNE.lon, asked["lon"]!!.toDouble(), 1e-3)
+    }
+
+    @Test
+    fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
+        launchWithoutLocation()
         val vm = vm()
         restaurantsWhileWatchingBerlin(vm)
         waitForText(app.getString(R.string.locationUnavailable))

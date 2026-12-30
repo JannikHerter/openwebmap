@@ -627,6 +627,7 @@
     <string name="nearbyPhotoCredit">Fotos: Wikimedia Commons · Urheber und Lizenzen</string>
     <string name="filterFree">Eintritt frei</string>
     <string name="nearby">In der Nähe</string>
+    <string name="nearbyZoomIn">Zoomen Sie in den Bereich, in dem Sie suchen möchten.</string>
     <string name="nearbyPlace">In der Nähe von %1$s</string>
     <string name="nearbyPin">In der Nähe des markierten Orts</string>
     <string name="open24h">24 Stunden geöffnet</string>

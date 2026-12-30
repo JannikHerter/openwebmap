@@ -332,7 +332,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(servedRegion.value.bounds, 0, animate = false)
+                else controller.fit(servedRegion.value.bounds, 0, animate = false, overview = true)
                 mapReady(controller)
             }
 
@@ -390,7 +390,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 zoom = camera.zoom
                 view = controller.visibleBounds
                 photoArea = streetArea(controller.center, camera.zoom)
-                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
+                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0, controller.showingOverview)
             }
         }
     }
@@ -1188,7 +1188,8 @@ private fun MapEffects(
     LaunchedEffect(c, navigating) {
         if (!navigating) {
             val preview = ui.route?.takeIf { wasNavigating && ui.panel == Panel.DIRECTIONS }
-            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true) else c.resetNorth()
+            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true)
+            else if (!c.showingOverview) c.resetNorth()
         }
         wasNavigating = navigating
     }
