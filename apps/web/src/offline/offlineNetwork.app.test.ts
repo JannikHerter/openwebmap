@@ -143,3 +143,23 @@ test("on mobile data an unfinished area waits for a tap", async () => {
   await waitFor(() => expect(names.size).toBe(0));
   save();
 });
+
+test("the save button and previously saved maps include their own app files in the size", async () => {
+  stubConnection();
+  stubCaches();
+  // A small saved view from before the storage estimate, with only its tile bytes recorded.
+  const area = {
+    id: "station",
+    name: "Köln",
+    bbox: [6.958, 50.941, 6.959, 50.942],
+    minZoom: 10,
+    maxZoom: 15,
+    tiles: 6,
+    bytes: 607653,
+    savedAt: "2026-01-01",
+  };
+  await openApp("/#map=17/50.94673/6.96026", { stored: { "offline-areas": [area] } });
+  await click(button("Settings"));
+  expect(save().textContent).toContain("~6.3 MB");
+  screen.getByText(/~6\.6 MB/);
+});
