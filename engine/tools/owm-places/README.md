@@ -79,14 +79,15 @@ All of Europe (47 extracts of 25 December 2026, without Belarus, Russia and Ukra
 | `join` | 4 min | 3.4 GB |
 | writing the dump (`records <store> -`) | 8 min | 0.7 GB |
 
-That makes 141,785,172 records, 7.0 GB in the store.
+That made 141,785,172 records, 7.0 GB in the store, before Czech and Slovak houses had records of a second address.
 
 ## The dump
 
 It has the format of Photon's dumps, one JSON object per line: a header, the names of the countries, then a line for
 each place with all its records (a house with three numbers has three). An object with two main tags has two lines.
 A Czech or Slovak house on a street mostly has two addresses, "Kopečná 274/36" and "Staré Brno 274" (`Answer::in_place` of the
-address rules), and records of both in its line.
+address rules), and records of both in its line. A Czech one has only the first where neither it nor a house near it says which
+part of the town it is in.
 
 What differs from a downloaded dump:
 
