@@ -516,8 +516,9 @@ class FakeHttp(private val context: Context) : Http {
     override suspend fun send(method: String, path: String, body: String?, bearer: String?, server: String?): HttpResponse {
         delay(30)
         return when {
+            // Three points on the recorded route, in order.
             path == "/tiles/junctions/cycling-13-101.json" ->
-                HttpResponse(200, """{"tile":"cycling-13-101","radiusM":65000,"junctions":[[6.9583,50.9413,"031"],[6.95,50.94,"28"],[6.940605,50.936596,"16"]]}""")
+                HttpResponse(200, """{"tile":"cycling-13-101","radiusM":65000,"junctions":[[6.958223,50.94181,"031"],[6.952654,50.935401,"28"],[6.940819,50.936537,"16"]]}""")
             method == "POST" && path == "/api/places/v1/live" -> {
                 if (liveCreateFails) return HttpResponse(503, "")
                 liveCreated += body.orEmpty()

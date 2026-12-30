@@ -252,6 +252,9 @@ data class Maneuver(
     val isArrival: Boolean get() = type == 4 || type == 5 || type == 6
 }
 
+/** A recorded line, or the numbered junctions to route through in order (web: FollowedTrack). */
+data class FollowedTrack(val points: List<LngLat>, val junctions: Boolean = false)
+
 data class Route(
     val id: String,
     val mode: TravelMode,

@@ -89,6 +89,7 @@ import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.RouteOptions
@@ -3258,7 +3259,7 @@ open class AppFlowTest : AppTest() {
         assertNull(model.ui.value.track)
         compose.onNodeWithTag("trackChoice0").performClick()
         compose.waitUntil(20_000) { model.ui.value.route?.id == "track" }
-        assertEquals(listOf(LngLat(9.0, 48.0), LngLat(9.0, 48.01)), model.ui.value.track)
+        assertEquals(listOf(LngLat(9.0, 48.0), LngLat(9.0, 48.01)), model.ui.value.track?.points)
         waitForText(app.getString(R.string.shareTrackHint))
         assertTrue(app.container.places.places.value.saved.isEmpty())
     }
@@ -3306,7 +3307,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
         assertEquals(Panel.DIRECTIONS, vm.ui.value.panel)
         assertEquals(TravelMode.WALK, vm.prefs.value.mode)
-        assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track)
+        assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track?.points)
         assertTrue(app.container.places.places.value.saved.isEmpty())
         assertNull(vm.fileImport.value)
     }
@@ -3330,7 +3331,7 @@ open class AppFlowTest : AppTest() {
         }
         tap("hikesStage0")
         assertNull(vm.ui.value.gpxPreview)
-        assertEquals(5, vm.ui.value.track?.size)
+        assertEquals(5, vm.ui.value.track?.points?.size)
     }
 
     @Test
@@ -3987,6 +3988,10 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
         assertEquals(app.getString(R.string.junctionN, "31"), vm.ui.value.from?.name)
         assertEquals(app.getString(R.string.junctionN, "16"), vm.ui.value.to?.name)
+        val track = requireNotNull(vm.ui.value.activeTrack)
+        assertTrue(track.junctions)
+        assertEquals(3, track.points.size)
+        assertTrue(snapToLine(requireNotNull(vm.ui.value.route).shape, track.points[1])!!.distanceM <= 25)
     }
 
     @Test
@@ -4069,7 +4074,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(10_000) { vm.ui.value.outing != null }
         assertEquals(ApproachMode.TRANSIT, vm.ui.value.outing?.approach)
         assertEquals(listOf("stop:a", "stop:b"), listOfNotNull(vm.ui.value.from?.id, vm.ui.value.to?.id))
-        assertEquals(5, vm.ui.value.track?.size)
+        assertEquals(5, vm.ui.value.track?.points?.size)
         assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
         assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
         waitForTag("shareTrip")

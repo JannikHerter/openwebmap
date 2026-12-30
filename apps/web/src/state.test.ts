@@ -720,7 +720,7 @@ describe("GPX tracks", () => {
   });
 
   it("is followed while the trip runs between its ends", () => {
-    expect(activeTrack(withTrack)).toBe(track);
+    expect(activeTrack(withTrack)?.points).toBe(track);
   });
   it("stops counting once the trip changes", () => {
     const changed = reducer(withTrack, { type: "setWaypoint", index: 1, place: place(8) });

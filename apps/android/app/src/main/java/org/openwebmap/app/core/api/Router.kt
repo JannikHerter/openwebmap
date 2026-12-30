@@ -47,8 +47,10 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.inClosedArea
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.geo.trackShape
 import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.importer.MAX_TRACK_M
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
 import org.openwebmap.app.core.model.CongestionSpan
@@ -1084,6 +1086,38 @@ data class ModeTime(val seconds: Double, val missed: List<Int> = emptyList())
 
 internal fun Route.modeTime(points: List<LngLat>) = ModeTime(timeS, missedStops(this, points).map { it.index })
 
+/** A sign may be on the other side of a junction from the cycle lane. */
+private const val JUNCTION_TOLERANCE_M = 25.0
+
+/** Take the first pass within reach. On a loop a later pass can come even closer. */
+private fun junctionDistances(points: List<LngLat>, trip: VTrip): List<Double> {
+    val leg = trip.legs.singleOrNull()?.takeIf { it.maneuvers.isNotEmpty() && it.points.size >= 2 }
+        ?: throw RoutingException("Incomplete junction route", noRoute = true)
+    val line = leg.points
+    var segment = 0
+    var from = 0.0
+    return points.mapIndexed { i, point ->
+        if (i == 0) return@mapIndexed distanceM(point, line.first())
+        if (i == points.lastIndex) return@mapIndexed distanceM(point, line.last())
+        while (segment < line.lastIndex) {
+            val snap = snapToLine(line.subList(segment, segment + 2), point, from)
+            if (snap != null && snap.distanceM <= JUNCTION_TOLERANCE_M) {
+                from = snap.alongM // another number can be on the same segment
+                return@mapIndexed snap.distanceM
+            }
+            segment++
+            from = 0.0
+        }
+        Double.POSITIVE_INFINITY
+    }
+}
+
+private fun turnsBack(before: List<LngLat>, after: List<LngLat>): Boolean {
+    val from = before.lastOrNull { distanceM(it, before.last()) > 1 }
+    val to = after.firstOrNull { distanceM(it, after.first()) > 1 }
+    return from != null && to != null && distanceM(from, to) <= 1
+}
+
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
 
@@ -1138,6 +1172,8 @@ class Router(
      */
     private enum class Purpose(val serverOnly: Boolean = false, val estimate: Boolean = false, val speculative: Boolean = false) {
         DIRECTIONS,
+        /** Keep the turn at each numbered junction in one continuous leg. */
+        JUNCTIONS,
         /** The driver left the route and waits for this one alone. */
         REROUTE,
         MODE_TIME(estimate = true, speculative = true),
@@ -1217,7 +1253,7 @@ class Router(
                             // stops are stops: a leg ends there, and turning round is allowed
                             // (a stop in a dead end). Valhalla's "break_through" makes the leg
                             // but forbids the U-turn
-                            put("type", "break")
+                            put("type", if (purpose == Purpose.JUNCTIONS && i > 0 && i < waypoints.lastIndex) "via" else "break")
                             // the clock of the next leg moves on by it: that leg gets the usual
                             // traffic of then, and today's jams fade out as they do along a long
                             // drive (Valhalla: within an hour)
@@ -1326,7 +1362,7 @@ class Router(
             }
             return (detour ?: through).copy(passesClosure = true)
         }
-        if (data.error_code == 442 && mode == TravelMode.CAR) {
+        if (data.error_code == 442 && mode == TravelMode.CAR && purpose != Purpose.JUNCTIONS) {
             suspend fun again(withTime: Boolean, stops: List<Int> = nearby, closures: Boolean = throughClosures, retry: Boolean = false) = try {
                 request(
                     waypoints, mode, options, live, alternates, timed = withTime, headingDeg = headingDeg, exclude = exclude, purpose = purpose,
@@ -1382,7 +1418,9 @@ class Router(
                 tooFar = data.error_code == 154,
             )
         }
-        val missed = missedBy(waypoints, data.trip)
+        val missed = if (purpose == Purpose.JUNCTIONS) junctionDistances(waypoints, data.trip) else missedBy(waypoints, data.trip)
+        if (purpose == Purpose.JUNCTIONS && missed.any { it > JUNCTION_TOLERANCE_M })
+            throw RoutingException("Missed junction", noRoute = true)
         // The same closure can also come back as a route from the far side of it, without a word:
         // the router moves a stop that hardly any roads can be reached from to the nearest road
         // that leads on. (The phone's own router knows no live closures.)
@@ -1433,7 +1471,8 @@ class Router(
                 val next = routeDetail(res.local) {
                     try {
                         request(waypoints, mode, options, live, alternates, headingDeg = headingDeg,
-                            exclude = spots.take(MAX_EXCLUDED), planned = planned, elevation = elevation, maxBusyRoads = 0, underway = underway)
+                            exclude = spots.take(MAX_EXCLUDED), planned = planned, elevation = elevation, maxBusyRoads = 0, underway = underway,
+                            purpose = purpose)
                     } catch (e: RoutingException) {
                         // no way round is an answer too
                         if (e.noRoute) VResponse() else throw e
@@ -2409,6 +2448,56 @@ class Router(
     }
 
     /**
+     * Directions through the numbers themselves (web: fetchJunctionRoute). "via" allows a U-turn
+     * and keeps its instruction. Matching a line again can cut off the whole trip up a spur.
+     * Valhalla takes ten locations at a time, sharing the last with the next request.
+     */
+    suspend fun junctionRoute(points: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
+        suspend fun plan(avoid: List<LngLat>): Route = coroutineScope {
+            val parts = buildList {
+                var i = 0
+                while (i < points.lastIndex) {
+                    var end = minOf(i + 9, points.lastIndex)
+                    // Move a break up to three numbers earlier, at most seven requests for 40 numbers.
+                    if (end < points.lastIndex) {
+                        while (end > i + 6 && avoid.any { distanceM(it, points[end]) <= JUNCTION_TOLERANCE_M }) end--
+                    }
+                    val section = points.subList(i, end + 1)
+                    add(async {
+                        request(section, mode, options, live = false, alternates = 0, timed = false, purpose = Purpose.JUNCTIONS, elevation = true)
+                    })
+                    i = end
+                }
+            }.awaitAll()
+            val trips = parts.map { it.trip ?: throw RoutingException("No junction route", noRoute = true) }
+            val lines = trips.map { it.legs.single().points }
+            val joins = lines.zipWithNext()
+            val gap = joins.any { (a, b) -> distanceM(a.last(), b.first()) > 1 }
+            if (avoid.isEmpty() && (gap || joins.any { (a, b) -> turnsBack(a, b) })) {
+                // Retry once, keeping the old breaks and the other reversals inside a request.
+                val breaks = lines.flatMapIndexed { part, line ->
+                    line.filterIndexed { i, _ ->
+                        if (i == line.lastIndex) part < lines.lastIndex
+                        else i > 0 && distanceM(line[i - 1], line[i + 1]) <= 1
+                    }
+                }
+                try {
+                    return@coroutineScope plan(breaks)
+                } catch (e: RoutingException) {
+                    // A connected ride still has the next section's departure instruction.
+                    if (gap) throw e
+                }
+            }
+            if (gap) throw RoutingException("Disconnected junction route", noRoute = true)
+            if (lines.sumOf { lineLength(it) } > MAX_TRACK_M)
+                throw RoutingException("Junction route exceeds limit: ${MAX_TRACK_M.toInt()} meters", tooFar = true)
+            val route = toRoute(joinTrips(trips), "track", mode, costingFor(mode, options), arriveAtStop)
+            return@coroutineScope route.copy(onPhone = parts.any { it.local })
+        }
+        return plan(emptyList())
+    }
+
+    /**
      * The roads along an imported track (map matching; web: valhalla.ts `fetchTrackRoute`). Long
      * tracks are thinned for the request.
      */
@@ -2501,6 +2590,10 @@ class Router(
             trips += trip
         }
         if (straight.isNotEmpty()) failed()
+        return joinTrips(trips)
+    }
+
+    private fun joinTrips(trips: List<VTrip>): VTrip {
         return VTrip(
             trips.flatMap { it.legs },
             VSummary(

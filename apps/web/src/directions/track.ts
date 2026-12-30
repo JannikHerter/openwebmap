@@ -67,6 +67,10 @@ export async function connectTrace(
     previous = trip;
   }
   if (straight.length) return;
+  return joinTrips(trips);
+}
+
+export function joinTrips(trips: ValhallaTrip[]): ValhallaTrip {
   return {
     legs: trips.flatMap((t) => t.legs),
     summary: {
