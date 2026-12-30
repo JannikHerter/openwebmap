@@ -1827,7 +1827,10 @@ class RouterTest {
             router.departureDuration(listOf(ehrenfeld, dom, messe), options, at, nearby = listOf(2))
         }
         assertEquals(listOf(ten + 1_800_000, ten + 3_600_000, ten + 7_200_000), times.keys.toList())
-        assertEquals(listOf(450.0, null, 520.0), times.values.toList())
+        assertEquals(
+            listOf(DepartureEstimate.Duration(450.0), DepartureEstimate.Unavailable, DepartureEstimate.Duration(520.0)),
+            times.values.toList(),
+        )
         assertEquals(3, http.requests.size)
         for (request in routeRequests()) {
             assertEquals(3, request.json["locations"]!!.jsonArray.size)
@@ -1838,6 +1841,17 @@ class RouterTest {
             assertEquals("none", request.json["directions_type"].text)
             assertNull(request.json["alternates"])
         }
+    }
+
+    @Test
+    fun `a timed out departure can be retried and cancelling the comparison still cancels it`() = runTest {
+        val points = listOf(ehrenfeld, messe)
+        http.on("/api/route/route") { awaitCancellation() }
+        assertEquals(DepartureEstimate.Failed, router.departureDuration(points, RouteOptions(), ten))
+        http.on("/api/route/route") { throw CancellationException("server changed") }
+        val failure = runCatching { router.departureDuration(points, RouteOptions(), ten) }.exceptionOrNull()
+        assertEquals("server changed", (failure as? CancellationException)?.message)
+        assertEquals(2, http.requests.size)
     }
 
     @Test

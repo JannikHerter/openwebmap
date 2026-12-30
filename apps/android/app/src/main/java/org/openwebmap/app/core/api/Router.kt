@@ -944,6 +944,13 @@ fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(T
 
 internal fun laterDepartureTimes(fromMs: Long): List<Long> = listOf(30, 60, 120).map { fromMs + it * 60_000L }
 
+/** Only a failed lookup is worth asking for again. */
+sealed interface DepartureEstimate {
+    data class Duration(val seconds: Double) : DepartureEstimate
+    data object Unavailable : DepartureEstimate
+    data object Failed : DepartureEstimate
+}
+
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
  * destination for an arrival, whatever zone the phone is in.
@@ -1915,20 +1922,26 @@ class Router(
     }
 
     /**
-     * One summary for Steps. A missing time leaves a gap in the comparison.
+     * One summary for Steps. Keep the router's answer even when it found no route.
      * `nearby`: the selected route's stops on a road nearby, the later trips' too. `waitsS`: the
      * seconds at its stops, not part of the times.
      */
     suspend fun departureDuration(
         waypoints: List<LngLat>, options: RouteOptions, atMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
-    ): Double? {
+    ): DepartureEstimate {
         require(options.canCompareDepartures())
         return routeDetail {
-            request(
-                waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
-                planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
-            ).takeUnless { it.local }?.trip?.summary?.time
-        }
+            try {
+                val route = request(
+                    waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
+                    planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
+                )
+                route.takeUnless { it.local }?.trip?.summary?.time?.let { DepartureEstimate.Duration(it) }
+            } catch (e: RoutingException) {
+                if (!e.noRoute && !e.tooFar) throw e
+                DepartureEstimate.Unavailable
+            }
+        } ?: DepartureEstimate.Failed
     }
 
     /**

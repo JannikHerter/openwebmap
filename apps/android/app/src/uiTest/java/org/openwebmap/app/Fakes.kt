@@ -457,8 +457,9 @@ class FakeHttp(private val context: Context) : Http {
     /** While set, the router's answers wait for it: a test looks at the screen meanwhile. */
     @Volatile
     var routesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    /** A test can hold a request or answer it. Null uses the recorded route. */
     @Volatile
-    var beforeRouteReply: (suspend (String) -> Unit)? = null
+    var routeReply: (suspend (String) -> HttpResponse?)? = null
     @Volatile
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
@@ -549,7 +550,7 @@ class FakeHttp(private val context: Context) : Http {
         delay(if (path == "/api/route/route") 300 else 30)
         if (path == "/api/route/route") {
             routesHeld?.await()
-            beforeRouteReply?.invoke(body)
+            routeReply?.invoke(body)?.let { return it }
             if ("\"costing\":\"bicycle\"" in body && "\"directions_type\":\"none\"" in body) bikeEstimateHeld?.await()
         }
         if (path == "/api/route/trace_attributes" && "\"edge.speed_limit\"" in body) limitsHeld?.let {
