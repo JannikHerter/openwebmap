@@ -108,6 +108,10 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Dp
@@ -185,6 +189,7 @@ import org.openwebmap.app.uitest.JvmComposeRule
 import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
@@ -3408,6 +3413,30 @@ open class AppFlowTest : AppTest() {
         assertEquals(listOf(LngLat(6.9583, 50.9413), LngLat(6.940605, 50.936596)), vm.ui.value.track?.points)
         assertTrue(app.container.places.places.value.saved.isEmpty())
         assertNull(vm.fileImport.value)
+    }
+
+    @Test
+    @Config(qualifiers = "w660dp-h320dp-land-mdpi")
+    fun aShortTrackCanBePickedBelowTheLengthWarningInLandscape() {
+        RuntimeEnvironment.setFontScale(1.5f)
+        launch()
+        val vm = vm()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        pickDocument("importPlaces", "mixed-tracks.gpx")
+        waitForTag("trackPreview")
+        tap("trackDirections")
+        waitForText(app.getString(R.string.importTracks))
+        compose.onNodeWithText(app.getString(R.string.walk)).assertIsDisplayed().performTouchInput { click() }
+        // With only the tracks scrolling, the warning left a 2 dp strip to swipe on.
+        compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performTouchInput { swipeUp() }
+        compose.onNodeWithTag("trackError").assertIsDisplayed()
+        compose.onNodeWithTag("trackChoice0").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithTag("trackChoice1").assertIsDisplayed().assertTextContains("Day trip", substring = true)
+            .performTouchInput { click() }
+        compose.waitUntil(20_000) { vm.ui.value.route?.id == "track" }
+        assertEquals(TravelMode.WALK, vm.prefs.value.mode)
+        assertEquals(listOf(LngLat(5.12, 52.09), LngLat(5.125, 52.105), LngLat(5.13, 52.12)), vm.ui.value.track?.points)
     }
 
     @Test
