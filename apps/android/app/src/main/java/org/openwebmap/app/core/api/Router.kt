@@ -453,19 +453,24 @@ fun climb(heights: List<Double>, thresholdM: Double = 3.0): Pair<Int, Int> {
 }
 
 internal fun toElevation(trip: VTrip): ElevationProfile? {
+    val total = trip.summary.length * 1000
+    if (total <= 0) return null
     val distances = ArrayList<Double>()
     val heights = ArrayList<Double>()
     var offset = 0.0
-    for (leg in trip.legs) {
+    for ((index, leg) in trip.legs.withIndex()) {
         val interval = leg.elevation_interval ?: ELEVATION_INTERVAL_M
         val samples = leg.elevation
         // -500 (or less) = no elevation data for that point
         if (samples.isNullOrEmpty() || samples.any { !(it > -400) }) return null
+        // The last sample is at the stop, often less than a full interval away. The trip
+        // total and the individual leg lengths can round separately.
+        val end = if (index == trip.legs.lastIndex) total else minOf(total, offset + (leg.summary?.length ?: 0.0) * 1000)
         samples.forEachIndexed { i, h ->
-            distances += offset + i * interval
+            distances += if (i == samples.lastIndex) end else minOf(end, offset + i * interval)
             heights += h
         }
-        offset += (leg.summary?.length ?: 0.0) * 1000
+        offset = end
     }
     if (heights.size < 2) return null
     // spikes (a bridge over a valley reads as the valley floor) and noise on flat land would
