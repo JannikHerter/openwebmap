@@ -151,6 +151,11 @@ test("the layers of our own servers are drawn", {
     await drawn(page, "owm-indoor-fill");
     const floors = page.getByRole("group", { name: "Floor" }).getByRole("button");
     await expect.poll(() => floors.count()).toBeGreaterThan(1);
+    // On a phone the expanded legends used to intercept taps on every floor.
+    await page.setViewportSize({ width: 390, height: 765 });
+    await expect(page.getByRole("region", { name: "Public transport" })).toBeVisible();
+    await floors.first().click();
+    await expect(floors.first()).toHaveAttribute("aria-pressed", "true");
   });
 });
 

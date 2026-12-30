@@ -372,6 +372,8 @@ function observeSheet() {
       document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
       document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
     );
+    // The floor picker and the legends beside it share this space with the map buttons.
+    root.style.setProperty("--map-top", `${Math.ceil(top)}px`);
     const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
     root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
     root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
