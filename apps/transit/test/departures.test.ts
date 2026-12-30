@@ -232,6 +232,77 @@ describe("station departures", () => {
     expect(await board(delfi, swiss)).toEqual([once]);
   });
 
+  it("keeps the same passenger name and line filter when different files win at Salzburg", async () => {
+    const here = {
+      lat: 47.813,
+      lon: 13.046,
+      scheduledArrival: "2026-12-31T14:53:00Z",
+      scheduledDeparture: "2026-12-31T15:00:00Z",
+    };
+    const oebb = {
+      mode: "LONG_DISTANCE",
+      realTime: false,
+      tripId: "20261231_12:30_at-oebb_46",
+      headsign: "München Hauptbahnhof",
+      routeShortName: "",
+      displayName: "EC 114",
+      tripShortName: "EC 114",
+      tripFrom: { name: "Jesenice", lat: 46.436, lon: 14.055 },
+      tripTo: { name: "Freilassing Bahnhof", lat: 47.837, lon: 12.977 },
+      place: { ...here, stopId: "at-oebb_at:45:50002:0:5" },
+    };
+    const out = {
+      ...oebb,
+      tripId: "20261231_16:00_de_3532965619",
+      routeShortName: "62",
+      displayName: "62",
+      tripShortName: "000114",
+      headsign: "München Hbf",
+      tripFrom: { name: "Salzburg Hbf", lat: 47.813, lon: 13.046 },
+      tripTo: { name: "München Hbf", lat: 48.14, lon: 11.557 },
+      place: { ...here, stopId: "de_at:45:50002" },
+    };
+    const incoming = {
+      ...out,
+      tripId: "20261231_12:40_de_3532976492",
+      tripFrom: { name: "Villach Hbf", lat: 46.619, lon: 13.849 },
+      tripTo: out.tripFrom,
+      headsign: "Salzburg Hbf",
+    };
+    // Both apps group "EC 114" under "EC" only if the trip number itself is numeric.
+    expect(await arrivals(incoming, oebb)).toEqual([{ ...oebb, tripShortName: "114" }]);
+    const once = { ...out, displayName: "EC 114", tripFrom: oebb.tripFrom };
+    expect(await board(oebb, out)).toEqual([once]);
+    expect(await board(out, oebb)).toEqual([once]);
+    expect(await board(out)).toEqual([out]);
+    // A numbered line and a class inferred from a line code don't supply the train's name.
+    for (const line of ["IC 21", "190A"]) {
+      const copy = { ...oebb, displayName: line, routeShortName: line, tripShortName: "114" };
+      expect(await board(out, copy)).toEqual([{ ...out, tripFrom: oebb.tripFrom }]);
+    }
+    // The files disagree on the class: don't pick one by order.
+    const other = {
+      ...oebb,
+      displayName: "IC 114",
+      tripShortName: "114",
+      place: { ...here, stopId: "si_1" },
+    };
+    expect(await board(out, oebb, other)).toEqual([{ ...out, tripFrom: oebb.tripFrom }]);
+  });
+
+  it("shows a train's number beside a bare class, without replacing an explicit name", async () => {
+    const ec = {
+      ...delfi,
+      mode: "LONG_DISTANCE",
+      displayName: "EC",
+      routeShortName: "EC",
+      tripShortName: "000115",
+    };
+    const ice = { ...delfi, displayName: "43", routeShortName: "43", tripShortName: "000104" };
+    const line = { ...ec, displayName: "IC 21", routeShortName: "IC 21", tripShortName: "000663" };
+    expect(await board(ec, ice, line)).toEqual([{ ...ec, displayName: "EC 115" }, ice, line]);
+  });
+
   it("knows a train whose number is only its line's name", async () => {
     // Malmö: Sweden's file has the train to Hamburg as line "391" of "SJ", without a number
     const { tripShortName: _, ...train } = { ...delfi, place: { ...delfi.place, stopId: "se_1" } };

@@ -1,4 +1,5 @@
 import { distanceM, type LatLon } from "./geo.ts";
+import { trainName } from "./names.ts";
 
 /** Fields of a MOTIS stop time used to recognise two listings of one train. */
 export interface StopTime {
@@ -301,6 +302,12 @@ function replace(
 ) {
   for (const l of group) instead.set(l.row, undefined);
   const row = merged(kept, goal, start(group), group);
+  // The file that goes further may have only a line number ("62"), the other "EC 114".
+  if (kept.far && LINE_NUMBER.test(row.displayName ?? "")) {
+    const names = new Set(group.flatMap((l) => trainName(l.row) ?? []));
+    const [name] = names;
+    if (names.size === 1 && name) row.displayName = name;
+  }
   if (headsign && !samePlace(headsign, row.headsign)) row.headsign = headsign;
   instead.set(kept.row, row);
 }
@@ -450,7 +457,8 @@ function hasPart(part: Listing, row: Listing): boolean {
 }
 
 /** The line's own number in the file ("27", "12N"), not the name on the train ("RJ"). */
-const numbered = (s: StopTime) => /^\d+[A-Z]?$/.test(s.routeShortName ?? "");
+const LINE_NUMBER = /^\d+[A-Z]?$/;
+const numbered = (s: StopTime) => LINE_NUMBER.test(s.routeShortName ?? "");
 
 /**
  * DELFI has long-distance trains twice: "RJ" 174 Štúrovo – Děčín, on to Kiel, and "27" 174 Kúty – Děčín. The second, by the

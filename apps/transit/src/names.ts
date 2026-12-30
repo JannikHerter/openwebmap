@@ -17,6 +17,7 @@ const PRODUCT = /StopPoint:OCE(ICE|OUIGO|Train)-/;
 export interface Named {
   mode: string;
   displayName?: string;
+  routeShortName?: string;
   tripShortName?: string;
   agencyName?: string;
   /** a leg's first stop */
@@ -40,6 +41,17 @@ const TRAIN_AS_LINE = /^[A-Z]{2,4} [1-9]\d+$/;
 const REGIONAL_AS_LINE = /^[A-Z]{2,4} [1-9]\d{2,}$/;
 const REGIONAL = new Set(["REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "SUBURBAN"]);
 
+/** Bare classes on station boards ("EC" in DELFI). Other short names can be lines. */
+const BOARD_TRAIN = /^(?:EC|ECE|IC|ICE|RJ|RJX|NJ|EN|TGV)(?: ([1-9]\d*))?$/i;
+
+/** The name of this particular train, not a numbered line like "IC 21" for train 663. */
+export function trainName(row: Named): string | undefined {
+  // Don't pass on a class inferred below from a line code.
+  if (LINE_CODE.test(row.routeShortName ?? "")) return;
+  const number = row.displayName?.match(BOARD_TRAIN)?.[1];
+  if (number && number === row.tripShortName?.replace(/^0+/, "")) return row.displayName;
+}
+
 /**
  * "TGV 6607" instead of "601A": what stands on the ticket and on the station's boards. The train is
  * known by its number, as the apps show "ICE 104" for DELFI's. Here and not in the apps, so that
@@ -62,7 +74,13 @@ export function nameTrains(rows: Iterable<Named>): void {
         ? REGIONAL_AS_LINE
         : undefined;
     if (!row.tripShortName && named?.test(line)) row.tripShortName = line;
+    // A board's line filter groups "EC 114" with "EC 115" only when the number is separate.
     const number = row.tripShortName?.match(/^0*([1-9]\d*)$/)?.[1];
+    const train = row.place && CLASS[row.mode] && line.match(BOARD_TRAIN);
+    if (train) {
+      if (train[1] && row.tripShortName === line) row.tripShortName = train[1];
+      if (!train[1] && number) row.displayName = `${line} ${number}`;
+    }
     const stopId = (row.from ?? row.place)?.stopId;
     const product = stopId?.match(PRODUCT)?.[1]?.replace("Train", "OUIGO");
     const cls = CLASS[row.mode] && (product ?? CLASS[row.mode]);
