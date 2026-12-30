@@ -338,6 +338,18 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `the last road leads to the destination but only reaching it says arrived`() = navTest {
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(totalM - 40)))
+        assertFalse(state.arrived)
+        assertEquals("Destination", state.progress?.next?.instruction)
+        assertTrue(voice.texts.isEmpty())
+        session.onFix(fix(route.shape.last()))
+        assertTrue(state.arrived)
+        assertEquals(listOf("You have arrived"), voice.texts)
+    }
+
+    @Test
     fun `when the path ends below the summit the voice says how far short it is`() = navTest {
         val valley = LngLat(11.0447, 47.4577)
         val end = LngLat(11.0, 47.43)
@@ -357,11 +369,11 @@ class NavigationSessionTest {
         session.onFix(fix(LngLat(11.0012, 47.43075)))
         assertEquals("Turn left.", voice.texts.last())
         session.onFix(fix(LngLat(11.0004, 47.43025)))
-        val approach = state.progress?.next?.instruction
+        assertEquals("End of route", state.progress?.next?.instruction)
+        assertEquals("End of route", voice.texts.last())
         session.onFix(fix(end))
         assertTrue(state.arrived)
         assertEquals("The route ends 1.5 kilometres from the destination.", voice.texts.last())
-        assertEquals("End of route", approach)
         assertNull(state.arrivalSide)
         assertFalse(voice.texts.any { "arrived" in it })
     }
@@ -486,8 +498,7 @@ class NavigationSessionTest {
         assertEquals(1, said.count { it == "Stop reached: Hauptbahnhof" })
         // the end of the first leg is not "You have arrived at your destination"
         assertEquals(1, said.count { it == "Arrive at stop 1" })
-        assertEquals(1, said.count { it == "You have arrived at your destination." })
-        assertTrue(said.indexOf("Stop reached: Hauptbahnhof") < said.indexOf("You have arrived at your destination."))
+        assertEquals(listOf("You have arrived"), said.filter { it.startsWith("You have arrived") })
         assertEquals("You have arrived", said.last())
         // not arrived at the stop
         val atStop = states.first { s -> s.progress?.let { it.next?.stop == 1 && it.distanceToNextM < 30 } == true }

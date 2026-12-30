@@ -324,15 +324,22 @@ internal fun Route.destinationGapM(destination: Place?): Double? {
 // Give the phone, notification, car and voice the same neutral step on approach.
 private fun Route.guidanceSteps(destination: Place?, strings: AppStrings): List<Maneuver> {
     val last = maneuvers.lastOrNull() ?: return maneuvers
-    if (!last.isArrival || destinationGapM(destination) == null) return maneuvers
-    return maneuvers.mapIndexed { i, step ->
-        when (i) {
-            // The previous spoken prompt can already include "Then you will arrive".
-            maneuvers.lastIndex - 1 -> step.copy(verbalPre = step.verbalAlert)
-            maneuvers.lastIndex -> step.copy(type = 4, instruction = strings.routeEnd, verbalPre = null, verbalAlert = null)
-            else -> step
+    if (!last.isArrival) return maneuvers
+    val steps = maneuvers.toMutableList()
+    if (destinationGapM(destination) != null) {
+        // The previous spoken prompt can already include "Then you will arrive".
+        val before = steps.lastIndex - 1
+        steps.getOrNull(before)?.let { steps[before] = it.copy(verbalPre = it.verbalAlert) }
+        steps[steps.lastIndex] = last.copy(type = 4, instruction = strings.routeEnd, verbalPre = null, verbalAlert = null)
+    } else {
+        val label = when (last.type) {
+            5 -> "${strings.destination} ${strings.destinationRight}"
+            6 -> "${strings.destination} ${strings.destinationLeft}"
+            else -> strings.destination
         }
+        steps[steps.lastIndex] = last.copy(instruction = label, verbalPre = null)
     }
+    return steps
 }
 
 enum class Side { LEFT, RIGHT }
@@ -767,7 +774,7 @@ class NavigationSession(
         // (not from a fix as vague as the route is wide: it may lie on the way back, or 100 m
         // ahead, and a turn said early is not said again when the car gets there)
         if (guided && accuracy < OFF_ROUTE_M) {
-            announceManeuver(route, progress, fix, s.landmark)
+            announceManeuver(s, progress, fix)
             announceTraffic(shown, progress)
         }
         // said also from a car park beside the route; queued behind a turn prompt of this
@@ -944,7 +951,8 @@ class NavigationSession(
         )
     }
 
-    private fun announceManeuver(route: Route, progress: Progress, fix: Fix, landmark: String?) {
+    private fun announceManeuver(state: NavState, progress: Progress, fix: Fix) {
+        val route = state.route
         val next = progress.next ?: return
         val d = progress.distanceToNextM
         val speed = fix.speedMps ?: 13.0
@@ -954,8 +962,10 @@ class NavigationSession(
         val interrupt = !queueTurns
         if (d < max(60.0, speed * 7) && spoken.add("$key:pre")) {
             spoken.add("$key:alert")
+            // Keep side, stop and "End of route" cues. Arrival needs a confirmed fix.
+            if (next.type == 4 && next.stop == null && state.destinationGapM == null) return
             val text = withOneLanguage(next.verbalPre ?: next.instruction, next.streetNames, strings.language)
-            say(withLandmark(spokenInstruction(tidyInstruction(text, strings.language), strings), landmark, strings::landmarkSpoken), interrupt)
+            say(withLandmark(spokenInstruction(tidyInstruction(text, strings.language), strings), state.landmark, strings::landmarkSpoken), interrupt)
         } else if (d < earlyPromptM(speed) && d > 150 && spoken.add("$key:alert")) {
             // the early prompt says how far: the same words as at the turn could make drivers
             // turn into an earlier street

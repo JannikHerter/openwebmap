@@ -134,26 +134,41 @@ type Guidance = Pick<
   | "trafficIncomplete"
 >;
 
-// The router may name a side of the road, and join the arrival to the previous turn's
-// spoken prompt. Its alert says just that turn, with the names prepared for speech.
-function guidanceSteps(route: Route): Guidance {
-  if (!isArrival(route.maneuvers.at(-1)?.type ?? 0)) return route;
-  const last = route.maneuvers.length - 1;
-  const maneuvers = route.maneuvers.map((step, i) => {
-    if (i === last - 1) return { ...step, verbalPre: step.verbalAlert ?? step.instruction };
-    if (i !== last) return step;
-    const end = { ...step, type: 4, instruction: tSpeech("routeEnd") };
-    delete end.verbalPre;
+function destinationSide(type: number | undefined) {
+  return type === 5 ? "destinationRight" : type === 6 ? "destinationLeft" : undefined;
+}
+
+// The final road can be kilometres long. Label the destination until a fix confirms arrival.
+function guidanceSteps(route: Route, endsShort: boolean): Guidance {
+  const arrival = route.maneuvers.at(-1);
+  if (!arrival || !isArrival(arrival.type)) return route;
+  const maneuvers = route.maneuvers.slice();
+  const end = { ...arrival };
+  delete end.verbalPre;
+  if (endsShort) {
+    // The router may name a side and join the arrival to the previous spoken turn.
+    // Its alert says just that turn, with the names prepared for speech.
+    const before = maneuvers.at(-2);
+    if (before)
+      maneuvers[maneuvers.length - 2] = {
+        ...before,
+        verbalPre: before.verbalAlert ?? before.instruction,
+      };
+    end.type = 4;
+    end.instruction = tSpeech("routeEnd");
     delete end.verbalAlert;
-    return end;
-  });
+  } else {
+    const side = destinationSide(end.type);
+    end.instruction = side ? `${tSpeech("to")} ${tSpeech(side)}` : tSpeech("to");
+  }
+  maneuvers[maneuvers.length - 1] = end;
   return { ...route, maneuvers };
 }
 
 function useGuidance(selected: Route | undefined, endsShort: boolean): Guidance | undefined {
   // biome-ignore lint/correctness/useExhaustiveDependencies: compare only the fields of Guidance
   return useMemo(
-    () => (selected && endsShort ? guidanceSteps(selected) : selected),
+    () => selected && guidanceSteps(selected, endsShort),
     [
       endsShort,
       selected?.id,
@@ -1035,14 +1050,12 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   const landmark = useLandmark(map, route, progress?.nextIndex);
   const landmarkRef = useRef(landmark);
   landmarkRef.current = landmark;
-  const lastManeuver = route?.maneuvers[route.maneuvers.length - 1];
-  const arrivalSide =
-    lastManeuver?.type === 5 ? "right" : lastManeuver?.type === 6 ? "left" : undefined;
+  const arrivalSide = destinationSide(route?.maneuvers.at(-1)?.type);
 
   // voice prompts
   useEffect(() => {
     // Keep the first prompt available while the browser is still loading voices.
-    if (!progress?.next || !route || !voice) return;
+    if (!progress?.next || !route || arrivedOn === route || !voice) return;
     // Only on the route, and not while a new one is asked for (a detour may cross the old
     // route): there the progress is the nearest spot on a road the car is not on, and its
     // next turn is not one to say on this one (the same for stops and traffic).
@@ -1058,6 +1071,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     if (distanceToNext < Math.max(60, speed * 7) && !spoken.current.has(`${key}:pre`)) {
       spoken.current.add(`${key}:pre`);
       spoken.current.add(`${key}:alert`);
+      // Keep side, stop and "End of route" cues. Arrival needs a confirmed fix.
+      if (next.type === 4 && next.stop === undefined && !endsShort) return;
       const text = withOneLanguage(
         next.verbalPre ?? next.instruction,
         next.streetNames,
@@ -1078,7 +1093,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       // into an earlier street
       speak(alert && withDistance(alert, distanceToNext, units), speech.current, { interrupt });
     }
-  }, [progress, route, fix, routeStatus, voice, units]);
+  }, [progress, route, fix, routeStatus, arrivedOn, endsShort, voice, units]);
 
   // As on Android, warn when the only route back takes a restricted or closed road.
   useEffect(() => {
@@ -1595,16 +1610,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
               </div>
               {destination ? (
                 <div className="nav-sub">
-                  {[
-                    destination.name,
-                    arrivalSide === "right"
-                      ? t("destinationRight")
-                      : arrivalSide === "left"
-                        ? t("destinationLeft")
-                        : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {[destination.name, arrivalSide && t(arrivalSide)].filter(Boolean).join(" · ")}
                 </div>
               ) : null}
               {destination && !endsShort ? (

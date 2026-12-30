@@ -109,6 +109,9 @@ class NavigationScreenTest : CarTest() {
         val screen = navigating()
         // by way of the route's middle: a position is looked for near the last one on the route
         driveTo(state.route.shape[state.route.shape.size / 2])
+        // Just onto Pfeilstraße, about 33 m before the destination.
+        driveTo(state.route.shape[162])
+        assertEquals("Destination on the left", screen.routing().currentStep!!.cue.toString())
         driveTo(state.route.shape.last(), speedMps = 2.0)
         assertTrue(state.arrived)
         val message = screen.message()

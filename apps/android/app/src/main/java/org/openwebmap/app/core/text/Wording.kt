@@ -33,6 +33,9 @@ interface AppStrings {
     /** "Route from your location…": the first route from where the car is, for a trip planned from elsewhere. */
     val routeFromHere: String
     val arrived: String
+    val destination: String
+    val destinationRight: String
+    val destinationLeft: String
     val routeEnd: String
     fun routeEndsShort(distance: String): String
     val closedAheadSpoken: String
