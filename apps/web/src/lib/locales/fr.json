@@ -1274,6 +1274,8 @@
   "transitNoStops": "Les itinéraires en transports en commun vont du départ à la destination ; les étapes sont ignorées.",
   "earlierConnections": "Correspondances plus tôt",
   "laterConnections": "Correspondances plus tard",
+  "transitPageError": "Impossible de charger d’autres correspondances. Réessayez.",
+  "transitPageEmpty": "Aucune nouvelle correspondance trouvée pour cette plage horaire.",
   "departures": "Départs",
   "journeyTimes": "Trajet complet · {times}",
   "noDepartures": "Aucun départ dans les prochaines heures.",

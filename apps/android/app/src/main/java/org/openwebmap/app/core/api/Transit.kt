@@ -841,6 +841,7 @@ data class TransitSearch(
     val live: Map<String, LiveTrip> = emptyMap(),
     /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
     val sharing: SharedTrips? = null,
+    val page: TransitPage? = null,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
 

@@ -13,7 +13,9 @@
   --route: #3b82f6;
   /* text links and hints: --route is for lines, too light for text on white */
   --link: #1d4ed8;
+  /* Keep the solid red dark enough for white labels on buttons and the GPS notice. */
   --danger: #dc2626;
+  --danger-text: var(--danger);
   --warn: #b45309;
   --star: #a16207;
   --ok: #15803d;
@@ -45,6 +47,7 @@
   --accent-fg: #052e14;
   --accent-soft: #14361f;
   --link: #60a5fa;
+  --danger-text: #f87171;
   --warn: #f59e0b;
   --star: #fbbf24;
   --ok: #22c55e;
@@ -202,7 +205,7 @@ summary {
 }
 
 .status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .hint {
@@ -635,7 +638,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .place-results .result-status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
@@ -839,7 +842,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .result-open.closed {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .search-area {
@@ -1287,7 +1290,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .oh-state.closed {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -2053,7 +2056,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .outing-timeline > li.outing-total {
@@ -2103,7 +2106,7 @@ details[open] > summary:not(.plain)::after {
 
 .fact.bad,
 .fact.bad > .icon {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .fact.info > .icon {
@@ -2880,7 +2883,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .traffic-popup .blocking {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -4238,7 +4241,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .legend-folded.failed {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* above the radar's time bar when both are shown */
@@ -4964,6 +4967,7 @@ details[open] > summary:not(.plain)::after {
     --accent-fg: #ffffff;
     --accent-soft: #dcfce7;
     --link: #1d4ed8;
+    --danger-text: var(--danger);
     --warn: #b45309;
     --star: #a16207;
     --ok: #15803d;
@@ -5204,7 +5208,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-info .busy {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -5324,7 +5328,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-badge.busy {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* --- report a problem (OSM note) -------------------------------------------------------- */
@@ -5820,7 +5824,7 @@ details[open] > summary:not(.plain)::after {
 .rt-time.late,
 .departure-time.late,
 .delay {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .track {
   margin-inline-start: 6px;
@@ -5833,7 +5837,7 @@ details[open] > summary:not(.plain)::after {
 }
 .track.changed {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .leg-stops .cancelled {
   text-decoration: line-through;

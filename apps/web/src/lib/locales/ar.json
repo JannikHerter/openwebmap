@@ -1390,6 +1390,8 @@
   "transitNoStops": "مسارات النقل العام تمتد من نقطة البداية إلى الوجهة؛ تُستبعد محطات التوقف.",
   "earlierConnections": "رحلات أبكر",
   "laterConnections": "رحلات لاحقة",
+  "transitPageError": "تعذّر تحميل المزيد من الرحلات. حاول مرة أخرى.",
+  "transitPageEmpty": "لم يتم العثور على رحلات جديدة في هذه الفترة.",
   "departures": "المغادرات",
   "journeyTimes": "الرحلة كاملة · {times}",
   "noDepartures": "لا توجد مغادرات في الساعات القادمة.",

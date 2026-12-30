@@ -514,6 +514,8 @@
     <string name="transitError">Les transports en commun ne sont pas disponibles pour le moment.</string>
     <string name="transitBusy">De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.</string>
     <string name="transitLater">Plus tard</string>
+    <string name="transitPageError">Impossible de charger d’autres correspondances. Réessayez.</string>
+    <string name="transitPageEmpty">Aucune nouvelle correspondance trouvée pour cette plage horaire.</string>
     <string name="transitNone">Aucun trajet trouvé.</string>
     <string name="transitSearching">Recherche de trajets…</string>
     <string name="transitShort">Transports</string>
