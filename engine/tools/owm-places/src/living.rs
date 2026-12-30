@@ -2363,6 +2363,7 @@ mod tests {
         };
         // (nobody says which part of Brno it is in: there can be a 123 in each)
         assert_eq!(records(&store), ["Hlavní 123/5, -"]);
+        let neighbour = house(4, 3000, &[place]);
         let changes = [
             (house(2, 0, &[place]), vec!["Hlavní 123/5, -", "Dvorce 123, -"]),
             // a house 870 m away gives the town a postcode: both records get it
@@ -2371,16 +2372,24 @@ mod tests {
                 vec!["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"],
             ),
             (house(2, 0, &[]), vec!["Hlavní 123/5, 602 00"]),
-            // a neighbour says which part of the town it is
-            (house(4, 3000, &[place]), vec!["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            // a neighbour says which part of the town it is, and is gone again
+            (neighbour.clone(), vec!["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            (neighbour, vec!["Hlavní 123/5, 602 00"]),
             (
                 house(2, 0, &[place, ("addr:postcode", "603 00")]),
                 vec!["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"],
             ),
         ];
         for (one, expected) in changes {
-            state.insert(one.id(), one.clone());
-            change(&mut store, vec![vec![Change::Set(one)]], &settings);
+            // (what is there already as it is goes away)
+            let edit = if state.get(&one.id()) == Some(&one) {
+                state.remove(&one.id());
+                Change::Delete(one.id())
+            } else {
+                state.insert(one.id(), one.clone());
+                Change::Set(one)
+            };
+            change(&mut store, vec![vec![edit]], &settings);
             let difference = compare(&store, &built(&state, &clean, &settings)).unwrap();
             assert!(difference.different.is_empty(), "{expected:?}: {:?}", difference.different);
             assert_eq!(records(&store), expected);
