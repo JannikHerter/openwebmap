@@ -1388,6 +1388,18 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the recorded 402-second drive crosses midnight without a stay")
+    fun overnightArrivalDayInTheRouteAndFooter() {
+        // Tuesday 23:57 in Cologne to Wednesday 00:03, over New Year.
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto&at=2030-12-31T22:57:00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("routeSummary")
+        val day = java.time.DayOfWeek.WEDNESDAY.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+        compose.onNodeWithTag("routeClock", useUnmergedTree = true).assertTextContains(day, substring = true)
+        compose.onNodeWithTag("routeSummary").assertTextContains(day, substring = true)
+    }
+
+    @Test
     @RecordedOnly("compares the recorded drive and counts requests to the fake router")
     fun compareDeparturesOnlyWhenAskedAndReuseTheTimes() {
         val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"

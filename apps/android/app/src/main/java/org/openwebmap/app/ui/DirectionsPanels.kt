@@ -1614,7 +1614,7 @@ private fun RouteCard(
                 if (departure != null) Text(
                     if (at != null && stayS == 0) clockSpan(context, at, route.startZone, at + (route.timeS * 1000).toLong(), route.endZone)
                     else {
-                        val arrival = arrivalClock(context, times, departure + (route.timeS * 1000).toLong(), route.endZone)
+                        val arrival = arrivalClock(context, route, times, departure)
                         if (at != null) "${clockSpan(context, at, route.startZone)} – $arrival" else stringResource(R.string.arriveAround, arrival)
                     },
                     Modifier.testTag("routeClock"),
@@ -1860,7 +1860,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs, modif
                     // a trip planned ahead arrives after its own departure, not after now
                     val arrival = if (withOuting(ui, prefs)) null else {
                         val departure = route.departAt ?: vm.currentMinute()
-                        arrivalClock(context, ui.stopTimes(prefs, departure), departure + (route.timeS * 1000).toLong(), route.endZone)
+                        arrivalClock(context, route, ui.stopTimes(prefs, departure), departure)
                     }
                     // Keep the distance and arrival together below the duration when the panel is narrow.
                     FlowRow(

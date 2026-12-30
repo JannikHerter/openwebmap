@@ -22,11 +22,11 @@ import {
   formatDateTime,
   formatDuration,
   formatPrice,
-  formatSpan,
   formatTime,
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import { t, tn } from "../lib/i18n.ts";
