@@ -161,6 +161,7 @@ import org.openwebmap.app.core.nav.destinationGapM
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.place.cardPhones
 import org.openwebmap.app.core.place.dialDigits
 import org.openwebmap.app.core.place.reservationUrl
@@ -312,7 +313,8 @@ fun PlaceRow(
         PlaceIcon(icon, emoji)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            place.address?.let { address ->
+            val detail = if (place.approximate) stringResource(R.string.importRoughAddress) else place.address
+            detail?.let { address ->
                 val language = LocalConfiguration.current.locales[0]
                 Text(
                     // (one line: names in other alphabets in Latin letters only)
@@ -708,6 +710,8 @@ private fun PlacePanel(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+            val approximate = isApproximate(place)
+            if (approximate) Text(stringResource(R.string.importRoughAddress), style = MaterialTheme.typography.bodyLarge)
             // the place's own address, else its Wikidata item's, else "near" the nearest street
             // (web: place/address.ts); long-pressed, it can be selected and copied
             val country = LocalConfiguration.current.locales[0].country
@@ -721,7 +725,7 @@ private fun PlacePanel(
                     Text(it, Modifier.testTag("placeAddress"), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            val coordinates = if (place.isPin || address == null) remember(place.lngLat) {
+            val coordinates = if (place.isPin || (address == null && !approximate)) remember(place.lngLat) {
                 "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon)
             } else null
             var expired by remember(fix) { mutableStateOf(false) }
@@ -982,7 +986,8 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
         // an icon: with its word the row didn't fit large fonts and was cut off
         OutlinedIconButton(
             onClick = {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(serverUrl, place))
+                val shared = if (place.approximate && place.address == null) place.copy(address = context.getString(R.string.importRoughAddress)) else place
+                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(serverUrl, shared))
                 context.startActivity(Intent.createChooser(send, null))
             },
             Modifier.size(40.dp),

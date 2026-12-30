@@ -97,12 +97,7 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
   }, [items]);
 
   const places = useMemo(() => {
-    // (the card of such a place must not look as if it were exact)
-    const near = rough.flatMap(({ item, index }) =>
-      wanted.has(index)
-        ? [{ ...item, extra: { address: t("importRoughAddress"), ...item.extra } }]
-        : [],
-    );
+    const near = rough.filter(({ index }) => wanted.has(index)).map(({ item }) => item);
     return toSaved(chosenItems([...ready, ...near], leftOut), saved);
   }, [ready, rough, leftOut, wanted, saved]);
   const preview = useMemo(() => mergePlaces(saved, places), [saved, places]);

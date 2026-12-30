@@ -131,6 +131,7 @@ import org.openwebmap.app.core.geo.searchPivot
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.resolveTapped
 import org.openwebmap.app.core.place.OVERTURE_SOURCE
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.model.savedTapped
 import org.openwebmap.app.core.model.withResolved
 import org.openwebmap.app.core.model.Category
@@ -2020,6 +2021,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The place with the address of where it is. */
     private suspend fun addressed(place: Place): Place? {
+        // The street at the centre of a Google Maps cell can be kilometres away.
+        if (isApproximate(place)) return null
         val found = c.geocoder.reverse(place.lngLat) ?: return null
         // (a house's name is its street and number, which the address begins with)
         val name = found.name.takeIf { it != "?" && it != place.name && found.address?.contains(it) != true }
@@ -3477,8 +3480,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** What saving the review would save. Not on the main thread: that can be thousands of places. */
-    suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>, roughAddress: String): ImportChoice = withContext(c.compute) {
-        ImportChoice(review, saved, roughAddress)
+    suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>): ImportChoice = withContext(c.compute) {
+        ImportChoice(review, saved)
     }
 
     fun closeImport() {

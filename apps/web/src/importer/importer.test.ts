@@ -193,7 +193,13 @@ describe("our own export", () => {
       moreLists: ["Food", "user"],
       label: "work",
     },
-    { id: "pin:6.750000,50.250000", name: "Garden", lngLat: [6.75, 50.25], ownLabel: "👵 Granny" },
+    {
+      id: "pin:6.750000,50.250000",
+      name: "Garden",
+      lngLat: [6.75, 50.25],
+      approximate: true,
+      ownLabel: "👵 Granny",
+    },
     {
       id: "overture:a1",
       name: "Zahnarzt",

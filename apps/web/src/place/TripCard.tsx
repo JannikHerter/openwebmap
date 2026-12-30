@@ -8,10 +8,12 @@ import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { leaveTripCard, useClosePlace } from "../ui/tripCard.ts";
+import { isApproximate } from "./address.ts";
 import { kindLabel } from "./osmLabels.ts";
 
 /** What and where it is, in a line: "Café · Hauptstraße 5, 10115 Berlin". */
 function summary(place: Place): string {
+  if (isApproximate(place)) return t("importRoughAddress");
   const [lon, lat] = place.lngLat;
   const where =
     place.address ??

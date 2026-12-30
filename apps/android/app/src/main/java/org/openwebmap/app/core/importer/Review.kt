@@ -39,12 +39,9 @@ data class ImportReview(
     /** How many places the search can be asked for. */
     val open: Int = items.count(::canLocate)
 
-    /**
-     * The places to save. `roughAddress`: what the card of a roughly known one says instead of an
-     * address, as it must not look exact.
-     */
-    fun chosen(saved: List<SavedPlace>, roughAddress: String): List<SavedPlace> {
-        val near = rough.filter { it.index in wanted }.map { (_, it) -> it.copy(extra = it.extra.copy(address = it.extra.address ?: roughAddress)) }
+    /** The places to save. */
+    fun chosen(saved: List<SavedPlace>): List<SavedPlace> {
+        val near = rough.filter { it.index in wanted }.map { it.value }
         // The first list still sets the merge order when copies have different notes or space runs out.
         val ordered = ready.groupBy { it.reviewLists.first() }.values.flatten() + near
         val selected = if (leftOut.isEmpty()) ordered else ordered.mapNotNull { item ->
@@ -62,8 +59,8 @@ data class ImportReview(
 }
 
 /** Keep every selected row for saving, but count only the places the merge would change. */
-class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>, roughAddress: String) {
-    val places = review.chosen(saved, roughAddress)
+class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>) {
+    val places = review.chosen(saved)
     val count: Int
     val skipped: Int
 

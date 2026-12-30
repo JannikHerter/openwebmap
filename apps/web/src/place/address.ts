@@ -2,6 +2,20 @@ import type { PlaceContact } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { countryName, type Place } from "../search/photon.ts";
 
+// Older saves and shared lists put the warning in the address, in the sender's language.
+const roughLabels = new Set([
+  "Approximate position",
+  "Ungefähre Position",
+  "Positie bij benadering",
+  "Position approximative",
+  "Yaklaşık konum",
+  "موقع تقريبي",
+]);
+const hasRoughLabel = (place: Place) =>
+  place.id.startsWith("pin:") && !!place.address && roughLabels.has(place.address);
+
+export const isApproximate = (place: Place) => !!place.approximate || hasRoughLabel(place);
+
 /** What the card shows as the place's address, and where it comes from. */
 export interface CardAddress {
   text: string;
@@ -74,7 +88,7 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
       source: { name: "Wikidata", url: contact.url },
     };
   }
-  return place.address ? { text: place.address } : undefined;
+  return place.address && !hasRoughLabel(place) ? { text: place.address } : undefined;
 }
 
 /**

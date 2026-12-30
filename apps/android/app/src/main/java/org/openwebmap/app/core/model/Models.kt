@@ -51,6 +51,8 @@ data class Place(
     @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
+    /** The coordinates are only a rough hint, even if the file also supplied an address. */
+    val approximate: Boolean = false,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }

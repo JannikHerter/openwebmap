@@ -12,6 +12,25 @@ const PAGE = 50;
 /** How far a list was opened with "Show more", for the way back from a place's card. */
 const opened = new Map<string, number>();
 
+/** The same details on a saved list and on one someone shared. Notes stay off the home screen. */
+export function ListPlace({ place, note }: { place: SavedPlace; note: string | undefined }) {
+  const { name, ownLabel, address, country, approximate } = place;
+  const detail = approximate ? t("importRoughAddress") : address;
+  return (
+    <span>
+      <span className="result-name">{name}</span>
+      {ownLabel || detail ? (
+        <span className="result-address">
+          {ownLabel ? <strong>{ownLabel}</strong> : null}
+          {ownLabel && detail ? " · " : null}
+          {detail ? <AddressText text={detail} country={country} /> : null}
+        </span>
+      ) : null}
+      {note ? <span className="shared-note">{note}</span> : null}
+    </span>
+  );
+}
+
 /** Rows of places. `remember`: the list's key, under which "Show more" outlasts the view. */
 export function PlaceRows({
   places,
@@ -32,18 +51,7 @@ export function PlaceRows({
           <li key={p.id}>
             <button type="button" className="list-item" onClick={() => onOpen(p)}>
               <Icon name={p.label ?? categoryIcon(p.category)} />
-              <span>
-                <span className="result-name">{p.name}</span>
-                {p.ownLabel || p.address ? (
-                  <span className="result-address">
-                    {p.ownLabel ? <strong>{p.ownLabel}</strong> : null}
-                    {p.ownLabel && p.address ? " · " : null}
-                    {p.address ? <AddressText text={p.address} country={p.country} /> : null}
-                  </span>
-                ) : null}
-                {/* (notes belong to a list's own view, not to the home screen) */}
-                {remember && p.note ? <span className="shared-note">{p.note}</span> : null}
-              </span>
+              <ListPlace place={p} note={remember && p.note} />
             </button>
             {onRemove ? (
               <button
