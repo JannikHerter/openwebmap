@@ -169,12 +169,15 @@ class TripKeeperTest {
         follows = true
         killedAtTheBakery()
         http.requests.clear()
+        follows = false
         val life = Life(this)
         life.keeper.look()
         life.settle()
         life.goOn()
         assertEquals(3, life.session.state.value!!.waypoints.size)
         assertEquals(0, http.to("/api/route/route").size)
+        // (the phone has forgotten the file with the app's first life)
+        assertTrue(store.read(clock)!!.track)
         life.kill()
     }
 
@@ -266,9 +269,18 @@ class TripKeeperTest {
         assertNotNull(store.read(clock + TRIP_LASTS_MS - 120_000))
         // the long part was written once
         assertEquals(1, store.routesWritten)
-        assertNull(store.read(clock + TRIP_LASTS_MS + 1))
+        // opened for something else: nothing is asked, and it goes all the same
+        val link = Life(this)
+        link.keeper.look(ask = false)
+        link.settle()
+        assertNull(link.keeper.question.value)
+        assertNotNull(store.trip)
+        clock += TRIP_LASTS_MS + 1
+        link.keeper.look(ask = false)
+        link.settle()
         assertNull(store.trip)
         assertNull(store.route)
+        link.kill()
     }
 
     @Test

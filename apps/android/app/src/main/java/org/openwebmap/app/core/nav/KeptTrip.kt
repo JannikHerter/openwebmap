@@ -141,17 +141,18 @@ class TripWriter(private val store: TripStore, private val now: () -> Long) {
 
     fun keep(trip: KeptTrip) {
         val at = now()
-        var routeOf = last?.routeOf ?: at
-        trip.route?.takeIf { it.shape !== shape }?.let { route ->
-            shape = route.shape
-            // (one more than the last: two routes within a millisecond)
-            routeOf = maxOf(at, routeOf + 1)
-            store.saveRoute(json.encodeToString(route.stored(routeOf)))
-        }
+        val other = trip.route?.takeIf { it.shape !== shape }
+        // (one more than the last: two routes within a millisecond)
+        val routeOf = if (other != null) maxOf(at, (last?.routeOf ?: 0) + 1) else last?.routeOf ?: at
         last = StoredTrip(
             VERSION, at, routeOf, trip.mode, trip.options, trip.options.wheelchair, trip.waypoints.map(Place::stored), trip.reached, trip.track,
         )
+        // the trip before its route (`TripStore.forget`)
         stillGoing()
+        if (other != null) {
+            shape = other.shape
+            store.saveRoute(json.encodeToString(other.stored(routeOf)))
+        }
     }
 
     /** The trip is still under way. */
@@ -166,9 +167,10 @@ class TripWriter(private val store: TripStore, private val now: () -> Long) {
     }
 }
 
+/** The route first: it never stays without its trip, which is what a start looks for. */
 fun TripStore.forget() {
-    saveTrip(null)
     saveRoute(null)
+    saveTrip(null)
 }
 
 /** The stored trip, if there is one that can still be used. A broken or old one is forgotten. */

@@ -26,7 +26,8 @@ const VERSION = 1;
 
 export function forgetTrip(): void {
   try {
-    for (const key of [TRIP_KEY, TRIP_ROUTE_KEY]) localStorage.removeItem(`owm:${key}`);
+    // (the route first: it never stays without its trip, which is what a start looks for)
+    for (const key of [TRIP_ROUTE_KEY, TRIP_KEY]) localStorage.removeItem(`owm:${key}`);
   } catch {
     // storage blocked: nothing was kept
   }
@@ -67,30 +68,28 @@ function slim(place: Place): Place {
 export function tripStore() {
   let last: Stored | undefined;
   let shape: Route["shape"] | undefined;
-  const write = () => {
-    if (last) writeStored(TRIP_KEY, { ...last, at: Date.now() });
-  };
+  const write = () => !!last && writeStored(TRIP_KEY, { ...last, at: Date.now() });
   return {
     keep({ route, ...trip }: KeptTrip) {
       const now = Date.now();
-      let routeOf = last?.routeOf ?? now;
-      if (route && route.shape !== shape) {
-        shape = route.shape;
-        // (one more than the last: two routes within a millisecond)
-        routeOf = Math.max(now, routeOf + 1);
+      const other = route && route.shape !== shape ? route : undefined;
+      // (one more than the last: two routes within a millisecond)
+      const routeOf = other ? Math.max(now, (last?.routeOf ?? 0) + 1) : (last?.routeOf ?? now);
+      last = { ...trip, waypoints: trip.waypoints.map(slim), v: VERSION, at: now, routeOf };
+      // the trip before its route (`forgetTrip`)
+      if (write() && other) {
+        shape = other.shape;
         // without what only planning shows
         const {
           baselineShape: _baseline,
           closureComparison: _comparison,
           elevation: _elevation,
           ...rest
-        } = route;
+        } = other;
         const line = encodePolyline(shape, 6);
         // (a full storage: the trip can still go on with a connection)
         writeStored(TRIP_ROUTE_KEY, { ...rest, shape: line, routeOf });
       }
-      last = { ...trip, waypoints: trip.waypoints.map(slim), v: VERSION, at: now, routeOf };
-      write();
     },
     /** The trip is still under way. */
     stillGoing: write,

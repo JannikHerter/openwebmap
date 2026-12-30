@@ -41,6 +41,9 @@ class TripKeeper(
     val question: StateFlow<TripQuestion?> = _question.asStateFlow()
     private var going: Job? = null
 
+    /** The one that goes on. */
+    private var continued: KeptTrip? = null
+
     /** What was written last. */
     private var kept: KeptTrip? = null
     private var alive: Job? = null
@@ -65,7 +68,9 @@ class TripKeeper(
         if (last != null && last.route === s.route && last.waypoints === waypoints && last.reached == reached && last.options === s.options) return
         // another trip than the one that is asked about
         if (last == null) answered()
-        val trip = KeptTrip(s.route.mode, s.options, waypoints, reached, followsTrack(s.route), s.route)
+        // (of a trip that goes on the phone doesn't know the track any more)
+        val same = (last ?: continued)?.takeIf { it.route?.shape === s.route.shape }
+        val trip = KeptTrip(s.route.mode, s.options, waypoints, reached, same?.track ?: followsTrack(s.route), s.route)
         kept = trip
         scope.launch(io) { writer.keep(trip) }
         if (alive?.isActive != true) alive = scope.launch {
@@ -82,12 +87,15 @@ class TripKeeper(
         _question.value = null
     }
 
-    /** The app was opened, on the phone or in the car, and not for something else: is there a trip to go on with? */
-    fun look() {
+    /**
+     * The app was opened, on the phone or in the car: is there a trip to go on with? Opened for something else
+     * it doesn't [ask], and only a trip that is over its time goes.
+     */
+    fun look(ask: Boolean = true) {
         if (trips.value != null || _question.value != null) return
         scope.launch {
             val trip = withContext(io) { store.read(now()) } ?: return@launch
-            if (trips.value == null && _question.value == null) _question.value = TripQuestion(trip)
+            if (ask && trips.value == null && _question.value == null) _question.value = TripQuestion(trip)
         }
     }
 
@@ -104,6 +112,7 @@ class TripKeeper(
             else {
                 going = null
                 _question.value = null
+                continued = asked.trip
                 start(asked.trip, way)
             }
         }

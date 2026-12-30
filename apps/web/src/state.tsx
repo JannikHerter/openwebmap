@@ -436,7 +436,12 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation"; charging?: AppState["charging"]; reached?: number }
+  | {
+      type: "startNavigation";
+      charging?: AppState["charging"];
+      /** A trip that goes on: its stops behind already, and what was planned here before it. */
+      goesOn?: { reached: number; planned: AppState["waypoints"] };
+    }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
   | {
@@ -555,6 +560,7 @@ function clearRoutes(state: AppState): AppState {
     atSharing: _at,
     destinationQuery: _query,
     rentals: _rentals,
+    takenRoute: _taken,
     ...rest
   } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
@@ -1381,13 +1387,15 @@ export function reducer(state: AppState, action: Action): AppState {
     case "startNavigation": {
       if (!state.routes.length) return state;
       const { picking: _picking, ...rest } = state;
-      const navigating = {
+      const { charging, goesOn } = action;
+      const navigating: AppState = {
         ...rest,
-        view: "navigating" as const,
-        plannedWaypoints: state.waypoints,
-        charging: action.charging,
-        reachedBefore: action.reached,
+        view: "navigating",
+        plannedWaypoints: goesOn?.planned ?? state.waypoints,
+        charging,
+        reachedBefore: goesOn?.reached,
       };
+      if (goesOn) navigating.takenRoute = routeRequestKey(navigating);
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.
       if (state.transitTime.time === undefined) return navigating;
@@ -1399,6 +1407,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "stopNavigation": {
       const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
+      // a trip that went on after a crash, and nothing planned here before it
+      if (plannedWaypoints && !plannedWaypoints.some(Boolean)) return home(afterTour(rest));
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
       const back = rerouted

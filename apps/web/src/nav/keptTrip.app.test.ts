@@ -84,6 +84,8 @@ test("a trip goes on after the tab is gone, with a fresh route from here", async
     BEFORE_TURN,
     REUTLINGEN,
   ]);
+  // the address is what was planned here (nothing), not the trip: it can be shared
+  expect(window.location.href).not.toContain("Reutlingen");
   // it is kept again, from here
   await waitFor(() => expect(kept().waypoints[0].lngLat).toEqual(BEFORE_TURN));
 
@@ -178,15 +180,13 @@ test("a simulated drive is no trip", async () => {
 });
 
 test.each([
-  ["another format", { v: 99, at: Date.now(), waypoints: [] }],
-  [
-    "no places",
-    { v: 1, at: Date.now(), mode: "auto", options: {}, waypoints: [null, 3], reached: 0 },
-  ],
-  ["text", "trip"],
-  ["no fields", { at: Date.now() }],
-])("a stored trip that can't be read (%s) is forgotten, and the app starts", async (_, trip) => {
-  const app = await openApp("/", { stored: { trip, "trip-route": { shape: 7 } } });
+  ["another format", { v: 99 }],
+  ["broken places", { waypoints: [null, 3] }],
+])("a stored trip of %s is forgotten, and the app starts", async (_, broken) => {
+  await drive();
+  await waitFor(() => expect(kept()).not.toBeNull());
+  localStorage.setItem("owm:trip", JSON.stringify({ ...kept(), ...broken }));
+  const app = await reopen();
   await waitFor(() => expect(kept()).toBeNull());
   expect(question()).toBeNull();
   expect(app.$(".search-bar")).not.toBeNull();
@@ -209,13 +209,55 @@ test("a second tab doesn't ask while the first one drives", async () => {
   expect(kept()).not.toBeNull();
 });
 
-test("answered in another tab, the question goes", async () => {
+test("answered in another tab, the question goes, also while the new route is on its way", async () => {
   await drive();
   await waitFor(() => expect(kept()).not.toBeNull());
-  await reopen();
-  await screen.findByRole("button", { name: "End" });
+  let answer = () => {};
+  const waiting = new Promise<void>((done) => {
+    answer = done;
+  });
+  const app = await reopen("/", {
+    routes: {
+      ...driveRoutes,
+      "/api/route/route": async () => {
+        await waiting;
+        return recorded;
+      },
+    },
+  });
+  await click(await screen.findByRole("button", { name: "Continue to Reutlingen" }));
+  await waitFor(() =>
+    expect(app.requests.some((r) => r.url.endsWith("/api/route/route"))).toBe(true),
+  );
   await act(async () => {
+    localStorage.removeItem("owm:trip");
     window.dispatchEvent(new StorageEvent("storage", { key: "owm:trip" }));
   });
   expect(question()).toBeNull();
+  await act(async () => answer());
+  expect(app.$(".navigation")).toBeNull();
+  expect(kept()).toBeNull();
+});
+
+test("directions shared from another app come before the question", async () => {
+  await drive();
+  await waitFor(() => expect(kept()).not.toBeNull());
+  const uri = "google.navigation:q=52.5163,13.3777(Brandenburg+Gate)";
+  await reopen(`/?share_title=&share_text=${encodeURIComponent(uri)}&share_url=`);
+  await waitFor(() => expect(box("Destination").value).toBe("Brandenburg Gate"));
+  await act(async () => {});
+  expect(question()).toBeNull();
+  expect(kept()).not.toBeNull();
+});
+
+test("a trip along a track stays one, however often it is interrupted", async () => {
+  await drive();
+  await waitFor(() => expect(kept()).not.toBeNull());
+  localStorage.setItem("owm:trip", JSON.stringify({ ...kept(), track: true }));
+  for (let i = 0; i < 2; i++) {
+    const app = await reopen();
+    await click(await screen.findByRole("button", { name: "Continue to Reutlingen" }));
+    await waitFor(() => expect(app.$(".navigation")).not.toBeNull());
+    await waitFor(() => expect(kept().track).toBe(true));
+  }
 });

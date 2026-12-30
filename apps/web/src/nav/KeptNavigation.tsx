@@ -1,6 +1,11 @@
 import { type ComponentProps, useEffect, useMemo, useRef, useState } from "react";
 import { routeChoices } from "../directions/alternatives.ts";
-import { fetchRoutes, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import {
+  fetchRoutes,
+  type Route,
+  type RouteOptions,
+  type StreetMode,
+} from "../directions/valhalla.ts";
 import type { TripTime } from "../directions/visits.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -54,7 +59,13 @@ function holdTrip(signal: AbortSignal, onHeld: () => void) {
 
 type Driven = Parameters<ComponentProps<typeof Navigation>["onDriven"]>[0];
 
-function TripKeeper({ driven }: { driven: Driven | undefined }) {
+interface Keeping {
+  driven: Driven | undefined;
+  /** A track that a trip went on along (this tab may not know the file any more). */
+  followed: Route | undefined;
+}
+
+function TripKeeper({ driven, followed }: Keeping) {
   const state = useAppState();
   const { routes, selectedRoute, waypoints, mode, options, charging, routeStatus } = state;
   const route = routes[selectedRoute];
@@ -65,7 +76,7 @@ function TripKeeper({ driven }: { driven: Driven | undefined }) {
   const now = driven && driven.shape === shape ? driven : undefined;
   const reached = now?.reached ?? 0;
   const over = !!now?.arrived;
-  const track = !!activeTrack(state);
+  const track = !!activeTrack(state) || (!!shape && followed?.shape === shape);
   const tripOnly = !!state.beforeTour;
 
   useEffect(() => {
@@ -117,26 +128,25 @@ function TripKeeper({ driven }: { driven: Driven | undefined }) {
 type Props = Omit<ComponentProps<typeof Navigation>, "onDriven">;
 
 /** While navigating: `Navigation`, its trip kept until it ends. Before that the question about a `start` with one. */
-export function KeptNavigation({
-  start,
-  busy,
-  ...props
-}: Props & { start: Start | undefined; busy: boolean }) {
+export function KeptNavigation({ start, ...props }: Props & { start: Start | undefined }) {
+  const [track, setTrack] = useState<Route>();
   const navigating = useAppState().view === "navigating";
   return (
     <>
-      {navigating ? <Guidance {...props} /> : null}
-      <ErrorBoundary>{start ? <ContinueTrip {...start} busy={busy} /> : null}</ErrorBoundary>
+      {navigating ? <Guidance {...props} track={track} /> : null}
+      <ErrorBoundary>
+        {start ? <ContinueTrip start={start} onTrack={setTrack} /> : null}
+      </ErrorBoundary>
     </>
   );
 }
 
-function Guidance(props: Props) {
+function Guidance({ track, ...props }: Props & { track: Route | undefined }) {
   const [driven, setDriven] = useState<Driven>();
   const simulated = useMemo(() => new URLSearchParams(window.location.search).has("simulate"), []);
   return (
     <>
-      {simulated ? null : <TripKeeper driven={driven} />}
+      {simulated ? null : <TripKeeper driven={driven} followed={track} />}
       {/* a bug in there ends its view, not the trip: a reload asks about it */}
       <ErrorBoundary>
         <Navigation {...props} onDriven={setDriven} />
@@ -198,17 +208,18 @@ type Start = NonNullable<ReturnType<typeof tripWaits>>;
  * Whether the app was opened by itself, or its page was open before (a reload, a dropped tab). A link
  * shows what it is for, and the trip waits for the next start.
  */
-function openedForNothing({ url, before }: Start): boolean {
+function openedForNothing({ url, before, state }: Start): boolean {
+  if (state.tripImport) return false; // another question
   const { hash, search } = new URL(url);
   const again = (before as { owm?: unknown } | null)?.owm !== undefined;
   if (again) return !/[?&](simulate|live)\b/.test(search);
-  return !search && /^(#map=.*)?$/.test(hash);
+  // (directions shared from another app are in the state, not in the address)
+  return state.view === "home" && !search && /^(#map=.*)?$/.test(hash);
 }
 
-/** "Continue to X?" at the start of the app, unless that start is `busy` with another question. */
-function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
-  // (of the start, not of now)
-  const [ask] = useState(() => !busy && openedForNothing(start));
+/** "Continue to X?" at the start of the app. */
+function ContinueTrip({ start, onTrack }: { start: Start; onTrack: (route: Route) => void }) {
+  const ask = openedForNothing(start);
   const state = useAppState();
   const dispatch = useDispatch();
   const ref = useRef<HTMLDialogElement>(null);
@@ -228,7 +239,9 @@ function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
     });
     // answered in another tab
     const answered = (e: StorageEvent) => {
-      if (e.key === `owm:${TRIP_KEY}`) setTrip(undefined);
+      if (e.key !== `owm:${TRIP_KEY}`) return;
+      going.current?.abort();
+      setTrip(undefined);
     };
     window.addEventListener("storage", answered);
     return () => {
@@ -268,7 +281,14 @@ function ContinueTrip({ busy, ...start }: Start & { busy: boolean }) {
       },
     });
     dispatch({ type: "takeRoute", waypoints, route });
-    dispatch({ type: "startNavigation", charging: chargingOf(trip), reached });
+    // not into the address or the history, which are what was planned here
+    const planned = state.waypoints;
+    dispatch({
+      type: "startNavigation",
+      charging: chargingOf(trip),
+      goesOn: { reached, planned },
+    });
+    if (trip.track) onTrack(route);
     setTrip(undefined);
   };
   return (

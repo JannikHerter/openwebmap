@@ -163,7 +163,7 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val target = target(intent)
         // a trip that never ended (the car is what reconnects by itself after a crash)
         val keeper = container.tripKeeper
-        if (target == null) keeper.look()
+        keeper.look(ask = target == null)
         val asked = keeper.question.value?.takeIf { target == null && it.trip.mode.motorised }
         if (asked != null) screens += ContinueTripScreen(env)
         target?.let { screens += RoutePreviewScreen(env, it) }

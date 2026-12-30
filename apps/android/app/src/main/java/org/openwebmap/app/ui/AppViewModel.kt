@@ -5616,7 +5616,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The activity is there: the first time (not after a rotation) an interrupted trip is asked about. */
     fun onOpened(forSomething: Boolean) {
-        if (!opened && !forSomething) c.tripKeeper.look()
+        if (!opened) c.tripKeeper.look(ask = !forSomething)
         opened = true
     }
 

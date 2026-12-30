@@ -784,7 +784,7 @@ export function App() {
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
   const [{ speedSigns }] = useMapLayers();
-  const [keptTrip] = useState(tripWaits);
+  const [keptTrip] = useState(() => tripWaits(state));
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
@@ -839,7 +839,7 @@ export function App() {
             {measure ? <MeasureTool /> : null}
             {report ? <ReportDialog /> : null}
             {view === "navigating" || keptTrip ? (
-              <KeptNavigation start={keptTrip} busy={!!tripImport} onDriving3d={setDriving3d} />
+              <KeptNavigation start={keptTrip} onDriving3d={setDriving3d} />
             ) : null}
           </ErrorBoundary>
           <ImageryCredit />
