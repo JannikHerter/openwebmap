@@ -75,7 +75,7 @@ export function underPanel({ x, y }: { x: number; y: number }): boolean {
  * so it is right whatever size the sheet currently has.
  * For fitBounds and cameraForBounds: `fitPadding`.
  */
-export function mapPadding(extra = 40, trip = false): PaddingOptions {
+export function mapPadding(extra = 40, trip = false): Required<PaddingOptions> {
   const rect = panelRect();
   const vh = window.innerHeight;
   // The draggable start marker needs its radius and a gap above the scale.
@@ -121,6 +121,13 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
     const minTop = Math.max(PIN_TOP + safeAreaTop(), chipsBottom + 16);
     gap = Math.max(gap, Math.min(rect.top - credit.top + 12, sheetTop - minTop - START_SIZE));
     top = Math.max(minTop, sheetTop - gap - height);
+  }
+  // The key buttons and the pin above its coordinate share the usual 80 px. Allow
+  // for a notch up front so switching on a layer leaves the trip in place. If the
+  // imagery credit needs that space, claim it only for actual keys, open or folded.
+  if (trip && (!credit?.height || document.querySelector(".layer-stack [aria-expanded]"))) {
+    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
+    top = Math.max(top, Math.min(rowBottom + 40, sheetTop - gap - START_SIZE));
   }
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
@@ -202,18 +209,10 @@ export function fitTrip(
   { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
 ) {
   const padding = mapPadding(margin, true);
-  padding.top = Math.max(padding.top ?? 0, PIN_TOP);
-  // The legend buttons fit in the usual 80px unless a notch pushes them down.
-  // Leave the room from the start: a layer can be switched on after the fit.
-  if (isMobile()) {
-    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
-    // On a short screen still leave room for the 18px start marker.
-    const room = window.innerHeight - (padding.bottom ?? 0) - START_SIZE;
-    padding.top = Math.max(padding.top, Math.min(rowBottom + 40, room));
-  }
+  padding.top = Math.max(padding.top, PIN_TOP);
   if (Object.values(map.getPadding()).some(Boolean))
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(bounds, { ...options, padding }, { tripBottom: padding.bottom });
+  map.fitBounds(bounds, { ...options, padding }, { tripPadding: padding });
 }
 
 /** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
@@ -241,6 +240,9 @@ export function observeImageryCredit(el: HTMLDivElement | null) {
     if (isMobile()) for (const listener of creditListeners) listener();
   });
   resize.observe(el);
+  // While the note uses part of the top margin, a key may appear there too.
+  const stack = document.querySelector(".layer-stack");
+  if (stack) resize.observe(stack);
   return () => resize.disconnect();
 }
 
@@ -305,17 +307,18 @@ export function useTripRefit(
   }, [fit, bounds]);
   useSheetHeight(onSheetChange);
 
-  // Listen before the route's first fit. Only a taller note can correct that fit:
-  // zooming out can itself change publishers, and a pan or zoom belongs to the user.
+  // Only a taller note or a new row of keys above the same note can correct a fit.
+  // Zooming out can itself change publishers, and a pan or zoom belongs to the user.
   useLayoutEffect(() => {
     if (!map || view !== "directions") return;
-    let bottom: number | undefined;
-    const moved = (e: { type: string; tripBottom?: number }) => {
-      bottom = e.tripBottom;
+    let last: Required<PaddingOptions> | undefined;
+    const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
+      last = e.tripPadding;
     };
     const onCredit = () => {
-      if (bottom === undefined || !bounds.current || questionOpen()) return;
-      if ((mapPadding(undefined, true).bottom ?? 0) > bottom) fit(300);
+      if (!last || !bounds.current || questionOpen()) return;
+      const { top, bottom } = mapPadding(undefined, true);
+      if (bottom > last.bottom || (bottom === last.bottom && top > last.top)) fit(300);
     };
     map.on("movestart", moved);
     creditListeners.add(onCredit);
