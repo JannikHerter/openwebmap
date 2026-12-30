@@ -14,7 +14,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
-import { noPath } from "../test/router.ts";
+import { followTrace, noPath, straightRoutes } from "../test/router.ts";
 
 const ROUTE = "/api/route/route";
 
@@ -49,6 +49,74 @@ test("navigation from a trip planned elsewhere says it starts from the user's lo
   for (const lon of starts) expect(lon).toBeCloseTo(here[0], 3);
   await answer.resolve({ trip: recorded.trip });
   await waitFor(() => expect($(".nav-status")).toBeNull());
+});
+
+test("joining a GPX walk and missing a turn both keep the loop to follow", async () => {
+  const origin = [6.96, 50.94];
+  const points = [origin, [6.945, 50.94], [6.945, 50.95], [6.96, 50.95], origin];
+  sessionStorage.setItem("owm:track", JSON.stringify({ points }));
+  const { $, asked, device, speech } = await openApp(
+    "/?dir=6.96,50.94;6.96,50.94&names=Start|End&mode=pedestrian",
+    {
+      keepStorage: true,
+      position: [6.96, 50.9393],
+      routes: {
+        ...straightRoutes(),
+        "/api/route/trace_route": followTrace({
+          speed: 5,
+          turns: [
+            {
+              type: 10,
+              instruction: "Turn right.",
+              begin_shape_index: 1,
+              end_shape_index: 4,
+              length: 3.27,
+              time: 2500,
+            },
+          ],
+        }),
+      },
+    },
+  );
+  const start = await screen.findByRole("button", { name: "Start" });
+  expect($(".start-from-here")).toBeNull();
+  await click(start);
+  await waitFor(() => expect($(".navigation")).not.toBeNull());
+  const walkTo = (lon: number, lat: number, accuracy = 5) =>
+    device.move([lon, lat], { speed: 1.3, accuracy });
+  const prompt = "Make your way to the route on the map.";
+  async function offTrack(lon: number, lat: number) {
+    // One vague fix between two runs of good fixes should not repeat the prompt.
+    for (let i = 0; i < 7; i++) await walkTo(lon - i * 0.00002, lat, i === 3 ? 80 : 5);
+    expect(asked(ROUTE)).toHaveLength(0);
+    expect($(".nav-instruction")?.textContent).toBe(prompt);
+    expect($(".nav-then")).toBeNull();
+  }
+  await offTrack(6.96, 50.9393);
+  await walkTo(6.959, 50.94);
+  expect($(".nav-main")?.textContent).toContain("Turn right");
+  await walkTo(6.9455, 50.94);
+  await offTrack(6.944, 50.94);
+  await walkTo(6.9455, 50.94);
+  expect(speech.said).toEqual([prompt, "Turn right.", prompt, "Turn right."]);
+  await walkTo(6.945, 50.941);
+  expect($(".nav-eta")?.textContent).toContain("3.2 km");
+  expect($(".nav-distance")).not.toBeNull();
+});
+
+test("a drive following a GPX track skips the automatic search for shortcuts", async () => {
+  const points = Array.from({ length: 10 }, (_, i) => [6.96, 50.94 + i * 0.01]);
+  sessionStorage.setItem("owm:track", JSON.stringify({ points }));
+  const { $, asked } = await openApp("/?simulate=1&dir=6.96,50.94;6.96,51.03&mode=auto", {
+    now: "2026-03-10T12:00:00Z",
+    keepStorage: true,
+    routes: { ...driveRoutes, "/api/route/trace_route": followTrace() },
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  // The simulator checks for faster routes every 20 seconds.
+  for (let i = 0; i < 21; i++) await tick(1000);
+  expect($(".nav-distance")).not.toBeNull();
+  expect(asked(ROUTE)).toHaveLength(0);
 });
 
 test("a driver on the road through an enclave gets a new route from there", async () => {

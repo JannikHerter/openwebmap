@@ -559,6 +559,41 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `joining a GPX walk and missing a turn both keep the loop to follow`() = navTest {
+        val origin = LngLat(6.96, 50.94)
+        val shape = listOf(origin, LngLat(6.945, 50.94), LngLat(6.945, 50.95), LngLat(6.96, 50.95), origin)
+        http.on("/api/route/trace_route") {
+            ok("""{"trip":{"summary":{"length":4.32,"time":3300},"legs":[{
+                "shape":${JsonPrimitive(encodePolyline(shape, 6))},"maneuvers":[
+                {"type":1,"instruction":"Head west.","begin_shape_index":0,"end_shape_index":1,"length":1.05,"time":800},
+                {"type":10,"instruction":"Turn right.","begin_shape_index":1,"end_shape_index":4,"length":3.27,"time":2500},
+                {"type":4,"instruction":"Arrive.","begin_shape_index":4,"end_shape_index":4,"length":0,"time":0}]}]}}""")
+        }
+        val walk = router.trackRoute(shape, TravelMode.WALK, RouteOptions())
+        session.start(walk, listOf(start.copy(lngLat = origin), goal.copy(lngLat = origin)), RouteOptions())
+        fun walkTo(lon: Double, lat: Double, accuracyM: Double = 5.0) =
+            session.onFix(Fix(LngLat(lon, lat), speedMps = 1.3, accuracyM = accuracyM))
+        fun offTrack(lon: Double, lat: Double) {
+            // A vague fix in the middle should not repeat the prompt.
+            repeat(7) { walkTo(lon - it * 0.00002, lat, if (it == 3) 80.0 else 5.0) }
+            settle()
+            assertTrue(routeRequests().isEmpty())
+            assertSame(walk, state.route)
+            assertEquals(TurnShown.TO_ROUTE, state.turnShown)
+        }
+        offTrack(6.96, 50.9393)
+        walkTo(6.959, 50.94)
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        walkTo(6.9455, 50.94)
+        offTrack(6.944, 50.94)
+        walkTo(6.9455, 50.94)
+        assertEquals(listOf(strings.toRoute, "Turn right.", strings.toRoute, "Turn right."), voice.texts)
+        walkTo(6.945, 50.941)
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        assertTrue(state.progress!!.remainingM > 3_000)
+    }
+
+    @Test
     fun `three positions off the route ask for a new route from the last of them`() = navTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
         session.start(route, trip, RouteOptions(avoidTolls = true))
@@ -1439,6 +1474,19 @@ open class NavigationSessionTest {
     private fun assertSameLine(expected: List<LngLat>, actual: List<LngLat>) {
         assertEquals(expected.size, actual.size)
         expected.zip(actual).forEach { (e, a) -> assertSamePlace(e, a) }
+    }
+
+    @Test
+    fun `neither a faster way nor turning round replaces a followed car track`() = navTest {
+        val track = route.copy(id = "track")
+        session.start(track, trip, RouteOptions())
+        session.onFix(fix(onRoute(600.0)))
+        driveOn(180_000)
+        val back = (state.progress!!.bearingDeg + 180) % 360
+        repeat(5) { session.onFix(fix(onRoute(590.0 - it * 10)).copy(bearingDeg = back)) }
+        settle()
+        assertTrue(routeRequests().isEmpty())
+        assertSame(track, state.route)
     }
 
     @Test

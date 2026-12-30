@@ -668,6 +668,7 @@ function Drive({
   const gap = routeEnd && destination ? distanceM(routeEnd, destination.lngLat) : 0;
   const endsShort = gap >= MISSED_STOP_M;
   const route = useGuidance(selected, endsShort);
+  const isTrack = route?.id === "track";
   const warning = routeWarning(route);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
@@ -1075,11 +1076,12 @@ function Drive({
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
+  const offTrack = isTrack && progress && progress.snap.distanceM > OFF_ROUTE_M;
+  const showTurn = live && !arrived && !offTrack;
   const scene =
     immersive &&
-    live &&
     following &&
-    !arrived &&
+    showTurn &&
     routeStatus === "ready" &&
     progress &&
     progress.snap.distanceM < OFF_ROUTE_M;
@@ -1188,7 +1190,11 @@ function Drive({
               </bdi>
             </div>
           </div>
-        ) : !live ? null : next ? (
+        ) : !live ? null : offTrack ? (
+          (fix?.accuracyM ?? 0) < OFF_ROUTE_M ? (
+            <div className="nav-instruction">{t("rejoinTrack")}</div>
+          ) : null
+        ) : next ? (
           <div className="nav-instruction">
             <Icon name={maneuverIcon(next)} size={40} />
             <div>
@@ -1218,7 +1224,7 @@ function Drive({
           // (without a position there's nothing being worked out: the notice above says why)
           <div className="nav-instruction">{t("routing")}</div>
         )}
-        {lanes && !arrived && live ? (
+        {lanes && showTurn ? (
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />
         ) : null}
@@ -1262,7 +1268,7 @@ function Drive({
             ) : null}
           </div>
         ) : null}
-        {ahead && !arrived ? (
+        {ahead && !arrived && !offTrack ? (
           <div className="nav-traffic" role="status">
             <Icon name="traffic" size={18} />
             {/* the title in its own direction: a German title in Arabic is cut at its end */}
@@ -1278,8 +1284,7 @@ function Drive({
           </div>
         ) : null}
         {progress?.after &&
-        !arrived &&
-        live &&
+        showTurn &&
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">

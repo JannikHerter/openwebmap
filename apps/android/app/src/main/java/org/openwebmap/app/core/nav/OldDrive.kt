@@ -238,6 +238,17 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         }
         events += stopsNow
 
+        // A matched track has only its ends as pins. Rerouting would discard the path.
+        if (route.id == "track") {
+            if (accuracy >= OFF_ROUTE_M) return answer()
+            if (progress.onRoute) offRouteCount = 0
+            else if (++offRouteCount == OFF_ROUTE_FIXES) {
+                told.clear()
+                events += DriveEvent.RejoinTrack
+            }
+            return answer()
+        }
+
         if (!asking) {
             // On the route's road, but driving back along it (turned round on a two-way road):
             // every fix still lies on the route, and its next turn is now behind the car.
@@ -411,6 +422,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
 
     override fun wantsOther(onPhone: Boolean): OtherWay {
         asked = null
+        if (route.id == "track") return OtherWay.NO
         val p = progress?.takeIf { it.onRoute && !arrived } ?: return OtherWay.NO
         // a closure on the way ahead: any way round it, whatever the times say; also close
         // to the end. Offline the phone's router avoids the long ones too (the server only

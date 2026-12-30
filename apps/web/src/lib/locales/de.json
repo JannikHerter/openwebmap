@@ -123,6 +123,7 @@
   "navSteps": "Schritte",
   "thenLabel": "Dann",
   "rerouting": "Route wird neu berechnet…",
+  "rejoinTrack": "Begeben Sie sich zur Route auf der Karte.",
   "routeFromHere": "Route ab Ihrem Standort…",
   "startsFromHere": "Die Navigation beginnt an Ihrem Standort, nicht bei {from}.",
   "gpsDenied": "Standortzugriff ist aus: Erlauben Sie ihn für diese Seite im Browser, um zu navigieren.",

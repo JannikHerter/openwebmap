@@ -132,6 +132,8 @@ pub enum Event {
     Arrived,
     /// Ask for a new route from here.
     Lost(Lost),
+    /// Prompt the user to return to the fixed path on the map.
+    RejoinTrack,
     /// Back on the route while a new one is asked for: this one holds again.
     Back,
 }
@@ -200,6 +202,7 @@ struct OnRoute {
     /// … and how many it has surely driven on from, not only been counted early at.
     left: usize,
     arrived: bool,
+    track: bool,
     off_route: u32,
     wrong_way: u32,
     rejoin: Option<Rejoin>,
@@ -238,10 +241,11 @@ fn behind(stops: &[Option<f64>], along_m: f64, tolerance_m: f64) -> impl Iterato
 impl OnRoute {
     fn read(r: &mut Reader) -> Option<OnRoute> {
         let route = Route::read(r)?;
-        Some(OnRoute::new(route, r.list(|r| point(r).map(|p| (!p.lon.is_nan()).then_some(p)))?))
+        let waypoints = r.list(|r| point(r).map(|p| (!p.lon.is_nan()).then_some(p)))?;
+        Some(OnRoute::new(route, waypoints, r.u8()? != 0))
     }
 
-    fn new(route: Route, waypoints: Vec<Option<LngLat>>) -> OnRoute {
+    fn new(route: Route, waypoints: Vec<Option<LngLat>>, track: bool) -> OnRoute {
         OnRoute {
             stops: route.stops(&waypoints),
             told: vec![0; route.maneuvers.len()],
@@ -252,6 +256,7 @@ impl OnRoute {
             progress: None,
             reached: 0,
             arrived: false,
+            track,
             off_route: 0,
             wrong_way: 0,
             left: 0,
@@ -529,6 +534,7 @@ impl Drive {
                 Event::Arrived => (4, 0, 0.0),
                 Event::Lost(why) => (5, why as usize, 0.0),
                 Event::Back => (6, 0, 0.0),
+                Event::RejoinTrack => (8, 0, 0.0),
                 Event::RoadClosed(report, metres) => (7, report, metres),
             };
             w.u8(kind);
@@ -572,7 +578,22 @@ impl Drive {
             events = self.due(speech);
         }
         events.extend(stops);
-        if asking {
+        // The two pins of a matched track cannot reproduce its path. Keep it even when
+        // driving back along it. A vague position cannot end or confirm a detour.
+        if self.on.track {
+            if !fix.precise() {
+                return events;
+            }
+            if p.on_route() {
+                self.on.off_route = 0;
+            } else if self.on.off_route < OFF_ROUTE_FIXES {
+                self.on.off_route += 1;
+                if self.on.off_route == OFF_ROUTE_FIXES {
+                    self.on.told.fill(0); // Say the missed turn again on return.
+                    events.push(Event::RejoinTrack);
+                }
+            }
+        } else if asking {
             if self.on.rejoined(&fix, &p) {
                 self.on.off_route = 0;
                 // on the planned route now: leaving it again is a detour
@@ -670,6 +691,9 @@ impl Drive {
     /// router would answer. It goes round the long closures where it can and knows no jams.
     fn ask_for_other(&mut self, on_phone: bool) -> u8 {
         self.on.asked = None;
+        if self.on.track {
+            return 0;
+        }
         let Some(p) = self.on.progress.filter(|p| p.on_route() && !self.on.arrived) else { return 0 };
         // Not a closure we are in already: there is no way round it from inside, and the route on from
         // here would read as "round it".

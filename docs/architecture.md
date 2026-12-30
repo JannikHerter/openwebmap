@@ -280,7 +280,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
-  and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
+  and keeps the screen awake with the Wake Lock API. A matched track (GPX, junction trip
+  or Stage) keeps its path on both web and Android. Its two pins alone would lose the path.
+  Off the track, guidance asks the user to rejoin it on the map and resumes turns on return.
+  Traffic reports still apply, but automatic route changes for traffic skip matched tracks.
+  By car it uses live traffic while
   driving (`src/nav/traffic.ts`): the traffic reports on the route are looked up again every
   2 minutes, the next one ahead (within 30 km) is shown and announced once at 2 km (not over a
   turn instruction); every 3 minutes one `/route` from the current position (live traffic, no

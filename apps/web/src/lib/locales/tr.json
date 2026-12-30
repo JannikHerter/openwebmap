@@ -123,6 +123,7 @@
   "navSteps": "Adımlar",
   "thenLabel": "Sonra",
   "rerouting": "Yeniden hesaplanıyor…",
+  "rejoinTrack": "Haritadaki rotaya gidin.",
   "routeFromHere": "Konumunuzdan rota hesaplanıyor…",
   "startsFromHere": "Navigasyon {from} yerine konumunuzdan başlar.",
   "gpsDenied": "Konum erişimi kapalı: navigasyon için tarayıcıda bu siteye izin verin.",

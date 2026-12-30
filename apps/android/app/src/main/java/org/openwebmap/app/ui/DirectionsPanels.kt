@@ -1857,7 +1857,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                     }
                     // a trip planned from elsewhere: Start guides from where the phone is, not from
                     // there (a simulated drive does start there)
-                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate }
+                    val from = ui.from?.takeIf { !it.isMyLocation && !prefs.simulate && ui.activeTrack == null }
                     if (from != null) {
                         Text(
                             stringResource(R.string.startsFromHere, from.name),
