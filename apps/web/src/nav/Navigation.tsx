@@ -673,6 +673,24 @@ function overviewPadding() {
   };
 }
 
+/** The trip bar wraps and changes height during a trip. MapLibre's credits and the
+ * aerial photo note are outside the navigation overlay, above the same bar. */
+function observeTripBar(nav: HTMLElement | null) {
+  const app = nav?.closest<HTMLElement>(".app");
+  const bar = nav?.querySelector(".nav-footer");
+  if (!nav || !bar || !app) return;
+  const resize = new ResizeObserver(() => {
+    const inset = window.innerHeight - bar.getBoundingClientRect().top;
+    app.style.setProperty("--trip-inset", `${inset}px`);
+  });
+  resize.observe(bar);
+  resize.observe(nav);
+  return () => {
+    resize.disconnect();
+    app.style.removeProperty("--trip-inset");
+  };
+}
+
 export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void }) {
   const { formatDistance, formatSpokenDistance, units } = useDistances();
   const map = useMap();
@@ -1528,7 +1546,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   );
 
   const overlay = (
-    <section className="navigation" aria-label={t("start")}>
+    <section className="navigation" aria-label={t("start")} ref={observeTripBar}>
       {route &&
         createPortal(
           positionIcon(route.costing, options.wheelchair, immersive && following),
