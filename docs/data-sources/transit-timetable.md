@@ -206,12 +206,13 @@ temps de correspondance". What the owner decided is in `QUESTIONS` in [`transit-
 give any *times* (the last one is off, below). The others only list pairs of stops. No time that a file gives gets shorter (6 above).
 
 All were read again on 2026-12-26: each has the ODbL at the access point, and each file was compared trip by trip with all
-French files in use, FlixBus' and BlaBlaCar's. **27 of these are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
+French files in use, FlixBus' and BlaBlaCar's. **30 of these are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
 Landerneau, Lannion, Oyonnax, Valserhône, Tain-Tournon, Douarnenez, Miribel, Trévoux, and the regional coaches of Isère, Loire, Ardèche, Puy-de-Dôme, Drôme,
-Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Région Express and the ski shuttles of Isère.
+Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Région Express and the ski shuttles of Isère, and since
+30 December, when they had new files, Le Péage-de-Roussillon, Thiers and Liancourt. Those three give no times.
 
-**Six are off, because their file is about to end** and there was no newer one: Le Péage-de-Roussillon, Rochefort, Ambérieu, Albertville and Liancourt (on demand)
-on 31 December, Thiers on 2 January. Once their publisher has a new file, take the `off` away.
+**Three are off, because their file ends on 31 December** and there was no newer one on 30 December: Rochefort, Ambérieu and Albertville.
+The region's file has nothing after that day either. Once their publisher has a new file, take the `off` away.
 
 **Lines in two files.** Normally the complete copy stays (`replaces_lines`). Around Montélimar
 we compare individual trips instead (`not_in_bus_lines`). On every day the local bus runs in the
@@ -329,7 +330,7 @@ how many was not counted.
 
 Seven regions also publish one file with all their networks. 80 to 99 % of their trips are in the
 networks' own files, so the collections are off: loaded together they would double the trips, and
-the networks' own files have the realtime. Normandy's is on for seven networks without a usable file of
+the networks' own files have the realtime. Normandy's is on for eight networks without a usable file of
 their own (`only_agencies`), Caen above all. Saint-Lô's and Vire's own files are broken. What only the others have is missing:
 
 | Collection (`fr-agregat-…`) | Trips in own files | Only in the collection |
@@ -337,14 +338,18 @@ their own (`only_agencies`), Caen above all. Saint-Lô's and Vire's own files ar
 | `auvergne-rhone` | 95 % (almost all with Le Puy and Montluçon, whose own files didn't answer that day) | Montluel, the Puy de Dôme shuttle |
 | `bretagne` | 95 % | Morlaix, Ploërmel, two thirds of Ille-et-Vilaine's coaches |
 | `centre-val-loire` | 97 % | one line of the network MOVE (to a TGV station) |
-| `nouvelle` (Nouvelle-Aquitaine) | 98 % | the network named TAC |
+| `nouvelle` (Nouvelle-Aquitaine) | 98 % | On: Yégo (around Capbreton), whose own file ends on 3 January 2027. Missing: the network named TAC |
 | `pays-loire` | 99 % | Sovetours, héoh |
-| `normandie` (Licence Ouverte) | 80 % | On: **Caen**, Alençon, Saint-Lô, Vire, Bayeux, Pont-Audemer, Bagnoles de l'Orne. Missing: most of Flers, whose own file has less |
-| `grand-est` (Licence Ouverte) | 84 % (90 % with Metz, whose own file didn't answer that day) | most of Moselle's coaches, Sélestat, the network named KEOLIS, a car-sharing service near Reims |
+| `normandie` (Licence Ouverte) | 80 % | On: **Caen**, Alençon, Saint-Lô, Vire, Bayeux, Pont-Audemer, Bagnoles de l'Orne, and Flers, whose own file ends on 31 December 2026 |
+| `grand-est` (Licence Ouverte) | 84 % (90 % with Metz, whose own file didn't answer that day) | On: Sélestat, whose own file ends on 31 December 2026. Missing: most of Moselle's coaches, the network named KEOLIS, a car-sharing service near Reims |
 
 Another collection can be switched on in the same way. Caen is the one city of size among them: its own
 file states no licence, the region's does. When a network's own file is switched on, the
 network has to leave the collection's `only_agencies`.
+
+**When a network's own file ends**, look into its region's collection first: on 30 December 2026 it had departures in January
+for three of 54 French files that ended by 3 January (Flers, Sélestat, Yégo). In Sélestat this costs the delays, as they name the trips
+of its own file.
 
 ## Feeds that stay off
 

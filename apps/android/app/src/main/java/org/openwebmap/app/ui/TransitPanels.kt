@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.PageStatus
+import org.openwebmap.app.core.api.TransitPage
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.SharingSummary
@@ -234,7 +236,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         }
         // also next to a walk that is all there is: a bus may run later
         val pages = plan.itineraries.isNotEmpty() || plan.walk != null
-        Connections(vm, ui, plan, "itinerary", pages, paging = ui.transitPaging && !rentals, vm::moreTransit)
+        Connections(vm, ui, plan, "itinerary", pages, search?.page, vm::moreTransit)
         plan.walk?.let { walk ->
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showItinerary(walk) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("transitWalk"),
@@ -255,7 +257,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
                     .then(scroll?.heading ?: Modifier).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            Connections(vm, ui, shared, "shared", true, sharing?.paging == true, vm::moreShared)
+            Connections(vm, ui, shared, "shared", true, sharing?.page, vm::moreShared)
         }
         if (pages) TransitAttribution(
             sharing = plan.itineraries + shared?.itineraries.orEmpty(),
@@ -266,24 +268,45 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
 
 /** One list. [tag]: what its cards are called in tests. */
 @Composable
-private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, paging: Boolean, more: (Boolean) -> Unit) {
+private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, page: TransitPage?, more: (Boolean) -> Unit) {
     val strings = vm.strings
-    if (plan.earlierCursor != null && pages) {
-        TextButton(onClick = { more(true) }, Modifier.padding(start = 8.dp).testTag("$tag-earlier"), enabled = !paging) {
-            Text(stringResource(R.string.transitEarlier))
-        }
-    }
+    if (pages) PageButton(tag, earlier = true, plan.earlierCursor, page, more)
     val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
     val locale = Locale.forLanguageTag(strings.locale)
     plan.groups.forEachIndexed { i, group ->
         val everyMin = group.singleOrNull()?.let { every[it.id] }
         ItineraryCard(group, ui.arrivalDeadline, "$tag-$i", everyMin, locale, { formatDuration(it, strings) }, { ui.transitSearch?.live(it)?.trip ?: it }, vm::showItinerary)
     }
-    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (plan.laterCursor != null && pages) {
-            TextButton(onClick = { more(false) }, Modifier.testTag("$tag-later"), enabled = !paging) { Text(stringResource(R.string.transitLater)) }
+    if (pages) PageButton(tag, earlier = false, plan.laterCursor, page, more)
+}
+
+@Composable
+private fun PageButton(tag: String, earlier: Boolean, cursor: String?, page: TransitPage?, more: (Boolean) -> Unit) {
+    val status = page?.takeIf { it.earlier == earlier }?.status
+    if (cursor == null && status == null) return
+    Row(Modifier.padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (cursor != null) {
+            val button = if (earlier) "$tag-earlier" else "$tag-later"
+            TextButton(onClick = { more(earlier) }, Modifier.testTag(button), enabled = page?.status != PageStatus.LOADING) {
+                Text(stringResource(if (earlier) R.string.transitEarlier else R.string.transitLater))
+            }
         }
-        if (paging) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+        if (status == PageStatus.LOADING) {
+            CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+        } else if (status != null) {
+            val message = when (status) {
+                PageStatus.EMPTY -> R.string.transitPageEmpty
+                PageStatus.BUSY -> R.string.transitBusy
+                PageStatus.TOO_MANY -> R.string.tooManyRequests
+                else -> R.string.transitPageError
+            }
+            Text(
+                stringResource(message),
+                Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (status == PageStatus.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 
@@ -305,10 +328,11 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     ).joinToString(" · ")
     val others = listOf(R.string.sharingGone, R.string.sharingSearching, R.string.sharingUnknown, R.string.sharingNone).map { stringResource(it) }
     val (gone, searching, unknown, none) = others
+    val page = search.sharing?.page?.status
     val text = when {
         summary != null -> if (summary.trips > 0) found(summary) else gone
-        load == SharingLoad.LOADING -> searching
-        load == SharingLoad.ERROR -> unknown
+        load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
+        load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
         else -> none
     }
     val rooms = others + longest.map { found(it) }
