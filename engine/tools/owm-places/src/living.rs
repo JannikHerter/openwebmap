@@ -46,7 +46,7 @@ use crate::postcodes::{Key, Place, Stated, Sum, Town, TownSum};
 const PIECE: u8 = 12;
 /// Another number whenever this program or the rules write other records for the same data: a store with older ones
 /// has to be built again, not updated.
-pub const VERSION: u32 = 36;
+pub const VERSION: u32 = 37;
 /// The lowest bits of a preparation's number say the version of the program that made it.
 const VERSION_BITS: u64 = 0xffff;
 /// So many results for each core can wait for one before them that takes long (`on_all_cores`), and so many are taken at a time.
@@ -2361,20 +2361,21 @@ mod tests {
             };
             dump::records(&line).map(one).collect::<Vec<_>>()
         };
-        assert_eq!(records(&store), ["Hlavní 123/5, -", "Brno 123, -"]);
+        // (nobody says which part of Brno it is in: there can be a 123 in each)
+        assert_eq!(records(&store), ["Hlavní 123/5, -"]);
         let changes = [
-            (house(2, 0, &[place]), ["Hlavní 123/5, -", "Dvorce 123, -"]),
+            (house(2, 0, &[place]), vec!["Hlavní 123/5, -", "Dvorce 123, -"]),
             // a house 870 m away gives the town a postcode: both records get it
             (
                 house(3, 120_000, &[("addr:postcode", "602 00")]),
-                ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"],
+                vec!["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"],
             ),
-            (house(2, 0, &[]), ["Hlavní 123/5, 602 00", "Brno 123, 602 00"]),
+            (house(2, 0, &[]), vec!["Hlavní 123/5, 602 00"]),
             // a neighbour says which part of the town it is
-            (house(4, 3000, &[place]), ["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
+            (house(4, 3000, &[place]), vec!["Hlavní 123/5, 602 00", "Dvorce 123, 602 00"]),
             (
                 house(2, 0, &[place, ("addr:postcode", "603 00")]),
-                ["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"],
+                vec!["Hlavní 123/5, 603 00", "Dvorce 123, 603 00"],
             ),
         ];
         for (one, expected) in changes {
