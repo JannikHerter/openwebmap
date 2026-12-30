@@ -91,7 +91,7 @@ import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
 import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, isMobile, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -726,7 +726,7 @@ export function CategoryPanel() {
     const body = section.current?.closest(".panel-body");
     if (!body) return;
     const remember = () => {
-      if (!body.closest(".collapsed")) lastScroll.current = body.scrollTop;
+      if (!isMobile() || !body.closest(".collapsed")) lastScroll.current = body.scrollTop;
     };
     body.addEventListener("scroll", remember);
     return () => body.removeEventListener("scroll", remember);
@@ -747,7 +747,10 @@ export function CategoryPanel() {
         filters,
         nearestFirst,
         cheapestFirst,
-        scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
+        scrollTop:
+          body && (!isMobile() || !body.closest(".collapsed"))
+            ? body.scrollTop
+            : lastScroll.current,
         scrollRow,
       };
       const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;

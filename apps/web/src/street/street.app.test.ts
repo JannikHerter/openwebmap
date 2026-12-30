@@ -156,6 +156,27 @@ test("the date picker keeps the arrow keys that step through flat photos", async
   expect(asked(at(older))).toHaveLength(1);
 });
 
+test("on resize the map stays with the photo until the place sheet opens again", async () => {
+  const picture = flat(link(1, 60));
+  const { map, $ } = await openApp(`/?place=${DOM}&name=Dom`, {
+    now: "2026-01-01T12:00:00Z",
+    mobile: true,
+    routes: { [STREET]: { picture } },
+  });
+  await click(button("Street photos"));
+  await waitFor(() => expect($(".street-marker")).not.toBeNull());
+  await act(async () => void map.jumpTo({ center: picture.lngLat, zoom: 20 }));
+  const resize = async () => {
+    await act(async () => void window.dispatchEvent(new Event("resize")));
+    await tick(1000);
+  };
+  await resize();
+  expect(map.getCenter().toArray()).toEqual(picture.lngLat);
+  await click(button("Show the panel"));
+  await resize();
+  expect(map.getCenter().toArray()).toEqual(DOM);
+});
+
 test("a place without street photos says so", async () => {
   const { inside } = await openViewer([]);
   await inside.findByText(/No street photos near this place yet\./);

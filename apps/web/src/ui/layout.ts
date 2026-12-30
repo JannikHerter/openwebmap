@@ -284,12 +284,10 @@ export function useSheetHeight(onChange: () => void): void {
   }, [onChange]);
 }
 
-/**
- * The sheet went down for a question about a sign (signs/SignChecks.tsx): that must not take the
- * map back to the place or the route. (When it comes up again, for a new place, the map follows.)
- */
-export const questionOpen = () =>
-  document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
+/** When the sheet is down for a street photo or a sign, keep the map there on resize.
+ * Once the sheet opens again, the map follows the place or trip as usual. */
+export const sheetDownForPhotoOrSign = () =>
+  document.querySelector(".app:has(.panel.collapsed) :is(.sign-facts, .street-marker)") !== null;
 
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
@@ -340,7 +338,7 @@ export function useTripRefit(
     clearTimeout(timer.current);
     if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     timer.current = setTimeout(() => {
-      if (questionOpen()) return;
+      if (sheetDownForPhotoOrSign()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
       if (viewRef.current === "directions" && !kept) fit(300);
     }, 150);
@@ -362,7 +360,7 @@ export function useTripRefit(
     };
     const onOverlay = (edge: "top" | "bottom") => {
       const last = sheet.current.padding;
-      if (!last || !bounds.current || !isMobile() || questionOpen()) return;
+      if (!last || !bounds.current || !isMobile() || sheetDownForPhotoOrSign()) return;
       if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
     };
     map.on("movestart", moved);
