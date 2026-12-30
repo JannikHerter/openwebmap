@@ -1407,10 +1407,10 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case "stopNavigation": {
       const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
-      // a trip that went on after a crash, and nothing planned here before it
-      if (plannedWaypoints && !plannedWaypoints.some(Boolean)) return home(afterTour(rest));
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
+      // a trip that went on after a crash, and nothing planned here before it
+      if (rerouted && !plannedWaypoints.some(Boolean)) return home(afterTour(rest));
       const back = rerouted
         ? { ...clearRoutes(rest), view: "directions" as const, waypoints: plannedWaypoints }
         : { ...rest, view: "directions" as const };
