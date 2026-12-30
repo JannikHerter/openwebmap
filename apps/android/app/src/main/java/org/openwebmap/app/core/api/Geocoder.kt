@@ -178,7 +178,9 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         tags = p.extra.orEmpty(),
         // Photon's extent is [minLon, maxLat, maxLon, minLat]
         bbox = p.extent?.takeIf { it.size == 4 }?.let { (w, n, e, s) -> listOf(w, s, e, n) },
-        kind = p.type,
+        // Photon has no type for the municipality of many cities, most of Poland's: Łódź is "other", and a
+        // village called so a "city"
+        kind = if (p.type == "other" && category == "boundary=administrative") "city" else p.type,
         // (the geocoder says "" where it doesn't know it)
         country = p.countrycode?.lowercase(Locale.ROOT)?.ifEmpty { null },
         city = p.city?.takeIf { it != name },
@@ -410,7 +412,7 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
 }
 
 private val TOWNS = setOf("place=city", "place=town")
-private val TOWN_NODES = TOWNS + "place=village"
+private val TOWN_PLACES = TOWNS + "place=village"
 
 /**
  * People search for it by name from far away. (The node of a city whose municipality is called
@@ -418,17 +420,18 @@ private val TOWN_NODES = TOWNS + "place=village"
  */
 private fun isMajor(p: Place) = p.kind in MAJOR_KINDS || p.category in TOWNS
 
-/** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
+/** Keep the municipality's card and outline, but route to the settlement: its node, else its own area (web: townCenters). */
 private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
-    val nodes = candidates.filter { it.osmType == "node" && it.category in TOWN_NODES }
-    if (nodes.isEmpty()) return places
+    val towns = candidates.filter { it.category in TOWN_PLACES }
+    if (towns.isEmpty()) return places
     val centers = HashMap<String, Place>()
     for (p in places) {
         if (p.kind != "city" || p.category != "boundary=administrative" || p.country == null) continue
         val bounds = p.bounds ?: continue
-        val town = nodes.filter {
+        val inside = towns.filter {
             bounds.contains(it.lngLat) && it.country == p.country && it.name == p.name && it.city == null
-        }.distinctBy { it.id }.singleOrNull() ?: continue
+        }
+        val town = inside.filter { it.osmType == "node" }.ifEmpty { inside }.distinctBy { it.id }.singleOrNull() ?: continue
         val centered = p.copy(lngLat = town.lngLat)
         centers[p.id] = centered
         centers[town.id] = centered

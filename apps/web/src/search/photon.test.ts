@@ -121,6 +121,39 @@ describe("mergeResults (search bias)", () => {
     }
   });
 
+  it("puts a city whose municipality has no type of Photon's before the villages of its name", () => {
+    // Toruń, as the geocoder answers in Warszawa: the municipality (1) and the city's own area (2), the village (3)
+    const at = (id: number, tag: string, type: string, lngLat: LngLat, extent?: number[]) => {
+      const [osm_key, osm_value] = tag.split("=");
+      const tags = { osm_type: "R" as const, osm_id: id, osm_key, osm_value, countrycode: "PL" };
+      return placeFromPhoton({
+        geometry: { coordinates: lngLat },
+        properties: { ...tags, type, name: "Toruń", ...(extent ? { extent } : {}) } as Parameters<
+          typeof placeFromPhoton
+        >[0]["properties"],
+      });
+    };
+    const extent = [18.4606656, 53.0658981, 18.7422299, 52.9630691];
+    const city = at(1, "boundary=administrative", "other", [18.5965831, 53.0145361], extent);
+    const area = at(2, "place=city", "city", [18.6048094, 53.0102721], extent);
+    const village = {
+      ...at(3, "place=village", "city", [23.1326053, 51.0949792]),
+      address: "Chełm",
+    };
+    const merged = mergeResults([area, village], [city, village], "Toruń", 8);
+    // the city once, at its middle and not its area's
+    expect(merged.map((p) => p.id)).toEqual(["R1", "R3"]);
+    expect(merged[0]).toEqual({ ...city, lngLat: area.lngLat });
+    expect(mergeResults([], [city, village], "toru", 8)[0]).toEqual(city);
+    expect(firstSettlement([city, village])).toBe(city);
+    // … the town's node before its area
+    const node: Place = { ...area, id: "N4", osm: { type: "node", id: 4 }, lngLat: [18.6, 53.01] };
+    expect(mergeResults([area, node], [city], "Toruń", 8)[0]?.lngLat).toEqual(node.lngLat);
+    // … but no other kind of boundary
+    const park = at(5, "boundary=protected_area", "other", [18.6, 53], extent);
+    expect(mergeResults([], [park, village], "Toruń", 8)[0]).toEqual(village);
+  });
+
   it("puts a city that Photon calls a district before the province of its name", () => {
     // Konya: the node of the city, whose municipality is called otherwise
     const city = {
