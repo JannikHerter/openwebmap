@@ -103,6 +103,23 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   // a floor on the indoor map: the layer on, zoomed in far enough for the floor picker, the
   // floor's places in the middle (not the venue's box: an airport's spans its terminals)
   await tick(200); // the camera has settled on the card's pin (Markers.tsx)
+  // The card requests a basement floor before the picker has loaded for the first time.
+  Object.defineProperties(map.getCanvas(), {
+    clientWidth: { value: map.width },
+    clientHeight: { value: map.height },
+  });
+  map.features = [
+    {
+      layer: { id: "owm-indoor-hit" },
+      source: "owm-overlays",
+      sourceLayer: "indoor",
+      geometry: { type: "Point", coordinates: [4.885, 52.36] },
+      properties: { indoor: "corridor", level: "-1-1" },
+    },
+  ];
+  await click(screen.getAllByRole("button", { name: "Floor plan" })[0]);
+  const picker = await screen.findByRole("group", { name: "Floor" });
+  expect(within(picker).getByRole("button", { pressed: true }).textContent).toBe("-1");
   await click(screen.getAllByRole("button", { name: "Floor plan" })[1]);
   expect(JSON.parse(localStorage.getItem("owm:map-layers") ?? "{}")).toMatchObject({
     indoor: true,

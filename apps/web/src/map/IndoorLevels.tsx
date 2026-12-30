@@ -10,11 +10,11 @@ import {
   type IndoorFeature,
   levelsOf,
   nearestGround,
-  onIndoorLevelRequest,
   onLevel,
   otherFloorPois,
   withFloorPois,
 } from "./indoor.ts";
+import { requestIndoorLevel } from "./indoorPlan.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
 import { INDOOR_DIM_LAYER, INDOOR_HIT_LAYER, INDOOR_LAYERS, OVERLAY_SOURCE } from "./style.ts";
@@ -59,18 +59,14 @@ const NOTHING: InView = { levels: [], values: [], rooms: [] };
  * zoomed in. Off the ground floor the map underneath is dimmed, and the basemap's POIs of
  * shops mapped as rooms on another floor are hidden (the basemap has no `level`).
  */
-export function IndoorLevels() {
+export function IndoorLevels({ level }: { level: string }) {
   const map = useMap();
   const [layers] = useMapLayers();
   const [inView, setInView] = useState<InView>(NOTHING);
-  const [level, setLevel] = useState("0");
   const seen = useRef(new Map<string, IndoorFeature>());
   // the sheet or sidebar changed size: what is in view with it
   const refresh = useRef(() => {});
   useSheetHeight(useCallback(() => refresh.current(), []));
-
-  // a floor asked for from a place card
-  useEffect(() => onIndoorLevelRequest(setLevel), []);
 
   useEffect(() => {
     seen.current.clear();
@@ -207,7 +203,7 @@ export function IndoorLevels() {
           key={l}
           type="button"
           aria-pressed={l === shown}
-          onClick={() => setLevel(l)}
+          onClick={() => requestIndoorLevel(l)}
           title={t("indoorLevelN", { n: l })}
         >
           {l}
