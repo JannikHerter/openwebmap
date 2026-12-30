@@ -308,6 +308,7 @@ class OfflineSearchTest {
             assertEquals(listOf("9"), ids("Trieste", *at))
             assertEquals(listOf("10", "11"), ids("Molise", *at))
             assertEquals(listOf("13", "12"), ids("Isernia", *at))
+            assertEquals(listOf("14"), ids("Malta", *at))
         }
         assertEquals(listOf("1"), ids("Pisa", "layer" to "county"))
     }

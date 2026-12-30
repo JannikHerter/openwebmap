@@ -2941,11 +2941,12 @@ pub(crate) fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
 }
 
 /// A county, state or country and a town or part of one in it are two places, whatever their names: the province
-/// and the city of Pisa. Unless they are the same area: a city that is a county of its own.
+/// and the city of Pisa. Unless they are the same area: a city that is a county of its own, a country and its island.
 fn town_in_area(area: (u8, Option<[f64; 4]>), town: (u8, Option<[f64; 4]>)) -> bool {
     let wide = |kind: u8| matches!(model::kind_name(kind), "county" | "state" | "country");
     let size = |e: Option<[f64; 4]>| e.map_or(0.0, |[w, n, e, s]| (e - w) * (n - s));
-    wide(area.0) && !wide(town.0) && size(area.1) > 2.0 * size(town.1)
+    let settled = matches!(model::kind_name(town.0), "city" | "district" | "locality");
+    wide(area.0) && settled && size(area.1) > 2.0 * size(town.1)
 }
 
 /// Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit.

@@ -2428,7 +2428,8 @@ class OfflineSearch(val index: RegionIndex) {
     private fun townInArea(areaKind: Int, area: DoubleArray?, townKind: Int, town: DoubleArray?): Boolean {
         fun wide(kind: Int) = KINDS.getOrNull(kind).let { it == "county" || it == "state" || it == "country" }
         fun size(e: DoubleArray?) = if (e == null) 0.0 else (e[2] - e[0]) * (e[1] - e[3])
-        return wide(areaKind) && !wide(townKind) && size(area) > 2.0 * size(town)
+        val settled = KINDS.getOrNull(townKind).let { it == "city" || it == "district" || it == "locality" }
+        return wide(areaKind) && settled && size(area) > 2.0 * size(town)
     }
 
     /** Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit. */
