@@ -64,6 +64,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -393,7 +394,13 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
-                else if (state.route.trafficIncomplete) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTrafficIncomplete))
+                else if (state.route.trafficIncomplete) {
+                    val full = stringResource(R.string.routeTrafficIncomplete)
+                    NoticeLine(
+                        R.drawable.ic_warning, stringResource(R.string.routeTrafficIncompleteNav),
+                        Modifier.clearAndSetSemantics { contentDescription = full },
+                    )
+                }
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
@@ -515,8 +522,8 @@ private fun SignLine(sign: ManeuverSign) {
 }
 
 @Composable
-private fun NoticeLine(icon: Int, text: String, maxLines: Int = 2) {
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun NoticeLine(icon: Int, text: String, modifier: Modifier = Modifier, maxLines: Int = 2) {
+    Row(modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(icon, null, size = 18.dp)
         Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }

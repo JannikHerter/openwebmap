@@ -1937,6 +1937,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val kind = pickFooterWarning(
         timeRestricted = route.timeRestricted,
         passesClosure = route.passesClosure,
+        trafficIncomplete = route.trafficIncomplete,
         stepsOnStepFree = wheelchairWalk && hasSteps(route),
         plannedImpossible = route.plannedImpossible,
         closure = events.any { it.kind == TrafficEventKind.CLOSURE },
@@ -1968,6 +1969,9 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         FooterKind.CLOSURE -> same(R.string.closureOnRoute, serious = true)
         FooterKind.WHEELCHAIR_UNCHECKED -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairUncheckedShort), stringResource(R.string.wheelchairUnchecked), serious = false,
+        )
+        FooterKind.TRAFFIC_INCOMPLETE -> FooterNote(
+            R.drawable.ic_warning, stringResource(R.string.routeTrafficIncompleteShort), stringResource(R.string.routeTrafficIncomplete), serious = true,
         )
         FooterKind.BORDER -> same(R.string.routeCrossesBorder)
         FooterKind.MOTORWAY -> same(R.string.routeUsesMotorway)

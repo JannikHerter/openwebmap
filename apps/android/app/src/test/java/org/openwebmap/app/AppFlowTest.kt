@@ -1575,16 +1575,34 @@ open class AppFlowTest : AppTest() {
 
     @Test
     @RecordedOnly("the router is still waiting for the German traffic feed")
-    fun incompleteTrafficKeepsTheDriveOutOfDepartureComparisons() {
+    fun incompleteTrafficWarnsThroughStartAndRulesOutDepartureComparisons() {
         fakeHttp().routeCountry = "DE"
         fakeHttp().missingTraffic = "de"
         val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
-        waitForText(app.getString(R.string.routeTrafficIncomplete))
+        val warning = app.getString(R.string.routeTrafficIncomplete)
+        waitForText(warning)
+        // The route card can be below the fold. Check the visible words, too:
+        // the screen reader gets the full sentence even when Text ends with an ellipsis.
+        fun checkWarning(text: Int) {
+            compose.onNode(hasContentDescription(warning)).assertIsDisplayed()
+            val node = compose.onNodeWithText(app.getString(text), useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val layout = layouts.single()
+            assertEquals(app.getString(text).length, layout.getLineEnd(layout.lineCount - 1, visibleEnd = true))
+            assertTrue(node.boundsInRoot.height >= node.size.height - 1)
+        }
+        resizeMap(320, 680)
+        checkWarning(R.string.routeTrafficIncompleteShort)
         tap("stepsButton")
         waitForTag("steps")
         waitForText("Komödienstraße")
         compose.onNodeWithTag("compareDepartures").assertDoesNotExist()
+        pressBack()
+        compose.onNodeWithTag("startButton").performClick()
+        waitForTag("navBanner")
+        checkWarning(R.string.routeTrafficIncompleteNav)
     }
 
     @Test
