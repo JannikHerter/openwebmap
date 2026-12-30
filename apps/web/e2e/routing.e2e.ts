@@ -9,6 +9,28 @@ import { expect, mapIdle, type Page, test } from "./fixtures.ts";
  * the router and makes of the answers: src/directions/*.app.test.ts, src/nav/*.app.test.ts.
  */
 
+test("live location leaves the Directions header tappable with Options open", {
+  tag: "@phone",
+}, async ({ page }) => {
+  await page.goto("/?live=missing");
+  const banner = page.locator(".live-banner");
+  await expect(banner).toBeVisible();
+  await page.getByRole("button", { name: "Directions", exact: true }).tap();
+  const options = page.locator(".options-toggle");
+  await options.tap();
+  await expect(options).toHaveAttribute("aria-expanded", "true");
+  await banner.getByRole("button", { name: "Close" }).tap({ trial: true });
+
+  const toggle = page.locator(".sheet-toggle");
+  await toggle.tap();
+  await expect(options).toBeHidden();
+  await toggle.tap();
+  await expect(options).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).tap();
+  await expect(page.locator(".home-panel")).toBeVisible();
+  await expect(banner).toBeVisible();
+});
+
 test("the Start bar leaves room to edit a route in a short sheet", { tag: "@desktop" }, async ({
   page,
 }) => {
