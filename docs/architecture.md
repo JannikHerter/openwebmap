@@ -313,9 +313,17 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   consecutive matching points in the second half of a section can identify the continuation.
   For separate tracks, ambiguous connections or a chain too long to follow, the user picks a
   section by name and distance. Routes are offered when there are no usable tracks.
-  When Valhalla splits a trace, the later parts arrive in `alternates`. Both apps ask for a
-  route across each gap (up to four gaps of at most 2 km, each detour at most 5 km) and show
-  one trip. If the parts cannot be connected, the apps report that routing failed.
+  Valhalla splits a trace where two points are over 2 km apart. To fit a long track
+  into 1,500 points, both apps keep the last point before each kilometre would be exceeded
+  and sample the rest at regular intervals. This preserves the ends of sparse stretches
+  without adding points across holes in the recording.
+  Later parts of a split trace arrive in `alternates`. Both apps ask for a route across
+  up to four gaps of at most 2 km each. A link may be at most 5 km long and must meet both
+  matched ends within 20 m. A longer step in the file can be a single straight road, so
+  between 2 and 5 km the router must reproduce the same step. It can round the ends
+  within 1 m or repeat them in order. The apps refuse partial trips if any step over
+  2 km is missing (including a skipped point between two such steps), any link fails
+  or the match misses either end of the track by 200 m or more.
   Trips planned ahead list and optionally avoid scheduled closures (`/v1/events/along`, Valhalla `exclude_locations`).
 - **Offline** (`public/sw.js`, `src/offline`): a service worker keeps the app shell and
   answers basemap range requests from areas saved in the Cache API (one cache per area; a

@@ -47,6 +47,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.inClosedArea
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.trackShape
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
@@ -710,9 +711,6 @@ internal data class VMatrix(
     val sources: List<LngLat?> = emptyList(),
     val targets: List<LngLat?> = emptyList(),
 )
-
-/** At most this many points of an imported track in one request (web: valhalla.ts). */
-private const val MAX_TRACK_POINTS = 1500
 
 @Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
@@ -2326,8 +2324,7 @@ class Router(
     suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
         // (in between it may lead through one)
         refuseClosed(listOfNotNull(track.firstOrNull(), track.lastOrNull()))
-        val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
-        val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
+        val shape = trackShape(track)
         val costing = costingFor(mode, options)
         val res = try {
             http.postJson(
@@ -2361,32 +2358,58 @@ class Router(
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
-        val whole = if (data.alternates.isNullOrEmpty()) trip else connectTrace(trip, data.alternates, mode, options)
+        val whole = connectTrace(shape, trip, data.alternates.orEmpty(), mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
         val timed = if (speed == null) whole else adjustMotorwayTime(whole, speed, live = false, serverOnly = !res.local)
-        return toRoute(timed, "track", mode, costing, arriveAtStop)
+        val route = toRoute(timed, "track", mode, costing, arriveAtStop)
+        // Even a single, successful match can silently leave out one end of the track.
+        if (shape.isEmpty() || distanceM(shape.first(), route.shape.first()) >= MISSED_STOP_M ||
+            distanceM(shape.last(), route.shape.last()) >= MISSED_STOP_M
+        ) throw RoutingException("Incomplete track", noRoute = true)
+        return route
     }
 
     /** A split trace puts the rest of the track in alternates, in travel order. Route short
      * gaps between the matched ends, refusing a partial trip if they cannot be connected. */
-    private suspend fun connectTrace(first: VTrip, rest: List<VAlternate>, mode: TravelMode, options: RouteOptions): VTrip {
+    private suspend fun connectTrace(
+        shape: List<LngLat>, first: VTrip, rest: List<VAlternate>, mode: TravelMode, options: RouteOptions,
+    ): VTrip {
         fun failed(): Nothing = throw RoutingException("Disconnected track", noRoute = true)
         if (rest.size > 4) failed()
+        // Longer steps in the file may be straight roads. Account for each in order:
+        // Valhalla can also silently drop an isolated point, even the destination.
+        val straight = ArrayDeque<List<LngLat>>()
+        for (i in 1 until shape.size) {
+            val from = shape[i - 1]
+            val to = shape[i]
+            if (distanceM(from, to) > 2000) straight.add(listOf(from, to))
+        }
+        if (straight.size > rest.size) failed()
+        if (rest.isEmpty()) return first
         val trips = mutableListOf(first)
         for (alternate in rest) {
             val trip = alternate.trip ?: failed()
             val from = trips.last().legs.lastOrNull()?.points?.lastOrNull() ?: failed()
             val to = trip.legs.firstOrNull()?.points?.firstOrNull() ?: failed()
-            if (distanceM(from, to) > 2000) failed()
             val ends = listOf(from, to)
+            val gap = distanceM(from, to)
+            // Allow rounding and repeated endpoints, in order. No bend or backtracking.
+            fun sameStep(line: List<LngLat>): Boolean {
+                val end = line.indexOfFirst { distanceM(from, it) > 1 }
+                return end > 0 && line.drop(end).all { distanceM(to, it) <= 1 }
+            }
+            if (gap > 5000 || (gap > 2000 && !sameStep(straight.removeFirstOrNull().orEmpty()))) failed()
             val link = request(
                 ends, mode, if (mode == TravelMode.CAR) options.copy(speeds = emptyMap()) else options,
                 live = false, alternates = 0, timed = false, retries = false, elevation = mode != TravelMode.CAR,
             ).trip ?: failed()
-            if (link.legs.firstOrNull()?.points.isNullOrEmpty() || link.summary.length > 5 || missedBy(ends, link).any { it > 20 }) failed()
+            val leg = link.legs.singleOrNull() ?: failed()
+            if (leg.points.isEmpty() || link.summary.length > 5 || missedBy(ends, link).any { it > 20 }) failed()
+            if (gap > 2000 && !sameStep(leg.points)) failed()
             trips += link
             trips += trip
         }
+        if (straight.isNotEmpty()) failed()
         return VTrip(
             trips.flatMap { it.legs },
             VSummary(
