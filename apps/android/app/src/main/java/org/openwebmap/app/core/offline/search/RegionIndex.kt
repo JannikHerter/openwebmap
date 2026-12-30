@@ -136,8 +136,8 @@ class Hn(
     /** its own OSM object ("N123"), null = none (a named place's number, or none in the data) */
     val osm: String? = null,
     /**
-     * A named place's number whose place is outside the region (`osm` is the place's): no
-     * address of its own, so never the answer to a reverse lookup.
+     * A named place's number whose place is outside the region (`osm` is the place's), or a
+     * house's second address (`osm` is its own): never the answer to a reverse lookup.
      */
     val named: Boolean = false,
 )
