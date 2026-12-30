@@ -1,0 +1,56 @@
+name: Trial - postcodes that only one has
+# Czechia: the postcodes of GraphHopper's dump and of our records, and what has those that only one knows. To run it: change `asked` below.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-postcodes.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  RUN: '52623758642'
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  count:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/photon, key: photon-cz-sk-2026-53, fail-on-cache-miss: true }
+      - run: |
+          set -o pipefail; mkdir -p out; ls -l data/photon
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" -n own-twelve -D ours; ls -l ours
+          cat > count.py <<'P'
+          """count.py <dump.zst> <ours.zst>: postcodes as places of their own, and the records that have each postcode."""
+          import collections, json, subprocess, sys
+          def read(path):
+              places, has, seen = {}, collections.defaultdict(collections.Counter), collections.defaultdict(list)
+              for l in subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE).stdout:
+                  if b"postcode" not in l: continue
+                  r = json.loads(l)
+                  if r["type"] != "Place": continue
+                  for p in r["content"][:1]:
+                      if (p.get("country_code") or "").lower() != "cz" or not p.get("postcode"): continue
+                      c = p["postcode"]
+                      if p.get("osm_value") == "postcode": places[c] = (p["centroid"], (p.get("address") or {}).get("city")); continue
+                      kind = "house" if p.get("housenumber") and not p.get("name") else "street" if p.get("osm_key") == "highway" else "named"
+                      has[c][kind] += 1
+                      if len(seen[c]) < 4: seen[c].append(f"{p.get('object_type')}{p.get('object_id')}")
+              return places, has, seen
+          a, b = read(sys.argv[1]), read(sys.argv[2])
+          print("postcodes: dump", len(a[0]), "ours", len(b[0]), "both", len(a[0].keys() & b[0].keys()))
+          for name, x, y in (("only in the dump", a, b), ("only in ours", b, a)):
+              only = sorted(x[0].keys() - y[0].keys())
+              print("==", name, len(only), "| of these the other has records with it:", sum(bool(y[1][c]) for c in only))
+              for c in only: print(c, *x[0][c][0], x[0][c][1], "| has it here:", dict(x[1][c]), x[2][c], "| there:", dict(y[1][c]), y[2][c], sep="\t")
+          P
+          python3 -I count.py data/photon/czech*.zst $(ls ours/*czech*.zst) | tee out/postcodes.txt | cut -c1-200 | head -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: postcodes, path: out/, retention-days: 30 }
