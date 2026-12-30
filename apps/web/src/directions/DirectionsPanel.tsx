@@ -79,6 +79,7 @@ import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
+import { optimizeStopOrder } from "./stopPlanning.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
 import { useTripUse } from "./useTripUse.ts";
 import {
@@ -90,7 +91,6 @@ import {
   isArrival,
   isMotorised,
   type ModeTime,
-  optimizeStopOrder,
   type Route,
   type RouteOptions,
   routeLimitM,
