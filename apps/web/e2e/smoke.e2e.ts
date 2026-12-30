@@ -378,9 +378,9 @@ test("mobile: a long route, the traffic toggle and the map menu stay in reach wi
   await expect(page.getByRole("dialog", { name: "Report a problem" })).toBeVisible();
 });
 
-test("mobile: search results cover the sheet below them (settings)", { tag: "@phone" }, async ({
-  page,
-}) => {
+test("mobile: Settings reveals import errors and stays behind search results", {
+  tag: "@phone",
+}, async ({ page }) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({
       json: {
@@ -396,6 +396,17 @@ test("mobile: search results cover the sheet below them (settings)", { tag: "@ph
   );
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
+  // Scroll just far enough to tap Import. The error appears below the instructions.
+  await page
+    .getByText("Import places", { exact: true })
+    .evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await page.getByLabel("Import places").setInputFiles({
+    name: "places.geojson",
+    mimeType: "application/geo+json",
+    buffer: Buffer.from('{"type":"FeatureCollection","features":['),
+  });
+  await expect(page.getByText(/Part of a file couldn’t be read/)).toBeInViewport({ ratio: 0.99 });
+
   // what showed through the list: the sheet's handle, the disabled (translucent) export buttons
   const exportButton = page.getByRole("button", { name: "Export saved places (GeoJSON)" });
   await expect(exportButton).toBeDisabled();
