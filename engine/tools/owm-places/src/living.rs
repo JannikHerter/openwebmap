@@ -2351,6 +2351,7 @@ mod tests {
             let part = |r: &Value, key: &str| r[key].as_str().unwrap_or("-").to_owned();
             let one = |r: &Value| {
                 assert_eq!(r["address"]["city"], "Brno");
+                assert_eq!(r["second"] == true, r["housenumber"] == "123");
                 format!(
                     "{} {}, {}",
                     part(&r["address"], "street"),

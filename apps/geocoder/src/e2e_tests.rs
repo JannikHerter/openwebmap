@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde_json::Value;
 
 use owm_search::index::{Ask, Filter, Need, Part};
+use crate::offline::{HN_NAMED, HN_PLACE};
 use crate::{ahead, build, engine::Engine, server};
 
 const FIXTURE: &str = include_str!("../testdata/fixture.jsonl");
@@ -1760,7 +1761,7 @@ fn a_second_address_finds_the_place_of_the_first() {
     };
     let cafe = r#""osm_key":"amenity","osm_value":"cafe","address_type":"house","name":{"name":"Kavárna Slunce"}"#;
     let house = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
-    let (_dir, e) = index_of("second", vec![line(1, cafe, "16.6,49.19"), line(2, house, "16.61,49.2")]);
+    let (dir, e) = index_of("second", vec![line(1, cafe, "16.6,49.19"), line(2, house, "16.61,49.2")]);
     let addresses = |query: &str, reverse: bool| -> Vec<(u64, String)> {
         let text = |p: &Value| format!("{} {}", p["street"].as_str().unwrap(), p["housenumber"].as_str().unwrap());
         let all = features(&e, query, reverse);
@@ -1774,6 +1775,33 @@ fn a_second_address_finds_the_place_of_the_first() {
     assert!(village.contains(&street(1)[0]) && village.contains(&(2, "Horní Ves 274".into())), "{village:?}");
     let both = addresses("q=Kopečná+274/36,+Brno", false);
     assert!(both.contains(&street(1)[0]) && both.contains(&street(2)[0]), "{both:?}");
+    // offline too: around a point the app looks at the café itself, and at the first street of the house
+    let file = dir.0.join("region.sqlite");
+    let opts = crate::offline::Options { bbox: [16.0, 49.0, 17.0, 50.0], region: "second".into() };
+    crate::offline::write(&e, &file, &opts).unwrap();
+    let db = rusqlite::Connection::open(&file).unwrap();
+    let blobs = |sql: &str| -> Vec<Vec<u8>> {
+        db.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    };
+    // (a byte for the kind of list, then one per street)
+    assert_eq!(blobs("SELECT s FROM rev ORDER BY s").iter().map(|s| s.len() - 1).collect::<Vec<_>>(), [0, 1]);
+    // and there skips the second address of the house, as it does the café's number
+    let mut numbers = vec![];
+    for z in blobs("SELECT z FROM hn") {
+        let mut b = vec![];
+        std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&z[..]), &mut b).unwrap();
+        for text in ["274", "274/36"] {
+            let start = [&[text.len() as u8], text.as_bytes()].concat();
+            for at in (0..b.len()).filter(|at| b[*at..].starts_with(&start)) {
+                // two varints for the point, then the flags
+                let mut rest = b[at + start.len()..].iter();
+                (0..2).for_each(|_| _ = rest.find(|b| **b < 128));
+                numbers.push((text, rest.next().unwrap() & (HN_PLACE | HN_NAMED)));
+            }
+        }
+    }
+    numbers.sort();
+    assert_eq!(numbers, [("274", HN_PLACE), ("274", HN_NAMED), ("274/36", 0), ("274/36", HN_PLACE)]);
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of

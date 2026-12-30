@@ -231,17 +231,17 @@ struct HnRow {
     dist: u32,
     /// its own OSM object (`osm_key`: id * 4 + type, 1 N, 2 W, 3 R), 0: none
     osm: u64,
-    /// a named place's number whose place is not in the region (`osm` is the place's): no
-    /// address of its own, so no answer to a reverse lookup (the server's reverse index has
-    /// no named place's number)
+    /// a named place's number whose place is not in the region (`osm` is the place's), or a
+    /// house's second address: no answer to a reverse lookup (the server's reverse index has
+    /// neither)
     named: bool,
 }
 
 const HN_PC: u8 = 1;
-const HN_PLACE: u8 = 2;
+pub(crate) const HN_PLACE: u8 = 2;
 const HN_PARTS: u8 = 4;
 const HN_OSM: u8 = 8;
-const HN_NAMED: u8 = 16;
+pub(crate) const HN_NAMED: u8 = 16;
 
 /// A house number's own OSM object as one number for the file: id * 4 + type (1 N, 2 W, 3 R).
 fn osm_key(osm: u64) -> u64 {
@@ -257,7 +257,8 @@ fn osm_key(osm: u64) -> u64 {
 /// 0 = none), the named place it is (`HN_PLACE`: document id), its own locality and district
 /// other than the previous number's (`HN_PARTS`: two part ids, 0 = none), its own OSM object
 /// (`HN_OSM`: zigzag delta of its `osm_key` from the previous number's with one, the first from 0),
-/// and `HN_NAMED` (no data) for a named place's number whose place is outside the region.
+/// and `HN_NAMED` (no data) for a named place's number whose place is outside the region, and
+/// for a house's second address.
 fn encode_hns(b: &mut Vec<u8>, street_lon: i32, street_lat: i32, rows: &[HnRow]) {
     put_varint(b, rows.len() as u64);
     let six = |v: i32| (v as f64 / 10.0).round() as i64;
@@ -628,7 +629,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                     // place (its OSM object, as in the region the place is in: one result where
                     // two regions overlap)
                     let named = h.osm & store::HN_DOC != 0 && place == 0;
-                    let osm = if named {
+                    let osm = if named && store::dec_osm(h.osm).is_none() {
                         store::hn_doc(h.osm)
                             .and_then(|doc| e.doc(doc))
                             .and_then(|pd| e.info(&pd))
@@ -651,7 +652,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                         named,
                     });
                     // as the server's reverse index: not a named place's number (the place has
-                    // its own point), whether its place is in the region or not
+                    // its own point), whether its place is in the region or not, nor a second address
                     if h.osm & store::HN_DOC == 0 {
                         let (x, y) = store::tile(store::dec_coord(h.lon), store::dec_coord(h.lat), store::REV_ZOOM);
                         rev_streets.entry(store::rev_cell(x, y)).or_default().insert(id);
