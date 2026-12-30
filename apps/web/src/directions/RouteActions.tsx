@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { download, toGPXRoute } from "../lib/exchange.ts";
+import { download } from "../lib/exchange.ts";
+import { toGPXRoute } from "../lib/exportGpx.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
