@@ -1603,7 +1603,13 @@ platforms outlined in red, cancelled trips struck through, service alerts as
 ### Stop boards
 
 The place card of a stop lists what leaves next within 150 m of it (`/v6/stoptimes`, web `transit/Departures.tsx` and `board.ts`,
-Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). At a big station 12 rows are only 2 to 7 minutes, so:
+Android `ui/DepartureBoard.kt` and `core/api/Board.kt`). A railway station's pin can be far from the platforms
+(Dublin Connolly is 236 m from the timetable's Connolly). When a named railway station or its building has no
+trains in that answer, the apps ask once more for trains within 250 m. Only trains matching the station's name,
+local name or an alias join the local services, in time order. Buses and trams keep their 150 m radius.
+The open card remembers a match for refreshes, filters and Show more.
+
+At a big station 12 rows are only 2 to 7 minutes, so:
 
 - The apps ask for 60 rows (7 kB, 12 are 3 kB) and show 12, then more on request, up to 150. MOTIS refuses more than 200, and
   one minute at Berlin Hbf can have over ten beyond what was asked for. It is one longer list each time and not pages: only within one answer can
@@ -2512,7 +2518,13 @@ through one of the station's exits:
   station adds (`extraInside`). Otherwise a bike would seem quicker than it is.
 - **As before:** stops only buses call at, platforms without times, and trips in a wheelchair (the times
   count stairs).
-- **Not yet:** [walks between stops](#walks-between-stops), hikes, and where one gets to in time.
+- **Changes to a stop of another station** take at least the straight line plus the way inside, and
+  [walks between stops](#walks-between-stops) their time plus the way inside (`add_ways_inside` in `nigiri.walks.patch`, which
+  reads the same ways from `station-ways.txt`). Between two stations that both have ways only the longer one counts,
+  because they may be joined below the street. Nothing is added where the other stop is a railway station without ways (it may be
+  the same station in another file), and where the file has its own time for the change. This counts in wheelchair
+  plans too: a way with lifts is seldom quicker.
+- **Not yet:** walks to and from the stops of hikes, and where one gets to in time.
 
 **Who gives times** (files of 2026-12-30, all 550 looked at):
 

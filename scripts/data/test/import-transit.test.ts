@@ -213,7 +213,7 @@ describe("build", () => {
         `T="$1" ROOT=x WALKS="$1/walks" WALKS_WANTED="$1/wanted" STREET_GRAPH=0 KILLED=0 n=0
         mkdir -p "$T/build"
         python3() { [[ \${!#} != imported ]] || { echo imported; exit 0; }; }
-        prepare_feeds() { :; }; disk_full() { false; }; feed_that_failed() { :; }
+        prepare_feeds() { :; }; station_exits() { :; }; disk_full() { false; }; feed_that_failed() { :; }
         write_config() { echo "    a:" >"$1"; }
         run_import() { ((++n > ${fails})); }
         # (as transit-feeds.py does: today's file first, then the one of the last import)
