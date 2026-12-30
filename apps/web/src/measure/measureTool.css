@@ -71,6 +71,41 @@ body:has(.measure-bar) .offline-notice {
 }
 
 @media (width < 768px) {
+  /* The home cards can wrap or grow as the weather arrives. Keep the tool
+     below them and let the cards scroll before they take the last strip of map. */
+  .view-home:has(> .measure-bar):has(.area-card) {
+    display: flex;
+    flex-direction: column;
+
+    & > .home-panel {
+      position: relative;
+      order: -1;
+      overflow-y: auto;
+    }
+
+    /* Search suggestions can extend past the panel and over the tool. */
+    & > .home-panel:has(.place-results:not(.inline)) {
+      overflow: visible;
+      z-index: 5;
+    }
+
+    & > .measure-bar {
+      position: static;
+      flex: none;
+      margin-inline: 12px var(--controls-space);
+      /* Reserve the bottom of the map for tapping and dragging, even with a warning open. */
+      margin-block: 8px 30dvh;
+      max-block-size: 35dvh;
+      overflow-y: auto;
+    }
+
+    @media (height < 480px) {
+      & > .measure-bar .muted {
+        display: none;
+      }
+    }
+  }
+
   .measure-bar {
     /* under the search box and chips, the width of the screen (the bottom has the map
        buttons, the radar bar and the traffic alert) */
