@@ -283,12 +283,13 @@ def main(argv):
             for end in found:
                 if not end["stops"]:
                     continue
-                total += len(end["stops"])
+                stops = len({(lat, lon) for lat, lon, _, _ in end["stops"]})  # (one with trams and buses is there twice)
+                total += stops
                 feeds_ended.add(fid)
                 at = db.execute("INSERT INTO ends (feed, day, at) VALUES (?,?,?)", (fid, end["day"], end["at"])).lastrowid
                 db.executemany("INSERT INTO stops VALUES (?,?,?,?,?,?)",
                                ((cell(lat, lon), lat, lon, at, n, kinds) for lat, lon, n, kinds in end["stops"]))
-                print(f"    {fid} until {end['day']}: {end['before']} trips a day, then {end['after']}; {len(end['stops'])} stops")
+                print(f"    {fid} until {end['day']}: {end['before']} trips a day, then {end['after']}; {stops} stops")
     db.execute("CREATE INDEX by_cell ON stops (cell)")
     db.commit()
     db.close()
