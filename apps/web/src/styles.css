@@ -890,6 +890,7 @@ details[open] > summary:not(.plain)::after {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   background: none;
