@@ -130,14 +130,16 @@ def ends_of(count, masks, length, lo, hi, covers):
     return ends
 
 
-def begin_of(trips):
-    return next((i for i, n in enumerate(trips) if n), 0)
+def begin_of(trips, until):
+    """From when on the days before `until` show what is usual. Prague's file has only a few trips of the days that
+    are over."""
+    most = max(trips[max(0, until - BEFORE):until])
+    return next((i for i, n in enumerate(trips) if n and n >= most * FEED_LEFT), 0)
 
 
 def end_of(trips, lo, hi, since, covers):
     """The first one after the step `since`, a day as an index into `trips`."""
     # (the most on any day from here on)
-    begin = begin_of(trips)
     rest = [0] * (len(trips) + 1)
     for i in range(len(trips) - 1, -1, -1):
         rest[i] = max(trips[i], rest[i + 1])
@@ -145,7 +147,7 @@ def end_of(trips, lo, hi, since, covers):
         if rest[i] >= max(trips[max(since, i - BEFORE):i]) * FEED_LEFT:
             continue
         # A file's last Sunday can have less than a quarter of a Friday's trips, or none. It is a Sunday like those before
-        end = i
+        end, begin = i, begin_of(trips, i)
         while end < min(i + BREAK, len(trips)):
             weeks = weeks_before(end, begin, i)
             # (without a week to compare with: a day its calendar has on purpose)
@@ -170,7 +172,7 @@ def had_break(mask):
 def closed(mask, trips, at):
     """Whether a stop with departures on the days of `mask` lost them before the file ended on day `at`: it
     has none on a day when it used to, and the file ran as usual."""
-    begin = begin_of(trips)
+    begin = begin_of(trips, at)
     for day in range(mask.bit_length(), at):
         weeks = weeks_before(day, begin, at)
         used_to = sum(mask >> d & 1 for d in weeks) * 2 >= len(weeks)

@@ -130,6 +130,14 @@ test("a new file, or one that begins only today, is all it takes to know better"
   expect(days(told(short, ["a", "b"]))).toEqual(["a 2027-01-01", "b 2027-01-01"]);
 });
 
+test("a file that has only a few trips of the days that are over", () => {
+  const file = feed([
+    { stops: ["a", "b"], runs: [[DAILY, "20261230", "20270112"]], trips: 100 },
+    { stops: ["event"], runs: [[DAILY, "20261212", "20271211"]], trips: 5 },
+  ]);
+  expect(days(told(file, ["a", "b", "event"]))).toEqual(["a 2027-01-13", "b 2027-01-13"]);
+});
+
 test("a file that ends in steps: each stop from the day it is left without a timetable", () => {
   // Milan's trams end three days before the metro, whose stops would be forgotten otherwise
   const file = feed([
