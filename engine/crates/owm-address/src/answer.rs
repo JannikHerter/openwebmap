@@ -823,8 +823,10 @@ impl<'a> Case<'a> {
             }
             None => {
                 let village = |s: &Settlement| s.size <= Size::Village && ring(s);
-                // (a city's district is no town: Estonia's level 9 has villages and Tallinn's districts)
-                let section = self.section.and_then(|a| self.seat(a)).filter(|s| s.size <= Size::Hamlet);
+                // (a city's district mostly is no town: Estonia's level 9 has villages and Tallinn's districts)
+                let is_town =
+                    |s: &&Settlement| s.size <= Size::Hamlet || country::district_is_town(&self.country);
+                let section = self.section.and_then(|a| self.seat(a)).filter(is_town);
                 let section = section.map(|s| (Named::Object(s.id), "section"));
                 let nearest =
                     || Some((Named::Object(self.nearest_settlement(village)?.id), "nearest settlement"));

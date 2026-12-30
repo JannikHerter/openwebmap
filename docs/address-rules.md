@@ -154,7 +154,8 @@ Croatia is in between: around Samobor and Zagreb 40 %, around Split 55 % (the bo
 So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), in the Netherlands, whose borders of level 10 are the
 "woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet), and in the
 [countries below](#the-town-in-countries-without-a-measurement). There: what most of the 5 nearest witnesses on the
-same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map), the nearest village in the same municipality, the municipality.
+same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map, except in Belgium: "2610 Wilrijk" is "postcode + town" in the
+[postal union's sheet](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/belEn.pdf), and Wilrijk is a district of Antwerp), the nearest village in the same municipality, the municipality.
 
 In Denmark, Slovenia, Switzerland and Liechtenstein, and in others [below](#the-town-in-countries-without-a-measurement), the town is that of the post office, which belongs to the postcode. It is no
 municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)

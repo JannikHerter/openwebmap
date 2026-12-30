@@ -748,16 +748,19 @@ fn where_the_village_is_the_town_a_citys_district_is_not() {
         let what = format!("boundary=administrative, {what}");
         area(Id::Relation(id), (-half, -half), (half, half), &what)
     };
-    let town_of = |place: &str| {
+    let town_in = |country: &str, level: u8, place: &str| {
         let things = [
-            border(1, 5000.0, "admin_level=7, name=Stadt"),
+            border(1, 5000.0, &format!("admin_level={level}, name=Stadt")),
             border(2, 900.0, "admin_level=9, name=Ort"),
             point(1, (0.0, 0.0), &format!("place={place}, name=Ort")),
         ];
-        ask("ee", &things, &[], &point(9, (10.0, 0.0), "shop=bakery")).town.unwrap().0
+        ask(country, &things, &[], &point(9, (10.0, 0.0), "shop=bakery")).town.unwrap().0
     };
+    let town_of = |place: &str| town_in("ee", 7, place);
     assert_eq!(town_of("village"), Named::Object(Id::Node(1)));
     assert_eq!(town_of("suburb"), Named::Object(Id::Relation(1)));
+    // but in Belgium it is: "2610 Wilrijk"
+    assert_eq!(town_in("be", 8, "suburb"), Named::Object(Id::Node(1)));
 }
 
 #[test]

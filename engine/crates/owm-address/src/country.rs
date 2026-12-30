@@ -136,6 +136,13 @@ pub fn town(country: &str) -> Town {
     }
 }
 
+/// Whether a letter to a city's district has the district as its town, where the village is the town ([`Town::Village`]). Belgium:
+/// "2610 Wilrijk" is "postcode + town", and Wilrijk is a district of Antwerp (the postal union's sheet,
+/// https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/belEn.pdf).
+pub fn district_is_town(country: &str) -> bool {
+    country == "be"
+}
+
 /// Whether houses have a number in their village or part of a town, beside one on their street, and an address with either is
 /// right. Czechia: a number is there once in a part of a municipality (law 128/2000, § 31), and without a street the part and that
 /// number are the address (decree 359/2011, § 6). Slovakia: https://wiki.openstreetmap.org/wiki/Key:addr:conscriptionnumber
