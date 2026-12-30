@@ -1,0 +1,48 @@
+name: Trial - changes with the ways inside stations, whole timetable
+on:
+  push:
+    branches: [t3/transit-changes-trial]
+    paths: [trial/twice.run]
+permissions: { contents: read, actions: read }
+defaults: { run: { shell: bash } }
+concurrency: { group: pz-twice, cancel-in-progress: true }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  twice:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # the store is a draft release: reading one needs this (TRANSIT_TRIAL: the script only reads)
+    permissions: { contents: write, actions: read }
+    env: { MOTIS_IMAGE: "localhost/openwebmap-motis:2.11.4-mmap", TRANSIT_IMPORT_MEM: none, TRANSIT_TRIAL: 1, GH_TOKEN: "${{ github.token }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: motis.tar
+          key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
+          fail-on-cache-miss: true
+      - run: docker load -i motis.tar; rm motis.tar; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: python3 -I scripts/data/transit-store.py restore
+      - run: scripts/ci/runner-disk.sh
+      - name: The known walks
+        run: |
+          read -r run name <trial/walks.from
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D wa
+          f=$(find wa -name 'walks*' -type f | head -1); case $f in *.zst) zstd -dq "$f" -o data/transit/walks.txt ;; *.gz) gzip -dc "$f" >data/transit/walks.txt ;; *) cp "$f" data/transit/walks.txt ;; esac
+          wc -l data/transit/walks.txt
+      - run: bash trial/twice.sh
+      - name: The same trips in both
+        run: |
+          mkdir out
+          for x in a:18301 b:18302; do docker run -d --name "s-${x%:*}" --memory 5g -v "$PWD/w/${x%:*}:/data" -p "127.0.0.1:${x#*:}:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null; done
+          for p in 18301 18302; do scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 400; done
+          python3 -I trial/trips2.py 18301 18302 out/trips.json | tee out/trips.txt
+          cp w/b/station-exits.json out/; docker logs s-b 2>&1 | tail -3
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: pz-twice, path: out, retention-days: 1 }
