@@ -8,7 +8,7 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
 import { isDark } from "../lib/theme.ts";
-import { zoneAt } from "../lib/zone.ts";
+import { loadZones, useZoneAt, zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -46,6 +46,22 @@ function el(tag: string, className?: string, text?: string): HTMLElement {
   return node;
 }
 
+/** Only the dots tied for latest count. When their clocks disagree, name the device clock. */
+function latestTime(visible: AirPoint[], lookup: typeof zoneAt): string | undefined {
+  const newest = newestReading(visible);
+  if (!newest) return;
+  const at = Date.parse(newest);
+  let zone: string | undefined;
+  for (const s of visible) {
+    if (s.measuredAt !== newest) continue;
+    const here = "monitorId" in s ? SENSOR_ZONE : lookup([s.lon, s.lat]);
+    if (zone && zone !== here && formatTime(at, zone) !== formatTime(at, here))
+      return t("deviceTime", { time: formatTime(at) });
+    zone = here;
+  }
+  return zone && formatTimeAt(at, zone);
+}
+
 /** Popup DOM, built with textContent only (station names come from the publishers). */
 function stationPopup(s: AirPoint): HTMLElement {
   const root = el("div", "air-popup");
@@ -64,15 +80,20 @@ function stationPopup(s: AirPoint): HTMLElement {
   }
   root.append(head);
   root.append(el("div", undefined, s.name));
-  root.append(
-    el(
-      "div",
-      "muted",
-      t(sensor ? "airHourEnding" : "airMeasuredAt", {
-        time: formatTimeAt(Date.parse(s.measuredAt), sensor ? SENSOR_ZONE : zoneAt([s.lon, s.lat])),
-      }),
-    ),
-  );
+  const measured = el("div", "muted");
+  const showTime = (zone: string) => {
+    measured.textContent = t(sensor ? "airHourEnding" : "airMeasuredAt", {
+      time: formatTimeAt(Date.parse(s.measuredAt), zone),
+    });
+  };
+  if (sensor) showTime(SENSOR_ZONE);
+  else {
+    showTime(zoneAt([s.lon, s.lat]));
+    // Unlike the React legend this DOM won't redraw when the exact borders arrive.
+    const zones = loadZones([[s.lon, s.lat]]);
+    if (zones instanceof Promise) void zones.then((lookup) => showTime(lookup([s.lon, s.lat])));
+  }
+  root.append(measured);
   if (s.components.length)
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
@@ -270,6 +291,7 @@ export function AirQualityLayer() {
 
   // (the camera hardly rests while navigating, and stations are kilometres apart)
   const settled = useSettledView(map, on && view !== "navigating");
+  const lookup = useZoneAt();
   if (!on) return null;
   // Even while navigating (no settled view), explain only the points on this map.
   const bounds = map?.getBounds();
@@ -282,10 +304,7 @@ export function AirQualityLayer() {
         : settled && airState(stations, settled, checkedAt);
   const sensors = visible.some((s) => "monitorId" in s);
   const indexed = !sensors || visible.some((s) => "index" in s);
-  const newest = newestReading(visible);
-  const latest =
-    newest &&
-    (indexed ? formatTime(new Date(newest)) : formatTimeAt(Date.parse(newest), SENSOR_ZONE));
+  const latest = latestTime(visible, lookup);
   const someOld = visible.some((s) => isOldReading(s, checkedAt));
   return (
     <LayerLegend
@@ -312,7 +331,7 @@ export function AirQualityLayer() {
       <p className="air-note">
         <span className="air-coverage">
           {t("airHourlyNote")}
-          {newest ? " · " : ""}
+          {latest ? " · " : ""}
         </span>
         {latest ? t("airLatest", { time: latest }) : null}
       </p>

@@ -1422,6 +1422,7 @@
     <string name="causeObstruction">Obstruction</string>
     <string name="causeWeather">Weather</string>
     <string name="arriveAround">arrive %1$s</string>
+    <string name="deviceTime">%1$s your time</string>
     <string name="localTime">%1$s local time</string>
     <string name="localTimeLabel">local time</string>
     <string name="localTimes">Times are local to each stop.</string>
