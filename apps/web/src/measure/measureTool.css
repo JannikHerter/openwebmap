@@ -119,17 +119,6 @@ body:has(.measure-bar) .offline-notice {
       margin-block-start: max(4px, env(safe-area-inset-top));
     }
 
-    /* Keep up to the usual 136px above the tool for the trip's draggable
-       pins. Leave 26rem for the tool, map and first rows of the sheet.
-       On short screens the layer cards share the pins' space. */
-    &:has(.marker.start, .marker.end) > .layer-stack {
-      --pin-gap: clamp(0px, 80dvh - 26rem, 128px);
-      padding-block-start: var(--pin-gap);
-      min-block-size: clamp(0px, 100% - 26rem, 128px);
-      max-block-size: calc(20% + var(--pin-gap));
-      align-content: safe end;
-    }
-
     & > .live-banner {
       inline-size: auto;
       transform: none;
@@ -147,6 +136,11 @@ body:has(.measure-bar) .offline-notice {
       content: "";
       pointer-events: none;
       flex: 1 0 clamp(0px, 100% - var(--attrib-h, 34px) - 15rem, 4rem);
+    }
+
+    /* A fitted trip needs room for its draggable pins below the toolbar. */
+    &:has(.marker.start, .marker.end)::before {
+      flex-basis: clamp(0px, 100% - 23rem, 8rem);
     }
 
     & > .imagery-credit {

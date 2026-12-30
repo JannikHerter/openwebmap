@@ -129,6 +129,8 @@ export function mapPadding(extra = 40, trip = false): Required<PaddingOptions> {
     const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
     top = Math.max(top, Math.min(rowBottom + 40, sheetTop - gap - START_SIZE));
   }
+  if (trip && measureBottom)
+    top = Math.max(top, Math.min(measureBottom + PIN_TOP, sheetTop - gap - START_SIZE));
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
   return {
@@ -233,6 +235,14 @@ const sheetListeners = new Set<() => void>();
 const tripListeners = new Set<(edge: "top" | "bottom") => void>();
 let stopObserving: (() => void) | undefined;
 
+// The toolbar can wrap or move below a legend without resizing the sheet.
+let measureBottom = 0;
+export function setMeasureBottom(bottom: number) {
+  if (measureBottom === bottom) return;
+  measureBottom = bottom;
+  for (const listener of sheetListeners) listener();
+}
+
 /** A button may need the top margin even after the satellite note has gone. */
 export function legendMounted(button: HTMLButtonElement | null) {
   if (button) for (const listener of tripListeners) listener("top");
@@ -277,8 +287,6 @@ export function useSheetHeight(onChange: () => void): void {
 export const questionOpen = () =>
   document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
 
-const measuringTrip = () => isMobile() && document.querySelector(".view-directions > .measure-bar");
-
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
  * appears, the sheet is collapsed), but not under a card opened over the trip. Nor after it, when
@@ -306,7 +314,7 @@ export function useTripRefit(
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const onSheetChange = useCallback(() => {
     clearTimeout(timer.current);
-    if (movedFromFit.current && measuringTrip()) zoomedIn.current = bounds.current;
+    if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     timer.current = setTimeout(() => {
       if (questionOpen()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
@@ -325,7 +333,7 @@ export function useTripRefit(
       // Resizing the map or clearing its padding also fires movestart, without a move.
       if (last === undefined && !map.isMoving()) return;
       movedFromFit.current = last === undefined;
-      if (movedFromFit.current && measuringTrip()) zoomedIn.current = bounds.current;
+      if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     };
     const onOverlay = (edge: "top" | "bottom") => {
       if (!last || !bounds.current || !isMobile() || questionOpen()) return;
