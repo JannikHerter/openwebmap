@@ -120,10 +120,15 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         data class Failed(val message: Int) : State
     }
 
+    private val server = env.container.settings.serverUrl
     private var state: State = State.Loading
     private var job: Job? = null
 
     init {
+        onServerChanged(env.container) {
+            job?.cancel()
+            finish()
+        }
         load()
     }
 
@@ -136,9 +141,11 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
             else location.awaitRecentFix(20_000)?.lngLat
             state = if (here == null) State.NoPosition else try {
                 val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
-                val places = env.container.geocoder.nearby(
-                    here, category.osmTags, NEARBY_RADIUS_KM, limit, carChargersOnly = category == Category.CHARGING,
-                )
+                val places = env.container.computeForServer(server) {
+                    env.container.geocoder.nearby(
+                        here, category.osmTags, NEARBY_RADIUS_KM, limit, carChargersOnly = category == Category.CHARGING,
+                    )
+                }
                 State.Found(places, here)
             } catch (e: CancellationException) {
                 throw e
@@ -182,7 +189,12 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         return Row.Builder()
             .setTitle(place.name.forCar().ifEmpty { "?" })
             .addText(detail)
-            .setOnClickListener { screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place))) }
+            .setOnClickListener {
+                // The host can still deliver a tap from the list we just closed.
+                if (server == env.container.settings.serverUrl) {
+                    screenManager.push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
+                }
+            }
             .build()
     }
 }
