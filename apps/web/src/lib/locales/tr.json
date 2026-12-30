@@ -1310,6 +1310,7 @@
   "arrivalStop": "Varış durağı",
   "tripStopsUnavailable": "Bu seferin durakları gösterilemiyor.",
   "tripStopsStale": "Duraklar güncellenemedi. Saatler değişmiş olabilir.",
+  "internationalTrainStops": "Uluslararası trenlerde bazı duraklar bu listede yer almayabilir. Tren işletmesinin sefer tarifesini kontrol edin.",
   "showPreviousStops": "Önceki durakları göster",
   "hidePreviousStops": "Önceki durakları gizle",
   "boardingStop": "Biniş durağı",

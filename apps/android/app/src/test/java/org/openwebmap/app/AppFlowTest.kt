@@ -5104,11 +5104,35 @@ open class AppFlowTest : AppTest() {
         val time = android.text.format.DateFormat.getTimeFormat(app).format(java.util.Date.from(java.time.Instant.parse("2026-11-20T17:50:00Z")))
         compose.onNode(inTrip and hasText(app.getString(R.string.scheduled), substring = true) and hasText(time, substring = true)).assertIsDisplayed()
         compose.onNode(inTrip and hasText("Hennef Bf")).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(R.string.internationalTrainStops)).assertDoesNotExist()
         compose.onNodeWithText("Köln Hansaring").assertDoesNotExist()
         tap("previousStops")
         compose.onNodeWithText("Köln Hansaring").assertIsDisplayed()
         tap("closeTripStops")
         compose.onNodeWithTag("departure-0").assertIsDisplayed()
+    }
+
+    @Test
+    fun anInternationalTrainCanHaveMoreStopsThanTheTimetableLists() {
+        val http = fakeHttp()
+        val place = """{"name":"Wien Hauptbahnhof","stopId":"wien","lat":48.1845,"lon":16.3783,"scheduledDeparture":"2026-12-30T15:10:00Z"}"""
+        http.localBoard = """{"stopTimes":[{"mode":"LONG_DISTANCE","tripId":"ec","displayName":"EC 202",
+            "headsign":"Kraków Główny","place":$place}]}"""
+        http.boardTrip = """{"legs":[{"from":$place,
+            "to":{"name":"Břeclav","lat":48.754,"lon":16.893,"scheduledArrival":"2026-12-30T16:04:00Z"}}]}"""
+        app.container.clock = { java.time.Instant.parse("2026-12-30T15:00:00Z").toEpochMilli() }
+        launch()
+        val model = vm()
+        val station = Place("station", "Wien Hauptbahnhof", LngLat(16.3783, 48.1845), category = "railway=station")
+        compose.runOnIdle { model.showPlace(station, lookupAddress = false) }
+        waitForTag("departure-0")
+        compose.onNodeWithTag("departure-0").assertTextContains("Kraków Główny")
+        tap("departure-0")
+        waitForTag("tripStops")
+        compose.onNodeWithText("Břeclav").assertIsDisplayed()
+        val note = hasText(app.getString(R.string.internationalTrainStops))
+        compose.onNodeWithTag("tripStops").performScrollToNode(note)
+        compose.onNode(note).assertIsDisplayed()
     }
 
     @Test

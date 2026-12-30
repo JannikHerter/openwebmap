@@ -118,6 +118,7 @@ import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.failureOf
 import org.openwebmap.app.core.api.isOtherTime
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
@@ -1152,6 +1153,11 @@ internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, zone: ZoneI
 
 @Composable
 private fun TripStopList(trip: TripStops, departure: Departure, zone: ZoneId) {
+    // A timetable can stop at the first station across the border. The headsign
+    // alone can't tell us whether this particular list is complete.
+    val internationalTrain = remember(trip, departure.vehicle) {
+        departure.vehicle == VehicleKind.TRAIN && trip.calls.mapNotNull { countryAt(it.stop.lngLat) }.toSet().size > 1
+    }
     // of an arrival the stops before this one are what is left of the trip
     var earlier by remember { mutableStateOf(departure.arrival) }
     LazyColumn(Modifier.testTag("tripStops")) {
@@ -1168,6 +1174,15 @@ private fun TripStopList(trip: TripStops, departure: Departure, zone: ZoneId) {
         items(trip.calls.size - first) { offset ->
             val index = first + offset
             TripStopRow(trip.calls[index], stringResource(if (departure.arrival) R.string.arrivalStop else R.string.boardingStop).takeIf { index == trip.boarding }, departure.vehicle)
+        }
+        if (internationalTrain) {
+            item {
+                Text(
+                    stringResource(R.string.internationalTrainStops),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         item { TransitAttribution() }
     }

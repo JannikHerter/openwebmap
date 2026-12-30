@@ -1426,6 +1426,7 @@
   "arrivalStop": "محطة الوصول",
   "tripStopsUnavailable": "محطات هذه الرحلة غير متاحة.",
   "tripStopsStale": "تعذّر تحديث المحطات. ربما تغيّرت المواعيد.",
+  "internationalTrainStops": "قد تغيب بعض محطات القطارات الدولية عن هذه القائمة. راجع جدول مواعيد شركة القطارات.",
   "showPreviousStops": "عرض المحطات السابقة",
   "hidePreviousStops": "إخفاء المحطات السابقة",
   "boardingStop": "محطة الركوب",

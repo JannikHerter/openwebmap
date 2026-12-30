@@ -1310,6 +1310,7 @@
   "arrivalStop": "Ankunftshalt",
   "tripStopsUnavailable": "Für diese Fahrt sind keine Halte verfügbar.",
   "tripStopsStale": "Halte konnten nicht aktualisiert werden. Zeiten können sich geändert haben.",
+  "internationalTrainStops": "Bei internationalen Zügen können in dieser Liste Halte fehlen. Prüfe den Fahrplan des Bahnunternehmens.",
   "showPreviousStops": "Vorherige Halte anzeigen",
   "hidePreviousStops": "Vorherige Halte ausblenden",
   "boardingStop": "Einstieg",

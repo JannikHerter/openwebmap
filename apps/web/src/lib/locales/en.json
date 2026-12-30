@@ -1310,6 +1310,7 @@
   "arrivalStop": "Arrival stop",
   "tripStopsUnavailable": "Stops are unavailable for this departure.",
   "tripStopsStale": "Couldn’t update the stops. Times may have changed.",
+  "internationalTrainStops": "For international trains, some stops may be missing from this list. Check the operator’s timetable.",
   "showPreviousStops": "Show previous stops",
   "hidePreviousStops": "Hide previous stops",
   "boardingStop": "Boarding stop",

@@ -136,6 +136,7 @@
     <string name="journeyTimes">Gesamte Fahrt · %1$s</string>
     <string name="tripStops">Halte anzeigen</string>
     <string name="tripStopsUnavailable">Für diese Fahrt sind keine Halte verfügbar.</string>
+    <string name="internationalTrainStops">Bei internationalen Zügen können in dieser Liste Halte fehlen. Prüfe den Fahrplan des Bahnunternehmens.</string>
     <string name="showPreviousStops">Vorherige Halte anzeigen</string>
     <string name="hidePreviousStops">Vorherige Halte ausblenden</string>
     <string name="boardingStop">Einstieg</string>
