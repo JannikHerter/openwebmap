@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -228,7 +229,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
     val sharing = search?.sharing
     val shared = search?.sharedResults?.takeIf { it.itineraries.isNotEmpty() }
     val title = stringResource(if (sharing?.rentalsFirst == true) R.string.moreWithoutRentals else R.string.useSharing)
-    Column(Modifier.testTag("transitResults")) {
+    Column((scroll?.results ?: Modifier).testTag("transitResults")) {
         if (sharing != null) {
             val raise = LocalRaiseSheet.current
             val scope = rememberCoroutineScope()
@@ -236,7 +237,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
                 raise()
                 // (scrolled up by hand meanwhile: there once more, and one Back)
                 if (sharing.from != null) scope.launch { scroll?.toShared(animate = true) }
-                else scroll?.let { vm.showShared(it.fromLine()) }
+                else scroll?.let { vm.showShared(it.fromResults()) }
             }
         }
         // also next to a walk that is all there is: a bus may run later
@@ -372,10 +373,15 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, sharing: Shared
     }
 }
 
+/** Offset from the results, since an open options card above them closes when a trip opens. */
+internal class TransitListPosition {
+    var offset: Int? = null
+}
+
 /** The scrolling of the panel with the connections, and where in it the line above them and the list with shared vehicles are. */
 internal class PanelScroll(val state: ScrollState) {
     private var topPx = 0f
-    private val linePx = mutableFloatStateOf(Float.NaN)
+    private val resultsPx = mutableFloatStateOf(Float.NaN)
     private val headingPx = mutableFloatStateOf(Float.NaN)
     private val focus = FocusRequester()
 
@@ -388,17 +394,24 @@ internal class PanelScroll(val state: ScrollState) {
     private suspend fun MutableFloatState.known() = snapshotFlow { floatValue }.first { !it.isNaN() }
 
     private var lineHeight = 0
-    val line = Modifier.at(linePx).onSizeChanged { lineHeight = it.height }
+    val results = Modifier.at(resultsPx)
+    val line = Modifier.onSizeChanged { lineHeight = it.height }
 
     /** For the list's heading: a screen reader goes on from here. */
     val heading = Modifier.at(headingPx).focusRequester(focus).focusable()
 
-    /** How far the panel is scrolled past the line: what is above that can have another height with Back (an open card). */
-    fun fromLine() = state.value - linePx.floatValue.roundToInt()
+    /** The line for shared trips, when present, is the first thing in the results. */
+    fun fromResults() = state.value - resultsPx.floatValue.roundToInt()
+
+    fun save(position: TransitListPosition) {
+        if (!resultsPx.floatValue.isNaN()) position.offset = fromResults()
+    }
+
+    suspend fun restore(offset: Int) = state.scrollTo(resultsPx.known().roundToInt() + offset)
 
     /** The line where it was, or in the middle if the panel got too low for that (a turned phone). */
     suspend fun toLine(from: Int) {
-        val at = linePx.known().roundToInt()
+        val at = resultsPx.known().roundToInt()
         val room = (state.viewportSize - lineHeight).coerceAtLeast(0)
         state.animateScrollTo((at - (if (-from > room) room / 2 else -from)).coerceAtLeast(0))
     }
@@ -413,11 +426,17 @@ internal class PanelScroll(val state: ScrollState) {
 /**
  * Follows [from] ([SharedTrips.from]): to the second list when it is set, also when
  * the panel comes back from one of its trips, and to where the panel was with Back.
+ * Otherwise Back from a connection restores [position] once, when Directions reopens.
  */
 @Composable
-internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
+internal fun rememberPanelScroll(position: TransitListPosition?, from: Int?, listed: Boolean): PanelScroll {
     val state = rememberScrollState()
     val scroll = remember(state) { PanelScroll(state) }
+    if (position != null) {
+        DisposableEffect(position) {
+            onDispose { scroll.save(position) }
+        }
+    }
     val raise = LocalRaiseSheet.current
     var before by remember { mutableStateOf(from) }
     var entered by remember { mutableStateOf(false) }
@@ -427,6 +446,7 @@ internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
         before = from
         entered = true
         if (from != null) scroll.toShared(animate)
+        else if (!animate) position?.offset?.let { scroll.restore(it) }
         // (not in the list of another search)
         else if (back != null && listed) {
             // (at the sheet's middle stop the line could be below its edge)

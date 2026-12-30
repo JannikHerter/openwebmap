@@ -200,6 +200,10 @@ internal fun PanelContent(
     steps: StepsState?,
     measureTarget: State<LngLat?>,
 ) {
+    // Trip details replace Directions. Keep the list's place only across that visit.
+    val position = if (ui.transitSearch != null && (ui.panel == Panel.DIRECTIONS || ui.panel == Panel.TRANSIT_TRIP)) {
+        remember(ui.transitSearch.foundAt) { TransitListPosition() }
+    } else null
     when (ui.panel) {
         Panel.HOME -> HomePanel(vm, saved)
         Panel.SEARCH -> SearchPanel(vm, ui, saved, fix)
@@ -217,7 +221,7 @@ internal fun PanelContent(
             )
         }
         Panel.CATEGORY -> CategoryPanel(vm, ui, fix, prefs.serverUrl)
-        Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation)
+        Panel.DIRECTIONS -> DirectionsPanel(vm, ui, prefs, requestLocation, position)
         Panel.RENTALS -> RentalsPanel(vm, ui)
         Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs, legLabels(ui, vm.strings)) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
