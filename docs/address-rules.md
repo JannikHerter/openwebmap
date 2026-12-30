@@ -97,7 +97,7 @@ In the search (Moonshot 22, 30 December 2026, the same questions before and afte
 
 | | Questions | Dump | Without the second address | With it |
 |---|---|---|---|---|
-| Czech addresses from the dump | 1,599 | 97.7 % | 69.7 % | 98.4 % |
+| Czech addresses from the dump | 1,599 | 97.7 % | 69.7 % | 98.2 % |
 | Czech addresses from our own records | 1,600 | 98.0 % | 98.6 % | 98.5 % |
 | Slovak addresses from the dump | 1,599 | 99.9 % | 99.7 % | 99.7 % |
 | Slovakia's register | 2,000 | 87.3 % | 87.3 % | 87.2 % |
