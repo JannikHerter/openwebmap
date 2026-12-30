@@ -30,11 +30,6 @@ describe("air quality layer", () => {
     expect(fc.features[0]?.geometry.coordinates).toEqual([6.9, 50.9]);
   });
 
-  it("keeps the whole station for the popup", () => {
-    const [f] = stationsToGeoJson([station("uba:1", 2)]).features;
-    expect(JSON.parse(String(f?.properties?.station))).toMatchObject({ id: "uba:1", index: 2 });
-  });
-
   it("marks readings older than two hours", () => {
     const now = Date.parse("2026-12-06T11:30:00.000Z");
     const fc = stationsToGeoJson(

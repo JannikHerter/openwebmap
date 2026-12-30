@@ -28,8 +28,8 @@ export function isOldReading(s: AirPoint, now: number): boolean {
 }
 
 /**
- * Stations as GeoJSON points for the map layer. MapLibre flattens nested properties, so the
- * station goes in as one JSON string for the popup. Unknown levels are dropped; the worst
+ * Stations as GeoJSON points for the map layer. The popup looks up the current reading by
+ * station id, even if MapLibre still shows the previous dots. Unknown levels are dropped; the worst
  * level comes last, so it is drawn on top where dots overlap. `old`: an old reading at `now`.
  */
 export function stationsToGeoJson(
@@ -57,7 +57,7 @@ export function stationsToGeoJson(
             ? { index: s.index, color: AIR_COLORS[s.index] }
             : { color: SENSOR_COLOR }),
           old: isOldReading(s, now),
-          station: JSON.stringify(s),
+          stationId: s.id,
         },
       })),
   };
