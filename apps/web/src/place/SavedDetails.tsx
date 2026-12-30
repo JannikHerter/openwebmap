@@ -12,7 +12,7 @@ import {
   withNote,
   withOwnLabel,
 } from "./saved.ts";
-import { useSaved } from "./savedStore.ts";
+import { tidyHidden, useSaved } from "./savedStore.ts";
 import "./savedDetails.css";
 
 const LABELS: Array<{ id: PlaceLabel; icon: string; text: "labelHome" | "labelWork" }> = [
@@ -159,9 +159,11 @@ export function SavedDetails({ place, entry }: { place: Place; entry: SavedPlace
                   type="button"
                   className={`chip-button${own.includes(name) ? " active" : ""}`}
                   aria-pressed={own.includes(name)}
-                  onClick={() =>
-                    setSaved((prev) => withOnList(prev, entry.id, name, !own.includes(name)))
-                  }
+                  onClick={() => {
+                    const on = !own.includes(name);
+                    if (setSaved((prev) => withOnList(prev, entry.id, name, on)) && !on)
+                      tidyHidden();
+                  }}
                 >
                   {name}
                 </button>

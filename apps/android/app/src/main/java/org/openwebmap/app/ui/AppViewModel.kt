@@ -320,6 +320,7 @@ import org.openwebmap.app.core.model.hiddenAfterRename
 import org.openwebmap.app.core.model.listNamed
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
+import org.openwebmap.app.core.model.tidyHidden
 import org.openwebmap.app.core.model.withNote
 import org.openwebmap.app.core.model.withOnList
 import org.openwebmap.app.core.model.withOwnLabel
@@ -986,6 +987,7 @@ class Removal(
     /** The saved places before and after it (core/model/Lists.kt `withUndone`). */
     val before: List<SavedPlace> = emptyList(),
     val after: List<SavedPlace> = emptyList(),
+    val removedHidden: Set<String> = emptySet(),
     val recent: List<Place> = emptyList(),
 )
 
@@ -3185,13 +3187,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Changes the saved places, with "Undo" in a snackbar; `text` says what became of them. */
     private fun changeWithUndo(@StringRes text: Int, vararg args: String, change: (List<SavedPlace>) -> List<SavedPlace>) {
-        var before = emptyList<SavedPlace>()
-        var after = before
-        changeSaved { saved ->
-            before = saved
-            change(saved).also { after = it }
+        var removal: Removal? = null
+        c.places.update { p ->
+            val after = change(p.saved)
+            val hidden = tidyHidden(p.hiddenLists, after)
+            removal = if (after === p.saved) null else Removal(text, args.toList(), p.saved, after, p.hiddenLists - hidden)
+            p.copy(saved = after, hiddenLists = hidden)
         }
-        if (after !== before) _removals.trySend(Removal(text, args.toList(), before, after))
+        removal?.let { _removals.trySend(it) }
     }
 
     fun toggleSaved(place: Place) {
@@ -3211,7 +3214,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setNote(id: String, note: String) = changeSaved { withNote(it, id, note) }
 
-    fun setOnList(id: String, list: String, on: Boolean) = changeSaved { withOnList(it, id, list, on) }
+    fun setOnList(id: String, list: String, on: Boolean) = c.places.update { p ->
+        val saved = withOnList(p.saved, id, list, on)
+        p.copy(saved = saved, hiddenLists = if (on) p.hiddenLists else tidyHidden(p.hiddenLists, saved))
+    }
 
     /** Puts a saved place on the list a typed name means: one there is, or a new one. */
     fun addToNewList(id: String, typed: String) = changeSaved { saved ->
@@ -3273,8 +3279,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun undo(removal: Removal) = c.places.update { p ->
+        val saved = if (removal.before === removal.after) p.saved else withUndone(p.saved, removal.before, removal.after)
+        // Restore only the switches of lists Undo brings back. A reused name keeps its new switch.
+        val restore = if (removal.removedHidden.isEmpty()) emptySet()
+        else tidyHidden(removal.removedHidden - listNames(p.saved).toSet(), saved)
         p.copy(
-            saved = if (removal.before === removal.after) p.saved else withUndone(p.saved, removal.before, removal.after),
+            saved = saved,
+            hiddenLists = p.hiddenLists + restore,
             // (places opened since the clearing stay in front)
             recent = if (removal.recent.isEmpty()) p.recent
             else (p.recent + removal.recent.filterNot { r -> p.recent.any { it.id == r.id } }).take(MAX_RECENT),

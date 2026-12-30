@@ -3215,6 +3215,8 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithContentDescription(app.getString(R.string.back)).performClick()
         waitForTag("savedList")
         saveScreen("saved-lists")
+        compose.onNodeWithContentDescription(app.getString(R.string.listOnMapNamed, "Eat out")).performClick()
+        assertEquals(setOf("🍽️ Eat out"), hidden())
         compose.onNodeWithText("Eat out").performClick()
         waitForTag("listPlaces")
         compose.onNodeWithContentDescription(app.getString(R.string.deleteList)).performClick()
@@ -3232,6 +3234,16 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.undo)).performClick()
         compose.waitUntil(5_000) { lists().size == 2 }
         assertEquals(listOf(listOf("🏛️ Sights", "🍽️ Eat out"), listOf("🍽️ Eat out")), lists())
+        assertEquals(setOf("🍽️ Eat out"), hidden())
+
+        // A new list of the same name starts on the map, even without restarting the app.
+        val vm = vm()
+        scenario!!.onActivity {
+            vm.deleteList("🍽️ Eat out", andPlaces = true)
+            vm.addToNewList(dom.place.id, "🍽️ Eat out")
+        }
+        assertEquals(listOf(listOf("🏛️ Sights", "🍽️ Eat out")), lists())
+        assertTrue(hidden().isEmpty())
     }
 
     @Test
