@@ -258,6 +258,10 @@ const PART_OF_STATION = new Set([
   "building=train_station",
 ]);
 
+function inBounds([lon, lat]: LngLat, [w, s, e, n]: NonNullable<Place["bbox"]>) {
+  return lon >= w && lon <= e && lat >= s && lat <= n;
+}
+
 const STATION_QUALIFIER = / (?:central|main)$/i;
 
 function railResults(
@@ -305,11 +309,7 @@ function railResults(
   // "Nuremberg"). Use its bounds only as a fallback for ordinary results.
   const fallback = (city ? results.concat(global) : results).filter((p) => {
     if ((!building(p) && !station(p)) || !sameCountry(p)) return false;
-    if (named(p) || inTown(p)) return true;
-    if (!city?.bbox) return false;
-    const [w, s, e, n] = city.bbox;
-    const [x, y] = p.lngLat;
-    return x >= w && x <= e && y >= s && y <= n;
+    return named(p) || inTown(p) || (city?.bbox && inBounds(p.lngLat, city.bbox));
   });
   const found =
     stations.find(named) ?? stations.find(inTown) ?? fallback.find(building) ?? fallback[0];
@@ -622,10 +622,9 @@ function townCenters(places: Place[], candidates = places): Place[] {
   for (const p of places) {
     if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
       continue;
-    const [w, s, e, n] = p.bbox;
+    const bounds = p.bbox;
     const inside = towns.filter((town) => {
-      const [lon, lat] = town.lngLat;
-      if (lon < w || lon > e || lat < s || lat > n) return false;
+      if (!inBounds(town.lngLat, bounds)) return false;
       // placeFromPhoton keeps city only when it names a different municipality.
       return town.country === p.country && town.name === p.name && !town.city;
     });
@@ -879,15 +878,12 @@ export function mergeResults(
   const rest = stationsForListings(order, stations)
     .map((p) => asAirport(asStation(p)))
     .filter((p) => p.id !== town?.id);
-  const eligible = rest.filter((p) => !tooFar(p));
-  const close =
-    rail && !kind && !brand.length
-      ? railResults(q, rail, filtered, eligible, global, hasWord)
-      : eligible;
-  const station =
-    stationName && !kind && !brand.length
-      ? missingStation(q, stationName, filtered, close)
-      : undefined;
+  let close = rest.filter((p) => !tooFar(p));
+  let station: Place | undefined;
+  if (!kind && !brand.length) {
+    if (rail) close = railResults(q, rail, filtered, close, global, hasWord);
+    else if (stationName) station = missingStation(q, stationName, filtered, close);
+  }
   // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
   const head = station ?? close.find((p) => !outside(p)) ?? close[0];
   for (const p of [
