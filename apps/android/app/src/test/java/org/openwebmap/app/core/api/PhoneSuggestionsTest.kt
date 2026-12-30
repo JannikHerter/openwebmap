@@ -43,7 +43,7 @@ class PhoneSuggestionsTest {
             val phone = PhoneSuggestions(this, { currentTime }, { key.copy(text = it) }, { true }, geocoder::preview) { shown = it }
             for (i in 1..query.length) {
                 if (i > 1) advanceTimeBy(pace)
-                phone.search(query.take(i), false, true, ::find, { final = it }, { error("search failed") })
+                phone.search(query.take(i), false, true, ::find, { final = it }, { e, _ -> throw e })
                 if (i >= 6) assertTrue(shown.any { it.id == "W4532022" })
             }
             assertEquals(null, final)
@@ -65,7 +65,7 @@ class PhoneSuggestionsTest {
             delay(80)
             listOf(dom)
         }) { shown = it }
-        fun type(text: String) = phone.search(text, false, true, { delay(500); Found(emptyList()) }, {}, { error("failed") })
+        fun type(text: String) = phone.search(text, false, true, { delay(500); Found(emptyList()) }, {}, { e, _ -> throw e })
         fun begin() {
             type("Kö")
             type("Köl")
@@ -101,7 +101,7 @@ class PhoneSuggestionsTest {
                 delay(500)
                 if (fails) throw ApiException("down")
                 Found(if (it.text == "Kölner Q") emptyList() else listOf(dom, zoo), fromPhone)
-            }, { lists += it.places }, { failures++ })
+            }, { lists += it.places }, { _, places -> failures++; lists += places })
             type("Kölner")
             advanceUntilIdle()
             assertEquals(listOf(dom, zoo), lists.last())
@@ -124,10 +124,20 @@ class PhoneSuggestionsTest {
             advanceUntilIdle()
             assertEquals(2, failures)
             assertEquals(listOf(zoo), lists.last())
+            // A different destination failed. The old row must go and stay gone on retry.
+            type("Bonn")
+            assertEquals(listOf(zoo), lists.last())
+            advanceUntilIdle()
+            assertTrue(lists.last().isEmpty())
+            type("Bonn", submit = true)
+            assertTrue(lists.last().isEmpty())
+            advanceUntilIdle()
             // the answer is that there is nothing
             fails = false
+            type("Kölner")
+            advanceUntilIdle()
             type("Kölner Q")
-            assertEquals(listOf(zoo), lists.last())
+            assertEquals(listOf(dom, zoo), lists.last())
             advanceUntilIdle()
             assertTrue(lists.last().isEmpty())
         }
@@ -147,7 +157,7 @@ class PhoneSuggestionsTest {
         // a new fix with every key: 35 m apart, as on a motorway
         for (text in listOf("Kö", "Köl", "Köln", "Kölne", "Kölner")) {
             at = LngLat(at.lon + 0.0005, at.lat)
-            phone.search(text, false, true, { asked = it.center; Found(listOf(dom)) }, {}, { error("failed") })
+            phone.search(text, false, true, { asked = it.center; Found(listOf(dom)) }, {}, { e, _ -> throw e })
             advanceTimeBy(100)
         }
         assertEquals(listOf(dom), shown)
