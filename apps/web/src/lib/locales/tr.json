@@ -172,6 +172,7 @@
   "website": "Web sitesi",
   "phone": "Telefon",
   "openingHours": "Açılış saatleri",
+  "hoursMidnight": "gece yarısı",
   "openNow": "Şu anda açık",
   "openAt": "Açık olduğu saat…",
   "openAtTime": "{time} açık",
