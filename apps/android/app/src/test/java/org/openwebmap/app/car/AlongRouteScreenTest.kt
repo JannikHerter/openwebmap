@@ -16,9 +16,9 @@ class AlongRouteScreenTest : CarTest() {
     private val state get() = container.navigation.state.value!!
     private fun ListTemplate.rows() = singleList!!.items.map { it as Row }
 
-    /** The search index's answer: one fuel station on the route, one behind the car, one far off it. */
-    private fun stations(on: LngLat, behind: LngLat) = """{"type":"FeatureCollection","features":[""" +
-        listOf("Aral" to on, "Esso" to behind, "Far" to LngLat(on.lon + 0.05, on.lat)).joinToString(",") { (name, at) ->
+    /** The search index's answer: two fuel stations on the route, one far off it. */
+    private fun stations(first: LngLat, second: LngLat) = """{"type":"FeatureCollection","features":[""" +
+        listOf("Aral" to first, "Shell" to second, "Far" to LngLat(first.lon + 0.05, first.lat)).joinToString(",") { (name, at) ->
             """{"type":"Feature","geometry":{"type":"Point","coordinates":[${at.lon},${at.lat}]},"properties":{"name":"$name","osm_type":"N","osm_id":${name.length},"osm_key":"amenity","osm_value":"fuel"}}"""
         } + "]}"
 
@@ -46,7 +46,7 @@ class AlongRouteScreenTest : CarTest() {
         show(NavigationScreen(env))
         val shape = state.route.shape
         driveTo(shape[20])
-        http.nearbyAnswer = stations(on = shape[60], behind = shape[5])
+        http.nearbyAnswer = stations(first = shape[60], second = shape[5])
         // (the screens are put up one by one: the library's test host leaves screens pushed by a tap uncreated)
         show(AlongRouteScreen(env))
         val places = show(AlongPlacesScreen(env, Category.FUEL))
@@ -97,24 +97,100 @@ class AlongRouteScreenTest : CarTest() {
     }
 
     @Test
-    fun `a place passed while the list was open is not added, the list is asked again`() {
+    fun `driving with the list open updates distances and marks passed stations without searching again`() {
         show(MainScreen(env))
         startTrip()
         show(NavigationScreen(env))
         val shape = state.route.shape
         driveTo(shape[20])
-        http.nearbyAnswer = stations(on = shape[60], behind = shape[5])
+        http.nearbyAnswer = stations(first = shape[60], second = shape[135])
+        val places = show(AlongPlacesScreen(env, Category.FUEL))
+        idle(500)
+        val before = (places.onGetTemplate() as ListTemplate).rows()
+        val asked = http.requests.count { it.startsWith("GET /api/search/reverse") }
+        val host = carContext.getCarService(TestAppManager::class.java)
+        val shown = host.templatesReturned.size
+        assertEquals(listOf("after 550 m", "after 1.4 km"), before.map { it.texts.first().toString() })
+        val drive = 21..82
+        for (i in drive) {
+            driveTo(shape[i])
+            idle(1000)
+        }
+        val updates = host.templatesReturned.drop(shown).filter { it.first === places }.map { (it.second as ListTemplate).rows() }
+        val after = updates.last()
+        assertTrue(updates.size < drive.count())
+        assertTrue(updates.zipWithNext().all { (a, b) -> a.map { it.texts } != b.map { it.texts } })
+        for (rows in updates) assertEquals(before.map { it.title }, rows.map { it.title })
+        assertEquals("Passed", after.first().texts.first().toString())
+        assertNull(after.first().onClickDelegate)
+        assertEquals("after 600 m", after.last().texts.first().toString())
+        assertEquals(asked, http.requests.count { it.startsWith("GET /api/search/reverse") })
+        after.last().click()
+        idle(1000)
+        assertEquals("Shell", state.waypoints[1].name)
+    }
+
+    @Test
+    fun `a stop can be added from the square beside the start of the route`() {
+        show(MainScreen(env))
+        startTrip()
+        show(NavigationScreen(env))
+        driveTo(COLOGNE, speedMps = 0.0)
+        assertTrue(state.progress?.onRoute == false)
+        http.nearbyAnswer = stations(first = state.route.shape[60], second = state.route.shape[135])
+        val places = show(AlongPlacesScreen(env, Category.FUEL))
+        idle(500)
+        val row = (places.onGetTemplate() as ListTemplate).rows().first()
+        assertEquals("Distance unavailable", row.texts.first().toString())
+        row.click()
+        idle(1000)
+        assertEquals("Aral", state.waypoints[1].name)
+    }
+
+    @Test
+    fun `a reroute closes the list for the old route`() {
+        show(MainScreen(env))
+        startTrip()
+        show(NavigationScreen(env))
+        val kinds = show(AlongRouteScreen(env))
+        val route = state.route
+        http.nearbyAnswer = stations(first = route.shape[60], second = route.shape[135])
+        val places = show(AlongPlacesScreen(env, Category.FUEL))
+        idle(500)
+        val row = (places.onGetTemplate() as ListTemplate).rows().first()
+        repeat(3) { driveTo(LngLat(COLOGNE.lon, COLOGNE.lat + 0.01)) }
+        assertNull((places.onGetTemplate() as ListTemplate).rows().first().onClickDelegate)
+        idle(500)
+        assertTrue(state.route !== route)
+        assertTrue(screens.top === kinds)
+        row.click()
+        idle(500)
+        assertEquals(2, state.waypoints.size)
+    }
+
+    @Test
+    fun `a late tap on a passed place neither adds it nor repeats the search`() {
+        show(MainScreen(env))
+        startTrip()
+        show(NavigationScreen(env))
+        val shape = state.route.shape
+        driveTo(shape[20])
+        http.nearbyAnswer = stations(first = shape[60], second = shape[5])
         val places = show(AlongPlacesScreen(env, Category.FUEL))
         idle(500)
         val row = (places.onGetTemplate() as ListTemplate).rows().single()
         val asked = http.requests.count { it.startsWith("GET /api/search/reverse") }
+        idle(21_000) // GPS lost: can't tell whether the station is still ahead
+        val unavailable = (places.onGetTemplate() as ListTemplate).rows().single()
+        assertEquals("Distance unavailable", unavailable.texts.first().toString())
+        assertTrue(unavailable.onClickDelegate != null)
         driveTo(shape[80])
+        idle(21_000) // Losing GPS must not make a passed station available again.
+        assertEquals("Passed", (places.onGetTemplate() as ListTemplate).rows().single().texts.first().toString())
         row.click()
         idle(1000)
         assertEquals(2, state.waypoints.size)
-        assertTrue(http.requests.count { it.startsWith("GET /api/search/reverse") } > asked)
-        // now behind the car: no longer offered
-        assertTrue((places.onGetTemplate() as ListTemplate).rows().isEmpty())
+        assertEquals(asked, http.requests.count { it.startsWith("GET /api/search/reverse") })
     }
 
     @Test
@@ -125,7 +201,7 @@ class AlongRouteScreenTest : CarTest() {
         val shape = state.route.shape
         driveTo(shape[20])
         val before = state.route
-        http.nearbyAnswer = stations(on = shape[60], behind = shape[5])
+        http.nearbyAnswer = stations(first = shape[60], second = shape[5])
         val places = show(AlongPlacesScreen(env, Category.FUEL))
         idle(500)
         http.routeAnswer = HttpResponse(400, """{"error_code":442,"error":"No path could be found for input"}""")
