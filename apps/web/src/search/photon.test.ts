@@ -121,6 +121,44 @@ describe("mergeResults (search bias)", () => {
     }
   });
 
+  it("puts a city that Photon calls a district before the province of its name", () => {
+    // Konya: the node of the city, whose municipality is called otherwise
+    const city = {
+      ...place("N1", "Konya", "district"),
+      category: "place=city",
+      address: "Karatay",
+    };
+    const province = { ...place("R2", "Konya", "state"), category: "place=province" };
+    const stop = { ...place("N3", "Konya", "house"), address: "Ankara" };
+    const ids = (global: Place[]) => mergeResults([stop], global, "Konya", 8).map((p) => p.id);
+    expect(ids([city, province])).toEqual(["N1", "R2", "N3"]);
+    // … but not any district
+    const district = { ...city, category: "place=village" };
+    expect(ids([district, province])[0]).toBe("R2");
+  });
+
+  it("keeps a county before the much smaller village of its name in it", () => {
+    // Doubs: the geocoder has the département first, a village on the same river second
+    const county: Place = {
+      ...place("R1", "Doubs", "county"),
+      lngLat: [6.4, 47.1],
+      bbox: [5.7, 46.5, 7.1, 47.6],
+    };
+    const village: Place = {
+      ...place("R2", "Doubs", "city"),
+      category: "place=village",
+      address: "Doubs",
+      lngLat: [6.35, 46.93],
+    };
+    const ids = (...global: Place[]) => mergeResults([], global, "Doubs", 8).map((p) => p.id);
+    expect(ids(county, village)).toEqual(["R1", "R2"]);
+    // … but not before a town: Nuoro, whose province the geocoder has first
+    expect(ids(county, { ...village, category: "place=town" })[0]).toBe("R2");
+    // … the geocoder decides, and a village elsewhere is no part of the county
+    expect(ids(village, county)[0]).toBe("R2");
+    expect(ids(county, { ...village, lngLat: [2.3, 48.9] })[0]).toBe("R2");
+  });
+
   it("trusts Photon's global ranking for cities even when the localized name differs", () => {
     // en: "München" → Munich (city) first, villages named München are type district
     const global = [

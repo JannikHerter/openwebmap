@@ -113,6 +113,31 @@ class GeocoderTest {
     }
 
     @Test
+    fun `puts a city that Photon calls a district before the province of its name`() {
+        // Konya: the node of the city, whose municipality is called otherwise
+        val city = place("N1", "Konya", "district").copy(category = "place=city", address = "Karatay")
+        val province = place("R2", "Konya", "state").copy(category = "place=province")
+        fun order(vararg global: Place) = ids(mergeResults(listOf(place("N3", "Konya", "house").copy(address = "Ankara")), global.toList(), "Konya", 8))
+        assertEquals(listOf("N1", "R2", "N3"), order(city, province))
+        // … but not any district
+        assertEquals("R2", order(city.copy(category = "place=village"), province).first())
+    }
+
+    @Test
+    fun `keeps a county before the much smaller village of its name in it`() {
+        // Doubs: the geocoder has the département first, a village on the same river second
+        val county = place("R1", "Doubs", "county").copy(lngLat = LngLat(6.4, 47.1), bbox = listOf(5.7, 46.5, 7.1, 47.6))
+        val village = place("R2", "Doubs", "city").copy(category = "place=village", address = "Doubs", lngLat = LngLat(6.35, 46.93))
+        fun order(vararg global: Place) = ids(mergeResults(emptyList(), global.toList(), "Doubs", 8))
+        assertEquals(listOf("R1", "R2"), order(county, village))
+        // … but not before a town: Nuoro, whose province the geocoder has first
+        assertEquals("R2", order(county, village.copy(category = "place=town")).first())
+        // … the geocoder decides, and a village elsewhere is no part of the county
+        assertEquals("R2", order(village, county).first())
+        assertEquals("R2", order(county, village.copy(lngLat = LngLat(2.3, 48.9))).first())
+    }
+
+    @Test
     fun `trusts the global ranking for cities even when the localized name differs`() {
         // en: "München" → Munich (city) first, villages named München are type district
         val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))

@@ -1638,6 +1638,8 @@ fn score(
         what: String,
         /// km from the map's centre, and whether it is in another country
         place: (f64, bool),
+        /// a town, or a county or state with its extent (`town_first`)
+        lies: Lies,
     }
     // the house numbers typed, each with its readings in order: "12a" and 12 for "12 a",
     // "14/1", "14-1", 14 and 1 for "14 1" (a number read with the next word is one number with
@@ -2037,6 +2039,7 @@ fn score(
                             key: hkey,
                             what: String::new(),
                             place: place(&d, hlon, hlat),
+                            lies: Lies::No,
                         });
                     }
                 }
@@ -2168,6 +2171,7 @@ fn score(
                 _ => sort_of(&info.k, &info.v),
             },
             place: away,
+            lies: lies(d.kind, &info, k, e.importance(&d)),
         });
     }
     missing.check()?;
@@ -2339,6 +2343,8 @@ fn score(
         .collect();
     sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
     street_first(&mut hits, &before);
+    let called = cands.iter().filter(|c| !matches!(c.lies, Lies::No));
+    town_first(&mut hits, &called.map(|c| (c.target, (c.key.as_str(), c.called, c.lies))).collect(), w.town_first);
     Ok(Scored { hits, strong, near, streets, off_phrase, look })
 }
 
@@ -2372,6 +2378,54 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
         }
     }
     sort_by(hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
+}
+
+/// What a result is to another of the same name around it or in it.
+#[derive(Clone, Copy)]
+enum Lies {
+    /// a county or state: its extent and importance
+    Around([f64; 4], f64),
+    /// a city, town or village (no part of one): its importance, and whether it is tagged as less than a town
+    In(f64, bool),
+    No,
+}
+
+fn lies(kind: u8, info: &model::Info, key: &str, importance: f64) -> Lies {
+    match (model::kind_name(kind), info.e) {
+        _ if !matches!(key, "place" | "boundary") => Lies::No,
+        ("county" | "state", Some(e)) => Lies::Around(e, importance),
+        ("city", _) => Lies::In(importance, matches!(info.v.as_str(), "village" | "hamlet" | "isolated_dwelling")),
+        // (the node of a city whose municipality is another place: Konya)
+        ("district", _) if key == "place" && matches!(info.v.as_str(), "city" | "town") => Lies::In(importance, false),
+        _ => Lies::No,
+    }
+}
+
+/// Puts a town before the county or state around it that has its name: "Pisa" is the city, not the middle
+/// of its province, 30 km away. Not a place that is much less important than the area (by `less`, a village by
+/// half of it): Doubs is the département, not a village on the same river.
+fn town_first(hits: &mut [Hit], called: &HashMap<Target, (&str, f64, Lies)>, less: f64) {
+    let mut at = 0;
+    while at < hits.len() {
+        if let Some(&(name, area, Lies::Around(extent, known))) = called.get(&hits[at].target) {
+            let town = hits[at + 1..].iter().position(|h| {
+                matches!(called.get(&h.target), Some(&(n, typed, Lies::In(importance, village)))
+                    if n == name && importance >= known - if village { less / 2.0 } else { less } && typed >= area.min(0.95))
+                    && near_extent(Some(extent), h.lon, h.lat)
+            });
+            if let Some(i) = town {
+                // (more than the area's: with typos they are sorted once more)
+                let score = hits[at].score + 1e-9;
+                hits[at..=at + 1 + i].rotate_right(1);
+                hits[at].score = score;
+                if let Some(d) = &mut hits[at].debug {
+                    d.push_str("; before the area around it");
+                }
+                at += 1;
+            }
+        }
+        at += 1;
+    }
 }
 
 /// A number with three decimals. (Rust's own way, exact to any digit, is 5 kB more to download.)
@@ -2887,6 +2941,15 @@ pub(crate) fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
     })
 }
 
+/// A county, state or country and a town or part of one in it are two places, whatever their names: the province
+/// and the city of Pisa. Unless they are the same area: a city that is a county of its own, a country and its island.
+fn town_in_area(area: (u8, Option<[f64; 4]>), town: (u8, Option<[f64; 4]>)) -> bool {
+    let wide = |kind: u8| matches!(model::kind_name(kind), "county" | "state" | "country");
+    let size = |e: Option<[f64; 4]>| e.map_or(0.0, |[w, n, e, s]| (e - w) * (n - s));
+    let settled = matches!(model::kind_name(town.0), "city" | "district" | "locality");
+    wide(area.0) && settled && size(area.1) > 2.0 * size(town.1)
+}
+
 /// Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit.
 fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
     struct Kept {
@@ -2896,6 +2959,7 @@ fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
         lat: f64,
         extent: Option<[f64; 4]>,
         target: Target,
+        kind: u8,
     }
     let w = e.weights();
     let mut kept: Vec<Kept> = Vec::new();
@@ -2943,11 +3007,14 @@ fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
             // a district as boundary and as place): one result, so others get the place
             if p.dedupe && w.dupes > 0.0 && matches!(info.o.as_bytes().first(), Some(b'W' | b'R')) {
                 let class = feature_class(&info.o, &info.k);
+                let kind = d.kind;
                 if let (Some(class), Some(name)) = (class, info.n.get("default")) {
                     let name = text::norm_phrase(name);
                     let dup = kept.iter().position(|k: &Kept| {
                         k.class == class
                             && k.name == name
+                            && !(town_in_area((k.kind, k.extent), (kind, info.e))
+                                || town_in_area((kind, info.e), (k.kind, k.extent)))
                             && (dist_km(k.lon, k.lat, h.lon, h.lat) <= w.dupes
                                 || near_extent(k.extent, h.lon, h.lat)
                                 || near_extent(info.e, k.lon, k.lat))
@@ -2972,12 +3039,13 @@ fn finish(e: &dyn Index, p: &SearchParams, hits: Vec<Hit>) -> Answer<Vec<Hit>> {
                                     lat: h.lat,
                                     extent: info.e,
                                     target: h.target,
+                                    kind,
                                 };
                             }
                         }
                         continue;
                     }
-                    kept.push(Kept { class, name, lon: h.lon, lat: h.lat, extent: info.e, target: h.target });
+                    kept.push(Kept { class, name, lon: h.lon, lat: h.lat, extent: info.e, target: h.target, kind });
                 }
             }
             if p.dedupe

@@ -2047,6 +2047,31 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// "Pisa" is the city, not the middle of the province around it, and neither hides the other. A place that is on
+/// the map twice stays one result, and a region comes before a hamlet called like it.
+#[test]
+fn a_town_before_the_province_of_its_name() {
+    let dir = TempDir::new("towns-and-areas");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/towns-and-areas.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    // 1 the province, 2 the city, 3 its municipality once more; 4 a province, 5 the node of its city, a "district"
+    // to Photon; 6 a region, 7 a village called so; 8 a city's own county, 9 the city;
+    // 10 a region, 11 a village in it, as much less important as (12 a province) 13 its town; 14 a country,
+    // 15 its island
+    for at in ["", "&lat=43.77&lon=11.25&zoom=4", "&lat=43.77&lon=11.25&zoom=12", "&lat=43.47&lon=10.68&zoom=12&location_bias_scale=0.3"] {
+        assert_eq!(ids(&e, &format!("q=Pisa{at}")), [2, 1], "{at}");
+        assert_eq!(ids(&e, &format!("q=Konya{at}")), [5, 4], "{at}");
+        assert_eq!(ids(&e, &format!("q=Toscana{at}")), [6, 7], "{at}");
+        assert_eq!(ids(&e, &format!("q=Trieste{at}")), [9], "{at}");
+        assert_eq!(ids(&e, &format!("q=Molise{at}")), [10, 11], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernia{at}")), [13, 12], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernua{at}")), [13, 12], "a typo, {at}");
+        assert_eq!(ids(&e, &format!("q=Malta{at}")), [14], "{at}");
+    }
+    assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);
+}
+
 /// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
 /// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]

@@ -412,6 +412,12 @@ fun nearStores(stores: List<Place>, center: LngLat): List<Place> {
 private val TOWNS = setOf("place=city", "place=town")
 private val TOWN_NODES = TOWNS + "place=village"
 
+/**
+ * People search for it by name from far away. (The node of a city whose municipality is called
+ * otherwise is a "district" to Photon: Konya, in the province of that name.)
+ */
+private fun isMajor(p: Place) = p.kind in MAJOR_KINDS || p.category in TOWNS
+
 /** Keep the municipality's card and outline, but route to the settlement (web: townCenters). */
 private fun townCenters(places: List<Place>, candidates: List<Place> = places): List<Place> {
     val nodes = candidates.filter { it.osmType == "node" && it.category in TOWN_NODES }
@@ -477,11 +483,17 @@ fun mergeResults(
     val town = global.firstOrNull()?.takeIf {
         outside(it) && (home == null || it.country == null || it.country == home)
     }
-    val lead = global.take(1).filter { it.kind in MAJOR_KINDS && mayLead(it) }
+    // a county the geocoder has before a village of its name in it (a "city" to Photon): Doubs is the
+    // département
+    fun beforeItsVillage(p: Place): Boolean {
+        val (w, s, e, n) = p.bbox?.takeIf { p.kind == "county" && name(p) == q } ?: return false
+        return global.any { isMajor(it) && it.category == "place=village" && name(it) == q && it.lngLat.lon in w..e && it.lngLat.lat in s..n }
+    }
+    val lead = global.take(1).filter { (isMajor(it) || beforeItsVillage(it)) && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
     val exact = global
-        .filter { it.kind in MAJOR_KINDS && name(it) == q && mayLead(it) && (!accents(query.trim()) || accents(it.name)) }
+        .filter { isMajor(it) && name(it) == q && mayLead(it) && (!accents(query.trim()) || accents(it.name)) }
         .take(2)
     val others = global
         .filter { it.kind in SETTLEMENT_KINDS && it !in exact && it !in lead }
@@ -859,7 +871,7 @@ class Geocoder(
             // no chain when a city of that name is what the search found first ("Essen" the city,
             // whatever a chain is called): its stores would push the city's other places out
             val city = all.firstOrNull()
-            val cityNamed = city != null && city.kind in MAJOR_KINDS && normalize(city.name) == normalize(q.trim())
+            val cityNamed = city != null && isMajor(city) && normalize(city.name) == normalize(q.trim())
             val found = if (cityNamed) emptyList<Place>().also { stores.cancel() } else stores.await().matches()
             val chain = if (chainLeads(found, mine.places, q, view)) nearStores(found, near) else emptyList()
             val places = mergeResults(
