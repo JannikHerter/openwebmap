@@ -64,6 +64,35 @@ outline that has one on the same street and contains **all** of the object, but 
 "What an object is") gets one: a pond in a yard has no number. Luxembourg, POIs
 whose number the register confirms: 46 %, dump 38 %.
 
+### The other address of a house on a street
+
+In Czechia and Slovakia a house has a number in its village or part of a town, and in many towns a second one on its street: "Kopečná 274/36" in Brno is
+also "Staré Brno 274". Both are right, and people search for both. `Answer::in_place` has the second one, for whoever keeps the answers to store as another row:
+the place stands where the street would, everything else is the same.
+
+| Rule | What it does | Source | Evidence |
+|---|---|---|---|
+| where | Czechia and Slovakia (`country::numbers_places`) | Czechia: the number is there once in a part of a municipality ([law 128/2000, § 31](https://www.zakonyprolidi.cz/cs/2000-128)), and "Dolní Adršpach 13" is an address where the street has no name ([decree 359/2011, § 6](https://www.zakonyprolidi.cz/cs/2011-359)). Slovakia: wiki, [Key:addr:conscriptionnumber](https://wiki.openstreetmap.org/wiki/Key:addr:conscriptionnumber) | without it 455 of 1,599 questions for Czech addresses were lost in Moonshot 22's search comparison of 30 December 2026. Of the 13 of them on our samples' maps all are answered now |
+| the number | `addr:conscriptionnumber`, else what stands before the `/` of `addr:housenumber` | wiki, [Key:addr:streetnumber](https://wiki.openstreetmap.org/wiki/Key:addr:streetnumber) | from "123/5" right for 93 to 100 % |
+| … no other single number | a house that has only `addr:housenumber=5` gets no second address | register | it is mostly the street's: as the place's number right for 2.7 % of 2,205 houses in Brno, 4 % of 268 around Prešov, 46 % of 128 in Ostrava. In some places of Vysočina it is right (81 % of 448) |
+| … no provisional one | "ev.12" gets none | experiment | those are counted apart. Photon's dump has no second row for them, and nobody asked for one |
+| own place | `addr:place` | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | 99.95 to 100 % |
+| part | else the [part of a town](#parts-of-a-town) that it or its neighbours name | register | 97.4 to 99.99 % |
+| section, town | else the smallest part with a border, or the town | register | 96 % in Ostrava, 90 % in Košice, but none of 31 in Brno; the town 91 to 100 % |
+
+Houses on a street whose second address is the register's, as `compare` counts them (held back in brackets). For the samples marked with * we have no dump:
+
+| | Houses | Dump | Ours |
+|---|---|---|---|
+| Vysočina | 13,731 (10,152) | 63.5 (82.8) % | 99.1 (96.3) % |
+| Brno * | 56,975 (11,328) | | 95.7 (98.0) % |
+| Ostrava * | 59,791 (309) | | 99.5 (99.0) % |
+| Nitra * | 30,548 (20,474) | | 99.97 (99.88) % |
+| Prešov * | 17,101 (7,205) | | 98.2 (99.9) % |
+| Košice * | 8,908 (15,664) | | 99.9 (98.8) % |
+
+The dump has it only where the house itself has `addr:place`.
+
 ### Who may speak: borders
 
 A house across the road can be in another town, with another postcode. So only witnesses in the same section say something about town, part
@@ -374,7 +403,8 @@ about the same day (the dates are with the [results](#results)).
   because no address of it can be meant, or two streets' alike, is counted and printed: around Cottbus 1.3 % of the houses, 17 % of the roads and
   65 % of the POIs. What the dump leaves out isn't asked about either.
 - **Rows about one object**: the dump often has several, in Vysočina for 17,582 of 76,028 objects: a Czech house has one with its street and one with
-  its village. The dump is right if one of them is. (Until 26 December 2026 the last one counted.)
+  its village. The dump is right if one of them is. (Until 26 December 2026 the last one counted.) Whether
+  both addresses of such a house are there is counted on its own ([above](#the-other-address-of-a-house-on-a-street)).
 - **Addresses at one spot**: those of one street and number that are about equally near speak together. What they don't agree about isn't judged; any of
   their towns may be shown.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
@@ -622,3 +652,14 @@ Which place is the town there comes from documents only ([above](#the-town-in-co
 | Portugal | 31,600 | 87.1 % | 90.3 % | 91.9 % |
 
 In Estonia 29 houses fewer than before have the right town anywhere in the answer, also as a place around (71,649 → 71,620). The postcode in Portugal is right for 92.7 % (dump 91.9 %); Estonia's register has none.
+
+The same comparison, for the postcode and with Croatia and Slovakia, whose maps we do look at: how many of the houses have the right postcode, without a last step, with the town's, and with the town's or
+else the municipality's ([above](#postcode)). Whole countries, the third of the map held back included.
+
+| | Houses | Dump | From neighbours only | Town's | Town's or municipality's |
+|---|---|---|---|---|---|
+| Croatia, streets | 34,159 | 64.4 % | 72.0 % | 77.9 % | 80.7 % |
+| Croatia, villages without street names | 11,656 | 49.2 % | 31.4 % | 35.2 % | 78.0 % |
+| Slovakia, streets | 172,422 | 99.83 % | 99.76 % | 99.87 % | 99.87 % |
+| Slovakia, villages without street names | 165,926 | 98.65 % | 98.93 % | 99.67 % | 99.67 % |
+| Portugal, streets | 31,600 | 91.85 % | 92.69 % | 92.70 % | 92.70 % |
