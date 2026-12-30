@@ -10,7 +10,6 @@ const STEP_MS = 5 * 60_000;
 const nowInSteps = () => Math.floor(Date.now() / STEP_MS) * STEP_MS;
 
 interface Trip {
-  id: string;
   shape: [number, number][];
   timeS: number;
   departAt?: number | undefined;

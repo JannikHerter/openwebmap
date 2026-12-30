@@ -124,7 +124,7 @@ export async function searchAlongRoute(
   const parts =
     length <= pieceM
       ? [whole]
-      : chunkShape(densify(shape, 1000), pieceM).map(({ points }) => lineToSend(points));
+      : chunkShape(densify(shape, 1000), pieceM).chunks.map(({ points }) => lineToSend(points));
   const [index, ...replies] = await Promise.allSettled([
     fromIndex(),
     ...parts

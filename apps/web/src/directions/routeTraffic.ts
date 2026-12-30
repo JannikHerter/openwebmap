@@ -70,7 +70,7 @@ export async function fetchRouteTraffic(
   signal?: AbortSignal,
 ): Promise<CongestionSpan[]> {
   const parts = await Promise.all(
-    chunkShape(route.shape).map(async ({ points }) => {
+    chunkShape(route.shape).chunks.map(async ({ points }) => {
       const data = await post<{ shape?: string; edges?: TraceEdge[] }>(
         "trace_attributes",
         {
@@ -128,7 +128,7 @@ export async function fetchLiveTimeS(
   waitsS: number[] = [],
 ): Promise<number | undefined> {
   // A turnaround matched across a stop can leave only the first leg in trip.summary.
-  const chunks = chunkShape(shape, undefined, stops);
+  const { chunks } = chunkShape(shape, undefined, stops);
   if (!chunks.length) return undefined;
   let total = 0;
   for (const { start, points } of chunks) {

@@ -120,17 +120,30 @@ export function traceDistances(points: LngLat[], matched: LngLat[]) {
 
 type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
 
+function prepareTrace(route: RouteTrace) {
+  // A turnaround matched across a stop can lose the return leg.
+  const { cum, chunks } = chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers));
+  return {
+    route,
+    cum,
+    chunks: chunks.map(({ start, points }) => ({
+      start,
+      points,
+      encoded: encodePolyline(points, 6),
+    })),
+  };
+}
+
+type PreparedTrace = ReturnType<typeof prepareTrace>;
+
 async function roadDetailsOf(
-  route: RouteTrace,
+  { route, cum, chunks }: PreparedTrace,
   signal?: AbortSignal,
   onLimits?: (limits: SpeedLimitSpan[]) => void,
 ): Promise<RoadDetails> {
-  const cum = cumulative(route.shape);
   // Start all lookups together. Read them in route order: matched edges can extend
   // into the next piece, and speedLimitAt takes the first span in an overlap.
-  const chunks = chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers));
-  const parts = chunks.map(async ({ start, points }): Promise<RoadDetails> => {
-    const encoded = encodePolyline(points, 6);
+  const parts = chunks.map(async ({ start, points, encoded }): Promise<RoadDetails> => {
     const data = await post<TraceAttributes>(
       "trace_attributes",
       {
@@ -228,14 +241,17 @@ interface OsrmTrace {
 }
 
 /** Lanes at maneuver points: OSRM step i's first intersection holds the lanes for its turn. */
-async function lanesOf(route: RouteTrace, signal?: AbortSignal): Promise<Map<number, Lane[]>> {
+async function lanesOf(
+  { route, chunks }: PreparedTrace,
+  signal?: AbortSignal,
+): Promise<Map<number, Lane[]>> {
   const lanes = new Map<number, Lane[]>();
   const results = await Promise.all(
-    chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers)).map(({ points }) =>
+    chunks.map(({ encoded }) =>
       post<OsrmTrace>(
         "trace_route",
         {
-          encoded_polyline: encodePolyline(points, 6),
+          encoded_polyline: encoded,
           shape_match: "walk_or_snap",
           costing: route.costing,
           format: "osrm",
@@ -281,9 +297,10 @@ export async function fetchRouteDetails(
   /** Each known prefix, while further pieces or the lanes may still be on their way. */
   onLimits?: (limits: SpeedLimitSpan[]) => void,
 ): Promise<RouteDetails> {
+  const trace = prepareTrace(route);
   const [roads, lanes] = await Promise.all([
-    roadDetailsOf(route, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
-    lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
+    roadDetailsOf(trace, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
+    lanesOf(trace, signal).catch(() => new Map<number, Lane[]>()),
   ]);
   return { ...roads, lanes };
 }
@@ -463,18 +480,14 @@ export async function fetchRoadBreakdown(
   /** A hike's SAC limit: matched with it, so the edges are the ones the route took. */
   hikeDifficulty?: number,
 ): Promise<RoadBreakdown | undefined> {
-  const cum = cumulative(route.shape);
-  // leg by leg: a hike up and back down matched as one line went astray at the turnaround
-  // (4 m of T4 on a T3 hike)
-  const stops = stopShapeIndices(route.maneuvers);
-  const chunks = chunkShape(route.shape, undefined, stops);
+  const { cum, chunks } = prepareTrace(route);
   const motorised = route.costing !== "bicycle" && route.costing !== "pedestrian";
   const parts = await Promise.all(
-    chunks.map(({ points }) =>
+    chunks.map(({ encoded }) =>
       post<{ edges?: EdgeKinds[] }>(
         "trace_attributes",
         {
-          encoded_polyline: encodePolyline(points, 6),
+          encoded_polyline: encoded,
           shape_match: "walk_or_snap",
           costing: route.costing,
           ...(hikeDifficulty !== undefined
