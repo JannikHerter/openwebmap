@@ -171,7 +171,7 @@ export function walkSide(access: WalkAccess | undefined, exits?: StationExits): 
       const exit =
         exits &&
         stopPlace.stopId &&
-        (known?.exit?.label ?? nearbyExit(exits.get(stopPlace.stopId), shape));
+        (known?.exit ? known.exit.label : nearbyExit(exits.get(stopPlace.stopId), shape));
       return [
         {
           ...leg,

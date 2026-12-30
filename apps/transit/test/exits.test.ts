@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
-import { walkAccess, walkOffsets } from "../src/access.ts";
+import { walkAccess } from "../src/access.ts";
 import { type Exit, extraInside, loadStationExits, nearbyExit } from "../src/exits.ts";
 import { distanceM } from "../src/geo.ts";
+import type { MotisLeg } from "../src/motis.ts";
 import { walkSide } from "../src/plan.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 
@@ -111,6 +112,20 @@ describe("the way inside a station", () => {
   const seconds = async (reverse: boolean, exits?: Exit[]) =>
     (await access(reverse, exits))?.stops.get("p")?.timeS;
 
+  const time = "2027-01-12T09:00:00Z";
+  const walkLeg: MotisLeg = {
+    mode: "WALK",
+    from: platform,
+    to: { name: "END", ...O },
+    duration: 600,
+    startTime: time,
+    endTime: time,
+    scheduledStartTime: time,
+    scheduledEndTime: time,
+    realTime: false,
+    legGeometry: { points: "", precision: 6, length: 0 },
+  };
+
   it("leads through the exit that is quickest in that direction, never to a bus stop", async () => {
     // in: 400 m to the far exit, and from there at least the straight 340 m to the platform
     expect(await seconds(false, [near, far])).toBeCloseTo(200 / 1.2 + 300, -1);
@@ -127,26 +142,23 @@ describe("the way inside a station", () => {
 
   it("draws the walk through the exit and names it at the end of a trip", async () => {
     const walk = await access(true, [near]);
-    const [offsetOf] = walkOffsets(walk).filter((o) => o.stopId === "p");
-    const time = "2027-01-12T09:00:00Z";
-    const [leg] =
-      (await walkSide(walk, new Map([["p", [near]]])).legsFor({
-        mode: "WALK",
-        from: platform,
-        to: { name: "END", ...O },
-        duration: offsetOf?.duration ?? 0,
-        startTime: time,
-        endTime: time,
-        scheduledStartTime: time,
-        scheduledEndTime: time,
-        realTime: false,
-        legGeometry: { points: "", precision: 6, length: 0 },
-      })) ?? [];
+    const [leg] = (await walkSide(walk, new Map([["p", [near]]])).legsFor(walkLeg)) ?? [];
     expect(leg?.nearbyExit).toBe("Nord");
     expect(leg?.distance).toBe(Math.round(distanceM(O, near) + distanceM(near, platform)));
     const points = decodePolyline(leg?.legGeometry.points ?? "", 6);
     expect(points).toHaveLength(3);
     expect(points[1]?.[0]).toBeCloseTo(near.lon, 5);
+  });
+
+  it("doesn't name another exit that the walk passes", async () => {
+    const v = new FakeValhalla([platform, far]);
+    v.streetM = 50;
+    const exits = new Map([["p", [{ ...near, out: 800 }, far]]]);
+    const motis = new FakeMotis([platform], () => ({ direct: [], itineraries: [] })).asMotis();
+    const walk = await walkAccess(motis, v, O, 900, true, undefined, "pedestrian", exits);
+    const [leg] = (await walkSide(walk, exits).legsFor(walkLeg)) ?? [];
+    expect(walk?.stops.get("p")?.exit).toBe(far);
+    expect(leg?.nearbyExit).toBeUndefined();
   });
 
   it("counts for a way that was found without the exits", () => {

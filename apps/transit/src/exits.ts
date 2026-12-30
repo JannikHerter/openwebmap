@@ -49,14 +49,16 @@ export function extraInside(
   exits: StationExits | undefined,
   leaving: boolean,
   walkSpeed: number,
+  /** How fast one gets from `at` to the exit. */
+  speed = walkSpeed,
 ): number {
   if (stop.modes?.every((m) => ON_STREET.has(m))) return 0;
   let best = Number.POSITIVE_INFINITY;
   for (const exit of exits?.get(stop.stopId) ?? []) {
     const s = insideOf(exit, stop, leaving, walkSpeed);
-    if (s !== undefined) best = Math.min(best, distanceM(at, exit) / walkSpeed + s);
+    if (s !== undefined) best = Math.min(best, distanceM(at, exit) / speed + s);
   }
-  return Number.isFinite(best) ? Math.max(0, best - distanceM(at, stop) / walkSpeed) : 0;
+  return Number.isFinite(best) ? Math.max(0, best - distanceM(at, stop) / speed) : 0;
 }
 
 /** The way between a point and a platform through one of the station's exits. */

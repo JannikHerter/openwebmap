@@ -2520,7 +2520,7 @@ through one of the station's exits:
 |---|---|---|
 | Germany (`de`) | 8,795 | from the regions' planners, per lift, stairs and corridor. Berlin, Munich, Stuttgart and Dortmund have them, Hamburg, Cologne and Leipzig don't |
 | Austria's railways (`at-oebb`) | 2,597 | the same kind. They agree with the file's own times to change (half of 1,436 pairs and more to the second). Vienna's metro is in another file, without ways |
-| Paris (`fr-idfm`) | 1,488 | **not measured**: always 1.27 s per metre of the straight line. The places of the entrances are real, but depth isn't in it: 14 s for Abbesses, 36 m below the street |
+| Paris (`fr-idfm`) | 1,488 | **an estimate without depth**: always 1.27 s per metre of the straight line between entrance and platform. The places of the entrances are real, but a deep station gets no more time than a shallow one: 14 s for Abbesses, 36 m below the street. So walks in Paris are still too short at deep stations |
 | Budapest (`hu-bkk`) | 103 | per flight of stairs or escalator, in steps of 15 s |
 | Mallorca (`es-mallorca`) | 2 | |
 
@@ -2537,11 +2537,20 @@ Prague, Sofia and the Basque Country have ways without times, or with times for 
 | Stuttgart | 15 | 98 | 4 of 10 |
 | Berlin | 8 | 86 | 1 of 11 |
 
-Those who arrive later now would have missed the train they were shown, by the publisher's own times.
+Those who arrive later now would have missed the train they were shown, by the publisher's own times (in Paris by its estimate).
 
 **Checked against an official planner** (EFA-BW, 48 trips, 86 walks to or from platforms with times in Stuttgart, Munich,
-Dortmund and Berlin): 25 of our walks were more than 2 min shorter than EFA's, now 12 are. 7 were more than 2 min longer, before and
-now. The median gap went from 122 s to 27 s in Munich and from 132 s to 91 s in Dortmund. EFA also walks more slowly than we do.
+Dortmund and Berlin): 25 of our walks were more than 2 min shorter than EFA's, now 12 are. The median gap went from 122 s to 27 s in Munich and from 132 s to 91 s in Dortmund. EFA also walks more slowly than we do.
+
+Few walks become longer than they really are. Of the 86, this many were longer than EFA's:
+
+| Longer than EFA's by | Before | Now | Newly | No longer |
+|---|---|---|---|---|
+| more than 1 min | 9 | 10 | 2 | 1 |
+| more than 2 min | 7 | 7 | 2 | 2 |
+| more than 3 min | 3 | 2 | 0 | 1 |
+
+51 walks came closer to EFA's time by more than 5 s, 22 moved away from it.
 
 It costs 6.5 MB of memory and up to 25 ms of computing per 30-minute walk in the middle of Paris.
 

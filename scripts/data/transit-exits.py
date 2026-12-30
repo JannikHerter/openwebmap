@@ -125,6 +125,6 @@ if __name__ == "__main__":
         feed, _, folder = arg.partition("=")
         try:
             result |= {f"{feed}_{p}": found for p, found in station_exits(Path(folder))}
-        except (KeyError, OSError, UnicodeDecodeError, csv.Error) as e:
+        except (KeyError, OSError, ValueError, csv.Error) as e:
             print(f"    {feed}: no ways inside its stations ({e!r})", file=sys.stderr)
     json.dump(result, sys.stdout, ensure_ascii=False, separators=(",", ":"))
