@@ -5,6 +5,7 @@ import {
   type AppOptions,
   button,
   click,
+  fix,
   openApp,
   type Routes,
   screen,
@@ -40,8 +41,9 @@ async function watch(at = "", options: AppOptions = {}) {
 test("sharing sends the position encrypted with the key of the link, until the relay confirms the stop", async () => {
   const relay: { method: string; body: Record<string, unknown> | undefined }[] = [];
   let reachable = true;
-  const { $ } = await openApp("/", {
+  const { $, device } = await openApp("/", {
     now: NOW,
+    position: null,
     routes: {
       "/api/places/v1/live*": async (request) => {
         if (!reachable) return Response.error();
@@ -58,6 +60,9 @@ test("sharing sends the position encrypted with the key of the link, until the r
   // started from the settings; the home screen only shows a running share
   expect($(".live-share")).toBeNull();
   await click(button("Settings"));
+  // Standing still: the browser has a recent fix but doesn't repeat it for the watch.
+  const position = { ...fix(BERLIN), timestamp: Date.now() - 6_000 };
+  navigator.geolocation.getCurrentPosition = (success) => success(position);
   await click(button("Start sharing"));
   await screen.findByText(/^Last update/);
   const link = new URL($(".live-share")?.dataset.url ?? "");
@@ -68,7 +73,10 @@ test("sharing sends the position encrypted with the key of the link, until the r
   expect(relay[0]?.body).toEqual({ minutes: 60 });
   expect(Object.keys(relay[1]?.body ?? {}).sort()).toEqual(["data", "iv"]);
   const sent = await decryptPosition(key, relay[1]?.body as { iv: string; data: string });
-  expect(sent).toMatchObject({ lon: BERLIN[0], lat: BERLIN[1] });
+  expect(sent).toMatchObject({ lon: BERLIN[0], lat: BERLIN[1], t: position.timestamp });
+  await tick(10_000);
+  await device.move(COLOGNE);
+  await waitFor(() => expect(relay.map((r) => r.method)).toEqual(["POST", "PUT", "PUT"]));
 
   const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await click(button("Copy link"));
