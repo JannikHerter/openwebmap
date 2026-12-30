@@ -428,10 +428,10 @@ private fun townCenters(places: List<Place>, candidates: List<Place> = places): 
     for (p in places) {
         if (p.kind != "city" || p.category != "boundary=administrative" || p.country == null) continue
         val bounds = p.bounds ?: continue
-        fun only(type: String) = towns.filter {
-            it.osmType == type && bounds.contains(it.lngLat) && it.country == p.country && it.name == p.name && it.city == null
-        }.distinctBy { it.id }.singleOrNull()
-        val town = only("node") ?: only("relation") ?: continue
+        val inside = towns.filter {
+            bounds.contains(it.lngLat) && it.country == p.country && it.name == p.name && it.city == null
+        }
+        val town = inside.filter { it.osmType == "node" }.ifEmpty { inside }.distinctBy { it.id }.singleOrNull() ?: continue
         val centered = p.copy(lngLat = town.lngLat)
         centers[p.id] = centered
         centers[town.id] = centered

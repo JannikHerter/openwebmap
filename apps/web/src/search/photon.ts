@@ -561,19 +561,16 @@ function townCenters(places: Place[], candidates = places): Place[] {
     if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
       continue;
     const [w, s, e, n] = p.bbox;
-    const only = (type: "node" | "relation") => {
-      const matches = new Map<string, Place>();
-      for (const town of towns) {
-        const [lon, lat] = town.lngLat;
-        if (town.osm?.type !== type || lon < w || lon > e || lat < s || lat > n) continue;
-        // placeFromPhoton keeps city only when it names a different municipality.
-        if (town.country !== p.country || town.name !== p.name || town.city) continue;
-        matches.set(town.id, town);
-      }
-      return matches.size === 1 ? [...matches.values()][0] : undefined;
-    };
-    const town = only("node") ?? only("relation");
-    if (!town) continue;
+    const inside = towns.filter((town) => {
+      const [lon, lat] = town.lngLat;
+      if (lon < w || lon > e || lat < s || lat > n) return false;
+      // placeFromPhoton keeps city only when it names a different municipality.
+      return town.country === p.country && town.name === p.name && !town.city;
+    });
+    const nodes = inside.filter((town) => town.osm?.type === "node");
+    const found = new Map((nodes.length ? nodes : inside).map((town) => [town.id, town]));
+    const [town] = found.values();
+    if (!town || found.size !== 1) continue;
     const centered = { ...p, lngLat: town.lngLat };
     centers.set(p.id, centered);
     centers.set(town.id, centered);
