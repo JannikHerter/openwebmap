@@ -1439,7 +1439,8 @@ class OfflineSearch(val index: RegionIndex) {
                 }
                 if (town != null) {
                     val hit = hits.removeAt(town)
-                    hit.score = hits[at].score
+                    // (more than the area's: with typos they are sorted once more)
+                    hit.score = hits[at].score + 1e-9
                     hits.add(at, hit)
                     at++
                 }

@@ -2066,6 +2066,7 @@ fn a_town_before_the_province_of_its_name() {
         assert_eq!(ids(&e, &format!("q=Trieste{at}")), [9], "{at}");
         assert_eq!(ids(&e, &format!("q=Molise{at}")), [10, 11], "{at}");
         assert_eq!(ids(&e, &format!("q=Isernia{at}")), [13, 12], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernua{at}")), [13, 12], "a typo, {at}");
         assert_eq!(ids(&e, &format!("q=Malta{at}")), [14], "{at}");
     }
     assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);

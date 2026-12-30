@@ -2414,7 +2414,8 @@ fn town_first(hits: &mut [Hit], called: &HashMap<Target, (&str, f64, Lies)>, les
                     && near_extent(Some(extent), h.lon, h.lat)
             });
             if let Some(i) = town {
-                let score = hits[at].score;
+                // (more than the area's: with typos they are sorted once more)
+                let score = hits[at].score + 1e-9;
                 hits[at..=at + 1 + i].rotate_right(1);
                 hits[at].score = score;
                 if let Some(d) = &mut hits[at].debug {

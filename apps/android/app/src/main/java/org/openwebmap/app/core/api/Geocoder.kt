@@ -483,7 +483,13 @@ fun mergeResults(
     val town = global.firstOrNull()?.takeIf {
         outside(it) && (home == null || it.country == null || it.country == home)
     }
-    val lead = global.take(1).filter { isMajor(it) && mayLead(it) }
+    // a county the geocoder has before the place of its name in it, which is much less known: Doubs is
+    // the département, not a village there
+    fun beforeItsTown(p: Place): Boolean {
+        val (w, s, e, n) = p.bbox?.takeIf { p.kind == "county" && name(p) == q } ?: return false
+        return global.any { it.kind == "city" && name(it) == q && it.lngLat.lon in w..e && it.lngLat.lat in s..n }
+    }
+    val lead = global.take(1).filter { (isMajor(it) || beforeItsTown(it)) && mayLead(it) }
     // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
     fun accents(s: String) = normalize(s) != s.lowercase()
     val exact = global
