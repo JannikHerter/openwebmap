@@ -4748,6 +4748,11 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
 }
 
+/* During guidance the stack is display: contents. Keep the legend itself below the report. */
+.view-navigating:has(.traffic-popup) .air-legend {
+  z-index: 1;
+}
+
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
 }
