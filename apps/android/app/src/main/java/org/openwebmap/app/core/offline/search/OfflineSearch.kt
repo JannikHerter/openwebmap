@@ -592,6 +592,8 @@ private class Found(
      * fits only if it has a house "5-Köln"
      */
     var joined: Boolean = false,
+    /** A whole name and its exact town, in other words. */
+    val sight: Boolean = false,
 )
 
 class OfflineSearch(val index: RegionIndex) {
@@ -800,6 +802,26 @@ class OfflineSearch(val index: RegionIndex) {
         }
     }
 
+    /** One more bounded lookup for a sight named with its town. Only its own city counts. */
+    private fun sights(p: SearchParams, ctx: Ctx, sight: Sight, found: HashMap<Int, Found>) {
+        val needs = sight.town.split(' ').mapTo(ArrayList(), ctx.sets::nameOrCtx)
+        if (sight.translations.isEmpty()) {
+            sight.name.split(' ').mapTo(needs, ctx.sets::nameWord)
+        } else {
+            val words = sight.translations + sight.name.substringAfterLast(' ')
+            needs += unionAll(words.map(ctx.sets::nameWord))
+        }
+        for (id in filtered(intersectAll(needs), p, emptyList(), false).take(W.K_GLOBAL)) {
+            if (id in found) continue
+            val info = index.info(id) ?: continue
+            val (k, v) = kvOf(id)
+            if (info.parts[2] == 0 || !sight.called(k, v, info.names)) continue
+            if (index.part(info.parts[2])?.values?.any { normPhrase(it) == sight.town } == true) {
+                found[id] = Found(1, false, sight = true)
+            }
+        }
+    }
+
     fun begin(p: SearchParams): Pending {
         val t0 = System.nanoTime()
         val raw = p.q.trim().let { if (it.codePointCount(0, it.length) > MAX_QUERY_CHARS) it.substring(0, it.offsetByCodePoints(0, MAX_QUERY_CHARS)) else it }
@@ -816,6 +838,10 @@ class OfflineSearch(val index: RegionIndex) {
         val (found, readings) = gather(p, ctx, short, includes, hasBias, cells)
         val bias = if (hasBias) Bias(p.bias!!.first, p.bias.second, p.zoom, p.scale) else null
         val q = RerankQuery(raw)
+        if (words.size in 2..<MAX_QUERY_WORDS && !q.multiTerm && readings.isEmpty() && p.tags.isEmpty()) {
+            val sight = Sight.read(q.norm)
+            if (sight != null && found.values.none { it.rank == 3 }) sights(p, ctx, sight, found)
+        }
         val tPools = System.nanoTime()
         val first = scoreInTown(p, ctx, q, found, readings, bias, short, includes, cells)
         var hits0 = first.hits
@@ -2274,14 +2300,17 @@ class OfflineSearch(val index: RegionIndex) {
                 val pc = normPostcode(n)
                 ctx.words.any { it == pc } || pc in postcodes || normPostcode(ctx.words.joinToString("")).startsWith(pc)
             } == true
-            val (rr0, sure0) = if (fuzzy && corrected != ctx.words) {
+            val (rr0, sure0) = if (fl.sight) {
+                // A whole name in other words. Keep the text score of the words actually on the map.
+                (1.0 - W.SPLIT) to (1.0 - W.SPLIT)
+            } else if (fuzzy && corrected != ctx.words) {
                 typoRerank(ctx.words, corrected, ctx.lastPartial, info.names.values, ctxWords, vw).let { it to it }
             } else {
                 val (best, seen) = if (info.street != null) rerankStreet(q, vw, info.street) else rerank(q, vw) to vw
                 best to if (best < W.STRONG_NEAR || vw.others.isEmpty()) best else min(best, rerank(q, seen, parts = false))
             }
             val nameN = vw.local.orEmpty()
-            val all = m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
+            val all = fl.sight || m.all { it == Match.NAME_WORD || it == Match.NAME_PREFIX || it == Match.CTX_WORD || it == Match.CTX_PREFIX }
             // (a street here only for its houses isn't shown: it ends no search)
             val forHouses = fl.hn && p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers
             val rr = if (pcHit) rr0 + W.POSTCODE else rr0

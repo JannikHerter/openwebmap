@@ -16,6 +16,7 @@ use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, 
 use crate::kinds;
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
+use crate::sight::Sight;
 use crate::sort::{keep_first, sort, sort_by};
 use crate::text;
 use crate::town;
@@ -518,6 +519,8 @@ struct Found {
     /// a street found only without the word after the number's dash ("Hauptstraße 5-Köln", in Bonn): it fits only
     /// if it has a house "5-Köln"
     joined: bool,
+    /// A whole name and its exact town, in other words (`sights`).
+    sight: bool,
 }
 
 /// Goes on where something still has to be loaded, so that one pass asks for everything it can.
@@ -854,6 +857,38 @@ pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Option<&'static kinds::
     kinds::of(&text::norm_phrase(&p.q)).filter(|_| e.weights().far_kind > 0.0)
 }
 
+/// One more bounded lookup for a sight named with its town. Its own city has to be that
+/// town, not just its county or the street it stands on. Keep literal matches as they were.
+fn sights(ctx: &Ctx, sight: Sight, found: &mut HashMap<u32, Found>) -> Answer<()> {
+    let e = ctx.e;
+    let mut needs: Vec<_> = sight.town.split(' ').map(|w| ctx.need(w, Part::Anywhere)).collect();
+    let same: Vec<_> = sight.translations().iter().map(|&s| s.to_string()).collect();
+    if same.is_empty() {
+        needs.extend(sight.name.split(' ').map(|w| ctx.need(w, Part::NameWord)));
+    } else {
+        let word = sight.name.split(' ').next_back().unwrap();
+        needs.push(Need { word, part: Part::NameWord, same: &same });
+    }
+    let missing = Missing::default();
+    for id in e.first_k(&ctx.ask(needs), e.weights().k_global)?.ids {
+        if e.out_of_time() {
+            break;
+        }
+        if found.contains_key(&id) {
+            continue;
+        }
+        let Some(info) = missing.now(e.info(id))?.flatten() else { continue };
+        if info.a[2] == 0 || !sight.called(&info) {
+            continue;
+        }
+        let Some(city) = missing.now(e.part(info.a[2]))?.flatten() else { continue };
+        if city.values().any(|n| text::norm_phrase(n) == sight.town) {
+            found.insert(id, Found { rank: 1, sight: true, ..Default::default() });
+        }
+    }
+    missing.check()
+}
+
 pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     let capped: String = p.q.trim().chars().take(MAX_QUERY_CHARS).collect();
     let raw = capped.as_str();
@@ -907,6 +942,13 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
         _ => None,
     };
     let q = rerank::Query::new(raw);
+    if (2..MAX_QUERY_WORDS).contains(&words.len())
+        && !q.multi_term && readings.is_empty() && p.tags.is_empty() && !e.out_of_time()
+    {
+        if let Some(sight) = Sight::read(&q.norm).filter(|_| !found.values().any(|f| f.rank == 3)) {
+            sights(&ctx, sight, &mut found)?;
+        }
+    }
     let first = score_in_town(e, p, &ctx, &q, &mut found, &readings, bias.as_ref(), short)?;
     let (mut hits, mut strong, near) = (first.hits, first.strong, first.near);
     // the candidates scored so far (no typo candidates among them)
@@ -1174,7 +1216,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
                 })?;
                 if !ids.is_empty() {
                     for id in ids {
-                        streets.entry(id).or_insert(Found { rank: 1, hn: true, joined });
+                        streets.entry(id).or_insert(Found { rank: 1, hn: true, joined, ..Default::default() });
                     }
                     break;
                 }
@@ -2072,8 +2114,12 @@ fn score(
                     || postcodes.contains(&pc)
                     || text::norm_postcode(&query.words.join("")).starts_with(&pc)
             });
-        // a typo: rerank as if the matched words had been typed
-        let (rr, sure) = if fuzzy && corrected != query.words {
+        let (rr, sure) = if fl.sight {
+            // A whole name in other words. Keep the text score of the words actually on
+            // the map, and give the inferred match the discount of a rewritten query.
+            (1.0 - w.split, 1.0 - w.split)
+        } else if fuzzy && corrected != query.words {
+            // a typo: rerank as if the matched words had been typed
             let rr = typo_rerank(w, &query.words, &corrected, ctx.last_partial, &info.n, &ctx_words, &vw);
             (rr, rr)
         } else {
@@ -2085,7 +2131,7 @@ fn score(
             (rr, if known { rr } else { rr.min(rerank::rerank_shown(w, q, &vw)) })
         };
         let name_n = vw.local.unwrap_or_default();
-        let all = m
+        let all = fl.sight || m
             .iter()
             .all(|k| matches!(k, Match::NameWord | Match::NamePrefix | Match::CtxWord | Match::CtxPrefix));
         // (a street here only for its houses, `street_filter`, isn't shown: it ends no search)

@@ -838,6 +838,11 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
+A sight can have the town in its address alone. For “Belfry of Bruges”, the name “Belfry”
+and the city “Bruges” suffice. When no name contains all the words, one more bounded lookup
+checks such a phrase, or a town with “castle” or “TV tower” in either order. These nouns can
+also occur in a local language in the name (“Château de Vianden”). A whole name and the exact
+city have to agree (`sight.rs`). A county or a street alone cannot stand in for the city.
 How addresses are written differs by country and is one table,
 `engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's

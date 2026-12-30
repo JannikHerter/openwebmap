@@ -471,6 +471,26 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a sight named with its town`() {
+        // e2e_tests.rs a_sight_named_with_its_town
+        val index = open(File("src/test/resources/fixtures/offline/sight-town.search.sqlite"))
+        val local = OfflineGeocoder { listOf(index) }
+        fun ids(q: String, vararg filters: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en") + filters)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals("1", ids("Belfry of Bruges").first())
+        assertEquals("2", ids("Royal Palace of Brussels").first())
+        assertEquals("3", ids("Royal Palace of Laeken").first())
+        assertEquals("4", ids("Berlin TV Tower").first())
+        assertEquals(listOf("5", "6"), ids("Vianden Castle"))
+        assertEquals("5", ids("Castle of Vianden").first())
+        assertFalse("1" in ids("Belfry of Brussels"))
+        assertFalse("1" in ids("Belfry of Bruges", "bbox" to "4,50,5,51"))
+    }
+
+    @Test
     fun `streets by their names abroad`() {
         // e2e_tests.rs `streets_by_their_names_abroad`
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/street-names.search.sqlite"))) }
