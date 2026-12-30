@@ -141,7 +141,7 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
 
   let last: { lat: number; lon: number; at: number } | undefined;
   let lastPos: GeolocationPosition | undefined;
-  let sending = false;
+  let sending: AbortController | undefined;
   let finished = false;
   const send = async (pos: GeolocationPosition, force = false) => {
     if (finished) return;
@@ -156,7 +156,8 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
       distanceM([last.lon, last.lat], [lon, lat]) < SEND_AFTER_M
     )
       return;
-    sending = true;
+    const request = new AbortController();
+    sending = request;
     try {
       const blob = await encryptPosition(key, {
         lat,
@@ -169,10 +170,9 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
         method: "PUT",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify(blob),
-        signal: withTimeout(),
+        signal: withTimeout(request.signal),
       });
-      // an answer for a share that has been stopped meanwhile changes nothing
-      if (finished) return;
+      if (finished || sending !== request) return;
       if (put.status === 404 || put.status === 403) return finish(false);
       if (put.ok) {
         last = { lat, lon, at: now };
@@ -181,13 +181,21 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
     } catch {
       // offline for a moment: the next fix tries again
     } finally {
-      sending = false;
+      if (sending === request) sending = undefined;
     }
   };
 
   const watch = navigator.geolocation?.watchPosition(
     (pos) => void send(pos),
-    () => session?.id === id && set({ ...session, status: "no-location" }),
+    () => {
+      if (finished) return;
+      // Silence can mean standing still. After an error only a new fix can confirm the position.
+      lastPos = undefined;
+      last = undefined;
+      sending?.abort();
+      sending = undefined;
+      if (session?.id === id) set({ ...session, status: "no-location" });
+    },
     { enableHighAccuracy: true, maximumAge: 5000 },
   );
   const timer = setTimeout(() => finish(false), Math.max(0, expiresAt - Date.now()));
