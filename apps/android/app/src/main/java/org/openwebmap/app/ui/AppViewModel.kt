@@ -3836,7 +3836,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun roundTrip(km: Int, stopName: String) {
         val start = startPlace() ?: return
         loopBearing = (loopBearing + 137) % 360
-        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing).map { pin(it, stopName) }
+        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing, prefs.value.mode).map { pin(it, stopName) }
         _ui.update { it.copy(from = start, via = stops, to = start, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
         loadRoutes()
     }

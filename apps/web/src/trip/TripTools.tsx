@@ -41,7 +41,7 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
   const plan = () => {
     if (!start) return;
     bearing.current = (bearing.current + 137) % 360; // a new direction on every click
-    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current);
+    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current, mode);
     dispatch({
       type: "setWaypoints",
       waypoints: [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start],
