@@ -166,6 +166,18 @@ fn a_czech_house_on_a_street_has_an_address_in_its_village_too() {
         other("cz", "addr:housenumber=123/5, addr:street=Hlavní").as_deref(),
         Some("Dvorce 123 (part)")
     );
+    // if nobody says which part it is: the number is there once in a Slovak municipality, but in a Czech one maybe twice
+    let nobody = |country: &str| {
+        let border = area(
+            Id::Relation(1),
+            (-900.0, -900.0),
+            (900.0, 900.0),
+            "boundary=administrative, admin_level=8, name=Obec",
+        );
+        ask(country, &[border], &[], &point(9, (130.0, 15.0), both)).in_place
+    };
+    assert_eq!(nobody("sk").map(|p| (p.place, p.why)), Some((Named::Object(Id::Relation(1)), "town")));
+    assert_eq!(nobody("cz"), None);
     // nobody says whose number that is, or it is one of another count
     assert_eq!(other("cz", "addr:housenumber=5, addr:street=Hlavní"), None);
     assert_eq!(other("cz", "addr:housenumber=ev.5, addr:provisionalnumber=5, addr:street=Hlavní"), None);
