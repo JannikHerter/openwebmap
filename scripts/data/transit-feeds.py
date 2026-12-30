@@ -766,13 +766,13 @@ def runs_out(stats, day):
     return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
 
 
-def empty_days(feed, stats, day):
+def empty_days(stats, day):
     """Of a file that goes on after ENDS_SOON_DAYS but has no trips for EMPTY_DAYS (or more) that begin
     before: the first day without any and the next one with some (of the next file too, if it is known), None when
     none was counted. Bastia's file ran until the summer, with departures only until 1 January 2027."""
     if "trips" not in stats or stats.get("last_day", "") < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
         return None
-    first, known = dt.date.fromisoformat(stats["from"]), next_starts(feed, stats, day)
+    first, known = dt.date.fromisoformat(stats["from"]), stats.get("next", {})
     if day < first:
         return None
     counted = len(stats["trips"]) - (day - first).days
@@ -781,13 +781,19 @@ def empty_days(feed, stats, day):
         if not any(trips_on(stats, since + dt.timedelta(days=n)) for n in range(EMPTY_DAYS)):
             again = next((day + dt.timedelta(days=n) for n in range(i + EMPTY_DAYS, counted)
                           if trips_on(stats, day + dt.timedelta(days=n))), None)
-            # (on its day it was to be taken: if it wasn't, it doesn't help)
-            if known and known[0] > day:
-                if (known[0] - since).days < EMPTY_DAYS:
+            # From its first day on the next file is used, and it can have its first trips later. (On that day it
+            # was to be taken: if it wasn't, it doesn't help)
+            if known.get("departs") and known["starts"] > day.isoformat() and not (again and again.isoformat() < known["starts"]):
+                again = dt.date.fromisoformat(known["departs"])
+                if (again - since).days < EMPTY_DAYS:
                     return None
-                again = min(again or known[0], known[0])
             return since, again
     return None
+
+
+def departs(stats):
+    """The first day a file has trips on, of those counted, or None: a calendar can begin days before."""
+    return next(((dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)).isoformat() for i, n in enumerate(stats["trips"]) if n), None)
 
 
 def starts_fully(new, old):
@@ -1394,7 +1400,8 @@ def download_feeds(feeds):
                 if isinstance(e, Refused):
                     new.pop("next", None)
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, alone(old)), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "departs": departs(e.stats), "full": starts_fully(e.stats, alone(old)),
+                                   "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1947,7 +1954,7 @@ def report(out):
     empty = []
     for f in feeds:
         st = state.get(f["id"], {})
-        gap = os.path.exists(zip_of(f["id"])) and empty_days(f, st, day)
+        gap = os.path.exists(zip_of(f["id"])) and empty_days(st, day)
         if gap:
             since, again = gap
             empty.append((since, f"{f['id']} ({'none now' if since == day else f'from {since}'}"

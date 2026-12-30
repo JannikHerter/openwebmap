@@ -1469,7 +1469,12 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     // (the file's first day and today are 29 December, the counts go on for 120 days)
     const days = (empty: number, length: number) =>
       Array.from({ length: 120 }, (_, i) => (i >= empty && i < empty + length ? 0 : 5));
-    const from = (starts: string) => ({ starts, full: starts, seen: "2026-12-29T05:00:00+00:00" });
+    const from = (starts: string, departs = starts) => ({
+      starts,
+      departs,
+      full: null,
+      seen: "2026-12-29T05:00:00+00:00",
+    });
     const cases = {
       week: { trips: days(6, 7) },
       "no-end": { trips: days(4, 120) },
@@ -1486,6 +1491,11 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
       soon: { trips: days(4, 120), next: from("2027-01-08") },
       "too-late": { trips: days(4, 120), next: from("2027-01-09") },
       missed: { trips: days(4, 120), next: from("2026-12-29") },
+      // its calendar can begin before its first trips
+      mondays: { trips: days(4, 120), next: from("2027-01-08", "2027-01-11") },
+      // (this file's trips after the next one's start are never shown, those before are)
+      replaced: { trips: days(4, 10), next: from("2027-01-11", "2027-01-18") },
+      between: { trips: days(4, 8), next: from("2027-01-20") },
       // (a few trips in the days before the next file aren't none)
       thin: { trips: days(9, 0).map((n, i) => (i < 4 ? 60 : n)), next: from("2027-01-08") },
       // counted for too few days to say
@@ -1507,7 +1517,8 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(code, out).toBe(0);
     expect(out).toContain(
       "**Files that go on but have no trips for 7 days or more**, so no departures then: " +
-        "now (none now, again from 2027-02-07), missed (from 2027-01-02), no-end (from 2027-01-02), " +
+        "now (none now, again from 2027-02-07), between (from 2027-01-02, again from 2027-01-10), missed (from 2027-01-02), " +
+        "mondays (from 2027-01-02, again from 2027-01-11), no-end (from 2027-01-02), replaced (from 2027-01-02, again from 2027-01-18), " +
         "too-late (from 2027-01-02, again from 2027-01-09), week (from 2027-01-04, again from 2027-01-11)\n",
     );
     // a day later that one begins within seven days
@@ -1515,6 +1526,28 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(next.out).toContain("later (from 2027-01-05, again from 2027-02-04)");
     rmSync(zipPath("now"));
     expect((await run(["report"], { OWM_TODAY: "2026-12-29" })).out).not.toContain("now (none");
+  });
+
+  it("notes the first day a next file has trips on, however few, which can be after its calendar begins", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30, "20261201", "20270630"), date: "2026-12-01" };
+    await run(["download"]);
+    const mondays =
+      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+      "s,1,0,0,0,0,0,0,20270108,20270630\n";
+    files["/a.zip"] = {
+      body: gtfs(2, "20270108", "20270630", {
+        "calendar.txt": mondays,
+        "trips.txt": "route_id,service_id,trip_id\nr,s,t0\nr,s,t1\n",
+      }),
+      date: "2026-12-22",
+    };
+    await run(["download"]);
+    expect(state().a.next).toMatchObject({
+      starts: "2027-01-08",
+      departs: "2027-01-11",
+      full: null,
+    });
   });
 
   it("notices when most of a file's trips end soon, though a few go on for months", async () => {
