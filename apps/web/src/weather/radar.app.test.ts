@@ -109,6 +109,28 @@ test("rain radar shows the rest of Europe around DWD's image, and says where the
   expect(app.map.getLayer("owm-radar-around")).toBeUndefined();
 });
 
+test("panning changes the clock on the radar slider without changing the selected image", async () => {
+  const app = await openApp("/#map=8/51.5/-0.12", {
+    now: START,
+    timeZone: "Europe/Berlin",
+    stored: { "map-layers": { radar: true } },
+    routes: { [FRAMES]: { ...radar(13), around: { bounds: [-12.2, 36.5, 31.9, 64.4] } } },
+  });
+  const time = () => app.$(".radar-time")?.textContent;
+  await waitFor(() => expect(time()).toBe("Now · 3:00 PM local time"));
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Radar time" });
+  await fill(slider, "3");
+  expect(time()).toBe("2:45 PM local time");
+  await act(async () => void app.map.jumpTo({ center: [24.94, 60.17] }));
+  await tick(1000);
+  expect(time()).toBe("4:45 PM local time");
+  expect(slider.getAttribute("aria-valuetext")).toBe(time());
+  expect(app.map.getSource("owm-radar-around").url).toContain("/202611241445/around");
+  await act(async () => void app.map.jumpTo({ center: [13.4, 52.52] }));
+  await tick(1000);
+  expect(time()).toBe("3:45 PM");
+});
+
 test("rain radar says when its newest image is old, and where it has none", async () => {
   const app = await openApp("/#map=8/51.0/7.0", {
     now: START + 60 * 60_000,
