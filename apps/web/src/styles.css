@@ -6671,8 +6671,7 @@ table.shortcuts kbd {
 
 @media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner,
-  [dir="rtl"] .measure-bar {
+  [dir="rtl"] .live-banner {
     left: calc(50% - var(--panel-width) / 2);
   }
 }
