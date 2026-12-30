@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
+import { catchDownloads } from "../test/downloads.ts";
 import { askedRouter, followTrace, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 import type { MotisItinerary, MotisLeg, MotisPlanResponse } from "../transit/motis.ts";
 import type { Stage } from "./hikes.ts";
@@ -205,6 +206,37 @@ test("a Stage of a waymarked route becomes a hike with an Outing", async () => {
   await click(button("Trip tools"));
   await click(button("Stop"));
   expect(screen.queryByText(stage.route.name)).toBeNull();
+});
+
+test("sharing a hike explains how the GPX file keeps the path between the stops", async () => {
+  const { panel } = await openHikes([stage]);
+  await click(within(panel).getByRole("button", { name: /Bonn Hbf/ }));
+  await screen.findByRole("button", { name: "Share" });
+  const hint = /link and QR code.*recalculated.*GPX file/i;
+  for (const name of ["Share", "Send to phone"])
+    screen.getByRole("button", { name, description: hint });
+  expect(button("Embed").hasAttribute("aria-describedby")).toBe(false);
+  const files = catchDownloads();
+  await click(button("GPX file"));
+  const gpx = await files[0]?.blob.text();
+  expect(gpx?.match(/<trkpt /g)?.length).toBeGreaterThan(2);
+  await click(button("Share"));
+  const link = await navigator.clipboard.readText();
+  await click(button("Send to phone"));
+  const dialog = screen.getByRole("dialog", { name: "Send to phone" });
+  expect(dialog.dataset.url).toBe(link);
+  expect(dialog.textContent).toMatch(hint);
+
+  // On another device there is no track in session storage.
+  const recipient = await openApp(link, { routes });
+  await waitFor(() => expect(recipient.$(".route-summary")).not.toBeNull());
+  expect(recipient.asked("/api/route/trace_route")).toEqual([]);
+  const walk = (await askedRouter(recipient)).find((r) => r.costing === "pedestrian");
+  expect(stopsOf(walk)).toEqual([
+    [7.0971, 50.732],
+    [7.1839, 50.7008],
+  ]);
+  expect(button("Share").hasAttribute("aria-describedby")).toBe(false);
 });
 
 test("a Stage without heights shows no climb, not 0 m", async () => {
