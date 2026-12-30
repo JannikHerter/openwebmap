@@ -539,6 +539,12 @@ const TOWNS = new Set(["place=city", "place=town"]);
 const TOWN_NODES = new Set([...TOWNS, "place=village"]);
 
 /**
+ * People search for it by name from far away. (The node of a city whose municipality is called
+ * otherwise is a "district" to Photon: Konya, in the province of that name.)
+ */
+const isMajor = (p: Place) => MAJOR_KINDS.has(p.kind ?? "") || TOWNS.has(p.category ?? "");
+
+/**
  * A municipality's representative point can be kilometres from town (Oberstdorf).
  * Keep its card and outline, but use the settlement for directions. The node can be
  * a "district" and only appear in one of the queries, or in several under the same id.
@@ -622,13 +628,13 @@ export function mergeResults(
   const town = global
     .slice(0, 1)
     .find((p) => outside(p) && (!home || !p.country || p.country === home));
-  const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
+  const lead = global.slice(0, 1).filter((p) => isMajor(p) && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
     .filter(
       (p) =>
-        MAJOR_KINDS.has(p.kind ?? "") &&
+        isMajor(p) &&
         normalize(p.name) === q &&
         mayLead(p) &&
         (accents(p.name) || !accents(query.trim())),
@@ -1136,8 +1142,7 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   // no chain when a city of that name is what the search found first ("Essen" the city,
   // whatever a chain is called): its stores would push the city's other places out
   const city = global[0];
-  const cityNamed =
-    !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
+  const cityNamed = !!city && isMajor(city) && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
   const limit = opts.limit ?? 8;

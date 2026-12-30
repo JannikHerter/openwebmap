@@ -523,6 +523,7 @@ internal object W {
     /** so many places of exactly that name are always ranked, the best known ones (search.rs) */
     const val BEST_KNOWN = 2
     const val KNOWN_FROM = 0.5
+    const val TOWN_FIRST = 0.3
     /** matches around the map to find before the search stops widening the area (search.rs) */
     const val NEAR_WANTED = 8
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
@@ -1395,7 +1396,56 @@ class OfflineSearch(val index: RegionIndex) {
         val street: Boolean? = null,
         /** what it shares its importance with in the town typed */
         val what: String = "",
+        /** a town, or a county or state with its extent (`townFirst`) */
+        val lies: Lies? = null,
     )
+
+    /** What a result is to another of the same name around it or in it. */
+    private sealed interface Lies {
+        /** a county or state */
+        class Around(val extent: DoubleArray) : Lies
+
+        /** a city, town or village (no part of one) */
+        class In(val importance: Double) : Lies
+    }
+
+    private fun lies(id: Int, info: DocInfo, key: String, value: String): Lies? {
+        if (key != "place" && key != "boundary") return null
+        return when (KINDS.getOrNull(index.kind(id))) {
+            "county", "state" -> info.extent?.let { Lies.Around(it) }
+            "city" -> Lies.In(index.importance(id))
+            // (the node of a city whose municipality is another place: Konya)
+            "district" -> if (key == "place" && (value == "city" || value == "town")) Lies.In(index.importance(id)) else null
+            else -> null
+        }
+    }
+
+    /** Puts a town before the county or state around it that has its name. (search.rs `town_first`) */
+    private fun townFirst(sorted: List<Hit>, cands: List<Cand>): List<Hit> {
+        val of = cands.filter { it.lies != null }.associateBy { it.target }
+        val hits = sorted.toMutableList()
+        var at = 0
+        while (at < hits.size) {
+            val area = of[hits[at].target]
+            val around = area?.lies as? Lies.Around
+            if (area != null && around != null) {
+                val town = (at + 1 until hits.size).firstOrNull { i ->
+                    val c = of[hits[i].target]
+                    val lies = c?.lies as? Lies.In
+                    lies != null && c.key == area.key && lies.importance >= W.TOWN_FIRST && c.called >= min(area.called, 0.95) &&
+                        nearExtent(around.extent, c.lon, c.lat)
+                }
+                if (town != null) {
+                    val hit = hits.removeAt(town)
+                    hit.score = hits[at].score
+                    hits.add(at, hit)
+                    at++
+                }
+            }
+            at++
+        }
+        return hits
+    }
 
     private class Idf(val nameWord: DoubleArray, val namePrefix: DoubleArray, val ctxWord: DoubleArray, val ctxPrefix: DoubleArray) {
         fun score(m: List<Match>, partialLast: Boolean): Double {
@@ -2284,6 +2334,7 @@ class OfflineSearch(val index: RegionIndex) {
                 // (F_STREET is also a bus stop's: everything OSM has as highway=*)
                 street = if (KINDS.getOrNull(index.kind(id)) == "street") wholeName(info.names, qq) else null,
                 what = if (KINDS.getOrNull(index.kind(id)) == "street") "street" else sortOf(k, v),
+                lies = lies(id, info, k, v),
             )
         }
         for (c in cands) {
@@ -2365,12 +2416,22 @@ class OfflineSearch(val index: RegionIndex) {
             val s = text + c.called + imp + loc + addr + kind + city - away - if (rank >= head) 100.0 + rank else 0.0
             Hit(c.target, s, c.lon, c.lat, c.ifCalled)
         }.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-        return Scored(streetFirst(hits, before), strong, near, calledNear, streetsHere, offPhrase, look)
+        return Scored(townFirst(streetFirst(hits, before), cands), strong, near, calledNear, streetsHere, offPhrase, look)
+    }
+
+    /**
+     * A county, state or country and a town or part of one in it are two places, whatever their names.
+     * (search.rs `town_in_area`)
+     */
+    private fun townInArea(areaKind: Int, area: DoubleArray?, townKind: Int, town: DoubleArray?): Boolean {
+        fun wide(kind: Int) = KINDS.getOrNull(kind).let { it == "county" || it == "state" || it == "country" }
+        fun size(e: DoubleArray?) = if (e == null) 0.0 else (e[2] - e[0]) * (e[1] - e[3])
+        return wide(areaKind) && !wide(townKind) && size(area) > 2.0 * size(town)
     }
 
     /** Dedupe (Photon's StreetDupesRemover and same objects), layer filter, limit. */
     private fun finish(p: SearchParams, hits: List<Hit>): List<Hit> {
-        class Kept(val cls: String, val name: String, val lon: Double, val lat: Double, val extent: DoubleArray?, val target: Target)
+        class Kept(val cls: String, val name: String, val lon: Double, val lat: Double, val extent: DoubleArray?, val target: Target, val kind: Int)
         val kept = ArrayList<Kept>()
         val seenKeys = HashSet<String>()
         val seen = HashSet<Pair<Int, Long>>()
@@ -2403,14 +2464,16 @@ class OfflineSearch(val index: RegionIndex) {
                 if (p.layers.isNotEmpty() && KINDS.getOrElse(index.kind(id)) { "other" } !in p.layers) continue
                 if (p.dedupe && (info.osm.startsWith('W') || info.osm.startsWith('R'))) {
                     val cls = featureClass(info.osm, kvOf(id).first)
+                    val kind = index.kind(id)
                     val name = info.names["default"]?.let(::normPhrase)
                     if (cls != null && name != null) {
                         val dup = kept.any { k ->
                             k.cls == cls && k.name == name &&
+                                !townInArea(k.kind, k.extent, kind, info.extent) && !townInArea(kind, info.extent, k.kind, k.extent) &&
                                 (distKm(k.lon, k.lat, h.lon, h.lat) <= W.DUPES || nearExtent(k.extent, h.lon, h.lat) || nearExtent(info.extent, k.lon, k.lat))
                         }
                         if (dup) continue
-                        kept += Kept(cls, name, h.lon, h.lat, info.extent, h.target)
+                        kept += Kept(cls, name, h.lon, h.lat, info.extent, h.target, kind)
                     }
                 }
                 if (p.dedupe && index.flags(id) and F_STREET != 0) {

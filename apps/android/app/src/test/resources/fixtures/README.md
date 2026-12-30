@@ -112,6 +112,10 @@ Tbilisi and Athens and places on them, simplified, and one of Malta for its abbr
 as `apps/geocoder/testdata/sights-and-stops.jsonl` of the geocoder's test `a_sight_before_its_stops_in_the_town_typed`:
 a sight, its stops, and made-up shops and streets in Berlin; box 13,52,14,53).
 
+`offline/towns-and-areas.search.sqlite` is made the same way from `offline/towns-and-areas.jsonl` (the same file as
+`apps/geocoder/testdata/towns-and-areas.jsonl` of the geocoder's test `a_town_before_the_province_of_its_name`:
+towns and the provinces and regions of their names, simplified, and a made-up village; box 9,35,36,46).
+
 `offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
 and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same
 name with a number 5 in each, and a street with a number in its name, made up; box 7.9,48,9.2,48.7).

@@ -853,7 +853,10 @@ quarter (except for exact names), so that nearby places come before well-known f
 Duplicates: Photon's `StreetDupesRemover`, the same OSM object under two tags, and ways or
 areas of one feature (same name and class — street, waterway, railway, place/boundary, land
 use, water …) within 1 km of each other or of the other's extent are shown once; further
-candidates in selection order fill the freed places. A street merged from several ways is
+candidates in selection order fill the freed places. A county, state or country and a town of its name in it
+are two results (Pisa, the city and the province), unless the town fills the area, and the town comes first
+(`town_first`): its name means the city, and the middle of the province is 30 km away. A village less
+important than `town_first` in `weights.rs` stays behind the region. A street merged from several ways is
 shown at the way nearest to the map. A query that names the result's city, locality or
 district, or the municipality of its village (not just its county or state), gives it a bonus
 (for the municipality a smaller one: the house in the town itself comes first), and results of the

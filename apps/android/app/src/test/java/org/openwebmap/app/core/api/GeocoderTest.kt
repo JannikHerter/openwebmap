@@ -113,6 +113,17 @@ class GeocoderTest {
     }
 
     @Test
+    fun `puts a city that Photon calls a district before the province of its name`() {
+        // Konya: the node of the city, whose municipality is called otherwise
+        val city = place("N1", "Konya", "district").copy(category = "place=city", address = "Karatay")
+        val province = place("R2", "Konya", "state").copy(category = "place=province")
+        fun order(vararg global: Place) = ids(mergeResults(listOf(place("N3", "Konya", "house").copy(address = "Ankara")), global.toList(), "Konya", 8))
+        assertEquals(listOf("N1", "R2", "N3"), order(city, province))
+        // … but not any district
+        assertEquals("R2", order(city.copy(category = "place=village"), province).first())
+    }
+
+    @Test
     fun `trusts the global ranking for cities even when the localized name differs`() {
         // en: "München" → Munich (city) first, villages named München are type district
         val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))
