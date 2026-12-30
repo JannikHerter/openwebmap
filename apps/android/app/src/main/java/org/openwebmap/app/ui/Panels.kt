@@ -1781,7 +1781,7 @@ internal fun placeIcon(place: Place, @DrawableRes fallback: Int = R.drawable.ic_
 }
 
 @Composable
-private fun facilityLine(f: org.openwebmap.app.core.api.Facility): String {
+internal fun facilityLine(f: org.openwebmap.app.core.api.Facility): String {
     val status = f.report?.let { stringResource(if (it.working) R.string.facilityWorking else R.string.facilityOut) + " · " + it.date }
     return listOfNotNull(status, f.access).filter { it.isNotBlank() }.joinToString(" · ")
 }

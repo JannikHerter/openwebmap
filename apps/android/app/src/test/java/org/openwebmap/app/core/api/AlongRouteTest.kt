@@ -108,6 +108,32 @@ class AlongRouteTest {
     }
 
     @Test
+    fun `toilets on a walk keep OSM matches and add only distinct sites near the route`() = runTest {
+        val query = AlongQuery(Category.TOILETS.osmTags)
+        val path = "/api/places/v1/facilities"
+        http.on("/api/search/along") { ok(along(1, true, "Station" to line[10]).body.replace("fuel", "toilets")) }
+        http.on(path) {
+            ok("""[
+                {"id":"a","kind":"toilets","location":"Station WC","lngLat":[7,50.10005],"access":"€0.50","credit":"City"},
+                {"id":"b","kind":"toilets","location":"Park WC","lngLat":[7,50.02],"access":"07:00–22:00","credit":"City"},
+                {"id":"c","kind":"toilets","location":"Far","lngLat":[7.05,50.1],"access":"24h","credit":"City"}
+            ]""")
+        }
+        val found = searchAlongRoute(geocoder, line, query, facilitiesHttp = http)
+        assertEquals(listOf("Park WC", "Station"), found.places.map { it.place.name })
+        assertEquals(2 to true, found.total to found.complete)
+        assertEquals("€0.50", found.places.last().place.facility?.access)
+        assertEquals("City", found.places.first().place.facility?.credit)
+        assertTrue(found.places.first().place.tags.isEmpty())
+        assertEquals(50.1, http.to(path).single().param("lat")!!.toDouble(), 1e-6)
+
+        searchAlongRoute(geocoder, line, query)
+        searchAlongRoute(geocoder, line, query.copy(extra = listOf("fee:no")), facilitiesHttp = http)
+        searchAlongRoute(geocoder, listOf(LngLat(7.0, 45.0), line.first()), query, facilitiesHttp = http)
+        assertEquals(1, http.to(path).size)
+    }
+
+    @Test
     fun `charging by kind adds only missing sites in route order and keeps the city publisher`() = runTest {
         http.on("/api/search/along") { along(2, true, "Hub" to line[10], "22" to line.last()) }
         http.on(stations) {

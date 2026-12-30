@@ -1,17 +1,24 @@
-# Public toilets and drinking water in Nearby
+# Public toilets and drinking water
 
-The web and Android apps ask the geocoder first. For these two categories they also ask
+In Nearby, the web and Android apps ask the geocoder. For these two categories they also ask
 `/api/places/v1/facilities?lon=…&lat=…&km=…` for the nearest 100 records of each register
 in the search circle (at most 25 km). Publishers receive no search coordinates. The phone
 skips this request when using its offline index. A missing register leaves the OSM list usable.
+
+When planning a trip, Along the route also checks the registers for an unfiltered Toilets
+search. One request covers the route from its midpoint, with a radius of half the route
+length plus 1.5 km. Beyond 47 km this would exceed the 25 km limit, so longer trips use
+only the geocoder. Both clients match against up to 100 geocoder hits, add toilets within
+1.5 km of the actual route, then choose up to 40 results spread along it. A dense area can
+fill either source's limit. The list and the full place card credit the registers.
 
 A location from a register can add a result or give details on the list and the card
 opened from it. Both clients keep the OSM identity, name, position, access and hours.
 A single site within 12 m of a single same-kind result can supply details unless the
 result has restricted access. A possible duplicate within 45 m (80 m in Graz) adds no pin.
 Two new pins of one kind have to be at least 15 m apart. This compares against the search
-results, which can omit unnamed places or stop at 50. It cannot establish that the map
-has no other object there.
+results, which can omit unnamed places or stop at 50 in Nearby and 100 along a route.
+It cannot establish that the map has no other object there.
 
 The register's hours and conditions appear as text in the source language. Only OSM hours
 can put a place in “Open now”. A Paris or Madrid outage on a match prevents that, and an outage alone

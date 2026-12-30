@@ -5,6 +5,7 @@ import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
+import { facilityLine } from "../place/facilities.ts";
 import { extraParams, parseQuery } from "../search/intent.ts";
 import type { AlongQuery } from "../search/photon.ts";
 import { type PlaceKinds, usePlaceKinds } from "../search/placeKinds.ts";
@@ -130,6 +131,7 @@ export function AlongRoute({ route }: { route: Route }) {
   const kinds = category ? null : table;
   const found = asked && typeof answer === "object" ? answer : undefined;
   const chargers = found?.charging;
+  const credits = new Set(found?.places.flatMap((p) => p.facility?.credit ?? []));
   useAlongLayer(found?.places);
 
   // Keep the search when a faster route arrives. Only a new mode changes the categories.
@@ -281,6 +283,16 @@ export function AlongRoute({ route }: { route: Route }) {
                     {t("alongAt", { dist: formatDistance(p.alongM) })}
                     {offRoute(p)}
                   </span>
+                  {p.facility ? (
+                    <span className="result-address">
+                      {[
+                        p.facility.location !== p.name && p.facility.location,
+                        facilityLine(p.facility),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
               </button>
               <button
@@ -296,6 +308,11 @@ export function AlongRoute({ route }: { route: Route }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {credits.size ? (
+        <p className="muted small">
+          <LicensedText text={[...credits].join(" · ")} />
+        </p>
       ) : null}
       {chargers?.length ? (
         <p className="muted small charging-source">
