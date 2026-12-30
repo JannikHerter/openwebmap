@@ -169,6 +169,47 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
   expect($$(".meeting-marker")).toEqual([]);
 });
 
+const TRACE = "/api/route/trace_route";
+const routes = { ...driveRoutes, [TRACE]: followTrace() };
+
+async function followGpx(gpx: string) {
+  const app = await openApp("/?dir=;&mode=bicycle", { routes });
+  const { $ } = app;
+  await openTools();
+  await click(button("Calculate a route from GPX"));
+  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(file, "files", {
+    configurable: true,
+    value: [new File([gpx], "walk.gpx")],
+  });
+  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
+  await screen.findByText(/^Following your GPX track\./);
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  return app;
+}
+
+test.each(["open", "loop"])("Swap follows the %s GPX track in reverse and back", async (kind) => {
+  const shape = [
+    { lon: 9, lat: 48 },
+    { lon: 9.006, lat: 48.003 },
+    { lon: 9.002, lat: 48.007 },
+    { lon: 9, lat: kind === "loop" ? 48 : 48.01 },
+  ];
+  const points = shape.map(({ lon, lat }) => `<trkpt lat="${lat}" lon="${lon}"/>`).join("");
+  const { $, requests, asked } = await followGpx(
+    `<gpx><trk><trkseg>${points}</trkseg></trk></gpx>`,
+  );
+  for (const expected of [shape.toReversed(), shape]) {
+    const before = asked(TRACE).length;
+    await click(button("Swap start and destination"));
+    await waitFor(() => expect($(".route-summary")).not.toBeNull());
+    expect(asked("/api/route/route")).toEqual([]);
+    expect(asked(TRACE)).toHaveLength(before + 1);
+    const trace = requests.findLast((r) => r.url.endsWith(TRACE)) as Request;
+    expect((await bodyOf(trace)).shape).toEqual(expected);
+  }
+});
+
 test("a GPX track is followed along the roads, also after a reload, until it is stopped", async () => {
   // Both ends have more precision than the directions URL keeps on reload.
   const points: [number, number][] = [
@@ -183,19 +224,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
       .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
       .join("")}</trkseg></trk>`;
   const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
-  const TRACE = "/api/route/trace_route";
-  const routes = { ...driveRoutes, [TRACE]: followTrace() };
-  const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
-  await openTools();
-  await click(button("Calculate a route from GPX"));
-  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
-  Object.defineProperty(file, "files", {
-    configurable: true,
-    value: [new File([gpx], "walk.gpx")],
-  });
-  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
-  await screen.findByText(/^Following your GPX track\./);
-  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  const { requests } = await followGpx(gpx);
   const body = await bodyOf(requests.find((r) => r.url.endsWith(TRACE)) as Request);
   expect(body).toMatchObject({
     costing: "bicycle",

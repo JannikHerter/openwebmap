@@ -3686,7 +3686,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val to = s.to ?: return
         // Turning "my location" into a destination needs a recent position.
         val back = s.from ?: recentLocationPlace() ?: return
-        _ui.update { it.copy(from = to, to = back, via = it.via.reversed()) }
+        _ui.update {
+            val track = it.activeTrack
+            it.copy(
+                from = to, to = back, via = it.via.reversed(),
+                track = track?.copy(points = track.points.reversed()) ?: it.track,
+            )
+        }
         loadRoutes()
     }
 
