@@ -56,6 +56,7 @@ on:
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
       - scripts/data/refresh-transit.sh
+      - scripts/data/transit-ended.py
       - scripts/data/transit-exits.py
       - scripts/data/regions.sh
       - scripts/data/sharing-feeds.jsonl

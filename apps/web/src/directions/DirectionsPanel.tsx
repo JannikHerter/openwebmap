@@ -14,6 +14,7 @@ import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
+  formatDate,
   formatDateTimeAt,
   formatDecimal,
   formatDuration,
@@ -1248,6 +1249,18 @@ export function DirectionsPanel() {
         <p className="fact info">
           <Icon name="info" size={16} />
           <span>{t("transitPartlyIn", { country: nameOf(uncovered) })}</span>
+        </p>
+      ) : null}
+      {mode === "transit" &&
+      state.noTimetable &&
+      (routeStatus === "ready" || routeStatus === "no-route") ? (
+        <p className="fact info" role="status">
+          <Icon name="info" size={16} />
+          <span>
+            {t("noTimetableNear", {
+              date: formatDate(Date.parse(state.noTimetable.from), "UTC"),
+            })}
+          </span>
         </p>
       ) : null}
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (

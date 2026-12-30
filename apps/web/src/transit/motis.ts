@@ -154,8 +154,17 @@ export interface MotisItinerary {
   recommended?: boolean;
 }
 
+/** Stops whose timetable has ended: nobody knows what still runs (apps/transit/src/ended.ts). */
+export interface NoTimetable {
+  /** The first day without one (YYYY-MM-DD). */
+  from: string;
+  /** Other departures are there. */
+  partly?: boolean;
+}
+
 export interface MotisPlanResponse {
   itineraries: MotisItinerary[];
+  noTimetable?: NoTimetable;
   direct: MotisItinerary[];
   previousPageCursor?: string;
   nextPageCursor?: string;
@@ -182,6 +191,7 @@ export interface MotisStopTime {
 
 export interface MotisStopTimesResponse {
   stopTimes: MotisStopTime[];
+  noTimetable?: NoTimetable;
   place: MotisPlace;
   previousPageCursor?: string;
   nextPageCursor?: string;
@@ -304,6 +314,7 @@ export interface TransitPlan {
   walk?: TransitItinerary;
   earlierCursor?: string;
   laterCursor?: string;
+  noTimetable?: NoTimetable;
 }
 
 /** A row of a stop's board: something that leaves there or, on the board of arrivals, gets there. */
@@ -689,6 +700,7 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   }
   if (res.previousPageCursor) plan.earlierCursor = res.previousPageCursor;
   if (res.nextPageCursor) plan.laterCursor = res.nextPageCursor;
+  if (res.noTimetable) plan.noTimetable = res.noTimetable;
   return plan;
 }
 
@@ -1053,6 +1065,7 @@ export async function planTransit(
   return {
     itineraries: far.itineraries,
     ...(walk ? { walk } : {}),
+    ...(far.noTimetable ? { noTimetable: far.noTimetable } : {}),
     ...(earlierCursor ? { earlierCursor } : {}),
     ...(laterCursor ? { laterCursor } : {}),
   };
@@ -1124,7 +1137,7 @@ export async function fetchBoard(
   at: LngLat,
   { arrivals, time, kind, n }: BoardQuery,
   signal?: AbortSignal,
-): Promise<Departure[]> {
+): Promise<{ rows: Departure[]; noTimetable?: NoTimetable | undefined }> {
   const params = new URLSearchParams({
     center: latLon(at),
     radius: "150",
@@ -1139,7 +1152,7 @@ export async function fetchBoard(
     params.set("direction", "LATER");
   }
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
-  return parseDepartures(res, arrivals);
+  return { rows: parseDepartures(res, arrivals), noTimetable: res.noTimetable };
 }
 
 /** How a run goes now, all its stops. Without its line on the map: 1 kB instead of 3. */

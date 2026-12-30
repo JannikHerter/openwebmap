@@ -65,23 +65,43 @@ def kind(route_type):
     return basic.get(n) or groups.get(n // 100, "bus")
 
 
-def bits(days, first):
-    """A set of days as a number: bit i is the day `first` + i."""
-    n = 0
-    for d in days:
-        n |= 1 << (d - first).days
-    return n
+def services(z, names, first, length):
+    """The days of each service as a number: bit i is the day `first` + i. (Sets of days, as the import's other
+    scripts have them, take minutes for two years of Germany's.)"""
+    on, week = {}, [sum(1 << i for i in range((w - first.weekday()) % 7, length, 7)) for w in range(7)]
+    if "calendar.txt" in names:
+        for r in gtfs.read_rows(z, "calendar.txt"):
+            a, b = (gtfs.gtfs_date(r["start_date"]) - first).days, (gtfs.gtfs_date(r["end_date"]) - first).days + 1
+            a, b = max(a, 0), min(b, length)
+            days = 0
+            for w, name in enumerate(gtfs.WEEKDAYS):
+                if r.get(name, "0").strip() == "1":
+                    days |= week[w]
+            on[r["service_id"]] = on.get(r["service_id"], 0) | (days & ((1 << b) - (1 << a)) if a < b else 0)
+    if "calendar_dates.txt" in names:
+        dates = {}
+        for r in gtfs.read_rows(z, "calendar_dates.txt"):
+            if (day := dates.get(r["date"])) is None:
+                day = dates[r["date"]] = (gtfs.gtfs_date(r["date"]) - first).days
+            if 0 <= day < length:
+                was = on.get(r["service_id"], 0)
+                on[r["service_id"]] = was | 1 << day if r["exception_type"].strip() == "1" else was & ~(1 << day)
+    return {k: v for k, v in on.items() if v}
+
+
+def days_of(mask):
+    while mask:
+        low = mask & -mask
+        yield low.bit_length() - 1
+        mask ^= low
 
 
 def per_day(counts, masks, length):
     """How many run on each day, of `counts` by service."""
     out = [0] * length
     for service, n in counts.items():
-        mask = masks.get(service, 0)
-        while mask:
-            low = mask & -mask
-            out[low.bit_length() - 1] += n
-            mask ^= low
+        for day in days_of(masks[service]):
+            out[day] += n
     return out
 
 
@@ -123,20 +143,22 @@ def ended(path, first_day, days, drop=(), only=()):
         names = {i.filename for i in z.infolist()}
         begin = first_day - dt.timedelta(days=BACK)
         length = BACK + AHEAD
-        on = gtfs.service_days(z, names, begin, begin + dt.timedelta(days=length - 1))
-        masks = {k: bits(v, begin) for k, v in on.items() if v}
+        masks = services(z, names, begin, length)
         left_out = gtfs.routes_left_out(z, drop, only) if drop or only else set()
-        service, route, count = {}, {}, collections.Counter()
-        for r in gtfs.read_rows(z, "trips.txt"):
-            if r.get("route_id") not in left_out and r.get("service_id") in masks:
-                service[r["trip_id"]], route[r["trip_id"]] = r["service_id"], r.get("route_id")
-                count[r["service_id"]] += 1
+        count = collections.Counter(r["service_id"] for r in gtfs.read_rows(z, "trips.txt")
+                                    if r.get("route_id") not in left_out and r.get("service_id") in masks)
         trips = per_day(count, masks, length)
         at = end_of(trips, BACK - FORGET, BACK + days)
         if at is None:
             return None
+        # (of all its days only those two weeks and the few after count from here on)
+        start = max(0, at - BEFORE)
+        near = {k: [*days_of(v >> start)] for k, v in masks.items() if k in count and v >> start}
+        opened = [trips[d] > 0 for d in range(start, at)]
         kinds = {r["route_id"]: 1 << KINDS.index(kind(r.get("route_type"))) for r in gtfs.read_rows(z, "routes.txt")}
-        # (a list is much smaller than a Counter, and most stops have few services)
+        # (only now: the ids of a country's trips take a gigabyte)
+        service = {r["trip_id"]: (r["service_id"], kinds.get(r.get("route_id"), 0)) for r in gtfs.read_rows(z, "trips.txt")
+                   if r.get("route_id") not in left_out and r.get("service_id") in masks}
         calls, by = {}, collections.Counter()
         with z.open("stop_times.txt") as src:
             head = gtfs.header(src.readline())
@@ -146,10 +168,9 @@ def ended(path, first_day, days, drop=(), only=()):
                 c = gtfs.fields(line) if b'"' in line else line.decode("utf-8", "replace").rstrip("\r\n").split(",", last)
                 if len(c) < last:
                     continue
-                t = c[trip].strip()
-                if t in service:
-                    calls.setdefault(c[stop].strip(), collections.Counter())[service[t]] += 1
-                    by[c[stop].strip()] |= kinds.get(route[t], 0)
+                if ride := service.get(c[trip].strip()):
+                    calls.setdefault(c[stop].strip(), collections.Counter())[ride[0]] += 1
+                    by[c[stop].strip()] |= ride[1]
         rows = []
         for r in gtfs.read_rows(z, "stops.txt"):
             n = calls.get((r.get("stop_id") or "").strip())
@@ -165,10 +186,13 @@ def ended(path, first_day, days, drop=(), only=()):
             before = mask & ((1 << at) - 1)
             if not before >> (at - BREAK) or had_break(before):
                 continue
-            daily = per_day(n, masks, length)
+            daily = collections.Counter()
+            for s, rides in n.items():
+                for d in near.get(s, ()):
+                    daily[d] += rides
             # (only days with trips at all: a file may begin the day before yesterday)
-            usual = [daily[d] for d in range(max(0, at - BEFORE), at) if trips[d]]
-            if max(daily[at:], default=0) >= max(usual) * STOP_LEFT:
+            usual = [daily[d] for d, open_ in enumerate(opened) if open_]
+            if max((v for d, v in daily.items() if d >= at - start), default=0) >= max(usual) * STOP_LEFT:
                 continue
             rows.append((lat, lon, max(1, round(sum(usual) / len(usual))), by[r["stop_id"].strip()]))
         zone = "UTC"

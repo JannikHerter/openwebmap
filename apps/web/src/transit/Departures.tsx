@@ -16,7 +16,7 @@ import {
   rowsToAsk,
   withLines,
 } from "./board.ts";
-import { type Departure, fetchBoard, fetchTripStops } from "./motis.ts";
+import { type Departure, fetchBoard, fetchTripStops, type NoTimetable } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import {
   LineChip,
@@ -30,6 +30,12 @@ import { fromLocalInput, toLocalInput } from "./time.ts";
 import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
+
+interface Answer {
+  rows: Departure[];
+  asked: number;
+  noTimetable?: NoTimetable | undefined;
+}
 
 /** "in 4 min" for the next few minutes, else the clock time. */
 function when(d: Departure, now: number, timeZone: string): string {
@@ -57,7 +63,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const [{ time, kind, line }, setFilter] = useState<BoardFilter>({});
   const [limit, setLimit] = useState(FIRST_ROWS);
   /** By what was asked for: while an answer is on its way (or fails), an earlier one is there. */
-  const [answers, setAnswers] = useState<Record<string, { rows: Departure[]; asked: number }>>({});
+  const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -80,14 +86,14 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       const { signal } = controller;
       const query = { arrivals, time, kind: askedKind, n: asked };
       setLoading(true);
-      const rows = await fetchBoard(lngLat, query, signal).catch(() => null);
+      const answer = await fetchBoard(lngLat, query, signal).catch(() => null);
       if (signal.aborted) return;
       setNow(Date.now());
       setLoading(false);
-      setFailed(rows ? undefined : key);
-      if (rows) {
-        setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
-        setLines((known) => withLines(known, rows));
+      setFailed(answer ? undefined : key);
+      if (answer) {
+        setAnswers((all) => ({ ...all, [key]: { ...answer, asked } }));
+        setLines((known) => withLines(known, answer.rows));
       }
     };
     // Drop past departures on return, even while the answer is on its way.
@@ -150,6 +156,18 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       {t("tryAgain")}
     </button>
   );
+
+  const ended = answer?.noTimetable;
+  const noTimetable = ended ? (
+    <p className="fact info" role="status">
+      <Icon name="info" size={16} />
+      <span>
+        {t(ended.partly && rows.length ? "noTimetableSome" : "noTimetableStop", {
+          date: formatDate(Date.parse(ended.from), "UTC"),
+        })}
+      </span>
+    </p>
+  ) : null;
 
   return (
     <section className="departures" aria-label={title}>
@@ -222,6 +240,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       </div>
       {shown.length ? (
         <>
+          {noTimetable}
           {failed === key ? (
             <p role="status" className="delay">
               {t("boardStale")} {retry}
@@ -280,6 +299,8 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
         <p role="status" className="status muted">
           {t(arrivals ? "arrivalsError" : "departuresError")} {retry}
         </p>
+      ) : noTimetable && !expired ? (
+        noTimetable
       ) : (
         <p role="status" className="status muted">
           {t(

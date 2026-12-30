@@ -189,6 +189,8 @@ export interface AppState {
   };
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: TransitCursors;
+  /** Around the start or destination of the plan. */
+  noTimetable?: TransitPlan["noTimetable"];
   /**
    * The trips with shared vehicles come later than the others and are a list of their own below
    * them, with its own pages. Both are in `itineraries`. Unset: there is one list.
@@ -417,6 +419,7 @@ export type Action =
       itineraries: TransitItinerary[];
       requestedAt?: number;
       cursors?: TransitCursors;
+      noTimetable?: TransitPlan["noTimetable"];
       /** Earlier/later page: add to the list instead of replacing it. */
       page?: TransitPage;
       /** The trips with shared vehicles are still to come. With `page`: it is one of theirs. */
@@ -1266,6 +1269,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
         // (nor may a page of the old list still come in)
         transitCursors: undefined,
+        noTimetable: undefined,
         sharing: undefined,
         atSharing: undefined,
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
@@ -1328,6 +1332,7 @@ export function reducer(state: AppState, action: Action): AppState {
         routes: [],
         itineraries: action.itineraries,
         transitRequestedAt: action.requestedAt ?? 0,
+        noTimetable: action.noTimetable,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
         sharing: action.sharing === "loading" ? { status: "loading" } : undefined,
         atSharing: undefined,

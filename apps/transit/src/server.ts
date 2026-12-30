@@ -11,6 +11,7 @@ import { type Context, Hono } from "hono";
 import { TtlCache } from "./cache.ts";
 import { type CreditedFeed, creditsPage } from "./credits.ts";
 import { departures } from "./departures.ts";
+import type { EndedStops } from "./ended.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Owner, reachOf, turnsIn } from "./line.ts";
@@ -62,6 +63,8 @@ export interface AppDeps extends PlanDeps {
   hikingRoutes?: HikingRoutes | Promise<HikingRoutes>;
   /** MOTIS' timetable file when the two services share it. */
   hikeTimetable?: string;
+  /** The stops whose timetable has ended (ended.ts). */
+  endedStops?: EndedStops | undefined;
   /** Ground heights along a hiking Stage (heights.ts); none: Valhalla's `/height`. */
   heights?: Heights;
 }
@@ -138,9 +141,11 @@ export function createApp(deps: AppDeps): Hono {
       nameTrains(board.stopTimes); // (first: it finds some trains' numbers)
       const stopTimes = departures(board.stopTimes, c.req.query("arriveBy") === "true");
       boardNotices(stopTimes);
+      const noTimetable = deps.endedStops?.board(new URL(c.req.url).searchParams, stopTimes);
       return c.json({
         ...board,
         stopTimes,
+        ...(noTimetable && { noTimetable }),
         credits: TRANSIT_CREDITS,
       });
     } catch (e) {
@@ -179,7 +184,12 @@ export function createApp(deps: AppDeps): Hono {
       // Android 0.9 puts the last answer's publishers under every trip on the screen, also one from
       // an answer before: it always gets all it can have vehicles of
       const sharing = namesPublishers(params) ? used : TRANSIT_CREDITS.sharing;
-      return c.json({ ...res, credits: { ...TRANSIT_CREDITS, sharing } });
+      const noTimetable = deps.endedStops?.trip([from, to], params.get("time"));
+      return c.json({
+        ...res,
+        ...(noTimetable && { noTimetable }),
+        credits: { ...TRANSIT_CREDITS, sharing },
+      });
     } catch (e) {
       if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
       // MOTIS' own answer for bad requests (unknown parameter values …), as it would be
