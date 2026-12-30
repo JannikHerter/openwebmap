@@ -1687,8 +1687,8 @@ def calls_at(folder, hours, among, like=None):
         for line in f:
             # (most lines are of trips that are out already: their id is enough, and Switzerland's are all quoted)
             if trip == 0:
-                tid = line[1:line.find(b'",', 1)] if line[:1] == b'"' else line[:line.find(b",")]
-                if tid not in among and b'"' not in tid:
+                start, end = (1, line.find(b'",', 1)) if line[:1] == b'"' else (0, line.find(b","))
+                if end >= 0 and (tid := line[start:end]) not in among and b'"' not in tid:
                     continue
             r = line.rstrip(b"\r\n").split(b",", last) if b'"' not in line else [x.encode() for x in fields(line)]
             if len(r) < last:
@@ -1709,22 +1709,25 @@ def calls_at(folder, hours, among, like=None):
 
 def one_night(folder, lo, hi):
     """Lets a night's trip that the file has in two service days run once (12. above), in an unpacked feed. Returns
-    (trips in the night with the most, that night, trips in all nights, whether they are left out, their lines), or None."""
+    (trips in the night with the most, that night, trips in all nights, None or the night with too many to leave any out and
+    how many, their lines), or None."""
     z, names = Folder(folder), set(os.listdir(folder))
     if not {"trips.txt", "stop_times.txt"} <= names:
         return None
     days = {k: sum(1 << (d - lo).days for d in v) for k, v in service_days(z, names, lo, hi).items()}
-    on, line, block, left, known = {}, {}, {}, named_trips(z, names), {}
+    on, line, block, left, known, apart = {}, {}, {}, named_trips(z, names), {}, set()
     for r in read_rows(z, "trips.txt"):
         trip = r.get("trip_id")
         if trip in on:
             left.add(trip)
+        # (MOTIS doesn't join a block's trips by its block_id when a stay-seated transfer names one of them)
+        if trip in left:
+            apart.add(trim(r.get("block_id") or ""))
         if trip and days.get(r.get("service_id")):
             way = r.get("route_id"), r.get("direction_id") or "", *(r.get(c) or "" for c in SAME_ACCESS)
             on[trip], line[trip] = days[r["service_id"]], known.setdefault(way, way)
             if r.get("block_id") and (b := trim(r["block_id"])):
                 block[trip] = b
-
     late = calls_at(folder, range(24, 48), on.keys() - left)
     if not late:
         return None
@@ -1737,7 +1740,9 @@ def one_night(folder, lo, hi):
     for t, calls in calls_at(folder, hours, like.keys(), like).items():
         early.setdefault((line[t], calls), []).append(t)
     clock, away, pairs = same_clock(z, names, lo, hi), {}, {}
-    for t, calls in late.items():
+    # (first those of a vehicle with several, so that they can stand for another's whole run)
+    several = collections.Counter(block[t] for t in late if t in block)
+    for t, calls in sorted(late.items(), key=lambda c: -several[block.get(c[0])]):
         # one for one: two such trips in the night after are two buses, or one of them is
         free = (on[t] & clock) << 1
         for u in early.get((line[t], calls), ()):
@@ -1745,7 +1750,7 @@ def one_night(folder, lo, hi):
                 free, away[u] = free & ~both, away.get(u, 0) | both
                 pairs.setdefault(u, []).append((both, t))
     # People stay seated from one trip of a block to the next: all that run on that day go, or none. And they
-    # only go when one block has them all on the day before too
+    # only go when they are joined on the day before too: in one block that isn't apart
     chain, whole = {}, {}
     for t, b in block.items():
         chain.setdefault(b, []).append(t)
@@ -1755,7 +1760,7 @@ def one_night(folder, lo, hi):
             go &= away.get(t, 0) | ~on[t]
         for i in range(max(on[t].bit_length() for t in chain[b])):
             before = [block.get(t) for u in chain[b] for there, t in pairs.get(u, ()) if there >> i & 1]
-            if len(before) > 1 and (None in before or len(set(before)) > 1):
+            if len(before) > 1 and (len(set(before)) > 1 or before[0] is None or before[0] in apart):
                 go &= ~(1 << i)
         whole[b] = go
     away = {t: there for t, v in away.items() if (there := v & whole[block[t]] if t in block else v)}
@@ -1764,8 +1769,8 @@ def one_night(folder, lo, hi):
     nights = collections.Counter(i for v in away.values() for i in range(v.bit_length()) if v >> i & 1)
     too_many = {i: n for i, n in nights.items()
                 if n > ONE_NIGHT_FEW and n > ONE_NIGHT_SHARE * sum(v >> i & 1 for v in on.values())}
-    night, most = max((too_many or nights).items(), key=lambda n: (n[1], -n[0]))
-    if fine := not too_many:
+    night, most = max(nights.items(), key=lambda n: (n[1], -n[0]))
+    if not too_many:
         known, new, service = {v: k for k, v in reversed(days.items())}, {}, {}
         for t, nights_away in away.items():
             if there := on[t] & ~nights_away:
@@ -1776,15 +1781,16 @@ def one_night(folder, lo, hi):
         if new.keys() & days.keys():
             raise ValueError("a service is already called one-night-…")
         write_days(folder, lo, away.keys() - service.keys(), service, new)
-    return most, lo + dt.timedelta(days=night), sum(nights.values()), fine, {line[t][0] for t in away}
+    over = next(((lo + dt.timedelta(days=i), n) for i, n in sorted(too_many.items())), None)
+    return most, lo + dt.timedelta(days=night), sum(nights.values()), over, {line[t][0] for t in away}
 
 
-def one_night_line(most, night, total, left_out, lines, folder):
+def one_night_line(most, night, total, over, lines, folder):
     """What one_night() found, as one line for the import's log and report."""
     names = {r.get("route_id"): plain(r.get("route_short_name") or r.get("route_long_name"))
              for r in read_rows(Folder(folder), "routes.txt")}
     lines = sorted({names.get(i, "?") for i in lines})
-    return (f"    {most} trips on {night} " + ("left out" if left_out else "NOT left out, too many")
+    return (f"    {most} trips on {night} " + (f"NOT left out, {over[1]} on {over[0]} would be too many" if over else "left out")
             + f", {total} in all nights, that also run in the service day before: lines "
             + ", ".join(lines[:12]) + (" …" if len(lines) > 12 else ""))
 
