@@ -801,7 +801,7 @@ describe("routes around planned closures", () => {
       expect(calls).toHaveLength(failure === "untimed" || failure === "no path" ? 4 : 3);
       expect(found?.maneuvers[0]?.instruction).toBe(`Drive ${calls.length}`);
       expect(found?.plannedAvoided).toBe(failure === "no path" ? "impossible" : 1);
-      expect(!!found?.plannedIncomplete).toBe(failure === "lookup");
+      expect(!!found?.plannedLookupFailed).toBe(failure === "lookup");
       expect(found?.timeRestricted).toBeFalsy();
     },
   );

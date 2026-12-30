@@ -227,6 +227,8 @@
   "trackStart": "İz başlangıcı",
   "trackEnd": "İz sonu",
   "avoidPlanned": "Planlı kapanmaların etrafından dolaş",
+  "closuresInfoOnly": "Bu kapanma bildirimleri yalnızca bilgi amaçlıdır. Rotayı etkilemez.",
+  "someClosuresInfoOnly": "Bazı kapanma bildirimleri yalnızca bilgi amaçlıdır ve rotayı etkilemez.",
   "chargerFilters": "Fiş ve güç",
   "chargerFast": "Hızlı (50 kW+)",
   "offlineMaps": "Çevrim dışı haritalar",

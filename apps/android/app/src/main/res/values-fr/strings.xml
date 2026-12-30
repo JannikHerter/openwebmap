@@ -791,6 +791,8 @@
     <string name="plannedTimeHint">Temps de trajet habituel. Le trafic en direct ne compte que si vous partez maintenant.</string>
     <string name="plannedIncomplete">Les travaux et fermetures prévus n\'ont pas pu être vérifiés sur tout cet itinéraire.</string>
     <string name="avoidPlanned">Contourner les fermetures prévues</string>
+    <string name="closuresInfoOnly">Ces fermetures sont signalées à titre indicatif. Elles ne modifient pas l’itinéraire.</string>
+    <string name="someClosuresInfoOnly">Certaines fermetures sont signalées à titre indicatif et ne modifient pas l’itinéraire.</string>
     <string name="avoidPlannedImpossible">Les fermetures prévues ne peuvent pas être évitées sur ce trajet : voici l\'itinéraire normal.</string>
     <string name="avoidPlannedImpossibleShort">Fermetures prévues impossibles à éviter</string>
     <string name="avoidPlannedOne">Évite 1 fermeture prévue</string>

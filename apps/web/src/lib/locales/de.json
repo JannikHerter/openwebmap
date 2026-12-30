@@ -227,6 +227,8 @@
   "trackStart": "Track-Start",
   "trackEnd": "Track-Ende",
   "avoidPlanned": "Geplante Sperrungen umfahren",
+  "closuresInfoOnly": "Diese Sperrmeldungen dienen nur zur Information. Sie ändern die Route nicht.",
+  "someClosuresInfoOnly": "Einige Sperrmeldungen dienen nur zur Information und ändern die Route nicht.",
   "chargerFilters": "Stecker und Leistung",
   "chargerFast": "Schnell (ab 50 kW)",
   "offlineMaps": "Offline-Karten",

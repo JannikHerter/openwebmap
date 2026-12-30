@@ -805,6 +805,8 @@
     <string name="plannedTimeHint">Typical travel time. Live traffic only counts when you leave now.</string>
     <string name="plannedIncomplete">Scheduled roadworks and closures couldn\'t be checked for all of this route.</string>
     <string name="avoidPlanned">Route around planned closures</string>
+    <string name="closuresInfoOnly">These closure reports are for information only. They don’t affect the route.</string>
+    <string name="someClosuresInfoOnly">Some closure reports are for information only and don’t affect the route.</string>
     <string name="avoidPlannedImpossible">The planned closures can\'t be avoided on this trip: this is the normal route.</string>
     <string name="avoidPlannedImpossibleShort">Planned closures can\'t be avoided</string>
     <string name="avoidPlannedOne">Avoids 1 planned closure</string>

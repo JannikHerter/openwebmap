@@ -288,7 +288,7 @@ export interface Route {
   /** Trip planned ahead with "route around planned closures": how many it avoids. */
   plannedAvoided?: number | "impossible";
   /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
-  plannedIncomplete?: boolean;
+  plannedLookupFailed?: boolean;
 }
 
 export interface ElevationProfile {
@@ -1956,7 +1956,7 @@ export async function fetchRoutes(
         route.plannedLegs?.[0]?.leave ??
         (when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime);
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
-      if (avoid.incomplete) route.plannedIncomplete = true;
+      if (avoid.incomplete) route.plannedLookupFailed = true;
     }
     return route;
   };

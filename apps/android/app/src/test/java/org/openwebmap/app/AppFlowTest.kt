@@ -1456,6 +1456,49 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("a scheduled report on the recorded drive")
+    fun displayOnlyClosureKeepsTheWarningAndLetsYouTurnAvoidanceOff() {
+        fakeHttp().plannedEvents = """{"type":"FeatureCollection","features":[{
+            "geometry":{"type":"Point","coordinates":[6.957013,50.941748]},
+            "properties":{"id":"notice","kind":"closure","source":"autobahn","title":"Hauptstraße",
+            "active":false,"startsAt":"2026-11-27T16:00:00Z"}},{
+            "geometry":{"type":"Point","coordinates":[6.952837,50.937787]},
+            "properties":{"id":"later","kind":"closure","source":"autobahn","title":"Marktstraße",
+            "active":false,"startsAt":"2026-11-27T17:00:00Z","routable":true}}]}"""
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&mode=auto&at=2026-11-27T16:10:00Z&avoid=planned"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("plannedOnRoute")
+        compose.onNodeWithTag("avoidPlanned").assertIsSelected()
+        val model = vm()
+        assertEquals(0, model.ui.value.route?.plannedAvoided)
+        compose.onNodeWithTag("closuresInfoOnly").assertTextContains(app.getString(R.string.closuresInfoOnly))
+        tap("avoidPlanned")
+        compose.waitUntil(20_000) { model.ui.value.route?.plannedAvoided == null && model.ui.value.planned.isNotEmpty() }
+        waitForTag("plannedOnRoute")
+        compose.onNodeWithTag("avoidPlanned").assertDoesNotExist()
+        scrollToInSheet(hasText("Hauptstraße"))
+        saveScreen("planned-closure-info")
+
+        // An hour later the route also meets a closure the router can use.
+        scenario!!.onActivity { model.setTripTime(model.ui.value.tripTime!! + 3_600_000, arriveBy = false) }
+        waitForTag("avoidPlanned")
+        compose.onNodeWithTag("closuresInfoOnly").assertTextContains(app.getString(R.string.someClosuresInfoOnly))
+
+        // The detour skips Marktstraße. The first report still applies.
+        val line = encodePolyline(listOf(COLOGNE, LngLat(6.957013, 50.941748), TRAM_STOP), 6)
+        fakeHttp().routeReply = { body ->
+            if ("exclude_locations" in body && "6.952837" in body) {
+                HttpResponse(200, """{"trip":{"summary":{"length":2,"time":450},"legs":[{"shape":${org.json.JSONObject.quote(line)}}]}}""")
+            } else null
+        }
+        tap("avoidPlanned")
+        waitForTag("plannedAvoided")
+        waitForTag("closuresInfoOnly")
+        assertEquals(listOf("notice"), model.ui.value.planned.map { it.id })
+        compose.onNodeWithTag("closuresInfoOnly").assertTextContains(app.getString(R.string.someClosuresInfoOnly))
+    }
+
+    @Test
     @RecordedOnly("compares the recorded drive and counts requests to the fake router")
     fun compareDeparturesOnlyWhenAskedAndReuseTheTimes() {
         val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"

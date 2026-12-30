@@ -227,6 +227,8 @@
   "trackStart": "Start van de track",
   "trackEnd": "Einde van de track",
   "avoidPlanned": "Om geplande afsluitingen heen rijden",
+  "closuresInfoOnly": "Deze meldingen van afsluitingen zijn alleen ter informatie. Ze veranderen de route niet.",
+  "someClosuresInfoOnly": "Sommige meldingen van afsluitingen zijn alleen ter informatie en veranderen de route niet.",
   "chargerFilters": "Stekker en vermogen",
   "chargerFast": "Snel (vanaf 50 kW)",
   "offlineMaps": "Offline kaarten",
