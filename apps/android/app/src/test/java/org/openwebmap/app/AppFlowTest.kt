@@ -156,6 +156,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceKind
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.waymarkedRoutes
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.OfflineRegion
@@ -169,6 +171,7 @@ import org.openwebmap.app.core.text.placeLinkIn
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.RoutesDialog
 import org.openwebmap.app.ui.stopTimes
 import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
@@ -178,6 +181,7 @@ import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLog
@@ -3988,6 +3992,29 @@ open class AppFlowTest : AppTest() {
         assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
         assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
         waitForTag("outingCard")
+    }
+
+    @Test
+    @Config(qualifiers = "w660dp-h320dp-land-mdpi")
+    fun routesHereScrollsToTheLastHikeAndTheBusLineBelowIt() {
+        launch()
+        val routes = waymarkedRoutes(
+            List(4) { mapOf("name" to "Trail $it", "route" to "hiking", "id" to "$it") } +
+                mapOf("g" to "bus", "refs" to "130 · 132"),
+        )
+        var selected: WaymarkedRoute? = null
+        scenario!!.onActivity { activity ->
+            activity.setContent {
+                OwmTheme(ThemeChoice.LIGHT) { RoutesDialog(routes, { selected = it }, {}) }
+            }
+        }
+
+        compose.onNodeWithText("130 · 132").performScrollTo().assertIsDisplayed()
+        val stages = compose.onAllNodesWithTag("routeStages")[3]
+        val button = stages.performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(button.size.height.toFloat(), button.boundsInWindow.height, 1f)
+        stages.performClick()
+        assertEquals(routes[3], selected)
     }
 
     @Test
