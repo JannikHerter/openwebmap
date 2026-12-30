@@ -568,6 +568,10 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   only the charge that fits to the next leg. Without a known power it cannot verify a timed
   stop. In either case it withholds the arrival estimate until the plan works. Charging during
   a stay adds no time to that stay.
+- The trip total in the charging plan counts scheduled waits. A charge can fit into the wait
+  for a pickup at the same stop, or leave less time to wait at a later stop. Both ends of the
+  estimate use the trip's timetable. If the router omits leg times needed to work out a wait,
+  the plan shows the estimated battery on arrival without a trip total.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)

@@ -133,6 +133,7 @@ import org.openwebmap.app.core.api.TripUse
 import org.openwebmap.app.core.api.Use
 import org.openwebmap.app.core.api.Charge
 import org.openwebmap.app.core.api.ChargePlan
+import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -1013,7 +1014,7 @@ private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifi
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
 @Composable
-private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: RouteOptions, strings: AppStrings, locale: Locale) {
+private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, time: PlannedTime?, options: RouteOptions, strings: AppStrings, locale: Locale) {
     @Composable
     fun note(text: Int, error: Boolean = false, more: String = "") = Text(
         stringResource(text) + more,
@@ -1087,12 +1088,14 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: R
             }
             if (unknown) note(R.string.evTimeUnknown, more = if (staysFit) " " + arrival(charges) else "")
             else if (staysFit) {
-                val stays = via.sumOf { it.visit?.stayMin ?: 0 }
-                val total = charges.stoppedMinutes(existing, stays)
-                val driveMin = (plan.route.timeS / 60).roundToInt()
-                val label = if (stays > 0) R.string.evTotalStays else R.string.evTotal
+                val total = charges.stoppedMinutes(via, existing, stops, plan.route, time)
+                val duration = if (total == null) "" else {
+                    val driveMin = (plan.route.timeS / 60).roundToInt()
+                    val label = if (via.any { it.visit != null }) R.string.evTotalStays else R.string.evTotal
+                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " "
+                }
                 Text(
-                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " " + arrival(charges),
+                    duration + arrival(charges),
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -1356,7 +1359,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
                 EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
-            ev?.let { EvStops(vm, it, ui.via, o, strings, locale) }
+            ev?.let { plan ->
+                val time = times?.firstOrNull()?.let { PlannedTime(ui.tripTime ?: it.leave, ui.tripTime != null && ui.arriveBy) }
+                EvStops(vm, plan, ui.via, time, o, strings, locale)
+            }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),

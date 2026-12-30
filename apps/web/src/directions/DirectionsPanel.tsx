@@ -1478,7 +1478,14 @@ export function DirectionsPanel() {
               {mode === "auto" && options.vehicle !== "truck" ? (
                 <EnergyLine route={route} options={options} trip={trip} />
               ) : null}
-              {trip ? <EvStops route={route} options={options} trip={trip} /> : null}
+              {trip ? (
+                <EvStops
+                  route={route}
+                  options={options}
+                  trip={trip}
+                  departure={stopTimes?.[0]?.leave}
+                />
+              ) : null}
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
                 <p className="fact bad">
                   <Icon name="wheelchair" size={16} />

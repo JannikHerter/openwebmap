@@ -20,6 +20,7 @@ import {
   chargePlan,
   needsCharging,
   planChargingStops,
+  stoppedMinutes,
 } from "./ev.ts";
 import { ASSUMED_C, climbM, type Span } from "./evUse.ts";
 import { energyEstimate } from "./fuel.ts";
@@ -282,13 +283,15 @@ export function EvStops({
   route,
   options,
   trip,
+  departure,
 }: {
   route: Route;
   options: RouteOptions;
   trip: TripUse;
+  departure: number | undefined;
 }) {
   const { formatDistance } = useDistances();
-  const { waypoints } = useAppState();
+  const { waypoints, transitTime } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
@@ -359,14 +362,25 @@ export function EvStops({
   const staysFit = charging.stops.every(
     (c, i) => !c.extraMin && (c.minutes || !plan[i]?.place.visit?.stayMin),
   );
-  // A timed stop already includes its charging. Add only the untimed charges to the stays.
-  const stays = placed.reduce((sum, { place }) => sum + (place.visit?.stayMin ?? 0), 0);
-  const totalMin = charging.stops.reduce<Span>(
-    (sum, { minutes }, i) =>
-      !minutes || plan[i]?.place.visit?.stayMin ? sum : [sum[0] + minutes[0], sum[1] + minutes[1]],
-    [stays, stays],
+  const minutes = new Map(plan.map((stop, i) => [stop, charging.stops[i]?.minutes]));
+  const totalMin = stoppedMinutes(
+    middle.map((stop) => ({
+      visit: stop.place.visit,
+      minutes: minutes.get(stop),
+      suggested: !!stop.suggestion,
+    })),
+    route.legTimesS,
+    transitTime,
+    departure,
   );
   const driveMin = Math.round(route.timeS / 60);
+  const duration =
+    totalMin &&
+    t(placed.some(({ place }) => place.visit) ? "evTotalStays" : "evTotal", {
+      drive: formatDuration(route.timeS),
+      charge: durations(totalMin),
+      total: durations([driveMin + totalMin[0], driveMin + totalMin[1]]),
+    });
   const sources = plan.flatMap(({ place }) => (place.charger ? [place.charger.source] : []));
   const add = () => {
     dispatch({
@@ -435,11 +449,7 @@ export function EvStops({
         </p>
       ) : staysFit ? (
         <p className="ev-total">
-          {t(stays ? "evTotalStays" : "evTotal", {
-            drive: formatDuration(route.timeS),
-            charge: durations(totalMin),
-            total: durations([driveMin + totalMin[0], driveMin + totalMin[1]]),
-          })}{" "}
+          {duration ? `${duration} ` : null}
           {arrival(charging, evReservePct)}
         </p>
       ) : null}
