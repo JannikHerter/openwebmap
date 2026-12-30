@@ -209,7 +209,7 @@ All were read again on 2026-12-26: each has the ODbL at the access point, and ea
 French files in use, FlixBus' and BlaBlaCar's. **30 of these are on:** Toulouse (`fr-tisseo`, 10,564 trips on 29 December), Belfort, Concarneau, Roanne, Aurillac,
 Landerneau, Lannion, Oyonnax, Valserhône, Tain-Tournon, Douarnenez, Miribel, Trévoux, and the regional coaches of Isère, Loire, Ardèche, Puy-de-Dôme, Drôme,
 Allier, Ain, Haute-Savoie, Savoie (two files), Cantal, Haute-Loire, the Cars Région Express and the ski shuttles of Isère, and since
-30 December, when they had new files, Le Péage-de-Roussillon, Thiers and Liancourt (on demand). Those three give no times.
+30 December, when they had new files, Le Péage-de-Roussillon, Thiers and Liancourt. Those three give no times.
 
 **Three are off, because their file ends on 31 December** and there was no newer one on 30 December: Rochefort, Ambérieu and Albertville.
 The region's file has nothing after that day either. Once their publisher has a new file, take the `off` away.
