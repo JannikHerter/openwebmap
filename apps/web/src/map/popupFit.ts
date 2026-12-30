@@ -86,7 +86,7 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
     panel = (
       turn ?? document.querySelector(mobile ? ".home-panel" : ".home-panel .panel-body")
     )?.getBoundingClientRect();
-    sidebar = turn ? sideBySideNavigation() : !mobile;
+    sidebar = !mobile || (banner && sideBySideNavigation());
     if (turn) {
       // Guidance replaces the search bar. Leave room above the trip controls.
       const trip = document.querySelector(".nav-footer")?.getBoundingClientRect();
@@ -101,9 +101,16 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
   };
   popup.on("open", () => {
     const container = popup.getElement();
+    const observePanels = () => {
+      for (const overlay of document.querySelectorAll(".panel, .nav-banner, .nav-footer"))
+        resize?.observe(overlay);
+    };
     // MapLibre moves the popup by its transform (on every map move, on setLngLat), and a
     // report that loads makes it wider
-    observer = new MutationObserver(fit);
+    observer = new MutationObserver((changes) => {
+      if (changes.some((change) => change.type === "childList")) observePanels();
+      fit();
+    });
     observer.observe(container, { attributes: true, attributeFilter: ["style", "class"] });
     // The next turn or a weather update on Home can change the panel height.
     resize = new ResizeObserver((entries) => {
@@ -112,8 +119,12 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
     });
     resize.observe(container);
     resize.observe(map.getContainer());
-    for (const overlay of document.querySelectorAll(".panel, .nav-banner, .nav-footer"))
-      resize.observe(overlay);
+    // A report opened in Directions survives Start. Guidance mounts beside the map
+    // after its code loads, possibly after the Directions panel has gone.
+    const app = map.getContainer().parentElement;
+    if (app && container.querySelector(".traffic-popup"))
+      observer.observe(app, { childList: true });
+    observePanels();
     measure();
   });
   popup.on("close", () => {
