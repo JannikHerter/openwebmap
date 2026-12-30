@@ -2253,7 +2253,14 @@ parameters and answer format, so the app didn't change.
   `edge.use`): one with `steps` or `escalator` is routed again around them
   (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by
   the difference; with no way round, the walk stays and is marked `steps: true`, which the
-  app shows as "This walk has steps or an escalator". A longer step-free walk is only used when the
+  app shows as "This walk has steps or an escalator".
+  If the pin itself snapped to the excluded steps and Valhalla finds no route, we try once
+  more with a 5 m search at that pin and no lift penalty. We never widen the search at a
+  platform. The path must be within 5 m of both the pin and its old position on the steps,
+  and both directions and matched edges must be free of steps and escalators. Even then the
+  short link to the pin could cross floors. The walk gets the `stepsUnchecked` warning and
+  cannot rule out a public transport connection.
+  A longer step-free walk is only used when the
   trip still starts at or after the time asked for (arrives by it, with "arrive by"; earlier
   and later pages are not held to it). The walk the whole way is checked before it decides
   whether public transport is looked for at all: one with steps doesn't count. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the

@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
 import type { IfMissed } from "../src/changes.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
@@ -18,6 +18,7 @@ import {
 } from "../src/plan.ts";
 import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
 import type { ChancesOf } from "../src/strategy/chances.ts";
+import { Valhalla } from "../src/valhalla.ts";
 import { Calls } from "./calls.ts";
 import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
@@ -685,6 +686,102 @@ describe("plan", () => {
       [it("stairs")],
     );
     expect(stuck?.legs[0]?.steps).toBe(true);
+  });
+
+  it.each([
+    "start",
+    "end",
+    "direct",
+    "platform",
+    "far",
+    "escalator",
+    "steps",
+    "unmatched",
+    "other error",
+  ])("tries a path beside a pin on an escalator, keeping a warning (%s)", async (which) => {
+    // The pin at Berlin Hbf snaps to an escalator. Another walkway leads to a lift.
+    const pin = { name: "START", vertexType: "NORMAL", lat: 52.524945, lon: 13.369661 };
+    const stop = { name: "Hbf", stopId: "a", lat: 52.52507, lon: 13.369501 };
+    const back = which === "end";
+    const reverse = back || which === "platform";
+    const ends = back ? ([stop, pin] as const) : ([pin, stop] as const);
+    const shape = (lon: number, lat: number, endLon = stop.lon) => {
+      const path: [number, number][] = [
+        [lon, lat],
+        [13.3697, 52.52485],
+        [endLon, stop.lat],
+      ];
+      return encodePolyline(back ? path.reverse() : path, 6);
+    };
+    const old = shape(13.369614, 52.524924);
+    // For a short direct walk the tree and /route project the destination 2 m apart.
+    const lift = shape(
+      which === "far" ? 13.3694 : 13.369621,
+      52.524911,
+      which === "direct" ? stop.lon + 0.00003 : stop.lon,
+    );
+    const { itineraries } = motisAnswer(
+      [{ stopId: "a", duration: 120, mode: "WALK" }],
+      [{ stopId: "b", duration: 120, mode: "WALK" }],
+    );
+    const index = back ? 2 : 0;
+    const leg = itineraries[0]?.legs[index] as MotisLeg;
+    [leg.from, leg.to] = ends;
+    if (which === "direct") {
+      leg.to = { ...pin, name: "END", lon: stop.lon, lat: stop.lat };
+      itineraries[0]?.legs.splice(1);
+    }
+    leg.legGeometry.points = old;
+    const routes: { locations: { radius?: number }[] }[] = [];
+    const valhalla = new Valhalla({
+      baseUrl: "http://valhalla",
+      walkSpeed: 1.2,
+      bikeSpeed: 4.2,
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith("/trace_attributes")) {
+          const first = body.encoded_polyline === old;
+          const use = first ? "escalator" : which === "steps" ? "steps" : "footway";
+          const begin = first && reverse ? 1 : 0;
+          const edge = { use, begin_shape_index: begin, end_shape_index: first ? begin + 1 : 2 };
+          return Response.json({
+            shape: first ? old : lift,
+            edges: !first && which === "unmatched" ? [] : [edge],
+          });
+        }
+        routes.push(body);
+        if (routes.length === 1) {
+          const error_code = which === "other error" ? 154 : 442;
+          return Response.json({ error_code }, { status: 400 });
+        }
+        const type = which === "escalator" ? 41 : 39;
+        const maneuvers = [
+          { type, begin_shape_index: 0, instruction: "Go up" },
+          { type: 4, begin_shape_index: 2, instruction: "Arrive" },
+        ];
+        const summary = { time: 57, length: 0.064 };
+        return Response.json({ trip: { summary, legs: [{ shape: lift, maneuvers }] } });
+      },
+    });
+    const [trip] = await withoutSteps(valhalla, itineraries);
+    const result = trip?.legs[index];
+    const retry = which !== "platform" && which !== "other error";
+    expect(routes).toHaveLength(retry ? 2 : 1);
+    if (retry) {
+      expect(routes[1]?.locations.map((p) => p.radius)).toEqual(
+        back ? [undefined, 5] : [5, undefined],
+      );
+      expect(routes[1]).toMatchObject({
+        costing_options: { pedestrian: { type: "wheelchair", elevator_penalty: 0 } },
+      });
+    }
+    if (which === "start" || back || which === "direct") {
+      expect(result).toMatchObject({ distance: 64, duration: 57, stepsUnchecked: true });
+      expect(result?.steps).toBeUndefined();
+      expect(back ? result?.from : result?.to).toMatchObject(back ? leg.from : leg.to);
+    } else {
+      expect(result).toMatchObject({ steps: true, legGeometry: { points: old } });
+    }
   });
 
   it("doesn't let a walk with steps keep public transport out in a wheelchair", async () => {
