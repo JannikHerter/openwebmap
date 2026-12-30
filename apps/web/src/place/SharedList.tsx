@@ -270,7 +270,8 @@ export function ShareListDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const [withNotes, setWithNotes] = useState(false);
   const [link, setLink] = useState<string>();
-  const [copied, setCopied] = useState(false);
+  const [lastCopy, setLastCopy] = useState<{ url: string }>();
+  const copied = lastCopy && lastCopy.url === link;
   const [saved] = useSaved();
   const shared = useMemo(
     () => shareablePlaces(places, withNotes, saved),
@@ -299,6 +300,12 @@ export function ShareListDialog({
     };
   }, [json]);
 
+  useEffect(() => {
+    if (!lastCopy) return;
+    const timer = setTimeout(() => setLastCopy(undefined), 2000);
+    return () => clearTimeout(timer);
+  }, [lastCopy]);
+
   async function send() {
     if (!link) return;
     if (navigator.share) {
@@ -316,10 +323,7 @@ export function ShareListDialog({
     if (!link) return;
     navigator.clipboard
       ?.writeText(link)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      })
+      .then(() => setLastCopy({ url: link }))
       .catch(() => window.prompt(t("copyThisLink"), link));
   }
 
