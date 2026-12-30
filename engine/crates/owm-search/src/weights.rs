@@ -147,7 +147,8 @@ pub struct Weights {
     /// importance on: streets and stops called "Krakau" around the map would crowd out the city
     pub best_known: usize,
     pub known_from: f64,
-    /// a town this important comes before the county or state around it that has its name (`town_first`)
+    /// a town comes before the county or state around it that has its name if it is at most this much less
+    /// important, a village half as much (`town_first`)
     pub town_first: f64,
     /// matches around the map to find before the search stops widening the area
     pub near_wanted: usize,
@@ -215,7 +216,7 @@ impl Default for Weights {
             known_by: 0.15,
             best_known: 2,
             known_from: 0.5,
-            town_first: 0.3,
+            town_first: 0.2,
             near_wanted: 8,
         }
     }

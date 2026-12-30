@@ -2383,33 +2383,34 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
 /// What a result is to another of the same name around it or in it.
 #[derive(Clone, Copy)]
 enum Lies {
-    /// a county or state, with its extent
-    Around([f64; 4]),
-    /// a city, town or village (no part of one), and its importance
-    In(f64),
+    /// a county or state: its extent and importance
+    Around([f64; 4], f64),
+    /// a city, town or village (no part of one): its importance, and whether it is tagged as less than a town
+    In(f64, bool),
     No,
 }
 
 fn lies(kind: u8, info: &model::Info, key: &str, importance: f64) -> Lies {
     match (model::kind_name(kind), info.e) {
         _ if !matches!(key, "place" | "boundary") => Lies::No,
-        ("county" | "state", Some(e)) => Lies::Around(e),
-        ("city", _) => Lies::In(importance),
+        ("county" | "state", Some(e)) => Lies::Around(e, importance),
+        ("city", _) => Lies::In(importance, matches!(info.v.as_str(), "village" | "hamlet" | "isolated_dwelling")),
         // (the node of a city whose municipality is another place: Konya)
-        ("district", _) if key == "place" && matches!(info.v.as_str(), "city" | "town") => Lies::In(importance),
+        ("district", _) if key == "place" && matches!(info.v.as_str(), "city" | "town") => Lies::In(importance, false),
         _ => Lies::No,
     }
 }
 
 /// Puts a town before the county or state around it that has its name: "Pisa" is the city, not the middle
-/// of its province, 30 km away. Not a village less important than `known`, that a region is rarely named after.
-fn town_first(hits: &mut [Hit], called: &HashMap<Target, (&str, f64, Lies)>, known: f64) {
+/// of its province, 30 km away. Not a place that is much less important than the area (by `less`, a village by
+/// half of it): Doubs is the département, not a village on the same river.
+fn town_first(hits: &mut [Hit], called: &HashMap<Target, (&str, f64, Lies)>, less: f64) {
     let mut at = 0;
     while at < hits.len() {
-        if let Some(&(name, area, Lies::Around(extent))) = called.get(&hits[at].target) {
+        if let Some(&(name, area, Lies::Around(extent, known))) = called.get(&hits[at].target) {
             let town = hits[at + 1..].iter().position(|h| {
-                matches!(called.get(&h.target), Some(&(n, typed, Lies::In(importance)))
-                    if n == name && importance >= known && typed >= area.min(0.95))
+                matches!(called.get(&h.target), Some(&(n, typed, Lies::In(importance, village)))
+                    if n == name && importance >= known - if village { less / 2.0 } else { less } && typed >= area.min(0.95))
                     && near_extent(Some(extent), h.lon, h.lat)
             });
             if let Some(i) = town {

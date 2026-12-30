@@ -2056,12 +2056,15 @@ fn a_town_before_the_province_of_its_name() {
     build::build(include_str!("../testdata/towns-and-areas.jsonl").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     // 1 the province, 2 the city, 3 its municipality once more; 4 a province, 5 the node of its city, a "district"
-    // to Photon; 6 a region, 7 a village called so; 8 a city's own county, 9 the city
+    // to Photon; 6 a region, 7 a village called so; 8 a city's own county, 9 the city;
+    // 10 a region, 11 a village in it, as much less important as (12 a province) 13 its town
     for at in ["", "&lat=43.77&lon=11.25&zoom=4", "&lat=43.77&lon=11.25&zoom=12", "&lat=43.47&lon=10.68&zoom=12&location_bias_scale=0.3"] {
         assert_eq!(ids(&e, &format!("q=Pisa{at}")), [2, 1], "{at}");
         assert_eq!(ids(&e, &format!("q=Konya{at}")), [5, 4], "{at}");
         assert_eq!(ids(&e, &format!("q=Toscana{at}")), [6, 7], "{at}");
         assert_eq!(ids(&e, &format!("q=Trieste{at}")), [9], "{at}");
+        assert_eq!(ids(&e, &format!("q=Molise{at}")), [10, 11], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernia{at}")), [13, 12], "{at}");
     }
     assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);
 }

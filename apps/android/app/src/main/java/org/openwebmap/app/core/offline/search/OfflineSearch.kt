@@ -523,7 +523,8 @@ internal object W {
     /** so many places of exactly that name are always ranked, the best known ones (search.rs) */
     const val BEST_KNOWN = 2
     const val KNOWN_FROM = 0.5
-    const val TOWN_FIRST = 0.3
+    /** a town before the area of its name if it is at most this much less important, a village half (search.rs) */
+    const val TOWN_FIRST = 0.2
     /** matches around the map to find before the search stops widening the area (search.rs) */
     const val NEAR_WANTED = 8
     val PRE = doubleArrayOf(0.0, 3.0, 6.0, 10.0)
@@ -1403,19 +1404,19 @@ class OfflineSearch(val index: RegionIndex) {
     /** What a result is to another of the same name around it or in it. */
     private sealed interface Lies {
         /** a county or state */
-        class Around(val extent: DoubleArray) : Lies
+        class Around(val extent: DoubleArray, val importance: Double) : Lies
 
-        /** a city, town or village (no part of one) */
-        class In(val importance: Double) : Lies
+        /** a city, town or village (no part of one); `village`: tagged as less than a town */
+        class In(val importance: Double, val village: Boolean) : Lies
     }
 
     private fun lies(id: Int, info: DocInfo, key: String, value: String): Lies? {
         if (key != "place" && key != "boundary") return null
         return when (KINDS.getOrNull(index.kind(id))) {
-            "county", "state" -> info.extent?.let { Lies.Around(it) }
-            "city" -> Lies.In(index.importance(id))
+            "county", "state" -> info.extent?.let { Lies.Around(it, index.importance(id)) }
+            "city" -> Lies.In(index.importance(id), value == "village" || value == "hamlet" || value == "isolated_dwelling")
             // (the node of a city whose municipality is another place: Konya)
-            "district" -> if (key == "place" && (value == "city" || value == "town")) Lies.In(index.importance(id)) else null
+            "district" -> if (key == "place" && (value == "city" || value == "town")) Lies.In(index.importance(id), false) else null
             else -> null
         }
     }
@@ -1432,7 +1433,8 @@ class OfflineSearch(val index: RegionIndex) {
                 val town = (at + 1 until hits.size).firstOrNull { i ->
                     val c = of[hits[i].target]
                     val lies = c?.lies as? Lies.In
-                    lies != null && c.key == area.key && lies.importance >= W.TOWN_FIRST && c.called >= min(area.called, 0.95) &&
+                    lies != null && c.key == area.key && c.called >= min(area.called, 0.95) &&
+                        lies.importance >= around.importance - (if (lies.village) W.TOWN_FIRST / 2 else W.TOWN_FIRST) &&
                         nearExtent(around.extent, c.lon, c.lat)
                 }
                 if (town != null) {
