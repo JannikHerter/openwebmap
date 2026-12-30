@@ -512,7 +512,7 @@ private fun NoticeLine(icon: Int, text: String, maxLines: Int = 2) {
  */
 @Composable
 private fun Speed(state: NavState, modifier: Modifier) {
-    if (state.arrived) return
+    if (state.arrived || state.gps != null) return
     val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { it * 3.6 }
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return
