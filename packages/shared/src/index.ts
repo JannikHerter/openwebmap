@@ -289,6 +289,8 @@ export interface TrafficSummaryResponse {
    * Hamburg's are, Munich's aren't.
    */
   flowAtCenter: Record<string, TrafficSummaryResponse["flow"]>;
+  /** Country at the centre ("is", "nl" …) if all its registered report feeds are down. */
+  reportsUnavailableFor?: string;
   /** Active reports in view: jams and slow traffic, accidents, closed roads, roadworks. */
   jams: number;
   accidents: number;

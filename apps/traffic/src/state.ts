@@ -14,7 +14,7 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
-import { countryBox } from "@openwebmap/shared/countries";
+import { countryAt, countryBox } from "@openwebmap/shared/countries";
 import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
@@ -596,6 +596,18 @@ export class TrafficState {
     return { type: "FeatureCollection", epoch: this.epoch, features };
   }
 
+  /** A failed poll can still leave a usable snapshot. Only flag a whole country when
+   * every registered report feed there lacks one. We don't know each feed's footprint. */
+  private reportsUnavailable(country: string): boolean {
+    let found = false;
+    for (const { status, snapshotAt, polled } of this.sources.values()) {
+      if (status.country !== country || !status.provides?.some((p) => p !== "flow")) continue;
+      if (!polled || snapshotAt !== undefined) return false;
+      found = true;
+    }
+    return found;
+  }
+
   /**
    * Counts of what is going on in a view and its most important reports (see
    * `TrafficSummaryResponse`): only active reports; a roadworks site that closes the road
@@ -644,6 +656,9 @@ export class TrafficState {
       roadworks: 0,
       top: [],
     };
+    const country = countryAt([...center]);
+    if (country && this.reportsUnavailable(country.toUpperCase()))
+      out.reportsUnavailableFor = country;
     const top: StoredEvent[] = [];
     // a feed that lists one report twice (GIPOD: the same id and shape in two records)
     const seen = new Set<string>();
