@@ -1166,6 +1166,20 @@ further disclosure", "subject to paragraphs (2) and (3)":
 
 - **The server has bad hours.** On 28 December it gave an error page with HTTP 200 instead of 10 of the 11 files, and half an hour later instead of all of them (about 14:20 to 15:00 UTC). The import then keeps the files of the
   day before. We ask for one file at a time.
+- **Compared with the operators' own timetables** (files of 30 December 2026, weekdays 13 January 2027):
+
+  | Published by | Compared | In the file |
+  |---|---|---|
+  | TfL, [open API](https://api.tfl.gov.uk/) | bus 24 from Grosvenor Road, Monday to Sunday: 439 departures | all, none more |
+  | TfL | Victoria line from Brixton, Saturday: 495; DLR from Bank, Monday to Friday: 352 | 483; as many, 51 of them a minute later |
+  | [Lothian](https://www.lothianbuses.com/), PDF | bus 44 from both ends, Monday to Sunday: 259 printed times | all, none twice |
+  | [First](https://www.firstbus.co.uk/south-west-wales/plan-journey/timetables), PDFs | buses 64, 70/71 and L3 in South Wales, every printed stop: 983 times | all, but two to four times each, and for the 64 also times that First doesn't publish |
+
+  Cardiff Bus, Transport for Greater Manchester, Borders Buses and TrawsCymru refuse automated reading: not compared.
+- **Old versions of a timetable stay in the files** next to the new one. On 13 January these many trips have a twin (same operator, line, ends and times): 6,762 of 19,733 in Wales, 5,308 of 44,171 in Scotland, 6,341 of
+  128,629 in London, 4,441 of 46,140 in the North West. It is a matter of some operators (First, FlixBus, Arriva London, London United, Blackburn, Burnley), most have none. Old versions with other times come on top.
+- **Days are missing.** Six Tube lines (Central, Jubilee, Metropolitan, Northern, Piccadilly, Victoria) have no trips at all on any bank holiday, **and none on Scotland's**: 2 and 4 January and 2 August 2027 are ordinary days in
+  London. TfL's own planner has the Victoria line on 1, 2 and 4 January. The Waterloo & City line has none on England's bank holidays, Manchester's Metrolink none on 2 and 4 January.
 - **Northern Ireland** (`gb-northern-ireland`) stays `off`: its file comes from Ireland's National Transport Authority, whose dataset page lists no licence for it.
 - **Live data** (positions, and delays worked out from them) needs an account and a key: not used.
 
