@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type App,
   act,
@@ -14,6 +14,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import { DRIVE, driveRoutes } from "../test/drive.ts";
+import { DEBOUNCE_MS } from "./asYouType.ts";
 
 const NOW = "2026-03-10T12:00:00Z";
 const searchBox = () => box("Search places and addresses");
@@ -92,6 +93,29 @@ test("typing straight after choosing a start goes into the destination", async (
   await tick(250);
   expect(document.activeElement).toBe(destination);
   expect(destination.value).toBe("B");
+});
+
+test("the empty result and missing-place offer wait for the text just typed", async () => {
+  const answer = later<string>();
+  const app = await openApp("/", {
+    routes: searchRoute((query) => (query === "Ber" ? "Berg" : answer.promise)),
+  });
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  await type("B");
+  expect(app.$(".place-results")).toBeNull();
+  await fill(searchBox(), "Ber");
+  await waitFor(() => expect(results()).toEqual(["Berg"]));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await type("l");
+  expect(queries(app)).toEqual(["Ber"]);
+  expect(app.$(".place-results")?.textContent).toBe("Searching…");
+  await tick(DEBOUNCE_MS);
+  expect(queries(app)).toEqual(["Ber", "Berl"]);
+  expect(app.$(".place-results")?.textContent).toBe("Searching…");
+  vi.useRealTimers();
+  await answer.resolve("");
+  screen.getByText("No results");
+  screen.getByText("Can't find it? Add a missing place");
 });
 
 test("pasting, returning to cached suggestions and Enter skip the typing delay", async () => {

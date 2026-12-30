@@ -224,7 +224,7 @@ export function PlaceInput({
   const [stores, setStores] = useState<Place[]>([]);
   /** `brand` as of the last answer, for a choice made before the next render (Enter early). */
   const brandRef = useRef<BrandMatch | undefined>(undefined);
-  const [status, setStatus] = useState<"idle" | "loading" | Failure>("idle");
+  const [requestStatus, setStatus] = useState<"idle" | "loading" | Failure>("idle");
   const [focused, setFocused] = useState(false);
   /** Still as `quietFocus` left it: the suggestions stay closed. */
   const [quiet, setQuiet] = useState(quietFocus);
@@ -303,6 +303,7 @@ export function PlaceInput({
     [text, kinds, wantsIntent],
   );
   const matchesValue = text.trim() === value?.name;
+  const searchable = text.trim().length >= 2 && !matchesValue;
   const detail = matchesValue ? description : undefined;
 
   /** When the last search went out and whether we're batching a burst of keys. */
@@ -332,7 +333,7 @@ export function PlaceInput({
     // a short plus code with a town ("9V5P+X3 Amsterdam"): look for the town, the code is
     // found near it; other plus codes need no search (see `plusOption`)
     const town = plus && !plus.full && plus.near ? plus.near : undefined;
-    if (!focused || query.length < 2 || matchesValue || (plus && !town)) {
+    if (!focused || !searchable || (plus && !town)) {
       cancelAll(pending.current);
       lastSent.current = undefined;
       batching.current = false;
@@ -426,7 +427,7 @@ export function PlaceInput({
     );
     sendNow.current = scheduled.sendNow;
     return scheduled.cancel;
-  }, [text, focused, matchesValue, wantsIntent, parsed]);
+  }, [text, focused, searchable, wantsIntent, parsed]);
 
   const empty = text.trim().length === 0;
   const myLocationOption: Place | undefined = allowMyLocation
@@ -490,6 +491,9 @@ export function PlaceInput({
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
   const fresh = resultsFor.current === text.trim();
+  // Between keys a request can be idle while the search for the new text is still queued.
+  const status =
+    requestStatus === "idle" && searchable && !fresh && !plusOption ? "loading" : requestStatus;
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
@@ -557,7 +561,7 @@ export function PlaceInput({
       : allOptions;
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
-    onAddMissing && status === "idle" && text.trim().length >= 3 && text !== value?.name
+    onAddMissing && status === "idle" && text.trim().length >= 3 && !matchesValue
       ? () => {
           // a kind of place ("Bäckerei", "pizza near me") is no name for it
           onAddMissing(intent ? "" : text.trim());
@@ -565,10 +569,7 @@ export function PlaceInput({
         }
       : undefined;
   const lastIndex = addMissing ? options.length : options.length - 1;
-  const open =
-    focused &&
-    !quiet &&
-    (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
+  const open = focused && !quiet && (options.length > 0 || searchable);
 
   // a floating list follows its field: placed before it is painted, again when the panel
   // scrolls, the window or the sheet changes size, or the list gets more results
@@ -929,12 +930,12 @@ export function PlaceInput({
               </div>
             </div>
           ))}
-          {!empty && status === "loading" && options.length === 0 ? (
+          {status === "loading" && options.length === 0 ? (
             <div className="result-status" role="status">
               {t("searching")}
             </div>
           ) : null}
-          {!empty && status === "idle" && options.length === 0 && text !== value?.name ? (
+          {status === "idle" && options.length === 0 ? (
             <div className="result-status" role="status">
               {t("noResults")}
             </div>
