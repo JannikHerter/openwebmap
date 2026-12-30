@@ -4749,6 +4749,26 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun theLinePickerDistinguishesTheTramAndBusWithTheSameNumber() {
+        fakeHttp().localBoard = """{"stopTimes":[
+            {"mode":"TRAM","displayName":"16","place":{"departure":"2026-11-20T17:51:00Z"}},
+            {"mode":"BUS","displayName":"16","place":{"departure":"2026-11-20T18:35:00Z"}},
+            {"mode":"BUS","displayName":"132","place":{"departure":"2026-11-20T18:40:00Z"}}]}"""
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.onPoiTapped("Dom/Hbf", TRAM_STOP, kind = "tram_stop") }
+        waitForTag("boardKind-BUS")
+        tap("boardLine")
+        compose.onNodeWithText("Tram 16").assertExists()
+        compose.onNodeWithTag("line-132").assertTextContains("132")
+        compose.onNodeWithText("Bus 16").performClick()
+        compose.onNodeWithTag("boardLine").assertTextContains("Bus 16")
+        tap("boardKind-BUS")
+        tap("boardLine")
+        compose.onNodeWithTag("line-16").assertTextContains("16")
+    }
+
+    @Test
     fun aStopsBoardHasKindsLinesAndArrivalsAndKeepsItsRowsWhenItCannotBeRefreshed() {
         launch()
         lateinit var vm: AppViewModel

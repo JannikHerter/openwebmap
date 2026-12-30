@@ -235,18 +235,27 @@ private fun BoardChoices(
 @Composable
 private fun LineChoice(choices: List<BoardLine>, line: BoardLine?, onLine: (BoardLine?) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    val counts = choices.groupingBy { it.service }.eachCount()
+
+    @Composable
+    fun label(choice: BoardLine?, limit: Int): String {
+        if (choice == null) return stringResource(R.string.allLines)
+        val name = choice.service.forDisplay(limit)
+        return if (counts[choice.service] == 1) name else "${stringResource(choice.vehicle.label)} $name"
+    }
+
     Box {
         FilterChip(
             selected = line != null,
             onClick = { open = true },
-            label = { Text(line?.service?.forDisplay(20) ?: stringResource(R.string.allLines)) },
+            label = { Text(label(line, 20)) },
             trailingIcon = { OwmIcon(R.drawable.ic_chevron_down, null, size = 16.dp) },
             shape = CircleShape,
             modifier = Modifier.testTag("boardLine"),
         )
         DropdownMenu(open, onDismissRequest = { open = false }) {
             for (choice in listOf(null) + choices) DropdownMenuItem(
-                text = { Text(choice?.service?.forDisplay(40) ?: stringResource(R.string.allLines)) },
+                text = { Text(label(choice, 40)) },
                 leadingIcon = choice?.let { { OwmIcon(it.vehicle.icon, null, size = 18.dp) } },
                 onClick = {
                     open = false

@@ -143,6 +143,8 @@ export function Departures({ place }: { place: Place }) {
 
   const kinds = kindsOf(lines);
   const choices = lines.filter((l) => !kind || l.vehicle === kind);
+  const counts = new Map<string, number>();
+  for (const { service } of choices) counts.set(service, (counts.get(service) ?? 0) + 1);
   const title = t(arrivals ? "arrivals" : "departures");
   const retry = (
     <button
@@ -220,7 +222,9 @@ export function Departures({ place }: { place: Place }) {
             <option value="">{t("allLines")}</option>
             {choices.map((l, i) => (
               <option key={`${l.vehicle}|${l.service}`} value={i}>
-                {l.service}
+                {counts.get(l.service) === 1
+                  ? l.service
+                  : `${t(KIND_LABEL[l.vehicle])} ${l.service}`}
               </option>
             ))}
           </select>
