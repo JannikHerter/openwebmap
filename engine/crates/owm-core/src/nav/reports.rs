@@ -79,8 +79,16 @@ pub fn read(request: &mut Reader, line: &Line) -> Option<Vec<Report>> {
 }
 
 impl Report {
-    fn placed(mut self, line: &Line) -> Option<Report> {
-        let start = self.points.iter().find_map(|&p| line.near(p, ON_ROUTE_M))?;
+    /// On the route: once, or once for each time the route comes over the closed road, where that is
+    /// known. The publisher's line may be farther off, or run against the drive.
+    fn placed(mut self, line: &Line) -> Vec<Report> {
+        if !self.closed_roads.is_empty() {
+            let stretches = closed_stretches(line, &self.closed_roads).into_iter();
+            return stretches.map(|(start_m, end_m)| Report { start_m, end_m, ..self.clone() }).collect();
+        }
+        let Some(start) = self.points.iter().find_map(|&p| line.near(p, ON_ROUTE_M)) else {
+            return Vec::new();
+        };
         let end = if self.both {
             self.points.iter().rev().find_map(|&p| line.near(p, ON_ROUTE_M))
         } else {
@@ -92,18 +100,35 @@ impl Report {
         let end_m = end.map_or(start.along_m, |end| end.along_m);
         (self.start_m, self.end_m) = (start.along_m.min(end_m), start.along_m.max(end_m));
         self.sure = !(self.is_point && self.blocking) || start.distance_m <= POINT_SHOWN_M;
-        Some(self)
+        vec![self]
     }
 
-    /// Whether it lies on a line and points in the same direction. A closure the line only partly
-    /// uses (it joins or leaves the closed road midway) counts too: at least two of its points on the
-    /// line, in driving order. That alone can't tell the closed road from an open one beside it: where
-    /// the traffic service names the road, the line has to drive along it.
+    /// Whether it lies on a line and holds for its direction. Where the traffic service names the closed
+    /// roads, they alone decide: each has a direction, while the publisher's line is drawn from whichever
+    /// end and as near to an open road beside it. Without them the line decides: at least two of its
+    /// points on the route, in driving order, so a route that joins or leaves the road midway counts too.
     pub fn is_along(&self, line: &Line) -> bool {
+        if !self.closed_roads.is_empty() {
+            return self.closed_roads.iter().any(|road| !driven_along(line, road).is_empty());
+        }
         let back = || self.points.iter().rev().copied().collect::<Vec<_>>();
-        (runs_along(&self.points, line) || self.both && runs_along(&back(), line))
-            && (self.closed_roads.is_empty() || self.closed_roads.iter().any(|road| drives_along(line, road)))
+        runs_along(&self.points, line) || self.both && runs_along(&back(), line)
     }
+}
+
+/// The stretches of the route on the closed roads, each in the road's direction, in order. Closer
+/// together than `SHARED_M` they are one.
+fn closed_stretches(route: &Line, roads: &[Vec<LngLat>]) -> Vec<(f64, f64)> {
+    let mut all: Vec<_> = roads.iter().flat_map(|road| driven_along(route, road)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    all.dedup_by(|next, last| {
+        let joins = next.0 <= last.1 + SHARED_M;
+        if joins {
+            last.1 = last.1.max(next.1);
+        }
+        joins
+    });
+    all
 }
 
 fn runs_along(points: &[LngLat], line: &Line) -> bool {
@@ -121,11 +146,12 @@ fn runs_along(points: &[LngLat], line: &Line) -> bool {
     last.along_m > first.along_m && angle_between(own, road) < 60.0
 }
 
-/// Whether the route drives along a closed road, in its direction. Follows the route, not the road: a
-/// route can use the same road there and back.
-fn drives_along(route: &Line, road: &[LngLat]) -> bool {
+/// Where the route drives along a closed road, in its direction: from and to, in metres along the route.
+/// Follows the route, not the road: a route can use the same road there and back.
+fn driven_along(route: &Line, road: &[LngLat]) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
     if road.len() < 2 {
-        return false;
+        return out;
     }
     let road = Line::new(road.to_vec());
     let needed = SHARED_M.min(road.length_m() / 2.0);
@@ -161,11 +187,16 @@ fn drives_along(route: &Line, road: &[LngLat]) -> bool {
             if !along {
                 (from, driven) = (at, 0.0);
             } else if driven > 0.0 && driven >= needed {
-                return true;
+                let end_m = route.metres[i] + length * k as f64 / steps as f64;
+                let start_m = end_m - driven;
+                match out.last_mut() {
+                    Some(last) if last.0 >= start_m - 1.0 => last.1 = end_m,
+                    _ => out.push((start_m, end_m)),
+                }
             }
         }
     }
-    false
+    out
 }
 
 /// The reports that start ahead of the position, nearest first. One that has begun behind it (we
