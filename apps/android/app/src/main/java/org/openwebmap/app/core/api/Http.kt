@@ -45,6 +45,9 @@ interface Http {
      */
     suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? = null
 
+    /** A tile that has an address of its own (`NamedTiles`): empty where there is none, null without an answer. */
+    suspend fun getTile(path: String): ByteArray? = null
+
     /**
      * A request with a specific method, bearer token or server. `server` pins the request to
      * that base URL even if the setting changes. A share's token belongs to its original relay,

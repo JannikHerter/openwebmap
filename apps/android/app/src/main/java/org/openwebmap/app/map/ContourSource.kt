@@ -26,6 +26,7 @@ import org.openwebmap.app.core.contours.contourVectorTile
 import org.openwebmap.app.core.contours.decodeTerrarium
 import org.openwebmap.app.core.geo.PmTilesException
 import org.openwebmap.app.core.geo.PmTilesReader
+import org.openwebmap.app.core.geo.servedRegion
 import java.io.IOException
 import java.net.URLEncoder
 
@@ -44,7 +45,7 @@ private const val CONTOUR_HOST = "contours.invalid"
 /** The contour tiles of a server, for a map whose requests go through [ContourCalls]. */
 fun contourTilesUrl(serverUrl: String) = "https://$CONTOUR_HOST/{z}/{x}/{y}?server=${URLEncoder.encode(serverUrl, "UTF-8")}"
 
-/** The terrain tiles (terrarium WebP) of the server's archive, decoded. */
+/** The terrain tiles (terrarium WebP or PNG) of the server, by name or out of its archive, decoded. */
 fun terrainDem(http: Http): DemSource {
     val archive = PmTilesReader { offset, length -> http.getRange("/tiles/terrain.pmtiles", offset, length) }
     val options = BitmapFactory.Options().apply {
@@ -54,7 +55,12 @@ fun terrainDem(http: Http): DemSource {
         inScaled = false
     }
     return DemSource { z, x, y ->
-        val bytes = archive.tile(z, x, y) ?: return@DemSource null
+        val named = servedRegion.value.tiles["terrain"]
+        val bytes = when {
+            named == null -> archive.tile(z, x, y)
+            z !in named.minZoom..named.maxZoom -> null
+            else -> (http.getTile("${named.path}/$z/$x/$y") ?: throw PmTilesException("no answer for terrain tile $z/$x/$y")).takeIf { it.isNotEmpty() }
+        } ?: return@DemSource null
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw PmTilesException("terrain tile $z/$x/$y not an image")
         try {
             val pixels = IntArray(bitmap.width * bitmap.height)

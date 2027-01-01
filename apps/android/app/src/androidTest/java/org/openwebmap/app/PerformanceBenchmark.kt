@@ -2,9 +2,6 @@ package org.openwebmap.app
 
 import android.graphics.RectF
 import android.util.Log
-import android.view.Choreographer
-import android.view.View
-import android.view.ViewGroup
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -116,25 +113,6 @@ class PerformanceBenchmark {
         }
     }
 
-    /** Resume on Main after the next frame callback. The panel may still be drawing. */
-    private suspend fun frame() {
-        val next = CompletableDeferred<Unit>()
-        Choreographer.getInstance().postFrameCallback { next.complete(Unit) }
-        next.await()
-    }
-
-    private suspend fun mapView(activity: MainActivity): MapView {
-        fun find(v: View): MapView? = when (v) {
-            is MapView -> v
-            is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) }
-            else -> null
-        }
-        while (true) {
-            find(activity.window.decorView)?.let { return it }
-            frame()
-        }
-    }
-
     private fun checkMap(map: MapLibreMap, view: MapView) {
         val rect = RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())
         val style = checkNotNull(map.style)
@@ -145,19 +123,6 @@ class PerformanceBenchmark {
         val tiled = style.getSource("owm-shields") != null
         Log.i("OwmBench", "Köln z13: $roads roads, $signs shields (tiled=$tiled)")
         check(roads > 0 && signs > 0) { "No roads or shields. Check the gateway's map archives." }
-    }
-
-    /** OnDidBecomeIdle covers MapLibre's SurfaceView, including work after the camera stopped. */
-    private suspend fun settled(view: MapView, move: () -> Unit) {
-        val done = CompletableDeferred<Unit>()
-        val idle = MapView.OnDidBecomeIdleListener { done.complete(Unit) }
-        view.addOnDidBecomeIdleListener(idle)
-        try {
-            move()
-            done.await()
-        } finally {
-            view.removeOnDidBecomeIdleListener(idle)
-        }
     }
 
     /**
@@ -178,21 +143,6 @@ class PerformanceBenchmark {
             view.removeOnDidFinishRenderingFrameListener(listener)
         }
         frame()
-    }
-
-    /**
-     * Native idle callbacks carry no camera position. A callback for the view
-     * before the jump can still be in flight, even after a fully drawn frame.
-     * Pass through the render queue and the UI frame queue after changing the
-     * camera. Only then ask for a repaint and accept an idle notification.
-     */
-    private suspend fun jump(view: MapView, map: MapLibreMap, move: () -> Unit) {
-        move()
-        val drained = CompletableDeferred<Unit>()
-        view.queueEvent { drained.complete(Unit) }
-        drained.await()
-        frame()
-        settled(view) { map.triggerRepaint() }
     }
 
     private suspend fun motions(map: MapLibreMap, view: MapView) {
