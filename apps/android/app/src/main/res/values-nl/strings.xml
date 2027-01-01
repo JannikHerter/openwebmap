@@ -659,6 +659,8 @@
     <string name="searchAlongDrive">Zoeken langs de route</string>
     <string name="searchingAlong">Zoeken langs de route…</string>
     <string name="nothingAlong">Niets gevonden vlak bij deze route.</string>
+    <string name="alongDistanceUnavailable">Afstand onbekend</string>
+    <string name="alongPassed">Voorbijgereden</string>
     <string name="alongAt">na %1$s</string>
     <string name="offRoute">%1$s van de route</string>
     <string name="alongName">Keten, naam of soort plaats</string>

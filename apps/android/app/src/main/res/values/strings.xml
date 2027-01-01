@@ -673,6 +673,8 @@
     <string name="searchAlongDrive">Search along route</string>
     <string name="searchingAlong">Searching along the route…</string>
     <string name="nothingAlong">Nothing found close to this route.</string>
+    <string name="alongDistanceUnavailable">Distance unavailable</string>
+    <string name="alongPassed">Passed</string>
     <string name="alongAt">after %1$s</string>
     <string name="offRoute">%1$s off the route</string>
     <string name="alongName">Chain, name or kind of place</string>

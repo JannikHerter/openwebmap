@@ -659,6 +659,8 @@
     <string name="searchAlongDrive">Entlang der Route suchen</string>
     <string name="searchingAlong">Suche entlang der Route …</string>
     <string name="nothingAlong">Nichts in der Nähe dieser Route gefunden.</string>
+    <string name="alongDistanceUnavailable">Entfernung unbekannt</string>
+    <string name="alongPassed">Vorbeigefahren</string>
     <string name="alongAt">nach %1$s</string>
     <string name="offRoute">%1$s abseits der Route</string>
     <string name="alongName">Kette, Name oder Art des Ortes</string>
