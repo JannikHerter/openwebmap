@@ -53,13 +53,14 @@ import {
   useGuide,
 } from "./guide.ts";
 import { useOldGuide } from "./oldGuide.ts";
+import { wayBack } from "./oldRoute.ts";
 import { positionIcons } from "./positionIcons.ts";
 import { type TraveledLine, traveledLine } from "./progress.ts";
 import { type RideFrame, ride, tunnelRide } from "./ride.ts";
 import { sharedRules } from "./rules.ts";
 import { useStreetScene } from "./streetScene.ts";
 import { routeWarning } from "./traffic.ts";
-import { useVoice, useVoiceMode, voiceModes } from "./voice.ts";
+import { speak, useVoice, useVoiceMode, voiceModes } from "./voice.ts";
 import { LANDMARK_FILTER, withOneLanguage } from "./wording.ts";
 
 const OFF_ROUTE_M = 50;
@@ -785,6 +786,24 @@ function Drive({
   const guideRef = useRef<Guide>(undefined);
   guideRef.current = guide;
   const { progress, stops, ahead, arrived, toTrip, faster } = guide;
+  // the route driven before the faster one, for as long as the car can simply stay on it
+  // (asked again at the tap: a stop may have been reached since this was drawn)
+  const findBack = () =>
+    faster?.old && selected && progress && progress.snap.distanceM <= OFF_ROUTE_M
+      ? wayBack(faster.old, faster.savingS, {
+          route: selected,
+          alongM: progress.snap.alongM,
+          remainingS: progress.remainingS,
+          reached: guide.reached(),
+          here: {
+            id: "my-location",
+            name: t("myLocation"),
+            lngLat: progress.snap.point,
+            isMyLocation: true,
+          },
+          speedMps: fix?.speedMps,
+        })
+      : undefined;
   const progressRef = useRef(progress);
   progressRef.current = progress;
 
@@ -1219,12 +1238,27 @@ function Drive({
               ),
             )
           : null}
-        {faster && !arrived ? (
+        {faster && !arrived && (!faster.old || faster.old.instead === shape) ? (
           <div className="nav-status nav-faster" role="status">
             <Icon name="directions" size={18} />{" "}
             {Number.isFinite(faster.savingS)
               ? t("fasterRoute", { min: Math.round(faster.savingS / 60) })
               : t("closedAhead")}
+            {live && routeStatus === "ready" && findBack() ? (
+              <button
+                type="button"
+                className="nav-back"
+                onClick={() => {
+                  const back = findBack();
+                  if (!back) return;
+                  guide.take(back.waypoints, back.route, back.among);
+                  // (also cuts "taking a faster route" short)
+                  speak(tSpeech("backToOldRoute"), { mode, voice }, { alert: true });
+                }}
+              >
+                {t("backToOldRoute")}
+              </button>
+            ) : null}
           </div>
         ) : null}
         {ahead && !arrived ? (

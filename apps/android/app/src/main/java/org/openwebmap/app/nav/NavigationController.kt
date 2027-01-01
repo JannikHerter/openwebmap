@@ -239,6 +239,8 @@ class NavigationController(
 
     fun acceptStop(plan: StopPreview) = session.acceptStop(plan)
 
+    fun backToOldRoute() = session.backToOldRoute()
+
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {
         location.onPermissionChanged()
