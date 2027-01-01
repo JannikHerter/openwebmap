@@ -30,12 +30,14 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.espresso.Espresso
@@ -526,7 +528,7 @@ class NavigationBannerTest {
     }
 
     @Test
-    fun aLongReportLeavesEndOnALowWindow() {
+    fun aLongReportLeavesTheTurnAndEndOnALowWindow() {
         val long = closure("long").copy(description = List(8) { "Line $it of a long report from the road authority, with details on the detour." })
         var layout by mutableStateOf<PaneLayout>(PaneLayout.Sheet)
         compose.setContent {
@@ -548,7 +550,12 @@ class NavigationBannerTest {
             val window = compose.onNodeWithTag("window").fetchSemanticsNode().boundsInRoot
             val end = compose.onNodeWithTag("navStop").fetchSemanticsNode().boundsInRoot
             assertTrue("End inside the window in $l: $end of $window", end.bottom <= window.bottom + 0.5f && end.top >= window.top)
-            assertEquals(1, shown("navEventCard"))
+            val banner = compose.onNodeWithTag("navBanner").fetchSemanticsNode().boundsInRoot
+            val card = compose.onNodeWithTag("navEventCard").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue("Report covers the turn in $l: $card over $banner", card.top >= banner.bottom)
+            if (l == PaneLayout.Sheet) compose.onNodeWithTag("navEventCard").assertHeightIsAtLeast(64.dp)
+            compose.onNodeWithText(long.description.last()).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("navEventClose").assertIsDisplayed()
         }
     }
 }

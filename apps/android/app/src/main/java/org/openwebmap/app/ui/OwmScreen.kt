@@ -953,8 +953,8 @@ private fun BoxScope.TripOverlay(
         onSearch = { searching = true },
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
-        card = { modifier ->
-            ui.navEvent?.let { event ->
+        card = ui.navEvent?.let { event ->
+            @Composable { modifier ->
                 key(event.id) { NavEventCard(event, ui.navEventLoad, vm.strings, onClose = vm::closeNavEvent, modifier = modifier) }
             }
         },
