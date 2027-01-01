@@ -70,8 +70,8 @@ pub struct Limits {
     pub short_places: u32,
     pub near_places: u32,
     pub near_areas: usize,
-    /// … and in how many areas at most, if fewer than `Weights::near_wanted` of the kind asked for are in
-    /// those: the next bakery may be two towns on
+    /// … and areas to look into for a kind of place ("bakery") of which few are in those: the next one may
+    /// be two towns on
     pub kind_areas: usize,
     /// places in the areas around a village that the query names
     pub village_places: u32,
@@ -132,7 +132,7 @@ impl Default for Limits {
             short_places: 24_000,
             near_places: 36_000,
             near_areas: 9,
-            kind_areas: 0,
+            kind_areas: 18,
             village_places: 12_000,
             buckets: 3,
             like: 3,
@@ -278,7 +278,7 @@ impl Pack {
         (id - self.areas[i].first_id < self.areas[i].places).then_some(i)
     }
 
-    /// The areas around a point with about so many places, the nearest first.
+    /// The areas around a point with about so many places, the nearest first, and at most so many areas.
     fn around(&self, lon: f64, lat: f64, most: u32, areas: usize) -> Vec<usize> {
         let all = self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i));
         let mut near: Vec<(f64, usize)> = all.filter(|(km, _)| *km <= MAX_KM).collect();
@@ -401,9 +401,17 @@ struct Found {
     counted: Cell<u32>,
 }
 
-/// The words of a question, how they are meant, the ways to write them.
-type AskKey =
-    (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, Option<(i32, i32)>, Option<String>, Option<usize>, bool);
+/// The words of a question, how they are meant, the ways to write them. The tags only if further areas were
+/// looked into for them (`of_kinds`).
+type AskKey = (
+    Vec<(String, u8, Vec<String>)>,
+    bool,
+    Option<u8>,
+    Option<(i32, i32)>,
+    Option<String>,
+    Option<usize>,
+    Vec<TagFilter>,
+);
 
 /// The places that have the words of a question with typos.
 struct About {
@@ -819,9 +827,13 @@ impl<'a> Searcher<'a> {
         Ok(out)
     }
 
+    fn around(&self, at: (f64, f64), places: u32) -> Vec<usize> {
+        self.pack.around(at.0, at.1, places, self.pack.limits.near_areas)
+    }
+
     /// The areas around the map with about so many places.
     fn near(&self, places: u32) -> Vec<usize> {
-        self.center.get().map(|(lon, lat)| self.pack.around(lon, lat, places, self.pack.limits.near_areas)).unwrap_or_default()
+        self.center.get().map(|at| self.around(at, places)).unwrap_or_default()
     }
 
     /// The blocks of an area with all places that have a word in their names, if they are few.
@@ -905,19 +917,61 @@ impl<'a> Searcher<'a> {
         }
     }
 
-    /// The places that may have all the words, and whether those are all there are.
-    fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
-        let kind = tree_kind(ask.filter);
+    fn key(&self, ask: &Ask, tags: &[TagFilter]) -> AskKey {
         let around = ask.cells.map(|c| self.middle(c));
-        let key = (
-            ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
+        (
+            ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect(),
             ask.one_in_name,
             ask.streets.then(|| area::height(ask.number)),
             around.map(|(lon, lat)| (model::enc_coord(lon), model::enc_coord(lat))),
             ask.country.map(str::to_string),
-            kind,
-            around.is_some() && some_kinds(ask.filter),
-        );
+            tree_kind(ask.filter),
+            tags.to_vec(),
+        )
+    }
+
+    /// The places that may have all the words, for a question that only wants some kinds of place around the
+    /// map ("bakery"). If few of them are there, further areas are looked into: of a word that so many
+    /// places have, the tree only knows the most important ones, which a bakery two towns on is not.
+    fn of_kinds(&self, ask: &Ask, at: (f64, f64)) -> Answer<Rc<Found>> {
+        // (the same as without the tags: loaded already if the word was typed)
+        let found = self.candidates(ask)?;
+        let key = self.key(ask, &ask.filter.tags);
+        let known = self.session.borrow().asked.get(&key).cloned();
+        if let Some(found) = known {
+            self.used(&found);
+            return Ok(found);
+        }
+        let forms = forms_of(ask);
+        let near = self.areas_here(at, &forms);
+        let is_one = |p: &&Rc<Place>| {
+            let (k, v) = self.kv(&p.doc);
+            tags_pass(&ask.filter.tags, k, v) && self.pack.area_of(p.id).is_some_and(|a| near.contains(&a))
+        };
+        let short = forms.iter().any(|(_, word, prefix)| is_short(word, *prefix));
+        if short || found.all || found.places.iter().filter(is_one).count() >= self.pack.weights.near_wanted {
+            return Ok(found);
+        }
+        let further = self.pack.around(at.0, at.1, u32::MAX, self.pack.limits.kind_areas);
+        let further = further.get(near.len()..).unwrap_or_default();
+        let (mut lists, mut at_hand) = (Vec::new(), Vec::new());
+        self.around_here(ask, at, further, &forms, &mut lists, &mut at_hand)?;
+        let mut places = found.places.clone();
+        places.extend(lists.iter().flat_map(|l| l.iter()).filter(|p| has_words(p, ask)).cloned());
+        sort_by(&mut places, |a, b| by_importance(a, b));
+        places.dedup_by_key(|p| p.id);
+        let work = lists.iter().map(|l| l.len()).sum();
+        let out = Rc::new(Found { places, all: false, work, at_hand, counted: Cell::default() });
+        self.used(&out);
+        self.session.borrow_mut().asked.insert(key, out.clone());
+        Ok(out)
+    }
+
+    /// The places that may have all the words, and whether those are all there are.
+    fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
+        let kind = tree_kind(ask.filter);
+        let around = ask.cells.map(|c| self.middle(c));
+        let key = self.key(ask, &[]);
         let known = self.session.borrow().asked.get(&key).cloned();
         if let Some(found) = known {
             self.used(&found);
@@ -926,17 +980,7 @@ impl<'a> Searcher<'a> {
         let limits = &self.pack.limits;
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
-        // each word, and the other ways to write it as whole words
-        let forms: Vec<Form> = ask
-            .words
-            .iter()
-            .enumerate()
-            .flat_map(|(i, n)| {
-                let prefix = n.part != Part::NameWord;
-                let own = (i, if prefix { text::prefix_term(n.word) } else { n.word }, prefix);
-                std::iter::once(own).chain(n.same.iter().map(move |s| (i, s.as_str(), false)))
-            })
-            .collect();
+        let forms = forms_of(ask);
         // what the ranking will ask for next, with the first load
         for (_, word, _) in &forms {
             self.ahead(self.address_words(word, true))?;
@@ -965,7 +1009,8 @@ impl<'a> Searcher<'a> {
         let mut at_hand = Vec::new();
         let on_map = around.is_some() && around == self.center.get();
         if let Some(at) = around.filter(|_| on_map) {
-            pending.now(self.around_here(ask, at, &forms, &mut lists, &mut at_hand))?;
+            let areas = self.areas_here(at, &forms);
+            pending.now(self.around_here(ask, at, &areas, &forms, &mut lists, &mut at_hand))?;
         }
         // the words whose places are all known; of the others only the best known places are
         let mut whole = vec![true; ask.words.len()];
@@ -1018,7 +1063,8 @@ impl<'a> Searcher<'a> {
         // (around a village only if the words are too common to know all their places: most streets'
         // names aren't)
         if let Some(at) = around.filter(|_| !on_map && !all && !pending.0.get()) {
-            pending.now(self.around_here(ask, at, &forms, &mut lists, &mut at_hand))?;
+            let areas = self.areas_here(at, &forms);
+            pending.now(self.around_here(ask, at, &areas, &forms, &mut lists, &mut at_hand))?;
         }
         // "Sa-220": few names have "sa220", but too many have "sa" or "220" to load them all
         let joined = self.joined(ask);
@@ -1086,7 +1132,19 @@ impl<'a> Searcher<'a> {
         (middle(cells.x) * 360.0 - 180.0, angle::latitude(north).to_degrees())
     }
 
-    /// The places around the map, or around a village, that may have all the words.
+    /// The areas to look into around the map or a village.
+    fn areas_here(&self, at: (f64, f64), forms: &[Form]) -> Vec<usize> {
+        let limits = &self.pack.limits;
+        // (of one or two letters an area's block has its best places: more areas say little more)
+        let places = match forms.iter().all(|(_, word, prefix)| is_short(word, *prefix)) {
+            _ if self.center.get() != Some(at) => limits.village_places,
+            true => limits.short_places,
+            false => limits.near_places,
+        };
+        self.around(at, places)
+    }
+
+    /// The places of some areas around the map, or around a village, that may have all the words.
     ///
     /// A place has them all, so one list is enough: that of a word which can only be in its
     /// name, because no address in the area has it. If every word is in some address ("Rue de
@@ -1097,6 +1155,7 @@ impl<'a> Searcher<'a> {
         &self,
         ask: &Ask,
         at: (f64, f64),
+        areas: &[usize],
         forms: &[Form],
         lists: &mut Vec<Rc<Places>>,
         at_hand: &mut Vec<u32>,
@@ -1112,24 +1171,17 @@ impl<'a> Searcher<'a> {
         let several = ask.words.len() > 1;
         // (of letters that no area has a list for: their block with the header)
         let short = forms.iter().all(|(_, word, prefix)| is_short(word, *prefix));
-        // (such a block has the best places of its area: more areas say little more)
-        let limits = &self.pack.limits;
         let mut crowded = Vec::new();
-        let places = match short {
-            _ if self.center.get() != Some(at) => limits.village_places,
-            true => limits.short_places,
-            false => limits.near_places,
-        };
-        let look = |area: usize, lists: &mut Vec<Rc<Places>>, crowded: &mut Vec<(usize, Rc<Header>)>| -> Answer<()> {
+        for &area in areas {
             if short {
                 let top = self.pack.areas[area].top;
                 if !self.is_apart::<Places>("areas", top.at) {
                     self.ahead(self.store.linked(self.pack.id, "areas", top))?;
                 }
             }
-            let Some(h) = pending.now(self.header(area))? else { return Ok(()) };
+            let Some(h) = pending.now(self.header(area))? else { continue };
             if !known {
-                return Ok(());
+                continue;
             }
             let of = |i: usize| forms.iter().filter(move |f| f.0 == i);
             let in_address = |i: usize| {
@@ -1148,28 +1200,6 @@ impl<'a> Searcher<'a> {
             }
             for (_, word, prefix) in load.into_iter().flat_map(of) {
                 pending.now(self.in_area(area, (word, *prefix), several, lists))?;
-            }
-            Ok(())
-        };
-        let near = self.pack.around(at.0, at.1, places, limits.near_areas);
-        for area in &near {
-            look(*area, lists, &mut crowded)?;
-        }
-        if some_kinds(ask.filter) && !short && self.center.get() == Some(at) {
-            let more = self.pack.around(at.0, at.1, u32::MAX, limits.kind_areas);
-            for areas in more.get(near.len()..).unwrap_or_default().chunks(limits.near_areas) {
-                pending.check()?;
-                let is_one = |p: &&Rc<Place>| {
-                    let (k, v) = self.kv(&p.doc);
-                    has_words(p, ask) && tags_pass(&ask.filter.tags, k, v)
-                };
-                let found: HashSet<u32> = lists.iter().flat_map(|l| l.iter()).filter(is_one).map(|p| p.id).collect();
-                if found.len() >= self.pack.weights.near_wanted {
-                    break;
-                }
-                for area in areas {
-                    look(*area, lists, &mut crowded)?;
-                }
             }
         }
         if ask.streets {
@@ -1846,9 +1876,15 @@ fn tree_kind(f: &Filter) -> Option<usize> {
     }
 }
 
-/// Only places of some kinds are wanted, and they have no tree of their own.
-fn some_kinds(f: &Filter) -> bool {
-    tree_kind(f).is_none() && f.tags.iter().any(|t| t.kind != TagKind::Exclude)
+/// Each word of a question, and the other ways to write it as whole words.
+fn forms_of<'a>(ask: &'a Ask) -> Vec<Form<'a>> {
+    let each = ask.words.iter().enumerate();
+    each.flat_map(|(i, n)| {
+        let prefix = n.part != Part::NameWord;
+        let own = (i, if prefix { text::prefix_term(n.word) } else { n.word }, prefix);
+        std::iter::once(own).chain(n.same.iter().map(move |s| (i, s.as_str(), false)))
+    })
+    .collect()
 }
 
 fn by_importance(a: &Place, b: &Place) -> std::cmp::Ordering {
@@ -1952,7 +1988,14 @@ impl Index for Searcher<'_> {
             let ids: Vec<u32> = places.iter().filter(|p| self.fits(p, ask)).map(|p| p.id).take(k).collect();
             return Ok(First { all: ids.len() < k, ids });
         }
-        let found = self.candidates(ask)?;
+        let wants_kinds = ask.filter.tags.iter().any(|t| t.kind != TagKind::Exclude);
+        let on_map = ask.cells.map(|c| self.middle(c)).filter(|at| self.center.get() == Some(*at));
+        let found = match on_map {
+            Some(at) if wants_kinds && !ask.streets && tree_kind(ask.filter).is_none() => {
+                self.of_kinds(ask, at)?
+            }
+            _ => self.candidates(ask)?,
+        };
         let ids: Vec<u32> = found.places.iter().filter(|p| self.fits(p, ask)).map(|p| p.id).take(k).collect();
         Ok(First { all: found.all && ids.len() < k, ids })
     }
