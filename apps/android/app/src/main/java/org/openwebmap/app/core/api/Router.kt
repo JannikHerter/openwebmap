@@ -62,6 +62,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TunnelEdge
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
@@ -691,6 +692,7 @@ internal data class VSpeeds(val current_flow: Double? = null, val no_flow: Doubl
 
 @Serializable
 internal data class VEdge(
+    val tunnel: Boolean? = null,
     val names: List<String>? = null,
     val length: Double? = null,
     val begin_shape_index: Int? = null,
@@ -818,6 +820,27 @@ internal fun congestionSpans(edges: List<VEdge>, shape: List<LngLat>): List<Cong
         .filter { it.coordinates.size >= 2 }
 }
 
+/** Use the matched shape for the portals. Rounded edge lengths can drift by
+ * many metres along a long route. As on the web, reject a match on another road. */
+private fun VTrace.tunnels(points: List<LngLat>, offset: Double): List<TunnelEdge> {
+    val encoded = shape ?: return emptyList()
+    if (edges == null || edges.none { it.tunnel == true }) return emptyList()
+    val matched = runCatching { decodePolyline(encoded, 6) }.getOrNull() ?: return emptyList()
+    val distances = cumulative(matched)
+    val route = cumulative(points)
+    if (matched.indices.any { distanceM(matched[it], pointAlong(points, route, distances[it]).point) > 2 }) return emptyList()
+    return edges.mapNotNull { edge ->
+        if (edge.tunnel != true) return@mapNotNull null
+        val from = distances.getOrNull(edge.begin_shape_index ?: -1) ?: return@mapNotNull null
+        val to = distances.getOrNull(edge.end_shape_index ?: -1) ?: return@mapNotNull null
+        if (to <= from) return@mapNotNull null
+        TunnelEdge(offset + from, offset + to, edge.limitKph())
+    }
+}
+
+private fun VEdge.limitKph(): Int? =
+    (speed_limit as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it < 200 }?.roundToInt()
+
 /** Converts trace_attributes edges into speed-limit spans (metres along the route). */
 internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double): List<SpeedLimitSpan> {
     val spans = ArrayList<SpeedLimitSpan>()
@@ -826,7 +849,7 @@ internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double): List<SpeedLim
         val len = (e.length ?: 0.0) * 1000
         val raw = e.speed_limit as? JsonPrimitive
         val unlimited = raw?.isString == true && raw.content == "unlimited"
-        val kph = raw?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it < 200 }?.roundToInt()
+        val kph = e.limitKph()
         if (unlimited || kph != null) {
             val last = spans.lastOrNull()
             // merge consecutive edges with the same limit
@@ -1000,6 +1023,23 @@ fun closureSpots(geometry: EventGeometry): List<ExcludedSpot> {
     val picks = listOf(0.25, 0.5, 0.75).map { f -> minOf(line.size - 2, Math.floor((line.size - 1) * f).toInt()) }.distinct()
     return picks.map { i ->
         ExcludedSpot(line[i].lon, line[i].lat, Math.round(bearingDeg(line[i], line[i + 1])).toInt().mod(360), headingTolerance = 45)
+    }
+}
+
+/**
+ * The same on the closed roads where they are known: the published line can be on the other
+ * carriageway or drawn in reverse.
+ */
+internal fun closureSpots(event: TrafficEvent): List<ExcludedSpot> {
+    if (event.closedRoads.isEmpty()) return closureSpots(event.geometry)
+    return event.closedRoads.flatMap {
+        val road = decodePolyline(it, 6)
+        // The first vertex can be a junction. Excluding it can also close the approach.
+        val metres = cumulative(road)
+        listOf(0.25, 0.5, 0.75).map { f ->
+            val (at, i) = pointAlong(road, metres, f * metres.last())
+            ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
+        }
     }
 }
 
@@ -1445,20 +1485,8 @@ class Router(
         val traffic = traffic ?: return null
         val trip = through.trip ?: return null
         val line = LineIndex(trip.legs.flatMap { it.points })
-        // The published line can be on the other carriageway or drawn in reverse.
-        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> {
-            if (event.closedRoads.isEmpty()) return if (eventOnRoute(event, route)) closureSpots(event.geometry) else emptyList()
-            return event.closedRoads.flatMap {
-                val road = decodePolyline(it, 6)
-                if (!drivesAlong(route.shape, road)) return@flatMap emptyList()
-                // The first vertex can be a junction. Excluding it can also close the approach.
-                val metres = cumulative(road)
-                listOf(0.25, 0.5, 0.75).map { f ->
-                    val (at, i) = pointAlong(road, metres, f * metres.last())
-                    ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
-                }
-            }
-        }
+        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> =
+            closedRoadsOn(event, route)?.let { closureSpots(event.copy(closedRoads = it)) }.orEmpty()
         val closures = traffic.closuresAround(line.shape, 100).filter { it.blocking }
         val groups = closures.map { it to spotsOn(it, line) }.filter { it.second.isNotEmpty() }
         val missed = missedBy(waypoints, trip)
@@ -1913,14 +1941,14 @@ class Router(
         waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime, waitsS: List<Int>, visits: List<Visit?>,
     ): Avoid {
         val traffic = traffic ?: return Avoid()
-        val spots = LinkedHashMap<String, ExcludedSpot>()
+        val spots = LinkedHashSet<Pair<String, ExcludedSpot>>()
         val closures = HashSet<String>()
         var incomplete = false
         var nearby = emptyList<Int>()
         var checked: VResponse? = null
         for (round in 0 until 3) {
             if (spots.size >= MAX_EXCLUDED) break
-            val exclude = spots.values.toList()
+            val exclude = spots.map { it.second }
             val data = try {
                 request(waypoints, mode, options, live = false, alternates = 0, exclude = exclude, planned = planned, nearby = nearby, waitsS = waitsS)
             } catch (_: RoutingException) {
@@ -1936,24 +1964,21 @@ class Router(
                 incomplete = true
                 null
             }
-            var added = 0
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures) continue
-                val found = closureSpots(e.geometry)
-                found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
-                if (found.isNotEmpty()) {
-                    closures += e.id
-                    added++
-                }
+                if (!e.routable) continue
+                val found = closureSpots(e)
+                if (found.isNotEmpty()) closures += e.id
+                // the way round can come back onto a closure from its other end
+                found.mapTo(spots) { e.id to it }
             }
-            if (added > 0) continue
+            if (spots.size > exclude.size) continue
             // Asking again would bring the same answer. Not when a lookup failed, or the phone
             // stood in for the server (its "no path" can move a truck's stops): then it may help.
             if (exclude.isNotEmpty() && events != null && !data.local && !data.movedStops && !data.ignoredTime && !trip.speedIncomplete) checked = data
             break
         }
-        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby, checked)
+        return Avoid(spots.take(MAX_EXCLUDED).map { it.second }, closures.size, incomplete, nearby, checked)
     }
 
     /** One mode, leaving now, without alternatives or a traffic comparison. */
@@ -2598,8 +2623,9 @@ class Router(
      * Speed limits in metres along the route. Navigation can use each prefix right away:
      * even if matched pieces overlap, speedLimitAt always takes the first matching span.
      */
-    suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>) -> Unit)? = null): List<SpeedLimitSpan> {
+    suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>, List<TunnelEdge>) -> Unit)? = null): List<SpeedLimitSpan> {
         val out = ArrayList<SpeedLimitSpan>()
+        val tunnels = ArrayList<TunnelEdge>()
         var offset = 0.0
         val chunks = chunkShape(route.shape)
         for ((i, points) in chunks.withIndex()) {
@@ -2610,7 +2636,7 @@ class Router(
                         put("encoded_polyline", encodePolyline(points, 6))
                         put("shape_match", "walk_or_snap")
                         put("costing", route.costing)
-                        filters("edge.speed_limit", "edge.length")
+                        filters("edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape")
                     },
                 )
             } catch (_: ApiException) {
@@ -2619,9 +2645,11 @@ class Router(
             currentCoroutineContext().ensureActive()
             val spans = speedLimitSpans(data?.edges.orEmpty(), offset)
             out += spans
+            val added = data?.tunnels(points, offset).orEmpty()
+            tunnels += added
             // A snapshot: later answers mustn't change a list already in use.
-            if (i == chunks.lastIndex) onLimits?.invoke(out)
-            else if (spans.isNotEmpty()) onLimits?.invoke(out.toList())
+            if (i == chunks.lastIndex) onLimits?.invoke(out, tunnels)
+            else if (spans.isNotEmpty() || added.isNotEmpty()) onLimits?.invoke(out.toList(), tunnels.toList())
             // the next piece starts where it starts on the route, not where the matched edges
             // of this one add up to
             offset += lineLength(points)

@@ -1,9 +1,7 @@
 package org.openwebmap.app.core.model
 
-import org.openwebmap.app.core.geo.zoneAt
-import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.text.OpenState
+import org.openwebmap.app.core.text.openingHours
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -26,6 +24,5 @@ sealed interface NearbyHours {
 /** Omit the missing hour when the clocks go forward. Both copies in autumn have the same schedule. */
 fun hoursOn(day: LocalDate, zone: ZoneId) = (0..23).map { NearbyHours.At(day, it, zone) }.filter { it.local.hour == it.hour }
 
-/** On the place's own clock at that moment. Unknown or unsupported opening hours cannot confirm a match. */
-fun Place.isOpenAt(atMs: Long): Boolean =
-    tags["opening_hours"]?.let(::simpleSchedule)?.let { openAt(it, placeNow(zoneAt(lngLat), atMs)) } == true
+/** On the place's own clock at that moment. Unknown opening hours cannot confirm a match. */
+fun Place.isOpenAt(atMs: Long): Boolean = openingHours(atMs)?.state == OpenState.OPEN
