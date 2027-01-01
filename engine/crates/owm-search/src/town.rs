@@ -71,7 +71,7 @@ fn level(word: &str, own: &[&HashSet<String>]) -> Level {
 
 /// A street's names without its former ones, which nobody sees.
 fn today(names: &Names) -> Names {
-    crate::sorted::collect(names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())))
+    names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
 }
 
 /// No short word like an article.
