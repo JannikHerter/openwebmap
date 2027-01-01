@@ -172,16 +172,18 @@ function addLayer(map: maplibregl.Map) {
 export function AirQualityLayer() {
   const map = useMap();
   const { view, measure } = useAppState();
-  const stateRef = useRef({ view, measure });
-  stateRef.current = { view, measure };
   const [layers] = useMapLayers();
   const on = layers.air;
   const [stations, setStations] = useState<AirPoint[]>();
+  const stateRef = useRef({ view, measure, stations });
+  stateRef.current = { view, measure, stations };
   const [failed, setFailed] = useState(false);
   // when the stations were last asked for: what "old" is measured from (also after a failed
   // refresh, so readings kept from before a pause are faded as what they are)
   const [checkedAt, setCheckedAt] = useState(() => Date.now());
-  const sensorPopup = useRef<maplibregl.Popup | undefined>(undefined);
+  const selected = useRef<{ popup: maplibregl.Popup; body: HTMLElement; station: AirPoint } | null>(
+    null,
+  );
   const controller = useRef<AbortController | undefined>(undefined);
 
   const load = useCallback(() => {
@@ -234,8 +236,20 @@ export function AirQualityLayer() {
   // the map layer (again after a style swap, e.g. light ↔ dark)
   useEffect(() => {
     if (!map || !on) return;
-    sensorPopup.current?.remove();
-    sensorPopup.current = undefined;
+    const open = selected.current;
+    if (open) {
+      // Sensors still close on every check. A failed request retains indexed stations only.
+      const next = stations?.find((s) => s.id === open.station.id);
+      if (!next || "monitorId" in open.station) open.popup.remove();
+      else if (next !== open.station) {
+        // Keep Escape working from the licence link without stealing focus from e.g. search.
+        const focused = open.body.contains(document.activeElement);
+        open.body.replaceChildren(stationPopup(next));
+        if (focused) open.body.querySelector("a")?.focus({ preventScroll: true });
+        open.popup.setLngLat([next.lon, next.lat]);
+        open.station = next;
+      }
+    }
     const data = stationsToGeoJson(stations ?? [], checkedAt);
     const add = () => {
       addLayer(map);
@@ -253,31 +267,28 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
       const f = e.features?.[0];
       if (f?.geometry.type !== "Point") return;
-      let station: AirPoint;
-      try {
-        station = JSON.parse(String(f.properties.station)) as AirPoint;
-      } catch {
-        return;
-      }
+      const station = stateRef.current.stations?.find((s) => s.id === f.properties.stationId);
+      if (!station) return;
       // MapLibre still calls the previous popup's close listener on this click.
-      popup?.remove();
-      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-      if ("monitorId" in station) sensorPopup.current = popup;
+      selected.current?.popup.remove();
+      const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      const body = el("div");
+      body.append(stationPopup(station));
+      selected.current = { popup, body, station };
+      popup.on("close", () => {
+        selected.current = null;
+      });
       keepPopupInView(popup, map);
-      popup
-        .setLngLat(f.geometry.coordinates as [number, number])
-        .setDOMContent(stationPopup(station))
-        .addTo(map);
+      popup.setLngLat([station.lon, station.lat]).setDOMContent(body).addTo(map);
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup?.remove();
+      selected.current?.popup.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);

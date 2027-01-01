@@ -234,8 +234,8 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val forecast by vm.forecast.ui.collectAsStateWithLifecycle()
     val forecastLegend = { view: BBox?, center: LngLat -> forecastCard(forecast, view, center, vm.forecast) }.takeIf { prefs.layers.forecast != null }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
-    LaunchedEffect(air.atMs) {
-        if (tappedAir?.monitorId != null) tappedAir = air.stations?.firstOrNull { it.id == tappedAir?.id }
+    LaunchedEffect(air.stations) {
+        tappedAir?.let { selected -> tappedAir = air.stations?.firstOrNull { it.id == selected.id } }
     }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
