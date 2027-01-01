@@ -332,7 +332,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(servedRegion.value.bounds, 0, animate = false)
+                else controller.fitOverview()
                 mapReady(controller)
             }
 
@@ -390,7 +390,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 zoom = camera.zoom
                 view = controller.visibleBounds
                 photoArea = streetArea(controller.center, camera.zoom)
-                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0)
+                vm.onViewChanged(controller.center, camera.zoom, controller.visibleBounds, camera.tilt > 0, controller.showingOverview)
             }
         }
     }
@@ -1199,7 +1199,8 @@ private fun MapEffects(
     LaunchedEffect(c, navigating) {
         if (!navigating) {
             val preview = ui.route?.takeIf { wasNavigating && ui.panel == Panel.DIRECTIONS }
-            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true) else c.resetNorth()
+            if (preview != null) c.fit(bboxOf(preview.shape), margin, routePreview = true)
+            else if (!c.showingOverview) c.resetNorth()
         }
         wasNavigating = navigating
     }
@@ -1275,6 +1276,8 @@ private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fi
     }
 }
 
+private fun MapController.fitOverview() = fit(servedRegion.value.bounds, 0, animate = false, overview = true)
+
 /** Runs the view model's one-off camera moves on the map. */
 @Composable
 private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
@@ -1286,9 +1289,10 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
                 is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
+                CameraCommand.Overview -> c.fitOverview()
                 is CameraCommand.Fit -> {
                     val ui = vm.ui.value
-                    c.fit(command.box, margin, command.animate, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
+                    c.fit(command.box, margin, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
                 }
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)

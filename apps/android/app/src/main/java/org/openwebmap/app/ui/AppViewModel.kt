@@ -122,7 +122,6 @@ import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.OutsideRegion
-import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
@@ -138,6 +137,7 @@ import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.ListedKind
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.mediaQuery
+import org.openwebmap.app.core.model.AREA_MIN_ZOOM
 import org.openwebmap.app.core.model.movedAway
 import org.openwebmap.app.core.model.Cuisine
 import org.openwebmap.app.core.model.CarFuel
@@ -926,7 +926,8 @@ sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
     /** There at once: no views on the way (leaving a watched sharer's area). */
     data class JumpTo(val at: LngLat, val zoom: Double) : CameraCommand
-    data class Fit(val box: BBox, val animate: Boolean = true) : CameraCommand
+    data class Fit(val box: BBox) : CameraCommand
+    data object Overview : CameraCommand
     data object ResetNorth : CameraCommand
     data class ZoomBy(val delta: Double) : CameraCommand
     /** Into the part of the map the panels leave free, if it isn't (a place tapped on the map). */
@@ -1104,7 +1105,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val events: StateFlow<List<TrafficEvent>> = trafficFeed.events
 
     /** Where the map looks, for location-biased search (set by the map as it moves). */
-    private var viewCenter: LngLat? = null
+    internal var viewCenter: LngLat? = null
+        private set
     private var viewZoom = 6.0
     private var viewTilted = false
     private var viewBounds: BBox? = null
@@ -1492,13 +1494,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox, tilted: Boolean = false) {
+    fun onViewChanged(center: LngLat, zoom: Double, bounds: BBox, tilted: Boolean = false, overview: Boolean = false) {
         viewCenter = center
         viewZoom = zoom
         viewTilted = tilted
         // where a move of the user's ended: "Search this area" a few streets from where the list
         // searched (also while it loads; our own moves, fitting the results, don't count)
-        if (movedByUser) {
+        // With no list yet, zoom buttons and "Show my location" can choose an area too.
+        if (movedByUser || (_ui.value.panel == Panel.CATEGORY && categoryCenter == null)) {
             movedByUser = false
             val moved = movedAway(categoryCenter?.first, center, zoom)
             _ui.update { if (it.panel == Panel.CATEGORY && it.categoryMoved != moved) it.copy(categoryMoved = moved) else it }
@@ -1509,7 +1512,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshImagery()
         // (not a place of the timeline's past, nor a watched sharer's: where the app opens next
         // time, and goes to a new phone)
-        if (_ui.value.panel != Panel.TIMELINE && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
+        // Keep the opening fit out of the saved views. On relaunch it still isn't a chosen area.
+        if (!overview && _ui.value.panel != Panel.TIMELINE && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         // Remember the user's view even offline, but never a sharer's: enabling traffic asks
         // about the last view right away.
         if (_ui.value.liveView == null) trafficFeed.onView(bounds, zoom)
@@ -1678,9 +1682,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // a link that started the app comes before the map's first view: it opens (about) where
         // OwmScreen puts it, the saved camera or all the countries
         if (_ui.value.liveView == null) {
-            beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
-                ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(servedRegion.value.bounds, animate = false)
+            beforeLive = prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
+                ?: CameraCommand.Overview
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
@@ -1824,10 +1827,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Where a search or a category looks, and how closely: the place of `near`, else the user
      * while they are on the visible map, else the middle of the map (`searchPivot`).
      */
-    private fun searchCenter(near: Place?): Pair<LngLat?, Double> {
+    private fun searchCenter(near: Place?, fallback: LngLat? = viewCenter): Pair<LngLat?, Double> {
         if (near != null) return near.lngLat to max(viewZoom, 14.0)
         val position = c.location.anyFix()?.takeIf { it.ageMs() <= PIVOT_POSITION_MAX_AGE_MS }?.lngLat
-        return searchPivot(viewCenter, viewBounds, position) to viewZoom
+        return searchPivot(fallback, viewBounds, position) to viewZoom
     }
 
     /**
@@ -2673,17 +2676,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // told (web: CategoryPanel's `isViewingLive`); around the own position, however old, or
         // no list
         val watching = _ui.value.liveView != null && near == null
-        val (at, zoom) = if (watching) c.location.anyFix()?.lngLat to viewZoom else searchCenter(near)
-        val center = at ?: run {
-            if (watching) _notices.trySend(Notice.NO_LOCATION)
+        // A recent position still counts on the opening map. Its arbitrary middle doesn't.
+        val fallback = if (prefs.value.camera == null && viewZoom < AREA_MIN_ZOOM) null else viewCenter
+        val (center, zoom) = if (watching) c.location.anyFix()?.lngLat to viewZoom else searchCenter(near, fallback)
+        if (watching && center == null) {
+            _notices.trySend(Notice.NO_LOCATION)
             return
         }
-        categoryCenter = center to zoom
+        categoryJob?.cancel()
+        categoryCenter = center?.let { it to zoom }
         areaFrom = null
         val categories = (listOf(category) + also).distinct()
         _ui.update {
             it.copy(
-                categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near,
+                categories = categories, categoryPlaces = emptyList(), categoryAt = null, near = near,
+                categoryLoad = if (center == null) Load.IDLE else Load.LOADING,
                 categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
                 nearbyAsk = ask, nearbyHours = when {
                     ask == null -> it.nearbyHours
@@ -2693,7 +2700,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             )
         }
         push(Panel.CATEGORY)
-        loadCategory(categories, near, center, zoom, fit = true)
+        if (center != null) loadCategory(categories, near, center, zoom, fit = true)
     }
 
     /**
@@ -2748,7 +2755,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A search answered entirely on the phone still describes this area after a server change. */
     private fun UiState.withoutServerList(): UiState {
-        if (Panel.CATEGORY !in stack || categories.isEmpty() || (categoryLoad == Load.DONE && categoryFromPhone)) return this
+        if (Panel.CATEGORY !in stack || categoryLoad == Load.IDLE || categories.isEmpty() || (categoryLoad == Load.DONE && categoryFromPhone)) return this
         return copy(
             categoryLoad = Load.ERROR, categoryPlaces = emptyList(), categoryFromPhone = false,
             categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
@@ -4570,10 +4577,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val timelineResumes: Boolean get() = c.timeline.hasBackgroundAccess()
 
     /** The view before the timeline showed a day: back there when it closes (not saved meanwhile). */
-    private var beforeTimeline: Pair<LngLat, Double>? = null
+    private var beforeTimeline: CameraCommand? = null
 
     fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
-        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let { it to viewZoom }
+        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let {
+            if (prefs.value.camera == null && _ui.value.liveView == null) CameraCommand.Overview else CameraCommand.FlyTo(it, viewZoom)
+        }
         _ui.update { it.copy(timeline = TimelineDay(day)) }
         push(Panel.TIMELINE)
         loadTimeline(fit = true)
@@ -4583,7 +4592,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun leaveTimeline() {
         timelineJob?.cancel()
         setSketch("timeline", emptyList())
-        beforeTimeline?.let { (at, zoom) -> _camera.trySend(CameraCommand.FlyTo(at, zoom)) }
+        beforeTimeline?.let { _camera.trySend(it) }
         beforeTimeline = null
     }
 

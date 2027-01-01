@@ -1122,7 +1122,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
         // around what: a place (and the distances from it), or where the map looks
         val near = ui.near
         // (no category chosen: the title says "Nearby" already)
-        if (near != null || ui.categories.isNotEmpty()) Text(
+        if (ui.categoryLoad != Load.IDLE && (near != null || ui.categories.isNotEmpty())) Text(
             if (near != null) nearbyTitle(near) else stringResource(R.string.nearby),
             Modifier.padding(start = 56.dp, end = 16.dp).testTag("categoryNear"),
             style = MaterialTheme.typography.bodyMedium,
@@ -1141,7 +1141,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                 shown.isEmpty() -> StatusRow(stringResource(if (ui.nearbyHours != null) R.string.noKnownOpen else R.string.noneInView))
                 ui.categoryFromPhone -> OfflineHint()
             }
-            Load.IDLE -> Unit
+            Load.IDLE -> if (!ui.categoryMoved) StatusRow(stringResource(R.string.nearbyZoomIn))
         }
         CategoryFilters(vm, ui, base)
         // words of the search OpenStreetMap can't answer ("cheap"): said, not ignored
@@ -1279,6 +1279,7 @@ private fun CategoryFilters(vm: AppViewModel, ui: UiState, base: List<Place>) {
                 Text(stringResource(R.string.searchThisArea), Modifier.padding(start = 8.dp))
             }
         }
+        if (ui.categoryLoad == Load.IDLE) return@Column
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -2264,6 +2264,10 @@ class MapController(
      */
     private var intent: ((animate: Boolean) -> Unit)? = null
 
+    // A resize can repeat the initial fit. A gesture or another camera target replaces it.
+    private var overviewFit: ((Boolean) -> Unit)? = null
+    val showingOverview: Boolean get() = intent != null && intent === overviewFit
+
     /** After browsing turns, restore the route fit (including a fit still animating) or the user's own view. */
     fun saveView(): () -> Unit {
         val previous = intent
@@ -2326,6 +2330,8 @@ class MapController(
             val inside = p.x >= l + margin && p.x <= w - r - margin && p.y >= t + margin && p.y <= h - b - margin
             if (!inside && w > 0 && h > 0) move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)), 350)
         }
+        // Making room for a tapped pin doesn't choose a search area.
+        if (showingOverview) overviewFit = go
         intent = go
         go(true)
     }
@@ -2369,7 +2375,7 @@ class MapController(
     }
 
     /** Fits a box into the part of the map the panels leave free, with a margin. */
-    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0, routePreview: Boolean = false) {
+    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0, routePreview: Boolean = false, overview: Boolean = false) {
         // a point (or nearly): fitting it would zoom all the way in
         if (box.east - box.west < 1e-5 && box.north - box.south < 1e-5) {
             flyTo(LngLat(box.west, box.south), maxZoom)
@@ -2394,6 +2400,7 @@ class MapController(
                 )
             }
         }
+        if (overview) overviewFit = go
         intent = go
         go(animate)
     }

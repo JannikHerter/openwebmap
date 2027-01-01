@@ -635,6 +635,7 @@
     <string name="nearbyPhotoCredit">Foto\'s: Wikimedia Commons · makers en licenties</string>
     <string name="filterFree">Gratis toegang</string>
     <string name="nearby">In de buurt</string>
+    <string name="nearbyZoomIn">Zoom in op het gebied waarin je wilt zoeken.</string>
     <string name="nearbyPlace">In de buurt van %1$s</string>
     <string name="nearbyPin">In de buurt van de gemarkeerde locatie</string>
     <string name="open24h">24 uur open</string>
