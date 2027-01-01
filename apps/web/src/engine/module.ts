@@ -24,6 +24,8 @@ export class Module {
   /** Undefined until `load` has finished. */
   loaded: Core | undefined;
   private loading: Promise<Core> | undefined;
+  /** The download, until it is opened. */
+  private file: Promise<ArrayBuffer> | undefined;
   private readonly url: string;
 
   constructor(url: string) {
@@ -45,10 +47,31 @@ export class Module {
     return this.loading;
   }
 
+  /**
+   * Only downloads it, for a `load` that comes soon: opening it takes the page's time, and holds up
+   * what is about to be shown.
+   */
+  prepare() {
+    if (!this.loading) this.download().catch(() => {});
+  }
+
   private async start(): Promise<Core> {
-    const response = await fetch(this.url, { signal: AbortSignal.timeout(LOAD_MS) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return this.open(await response.arrayBuffer());
+    const file = await this.download();
+    this.file = undefined;
+    return this.open(file);
+  }
+
+  private download(): Promise<ArrayBuffer> {
+    const get = async () => {
+      const response = await fetch(this.url, { signal: AbortSignal.timeout(LOAD_MS) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.arrayBuffer();
+    };
+    this.file ??= get().catch((error) => {
+      this.file = undefined;
+      throw error;
+    });
+    return this.file;
   }
 
   /** From its bytes (a script reads them from the disk). */
