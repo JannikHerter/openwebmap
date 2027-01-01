@@ -1,0 +1,44 @@
+@media (width < 768px) {
+  /* mapPadding centres the turn 32px below the middle of the visible map
+     (80px above, 16px below). Stop 16px short of the centre of the marker.
+     Resizing the sheet would reset a pan or zoom. */
+  .view-directions:has(.directions-panel:not(.collapsed) > .turn-preview):has(.offline-notice):not(
+    :has(.map-failed, .measure-bar)
+  ) {
+    --turn-top: max(8px, env(safe-area-inset-top));
+    --turn-room: calc((100dvh - var(--sheet-h)) / 2 + 16px - var(--turn-top));
+
+    .offline-notice {
+      inset-block-start: var(--turn-top);
+      inset-inline: 8px var(--controls-space);
+      margin-inline: auto;
+      inline-size: auto;
+      transform: none;
+      max-block-size: var(--turn-notice, var(--turn-room));
+      overflow-y: auto;
+    }
+
+    /* A failed traffic refresh adds a Retry card. Give the layer controls
+       at least half the room above the turn and let each area scroll. */
+    &:has(.layer-stack :is(.radar-bar, .legend-folded)) {
+      --turn-notice: min(6rem, (var(--turn-room) - 4px) / 2);
+
+      .layer-stack {
+        inset-block: calc(var(--turn-top) + var(--turn-notice) + 4px) auto;
+        max-block-size: calc(var(--turn-room) - var(--turn-notice) - 4px);
+      }
+
+      .offline-notice,
+      .traffic-alert {
+        padding-block: 3px;
+        line-height: 1.25;
+      }
+
+      .traffic-alert {
+        align-items: flex-start;
+        padding-inline: 6px;
+        column-gap: 4px;
+      }
+    }
+  }
+}

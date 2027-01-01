@@ -6,7 +6,7 @@ import { expect, test } from "./fixtures.ts";
  * The rest: src/embed/embedPage.app.test.ts, src/ui/embedDialog.app.test.ts.
  */
 
-test("embed: a route across the region fits the default frame, and asks nobody else", {
+test("embed: a route across the region fits clear of the controls, and asks nobody else", {
   tag: "@desktop",
 }, async ({ page, baseURL, context }) => {
   await page.setViewportSize({ width: 600, height: 450 });
@@ -20,28 +20,54 @@ test("embed: a route across the region fits the default frame, and asks nobody e
     if (/^(data|blob):/.test(url)) return;
     if (!url.startsWith(origin) || url.includes("/api/")) requests.push(url);
   });
-  // Flensburg → Konstanz, the region's longest drive
+  // Konstanz → Flensburg. The northern pin points down from under the title if only
+  // the coordinates of the route, not the markers themselves, fit the frame.
   const shape = encodePolyline(
     [
-      [9.4369, 54.7937],
-      [9.9937, 53.5511],
-      [8.6821, 50.1109],
       [9.1829, 47.6779],
+      [8.6821, 50.1109],
+      [9.9937, 53.5511],
+      [9.4369, 54.7937],
     ],
     5,
   );
-  await page.goto(`/embed?dir=9.4369,54.7937;9.1829,47.6779&mode=auto&shape=${shape}`);
+  const query = new URLSearchParams({
+    dir: "9.1829,47.6779;9.4369,54.7937",
+    names: "Konstanz Hauptbahnhof|Flensburg Hauptbahnhof",
+    mode: "auto",
+    shape,
+  });
+  await page.goto(`/embed?${query}`);
   await expect(page.locator(".embed-map[data-ready][data-route=drawn]")).toBeAttached({
     timeout: 30_000,
   });
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
-  await expect(page.locator(".maplibregl-ctrl-attrib")).toContainText("OpenStreetMap");
-  for (const marker of [".marker.start", ".marker.pin.end"]) {
-    const box = await page.locator(marker).boundingBox();
-    expect(box, marker).not.toBeNull();
-    expect(box?.y ?? -1, marker).toBeGreaterThanOrEqual(0);
-    expect((box?.y ?? 0) + (box?.height ?? 0), marker).toBeLessThanOrEqual(450);
-  }
+  const credits = page.locator(".maplibregl-ctrl-attrib-inner");
+  await expect(credits).toContainText("OpenStreetMap");
+  await expect(credits).toBeVisible();
+  await expect(page.locator(".embed-title")).toBeVisible();
+  const markers = page.locator(".marker.start, .marker.pin.end");
+  await expect(markers).toHaveCount(2);
+  const obscured = () =>
+    markers.evaluateAll((pins) => {
+      const controls = document.querySelectorAll(".embed-card, .maplibregl-ctrl");
+      return pins
+        .filter((pin) => {
+          const p = pin.getBoundingClientRect();
+          if (p.left < 0 || p.right > innerWidth || p.top < 0 || p.bottom > innerHeight)
+            return true;
+          return Array.from(controls).some((control) => {
+            const c = control.getBoundingClientRect();
+            return p.left < c.right && p.right > c.left && p.top < c.bottom && p.bottom > c.top;
+          });
+        })
+        .map((pin) => pin.className);
+    });
+  expect(await obscured()).toEqual([]);
+  // The dialog also resizes its live preview. At the smallest custom size the credits wrap.
+  await page.setViewportSize({ width: 150, height: 150 });
+  await expect.poll(obscured).toEqual([]);
+  await expect(credits).toBeVisible();
 
   expect(await context.cookies()).toEqual([]);
   // (only what playwright.config.ts put there for the app)

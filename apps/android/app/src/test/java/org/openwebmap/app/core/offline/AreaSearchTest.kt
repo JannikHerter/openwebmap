@@ -59,6 +59,8 @@ class AreaSearchTest {
         assertEquals("München Hauptbahnhof", geocoder.find("Muenchen Hbf", square).places.single().name)
         // A short form of Frankfurt am Main, ahead of the hotel named after the station.
         assertEquals("Frankfurt (Main) Hauptbahnhof", geocoder.find("Frankfurt Hauptbahnhof", square).places.first().name)
+        val stations = listOf("q" to "Munich", "osm_tag" to "railway:station", "osm_tag" to "place:city")
+        assertEquals(503, search.get("/api/search/api", stations).status)
         assertEquals(503, search.get("/api/search/api", listOf("q" to "Unknown")).status)
         installed = emptyList()
         assertFalse(search.answersOnPhone())

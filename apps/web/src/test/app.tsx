@@ -126,7 +126,7 @@ export interface AppOptions {
   /** The phone's layout (what the app decides from the width, not CSS). */
   mobile?: boolean;
   /** Where the device is, a browser error, or `null` for no answer. Default: Berlin. */
-  position?: [number, number] | "denied" | "timeout" | null;
+  position?: [number, number] | "denied" | "unavailable" | "timeout" | null;
   /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
   now?: number | string;
   /** The device's time zone ("Europe/Berlin"). Default: the machine's. */
@@ -338,9 +338,9 @@ function stubDevice(start: AppOptions["position"]) {
   >();
   const listen = (success: PositionCallback, failure?: PositionErrorCallback | null) => {
     return (at: AppOptions["position"], fixed?: GeolocationPosition) => {
-      if (at === "denied" || at === "timeout")
+      if (typeof at === "string")
         failure?.({
-          code: at === "denied" ? 1 : 3,
+          code: { denied: 1, unavailable: 2, timeout: 3 }[at],
           PERMISSION_DENIED: 1,
           POSITION_UNAVAILABLE: 2,
           TIMEOUT: 3,

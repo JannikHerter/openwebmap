@@ -12,7 +12,7 @@ test("a request grows at any value", () => {
       else w[last](7);
       w.i32(-5);
       const bytes = w.bytes();
-      const r = new Reader(bytes);
+      const r = new Reader(new DataView(bytes.buffer, bytes.byteOffset, bytes.length));
       // (compared once: an expect per byte takes seconds on a busy machine)
       expect(filler.map(() => r.u8())).toEqual(filler);
       if (last === "u8") expect(r.u8()).toBe(7);
@@ -23,4 +23,36 @@ test("a request grows at any value", () => {
       expect(r.i32()).toBe(-5);
     }
   }
+});
+
+test("a text is written the same way, short or long", () => {
+  const texts = [
+    "",
+    "Mo-Fr 08:00-18:00",
+    "Straße",
+    "Ąą",
+    "24/7 – täglich",
+    "🚲",
+    "\ud800",
+    "ü".repeat(63),
+  ];
+  for (const text of [...texts, ...texts.map((text) => text.padEnd(70, "x"))]) {
+    const w = new Writer();
+    w.text(text);
+    w.u8(9);
+    const bytes = new TextEncoder().encode(text);
+    const length = new Uint8Array(new Int32Array([bytes.length]).buffer);
+    expect([...w.bytes()], text).toEqual([...length, ...bytes, 9]);
+  }
+});
+
+test("a request begun before another is finished has memory of its own", () => {
+  new Writer().bytes(); // (leaves its memory for the next one)
+  const outer = new Writer();
+  outer.u8(1);
+  const inner = new Writer();
+  inner.u8(2);
+  expect([...inner.bytes()]).toEqual([2]);
+  outer.u8(3);
+  expect([...outer.bytes()]).toEqual([1, 3]);
 });

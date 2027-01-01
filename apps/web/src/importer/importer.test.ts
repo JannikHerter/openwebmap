@@ -414,6 +414,58 @@ describe("what is saved", () => {
     expect(mergePlaces(saved, imported).saved).toEqual([{ ...saved[0], list: "Food" }]);
   });
 
+  it("uses the first saved match within 30 m, even across a latitude boundary", () => {
+    const name = "Café West";
+    const osm = { type: "node", id: 7 } as const;
+    const saved: SavedPlace[] = [
+      { id: "far", name, lngLat: [6.5, 50.50027] }, // just over 30 m
+      { id: "other", name: "Café East", lngLat: [6.5, 50.5] },
+      { id: "N7", name: "CAFÉ-WEST", lngLat: [6.5, 50.500269], osm },
+      { id: "tie", name, lngLat: [6.5, 50.499731] },
+      { id: "closer", name, lngLat: [6.5, 50.5] },
+    ];
+    const imported = toSaved(
+      [
+        item(name),
+        item(name, { approximate: true }),
+        item(name, { extra: { osm: { type: "way", id: 8 } } }),
+        item(name, { extra: { tags: { "overture:id": "a1" } } }),
+      ],
+      saved,
+    );
+    expect(imported[0]).toEqual({ id: "N7", name, lngLat: [6.5, 50.5], osm });
+    expect(imported.map((p) => p.id)).toEqual([
+      "N7",
+      "pin:6.500000,50.500000",
+      "w8",
+      "overture:a1",
+    ]);
+  });
+
+  it("does not scan every saved place for every pin in a second export", () => {
+    let reads = 0;
+    const at = (i: number): [number, number] => [
+      6 + Math.floor(i / 100) / 100,
+      50 + (i % 100) / 1000,
+    ];
+    const saved = Array.from({ length: 1500 }, (_, i) => ({
+      id: `N${i}`,
+      name: "Water",
+      get lngLat() {
+        reads++;
+        return at(i);
+      },
+    }));
+    toSaved([item("Water", { approximate: true })], saved);
+    expect(reads).toBe(0);
+    const pins = Array.from({ length: 1000 }, (_, i) => item("Water", { lngLat: at(1000 + i) }));
+    const imported = toSaved(pins, saved);
+    expect(imported[0]?.id).toBe("N1000");
+    expect(imported[999]?.id).toBe("pin:6.190000,50.099000");
+    // At most 15 water points per latitude, read once for indexing and twice per candidate.
+    expect(reads).toBeLessThanOrEqual(saved.length + 2 * 15 * pins.length);
+  });
+
   it("is a place of its own next to one of another name that is saved at the same spot", () => {
     const saved: SavedPlace[] = [
       { id: "pin:6.500000,50.500000", name: "Muster GmbH", lngLat: [6.5, 50.5] },

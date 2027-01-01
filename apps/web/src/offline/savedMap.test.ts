@@ -15,6 +15,7 @@ vi.mock("../map/pmtiles.ts", async (original) => ({
 }));
 
 const ARCHIVE = "https://owm.test/tiles/basemap.pmtiles";
+const GLYPHS = "https://owm.test/map-assets/fonts/Noto Sans Regular/512-767.pbf";
 let tell: (data: { archive: string; saved?: string }) => void;
 let server: () => Promise<Response>;
 let savedMap: typeof import("./savedMap.ts");
@@ -120,7 +121,11 @@ it("replaces it too when the server answers before there is a map", async () => 
 
 /** The saved areas: the version each cache holds. The list changes in this tab or another one. */
 async function saved(areas: Record<string, string>, here = true, key = "offline-areas") {
-  const list = Object.keys(areas).map((cacheId, i) => ({ id: `area ${i}`, cacheId }));
+  const list = Object.keys(areas).map((cacheId, i) => ({
+    id: `area ${i}`,
+    cacheId,
+    bbox: [26, 44.38, 26.19, 44.48],
+  }));
   vi.stubGlobal("localStorage", { getItem: () => JSON.stringify(list) });
   vi.stubGlobal("caches", {
     match: async (_: string, { cacheName }: { cacheName: string }) =>
@@ -133,6 +138,52 @@ async function saved(areas: Record<string, string>, here = true, key = "offline-
   );
   await vi.advanceTimersByTimeAsync(0);
 }
+
+it("only bounds the wait for labels over a saved area or in its preview", async () => {
+  const { map } = fakeMap();
+  const intersects = vi.fn(() => false);
+  Object.assign(map, { getBounds: () => ({ intersects }) });
+  savedMap.trackSavedMap(map);
+  const glyph = () => savedMap.glyphRequest(GLYPHS, "Glyphs");
+  expect(glyph()).toBeUndefined();
+  await saved({ one: '"a"' });
+  expect(glyph()).toBeUndefined();
+  expect(intersects).toHaveBeenCalledWith([26, 44.38, 26.19, 44.48]);
+  const preview = savedMap.glyphRequest(GLYPHS, "Glyphs", true);
+  expect(preview).toBeDefined();
+  intersects.mockReturnValue(true);
+  expect(glyph()).toEqual(preview);
+  expect(savedMap.glyphRequest(ARCHIVE, "Tile")).toBeUndefined();
+  await saved({});
+  expect(glyph()).toBeUndefined();
+});
+
+it("lets MapLibre draw locally if a new street label's glyph range stalls", async () => {
+  const request = savedMap.glyphRequest(GLYPHS, "Glyphs", true);
+  if (!request) throw new Error("no glyph request");
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+  try {
+    vi.mocked(fetch).mockImplementationOnce(async (_, init) => {
+      const { signal } = init ?? {};
+      if (!signal) throw new Error("no deadline");
+      return new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    const waiting = savedMap.readGlyph(request, new AbortController());
+    expect(fetch).toHaveBeenCalledWith(GLYPHS, expect.anything());
+    expect(timeout).toHaveBeenCalledWith(1000);
+    deadline.abort();
+    await expect(waiting).rejects.toBe(deadline.signal.reason);
+  } finally {
+    timeout.mockRestore();
+  }
+  // Same URL as the service worker's saved copy. A response still draws in Noto.
+  server = async () => new Response("glyphs");
+  const result = await savedMap.readGlyph(request, new AbortController());
+  expect(result.data).toEqual(new TextEncoder().encode("glyphs").buffer);
+});
 
 it("gives slow live tiles time to replace the saved ones before racing again", async () => {
   await saved({ one: '"b"', two: '"a"' });

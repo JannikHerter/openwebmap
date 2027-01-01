@@ -9,12 +9,14 @@ import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SAVED_MATCH_M
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.cleanName
+import org.openwebmap.app.core.model.listsForPlace
 import org.openwebmap.app.core.model.sameName
 import org.openwebmap.app.core.model.withLists
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureTagsFromRef
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
 
 /*
  * What every importer reads a file into, a port of the web app's importer/item.ts. Files are
@@ -107,6 +109,7 @@ internal fun makeItem(
  */
 internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -> String?): Extra {
     val osm = OSM_REF.find(get("osm").orEmpty())
+    val lists = (listOf(get("list")) + moreLists).mapNotNull { it?.let(::cleanName)?.ifEmpty { null } }
     val label = when (get("label")) {
         "home" -> PlaceLabel.HOME
         "work" -> PlaceLabel.WORK
@@ -117,10 +120,24 @@ internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -
         osmType = osm?.let { OSM_TYPES.getValue(it.groupValues[1]) },
         osmId = osm?.groupValues?.get(2)?.toLong(),
         tags = if (osm == null) overtureTagsFromRef(get("overture")).orEmpty() else emptyMap(),
-        lists = (listOf(get("list")) + moreLists).mapNotNull { it?.let(::cleanName)?.ifEmpty { null } },
+        lists = listsForPlace(lists),
         label = label,
         ownLabel = get("ownLabel")?.takeIf { label == null }?.let { cleanName(it, MAX_OWN_LABEL) }?.ifEmpty { null },
     )
+}
+
+/** A degree of latitude is over 100 km. A match can be at most one band away. */
+private const val BAND_DEG = SAVED_MATCH_M / 100_000
+private fun band(at: LngLat) = floor(at.lat / BAND_DEG).toInt()
+
+/** Include neighbours here so each band's candidates stay in saved order. */
+private fun byLatitude(saved: List<SavedPlace>): Map<Int, List<Place>> {
+    val nearby = HashMap<Int, MutableList<Place>>()
+    for ((place) in saved) {
+        val row = band(place.lngLat)
+        for (key in row - 1..row + 1) nearby.getOrPut(key) { mutableListOf() }.add(place)
+    }
+    return nearby
 }
 
 /**
@@ -129,19 +146,25 @@ internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -
  */
 fun toSaved(items: List<ImportItem>, saved: List<SavedPlace> = emptyList()): List<SavedPlace> {
     val names = saved.associateTo(HashMap()) { it.place.id to it.place.name }
+    val nearby = lazy(LazyThreadSafetyMode.NONE) { byLatitude(saved) }
     return items.mapNotNull { item ->
         val extra = item.extra
         val at = item.lngLat
         val place = when {
             item.found != null -> item.found
             at == null -> return@mapNotNull null
-            else -> placeOf(item, at, names, saved)
+            else -> placeOf(item, at, names, nearby)
         }
         SavedPlace(place, extra.label, extra.note, ownLabel = extra.ownLabel.takeIf { extra.label == null }).withLists(extra.lists)
     }
 }
 
-private fun placeOf(item: ImportItem, at: LngLat, names: HashMap<String, String>, saved: List<SavedPlace>): Place {
+private fun placeOf(
+    item: ImportItem,
+    at: LngLat,
+    names: HashMap<String, String>,
+    nearby: Lazy<Map<Int, List<Place>>>,
+): Place {
     val extra = item.extra
     val known = osmRef(extra.osmType, extra.osmId) ?: extra.tags[OVERTURE_ID]?.let { "overture:$it" }
     val pin = "pin:${fixed(at.lon, 6)},${fixed(at.lat, 6)}"
@@ -160,10 +183,9 @@ private fun placeOf(item: ImportItem, at: LngLat, names: HashMap<String, String>
     val other = names[pin]
     val id = if (other != null && other != item.name) "$pin:${item.name}" else pin
     names[id] = item.name
-    val same = if (item.approximate) null else saved.firstOrNull { isAt(it.place, item.name, at) }?.place
+    val same = if (item.approximate) null else nearby.value[band(at)]?.firstOrNull { isAt(it, item.name, at) }
     return if (same == null) place.copy(id = id) else place.copy(id = same.id, osmType = same.osmType, osmId = same.osmId)
 }
 
-/** (the latitude first: thousands of places are compared with thousands) */
 private fun isAt(p: Place, name: String, at: LngLat) =
-    abs(p.lngLat.lat - at.lat) < 0.001 && distanceM(p.lngLat, at) < SAVED_MATCH_M && sameName(p.name, name)
+    abs(p.lngLat.lat - at.lat) < BAND_DEG && distanceM(p.lngLat, at) < SAVED_MATCH_M && sameName(p.name, name)

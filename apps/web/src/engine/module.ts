@@ -52,36 +52,49 @@ export class Module {
   }
 
   /** From its bytes (a script reads them from the disk). */
-  async open(bytes: BufferSource): Promise<Core> {
-    const { instance } = await WebAssembly.instantiate(bytes, {});
+  async open(module: BufferSource): Promise<Core> {
+    const { instance } = await WebAssembly.instantiate(module, {});
     const wasm = instance.exports as unknown as Exports;
 
-    /** Calls with a copy of the bytes in the module's memory. */
-    function having<T>(bytes: Uint8Array, call: (at: number, length: number) => T): T {
-      const at = wasm.owm_alloc(bytes.length);
-      if (!at) throw new Error("no memory left for the shared code");
-      new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
-      const result = call(at, bytes.length);
-      wasm.owm_dealloc(at, bytes.length);
-      return result;
-    }
+    /** The names of the questions as bytes. */
+    const kinds = new Map<string, Uint8Array>();
+    const nameOf = (kind: string) => {
+      const name = kinds.get(kind) ?? utf8.encode(kind);
+      kinds.set(kind, name);
+      return name;
+    };
+
+    let bytes = new Uint8Array(wasm.memory.buffer);
+    let view = new DataView(wasm.memory.buffer);
+    /** After a call: memory that grew is a new buffer, and the old one is empty. */
+    const look = () => {
+      if (bytes.length) return;
+      bytes = new Uint8Array(wasm.memory.buffer);
+      view = new DataView(wasm.memory.buffer);
+    };
 
     return {
       call: (kind, request) => {
         try {
-          return having(utf8.encode(kind), (kind, kindLength) =>
-            having(request, (at, length) =>
-              // where the answer is: two numbers
-              having(new Uint8Array(8), (out) => {
-                if (!wasm.owm_call(kind, kindLength, at, length, out))
-                  throw new Error("the shared code doesn't understand the request");
-                const [answer = 0, size = 0] = new Uint32Array(wasm.memory.buffer, out, 2);
-                const bytes = new Uint8Array(wasm.memory.buffer, answer, size).slice();
-                wasm.owm_dealloc(answer, size);
-                return new Reader(bytes);
-              }),
-            ),
-          );
+          const name = nameOf(kind);
+          // One piece of memory for all: where the answer is (two numbers), the name, the request. None is
+          // kept for the next call: engine/crates/owm-ffi/src/arena.rs starts over when all is given back.
+          const at = 8 + name.length;
+          const length = at + request.length;
+          const desk = wasm.owm_alloc(length);
+          if (!desk) throw new Error("no memory left for the shared code");
+          look();
+          bytes.set(name, desk + 8);
+          bytes.set(request, desk + at);
+          if (!wasm.owm_call(desk + 8, name.length, desk + at, request.length, desk))
+            throw new Error("the shared code doesn't understand the request");
+          look();
+          const answer = view.getUint32(desk, true);
+          const size = view.getUint32(desk + 4, true);
+          const copy = wasm.memory.buffer.slice(answer, answer + size);
+          wasm.owm_dealloc(answer, size);
+          wasm.owm_dealloc(desk, length);
+          return new Reader(new DataView(copy));
         } catch (error) {
           // A panic leaves its memory as it was: start over with a fresh one.
           this.loading = undefined;

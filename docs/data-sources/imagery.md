@@ -61,7 +61,8 @@ Sentinel-2 (10 m), colour-matched across all borders (`OVERVIEW_SOURCE`, id `eu-
 
 The [ESA WorldCover annual composite](https://esa-worldcover.org/en/data-access) fills the
 gaps in BKG along the Aegean and farther east. It is the **2021 median true-colour image**,
-so recent changes on the ground will be missing. It is used only for the overview. At tile
+so recent changes on the ground will be missing. The overview and the
+[tilted map](#ground-colours-in-3d) use it. At tile
 zooms 8–11, we request tiles that touch the Türkiye box (26–45° E, 35.8–42.2° N) or
 the [shared OSM outlines](../../packages/shared/src/countries.ts) of Armenia or Georgia.
 The whole tile shows even where its centre is across a border. Where the mosaics overlap,
@@ -87,6 +88,23 @@ ESA's requested source note for maps. [Terrascope's terms](https://terrascope.be
 allow use for any lawful purpose provided it does not harm other users or overload the service.
 The three countries share one queue and cache, with at most three concurrent requests
 and four per second on average.
+
+## Ground colours in 3D
+
+The [tilted web map](../map-style.md#tilted-map) requests the current imagery
+with `&ground=1` at tile zooms 15–17. The places service uses the same upstream
+tiles, publisher queues, border handling and cache limits as the Satellite layer.
+Where no photo source covers the tile it crops the Sentinel-2 mosaic from zoom 14.
+At 17 up to 64 tiles share one upstream request. This does not extend the area
+where the Satellite layer offers detailed photos.
+
+`ground.ts` averages 2×2 pixels and groups similar colours into a palette.
+The usual result is a 128×128 PNG. Empty pixels stay transparent. A slightly
+lower alpha on the mosaic tells the renderer that the source cannot distinguish
+individual roofs and trees. A photo the reducer cannot decode, such as a
+progressive JPEG, can pass through unchanged. The derived tiles have their own
+cache keys, separate from the full-size images. The on-screen and print credits
+ask `imagery/sources` for the same coverage with `ground=1`.
 
 ## Sources
 
