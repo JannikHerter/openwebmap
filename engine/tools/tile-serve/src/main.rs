@@ -2,6 +2,7 @@
 //!   tile-serve serve <address:port> <layer>=<file>... [--origin <url>] [--threads n] [--gzip n]
 //!                    [--webp <quality>,<method> | --png <level>]
 //!   tile-serve measure <file> [<archive whose tiles to take>] [<tiles per zoom>]
+//!   tile-serve replay <file> <list>          unpacks the tiles of a list, lines of "zoom/x/y"
 //! An experiment: nothing uses it yet.
 
 mod http;
@@ -16,7 +17,8 @@ use std::path::Path;
 const USAGE: &str =
     "usage: tile-serve serve <address:port> <layer>=<file>... [--origin <url>] [--threads <n>]
                         [--gzip <1-12>] [--webp <quality>,<method> | --png <1-12>]
-       tile-serve measure <file> [<archive whose tiles to take> [<tiles per zoom>]]";
+       tile-serve measure <file> [<archive whose tiles to take> [<tiles per zoom>]]
+       tile-serve replay <file> <list of zoom/x/y>";
 
 fn main() {
     if let Err(e) = run() {
@@ -34,6 +36,17 @@ fn run() -> Result<()> {
             let from = Layer::open(Path::new(rest.first().unwrap_or(file)))?;
             let most = rest.get(1).map_or(Ok(100), |n| n.parse().map_err(|_| USAGE))?;
             measure::measure(&layer, &from.worker().all()?, most)
+        }
+        ["replay", file, list] => {
+            let places: Option<Vec<_>> = std::fs::read_to_string(list)?
+                .lines()
+                .map(|l| {
+                    let mut parts = l.split('/');
+                    let (z, x, y) = (parts.next()?.parse().ok()?, parts.next()?, parts.next()?);
+                    Some((z, x.parse().ok()?, y.parse().ok()?))
+                })
+                .collect();
+            measure::replay(&Layer::open(Path::new(file))?, &places.ok_or("not a list of zoom/x/y")?)
         }
         ["serve", listen, rest @ ..] => {
             let effort = Effort { gzip: 1, image: Image::Png { level: 4 } };

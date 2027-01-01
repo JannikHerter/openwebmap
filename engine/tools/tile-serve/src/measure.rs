@@ -68,6 +68,26 @@ pub fn measure(layer: &Layer, places: &[(u8, u32, u32)], most: usize) -> Result<
     Ok(())
 }
 
+/// Unpacks these tiles one after the other, as an app would that reads the packed file itself: no image in between.
+pub fn replay(layer: &Layer, places: &[(u8, u32, u32)]) -> Result<()> {
+    let mut worker = layer.worker();
+    let mut row = Row::default();
+    for &(z, x, y) in places {
+        let start = cpu();
+        let bytes = match worker.raw(z, x, y)? {
+            Some(Raw::Ready(a)) => a.bytes.len(),
+            Some(Raw::Map(b) | Raw::Terrain(b)) => b.len(),
+            None => 0,
+        };
+        row.add(bytes, cpu() - start);
+    }
+    let all: Duration = row.times.iter().sum();
+    println!("{} tiles, {:.0} ms of CPU for all", places.len(), all.as_secs_f64() * 1e3);
+    println!("                         tiles bytes/tile  CPU ms: mean   middle      95 %");
+    row.print(0, "unpack");
+    Ok(())
+}
+
 fn gzip(level: u8) -> Effort {
     Effort { gzip: level, image: Image::Png { level: 1 } }
 }
