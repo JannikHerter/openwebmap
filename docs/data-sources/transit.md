@@ -2566,7 +2566,13 @@ through one of the station's exits:
   station adds (`extraInside`). Otherwise a bike would seem quicker than it is.
 - **As before:** stops only buses call at, platforms without times, and trips in a wheelchair (the times
   count stairs).
-- **Not yet:** [walks between stops](#walks-between-stops), hikes, and where one gets to in time.
+- **Changes to a stop of another station** take at least the straight line plus the way inside, and
+  [walks between stops](#walks-between-stops) their time plus the way inside (`add_ways_inside` in `nigiri.walks.patch`, which
+  reads the same ways from `station-ways.txt`). Between two stations that both have ways only the longer one counts,
+  because they may be joined below the street. Nothing is added where the other stop is a railway station without ways (it may be
+  the same station in another file), and where the file has its own time for the change. This counts in wheelchair
+  plans too: a way with lifts is seldom quicker.
+- **Not yet:** walks to and from the stops of hikes, and where one gets to in time.
 
 **Who gives times** (files of 2026-12-30, all 550 looked at):
 
@@ -2605,6 +2611,16 @@ Few walks become longer than they really are. Of the 86, this many were longer t
 | more than 3 min | 3 | 2 | 0 | 1 |
 
 51 walks came closer to EFA's time by more than 5 s, 22 moved away from it.
+
+**Changes between stations** (2026-12-30, the whole timetable imported with and without them, 626 trips between random stops in 11
+cities):
+
+- 87,623 of the import's links between stops get longer, and some 7,200 of the 399,096 usable walks between stops by a minute or more.
+- 57 trips arrive later, mostly by 1 to 10 minutes, at most by 20. None is lost, none arrives earlier. Hamburg and Linz don't change.
+- Checked against the official planners (EFA-BW, Wiener Linien) around those trips: of 99 changes that they offer at stations with ways,
+  the import now allows 97. The other two are one change at Berlin's Nollendorfplatz, with 3 minutes here and 2 there. From Stuttgart's
+  light rail to the S-Bahn below the main station the planner needs 5 minutes, as we do now. It was 2.
+- `tt.bin`, the import's memory and the time per search stay the same.
 
 It costs 6.5 MB of memory and up to 25 ms of computing per 30-minute walk in the middle of Paris.
 
