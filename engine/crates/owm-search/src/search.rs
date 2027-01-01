@@ -8,13 +8,12 @@
 //! importance, location bias).
 
 use std::cell::Cell;
-use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 
 use crate::angle::{cos, sin};
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
 use crate::kinds;
+use crate::map::{Entry, HashMap, HashSet};
 use crate::model::{self, Doc, Info, Names};
 use crate::rerank::{self, View};
 use crate::sight::Sight;
@@ -31,6 +30,10 @@ pub enum Target {
     Doc(u32),
     Hn(u64),
 }
+
+/// Whether `debug=1` does anything: not in the browser's module, where nobody asks for it and its texts are
+/// bytes to download. `search-pack ask` has it for the same pack.
+const DEBUG: bool = !cfg!(target_arch = "wasm32");
 
 #[derive(Clone, Debug)]
 pub struct Hit {
@@ -141,7 +144,7 @@ impl ExtraFilter {
         Some(ExtraFilter(alternatives))
     }
 
-    pub fn passes(&self, extra: &std::collections::BTreeMap<String, String>) -> bool {
+    pub fn passes(&self, extra: &Names) -> bool {
         self.0.iter().any(|(key, values)| {
             extra
                 .get(key)
@@ -1001,7 +1004,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let mut more = scored.hits;
             for h in &mut more {
                 h.score -= w.split;
-                if let Some(d) = &mut h.debug {
+                if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                     d.push_str(&format!("; written apart: {sraw:?} - {}", thousandths(w.split)));
                 }
             }
@@ -1105,7 +1108,7 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             let less = w.split - if r.whole { 0.05 } else { 0.0 };
             for mut h in scored.hits {
                 h.score -= less;
-                if let Some(d) = &mut h.debug {
+                if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                     d.push_str(&format!("; in other words: {rraw:?} - {}", thousandths(less)));
                 }
                 // (found as typed too, each word in another of its names: the better counts)
@@ -1969,7 +1972,7 @@ fn score(
             if !ctx
                 .phrases
                 .iter()
-                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| n.contains(ph.as_str()))))
+                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| text::find(n, ph).is_some())))
             {
                 off_phrase.insert(id);
                 continue;
@@ -2104,7 +2107,7 @@ fn score(
                         vw.housenumber = Some(text::norm_phrase(number));
                         // typed with a Latin letter for the Cyrillic or Greek one
                         if let Some(l) = translit::latin(number, "").map(|l| text::norm_phrase(&l))
-                            && qq.contains(&format!(" {l} "))
+                            && text::find(&qq, &format!(" {l} ")).is_some()
                         {
                             vw.housenumber = Some(l);
                         }
@@ -2475,7 +2478,7 @@ fn score(
             let kind = if short && !c.other { w.short_final } else { 0.0 };
             let away = border(c.place, c.lon, c.lat, c.imp) + c.less;
             let s = text + c.called + imp + loc + addr + kind + city - away - if rank >= head { 100.0 + rank as f64 } else { 0.0 };
-            let debug = p.debug.then(|| {
+            let debug = (DEBUG && p.debug).then(|| {
                 let [s, text, rr, imp, loc, addr, away, sel] = [s, text, c.called, imp, loc, addr, away, c.sel].map(thousandths);
                 let home = home_cc.unwrap_or("");
                 format!("score {s} = text {text} + rerank {rr} + importance {imp} + location {loc} + address {addr} - away {away}; home {home}; selection {sel}")
@@ -2515,7 +2518,7 @@ fn street_first(hits: &mut [Hit], before: &town::Before) {
         } else {
             continue;
         }
-        if let Some(d) = &mut h.debug {
+        if let (true, Some(d)) = (DEBUG, &mut h.debug) {
             d.push_str(&format!("; {note}: {}", thousandths(h.score - was)));
         }
     }
@@ -2722,8 +2725,7 @@ fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Re
 
 /// This is one of its names (`typed` is folded).
 fn is_name(names: &Names, typed: &str) -> bool {
-    let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - "));
-    names.map(text::norm_phrase).any(|n| n == typed)
+    model::single(names).into_iter().any(|n| text::norm_phrase(n) == typed)
 }
 
 /// The query has one of these names, but with one letter where the name has two of it, or the other way round.
@@ -2734,8 +2736,9 @@ fn is_doubled(names: &Names, query: &str) -> bool {
         format!(" {} ", s.into_iter().collect::<String>())
     };
     let (typed, typed_once) = (format!(" {query} "), once(query));
-    let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(text::norm_phrase);
-    names.filter(|n| !n.is_empty()).any(|n| !typed.contains(&format!(" {n} ")) && typed_once.contains(&once(&n)))
+    let has = |query: &str, name: &str| text::find(query, name).is_some();
+    let names = model::single(names).into_iter().map(text::norm_phrase);
+    names.filter(|n| !n.is_empty()).any(|n| !has(&typed, &format!(" {n} ")) && has(&typed_once, &once(&n)))
 }
 
 /// How far a house may be from the village typed with it, in km.
@@ -2872,7 +2875,7 @@ fn near_village(
                     .into_iter()
                     .map(|(km, here, mut h)| {
                         let score = best - w.split - 0.05 * km - (most - here);
-                        if let Some(d) = &mut h.debug {
+                        if let (true, Some(d)) = (DEBUG, &mut h.debug) {
                             let (km, more) = (thousandths(km), thousandths(score - h.score));
                             d.push_str(&format!("; {km} km from {}: {more}", village.join(" ")));
                         }
@@ -2919,17 +2922,14 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
     let qq = format!(" {} ", q.norm);
     let own = format!(" {own} ");
     let names: Vec<String> = names.map(|n| format!(" {} ", text::norm_phrase(n))).collect();
-    !names.contains(&qq) && names.iter().any(|n| n != "  " && qq.contains(n) && !own.contains(n))
+    let has = |text: &str, name: &str| text::find(text, name).is_some();
+    !names.contains(&qq) && names.iter().any(|n| n != "  " && has(&qq, n) && !has(&own, n))
 }
 
 /// One of a street's names is in the query (normalized, between spaces) as a whole.
 pub(crate) fn whole_name(names: &Names, query: &str) -> bool {
-    names
-        .values()
-        .flat_map(|n| n.split(';'))
-        .flat_map(|n| n.split(" - "))
-        .map(text::norm_phrase)
-        .any(|n| !n.is_empty() && query.contains(&format!(" {n} ")))
+    let mut names = model::single(names).into_iter().map(text::norm_phrase);
+    names.any(|n| !n.is_empty() && text::find(query, &format!(" {n} ")).is_some())
 }
 
 /// What the query names of a result's address.
@@ -2982,7 +2982,7 @@ fn towns_around(
     let mut named: Vec<String> = Vec::new();
     for t in &info.r {
         let pat = format!(" {t} ");
-        let typed = !t.is_empty() && qq.contains(&pat) && !own.contains(&pat);
+        let typed = !t.is_empty() && text::find(&qq, &pat).is_some() && text::find(&own, &pat).is_none();
         if typed && *t != cc && !pc.iter().flatten().any(|pc| pc == t) && !named.contains(t) {
             named.push(t.clone());
         }

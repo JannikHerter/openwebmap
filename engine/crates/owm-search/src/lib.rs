@@ -21,6 +21,7 @@ pub mod pack;
 pub mod rerank;
 pub mod search;
 mod sight;
+pub mod sorted;
 pub mod text;
 mod town;
 pub mod translit;
@@ -29,4 +30,4 @@ pub mod weights;
 
 pub use index::{Answer, Index};
 pub use owm_store::Stop;
-use owm_store::sort;
+use owm_store::{map, sort};

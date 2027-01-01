@@ -1,0 +1,5 @@
+# Fewer small functions copied to where they are called: 2 kB less with Brotli, and a search takes as long.
+# (opt-level "z" saves 17 kB, but a letter takes a third longer. A build script can't set this flag, so who
+# builds the search with owm-ffi has to pass it. Not for the routing module: nobody has measured that.)
+[target.wasm32-unknown-unknown]
+rustflags = ["-Cllvm-args=-inline-threshold=10"]

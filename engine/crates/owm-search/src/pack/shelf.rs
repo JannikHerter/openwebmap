@@ -7,9 +7,9 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::map::HashMap;
 use crate::sort::sort;
 
 /// A section, where in it, and what was made of it.

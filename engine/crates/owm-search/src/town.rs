@@ -5,9 +5,8 @@
 //! address, so it would come first, and lead to another town. The street in the town typed comes
 //! before such houses.
 
-use std::collections::{HashMap, HashSet};
-
 use crate::index::{Answer, Index};
+use crate::map::{HashMap, HashSet};
 use crate::model::{self, Info, Names};
 use crate::search::{Missing, Target, dist_km, near_extent, others, whole_name};
 use crate::text;
@@ -72,7 +71,7 @@ fn level(word: &str, own: &[&HashSet<String>]) -> Level {
 
 /// A street's names without its former ones, which nobody sees.
 fn today(names: &Names) -> Names {
-    crate::sort::map(names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())))
+    names.iter().filter(|(k, _)| *k != "old").map(|(k, n)| (k.clone(), n.clone())).collect()
 }
 
 /// No short word like an article.
@@ -92,7 +91,7 @@ fn besides(
         let n = text::norm_phrase(n);
         n.split(' ').filter(|x| count(x) && !typed(x)).map(str::to_string).collect()
     };
-    names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+    model::single(names).into_iter().map(words).collect()
 }
 
 /// One of the street's names was typed as a whole, "Hauptstrasse" also as "Hauptstr.": "Wyssbach 9" is a house
@@ -136,7 +135,7 @@ pub fn town_typed(
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {
     let was_typed = |first: &str| typed.iter().flatten().any(|w| first.starts_with(w.as_str()));
-    let names = names.values().flat_map(|n| n.split([';', '/'])).flat_map(|n| n.split(" - "));
+    let names = model::single(names).into_iter().flat_map(|n| n.split('/'));
     let words = names.map(text::words).filter(|n| n.first().is_some_and(|first| was_typed(first)));
     words.flatten().collect()
 }

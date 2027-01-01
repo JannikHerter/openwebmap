@@ -34,13 +34,15 @@
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
 use crate::json;
+use crate::map::{HashMap, HashSet};
 use crate::model::{Meta, Names};
+use crate::sorted::Sorted;
 use crate::text;
 
 const TABLE: &str = include_str!("countries.json");
@@ -89,12 +91,12 @@ pub(crate) fn texts(list: &Value) -> Vec<String> {
     list.as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_string())).collect()
 }
 
-fn table() -> &'static BTreeMap<String, Country> {
-    static T: OnceLock<BTreeMap<String, Country>> = OnceLock::new();
+fn table() -> &'static Sorted<Country> {
+    static T: OnceLock<Sorted<Country>> = OnceLock::new();
     T.get_or_init(|| {
         let table: Value = json::read(TABLE).unwrap_or_default();
         let rows = table.as_object().into_iter().flatten();
-        crate::sort::map(rows.map(|(cc, row)| (cc.clone(), Country::new(row))))
+        rows.map(|(cc, row)| (cc.clone(), Country::new(row))).collect()
     })
 }
 
@@ -113,7 +115,7 @@ impl Words {
         let mut out = Words::default();
         let mut at = 0;
         for w in text::words_folded(&folded, false) {
-            let start = folded[at..].find(w.as_str()).map(|i| at + i).unwrap_or(at);
+            let start = text::find(&folded[at..], &w).map(|i| at + i).unwrap_or(at);
             let gap = &folded[at..start];
             let mut sep = [',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' ');
             // ("ul. Długa": a dot and a space separate words like a space does)
@@ -284,7 +286,7 @@ pub struct Rules {
     quarters: HashSet<String>,
     letters: HashMap<String, Vec<String>>,
     /// `country_words`
-    countries: BTreeMap<String, String>,
+    countries: Sorted<String>,
 }
 
 /// A query rewritten for a second search: its words, and other ways to write some of them.
@@ -345,7 +347,7 @@ impl Rules {
         r
     }
 
-    pub fn with_country_words(self, countries: BTreeMap<String, String>) -> Rules {
+    pub fn with_country_words(self, countries: Sorted<String>) -> Rules {
         Rules { countries, ..self }
     }
 
@@ -671,13 +673,13 @@ pub fn rows(codes: &BTreeSet<String>) -> String {
 pub fn indexed_names(meta: &Meta, cc: &str, names: &Names) -> Names {
     let more = |l: &String| meta.place_languages.contains(l) && !meta.languages.contains(l);
     let indexed = names.iter().filter(|(l, _)| !more(l) || languages(cc).contains(l));
-    crate::sort::map(indexed.map(|(l, n)| (l.clone(), n.clone())))
+    indexed.map(|(l, n)| (l.clone(), n.clone())).collect()
 }
 
 /// The other names of the index's countries, folded, and their codes: "almanya" → "de".
-pub fn country_words(meta: &Meta) -> BTreeMap<String, String> {
+pub fn country_words(meta: &Meta) -> Sorted<String> {
     let mut indexed = HashSet::new();
-    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut out: HashMap<String, String> = HashMap::new();
     let mut unclear = HashSet::new();
     let key = |n: &String| text::words(n).join(" ");
     let countries = || meta.country_codes.iter().filter_map(|cc| Some((cc, meta.countries.get(cc)?)));
@@ -694,8 +696,7 @@ pub fn country_words(meta: &Meta) -> BTreeMap<String, String> {
             }
         }
     }
-    out.retain(|n, _| !unclear.contains(n));
-    out
+    out.into_iter().filter(|(n, _)| !unclear.contains(n)).collect()
 }
 
 /// The languages spoken there, besides the local names' own.
