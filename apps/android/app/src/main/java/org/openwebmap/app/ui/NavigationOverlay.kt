@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -124,6 +125,8 @@ fun BoxScope.NavigationOverlay(
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
     onSearch: () -> Unit = {},
+    /** The answer to "Were you at the bakery?" (`NavState.question`). */
+    onAnswerStop: (Boolean) -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
@@ -169,7 +172,7 @@ fun BoxScope.NavigationOverlay(
     val arrivalAt = state.arrivesAt(now)
     val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
         .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onAnswerStop, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)
     }
@@ -260,7 +263,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onAnswerStop: (Boolean) -> Unit, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -302,6 +305,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     color = Color(0xFFFDE68A),
                 )
             }
+            state.question?.let { StopQuestion(it.name, onAnswerStop) }
             when {
                 state.arrived -> Column {
                     val gap = state.destinationGapM
@@ -495,6 +499,25 @@ private fun SignLine(sign: ManeuverSign) {
     }
     if (parts.isNotEmpty()) {
         Text(parts.joinToString(" · "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBBF7D0), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "Were you at the bakery?", with buttons to hit while driving. */
+@Composable
+private fun StopQuestion(name: String, onAnswer: (Boolean) -> Unit) {
+    Column(Modifier.padding(bottom = 8.dp).testTag("navQuestion")) {
+        Text(
+            stringResource(R.string.stopVisited, name),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((visited, text) in listOf(true to R.string.stopVisitedYes, false to R.string.stopVisitedNo)) {
+                FilledTonalButton({ onAnswer(visited) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(text)) }
+            }
+        }
     }
 }
 

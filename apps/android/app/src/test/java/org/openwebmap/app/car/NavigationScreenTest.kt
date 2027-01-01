@@ -1,5 +1,6 @@
 package org.openwebmap.app.car
 
+import androidx.car.app.model.Alert
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
@@ -13,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.nav.EventAhead
@@ -251,6 +253,19 @@ class NavigationScreenTest : CarTest() {
     fun `notices of the trip make valid alerts`() {
         assertEquals("Faster route found: 6 min quicker", noticeAlert(carContext, NavNotice.Faster(350.0)).title.toString())
         assertEquals("Road closed ahead: new route", noticeAlert(carContext, NavNotice.ClosedAhead).title.toString())
+    }
+
+    @Test
+    fun `the car asks about a stop until the driver answers`() {
+        val answers = mutableListOf<Boolean>()
+        val stop = Place(id = "N8", name = "Bäckerei", lngLat = state.route.shape.last())
+        val alert = questionAlert(carContext, stop, answers::add)
+        assertEquals("Were you at Bäckerei?", alert.title.toString())
+        assertEquals(Alert.DURATION_SHOW_INDEFINITELY.toLong(), alert.durationMillis)
+        assertEquals(listOf("Yes", "No"), alert.actions.map { it.title.toString() })
+        alert.actions.forEach { it.click() }
+        idle()
+        assertEquals(listOf(true, false), answers)
     }
 
     @Test

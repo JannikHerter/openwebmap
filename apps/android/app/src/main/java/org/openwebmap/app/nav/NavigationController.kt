@@ -239,6 +239,9 @@ class NavigationController(
 
     fun acceptStop(plan: StopPreview) = session.acceptStop(plan)
 
+    /** The answer to "Were you at the bakery?" (`NavState.question`). */
+    fun answerStop(visited: Boolean) = session.answerStop(visited)
+
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {
         location.onPermissionChanged()

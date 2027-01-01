@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
@@ -38,6 +39,7 @@ private val BANNER = CarColor.createCustom(0xFF14532D.toInt(), 0xFF14532D.toInt(
 /** Trip texts and alerts (a line on the arrival card, a notice over the map) came with car API 5. */
 private const val API_NOTICES = 5
 private const val NOTICE_ALERT_ID = 1
+private const val QUESTION_ALERT_ID = 2
 private const val NOTICE_ALERT_MS = 10_000L
 
 /** What the trip decided for the driver ("Faster route found: 6 min quicker"), as a short notice over the map. */
@@ -48,6 +50,20 @@ fun noticeAlert(carContext: CarContext, notice: NavNotice): Alert {
     }
     return Alert.Builder(NOTICE_ALERT_ID, CarText.create(text), NOTICE_ALERT_MS)
         .setIcon(carContext.icon(R.drawable.ic_directions))
+        .build()
+}
+
+/** "Were you at the bakery?": it stays until the driver answers or closes it (the phone keeps asking). */
+fun questionAlert(carContext: CarContext, stop: Place, answer: (Boolean) -> Unit): Alert {
+    fun action(text: Int, visited: Boolean) =
+        Action.Builder().setTitle(carContext.getString(text)).setOnClickListener { answer(visited) }.build()
+    return Alert.Builder(
+        QUESTION_ALERT_ID,
+        CarText.create(carContext.getString(R.string.stopVisited, stop.name.forCar())),
+        Alert.DURATION_SHOW_INDEFINITELY.toLong(),
+    )
+        .addAction(action(R.string.stopVisitedYes, true))
+        .addAction(action(R.string.stopVisitedNo, false))
         .build()
 }
 
@@ -62,6 +78,9 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     /** The notice an alert was shown for, so each is shown once. */
     private var alerted: NavNotice? = null
 
+    /** The stop an alert asks about. */
+    private var asked: Place? = null
+
     init {
         marker = NAVIGATION_MARKER
         lifecycleScope.launch {
@@ -70,6 +89,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     finish()
                 } else {
                     announce(state.notice.takeUnless { state.arrived })
+                    ask(state.question)
                     invalidate()
                 }
             }
@@ -89,6 +109,14 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             return
         }
         app.showAlert(noticeAlert(carContext, notice))
+    }
+
+    private fun ask(stop: Place?) {
+        if (stop == asked || carContext.carAppApiLevel < API_NOTICES) return
+        asked = stop
+        val app = carContext.getCarService(AppManager::class.java)
+        if (stop == null) app.dismissAlert(QUESTION_ALERT_ID)
+        else app.showAlert(questionAlert(carContext, stop, navigation::answerStop))
     }
 
     override fun onGetTemplate(): Template {

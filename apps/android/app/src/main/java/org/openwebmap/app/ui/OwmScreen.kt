@@ -949,6 +949,7 @@ private fun BoxScope.TripOverlay(
         onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
         onSearch = { searching = true },
+        onAnswerStop = vm::answerStop,
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
         card = { modifier ->

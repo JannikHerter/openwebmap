@@ -60,6 +60,7 @@ import {
   tripFrom,
 } from "./progress.ts";
 import { type RideFrame, ride } from "./ride.ts";
+import { countStops, type Signal, type StopCount, signalAt, visitable } from "./stopsInDoubt.ts";
 import { useStreetScene } from "./streetScene.ts";
 import {
   ANNOUNCE_M,
@@ -724,7 +725,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   }, [mode]);
   const offRouteCount = useRef(0);
   /** The last spot along the route (of that route: keyed by its shape, from its first render on). */
-  const lastAlong = useRef<{ shape?: unknown; m?: number }>({});
+  const lastAlong = useRef<{ shape?: unknown; m?: number; fix?: Fix; before?: number }>({});
   /** Where the car was when it had last moved `MOVED_M`, and in which direction it moved then. */
   const moved = useRef<{ from?: LngLat; deg?: number }>({});
   const [cameraMode, setCameraMode] = useState<"follow" | "overview" | "free">("follow");
@@ -767,7 +768,16 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // how many of the trip's stops are reached on this route (`stopsReached`): what "stop
   // reached" is said for and what a reroute leaves out
   // (of this route's line: a new route is a new count, the same one with more details is not)
-  const reached = useRef<{ shape: unknown; n: number; fix?: Fix }>({ shape: undefined, n: 0 });
+  // (`held`: behind on the route, but the driver is asked whether the car was there)
+  const reached = useRef<StopCount & { shape: unknown; fix?: Fix }>({
+    shape: undefined,
+    n: 0,
+    held: 0,
+  });
+  // the next stops on the route that the car may have been at without a position
+  const [maybeVisited, setMaybeVisited] = useState<Place[]>([]);
+  const signal = useRef<Signal | undefined>(undefined);
+  const [, showAnswer] = useState(0);
   // the route is one asked from where the car was (a reroute), not the planned trip's
   const rerouted = useRef(false);
   /** The car has been on the planned route since navigation started. */
@@ -861,6 +871,10 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       moved.current = { from: fix.lngLat, deg: step ? bearingDeg(from, fix.lngLat) : undefined };
     }
     const last = lastAlong.current.m;
+    if (lastAlong.current.fix !== fix) {
+      lastAlong.current.fix = fix;
+      lastAlong.current.before = last;
+    }
     const deg = moved.current.deg;
     const done = reached.current.shape === route.shape ? reached.current.n : 0;
     const first =
@@ -906,6 +920,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     const tip = lastTurn && turnExtent(route.shape, cum, lastTurn, next?.beginShapeIndex)?.tip;
     return {
       snap,
+      /** Along the route: the last spot before this position. */
+      lastAlongM: lastAlong.current.before,
       next,
       nextIndex,
       after,
@@ -1112,35 +1128,64 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
   // The clock and "Stop reached" must use the same fix, even if the car stays there.
   const previous = reached.current.shape === route?.shape ? reached.current : undefined;
   const precise = (fix?.accuracyM ?? 0) < OFF_ROUTE_M;
-  const behind =
+  const counted: StopCount = { n: previous?.n ?? 0, held: previous?.held ?? 0 };
+  let count = counted;
+  if (
     progress &&
     fix &&
     route &&
     routeStatus === "ready" &&
     arrivedOn !== route &&
     previous?.fix !== fix
-      ? stopsReached(
-          stops,
-          waypoints,
-          previous?.n ?? 0,
-          // A vague fix can put the car beyond a stop it is still short of.
-          precise && progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined,
-          precise ? fix.lngLat : undefined,
-          rerouted.current,
-        )
-      : (previous?.n ?? 0);
+  ) {
+    const found = (alongM?: number) =>
+      stopsReached(
+        stops,
+        waypoints,
+        counted.n,
+        alongM,
+        // A vague fix can put the car beyond a stop it is still short of.
+        precise ? fix.lngLat : undefined,
+        rerouted.current,
+      );
+    count = countStops(
+      counted,
+      found(precise && progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined),
+      counted.held ? found() : 0,
+      { shape: route.shape, cum, stops },
+      progress.lastAlongM,
+      progress.snap,
+    );
+  }
+  const { n: behind, held } = count;
+  // The stop to ask about: one this route has behind it, or the next one ahead. (While a new
+  // route is asked for, the trip is that one's already.)
+  const ready = routeStatus === "ready";
+  const nextStop = waypoints.slice(1, -1)[ready ? behind : 0];
+  const maybe = maybeVisited[0];
+  const asked =
+    (ready && held) || (nextStop && maybe && distanceM(nextStop.lngLat, maybe.lngLat) < 1)
+      ? nextStop
+      : undefined;
+  useEffect(() => {
+    if (fix && (fix.accuracyM ?? 0) < OFF_ROUTE_M)
+      signal.current = signalAt(signal.current, fix.lngLat, Date.now());
+  }, [fix]);
 
   // off-route detection → reroute from the current position
   useEffect(() => {
     if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
     let before: number | undefined;
     if (route) {
-      if (reached.current.shape !== route.shape) reached.current = { shape: route.shape, n: 0 };
+      if (reached.current.shape !== route.shape)
+        reached.current = { shape: route.shape, n: 0, held: 0 };
       // An address arriving for a pin can change the waypoints between GPS fixes.
       if (reached.current.fix === fix) return;
       reached.current.fix = fix;
       before = reached.current.n;
       reached.current.n = behind;
+      reached.current.held = held;
+      if (behind > before) setMaybeVisited([]);
       // "Stop reached" for each stop reached with this position
       for (let i = before + 1; i <= reached.current.n; i++) {
         const key = `${route.id}:${route.shape.length}:stop:${i}`;
@@ -1178,6 +1223,18 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           isMyLocation: true,
         };
         rerouted.current = true;
+        // (the question stays when the new route has the stop ahead)
+        const ahead = route ? waypoints.slice(1, -1).slice(behind) : [];
+        const places = ahead.filter((w) => w !== null);
+        const gap = signal.current?.gap;
+        const doubted =
+          held ||
+          visitable(
+            gap,
+            places.map((w) => w.lngLat),
+          );
+        if (doubted) setMaybeVisited(places.slice(0, doubted));
+        if (signal.current) signal.current.gap = undefined;
         dispatch({
           type: "reroute",
           // the stops reached stay behind (and only those)
@@ -1197,7 +1254,37 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind]);
+  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind, held]);
+
+  /** The answer to "Were you at the bakery?". */
+  const answerStop = (visited: boolean) => {
+    if (!fix) return;
+    const passed = ready && held > 0;
+    if (visited && passed) {
+      // the route goes on past it already
+      reached.current.n++;
+      reached.current.held--;
+      showAnswer((i) => i + 1);
+      return;
+    }
+    setMaybeVisited(visited ? maybeVisited.slice(1) : []);
+    // the route goes there already
+    if (!visited && !passed) return;
+    rerouted.current = true;
+    offRouteCount.current = 0;
+    reroutedFrom.current = fix.lngLat;
+    setToTrip(false);
+    const here: Place = {
+      id: "my-location",
+      name: t("myLocation"),
+      lngLat: fix.lngLat,
+      isMyLocation: true,
+    };
+    dispatch({
+      type: "reroute",
+      waypoints: tripFrom(here, waypoints, (ready ? behind : 0) + (visited ? 1 : 0)),
+    });
+  };
 
   // the traffic reports ahead on the route: the nearest is shown, each announced once when it
   // comes close (also the one after a jam we are in)
@@ -1281,6 +1368,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         isMyLocation: true,
       };
       const reachedAsked = reached.current.shape === route.shape ? reached.current.n : 0;
+      // a new route would go back to a stop this one has behind it: not before the answer
+      if (reached.current.shape === route.shape && reached.current.held) return;
       const rest = tripFrom(start, trip.waypoints, reachedAsked);
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
@@ -1372,7 +1461,8 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
           if (saving === undefined) return;
           // a stop reached while asking: the answer goes to it again (asked anew, soon if a
           // closure waits ahead)
-          if ((reached.current.shape === route.shape ? reached.current.n : 0) !== reachedAsked) {
+          const counted = reached.current.shape === route.shape ? reached.current : undefined;
+          if ((counted?.n ?? 0) !== reachedAsked || counted?.held) {
             if (closures.length && !simulate) {
               clearTimeout(soon);
               soon = setTimeout(check, CLOSURE_RECHECK_MS);
@@ -1465,12 +1555,19 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
   }, [arrived]);
 
+  const question = arrived ? undefined : asked;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per stop
+  useEffect(() => {
+    if (question)
+      speak(tSpeech("stopVisited", { name: question.name }), speech.current, { interrupt: false });
+  }, [question?.lngLat.join()]);
+
   const next = progress?.next;
   const zoneAt = useZoneAt();
   // on the clock of the destination: a drive to Finland arrives on Finnish time
   // with the stays at the stops ahead
   const times = progress
-    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, Date.now())
+    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind + held, Date.now())
     : [];
   const etaMs = times.at(-1)?.arrive ?? 0;
   // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
@@ -1597,6 +1694,17 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
                 ? t("routeFromHere")
                 : t("rerouting")}
           </div>
+        ) : null}
+        {question ? (
+          <fieldset className="nav-question">
+            <legend>{t("stopVisited", { name: question.name })}</legend>
+            <button type="button" className="action" onClick={() => answerStop(true)}>
+              {t("signYes")}
+            </button>
+            <button type="button" className="action" onClick={() => answerStop(false)}>
+              {t("signNo")}
+            </button>
+          </fieldset>
         ) : null}
         {!route ? (
           routeStatus === "ready" ? (

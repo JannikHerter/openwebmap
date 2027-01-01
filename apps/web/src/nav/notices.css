@@ -49,6 +49,27 @@
   font-weight: 600;
 }
 
+/* "Were you at the bakery?", with buttons to hit while driving */
+.nav-question {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.nav-question legend {
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+
+.nav-question .action {
+  flex: 1;
+  justify-content: center;
+  min-height: 44px;
+  color: var(--fg);
+}
+
 /* no position in navigation: say why, above the instruction */
 .nav-gps {
   margin: 0 0 6px;

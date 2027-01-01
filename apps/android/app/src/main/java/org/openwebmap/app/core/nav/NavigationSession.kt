@@ -252,6 +252,11 @@ data class NavState(
     val stopsAhead: Int = max(0, waypoints.size - 2),
     /** The steps shown and spoken. Keep the route itself for the lookups tied to it. */
     val maneuvers: List<Maneuver> = route.maneuvers,
+    /**
+     * "Were you at the bakery?": a stop the car may have been at without a position. It stays in
+     * the trip until the driver answers (`NavigationSession.answerStop`; web: Navigation.tsx `question`).
+     */
+    val question: Place? = null,
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
@@ -436,6 +441,18 @@ class NavigationSession(
      */
     private var reachedStops = 0
 
+    /** How many after them the route has behind it, without a sign that the car was there (`StopCount.held`). */
+    private var heldStops = 0
+
+    /** How many after them are still ahead on the route, but the car may have been there without a position. */
+    private var maybeStops = 0
+
+    /** The last position, and the gap before it (`signalAt`). */
+    private var signal: Signal? = null
+
+    /** The stop last asked about: asked aloud once. */
+    private var askedAbout: LngLat? = null
+
     /** The route is one asked from where the car was (a reroute, a faster way), not the planned trip's. */
     private var routeFromHere = false
 
@@ -500,6 +517,8 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
+        signal = null
+        askedAbout = null
         _state.value = NavState(
             route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null,
             maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
@@ -565,6 +584,8 @@ class NavigationSession(
         landmarkKey = null
         offRouteCount = 0
         reachedStops = 0
+        heldStops = 0
+        maybeStops = 0
         wrongWayCount = 0
         rejoinCount = 0
         plannedWaypoints = null
@@ -692,7 +713,9 @@ class NavigationSession(
             _state.value = s
             return
         }
+        val lastAlongM = lastAlong
         val progress = progressAt(s, fix)
+        if ((fix.accuracyM ?: 0.0) < OFF_ROUTE_M) signal = signalAt(signal, fix.lngLat, known.now())
         if (!trafficKnown()) {
             // offline: of the reports and the jams heard of, only what still holds, from this
             // position on (not only from the next look in two minutes)
@@ -725,11 +748,10 @@ class NavigationSession(
         // one also on a detour (also with the fix that arrives: the last stop is still said)
         val trip = plannedWaypoints ?: s.waypoints
         val reachedBefore = reachedStops
-        reachedStops = stopsReached(
+        val behindBefore = reachedStops + heldStops
+        fun found(alongM: Double?) = stopsReached(
             route, trip, reachedStops,
-            // (a fix as vague as the route is wide says nothing of either: 100 m of error can
-            // put it beyond a stop the car is still short of)
-            progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY && accuracy < OFF_ROUTE_M },
+            alongM,
             fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
             fromHere = routeFromHere,
             // on a stretch of the route (also while a new one is asked): close to a stop counts
@@ -737,8 +759,19 @@ class NavigationSession(
             onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
             positions = stops,
         )
+        val count = countStops(
+            StopCount(reachedStops, heldStops),
+            // (a fix as vague as the route is wide says nothing of either: 100 m of error can
+            // put it beyond a stop the car is still short of)
+            found(progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY && accuracy < OFF_ROUTE_M }),
+            if (heldStops > 0) found(null) else 0,
+            route.shape, cum, stops, lastAlongM, progress.snap,
+        )
+        reachedStops = count.n
+        heldStops = count.held
+        if (reachedStops > reachedBefore) maybeStops = 0
 
-        s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops - reachedBefore)))
+        s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops + heldStops - behindBefore)), question = stopInDoubt(trip))
 
         // Not only along the route: an off-route fix snaps to the end too (300 m past the
         // destination is "0 m to go" on the route). The fix must really be there, and precise.
@@ -750,7 +783,7 @@ class NavigationSession(
         if (s.status == RouteStatus.READY && progress.onRoute && progress.remainingM < ARRIVAL_M &&
             accuracy <= ARRIVAL_MAX_ACCURACY_M && fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
         ) {
-            _state.value = s.copy(arrived = true, ahead = null, notice = null)
+            _state.value = s.copy(arrived = true, ahead = null, notice = null, question = null)
             routeJob?.cancel()
             rerouteJob?.cancel()
             // a stop reached with this same fix first; and nothing said is cut off by the
@@ -773,6 +806,7 @@ class NavigationSession(
         // said also from a car park beside the route; queued behind a turn prompt of this
         // same position, not cut off by it
         announceStops(route, trip, reachedBefore, reachedStops)
+        askAboutStop()
 
         if (s.status == RouteStatus.READY) {
             // On the route's road, but driving back along it (turned round on a two-way road):
@@ -790,6 +824,7 @@ class NavigationSession(
                 say(strings.rerouting, interrupt = reachedStops == reachedBefore)
                 // from here in the direction the car drives: the router turns it round, or
                 // finds another way
+                askAfterGap(s)
                 reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 return
             }
@@ -810,6 +845,7 @@ class NavigationSession(
                     _state.value = s.copy(toTrip = toTrip)
                     say(if (toTrip) strings.routeFromHere else strings.rerouting, interrupt = reachedStops == reachedBefore)
                     // the stops reached stay behind (and only those)
+                    askAfterGap(s)
                     reroute(tripFrom(here(fix.lngLat), s.waypoints, reachedStops), heading(fix))
                 }
             } else {
@@ -867,7 +903,7 @@ class NavigationSession(
         // reached (before leaving, or on the detour); and none ahead of it that was reached on
         // the detour (the old route would lead back to it)
         val planned = plannedWaypoints ?: waypoints
-        return lastStopBehind(route, planned, progress.snap.alongM) == reachedStops
+        return lastStopBehind(route, planned, progress.snap.alongM) == reachedStops + heldStops
     }
 
     /**
@@ -974,6 +1010,57 @@ class NavigationSession(
             if (!spoken.add("${route.id}:stop:$i")) continue
             waypoints.getOrNull(i)?.let { say(strings.stopReached(it.name), interrupt = false) }
         }
+    }
+
+    /** The stop to ask the driver about: the next one of this trip, if the car may have been there. */
+    private fun stopInDoubt(trip: List<Place>): Place? =
+        if (heldStops + maybeStops > 0) trip.subList(1, max(1, trip.size - 1)).getOrNull(reachedStops) else null
+
+    /** "Were you at the bakery?", said once per stop. */
+    private fun askAboutStop() {
+        val stop = _state.value?.question ?: return
+        if (stop.lngLat == askedAbout) return
+        askedAbout = stop.lngLat
+        say(strings.stopVisited(stop.name), interrupt = false)
+    }
+
+    /** The answer to `NavState.question`. */
+    fun answerStop(visited: Boolean) {
+        val s = _state.value ?: return
+        val at = s.fix?.lngLat ?: return
+        if (s.question == null) return
+        val trip = plannedWaypoints ?: s.waypoints
+        val passed = heldStops > 0
+        if (visited) {
+            reachedStops++
+            if (passed) heldStops-- else maybeStops--
+        } else {
+            heldStops = 0
+            maybeStops = 0
+        }
+        _state.value = s.copy(question = stopInDoubt(trip))
+        askAboutStop()
+        // the route goes on past the stop already, or to it
+        if (if (passed) visited && s.status == RouteStatus.READY else !visited) return
+        offRouteCount = 0
+        wrongWayCount = 0
+        rejoinCount = 0
+        reroutedFrom = at
+        plannedWaypoints = trip
+        _state.update { it?.copy(toTrip = false) }
+        reroute(tripFrom(here(at), trip, reachedStops), heading(s.fix))
+    }
+
+    /** Before a new route after a gap in the positions: was the car at the next stops meanwhile? */
+    private fun askAfterGap(s: NavState) {
+        val gap = signal?.gap ?: return
+        signal = signal?.copy(gap = null)
+        if (heldStops > 0) return
+        val visited = visitable(gap, s.waypoints.subList(1, max(1, s.waypoints.size - 1)).drop(reachedStops))
+        if (visited == 0) return
+        maybeStops = visited
+        _state.update { it?.copy(question = stopInDoubt(s.waypoints)) }
+        askAboutStop()
     }
 
     /** Each report ahead is announced once when it comes close. */
@@ -1123,6 +1210,9 @@ class NavigationSession(
     private fun takeRoute(route: Route, waypoints: List<Place>) {
         val s = _state.value ?: return
         routeFromHere = true
+        // the stops asked about, when this route goes to them next
+        val doubted = (plannedWaypoints ?: s.waypoints).drop(1 + reachedStops).take(heldStops + maybeStops)
+            .takeIf { it == waypoints.drop(1).take(it.size) }.orEmpty()
         // the fastest way now: an earlier choice of an alternative no longer holds it back
         chosenGapS = 0.0
         choseAlternative = false
@@ -1137,9 +1227,11 @@ class NavigationSession(
             speedLimit = null,
             lanes = null,
             congestion = emptyList(),
+            question = doubted.firstOrNull(),
         )
         _state.value = next
         beginRoute()
+        maybeStops = doubted.size
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
         // the way back beyond a stop when the car drove on away from it meanwhile.
         lastAlong = 0.0
@@ -1166,6 +1258,8 @@ class NavigationSession(
             if (s.fix == null || s.status != RouteStatus.READY || !p.onRoute || s.arrived) continue
             // no position right now: the last one says nothing about where the car is
             if (s.gps != null) continue
+            // a new route would go back to a stop this one has behind it: not before the answer
+            if (heldStops > 0) continue
             val online = trafficKnown()
             // a closure on the way ahead: any way round it, whatever the times say; also close
             // to the end. Offline the phone's router avoids the long ones too (the server only
@@ -1210,7 +1304,7 @@ class NavigationSession(
             if (now.route !== route || now.status != RouteStatus.READY || now.arrived) continue
             // a stop reached while asking: the answer goes to it again (asked anew, soon if a
             // closure waits ahead)
-            if (reachedStops != reachedAsked) {
+            if (reachedStops != reachedAsked || heldStops > 0) {
                 soon = closures.isNotEmpty()
                 continue
             }
