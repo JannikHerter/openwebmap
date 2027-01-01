@@ -307,6 +307,123 @@ differ (two of `today`, one of `plain100`, by 5 to 20 minutes), which moves no s
 Too much to hand from MOTIS to another service for each question. Inside MOTIS, which has the timetable in memory, it looks little enough, but the German table has trains only: Germany with its buses and trams, and all of Europe, were never timed.
 Measured since, inside MOTIS: [what it costs on all timetables](../../../scripts/data/transit-motis/README.md#the-chances-of-a-trip).
 
+## Does the finished service keep its word? (rules of 25 December 2026, before the first run)
+
+Everything above is about the replay's own search. What the apps show comes from somewhere else: MOTIS' plan, the service's question and answer (`src/strategy/chances.ts`) and the search inside MOTIS
+(`GET /v6/chances`). `service/` checks that: `days_to_gtfs.py` makes a timetable of the real days, MOTIS imports it, and `check.ts` asks the service's code for five connections and their chances, then sends
+a traveller along each of them through what really happened.
+
+The traveller does what the apps say: takes the connection as long as its changes work out. When one doesn't (missed, or the vehicle is cancelled, known 10 minutes before), or the next vehicle is more than 20 minutes overdue
+after that, they ask MOTIS again from where they are, see how late the vehicles are at that moment, as on a departure board, and take what then gets there first. That isn't the same as
+what the service's answer assumes (the best by the chances of all vehicles), so they are a little slower. Nobody sees the future. Lines closed all day aren't in the timetable, as in the replay.
+
+Days the delay curves haven't seen: Germany 1 to 29 November (without the 11th), Switzerland 1 to 22 December. Questions as above: random rides' stops, 1 to 6 hours in Germany (trains only), 5 to 150 km in Switzerland,
+between 6:00 and 21:00. Two thirds leave at a time, one third has to be there by a time.
+
+- **"95 % sure by"** may be shown without calling it a trial if, for the recommended connections, it is true for 93 % or more in each country and named for 90 % or more of them (the replay's rule).
+- **"97 % sure to be in time"**: of the connections said to be 95 % sure or more, 93 % or more are in time, in each country. And over all of them, what was said and what happened differ by at most 5 points on average.
+- **"There by … in half of the cases"** is true for 40 to 65 %.
+- If one of these fails, the option stays a trial, and the cause is looked for on half of the days (even ones) and checked on the other half.
+
+(The rules were committed at 23:27, eb1fe773e; the first run was at 23:35.)
+
+**First result: no.** Germany, even days (14 days, 420 questions, seed 21): "95 % sure by" was true for 88.5 % of the recommended connections (83.8 to 92.8), and connections said to be 95 % sure or more were
+in time in 88.1 % (recommended) and 92.2 % (all). "Half of the cases" was right (53.6 %). Why (even days, the days the delays were learned on, and the replay's own runs of further up, which had all days):
+
+- **The 94.3 % further up belong to somebody who hears the news every three minutes.** With the same promise `paper`, who doesn't, was there in 88.6 to 92.3 % of the cases, `foresight`, who knows everything, in 95.6 to 97.5 %
+  (the German runs of seeds 8 to 11).
+- **Trouble comes together**, and the search took every vehicle for itself. On seven days in October 14 % of the trains (same kind, same next stop) didn't run where the one before hadn't, 34 % after two, 86 % after six; otherwise 3 %. Of the
+  regional trains 11 % are 10 minutes late 45 to 90 minutes after their start, but 30 % where another train had been 10 minutes late.
+- Learning good and bad days apart explains little: on the worst eight of 24 days in October 25 % of the long-distance trains were 10 minutes late, on the best eight 19 %.
+
+**What changed:**
+
+1. `learn` also counts what vehicles do after others at the same stop (`Learner::trouble`): after one that came in time, 10 minutes late or more, or didn't run, each also for somebody who had been let down before that;
+   and after 1, 2, 3, 4 in a row to the same next stop that didn't run. MOTIS uses that from somebody's first ride on.
+2. A review found mistakes, in the search (it counted vehicles that had left before one got there as letdowns, and gave up too early on unlikely cases) and in `check.ts` (the traveller knew before boarding that a train would end early, and
+   had to change again after a cancellation). Numbers from before that aren't kept here.
+3. What is left has a shape: over all 3890 connections of the even days with a chance (840 questions, seed 21), what MOTIS called 70, 80, 90, 95, 98, 99 and 99.9 % was 67, 76, 85, 90, 93, 95 and 98 %. That is what one gets when delays come together
+   and the search takes them for independent: the surer it is, the more its doubt is too small. The service corrects that (`real()` in `chances.ts`): the odds to the power of 0.85, and 25 of 1000 trips go wrong whatever they are. Two numbers, fitted to these connections;
+   each half of the days gives nearly the same ones (0.9 and 0.03, 0.85 and 0.025). One factor for all chances fits worse (1.3 points off instead of 0.8).
+
+What didn't help: four levels of lateness instead of two; steps for more than 90 minutes after the start (after 5 hours 49 % of the long-distance trains are 10 minutes late, after 2 hours 31 %, but the chances stayed the same);
+following unlikely cases further; a traveller who asks the service again after each miss instead of taking what gets there first (91.0 and 91.3 %).
+
+On the even days all rules hold then for the recommended connections, but that is what it was fitted to. Over all connections, what was said and what happened were 5.3 points apart in Switzerland, more than the 5 allowed: there the service
+says too little.
+
+| Even days | Germany, new questions (840, seed 23) | Switzerland (160 on 2 to 8 December, seed 23) |
+| --- | --- | --- |
+| "95 % sure by" is true, recommended | 96.0 % (93.8 to 98.0) | 97.2 % (96.2 to 99.1) |
+| … and named for | 99.1 % | 99.1 % |
+| said to be 95 % sure or more, in time: recommended / all | 95.0 % / 96.6 % | 97.6 % / 97.4 % |
+| in time over all chances, said / was: recommended | 95.0 / 95.0 % | 95.3 / 96.2 % |
+| … all | 81.0 / 81.5 % | 84.4 / 89.7 % |
+| "half of the cases" is true | 54.6 % | 63.9 % |
+
+The price: "95 % sure by" is 132 minutes after the planned arrival in the middle in Germany (it was 85 when it wasn't true) and 67 minutes in Switzerland.
+
+**The check (written down and committed before the run):** the odd days, once, with the rules above, the version of this commit and MOTIS built from its patches (sha256 of the program: 2e99a2fc7f72…05b).
+A review of this text found two rules that could be read in two ways, and that was put right, after the even days had been seen.
+
+- Germany 1 to 29 November without the 11th: 14 days, 120 questions a day, seed 22. Switzerland 1 to 21 December: 11 days, 40 a day, seed 22. What this check says about the Swiss odd days hasn't been looked at. Of the German ones the total was
+  seen once, in the very first run, together with the even ones (24 days; the rules failed); five later runs also had them, and only their even days were read. The replay further up had read all these days, for its own search. Every number that was fitted
+  comes from even days.
+- All rules, the 5 points too, judge the recommended connections. All connections are reported beside them, because the correction was fitted to all.
+- A rule holds if the share itself is 93 % or more. The range (whole days drawn again) is reported, and where it reaches below 93 % the result is called "holds, not proven". The option needn't be called a trial then either, but January's days have
+  to say the same before it is on for everybody.
+- "Half of the cases" below 40 % is a failure. Above 65 % is reported as missed, but doesn't decide about the trial: the service then promises too little. (Relaxed after the even days, where Switzerland had 63.9 %: its delays are smaller than what MOTIS makes of
+  them, 62, 76 and 82 % where it says 50, 70 and 80.)
+- A question for which MOTIS had no answer counts as one without a "95 %" time.
+- A run that breaks off is started again with the same seed and version, and nothing of it is read before.
+- If Germany or Switzerland fails, the option stays a trial. There is no third half of the days: the next try then needs new ones (January).
+- Germany is the weaker test: odd days in November have the weather and the building sites of the even ones between them. In Switzerland the delays come from the month before. But it can't show that the correction is
+  right: there MOTIS' own chances fit at the top (its 95 % were 94.5 %). It shows whether the promise is safe where the correction isn't needed.
+- Two things in `check.ts` are known to count against the service: a vehicle that leaves before its minute is missed by somebody who comes on it (5.7 % of the departures on 2 December in Switzerland), and somebody whose overdue train ends on the way can get
+  stuck (one of 4,316 rows).
+
+**Result (26 December 2026): all rules hold in both countries. In Switzerland "95 % sure by" holds, but isn't proven.** These are the numbers of a second run. A review found mistakes in `check.ts` after the first one,
+all in the traveller, none in the service: it knew that a late train would come where an app can't, lost an hour when it looked for a way again, stayed where it was after a walk to an overdue train, and percentages that
+the apps don't show (`guessed`) counted as named. Days, questions, rules and the correction's two numbers stayed as they were. In Germany "95 % sure by" was true for 94.8 % in the first run and 95.1 % now, in Switzerland
+for 94.9 and 94.6 %, where it is now named for 92.9 % instead of 99.7 %: the rest is a guess and shown as one.
+
+| Odd days, seed 22 | asked for | Germany (1,680 questions, 14 days) | Switzerland (440 questions, 11 days) |
+| --- | --- | --- | --- |
+| "95 % sure by" is true, recommended | 93 % | **95.1 %** (93.8 to 96.4) | **94.6 %** (91.4 to 97.1): not proven |
+| … and named for | 90 % | 98.3 % (97.3 to 99.2) | 92.9 % (90.2 to 95.3) |
+| said to be 95 % sure or more, in time, recommended | 93 % | 96.1 % (93.5 to 98.0) | 100 % (all 123; too few to tell from 98 %) |
+| in time over all chances, said / was, recommended | 5 points | 94.2 / 94.5 % | 95.4 / 100 %: 4.6 points, just within |
+| "half of the cases" is true | 40 to 65 % | 55.0 % | 62.0 % |
+| All connections: "95 % sure by" is true | – | 95.0 % (92.8 to 96.6) | 96.8 % (95.7 to 97.9) |
+| … said to be 95 % sure or more, in time | – | 97.4 % (95.9 to 98.8) | 99.7 % (99.1 to 100) |
+| … in time over all chances, said / was | – | 79.8 / 80.8 % | 84.2 / 90.5 %: 6.3 points |
+
+**And with a traveller who knows less?** The one above hears of every delay and cancellation, as soon as it is there. Three others got the same questions ("95 % sure by" is true, recommended trips):
+
+| | Germany | Switzerland |
+| --- | --- | --- |
+| knows everything (`KNOWS=all`, above) | 95.1 % (93.8 to 96.4) | 94.6 % (91.4 to 97.1) |
+| sees what a departure board shows, at the stop they are at (`KNOWS=stop`) | 94.5 % (92.9 to 95.9) | not run |
+| has only the app and the train that comes or doesn't (`KNOWS=app`): no live times, as in production | 94.8 % (92.4 to 96.8) | 94.9 % (91.5 to 97.8) |
+| knows everything, but lines closed all day were in the plan as if they ran (`FORESEEN=0`) | 94.6 % (93.2 to 96.0) | 94.2 % (90.5 to 97.1) |
+| both: only the app, and no closures | 94.3 % (91.9 to 96.1) | 95.3 % (91.9 to 98.2) |
+
+So the promise doesn't hang on news on the way, and hardly on knowing the closures. `stop` and `app` give up on a late train by the same rule, so what a departure board is worth is the difference of those two: nothing that shows here.
+Whoever has only the app may wait for five cancelled trains in a row that nobody announces.
+
+- What the rules say to that: the option needn't be called a trial any more, and it stays off for everybody who doesn't switch it on until January's days say the same. We go further and keep calling it one: these days have now been read more than once.
+- Germany's 95.1 % is less than the 96.0 % of the even days (the same in both runs), on which the correction was fitted: the odd days are the ones to believe.
+- In Switzerland the service says too little about being in time, and whoever goes by it leaves earlier than they would have to. The 5-point rule holds there by 0.4 points, and only because it judges the recommended connections. That was made clear before the
+  first run, but after the even days had been seen. Over all connections (6.3 points) Switzerland would have failed it, by being too careful, not by promising too much.
+- Part of that comes from our correction, which was fitted to Germany and never says more than 97 %. The rest was there before it: Swiss vehicles are less late than the curves learned in November make them, or trouble
+  comes together less often there; which of these two isn't known. Without the correction, though, "95 % sure by" would have been true for only about 92 % of the recommended connections there and 91 % in Germany (looked at after the first run, not asked before).
+- One German question and seven Swiss ones ("arrive by") had no chances of being in time that could be shown, and are left out of those rows.
+- On trips on which every time that counts was reported (`score.py … seen`) it is 95.1 % in Germany and 95.5 % in Switzerland.
+- The price is as before: "95 % sure by" is 131 minutes after the planned arrival in the middle in Germany, 62 in Switzerland.
+
+What it can't show: the traveller and the service see the timetable at the start, not live delays, so the chances of a trip that starts now, with delays known already, aren't checked. In Germany there are only trains, no buses. And outside these two countries
+the correction is a precaution, not a measurement: the delays there are borrowed, and the apps say so.
+
 ## Data
 
 - Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss

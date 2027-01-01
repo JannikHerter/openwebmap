@@ -72,6 +72,13 @@ const MORNING = 8 * HOUR;
 /** MOTIS doesn't look further ahead. */
 const LONGEST = 36 * HOUR;
 const SURE = 0.95;
+/**
+ * What MOTIS calls 80, 95 and 99 % was 76, 90 and 95 % on real days (apps/transit/replay/README.md): it takes
+ * the delays of a day for independent of each other, but they come together, and some things no past day
+ * foresees. So the odds count a little less, and 25 of 1000 trips go wrong whatever they are.
+ */
+const TOGETHER = 0.85;
+const UNFORESEEN = 0.025;
 /** What adds up to 0.4999 is half of the cases. */
 const ROUNDED = 5e-4;
 
@@ -135,12 +142,19 @@ function withOwn(offsets: PlanOffset[], own: PlanOffset[]): PlanOffset[] {
   return [...offsets, ...missing];
 }
 
+/** The chance on a real day of what MOTIS gives this one. */
+function real(chance: number): number {
+  const p = Math.min(1, Math.max(0, chance));
+  const yes = p ** TOGETHER;
+  return ((1 - UNFORESEEN) * yes) / (yes + (1 - p) ** TOGETHER);
+}
+
 /** The minute by which one is there with this chance. */
 function by({ arrivals }: ArrivalChances, chance: number): string | undefined {
-  let left = chance - ROUNDED;
+  let sum = 0;
   return arrivals.find((a) => {
-    left -= a.chance;
-    return left <= 0;
+    sum += a.chance;
+    return real(sum) >= chance - ROUNDED;
   })?.time;
 }
 
@@ -148,7 +162,7 @@ function by({ arrivals }: ArrivalChances, chance: number): string | undefined {
 const percent = (p: number) => Math.floor((p + ROUNDED) * 100) / 100;
 
 const inTime = ({ arrivals }: ArrivalChances, deadline: number) =>
-  percent(arrivals.reduce((sum, a) => sum + (ms(a.time) <= deadline ? a.chance : 0), 0));
+  percent(real(arrivals.reduce((sum, a) => sum + (ms(a.time) <= deadline ? a.chance : 0), 0)));
 
 interface Rated {
   trip: ChancesOf["trips"][number];
