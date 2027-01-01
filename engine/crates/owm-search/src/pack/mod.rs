@@ -70,6 +70,9 @@ pub struct Limits {
     pub short_places: u32,
     pub near_places: u32,
     pub near_areas: usize,
+    /// … and in how many areas at most, if fewer than `Weights::near_wanted` of the kind asked for are in
+    /// those: the next bakery may be two towns on
+    pub kind_areas: usize,
     /// places in the areas around a village that the query names
     pub village_places: u32,
     /// blocks per area for a word that has just begun
@@ -83,8 +86,6 @@ pub struct Limits {
     pub anywhere: u64,
     /// parts around the map of words that have more places than that
     pub parts: usize,
-    /// … if only places of some kinds are wanted: the next zoo may be far
-    pub kind_parts: usize,
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
@@ -131,6 +132,7 @@ impl Default for Limits {
             short_places: 24_000,
             near_places: 36_000,
             near_areas: 9,
+            kind_areas: 0,
             village_places: 12_000,
             buckets: 3,
             like: 3,
@@ -138,7 +140,6 @@ impl Default for Limits {
             together: 24 << 10,
             anywhere: 256 << 10,
             parts: 2,
-            kind_parts: 2,
             typing_areas: 6,
             named_areas: 16,
             towns: 2,
@@ -278,14 +279,14 @@ impl Pack {
     }
 
     /// The areas around a point with about so many places, the nearest first.
-    fn around(&self, lon: f64, lat: f64, most: u32) -> Vec<usize> {
+    fn around(&self, lon: f64, lat: f64, most: u32, areas: usize) -> Vec<usize> {
         let all = self.areas.iter().enumerate().map(|(i, a)| (a.distance(lon, lat), i));
         let mut near: Vec<(f64, usize)> = all.filter(|(km, _)| *km <= MAX_KM).collect();
         sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut places = 0;
         let mut out = Vec::new();
         for (_, i) in near {
-            if out.len() == self.limits.near_areas || places >= most {
+            if out.len() == areas || places >= most {
                 break;
             }
             places += self.areas[i].places;
@@ -749,8 +750,8 @@ impl<'a> Searcher<'a> {
     }
 
     /// The blocks of a word's places in the tree, and whether they have all of them. If there
-    /// are more than `most` bytes below its nodes: the best known ones, and `parts` around the map.
-    fn blocks_of(&self, b: &Branch, most: u64, parts: usize) -> (Vec<Link>, bool) {
+    /// are more than `most` bytes below its nodes: the best known ones, and those around the map.
+    fn blocks_of(&self, b: &Branch, most: u64) -> (Vec<Link>, bool) {
         let mut out: Vec<Link> = b.chain.iter().map(|e| e.link).collect();
         if b.bytes <= most {
             out.extend(b.below.iter().map(|e| e.link));
@@ -767,7 +768,7 @@ impl<'a> Searcher<'a> {
                 .filter_map(|(i, e)| Some((e.distance(lon, lat).filter(|km| *km <= MAX_KM)?, i)))
                 .collect();
             sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            out.extend(near.iter().take(parts).map(|(_, i)| b.below[*i].link));
+            out.extend(near.iter().take(self.pack.limits.parts).map(|(_, i)| b.below[*i].link));
         }
         (out, false)
     }
@@ -820,7 +821,7 @@ impl<'a> Searcher<'a> {
 
     /// The areas around the map with about so many places.
     fn near(&self, places: u32) -> Vec<usize> {
-        self.center.get().map(|(lon, lat)| self.pack.around(lon, lat, places)).unwrap_or_default()
+        self.center.get().map(|(lon, lat)| self.pack.around(lon, lat, places, self.pack.limits.near_areas)).unwrap_or_default()
     }
 
     /// The blocks of an area with all places that have a word in their names, if they are few.
@@ -907,7 +908,6 @@ impl<'a> Searcher<'a> {
     /// The places that may have all the words, and whether those are all there are.
     fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
         let kind = tree_kind(ask.filter);
-        let some_kinds = kind.is_none() && ask.filter.tags.iter().any(|t| t.kind != TagKind::Exclude);
         let around = ask.cells.map(|c| self.middle(c));
         let key = (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
@@ -916,7 +916,7 @@ impl<'a> Searcher<'a> {
             around.map(|(lon, lat)| (model::enc_coord(lon), model::enc_coord(lat))),
             ask.country.map(str::to_string),
             kind,
-            some_kinds,
+            around.is_some() && some_kinds(ask.filter),
         );
         let known = self.session.borrow().asked.get(&key).cloned();
         if let Some(found) = known {
@@ -924,7 +924,6 @@ impl<'a> Searcher<'a> {
             return Ok(found);
         }
         let limits = &self.pack.limits;
-        let parts = if some_kinds { limits.kind_parts } else { limits.parts };
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
         // each word, and the other ways to write it as whole words
@@ -1004,7 +1003,7 @@ impl<'a> Searcher<'a> {
             }
         }
         for (i, b) in &branches {
-            let (links, all) = self.blocks_of(b, below.min((below * 2).saturating_sub(spent)), parts);
+            let (links, all) = self.blocks_of(b, below.min((below * 2).saturating_sub(spent)));
             for link in links {
                 lists.extend(pending.now(self.block(link))?);
             }
@@ -1027,7 +1026,7 @@ impl<'a> Searcher<'a> {
             let word = in_tree(text::prefix_term(&j.word));
             let Some(b) = pending.now(self.branch(&word, j.prefix))? else { continue };
             if known && !all && b.complete && b.bytes <= below {
-                for link in self.blocks_of(&b, below, limits.parts).0 {
+                for link in self.blocks_of(&b, below).0 {
                     lists.extend(pending.now(self.block(link))?);
                 }
             }
@@ -1038,7 +1037,7 @@ impl<'a> Searcher<'a> {
             for (_, word, prefix) in &forms {
                 let word = tree::country_word(c as u16, word);
                 let Some(b) = pending.now(self.branch(&word, *prefix))? else { continue };
-                for link in self.blocks_of(&b, limits.alone, limits.parts).0 {
+                for link in self.blocks_of(&b, limits.alone).0 {
                     lists.extend(pending.now(self.block(link))?);
                 }
             }
@@ -1121,16 +1120,16 @@ impl<'a> Searcher<'a> {
             true => limits.short_places,
             false => limits.near_places,
         };
-        for area in self.pack.around(at.0, at.1, places) {
+        let look = |area: usize, lists: &mut Vec<Rc<Places>>, crowded: &mut Vec<(usize, Rc<Header>)>| -> Answer<()> {
             if short {
                 let top = self.pack.areas[area].top;
                 if !self.is_apart::<Places>("areas", top.at) {
                     self.ahead(self.store.linked(self.pack.id, "areas", top))?;
                 }
             }
-            let Some(h) = pending.now(self.header(area))? else { continue };
+            let Some(h) = pending.now(self.header(area))? else { return Ok(()) };
             if !known {
-                continue;
+                return Ok(());
             }
             let of = |i: usize| forms.iter().filter(move |f| f.0 == i);
             let in_address = |i: usize| {
@@ -1149,6 +1148,28 @@ impl<'a> Searcher<'a> {
             }
             for (_, word, prefix) in load.into_iter().flat_map(of) {
                 pending.now(self.in_area(area, (word, *prefix), several, lists))?;
+            }
+            Ok(())
+        };
+        let near = self.pack.around(at.0, at.1, places, limits.near_areas);
+        for area in &near {
+            look(*area, lists, &mut crowded)?;
+        }
+        if some_kinds(ask.filter) && !short && self.center.get() == Some(at) {
+            let more = self.pack.around(at.0, at.1, u32::MAX, limits.kind_areas);
+            for areas in more.get(near.len()..).unwrap_or_default().chunks(limits.near_areas) {
+                pending.check()?;
+                let is_one = |p: &&Rc<Place>| {
+                    let (k, v) = self.kv(&p.doc);
+                    has_words(p, ask) && tags_pass(&ask.filter.tags, k, v)
+                };
+                let found: HashSet<u32> = lists.iter().flat_map(|l| l.iter()).filter(is_one).map(|p| p.id).collect();
+                if found.len() >= self.pack.weights.near_wanted {
+                    break;
+                }
+                for area in areas {
+                    look(*area, lists, &mut crowded)?;
+                }
             }
         }
         if ask.streets {
@@ -1295,7 +1316,7 @@ impl<'a> Searcher<'a> {
             words_left -= 1;
             let mut spent = 0;
             for b in &branches {
-                let (links, all) = self.blocks_of(b, share.saturating_sub(spent), self.pack.limits.parts);
+                let (links, all) = self.blocks_of(b, share.saturating_sub(spent));
                 whole &= all;
                 for link in links {
                     spent += link.len as u64;
@@ -1344,7 +1365,7 @@ impl<'a> Searcher<'a> {
         for ((t, known), count) in ask.words.iter().zip(&mut known).zip(&mut count) {
             let start = text::prefix_term(t.word);
             let Some(b) = pending.now(self.branch(start, true))? else { continue };
-            for link in self.blocks_of(&b, self.pack.limits.together, self.pack.limits.parts).0 {
+            for link in self.blocks_of(&b, self.pack.limits.together).0 {
                 let Some(places) = pending.now(self.block(link))? else { continue };
                 *count += places.iter().filter(|p| p.named(start, t.typing)).count() as u32;
                 lists.push(places);
@@ -1825,6 +1846,11 @@ fn tree_kind(f: &Filter) -> Option<usize> {
     }
 }
 
+/// Only places of some kinds are wanted, and they have no tree of their own.
+fn some_kinds(f: &Filter) -> bool {
+    tree_kind(f).is_none() && f.tags.iter().any(|t| t.kind != TagKind::Exclude)
+}
+
 fn by_importance(a: &Place, b: &Place) -> std::cmp::Ordering {
     b.doc.importance.total_cmp(&a.doc.importance).then(a.id.cmp(&b.id))
 }
@@ -2063,7 +2089,7 @@ impl Index for Searcher<'_> {
     }
 
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>> {
-        let Some(&area) = self.pack.around(lon, lat, 1).first() else { return Ok(None) };
+        let Some(&area) = self.pack.around(lon, lat, 1, 1).first() else { return Ok(None) };
         let Area { mut country, border, .. } = self.pack.areas[area];
         if border {
             // the nearest of some well known places tells

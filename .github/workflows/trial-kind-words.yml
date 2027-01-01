@@ -23,8 +23,8 @@ jobs:
           for i in 0 1 2 3; do cat "p$i/part.$i" >> europe.pack; rm "p$i/part.$i"; done; stat -c %s europe.pack
       - name: The variants
         run: |
-          one() { ./sp answer --pack europe.pack --kind-parts $1 < trial/lost.ndjson | node trial/score.mjs "$1 parts"; }
-          cost() { ./sp typing --pack europe.pack --queries trial/typed.jsonl --every 1 --kind-parts $1 > typing-$1.txt; }
-          for n in 2 4 8 16 32; do one $n; done
-          for n in 2 4 8 16 32; do cost $n & done; wait
-          for n in 2 4 8 16 32; do echo "== $n parts"; head -30 typing-$n.txt; done
+          one() { ./sp answer --pack europe.pack --kind-areas $1 < trial/lost.ndjson | node trial/score.mjs "$1 areas"; }
+          cost() { ./sp typing --pack europe.pack --queries trial/typed.jsonl --every 1 --kind-areas $1 > typing-$1.txt; }
+          for n in 0 18 36 72; do one $n; done
+          for n in 0 18 36 72; do cost $n & done; wait
+          for n in 0 18 36 72; do echo "== $n areas"; head -30 typing-$n.txt; done
