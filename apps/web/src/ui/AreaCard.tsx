@@ -16,7 +16,7 @@ import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { reverseArea } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { fetchSummary } from "../traffic/api.ts";
+import { fetchSummary } from "../traffic/panelApi.ts";
 import { useTraffic } from "../traffic/shown.ts";
 import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast.tsx";
 import {

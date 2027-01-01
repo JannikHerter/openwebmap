@@ -11,8 +11,8 @@ import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { mapPadding } from "../ui/layout.ts";
-import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
+import { fetchSources } from "./panelApi.ts";
 import { useTraffic } from "./shown.ts";
 import { FLOW_COLORS } from "./TrafficLayer.tsx";
 
