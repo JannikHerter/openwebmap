@@ -1268,6 +1268,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun streetStepErrorLeavesBothArrowsClear() {
+        org.robolectric.RuntimeEnvironment.setFontScale(1.3f)
+        launch()
+        val model = vm()
+        // FakeHttp serves the picture but has no entry for either neighbour.
+        val picture = StreetPicture(
+            id = "2", collection = "sequence", lngLat = listOf(6.96, 50.94),
+            url = "/api/places/v1/image/panorama", sourceUrl = "https://api.panoramax.xyz/",
+            prev = StreetPictureRef("sequence", "1"), next = StreetPictureRef("sequence", "3"),
+        )
+        compose.runOnIdle { model.openViewpoint(picture, app.container.settings.serverUrl) }
+        waitForTag("streetPhoto")
+        compose.onNodeWithTag("streetNext").performClick()
+        waitForTag("streetError")
+        compose.onNodeWithTag("streetPhoto").assertIsDisplayed()
+        val error = compose.onNodeWithTag("streetError").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        for (tag in listOf("streetPrev", "streetNext")) {
+            val arrow = compose.onNodeWithTag(tag).assertIsEnabled().fetchSemanticsNode().boundsInRoot
+            assertFalse("$tag covers the error", arrow.overlaps(error))
+        }
+    }
+
+    @Test
     fun pickTheTripDateBeforeTheTime() {
         // Keep the app's clock inside the system date picker's range.
         val now = java.time.ZonedDateTime.now().withHour(10).withMinute(15).withSecond(0).withNano(0)

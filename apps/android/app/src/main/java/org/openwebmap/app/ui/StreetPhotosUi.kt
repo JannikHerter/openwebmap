@@ -71,26 +71,32 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                     if (picture != null) key(street.server, picture.id, picture.url) {
                         StreetPhoto(vm, street.server, picture, alt, showStatus = street.load == Load.DONE)
                     }
-                    when {
-                        street.load == Load.LOADING && picture == null -> Text(stringResource(R.string.streetLoading))
-                        street.load == Load.DONE && picture == null -> Text(stringResource(R.string.streetNone), Modifier.padding(24.dp).testTag("streetNone"))
-                        street.load == Load.ERROR -> Surface(color = Color(0xCC000000), shape = LabelShape) {
-                            Text(stringResource(R.string.streetError), Modifier.padding(12.dp).testTag("streetError"))
-                        }
-                        street.load == Load.LOADING -> CircularProgressIndicator(color = Color.White)
-                    }
-                    if (picture != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         val busy = street.load == Load.LOADING
-                        FilledTonalIconButton(
-                            onClick = { vm.streetStep(picture.prev) },
-                            enabled = picture.prev != null && !busy,
-                            modifier = Modifier.align(Alignment.CenterStart).padding(8.dp).testTag("streetPrev"),
-                        ) { OwmIcon(R.drawable.ic_chevron_left, stringResource(R.string.previousPhoto)) }
-                        FilledTonalIconButton(
-                            onClick = { vm.streetStep(picture.next) },
-                            enabled = picture.next != null && !busy,
-                            modifier = Modifier.align(Alignment.CenterEnd).padding(8.dp).testTag("streetNext"),
-                        ) { OwmIcon(R.drawable.ic_chevron_right, stringResource(R.string.nextPhoto)) }
+                        if (picture != null) {
+                            FilledTonalIconButton(
+                                onClick = { vm.streetStep(picture.prev) },
+                                enabled = picture.prev != null && !busy,
+                                modifier = Modifier.padding(8.dp).testTag("streetPrev"),
+                            ) { OwmIcon(R.drawable.ic_chevron_left, stringResource(R.string.previousPhoto)) }
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            when {
+                                busy && picture == null -> Text(stringResource(R.string.streetLoading))
+                                street.load == Load.DONE && picture == null -> Text(stringResource(R.string.streetNone), Modifier.padding(24.dp).testTag("streetNone"))
+                                street.load == Load.ERROR -> Surface(color = Color(0xCC000000), shape = LabelShape) {
+                                    Text(stringResource(R.string.streetError), Modifier.padding(12.dp).testTag("streetError"), textAlign = TextAlign.Center)
+                                }
+                                busy -> CircularProgressIndicator(color = Color.White)
+                            }
+                        }
+                        if (picture != null) {
+                            FilledTonalIconButton(
+                                onClick = { vm.streetStep(picture.next) },
+                                enabled = picture.next != null && !busy,
+                                modifier = Modifier.padding(8.dp).testTag("streetNext"),
+                            ) { OwmIcon(R.drawable.ic_chevron_right, stringResource(R.string.nextPhoto)) }
+                        }
                     }
                 }
                 if (picture != null) {
