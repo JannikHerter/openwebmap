@@ -1760,6 +1760,70 @@ fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
     assert_eq!(near("50.90")[..3], [90, 15, 17]);
 }
 
+/// A postcode typed with the name of a place that isn't the one its entry names.
+#[test]
+fn a_postcode_with_a_place_around_it() {
+    let place = |cc: &str, id: u64, json: &str, rest: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},{json},"country_code":"{cc}",{rest}}}]}}"#)
+    };
+    let postcode = |cc, id, name: &str, city: &str, at: &str| {
+        place(cc, id, &format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.0,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#), at)
+    };
+    let town = |cc, id, name: &str, value: &str, rest: &str| {
+        place(cc, id, &format!(r#""osm_key":"place","osm_value":"{value}","categories":["osm.place.{value}"],"address_type":"city","importance":0.3,"name":{{"name":"{name}"}}"#), rest)
+    };
+    let house = |cc, id, hn: &str, street: &str, rest: &str| {
+        place(cc, id, &format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}","city":"{street}"}}"#), rest)
+    };
+    let (_dir, e) = index_of(
+        "postcode-around",
+        vec![
+            // a municipality with many postcodes, and one of them in it
+            town("dk", 1, "Vejle Kommune", "municipality", r#""centroid":[9.4,55.75],"bbox":[9.1,55.9,9.7,55.6]"#),
+            postcode("dk", 2, "7321", "Gadbjerg", r#""centroid":[9.3,55.77]"#),
+            postcode("dk", 3, "9990", "Skagen", r#""centroid":[10.6,57.7]"#),
+            // a village that has the postcode of the next one
+            town("fr", 4, "Saint-Gonlay", "village", r#""postcode":"35750","centroid":[-2.06,48.11],"bbox":[-2.1,48.15,-2.0,48.05]"#),
+            postcode("fr", 5, "35750", "Iffendic", r#""centroid":[-2.05,48.12]"#),
+            // a house whose number is half of its postcode, which another village has
+            house("cz", 6, "11", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.55]"#),
+            postcode("cz", 7, "294 11", "Žďár", r#""centroid":[15.05,50.54]"#),
+        ],
+    );
+    let found = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")));
+    assert_eq!(found("7321 Vejle Kommune")[..2], [2, 1]);
+    assert_eq!(found("Vejle Kommune")[0], 1);
+    assert_eq!(found("35750 Saint-Gonlay")[0], 4);
+    assert_eq!(found("294 11 Loukov")[0], 7);
+    assert_eq!(found("Loukov 11, 294 11")[0], 6);
+}
+
+/// The street is "St. Lorenzen", its houses say "Sankt Lorenzen": the house typed comes first either way.
+#[test]
+fn a_house_before_its_street_in_other_words() {
+    let place = |id: u64, json: String, at: [f64; 2]| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"postcode":"9654","country_code":"at","centroid":{at:?}}}]}}"#)
+    };
+    let street = |id, name: &str, at| {
+        place(id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"Lesachtal"}}"#), at)
+    };
+    let house = |id, hn: &str, at| {
+        place(id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"Sankt Lorenzen","city":"Lesachtal"}}"#), at)
+    };
+    let (_dir, e) = index_of(
+        "house-other-words",
+        vec![
+            street(1, "St. Lorenzen", [12.780, 46.700]),
+            house(2, "71", [12.781, 46.702]),
+            house(3, "90", [12.9, 46.8]),
+        ],
+    );
+    let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
+    assert_eq!(first("St. Lorenzen 71, Lesachtal"), 2);
+    assert_eq!(first("Sankt Lorenzen 71, Lesachtal"), 2);
+    assert_eq!(first("St. Lorenzen, Lesachtal"), 1);
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
 /// take a few MB of whole lines each, and the second house is in the last, short one.

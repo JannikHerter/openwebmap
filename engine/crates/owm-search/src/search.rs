@@ -1167,16 +1167,29 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             needs.push(ctx.need(&joined, Part::NameWord));
             needs.extend(ctx.needs(&words[at + n..], Part::Anywhere));
             let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 20)?.ids;
+            // ("294 11 Loukov": the postcode names another village, but the house 11 in Loukov has it)
+            let code = std::slice::from_ref(&joined);
+            let mut of_house = false;
+            for h in hits.iter().filter(|h| h.score == best) {
+                of_house |= there.is_empty() && has_postcode(e, h, code)?;
+            }
             // (several stay in their order)
             let mut score = best;
             for h in hits.iter_mut().rev().filter(|h| h.score <= best) {
-                if matches!(h.target, Target::Doc(id) if there.contains(&id)) {
+                let Target::Doc(id) = h.target else { continue };
+                if there.contains(&id) || of_house && is_postcode(e, id, code)? {
                     score += 0.001;
                     h.score = score;
                 }
             }
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
+    }
+    if house {
+        house_before_its_street(e, &mut hits, &rewritten)?;
+    } else if !postcodes.is_empty() {
+        let typed: Vec<String> = postcodes.iter().map(|&(at, n)| words[at..at + n].concat()).collect();
+        postcode_before_its_area(e, &mut hits, &typed)?;
     }
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be
@@ -2884,6 +2897,63 @@ fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
         let words = word_set(n.values());
         quarter.iter().all(|w| words.contains(w))
     }))
+}
+
+/// Whether a document is one of these postcodes itself (each in one word).
+fn is_postcode(e: &dyn Index, id: u32, postcodes: &[String]) -> Answer<bool> {
+    if !e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
+        return Ok(false);
+    }
+    let name = e.info(id)?.and_then(|info| info.n.get("default").map(|n| text::norm_postcode(n)));
+    Ok(name.is_some_and(|name| postcodes.contains(&name)))
+}
+
+/// Puts the hit at `from` before the one at `to`, with a score that keeps it there.
+fn move_before(hits: &mut [Hit], from: usize, to: usize) {
+    let score = hits[to].score + 1e-9;
+    hits[to..=from].rotate_right(1);
+    hits[to].score = score;
+}
+
+/// "7321 Vejle Kommune": the postcode is the smaller part of it, so it comes before the whole municipality around it.
+/// Not before a town that has just this postcode, "35750 Saint-Gonlay": that is the place typed.
+fn postcode_before_its_area(e: &dyn Index, hits: &mut [Hit], postcodes: &[String]) -> Answer<()> {
+    // (an area without this postcode, and the first one comes first)
+    let mut area = None;
+    for at in 0..hits.len().min(10) {
+        let Target::Doc(id) = hits[at].target else { return Ok(()) };
+        if is_postcode(e, id, postcodes)? {
+            if let Some((to, extent)) = area {
+                if near_extent(extent, hits[at].lon, hits[at].lat) {
+                    move_before(hits, at, to);
+                }
+            }
+            return Ok(());
+        }
+        let (Some(d), Some(info)) = (e.doc(id)?, e.info(id)?) else { continue };
+        let wide = matches!(model::kind_name(d.kind), "city" | "district" | "county" | "state");
+        let of_it = info.pc.is_some_and(|pc| postcodes.contains(&text::norm_postcode(&pc)));
+        if area.is_none() && wide && !of_it && info.e.is_some() {
+            area = Some((at, info.e));
+        }
+    }
+    Ok(())
+}
+
+/// "St. Lorenzen 71", where the street is "St. Lorenzen" and its houses say "Sankt Lorenzen": the house was only found in
+/// other words (`rewritten`), and comes before the street beside it, which has no number 71.
+fn house_before_its_street(e: &dyn Index, hits: &mut [Hit], rewritten: &[Target]) -> Answer<()> {
+    let Some(first) = hits.first().cloned() else { return Ok(()) };
+    let Target::Doc(id) = first.target else { return Ok(()) };
+    if !e.doc(id)?.is_some_and(|d| d.flags & model::F_STREET != 0) {
+        return Ok(());
+    }
+    let Some(at) = hits.iter().position(|h| matches!(h.target, Target::Hn(_))) else { return Ok(()) };
+    let beside = dist_km(first.lon, first.lat, hits[at].lon, hits[at].lat) < 1.0;
+    if beside && rewritten.contains(&hits[at].target) {
+        move_before(hits, at, 0);
+    }
+    Ok(())
 }
 
 /// A house with one of these postcodes (each in one word; a Dutch one also without its letters).
