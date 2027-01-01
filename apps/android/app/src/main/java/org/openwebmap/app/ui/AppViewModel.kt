@@ -558,6 +558,8 @@ data class UiState(
     val to: Place? = null,
     /** Stops on the way, in the order they are driven to. */
     val via: List<Place> = emptyList(),
+    /** The direction of the last generated round trip. */
+    val loopBearing: Double = 45.0,
     /** The stop the search replaces; null: it adds one. */
     val viaIndex: Int? = null,
     /** "Optimise stop order": being asked (`LOADING`), or it failed (`ERROR`). */
@@ -3847,9 +3849,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- trip tools (web: trip/TripTools.tsx) --------------------------------------------------
 
-    /** The direction the next round trip leans towards: a new one each time. */
-    private var loopBearing = 45.0
-
     /** The trip's start as a place: the chosen one, or where the device is. */
     private fun startPlace(): Place? = _ui.value.from ?: recentLocationPlace()
 
@@ -3859,9 +3858,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A loop of about `km` from the start and back, through three stops on a circle (web: RoundTrip). */
     fun roundTrip(km: Int, stopName: String) {
         val start = startPlace() ?: return
-        loopBearing = (loopBearing + 137) % 360
+        val loopBearing = (_ui.value.loopBearing + 137) % 360
         val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing, prefs.value.mode).map { pin(it, stopName) }
-        _ui.update { it.copy(from = start, via = stops, to = start, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
+        _ui.update { it.copy(from = start, via = stops, to = start, loopBearing = loopBearing, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
         loadRoutes()
     }
 

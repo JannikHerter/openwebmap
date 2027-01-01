@@ -1274,6 +1274,7 @@
     <string name="roundTripLength">Lengte van de rondrit</string>
     <string name="roundTripPlan">Rondrit plannen</string>
     <string name="roundTripAnother">Andere rondrit</string>
+    <string name="roundTripLong">Deze rondrit is met %1$s veel langer dan gevraagd. Probeer een andere richting.</string>
     <string name="roundTripNeedsStart">Kies eerst een start.</string>
     <string name="roundTripReplaces">Vervangt de bestemming en tussenstops van deze rit.</string>
     <string name="roundTripPoint">Punt van de rondrit</string>

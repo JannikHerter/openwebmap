@@ -13,7 +13,7 @@ import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
@@ -22,7 +22,7 @@ import {
   planJunctions,
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
-import { roundTripPoints } from "./roundTrip.ts";
+import { isLoop, roundTripPoints } from "./roundTrip.ts";
 import { pin, TrackDialog, useFollowTrack } from "./TrackDialog.tsx";
 
 const LOOP_KM: Record<StreetMode, number[]> = {
@@ -32,11 +32,19 @@ const LOOP_KM: Record<StreetMode, number[]> = {
 };
 function RoundTrip({ mode }: { mode: StreetMode }) {
   const { formatDistance } = useDistances();
-  const { waypoints } = useAppState();
+  const { waypoints, routes, selectedRoute, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const choices = LOOP_KM[mode];
   const [km, setKm] = useState(choices[1] ?? 10);
-  const bearing = useRef(45);
+  const [planned, setPlanned] = useState<{ bearing: number; km: number; drive?: Place[] }>();
+  const route = routeStatus === "ready" ? routes[selectedRoute] : undefined;
+  // Only compare the generated drive. Edits replace the waypoint array.
+  const longDrive =
+    mode === "auto" &&
+    planned?.drive === waypoints &&
+    planned.km === km &&
+    route &&
+    route.lengthM >= 1.5 * km * 1000;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a sensible length for the new mode
   useEffect(() => setKm(choices[1] ?? 10), [mode]);
   const start = waypoints[0];
@@ -45,12 +53,11 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
 
   const plan = () => {
     if (!start) return;
-    bearing.current = (bearing.current + 137) % 360; // a new direction on every click
-    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current, mode);
-    dispatch({
-      type: "setWaypoints",
-      waypoints: [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start],
-    });
+    const bearing = ((planned?.bearing ?? 45) + 137) % 360; // a new direction on every click
+    const stops = roundTripPoints(start.lngLat, km * 1000, bearing, mode);
+    const points = [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start];
+    setPlanned({ bearing, km, drive: mode === "auto" ? points : undefined });
+    dispatch({ type: "setWaypoints", waypoints: points });
   };
 
   return (
@@ -73,6 +80,11 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
           <span>{loop ? t("roundTripAnother") : t("roundTripPlan")}</span>
         </button>
       </div>
+      {longDrive ? (
+        <p className="hint" role="status">
+          {t("roundTripLong", { distance: formatDistance(route.lengthM) })}
+        </p>
+      ) : null}
       {!start ? <p className="hint">{t("roundTripNeedsStart")}</p> : null}
       {start && replaces ? <p className="hint">{t("roundTripReplaces")}</p> : null}
     </div>

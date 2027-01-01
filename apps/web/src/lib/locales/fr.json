@@ -205,6 +205,7 @@
   "roundTripLength": "Longueur de la boucle",
   "roundTripPlan": "Planifier une boucle",
   "roundTripAnother": "Essayer une autre",
+  "roundTripLong": "Cette boucle de {distance} est bien plus longue que prévu. Essayez une autre direction.",
   "roundTripPoint": "Point de la boucle",
   "roundTripNeedsStart": "Choisissez d'abord un départ.",
   "meetingPoint": "Point de rencontre",
