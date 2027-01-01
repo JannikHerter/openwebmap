@@ -1153,7 +1153,10 @@ private fun MapEffects(
     } else emptyList()
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
-    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
+    val meeting = remember(ui.meeting, ui.from, ui.via, ui.to, ui.linkOptions, prefs) {
+        ui.meetingShown(prefs)?.places.orEmpty()
+    }
+    LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, meeting, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
         val markers = buildList {
             parked?.let { add(org.openwebmap.app.core.model.Place(id = PARKED_ID, name = "", lngLat = it) to "parked") }
             // the watched live location, with or without a trip (web: LiveView's blue dot)
@@ -1172,7 +1175,7 @@ private fun MapEffects(
                     // what was found along the route (web: AlongRoute.tsx's purple dots)
                     if (!prefs.transit) ui.along?.places?.forEach { add(it.place to "along") }
                     // the fair places to meet (web: TripTools' numbered markers)
-                    if (!prefs.transit) ui.meetingShown(prefs.mode).forEach { add(it.place to "meet") }
+                    meeting.forEach { add(it.place to "meet") }
                     // the suggested charging stops, before they are added (web: EvStops.tsx's green dots)
                     if (!prefs.transit) ui.ev?.stops?.forEach { add(org.openwebmap.app.core.model.Place(id = it.location.id, name = it.location.name.orEmpty(), lngLat = it.location.at) to "charge") }
                     if (ui.tripCard) ui.place?.let { add(it to "overTrip") }
