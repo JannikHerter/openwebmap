@@ -27,6 +27,7 @@ import {
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import { language, t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
@@ -148,21 +149,27 @@ export function TransitWhen() {
 }
 
 /** The place whose clock the chosen time is on: the start for a departure, else the destination. */
-function useTimedPlace() {
-  const { transitTime, waypoints } = useAppState();
-  return transitTime.arriveBy ? waypoints.at(-1) : waypoints[0];
+function useTimedPlace(outingHome?: LngLat) {
+  const { transitTime, waypoints, outing, routes, selectedRoute } = useAppState();
+  // An Outing times the journey from home to the start of the walk or ride.
+  if (outing) {
+    return transitTime.arriveBy
+      ? (routes[selectedRoute]?.shape[0] ?? waypoints[0]?.lngLat)
+      : outingHome;
+  }
+  return (transitTime.arriveBy ? waypoints.at(-1) : waypoints[0])?.lngLat;
 }
 
 /** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
-export function TransitDateTime() {
+export function TransitDateTime({ outingHome }: { outingHome: LngLat | undefined }) {
   const { transitTime, set } = useTransitTime();
   const hasRoute = useAppState().routes.length > 0;
   const ref = useRef<HTMLInputElement>(null);
   const again = useRef(false);
   const shown = transitTime.time !== undefined;
   const zoneAt = useZoneAt();
-  const place = useTimedPlace();
-  const timeZone = place ? zoneAt(place.lngLat) : undefined;
+  const place = useTimedPlace(outingHome);
+  const timeZone = place ? zoneAt(place) : undefined;
   /** Shown from the start (a shared link with a time): nothing to bring into view. */
   const fromStart = useRef(shown);
   // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
@@ -1667,7 +1674,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   // the time field shows.
   const place = useTimedPlace();
   const searched = transitTime.time ?? transitRequestedAt;
-  const searchZone = place ? zoneAt(place.lngLat) : undefined;
+  const searchZone = place ? zoneAt(place) : undefined;
   const isOtherDay = ({ trip }: Connection) =>
     !rentals && !sameDay(endsOf(trip, zoneAt)[0], [searched, searchZone]);
   // (of the first list: what comes later with shared vehicles doesn't take the note away)
