@@ -317,6 +317,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const stale = () => run.current !== mine;
     setError(undefined);
     const numbers = parseJunctionNumbers(text);
+    if (!numbers) return setError(t("junctionsInvalid"));
     if (numbers.length < 2) return setError(t("junctionsTooFew"));
     if (numbers.length > MAX_JUNCTIONS) return setError(t("junctionsTooMany"));
     const center = map?.getCenter();

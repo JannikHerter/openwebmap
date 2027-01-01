@@ -1380,6 +1380,7 @@
   "junctionsNumbers": "Knooppuntnummers op volgorde",
   "junctionsPlaceholder": "bijv. 12 45 7 33",
   "junctionsHint": "Het eerste knooppunt is het dichtstbijzijnde bij het vertrekpunt (of het midden van de kaart). Op de kaart te zien met de laag fiets- of wandelroutes.",
+  "junctionsInvalid": "Controleer de knooppuntnummers. Zet er spaties tussen, bijvoorbeeld 12 45 7 33.",
   "junctionsTooFew": "Vul minstens twee knooppuntnummers in.",
   "junctionsTooMany": "Maximaal 40 knooppunten per route.",
   "junctionNotFound": "Geen knooppunt {n} in de buurt van het vertrekpunt.",

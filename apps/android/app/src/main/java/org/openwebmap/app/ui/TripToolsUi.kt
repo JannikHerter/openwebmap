@@ -161,6 +161,7 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
             busy = false
             error = when (outcome) {
                 JunctionsOutcome.Planned -> null
+                JunctionsOutcome.Invalid -> resources.getString(R.string.junctionsInvalid)
                 JunctionsOutcome.TooFew -> resources.getString(R.string.junctionsTooFew)
                 JunctionsOutcome.TooMany -> resources.getString(R.string.junctionsTooMany)
                 JunctionsOutcome.TooLong -> resources.getString(R.string.trackTooLong, limit)
@@ -176,7 +177,7 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.take(200) },
+                onValueChange = { text = it },
                 label = { Text(stringResource(R.string.junctionsNumbers)) },
                 placeholder = { Text(stringResource(R.string.junctionsPlaceholder)) },
                 singleLine = true,

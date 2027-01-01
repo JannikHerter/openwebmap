@@ -1302,6 +1302,7 @@
     <string name="junctionsPlaceholder">bijv. 12 45 7 33</string>
     <string name="junctionsPlan">Plannen</string>
     <string name="junctionsHint">Het eerste knooppunt is het dichtstbijzijnde bij het vertrekpunt (of het midden van de kaart). Op de kaart te zien met de laag fiets- of wandelroutes.</string>
+    <string name="junctionsInvalid">Controleer de knooppuntnummers. Zet er spaties tussen, bijvoorbeeld 12 45 7 33.</string>
     <string name="junctionsTooFew">Vul minstens twee knooppuntnummers in.</string>
     <string name="junctionsTooMany">Maximaal 40 knooppunten per route.</string>
     <string name="junctionNotNear">Geen knooppunt %1$s in de buurt van knooppunt %2$s.</string>

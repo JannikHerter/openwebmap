@@ -1380,6 +1380,7 @@
   "junctionsNumbers": "Knotenpunkt-Nummern in Reihenfolge",
   "junctionsPlaceholder": "z. B. 12 45 7 33",
   "junctionsHint": "Der erste Knotenpunkt ist der nächste am Start (oder an der Kartenmitte). Auf der Karte mit der Ebene Rad- oder Wanderrouten.",
+  "junctionsInvalid": "Prüfe die Knotenpunkt-Nummern. Trenne sie mit Leerzeichen, zum Beispiel 12 45 7 33.",
   "junctionsTooFew": "Mindestens zwei Knotenpunkt-Nummern eingeben.",
   "junctionsTooMany": "Höchstens 40 Knotenpunkte pro Strecke.",
   "junctionNotFound": "Kein Knotenpunkt {n} in der Nähe des Starts.",

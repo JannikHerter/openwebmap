@@ -1380,6 +1380,7 @@
   "junctionsNumbers": "Sırayla kavşak numaraları",
   "junctionsPlaceholder": "ör. 12 45 7 33",
   "junctionsHint": "İlk kavşak, başlangıca (veya haritanın ortasına) en yakın olanıdır. Haritada bisiklet veya yürüyüş rotaları katmanıyla gösterilir.",
+  "junctionsInvalid": "Kavşak numaralarını kontrol edin. Numaraları boşlukla ayırın, örneğin 12 45 7 33.",
   "junctionsTooFew": "En az iki kavşak numarası girin.",
   "junctionsTooMany": "Yolculuk başına en fazla 40 kavşak.",
   "junctionNotFound": "Başlangıcın yakınında {n} numaralı kavşak yok.",

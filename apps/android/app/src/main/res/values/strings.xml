@@ -1318,6 +1318,7 @@
     <string name="junctionsPlaceholder">e.g. 12 45 7 33</string>
     <string name="junctionsPlan">Plan</string>
     <string name="junctionsHint">The first junction is the one nearest to the start (or the middle of the map). Shown on the map with the cycle or hiking routes layer.</string>
+    <string name="junctionsInvalid">Check the junction numbers. Separate them with spaces, like 12 45 7 33.</string>
     <string name="junctionsTooFew">Enter at least two junction numbers.</string>
     <string name="junctionsTooMany">At most 40 junctions per trip.</string>
     <string name="junctionNotNear">No junction %1$s near junction %2$s.</string>

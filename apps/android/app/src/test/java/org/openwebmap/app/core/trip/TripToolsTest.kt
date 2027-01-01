@@ -80,6 +80,27 @@ class TripToolsTest {
     }
 
     @Test
+    fun `keeps every junction in a list copied from a message`() {
+        val numbers = listOf("52", "15", "63", "40")
+        assertEquals(numbers, parseJunctionNumbers("52 → 15 → 63 → 40. "))
+        assertEquals(numbers, parseJunctionNumbers("52 15/63 40"))
+        assertEquals(listOf("1A", "B2"), parseJunctionNumbers("01a – B2"))
+    }
+
+    @Test
+    fun `accepts Arabic and Persian digits`() {
+        assertEquals(listOf("52", "15", "63", "40"), parseJunctionNumbers("52 ١٥ ٦٣ 40"))
+        assertEquals(listOf("52", "15", "63", "40"), parseJunctionNumbers("52 ١٥، ۶۳ 40"))
+    }
+
+    @Test
+    fun `rejects the whole list if a stop cannot be read`() {
+        for (text in listOf("52 15? 63 40", "52 15.63 40", "52 12345 40", "52 via bridge 40")) {
+            assertEquals(null, parseJunctionNumbers(text))
+        }
+    }
+
+    @Test
     fun `takes each junction nearest to the one before, and says which is missing where`() {
         assertEquals(
             JunctionsResolved.Found(listOf(LngLat(5.1, 52.09), LngLat(5.12, 52.1), LngLat(5.15, 52.11))),

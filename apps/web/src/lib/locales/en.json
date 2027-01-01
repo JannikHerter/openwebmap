@@ -1380,6 +1380,7 @@
   "junctionsNumbers": "Junction numbers in order",
   "junctionsPlaceholder": "e.g. 12 45 7 33",
   "junctionsHint": "The first junction is the one nearest to the start (or the middle of the map). Shown on the map with the cycle or hiking routes layer.",
+  "junctionsInvalid": "Check the junction numbers. Separate them with spaces, like 12 45 7 33.",
   "junctionsTooFew": "Enter at least two junction numbers.",
   "junctionsTooMany": "At most 40 junctions per trip.",
   "junctionNotFound": "No junction {n} near the start.",

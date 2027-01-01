@@ -3920,7 +3920,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A trip by junction numbers. Only the ends are stops (web: JunctionRoute). */
     suspend fun planJunctions(text: String, junctionName: (String) -> String): JunctionsOutcome {
-        val numbers = parseJunctionNumbers(text)
+        val numbers = parseJunctionNumbers(text) ?: return JunctionsOutcome.Invalid
         if (numbers.size < 2) return JunctionsOutcome.TooFew
         if (numbers.size > MAX_JUNCTIONS) return JunctionsOutcome.TooMany
         val mode = prefs.value.mode
@@ -5916,6 +5916,7 @@ private const val WALK_MAX_ACCURACY_M = 200.0
 /** What planning by junction numbers came to (web: JunctionRoute's messages). */
 sealed interface JunctionsOutcome {
     data object Planned : JunctionsOutcome
+    data object Invalid : JunctionsOutcome
     data object TooFew : JunctionsOutcome
     data object TooMany : JunctionsOutcome
     data object TooLong : JunctionsOutcome

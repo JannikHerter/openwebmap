@@ -1302,6 +1302,7 @@
     <string name="junctionsPlaceholder">z. B. 12 45 7 33</string>
     <string name="junctionsPlan">Planen</string>
     <string name="junctionsHint">Der erste Knotenpunkt ist der nächste am Start (oder an der Kartenmitte). Auf der Karte mit der Ebene Rad- oder Wanderrouten.</string>
+    <string name="junctionsInvalid">Prüfe die Knotenpunkt-Nummern. Trenne sie mit Leerzeichen, zum Beispiel 12 45 7 33.</string>
     <string name="junctionsTooFew">Mindestens zwei Knotenpunkt-Nummern eingeben.</string>
     <string name="junctionsTooMany">Höchstens 40 Knotenpunkte pro Strecke.</string>
     <string name="junctionNotNear">Kein Knotenpunkt %1$s in der Nähe von Knotenpunkt %2$s.</string>

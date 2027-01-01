@@ -1309,6 +1309,7 @@
     <string name="junctionsPlaceholder">p. ex. 12 45 7 33</string>
     <string name="junctionsPlan">Planifier</string>
     <string name="junctionsHint">Le premier point-nœud est le plus proche du départ (ou du centre de la carte). Visibles sur la carte avec la couche des itinéraires cyclables ou de randonnée.</string>
+    <string name="junctionsInvalid">Vérifiez les numéros de points-nœuds. Séparez-les par des espaces, par exemple 12 45 7 33.</string>
     <string name="junctionsTooFew">Saisissez au moins deux numéros de points-nœuds.</string>
     <string name="junctionsTooMany">40 points-nœuds au maximum par trajet.</string>
     <string name="junctionNotNear">Aucun point-nœud %1$s près du point-nœud %2$s.</string>

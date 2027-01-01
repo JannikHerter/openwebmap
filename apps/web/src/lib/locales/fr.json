@@ -1380,6 +1380,7 @@
   "junctionsNumbers": "Numéros des points-nœuds dans l'ordre",
   "junctionsPlaceholder": "p. ex. 12 45 7 33",
   "junctionsHint": "Le premier point-nœud est le plus proche du départ (ou du centre de la carte). Visibles sur la carte avec la couche des itinéraires cyclables ou de randonnée.",
+  "junctionsInvalid": "Vérifiez les numéros de points-nœuds. Séparez-les par des espaces, par exemple 12 45 7 33.",
   "junctionsTooFew": "Saisissez au moins deux numéros de points-nœuds.",
   "junctionsTooMany": "40 points-nœuds au maximum par trajet.",
   "junctionNotFound": "Aucun point-nœud {n} près du départ.",
