@@ -1226,7 +1226,7 @@ private fun MotionEffects(
     val takenMs = remember(nav?.fix) { nav?.fix.rideTimeMs() }
     val missedTurn = remember(nav?.route) { MissedTurn() }
     // (each new position, also from the same place: the vehicle stands now)
-    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp, nav?.arrived) {
+    LaunchedEffect(c, navPosition, takenMs, nav?.tunnelRide, nav?.route, navCamera, navigating, nav3d, northUp, nav?.arrived) {
         // (also while the camera is elsewhere: a turn missed then is missed)
         val view = nav?.rideView(takenMs, missedTurn, northUp, nav3d)
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {

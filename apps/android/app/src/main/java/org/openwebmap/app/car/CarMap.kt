@@ -187,7 +187,7 @@ class CarMap(
         if (ready && state?.arrived == true && was?.arrived != true) renderer.stopFollowing()
         draw()
         // A stop can have the same coordinates with zero speed. A voice or notice change is not a fix.
-        if (newFix || changedRoute || was?.position != state?.position) moveCamera(animate = true)
+        if (newFix || changedRoute || was?.position != state?.position || was?.tunnelRide != state?.tunnelRide) moveCamera(animate = true)
     }
 
     /** The device's position, for the dot while no trip runs. */

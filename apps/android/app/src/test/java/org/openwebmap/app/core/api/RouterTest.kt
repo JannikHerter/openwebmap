@@ -3094,7 +3094,7 @@ class RouterTest {
         assertEquals(30, spans.last().kph)
 
         val request = http.requests.single()
-        assertEquals(listOf("edge.speed_limit", "edge.length"), request.wants())
+        assertEquals(listOf("edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape"), request.wants())
         assertEquals("walk_or_snap", request.json["shape_match"].text)
         assertEquals("auto", request.json["costing"].text)
         assertEquals(route.shape, decodePolyline(request.json["encoded_polyline"].text!!, 6))
@@ -3214,7 +3214,7 @@ class RouterTest {
             }
         }
         val snapshots = mutableListOf<List<SpeedLimitSpan>>()
-        val spans = router.speedLimits(route) { snapshots += it }
+        val spans = router.speedLimits(route) { limits, _ -> snapshots += limits }
         assertEquals(4, http.requests.size)
         assertTrue(http.requests.all { it.json["costing"].text == "truck" })
         assertEquals(listOf(80, 50, null), spans.map { it.kph })
