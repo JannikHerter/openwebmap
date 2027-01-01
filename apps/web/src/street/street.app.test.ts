@@ -218,6 +218,27 @@ test("one walks through 360° pictures, the next one ready before the tap", asyn
   expect($(".place-card")).not.toBeNull();
 });
 
+test("the date picker stays focusable while the selected photo loads", async () => {
+  const recent = flat(link(1));
+  const older = flat(link(2), { takenAt: "2023-04-01T10:00:00Z", related: [recent] });
+  const pending = later();
+  const { inside } = await openViewer([{ ...recent, related: [older] }], {
+    routes: { [at(older)]: () => pending.promise },
+  });
+  const date = await inside.findByRole<HTMLSelectElement>("combobox", {
+    name: "Date of the photo",
+  });
+  date.focus();
+  await change(date, "Apr 2023");
+  // Browsers drop focus when the select itself is disabled.
+  expect(date.disabled).toBe(false);
+  expect([...date.options].every((option) => option.disabled)).toBe(true);
+  await pending.resolve({ picture: older });
+  expect(document.activeElement).toBe(date);
+  expect(date.value).toBe(older.id);
+  expect([...date.options].some((option) => option.disabled)).toBe(false);
+});
+
 test("walking on across the view, the next picture along the street is fetched ahead", async () => {
   // a street eastwards, 10 m south of the place: one looks north, the arrows are at the side
   const refs = [0, 1, 2, 3].map((n) => link(n, -10, n * 6));
