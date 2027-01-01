@@ -971,14 +971,24 @@ class OfflineSearch(val index: RegionIndex) {
             val joined = ctx.sets.nameWord(words.slice(halves).joinToString(""))
             val there = intersectAll(words.filterIndexed { i, _ -> i !in halves }.map { ctx.sets.nameOrCtxOrSame(it) } + listOf(joined))
                 .filterTo(HashSet()) { index.flags(it) and F_POSTCODE != 0 }
+            // ("294 11 Loukov": the postcode names another village, but the house 11 in Loukov has it)
+            val code = listOf(words.slice(halves).joinToString(""))
+            // (not "Loukov 1329, 294 11", where 1329 only looks like a postcode too)
+            val ofHouse = there.isEmpty() && hits0.any {
+                it.target.isHn && it.score == firstHouse && hasPostcode(it, code) &&
+                    normPhrase(index.housenumbers(it.target.doc)[it.target.hn].text) in words.slice(halves)
+            }
             // (several stay in their order)
             var score: Double = firstHouse
-            for (h in hits0.asReversed()) if (!h.target.isHn && h.target.doc in there && h.score <= firstHouse) {
-                score += 0.001
-                h.score = score
+            for (h in hits0.asReversed()) if (!h.target.isHn && h.score <= firstHouse) {
+                if (h.target.doc in there || ofHouse && isPostcode(h.target.doc, code)) {
+                    score += 0.001
+                    h.score = score
+                }
             }
             hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         }
+        if (house) hits0 = houseBeforeItsStreet(hits0, rewritten)
         val tScore = System.nanoTime()
         val hits = hits0
         // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
@@ -993,7 +1003,8 @@ class OfflineSearch(val index: RegionIndex) {
             (!strong || first.strong && distantPoint(p, hits.firstOrNull()))
         return Pending(strong, onlyDistant, foundHere, first.calledNear, hits.any { it.target.isHn }, village) { retry, foundStreet, nearVillage, near ->
             val all = if (near.isEmpty()) hits else (hits + near).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-            typoAndFinish(p, retry, nearVillage, words, ctx, q, readings, house && !foundStreet, seen, bias, short, includes, cells, levels, all, t0, tPools, tScore)
+            val codes = if (house) emptyList() else postcodes.map { words.slice(it).joinToString("") }
+            typoAndFinish(p, retry, nearVillage, words, codes, ctx, q, readings, house && !foundStreet, seen, bias, short, includes, cells, levels, all, t0, tPools, tScore)
         }
     }
 
@@ -1211,6 +1222,8 @@ class OfflineSearch(val index: RegionIndex) {
          */
         doubled: Boolean,
         words: List<String>,
+        /** the postcodes typed (each in one word), when no house number is */
+        postcodes: List<String>,
         ctx: Ctx,
         q: RerankQuery,
         readings: List<Triple<Int, String, List<String>>>,
@@ -1261,7 +1274,7 @@ class OfflineSearch(val index: RegionIndex) {
                 hits = (hits + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
-        val out = finish(p, hits)
+        val out = finish(p, postcodeBeforeItsArea(hits, postcodes))
         trace?.let { t ->
             fun ms(a: Long, b: Long) = "%.1f".format((b - a) / 1e6)
             val end = System.nanoTime()
@@ -1913,6 +1926,56 @@ class OfflineSearch(val index: RegionIndex) {
             addFound(found, near, near.size, 2, true)
         }
         return found
+    }
+
+    /** Whether a document is one of these postcodes itself (each in one word). */
+    private fun isPostcode(id: Int, postcodes: List<String>): Boolean =
+        index.flags(id) and F_POSTCODE != 0 && index.info(id)?.names?.get("default")?.let { normPostcode(it) in postcodes } == true
+
+    /** The hits with the one at `from` before the one at `to`, with a score that keeps it there. */
+    private fun movedBefore(hits: List<Hit>, from: Int, to: Int): List<Hit> {
+        val hit = hits[from].also { it.score = hits[to].score + 1e-9 }
+        return hits.toMutableList().apply {
+            removeAt(from)
+            add(to, hit)
+        }
+    }
+
+    /**
+     * search.rs `postcode_before_its_area`. "7321 Vejle Kommune": the postcode is the smaller part of it, so it comes
+     * before the whole municipality around it. Not before a town that has just this postcode, "35750 Saint-Gonlay".
+     */
+    private fun postcodeBeforeItsArea(hits: List<Hit>, postcodes: List<String>): List<Hit> {
+        if (postcodes.isEmpty()) return hits
+        // (the first area without this postcode, and the first postcode in it)
+        var area: Pair<Int, DoubleArray>? = null
+        for ((at, h) in hits.take(20).withIndex()) {
+            if (h.target.isHn) return hits
+            val id = h.target.doc
+            val info = index.info(id) ?: continue
+            val around = area
+            if (around == null) {
+                if (index.flags(id) and F_POSTCODE != 0) return hits
+                val wide = KINDS.getOrNull(index.kind(id)) in listOf("city", "district", "county", "state")
+                val ofIt = info.postcode?.let { normPostcode(it) in postcodes } == true
+                if (wide && !ofIt) area = info.extent?.let { at to it }
+            } else if (nearExtent(around.second, h.lon, h.lat) && isPostcode(id, postcodes)) {
+                return movedBefore(hits, at, around.first)
+            }
+        }
+        return hits
+    }
+
+    /**
+     * search.rs `house_before_its_street`. "St. Lorenzen 71", where the street is "St. Lorenzen" and its houses say
+     * "Sankt Lorenzen": the house was only found in other words (`rewritten`), and comes before the street beside it.
+     */
+    private fun houseBeforeItsStreet(hits: List<Hit>, rewritten: Set<Target>): List<Hit> {
+        val first = hits.firstOrNull() ?: return hits
+        if (first.target.isHn || index.flags(first.target.doc) and F_STREET == 0) return hits
+        val at = hits.indexOfFirst { it.target.isHn }
+        if (at < 0 || hits[at].target !in rewritten) return hits
+        return if (distKm(first.lon, first.lat, hits[at].lon, hits[at].lat) < 1.0) movedBefore(hits, at, 0) else hits
     }
 
     /** A house with one of these postcodes (each in one word; a Dutch one also without its letters). */

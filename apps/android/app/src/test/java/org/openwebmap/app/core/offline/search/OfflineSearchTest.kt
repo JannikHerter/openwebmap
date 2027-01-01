@@ -446,6 +446,34 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a postcode with the area around it, and a house before its street`() {
+        // search.rs `a_postcode_with_a_place_around_it` and `a_house_before_its_street_in_other_words`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-area.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals(listOf("2", "1"), ids("7321 Vejle Kommune").take(2))
+        for ((q, wanted) in listOf(
+            "Vejle Kommune" to "1",
+            // the village has this postcode itself
+            "35750 Saint-Gonlay" to "4",
+            // the postcode names another village, but the house 11 here has it
+            "294 11 Loukov" to "7",
+            "Loukov 11, 294 11" to "6",
+            "Loukov 1329, 294 11" to "8",
+            // the street is "St. Lorenzen", its houses say "Sankt Lorenzen"
+            "St. Lorenzen 71, Lesachtal" to "11",
+            "Sankt Lorenzen 71, Lesachtal" to "11",
+            "St. Lorenzen, Lesachtal" to "10",
+        )) {
+            assertEquals(q, wanted, ids(q).first())
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
