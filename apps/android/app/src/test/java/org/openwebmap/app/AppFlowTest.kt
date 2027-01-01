@@ -1280,11 +1280,13 @@ open class AppFlowTest : AppTest() {
         val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         waitForTag("route-0")
-        compose.onNodeWithTag("routeSummary").assert(hasText(at("12:18"), substring = true))
+        // As in the comparison rows below, the clock keeps AM/PM with the time.
+        fun arrival(utc: String) = hasText(at(utc).replace(' ', '\u00a0'), substring = true)
+        compose.onNodeWithTag("routeSummary").assert(arrival("12:18"))
         clock("12:13")
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(1))
         for (tag in listOf("routeSummary", "routeClock")) {
-            compose.onNodeWithTag(tag).assert(hasText(at("12:19"), substring = true))
+            compose.onNodeWithTag(tag).assert(arrival("12:19"))
         }
 
         tap("stepsButton")
