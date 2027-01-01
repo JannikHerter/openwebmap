@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   clampEmbedSize,
   EMBED_SIZES,
@@ -9,6 +9,7 @@ import {
 } from "../embed/params.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useModal } from "./useModal.ts";
 import "./embedDialog.css";
 
 type SizeChoice = EmbedSize | "custom";
@@ -38,15 +39,11 @@ export function EmbedDialog({
   title: string;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [size, setSize] = useState<SizeChoice>("medium");
   const [custom, setCustom] = useState<{ width: number; height: number }>(EMBED_SIZES.medium);
   const [theme, setTheme] = useState<EmbedTheme | "">("");
   const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
 
   const { width, height } = size === "custom" ? custom : EMBED_SIZES[size];
   const src = useMemo(

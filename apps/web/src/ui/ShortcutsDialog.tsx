@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
+import { useModal } from "./useModal.ts";
 
 /** Keys (each a <kbd>, "/" between alternatives) and what they do. */
 const SHORTCUTS: ReadonlyArray<{ keys: MessageKey[]; does: MessageKey }> = [
@@ -18,11 +18,7 @@ const SHORTCUTS: ReadonlyArray<{ keys: MessageKey[]; does: MessageKey }> = [
 
 /** "?" on the map: the keyboard shortcuts, which work while the map has focus (Tab to it). */
 export function ShortcutsDialog({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
+  const ref = useModal();
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: the backdrop click is a mouse convenience; Escape closes a modal dialog natively
     <dialog

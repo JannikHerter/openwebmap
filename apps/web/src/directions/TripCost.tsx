@@ -1,10 +1,11 @@
 import type { FuelSource } from "@openwebmap/shared";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { fetchFuel, formatDay, fuelLabel, MAX_SOURCES, reportedAt } from "../fuel/fuel.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
 import { countryName } from "../search/photon.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
+import { useModal } from "../ui/useModal.ts";
 import type { Span } from "./evUse.ts";
 import {
   boxAtStart,
@@ -126,10 +127,7 @@ function CostDialog({
   onSave: (prices: TripPrices) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
+  const ref = useModal();
   const own = ownPrice(prices, energy);
   const [typed, setTyped] = useState(own ? String(own.price) : "");
   const [currency, setCurrency] = useState(() => currencyFor(prices, energy, route.countries?.[0]));

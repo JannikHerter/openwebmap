@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   formatDateTime,
   formatDateTimeAt,
@@ -15,6 +15,7 @@ import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { fromLocalInput, toLocalInput } from "../transit/time.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { useModal } from "../ui/useModal.ts";
 import { MAX_STAY_MIN, type StopTime, type Visit } from "./visits.ts";
 import "./stopTimes.css";
 
@@ -203,16 +204,13 @@ function VisitDialog({
   time: StopTime | undefined;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const dispatch = useDispatch();
   const visit = place.visit ?? {};
   const [stayMin, setStayMin] = useState(visit.stayMin ?? 0);
   const field = (at: number | undefined) => (at === undefined ? "" : toLocalInput(at, zone));
   const [leaveAfter, setLeaveAfter] = useState(field(visit.leaveAfter));
   const [arriveBy, setArriveBy] = useState(field(visit.arriveBy));
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
+  const ref = useModal();
   const apply = (next: Visit) => {
     dispatch({ type: "setVisit", index, visit: Object.keys(next).length ? next : undefined });
     onClose();

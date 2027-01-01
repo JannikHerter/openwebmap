@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { namesInBothScripts } from "../lib/latin.ts";
@@ -8,6 +8,7 @@ import { reverseGeocode } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
 import { Icon } from "./Icon.tsx";
 import { ShareSpotButton } from "./ShareSpotButton.tsx";
+import { useModal } from "./useModal.ts";
 
 /** Keep the fix out of the page URL, place history and automatic place-card requests. */
 export function LocationDialog({
@@ -17,11 +18,7 @@ export function LocationDialog({
   at: LngLat | "locating" | "stale";
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
+  const ref = useModal();
   return (
     <dialog ref={ref} className="location-dialog" aria-label={t("myLocation")} onClose={onClose}>
       <header>

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { formatTime } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { placeHours, placeNow } from "../place/openingHours.ts";
+import { useModal } from "./useModal.ts";
 
 export function NearbyHoursDialog({
   timeZone,
@@ -15,7 +16,7 @@ export function NearbyHoursDialog({
   onChange: (value: number | false) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const [days] = useState(() => placeHours(timeZone));
   const [hour, setHour] = useState(() =>
     placeNow(typeof value === "number" ? value : Date.now(), timeZone).getHours(),
@@ -36,9 +37,6 @@ export function NearbyHoursDialog({
   // Switching to the spring clock-change day while 02:00 was selected.
   const selected = options?.has(hour) ? hour : hour + 1;
   const at = options?.get(selected);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
 
   return (
     <dialog ref={ref} className="report-dialog" aria-label={t("openingHours")} onClose={onClose}>

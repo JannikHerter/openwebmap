@@ -10,6 +10,7 @@ import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPlaces } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
+import { useModal } from "../ui/useModal.ts";
 import type { SavedPlace } from "./saved.ts";
 import { readSaved, useSaved } from "./savedStore.ts";
 import {
@@ -267,7 +268,6 @@ export function ShareListDialog({
   places: SavedPlace[];
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [withNotes, setWithNotes] = useState(false);
   const [link, setLink] = useState<string>();
   const [copied, setCopied] = useState(false);
@@ -279,10 +279,7 @@ export function ShareListDialog({
   const hasNotes = places.some((p) => p.note && !p.label);
   const title = t("shareListNamed", { name: name ?? t("savedPlaces") });
 
-  useEffect(() => {
-    const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
+  const ref = useModal();
 
   // (by content: the places come new with every render of the card or panel behind)
   const tooMany = shared.length > MAX_SHARED_PLACES;
