@@ -721,7 +721,12 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                     indoorLevels = indoorLevels,
                     indoorLevel = shownLevel,
                     onIndoorLevel = { chosenLevel = it },
-                    radarBar = { RadarBar(radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar) },
+                    radarBar = {
+                        RadarBar(
+                            radar, radarState(radar.frames, radar.failed, view, zoom, vm.now()), controller?.center,
+                            vm::pickRadarFrame, vm::toggleRadarPlay, vm::retryRadar,
+                        )
+                    },
                     // (offline these layers aren't drawn: no legends for them either)
                     legends = {
                         if (!ui.offline) MapLegends(controller, prefs, dark, air, view, zoom, ui.panel == Panel.HOME, vm::retryAir, listOfNotNull(warningsLegend, forecastLegend), vm::foldLegend)

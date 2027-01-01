@@ -42,6 +42,7 @@ import org.openwebmap.app.core.api.AirQuality
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.isOldReading
@@ -342,7 +343,7 @@ private val RADAR_COLORS = listOf(0xFFB4F0FA, 0xFF5AC8FA, 0xFF2878D2, 0xFF32B432
  * map shows no rain radar, or an old one (`radarState`).
  */
 @Composable
-internal fun RadarBar(radar: RadarUi, state: LayerState?, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
+internal fun RadarBar(radar: RadarUi, state: LayerState?, center: LngLat?, onPick: (String) -> Unit, onPlay: () -> Unit, onRetry: () -> Unit) {
     val context = LocalContext.current
     LegendSurface(Modifier.testTag("radarBar")) {
         val frames = radar.frames
@@ -354,7 +355,11 @@ internal fun RadarBar(radar: RadarUi, state: LayerState?, onPick: (String) -> Un
                 val list = frames.frames
                 val current = radar.frame
                 val index = list.indexOfFirst { it.id == current?.id }.coerceAtLeast(0)
-                val time = epochMs(current?.time)?.let { DateUtils.formatDateTime(context, it, DateUtils.FORMAT_SHOW_TIME) }.orEmpty()
+                val zone = remember(center) { center?.let(::zoneAt) ?: ZoneId.systemDefault() }
+                val at = epochMs(current?.time)
+                val time = at?.let { localClock(context, it, zone) }.orEmpty()
+                // Reserve the forecast area and the extra line for "local time" throughout playback.
+                val lines = if (frames.around != null) 2 else 1
                 val label = when {
                     current?.id == frames.now -> "${stringResource(R.string.radarNow)} · $time"
                     current?.forecast == true && frames.around != null ->
@@ -387,8 +392,7 @@ internal fun RadarBar(radar: RadarUi, state: LayerState?, onPick: (String) -> Un
                             Text(
                                 label,
                                 Modifier.widthIn(max = 160.dp).padding(start = 8.dp).testTag("radarTime"),
-                                // (two lines also without a forecast: playing doesn't change the bar's height)
-                                minLines = if (frames.around != null) 2 else 1,
+                                minLines = if (at != null && isElsewhere(at, zone)) lines + 1 else lines,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (current?.forecast == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             )
