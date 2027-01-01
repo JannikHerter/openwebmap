@@ -783,7 +783,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
 
 /** Leg by leg, with what to do when a change fails. [found]: the trip as the search found it. */
 @Composable
-internal fun TripLegs(vm: AppViewModel, itinerary: TransitItinerary, found: TransitItinerary, failure: TripFailure?, localTicket: Boolean = false) {
+internal fun TripLegs(vm: AppViewModel, itinerary: TransitItinerary, found: TransitItinerary, failure: TripFailure?, localTicket: Boolean) {
     val strings = vm.strings
     val duration = { s: Double -> formatDuration(s, strings) }
     itinerary.legs.forEachIndexed { i, leg ->
