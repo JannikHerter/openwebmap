@@ -79,6 +79,7 @@ function LegLine({ leg, back }: { leg: OutingLeg; back?: boolean }) {
 function Timeline({
   plan,
   route,
+  warnFerry,
   approach,
   home,
   homeName,
@@ -86,6 +87,7 @@ function Timeline({
   home: LngLat;
   plan: OutingPlan;
   route: Route;
+  warnFerry: boolean;
   approach: ApproachMode;
   homeName: string;
 }) {
@@ -122,7 +124,6 @@ function Timeline({
               <div className="muted">
                 {t("outingNavigation", { duration: formatDuration(route.timeS) })}
               </div>
-              {route.hasFerry ? <div>{t("outingFerry")}</div> : null}
             </>
           ) : (
             <>
@@ -130,6 +131,7 @@ function Timeline({
               <div>{t("outingTourTime", { duration: formatDuration(plan.tourS) })}</div>
             </>
           )}
+          {warnFerry ? <div>{t("outingFerry")}</div> : null}
           <div className="muted">{t("outingTourEnds", { time: atEnd(plan.tourEnd) })}</div>
         </div>
       </li>
@@ -288,6 +290,9 @@ export function OutingCard({
           home={homeAt}
           plan={plan}
           route={route}
+          warnFerry={
+            route.hasFerry && mode === "pedestrian" && !options.wheelchair && !!route.elevation
+          }
           approach={outing.approach}
           homeName={homeName}
         />
