@@ -368,7 +368,7 @@ export function RadarLayer() {
             ends={[t("radarLight"), t("radarHeavy")]}
           />
         </div>
-        <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
+        <span className={`radar-time${current?.forecast ? " is-forecast" : ""}`}>
           {label}
           {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
           {area && !loading ? <span className="radar-area">{area}</span> : null}
