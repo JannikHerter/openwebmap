@@ -15,6 +15,7 @@ import org.openwebmap.app.core.geo.inClosedArea
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.model.Place
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.pow
@@ -99,6 +100,7 @@ internal data class MotisLeg(
     val routeTextColor: String? = null,
     val agencyName: String? = null,
     val tripId: String? = null,
+    val routeLongName: String? = null,
     val routeShortName: String? = null,
     val tripShortName: String? = null,
     val displayName: String? = null,
@@ -141,6 +143,7 @@ internal data class MotisPlanResponse(
     val nextPageCursor: String? = null,
     /** Ours (`chances`): the id to ask `/v6/chances` with, once. */
     val chancesId: String? = null,
+    val noTimetable: MotisNoTimetable? = null,
     /** Read apart ([creditsOf]): credits this app can't read must not cost the answer. */
     val credits: JsonElement? = null,
 )
@@ -178,8 +181,12 @@ internal data class MotisStopTime(
 internal data class MotisStopTimesResponse(
     val stopTimes: List<MotisStopTime> = emptyList(),
     val place: MotisPlace = MotisPlace(),
+    val noTimetable: MotisNoTimetable? = null,
     val credits: JsonElement? = null,
 )
+
+@Serializable
+internal data class MotisNoTimetable(val from: String = "", val partly: Boolean = false)
 
 // ---- What the app shows ------------------------------------------------------------------
 
@@ -257,6 +264,7 @@ data class TransitLeg(
     val vehicle: VehicleKind? = null,
     /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
     val mode: String? = null,
+    val possibleOnCall: Boolean = false,
     val run: Run? = null,
     val departureDelayMin: Int? = null,
     val arrivalDelayMin: Int? = null,
@@ -320,6 +328,14 @@ data class TransitItinerary(
     val chancesAsked: String? = null,
 )
 
+/** Stops whose timetable has ended: nobody knows what still runs (apps/transit/src/ended.ts). */
+data class NoTimetable(
+    /** The first day without one. */
+    val from: LocalDate,
+    /** Other departures are there. */
+    val partly: Boolean = false,
+)
+
 data class TransitPlan(
     val itineraries: List<TransitItinerary>,
     /** Walking the whole way (if MOTIS found that reasonable). */
@@ -327,6 +343,8 @@ data class TransitPlan(
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
     val chances: ChancesToAsk? = null,
+    /** Around the start or the destination. */
+    val noTimetable: NoTimetable? = null,
 ) {
     val groups by lazy { departureGroups(itineraries) }
 
@@ -555,6 +573,16 @@ private fun headlines(alerts: List<MotisAlert>?): List<TransitNotice> =
     alerts.orEmpty().mapNotNull { a -> (a.headerText?.takeIf { it.isNotEmpty() } ?: a.descriptionText).orEmpty().trim().takeIf { it.isNotEmpty() } }
         .distinct().map { TransitNotice(it) }
 
+// Same clues as the planner (longwalks.ts). A bus name alone is only a reason to check.
+private val ON_CALL_NAME = Regex("ruf-?(?:bus|taxi)|anruf|taxi-?bus|bedarfsverkehr", RegexOption.IGNORE_CASE)
+private val ON_CALL_CODE = Regex("""(?<!\p{L})A[SL]T(?!\p{L})""")
+
+private fun MotisLeg.possibleOnCall(): Boolean {
+    if (mode != "BUS") return false
+    val names = "$headsign|$displayName|$routeLongName"
+    return ON_CALL_NAME.containsMatchIn(names) || ON_CALL_CODE.containsMatchIn(names)
+}
+
 internal fun parseLeg(leg: MotisLeg): TransitLeg {
     val street = STREET_MODES[leg.mode]
     val shape = if (leg.legGeometry.points.isNotEmpty()) decodePolyline(leg.legGeometry.points, leg.legGeometry.precision)
@@ -594,6 +622,7 @@ internal fun parseLeg(leg: MotisLeg): TransitLeg {
         out = out.copy(
             vehicle = vehicle,
             mode = leg.mode,
+            possibleOnCall = leg.possibleOnCall(),
             run = leg.tripId?.takeIf { it.isNotEmpty() }?.let { Run(it, parseTime(leg.scheduledStartTime) ?: 0, parseTime(leg.scheduledEndTime) ?: 0) },
             line = lineLabel(leg.displayName, leg.routeShortName, leg.tripShortName, leg.mode).takeIf { it.isNotEmpty() },
             headsign = headsignOf(leg.headsign, leg.tripTo?.name).takeIf { it.isNotEmpty() },
@@ -657,6 +686,9 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     )
 }
 
+private fun parseNoTimetable(it: MotisNoTimetable?): NoTimetable? =
+    it?.let { runCatching { NoTimetable(LocalDate.parse(it.from), it.partly) }.getOrNull() }
+
 internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     // only itineraries that use transit; walking the whole way is `walk`
     val trips = res.itineraries.map(::parseItinerary)
@@ -668,7 +700,10 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     if (ride != null) {
         itineraries = (itineraries + parseItinerary(ride)).sortedWith(compareBy({ it.end }, { it.start }))
     }
-    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() }, asked)
+    return TransitPlan(
+        itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() },
+        asked, parseNoTimetable(res.noTimetable),
+    )
 }
 
 // Match across real-time platform changes, but never by a potentially shared name.
@@ -831,6 +866,19 @@ fun rentalKind(formFactor: String?): RentalKind = when {
 class TransitException(message: String, val noRoute: Boolean = false, cause: Throwable? = null, val busy: Boolean = false) :
     Exception(message, cause)
 
+/** Restrictions shared by trip searches and travel-time areas. */
+@Serializable
+data class TransitFilters(
+    val excludedModes: Set<VehicleKind> = emptySet(),
+) {
+    /** null leaves all modes available. An empty list must never be sent as "all". */
+    internal fun allowedModes(regionalOnly: Boolean): String? {
+        if (excludedModes.isEmpty()) return if (regionalOnly) REGIONAL_MODES.joinToString(",") else null
+        val modes = if (regionalOnly) REGIONAL_MODES else MODES_OF.values.flatMap { it.split(",") }
+        return modes.filterNot { vehicleKind(it) in excludedModes }.joinToString(",")
+    }
+}
+
 data class TransitQuery(
     val from: LngLat,
     val to: LngLat,
@@ -857,6 +905,7 @@ data class TransitQuery(
     val missedChanges: Boolean = false,
     /** How sure the arrivals are will be asked for ([TransitApi.chances]). */
     val chances: Boolean = false,
+    val filters: TransitFilters = TransitFilters(),
 )
 
 /**
@@ -869,7 +918,8 @@ data class TransitQuery(
  * transport only". Port of apps/web/src/transit/motis.ts.
  */
 internal val REGIONAL_MODES = listOf(
-    "TRAM", "SUBWAY", "METRO", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",
+    // In a MOTIS request METRO also allows SUBURBAN, even when trains are excluded.
+    "TRAM", "SUBWAY", "FERRY", "BUS", "REGIONAL_FAST_RAIL", "REGIONAL_RAIL", "SUBURBAN",
     "FUNICULAR", "AERIAL_LIFT", "CABLE_CAR", "OTHER",
 )
 
@@ -889,6 +939,7 @@ data class TransitSearch(
     val live: Map<String, LiveTrip> = emptyMap(),
     /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
     val sharing: SharedTrips? = null,
+    val page: TransitPage? = null,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
 
@@ -900,20 +951,22 @@ data class TransitSearch(
 
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.
     private fun minute(ms: Long) = ms / 60_000
+    private fun withinTime(trip: TransitItinerary) =
+        if (arriveBy) minute(trip.end) <= minute(time) else minute(trip.start) >= minute(time)
 
     // Earlier/later pages can include trips outside the requested time. A rental for the
     // whole way also has zero transfers, but isn't a direct public transport connection.
     private fun ordered(plan: TransitPlan) = if (!fewerTransfers) plan else plan.copy(
         itineraries = plan.itineraries.sortedWith(compareBy(
             { it.cancelled },
-            { if (arriveBy) minute(it.end) > minute(time) else minute(it.start) < minute(time) },
+            { !withinTime(it) },
             { it.legs.none { leg -> leg.kind == LegKind.TRANSIT } },
             { it.transfers },
         )),
     )
 
-    private fun usesPreferredMode(trip: TransitItinerary) = !trip.cancelled &&
-        (!arriveBy || minute(trip.end) <= minute(time)) && trip.legs.any { it.vehicle in preferredModes }
+    private fun usesPreferredMode(trip: TransitItinerary) = !trip.cancelled && withinTime(trip) &&
+        trip.legs.any { it.vehicle in preferredModes }
 
     // Trips using a preferred mode come first, in the order above. A transitModes filter in
     // the request would lose mixed trips and alternatives.
@@ -933,7 +986,10 @@ data class TransitSearch(
      */
     val suggested = plan.itineraries.firstOrNull { it.recommended && !it.cancelled }?.takeIf { trip ->
         !fewerTransfers && (usesPreferredMode(trip) || plan.itineraries.none(::usesPreferredMode))
-    }
+    } ?: if (!arriveBy && results.itineraries.firstOrNull()?.let(::withinTime) == false) {
+        // Keep earlier alternatives at the top of the timetable, but off the map until chosen.
+        results.itineraries.firstOrNull { !it.cancelled && withinTime(it) }
+    } else null
 
     /** Only alternatives were found. */
     val preferredModesMissing = preferredModes.isNotEmpty() && plan.itineraries.isNotEmpty() && plan.itineraries.none(::usesPreferredMode)
@@ -982,7 +1038,7 @@ internal fun planQuery(query: TransitQuery, language: String): List<Pair<String,
         // we name the publisher on each rental leg (without this only those old apps name come)
         if (q.sharing) add("credits" to "1")
         if (q.wheelchair) add("pedestrianProfile" to "WHEELCHAIR")
-        if (q.regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+        q.filters.allowedModes(q.regionalOnly)?.let { add("transitModes" to it) }
         if (q.bike) add("requireBikeTransport" to "true")
         if (q.missedChanges) add("missedChanges" to "true")
         if (q.chances) add("chances" to "true")
@@ -1042,6 +1098,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             earlierCursor = long(far.earlierCursor),
             laterCursor = long(far.laterCursor),
             chances = far.chances,
+            noTimetable = far.noTimetable,
         )
     }
 
@@ -1058,6 +1115,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     suspend fun planOnce(q: TransitQuery): TransitPlan {
         // (the service would still answer with the walk between two stops in the same area)
         if (listOf(q.from, q.to).any { inClosedArea(it, servedRegion.value.countries) }) throw TransitException("a stop is in a closed area", noRoute = true)
+        if (q.filters.allowedModes(q.regionalOnly) == "") return TransitPlan(emptyList())
         return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
     }
 
@@ -1112,8 +1170,11 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         )
 
     /** Where one gets to in time, leaving within an hour from `time` (web: transitArea.ts `fetchTransitArea`). */
-    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean): TransitArea =
-        get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, regionalOnly)).also { keep(it.credits) }.area()
+    suspend fun area(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean, filters: TransitFilters = TransitFilters()): TransitArea {
+        val modes = filters.allowedModes(regionalOnly)
+        if (modes == "") return TransitArea(emptyList(), NoTransitArea.NO_MODES)
+        return get<TransitAreaDto>("/api/transit/v1/reach", transitAreaQuery(at, minutes, time, modes)).also { keep(it.credits) }.area()
+    }
 
     /**
      * Stages of waymarked hiking routes, for [org.openwebmap.app.core.outing.hikesRequest]'s
@@ -1131,12 +1192,27 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-    suspend fun board(at: LngLat, query: BoardQuery): List<Departure> {
+    suspend fun board(place: Place, query: BoardQuery): BoardAnswer {
+        val station = (query.kind == null || query.kind == VehicleKind.TRAIN) && isTrainStation(place)
+        val filtered = station && query.wider && query.kind == VehicleKind.TRAIN
+        val near = if (filtered) BoardAnswer(emptyList(), query.n) else boardAt(place.lngLat, query, 150)
+        if (!station || (!query.wider && near.rows.any { it.vehicle == VehicleKind.TRAIN })) return near
+        val further = try {
+            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250).rows
+        } catch (e: TransitException) {
+            // Keep a first local answer. After a match the card needs the error to keep its trains.
+            if (query.wider || (near.rows.isEmpty() && near.noTimetable == null)) throw e
+            return near
+        }
+        return near.withTrains(place, further)
+    }
+
+    private suspend fun boardAt(at: LngLat, query: BoardQuery, radius: Int): BoardAnswer {
         val res = get<MotisStopTimesResponse>(
             "/api/transit/v6/stoptimes",
             buildList {
                 add("center" to latLon(at))
-                add("radius" to "150")
+                add("radius" to radius.toString())
                 add("n" to query.n.toString())
                 add("language" to language())
                 query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
@@ -1149,7 +1225,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             },
         )
         keep(res.credits)
-        return parseDepartures(res, query.arrivals)
+        return BoardAnswer(parseDepartures(res, query.arrivals), query.n, noTimetable = parseNoTimetable(res.noTimetable))
     }
 
     /** The trip as it goes now, one small request for each ride still to come. */

@@ -7,7 +7,9 @@
 #   data/overture/places.geojsonl       points for the map's extra POI layer (build-overlays.sh),
 #                                       without the search-only ones (SEARCH_ONLY)
 #   data/overture/stats.csv             per source: places, already in OSM, doubles, added,
-#                                       of them search only
+#                                       of them search only, matches by similar alias alone
+#                                       (in OSM), matches by alias fragment alone (kept for
+#                                       Overture's own duplicate check)
 # Licence: the result is a derivative database of OSM (it is what OSM lacks), so ODbL, with
 # the sources' credits (Overture: CDLA-Permissive-2.0, Foursquare Apache-2.0, AllThePlaces
 # CC0); this script is the "method of making" ODbL 4.6 asks to offer.
@@ -88,7 +90,6 @@ log "Overture's places (DuckDB)"
 rm -rf "$WORK/out" "$WORK/work.duckdb" "$WORK/work.duckdb.wal" "$WORK/tmp"
 mkdir -p "$WORK/out"
 countries="$(printf "'%s'," "${OVERTURE_COUNTRIES[@]}")"
-IFS=, read -r west south east north <<<"$TILES_BBOX"
 sql() { printf '%s\n' "$@"; }
 {
   if [[ $OVERTURE_PLACES == s3://* ]]; then
@@ -100,7 +101,7 @@ sql() { printf '%s\n' "$@"; }
     "SET VARIABLE osm = '$WORK/osm-places.jsonl';" \
     "SET VARIABLE categories = '$WORK/categories.csv';" \
     "SET VARIABLE countries = [${countries%,}];" \
-    "SET VARIABLE bbox = [$west, $south, $east, $north];" \
+    "SET VARIABLE boxes = [[${TILES_BOXES//;/],[}]];" \
     "SET VARIABLE out = '$WORK/out';"
   cat "$ROOT/scripts/data/overture-places.sql"
 } | "$DUCKDB" -no-agent -bail "$WORK/work.duckdb"

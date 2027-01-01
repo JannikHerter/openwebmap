@@ -124,6 +124,27 @@
   "table-comma.csv": [
     { "name": "Imbiss Muster", "at": [6.25, 50.5], "more": { "list": "table-comma" } }
   ],
+  "table-gps.csv": [{ "name": "Garten", "at": [6.25, 50.5], "more": { "list": "table-gps" } }],
+  "table-wkt.csv": [
+    {
+      "name": "Kiosk Muster",
+      "at": [6.375, 50.5],
+      "more": { "list": "table-wkt", "note": "Früh; nur bar" }
+    }
+  ],
+  "table-tab.csv": [
+    {
+      "name": "Markt",
+      "at": [6.25, 50.5],
+      "more": { "list": "table-tab", "note": "Op zaterdag" }
+    }
+  ],
+  "table-single.csv": [
+    { "name": "50.50000, 6.25000", "at": [6.25, 50.5], "more": { "list": "table-single" } }
+  ],
+  "table-elevation.csv": [
+    { "name": "50.50000, 6.25000", "at": [6.25, 50.5], "more": { "list": "table-elevation" } }
+  ],
   "my-maps.csv": [
     {
       "name": "Kiosk Muster",

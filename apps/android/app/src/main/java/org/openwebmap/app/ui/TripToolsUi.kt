@@ -46,7 +46,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.importer.GpxTrack
+import org.openwebmap.app.core.importer.MAX_TRACK_M
 import org.openwebmap.app.core.importer.MAX_TRACK_FILE_BYTES
 import org.openwebmap.app.core.importer.parseTracks
 import org.openwebmap.app.core.model.TravelMode
@@ -208,6 +210,7 @@ private fun MeetingPoint(vm: AppViewModel, ui: UiState, mode: TravelMode) {
         }
         when {
             load == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
+            load == Load.DONE && ui.meeting == null -> Hint(stringResource(R.string.meetingNoRoute))
             load == Load.DONE && meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
         }
         meeting.forEachIndexed { i, m ->
@@ -234,9 +237,11 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
     val context = LocalContext.current
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
+    var preview by rememberSaveable { mutableStateOf(false) }
     var choices by remember { mutableStateOf<List<GpxTrack>?>(null) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val original = preview
         scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
@@ -248,7 +253,9 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
             }
             val tracks = withContext(Dispatchers.Default) { parseTracks(text) }
             val only = tracks.singleOrNull()
-            if (only != null && only.distanceM <= MAX_TRACK_M) {
+            if (original && tracks.isNotEmpty()) {
+                vm.previewGpx(tracks)
+            } else if (only != null && only.distanceM <= MAX_TRACK_M) {
                 vm.followTrack(only, resources.getString(R.string.trackStart), resources.getString(R.string.trackEnd))
             } else choices = tracks
         }
@@ -267,15 +274,44 @@ private fun FollowTrack(vm: AppViewModel, ui: UiState) {
             }
         } else {
             // GPX files come with all sorts of types (often application/octet-stream)
+            fun pick(original: Boolean) {
+                preview = original
+                runCatching { open.launch(arrayOf("*/*")) }.onFailure { choices = emptyList() }
+            }
             OutlinedButton(
-                onClick = { runCatching { open.launch(arrayOf("*/*")) }.onFailure { choices = emptyList() } },
-                modifier = Modifier.padding(horizontal = 16.dp).testTag("trackChoose"),
+                onClick = { pick(true) },
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("trackOriginal"),
             ) {
                 OwmIcon(R.drawable.ic_download, null, size = 16.dp)
-                Text(stringResource(R.string.trackChoose), Modifier.padding(start = 6.dp))
+                Text(stringResource(R.string.trackOriginal), Modifier.padding(start = 6.dp))
+            }
+            TextButton(
+                onClick = { pick(false) },
+                modifier = Modifier.padding(horizontal = 16.dp).testTag("trackChoose"),
+            ) {
+                Text(stringResource(R.string.trackChoose))
             }
         }
         choices?.let { TrackDialog(vm, it, fromSettings = false, onClose = { choices = null }) }
+    }
+}
+
+/** Show every recorded line before asking for directions. */
+@Composable
+internal fun TrackPreview(vm: AppViewModel, tracks: List<GpxTrack>) {
+    val locale = Locale.forLanguageTag(vm.strings.locale)
+    val length = remember(tracks) { tracks.sumOf { it.segments.sumOf(::lineLength) } }
+    var routing by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().testTag("trackPreview")) {
+        PanelHeader(stringResource(R.string.trackOriginal), onBack = { vm.back() })
+        ToolTitle(displayDistance(length, locale))
+        Hint(stringResource(R.string.trackOriginalHint))
+        if (tracks.any { it.distanceM <= MAX_TRACK_M }) {
+            OutlinedButton(onClick = { routing = true }, modifier = Modifier.padding(horizontal = 16.dp).testTag("trackDirections")) {
+                Text(stringResource(R.string.directions))
+            }
+        }
+        if (routing) TrackDialog(vm, tracks, fromSettings = true, onClose = { routing = false })
     }
 }
 
@@ -289,7 +325,7 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
     val end = stringResource(R.string.trackEnd)
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(if (choose) R.string.trackPick else R.string.trackFollow)) },
+        title = { Text(stringResource(if (choose && tracks.size > 1) R.string.trackPick else R.string.trackFollow)) },
         text = {
             Column {
                 if (fromSettings && choose) {
@@ -314,8 +350,8 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
                             enabled = track.distanceM <= MAX_TRACK_M,
                             modifier = Modifier.fillMaxWidth().testTag("trackChoice$i"),
                         ) {
-                            val name = track.name.ifEmpty { stringResource(R.string.trackFollow) }
-                            Text("${i + 1}. $name", Modifier.weight(1f).padding(end = 8.dp))
+                            val name = track.name.ifEmpty { stringResource(if (tracks.size == 1) R.string.trackChoose else R.string.trackFollow) }
+                            Text(if (tracks.size == 1) name else "${i + 1}. $name", Modifier.weight(1f).padding(end = 8.dp))
                             Text(displayDistance(track.distanceM, locale))
                         }
                     }

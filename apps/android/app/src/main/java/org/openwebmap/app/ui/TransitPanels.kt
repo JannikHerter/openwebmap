@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.PageStatus
+import org.openwebmap.app.core.api.TransitPage
 import org.openwebmap.app.core.api.TransitPlan
 import org.openwebmap.app.core.api.TransitSearch
 import org.openwebmap.app.core.api.SharingSummary
@@ -237,14 +239,17 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         // also next to a walk that is all there is: a bus may run later
         val pages = plan.itineraries.isNotEmpty() || plan.walk != null
         if (plan.noneInTime) StatusRow(stringResource(R.string.chancesNoneInTime))
-        Connections(vm, ui, plan, "itinerary", pages, paging = ui.transitPaging && !rentals, vm::moreTransit)
+        Connections(vm, ui, plan, "itinerary", pages, search?.page, vm::moreTransit)
         plan.walk?.let { walk ->
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button) { vm.showItinerary(walk) }.padding(horizontal = 16.dp, vertical = 12.dp).testTag("transitWalk"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 OwmIcon(R.drawable.ic_walk, null, size = 18.dp)
-                Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)), Modifier.padding(start = 8.dp))
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(stringResource(R.string.walkOnly, formatDuration(walk.durationS, strings)))
+                    WalkWarnings(walk)
+                }
             }
         }
         actions()
@@ -255,7 +260,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
                     .then(scroll?.heading ?: Modifier).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
             )
-            Connections(vm, ui, shared, "shared", true, sharing?.paging == true, vm::moreShared)
+            Connections(vm, ui, shared, "shared", true, sharing?.page, vm::moreShared)
         }
         if (pages) TransitAttribution(
             sharing = plan.itineraries + shared?.itineraries.orEmpty(),
@@ -266,24 +271,44 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
 
 /** One list. [tag]: what its cards are called in tests. */
 @Composable
-private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, paging: Boolean, more: (Boolean) -> Unit) {
-    val strings = vm.strings
-    if (plan.earlierCursor != null && pages) {
-        TextButton(onClick = { more(true) }, Modifier.padding(start = 8.dp).testTag("$tag-earlier"), enabled = !paging) {
-            Text(stringResource(R.string.transitEarlier))
-        }
-    }
+private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, page: TransitPage?, more: (Boolean) -> Unit) {
+    if (pages) PageButton(tag, earlier = true, plan.earlierCursor, page, more)
     val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
-    val locale = Locale.forLanguageTag(strings.locale)
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     plan.groups.forEachIndexed { i, group ->
         val everyMin = group.singleOrNull()?.let { every[it.id] }
-        ItineraryCard(group, ui.arrivalDeadline, "$tag-$i", everyMin, locale, { formatDuration(it, strings) }, { ui.transitSearch?.live(it)?.trip ?: it }, vm::showItinerary)
+        ItineraryCard(vm, ui, group, "$tag-$i", everyMin, locale)
     }
-    Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (plan.laterCursor != null && pages) {
-            TextButton(onClick = { more(false) }, Modifier.testTag("$tag-later"), enabled = !paging) { Text(stringResource(R.string.transitLater)) }
+    if (pages) PageButton(tag, earlier = false, plan.laterCursor, page, more)
+}
+
+@Composable
+private fun PageButton(tag: String, earlier: Boolean, cursor: String?, page: TransitPage?, more: (Boolean) -> Unit) {
+    val status = page?.takeIf { it.earlier == earlier }?.status
+    if (cursor == null && status == null) return
+    Row(Modifier.padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (cursor != null) {
+            val button = if (earlier) "$tag-earlier" else "$tag-later"
+            TextButton(onClick = { more(earlier) }, Modifier.testTag(button), enabled = page?.status != PageStatus.LOADING) {
+                Text(stringResource(if (earlier) R.string.transitEarlier else R.string.transitLater))
+            }
         }
-        if (paging) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+        if (status == PageStatus.LOADING) {
+            CircularProgressIndicator(Modifier.padding(start = 8.dp).size(18.dp), strokeWidth = 2.dp)
+        } else if (status != null) {
+            val message = when (status) {
+                PageStatus.EMPTY -> R.string.transitPageEmpty
+                PageStatus.BUSY -> R.string.transitBusy
+                PageStatus.TOO_MANY -> R.string.tooManyRequests
+                else -> R.string.transitPageError
+            }
+            Text(
+                stringResource(message),
+                Modifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (status == PageStatus.EMPTY) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+            )
+        }
     }
 }
 
@@ -305,10 +330,11 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     ).joinToString(" · ")
     val others = listOf(R.string.sharingGone, R.string.sharingSearching, R.string.sharingUnknown, R.string.sharingNone).map { stringResource(it) }
     val (gone, searching, unknown, none) = others
+    val page = search.sharing?.page?.status
     val text = when {
         summary != null -> if (summary.trips > 0) found(summary) else gone
-        load == SharingLoad.LOADING -> searching
-        load == SharingLoad.ERROR -> unknown
+        load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
+        load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
         else -> none
     }
     val rooms = others + longest.map { found(it) }
@@ -448,22 +474,24 @@ internal fun TransitAttribution(sharing: List<TransitItinerary> = emptyList(), t
 
 @Composable
 private fun ItineraryCard(
+    vm: AppViewModel,
+    ui: UiState,
     group: List<TransitItinerary>,
-    deadline: Long?,
     tag: String,
     everyMin: Int?,
     locale: Locale,
-    duration: (Double) -> String,
-    live: (TransitItinerary) -> TransitItinerary,
-    onClick: (TransitItinerary) -> Unit,
 ) {
-    val found = group.preferredTrip(deadline)
-    val itinerary = live(found)
+    val found = group.preferredTrip(ui.arrivalDeadline)
+    val itinerary = ui.transitSearch?.live(found)?.trip ?: found
+    // Keep the whole minute shown for the start of the walk, including any live delay.
+    // The passenger may already be travelling. Only retire the recommendation.
+    val past = itinerary.recommended && ui.tripTime == null && ui.panel != Panel.RENTALS && itinerary.start < vm.openingTime()
+    fun duration(seconds: Double) = formatDuration(seconds, vm.strings)
     val context = LocalContext.current
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
     val fare = remember(itinerary) { itineraryFare(itinerary) }
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag).clickable(role = Role.Button) { onClick(found) },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag).clickable(role = Role.Button) { vm.showItinerary(found) },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -476,7 +504,7 @@ private fun ItineraryCard(
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (itinerary.cancelled) TextDecoration.LineThrough else null,
                 )
-                if (itinerary.recommended) {
+                if (itinerary.recommended && !past) {
                     Text(
                         stringResource(R.string.recommendedConnection),
                         Modifier.padding(horizontal = 8.dp).testTag("$tag-recommended"),
@@ -489,6 +517,7 @@ private fun ItineraryCard(
             // all legs, wrapping onto a next line (sideways scrolling inside a card that is
             // tapped hid the last ones); an arrow stays with the leg it leads to
             LegChips(itinerary, Modifier.padding(top = 6.dp))
+            WalkWarnings(itinerary)
             val notes = buildList {
                 if (itinerary.cancelled) add(stringResource(R.string.cancelled))
                 if (first != null) add(transfersText(itinerary.transfers))
@@ -520,14 +549,54 @@ private fun ItineraryCard(
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
+            val booking = when {
+                itinerary.legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
+                itinerary.legs.any { it.possibleOnCall } -> R.string.checkBooking
+                else -> null
+            }
+            if (booking != null) {
+                Text(
+                    stringResource(booking),
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
             Arrival(itinerary)
-            RiskyChange(itinerary, duration)
+            RiskyChange(itinerary, ::duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
             NoticeLine(itinerary.legs.flatMap { it.from.notices + it.to.notices }, Modifier.padding(top = 6.dp))
             if (group.size > 1) {
                 HorizontalDivider(Modifier.padding(top = 8.dp))
-                DeparturePicker(group, found, deadline, onClick)
+                DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary)
             }
+        }
+    }
+    if (past) {
+        Text(
+            stringResource(R.string.tripStartPast),
+            Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(onClick = { vm.loadRoutes(keepShown = true, refreshLocation = true) }, Modifier.padding(start = 8.dp)) {
+            Text(stringResource(R.string.tripSearchAgain))
+        }
+    }
+}
+
+/** Say which end of the trip is affected, or just describe the walk when it is the whole trip. */
+@Composable
+private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modifier) {
+    itinerary.legs.forEachIndexed { index, leg ->
+        if (!leg.steps && !leg.stepsUnchecked) return@forEachIndexed
+        val warning = when {
+            itinerary.legs.size == 1 -> if (leg.steps) R.string.walkHasSteps else R.string.walkStepsUnchecked
+            index == 0 -> if (leg.steps) R.string.stepsToFirstStop else R.string.uncheckedToFirstStop
+            else -> if (leg.steps) R.string.stepsFromLastStop else R.string.uncheckedFromLastStop
+        }
+        Row(modifier.padding(top = 6.dp), verticalAlignment = Alignment.Top) {
+            OwmIcon(R.drawable.ic_warning, null, size = 16.dp, tint = MaterialTheme.colorScheme.error)
+            Text(stringResource(warning), Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -656,6 +725,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             Modifier.padding(horizontal = 16.dp),
             color = if (itinerary.cancelled) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        WalkWarnings(itinerary, Modifier.padding(horizontal = 16.dp))
         LiveStatus(
             found, live,
             onSearch = {

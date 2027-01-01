@@ -210,6 +210,43 @@ test("finds a place before the app is there, and opens it with the app", async (
   expect(location.search).toContain("osm=r62578");
 });
 
+test("the first box opens the station once, even when its historic listing comes first", async () => {
+  await openPage();
+  const extra = { wikidata: "Q704354" };
+  const features = [
+    {
+      geometry: { coordinates: [13.731467, 51.040393] },
+      properties: {
+        name: "Dresden Hauptbahnhof",
+        osm_type: "W",
+        osm_id: 22764481,
+        osm_key: "historic",
+        osm_value: "railway_station",
+        extra,
+      },
+    },
+    {
+      geometry: { coordinates: [13.732077, 51.040245] },
+      properties: {
+        name: "Dresden Hbf",
+        osm_type: "N",
+        osm_id: 25397500,
+        osm_key: "railway",
+        osm_value: "station",
+        extra,
+      },
+    },
+  ];
+  vi.stubGlobal("fetch", async () => Response.json({ features }));
+  type("Dresden Hauptbahnhof");
+  const rows = () => document.querySelectorAll<HTMLElement>("#first-list [role=option]");
+  await waitFor(() => expect(rows()).toHaveLength(1));
+  expect(rows()[0]?.textContent).toBe("Dresden Hbf");
+  rows()[0]?.click();
+  expect(location.search).toContain("osm=n25397500");
+  expect(location.search).toContain("cat=railway%3Dstation");
+});
+
 test("Enter before the results opens the best one for what is typed", async () => {
   await openPage();
   const answers: Array<() => void> = [];
@@ -239,6 +276,37 @@ test("Enter before the results opens the best one for what is typed", async () =
   expect(answers).toHaveLength(3);
   answers[2]?.();
   await waitFor(() => expect(location.search).toContain("name=Bonn"));
+});
+
+test("Enter on a named railway station waits for the app's city lookup", async () => {
+  await openPage();
+  holdClock();
+  const early = vi.fn(async () => Response.json(COLOGNE));
+  vi.stubGlobal("fetch", early);
+  type("Varna railway station");
+  document.querySelector("#first-search")?.dispatchEvent(new Event("submit"));
+  expect(early).not.toHaveBeenCalled();
+  const station = {
+    geometry: { type: "Point", coordinates: [27.912, 43.198] },
+    properties: {
+      name: "Varna",
+      osm_type: "N",
+      osm_id: 1,
+      osm_key: "railway",
+      osm_value: "station",
+    },
+  };
+  const app = await openApp("/", {
+    mobile: true,
+    routes: {
+      "/api/search/*": (r) => {
+        const params = new URL(r.url).searchParams;
+        return { features: params.get("osm_tag") === "railway:station" ? [station] : [] };
+      },
+    },
+  });
+  await waitFor(() => expect(app.$(".place-card")?.textContent).toContain("Varna"));
+  expect(location.search).toContain("osm=n1");
 });
 
 test("an answer that comes after the choice brings no list", async () => {

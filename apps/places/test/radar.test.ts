@@ -281,7 +281,12 @@ describe("RadarService", () => {
     vi.useRealTimers();
   });
 
-  it("draws in the product that came in time, and makes the frame again when the late one comes", async () => {
+  it("draws in the product that came in time, and makes the frame again when the late one comes", {
+    timeout: 60_000,
+  }, async ({ onTestFinished }) => {
+    // Drawing the first PNG shouldn't use up the products' deadline.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     const grey = { width: 60, height: 40, data: new Uint8Array(60 * 40 * 4) };
     for (let i = 0; i < 60 * 40; i++) grey.data.set([126, 126, 126, 77], i * 4);
     const dwd = encodePng(grey);
@@ -318,12 +323,10 @@ describe("RadarService", () => {
     expect(deadlines[0]).toBeGreaterThan(Date.now());
     arrive?.(true);
     await expect.poll(() => deadlines.length).toBe(2);
+    // The old frame is served until zlib finishes the second PNG on a worker thread.
     await expect
-      .poll(async () => {
-        const out = await service.image(now, true, true);
-        return out.status === "ok" && out.partial;
-      })
-      .toBe(false);
+      .poll(() => service.image(now, true, true), { timeout: 50_000 })
+      .toMatchObject(whole);
   });
 
   // (unpacks two radar grids: seconds on a busy machine)

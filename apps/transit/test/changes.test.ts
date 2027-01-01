@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
+import replay from "../../android/app/src/test/resources/fixtures/transit/updates.json" with {
+  type: "json",
+};
+import plan from "../../web/src/transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import {
+  changesOf,
   findWaysOn,
   type IfMissed,
   lateChance,
@@ -368,4 +373,40 @@ describe("how often a change fails", () => {
         ).toBe(true);
       }
   });
+});
+
+it("the Köln change loses its two spare minutes, then the feeder is cancelled and restored", async () => {
+  const [trip, later, direct] = plan.itineraries as unknown as MotisItinerary[];
+  if (!trip || !later || !direct) throw new Error("Missing Köln plan");
+  const feeder = trip.legs.find((l) => l.tripId === replay.feeder);
+  const next = later.legs.find((l) => l.tripId === replay.fallback);
+  if (!feeder || !next) throw new Error("Missing recorded train");
+  const way = { ...later, startTime: next.startTime, legs: later.legs.slice(1) };
+  const observations = [];
+  for (const update of [{ late: 0, cancelled: false }, ...replay.updates]) {
+    const endTime = new Date(Date.parse(feeder.endTime) + update.late * 60_000).toISOString();
+    const legs = trip.legs.map((l) =>
+      l === feeder ? { ...l, endTime, cancelled: update.cancelled } : l,
+    );
+    const current = { ...trip, legs };
+    const out = await suggest([current, direct], {
+      query: new URLSearchParams(),
+      arriveBy: false,
+      firstPage: true,
+      signal: new AbortController().signal,
+      search: async (_, departures) => {
+        expect(departures.map((d) => d.time)).toEqual(["2026-11-20T17:59:00.000Z"]);
+        return [[way]];
+      },
+    });
+    const withChange = out.find((t) => t.legs.some((l) => l.tripId === replay.feeder));
+    expect(lines(missed(withChange, replay.connection)?.itinerary)).toEqual([replay.fallback]);
+    observations.push(changesOf(current)[0]?.slackMin);
+    if (!update.late || update.cancelled) {
+      expect(lines(out.find((t) => t.recommended))).toEqual(
+        lines(update.cancelled ? direct : trip),
+      );
+    }
+  }
+  expect(observations).toEqual([2, -4, -4, 2]);
 });

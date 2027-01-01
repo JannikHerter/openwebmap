@@ -118,19 +118,23 @@ fun simpleSchedule(value: String): HoursSchedule? {
         rules += Rule(season, days, ranges)
     }
     if (rules.isEmpty()) return null
+    // A later rule replaces the hours that begin on its days. A night belongs to the day it begins
+    // on, whatever the next day's rule or season says (web: place/nights.ts, which tells why).
+    fun rangesOn(date: LocalDate) = rules.lastOrNull { it.applies(date) }?.ranges
     return { date ->
-        var result = emptyList<IntRange>()
-        for (rule in rules) {
-            // A later rule replaces earlier hours, including a night running into its day.
-            if (rule.applies(date)) result = rule.ranges.own
-            // The previous night can belong to a different season.
-            if (rule.ranges.nextDay.isNotEmpty() && rule.applies(date.minusDays(1))) {
-                result = (result + rule.ranges.nextDay).sortedBy { it.first }
-            }
-        }
-        result
+        val own = rangesOn(date)?.own.orEmpty()
+        val night = rangesOn(date.minusDays(1))?.nextDay.orEmpty()
+        if (night.isEmpty()) own else joined(night + own)
     }
 }
+
+/** In order, and what goes on without a break as one. */
+private fun joined(ranges: List<IntRange>): List<IntRange> =
+    ranges.sortedBy { it.first }.fold(emptyList()) { all, range ->
+        val last = all.lastOrNull()
+        if (last == null || range.first > last.last + 1) all.plusElement(range)
+        else all.dropLast(1).plusElement(last.first..maxOf(last.last, range.last))
+    }
 
 private fun Calendar.date() = LocalDate.of(get(Calendar.YEAR), get(Calendar.MONTH) + 1, get(Calendar.DAY_OF_MONTH))
 private fun minuteOf(at: Calendar) = at.get(Calendar.HOUR_OF_DAY) * 60 + at.get(Calendar.MINUTE)

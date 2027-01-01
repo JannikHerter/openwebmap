@@ -4,6 +4,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useSyncExternalStore,
 } from "react";
@@ -22,6 +23,9 @@ const buttonsPx = (n: number) => n * 42 + (n - 1) * 6;
 
 /** The directions sheet's usual max-height on phones (styles.css, .directions-panel). */
 const SHEET_USUAL = 0.55;
+/** The destination pin extends 40 px above its coordinate. Leave a small gap too. */
+const PIN_TOP = 48;
+const START_SIZE = 18; // .marker.start
 
 /** Use the CSS viewport width: innerWidth rounds fractional pixels at the sheet breakpoint. */
 export const desktopQuery = () => window.matchMedia("(min-width: 768px)");
@@ -71,7 +75,7 @@ export function underPanel({ x, y }: { x: number; y: number }): boolean {
  * so it is right whatever size the sheet currently has.
  * For fitBounds and cameraForBounds: `fitPadding`.
  */
-export function mapPadding(extra = 40, trip = false): PaddingOptions {
+export function mapPadding(extra = 40, trip = false): Required<PaddingOptions> {
   const rect = panelRect();
   const vh = window.innerHeight;
   // The draggable start marker needs its radius and a gap above the scale.
@@ -92,7 +96,7 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
         : { right: extra + 50, left: (rect ? rect.right : 0) + extra }),
     };
   }
-  const top = Math.max(80, chipsBottom + 16);
+  let top = Math.max(80, chipsBottom + 16);
   if (!rect) return { top, bottom: extra, left: 24, right: 24 };
   // an opened Options/Trip tools card makes the directions sheet tall for a while: the map
   // keeps the view it has above the sheet's usual height (max-height in styles.css), it
@@ -106,9 +110,25 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
   const home = document.querySelector(".panel")?.classList.contains("home-panel") ?? false;
   const atTop = rect.top < vh / 3 && (rect.bottom < vh / 2 || home);
   if (atTop) return { top: Math.max(top, rect.bottom + 16), bottom: extra, left: 24, right: 24 };
-  // The scale sits on the sheet. Keep its clearance relative to the usual
-  // sheet height even while the user has opened a taller card.
-  const gap = Math.max(16, aboveScale - (vh - rect.top));
+  // The scale and satellite credit sit on the sheet. Keep their clearance relative to
+  // the usual sheet height even while the user has opened a taller card.
+  let gap = Math.max(16, aboveScale - (vh - rect.top));
+  const credit = trip ? document.querySelector(".imagery-credit")?.getBoundingClientRect() : null;
+  if (credit?.height) {
+    // Move the trip up before zooming out. In a short landscape window leave at least
+    // the start dot's height to fit into: MapLibre refuses a fit with no room left.
+    const height = Math.max(START_SIZE, sheetTop - top - gap);
+    const minTop = Math.max(PIN_TOP + safeAreaTop(), chipsBottom + 16);
+    gap = Math.max(gap, Math.min(rect.top - credit.top + 12, sheetTop - minTop - START_SIZE));
+    top = Math.max(minTop, sheetTop - gap - height);
+  }
+  // The key buttons and the pin above its coordinate share the usual 80 px. Allow
+  // for a notch up front so switching on a layer leaves the trip in place. If the
+  // imagery credit needs that space, claim it only for actual keys, open or folded.
+  if (trip && (!credit?.height || document.querySelector(".layer-stack [aria-expanded]"))) {
+    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
+    top = Math.max(top, Math.min(rowBottom + 40, sheetTop - gap - START_SIZE));
+  }
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
   return {
@@ -189,11 +209,10 @@ export function fitTrip(
   { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
 ) {
   const padding = mapPadding(margin, true);
-  // The destination pin extends 40px above its coordinate. Leave a small gap too.
-  padding.top = Math.max(padding.top ?? 0, 48);
+  padding.top = Math.max(padding.top, PIN_TOP);
   if (Object.values(map.getPadding()).some(Boolean))
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(bounds, { ...options, padding });
+  map.fitBounds(bounds, { ...options, padding }, { tripPadding: padding });
 }
 
 /** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
@@ -211,7 +230,23 @@ function safeAreaTop(): number {
 // The four map overlays share the same sheet and attribution. Measure them once per
 // change and retire the observers when their last subscriber leaves.
 const sheetListeners = new Set<() => void>();
+const tripListeners = new Set<(edge: "top" | "bottom") => void>();
 let stopObserving: (() => void) | undefined;
+
+/** A button may need the top margin even after the satellite note has gone. */
+export function legendMounted(button: HTMLButtonElement | null) {
+  if (button) for (const listener of tripListeners) listener("top");
+}
+
+/** The satellite note appears after a lookup and may wrap differently after a move. */
+export function observeImageryCredit(el: HTMLDivElement | null) {
+  if (!el) return;
+  const resize = new ResizeObserver(() => {
+    for (const listener of tripListeners) listener("bottom");
+  });
+  resize.observe(el);
+  return () => resize.disconnect();
+}
 
 /**
  * Publishes the height of the mobile bottom sheet as the CSS variable `--sheet-h` and that of
@@ -234,6 +269,13 @@ export function useSheetHeight(onChange: () => void): void {
     };
   }, [onChange]);
 }
+
+/**
+ * The sheet went down for a question about a sign (signs/SignChecks.tsx): that must not take the
+ * map back to the place or the route. (When it comes up again, for a new place, the map follows.)
+ */
+export const questionOpen = () =>
+  document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
 
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
@@ -260,17 +302,39 @@ export function useTripRefit(
   const onSheetChange = useCallback(() => {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
+      if (questionOpen()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
       if (viewRef.current === "directions" && !kept) fit(300);
     }, 150);
   }, [fit, bounds]);
   useSheetHeight(onSheetChange);
+
+  // Only check the edge that changed. A shorter note frees space at the top, but
+  // refitting for that alone could change publishers again. A pan cancels either check.
+  useLayoutEffect(() => {
+    if (!map || view !== "directions") return;
+    let last: Required<PaddingOptions> | undefined;
+    const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
+      last = e.tripPadding;
+    };
+    const onOverlay = (edge: "top" | "bottom") => {
+      if (!last || !bounds.current || !isMobile() || questionOpen()) return;
+      if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
+    };
+    map.on("movestart", moved);
+    tripListeners.add(onOverlay);
+    return () => {
+      map.off("movestart", moved);
+      tripListeners.delete(onOverlay);
+    };
+  }, [map, view, bounds, fit]);
 }
 
 function observeSheet() {
   const root = document.documentElement;
   let observed: HTMLElement | null = null;
   let observedAttribution: HTMLElement | null = null;
+  let observedImagery: HTMLElement | null = null;
   // the attribution doesn't change the map padding: no onChange (it refits routes) for it
   const update = (notify = true) => {
     const rect = panelRect();
@@ -279,8 +343,23 @@ function observeSheet() {
     // opened card makes the directions sheet tall). Not the search bar at the top
     const home = document.querySelector(".panel")?.classList.contains("home-panel");
     const bottomSheet = rect && (rect.top > vh / 3 || (!home && rect.bottom >= vh - 1));
-    const sheet = isMobile() && rect && bottomSheet ? vh - rect.top : 0;
+    const mobile = isMobile();
+    const sheet = mobile && rect && bottomSheet ? vh - rect.top : 0;
     root.style.setProperty("--sheet-h", `${Math.round(sheet)}px`);
+    // Let long credits use the full width under the sidebar if four lines fit there.
+    // Never resize the panel to fit the credits: that would refit a route on every toggle.
+    if (!mobile) {
+      const below = Math.floor(vh - (rect?.bottom ?? 0));
+      root.classList.toggle("credits-beside-panel", below < 4 * 16 + 20);
+      root.style.setProperty("--below-panel", `${below}px`);
+      // The scale and the aerial photo publishers share the row above the credits.
+      root.style.setProperty("--imagery-h", `${observedImagery?.offsetHeight ?? 0}px`);
+    }
+    // Let the map be dragged through the credit unless the list itself needs scrolling.
+    observedImagery?.classList.toggle(
+      "scrollable",
+      observedImagery.scrollHeight > observedImagery.clientHeight,
+    );
     const attribution = attributionHeight();
     root.style.setProperty("--attrib-h", `${attribution}px`);
     // Room for the map buttons between the search bar (and chips) and the sheet. On a short
@@ -293,8 +372,9 @@ function observeSheet() {
       document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
       document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
     );
+    // The floor picker and the legends beside it share this space with the map buttons.
+    root.style.setProperty("--map-top", `${Math.ceil(top)}px`);
     const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
-    const mobile = isMobile();
     root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
     root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);
     // then Layers and Locate (live traffic is in the layers sheet too); with less room none:
@@ -322,10 +402,14 @@ function observeSheet() {
   const attach = () => {
     const el = document.querySelector<HTMLElement>(".panel");
     const attribution = attributionControl();
-    if (attribution !== observedAttribution) {
-      if (observedAttribution) resizeAttribution.unobserve(observedAttribution);
+    const imagery = document.querySelector<HTMLElement>(".imagery-credit");
+    if (attribution !== observedAttribution || imagery !== observedImagery) {
+      resizeAttribution.disconnect();
       observedAttribution = attribution;
+      observedImagery = imagery;
       if (attribution) resizeAttribution.observe(attribution);
+      if (imagery) resizeAttribution.observe(imagery);
+      else root.style.removeProperty("--imagery-h");
     }
     if (el === observed) return;
     if (observed) resize.unobserve(observed);

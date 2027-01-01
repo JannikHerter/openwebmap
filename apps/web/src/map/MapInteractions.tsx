@@ -14,10 +14,9 @@ import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { tapWarnings } from "../weather/warningsTap.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
-import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -32,6 +31,13 @@ const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "pl
 export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
   if (!map.getLayer("owm-events-icon")) return false;
   return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
+}
+
+/** A dot at the point that opens something of its own: the lines and areas around it yield. */
+export function dotAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  if (trafficReportAt(map, point)) return true;
+  if (!map.getLayer("owm-signs-hit")) return false;
+  return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-signs-hit"] }).length > 0;
 }
 
 // MapLibre hit-tests the full line, including gaps between walking dots.
@@ -49,17 +55,20 @@ export const OVERLAY_LAYERS = [
   "owm-street-tile-pictures",
   "owm-street-tile-picture-hit",
   "owm-street-hit",
+  // it opens the question about the sign
+  "owm-signs-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
   "owm-air-stations",
+  // CategoryPanel opens the result with its list for Back
+  "owm-nearby-dots",
 ];
 
 const POINTER_LAYERS = [
   ...POI_LAYERS,
   ...OVERLAY_LAYERS,
   ...TRANSIT_CLICK_LAYERS,
-  "owm-nearby-dots",
   SAVED_LAYER,
   SAVED_NAMES_LAYER,
 ];
@@ -212,11 +221,11 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
+  const { picking, waypoints, view, place, measure, pendingLabel, gpxPreview } = useAppState();
   const panelView = usePanelView();
   const dispatch = useDispatch();
-  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel });
-  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel };
+  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel, gpxPreview });
+  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel, gpxPreview };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -232,29 +241,34 @@ export function MapInteractions() {
     if (!map) return;
     const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
+    // Two taps can drop different pins at the same spot. Back/Forward can also restore
+    // a copy of a pin, so comparing the card to the original object would miss it.
+    const pendingPins = new Map<string, Place>();
+
     /**
      * A pin's card at once; its address fills in when the lookup answers. Tapped on a building
      * with an address, the card becomes that house, as if its address had been searched.
      */
     const showPin = async (lngLat: LngLat, building?: Outline) => {
       const pin = pinAt(lngLat);
+      const { id } = pin;
+      pendingPins.set(id, pin);
       dispatch({ type: "showPlace", place: pin, tapped: true });
       // a few: the building's own address isn't always the nearest point (a shop at its door)
       const nearby = await nearbyAt(lngLat, building ? 5 : 1);
+      const label = namedPin(pin, nearby[0]);
+      const current = pendingPins.get(id) === pin;
+      if (current) pendingPins.delete(id);
       const now = stateRef.current;
-      if (now.view !== "place" || now.place?.id !== pin.id) {
+      if (!current || now.view !== "place" || now.place?.id !== id) {
         // added to the trip meanwhile: the stop gets the name
-        dispatch({ type: "nameWaypoint", pin, place: namedPin(pin, nearby[0]) });
+        dispatch({ type: "nameWaypoint", pin, place: label });
         return;
       }
       const house = building && houseIn(nearby, building);
-      if (house) {
-        // saved while the lookup ran: the bookmark is that house too
-        changeSaved((prev) => withResolved(prev, pin.id, house));
-        dispatch({ type: "showPlace", place: house });
-        return;
-      }
-      dispatch({ type: "showPlace", place: namedPin(pin, nearby[0]) });
+      // saved while the lookup ran: the bookmark is that house too
+      if (house) changeSaved((prev) => withResolved(prev, id, house));
+      dispatch({ type: "showPlace", place: house ?? label });
     };
 
     const openMenu = (lngLat: LngLat) => {
@@ -272,7 +286,7 @@ export function MapInteractions() {
         routePin(lngLat, dispatch, fn);
       };
       const { waypoints: wps, view: v, panelView: panel } = stateRef.current;
-      const inDirections = panel === "directions";
+      const inDirections = panel === "directions" && !stateRef.current.gpxPreview;
       // as a click on an empty spot: the card at once (it takes keyboard focus: MapKeyboard
       // looks for data-opens-card)
       const whatsHere = menuButton(t("whatsHere"), () => {
@@ -383,7 +397,7 @@ export function MapInteractions() {
 
       // Directions: a click fills the next empty field (start, then destination). With all of
       // them filled it shows what is there, as elsewhere: the trip stays, under the card.
-      if (currentView === "directions" && wps.includes(null)) {
+      if (currentView === "directions" && !stateRef.current.gpxPreview && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
         if (mine) {
           dispatch(set(mine));
@@ -449,7 +463,8 @@ export function MapInteractions() {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
         tapWarnings(lngLat, true);
-        await showPin(lngLat, buildingAt(map, e.point));
+        const building = buildingAt(map, e.point, lngLat);
+        await showPin(building?.lngLat ?? lngLat, building?.outline);
         return;
       }
       if (poi) {
