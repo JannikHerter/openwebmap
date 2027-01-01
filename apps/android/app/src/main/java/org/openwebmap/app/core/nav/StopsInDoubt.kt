@@ -52,9 +52,10 @@ fun countStops(
     val counted = before.n + before.held
     val there = min(found, close)
     if (found <= counted || there == found) return StopCount(there, max(0, counted - there))
-    val sure = surelyReached(shape, cum, stops, counted, found, lastAlongM, to)
+    val from = max(counted, there)
+    val sure = surelyReached(shape, cum, stops, from, found, lastAlongM, to)
     // (really at a later stop: the ones before it need no answer any more)
-    val upTo = if (sure > counted) sure else before.n
+    val upTo = if (sure > from) sure else there
     return StopCount(upTo, found - upTo)
 }
 

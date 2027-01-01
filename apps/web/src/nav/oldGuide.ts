@@ -339,8 +339,11 @@ export function useOldGuide({
     if (!progress || !fix || routeStatus !== "ready" || (route && arrivedOn === route)) return;
     let before: number | undefined;
     if (route) {
-      if (reached.current.shape !== route.shape)
+      if (reached.current.shape !== route.shape) {
         reached.current = { shape: route.shape, n: 0, held: 0 };
+        // (a gap before this route says nothing of a stop added with it)
+        if (rerouted.current && signal.current) signal.current.gap = undefined;
+      }
       // An address arriving for a pin can change the waypoints between GPS fixes.
       if (reached.current.fix === fix) return;
       reached.current.fix = fix;

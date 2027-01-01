@@ -1158,6 +1158,14 @@ fn a_new_route_after_a_long_gap_asks_about_the_stops_there_was_time_for() {
 }
 
 #[test]
+fn a_stop_the_car_is_really_at_counts_also_with_a_later_one_in_doubt() {
+    let mut d = trip(&[0.0, 12_000.0, 0.0], vec![], &[0.0, 9000.0, 12_000.0, 0.0]);
+    let to = Snap { index: 1, point: at(9000.0, 0.0), distance_m: 0.0, along_m: 15_000.0 };
+    d.on.count_stops(2, 1, Some(40.0), &to);
+    assert_eq!(doubt(&d), (1, 1, 0));
+}
+
+#[test]
 fn a_gap_that_was_answered_for_is_not_asked_about_again() {
     let after = Speech { now_ms: 720_000.0, ..FULL };
     let mut d = errands();

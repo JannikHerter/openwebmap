@@ -36,13 +36,13 @@ export function countStops(
   lastAlongM: number | undefined,
   to: Snap,
 ): StopCount {
-  const { n, held } = before;
-  const counted = n + held;
+  const counted = before.n + before.held;
   const there = Math.min(found, close);
   if (found <= counted || there === found) return { n: there, held: Math.max(0, counted - there) };
-  const sure = surelyReached(route, counted, found, lastAlongM, to);
+  const from = Math.max(counted, there);
+  const sure = surelyReached(route, from, found, lastAlongM, to);
   // (really at a later stop: the ones before it need no answer any more)
-  const upTo = sure > counted ? sure : n;
+  const upTo = sure > from ? sure : there;
   return { n: upTo, held: found - upTo };
 }
 

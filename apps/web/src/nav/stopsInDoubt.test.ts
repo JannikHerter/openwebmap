@@ -61,6 +61,11 @@ test("several stops missed in one gap are asked about one by one", () => {
   });
 });
 
+test("a stop the car is really at counts, also with a later one in doubt", () => {
+  const trip = along([at(0), at(12_000), at(0)], 9000, 12_000);
+  expect(seen(trip, 40, 15_000, NONE, 1)).toEqual({ n: 1, held: 1 });
+});
+
 test("the doubt stays until the car is at the stop, or at a later one", () => {
   const trip = along([at(0), at(10_000), at(0)], 10_000, 17_000);
   const held = { n: 0, held: 1 };

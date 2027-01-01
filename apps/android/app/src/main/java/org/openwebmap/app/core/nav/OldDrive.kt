@@ -178,6 +178,8 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         this.waypoints = waypoints
         routeFromHere = true
         begin()
+        // (a gap before this route says nothing of a stop added with it)
+        signal = signal?.copy(gap = null)
         doubt = Doubt(maybe = doubted.zip(toCome()).takeWhile { (asked, next) -> asked == next }.size)
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
         // the way back beyond a stop when the car drove on away from it meanwhile.

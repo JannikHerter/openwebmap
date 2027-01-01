@@ -64,6 +64,12 @@ class StopsInDoubtTest {
     }
 
     @Test
+    fun `a stop the car is really at counts, also with a later one in doubt`() {
+        val trip = Trip(listOf(at(0), at(12_000), at(0)), 9000.0, 12_000.0)
+        assertEquals(StopCount(1, 1), seen(trip, 40.0, 15_000.0, close = 1))
+    }
+
+    @Test
     fun `the doubt stays until the car is at the stop, or at a later one`() {
         val trip = Trip(outAndBack.shape, 10_000.0, 17_000.0)
         val held = StopCount(0, 1)

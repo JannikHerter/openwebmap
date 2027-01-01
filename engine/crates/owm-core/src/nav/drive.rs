@@ -361,9 +361,10 @@ impl OnRoute {
             self.reached = there;
             self.held = counted.saturating_sub(there);
         } else {
-            let sure = surely_reached(&self.route.line, &self.stops, counted, found, last_m, to);
+            let from = counted.max(there);
+            let sure = surely_reached(&self.route.line, &self.stops, from, found, last_m, to);
             // (really at a later stop: the ones before it need no answer any more)
-            self.reached = if sure > counted { sure } else { before };
+            self.reached = if sure > from { sure } else { there };
             self.held = found - self.reached;
         }
         if self.reached > before || self.held > 0 {
@@ -545,6 +546,10 @@ impl Drive {
         // the stops asked about, as far as this route goes to them next
         let asked = before.to_come().iter().take(before.held + before.maybe);
         self.on.maybe = asked.zip(self.on.to_come()).take_while(|(asked, next)| asked == next).count();
+        // (a gap before this route says nothing of a stop added with it)
+        if let Some(signal) = &mut self.signal {
+            signal.gap = None;
+        }
         self.from_here = from_here;
         // Asked from where the car is, it begins there: not at the nearest spot, which may be
         // on the way back beyond a stop when the car drove on away from it meanwhile.

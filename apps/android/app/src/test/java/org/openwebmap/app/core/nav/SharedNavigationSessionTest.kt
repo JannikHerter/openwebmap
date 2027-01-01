@@ -76,6 +76,22 @@ class SharedNavigationSessionTest : NavigationSessionTest() {
         }
     }
 
+    @Test
+    fun `a stop added after a gap is not asked about`() {
+        fun at(east: Int, north: Int = 0) = LngLat(6.95 + east / 70_120.0, 50.943 + north / 111_195.0)
+        fun trip(vararg metres: Int) = metres.map { Place(id = "$it", name = "$it", lngLat = at(it)) }
+        fun route(vararg metres: Int) = routeFixture("route/koeln-car.json").copy(shape = metres.map { at(it) }, maneuvers = emptyList())
+        for (rulesOf in listOf<(Route, List<Place>) -> DriveRules>(::OldDrive, ::CoreDrive)) {
+            val drive = rulesOf(route(0, 12_000), trip(0, 12_000))
+            fun move(at: LngLat, nowMs: Long) = drive.moved(Fix(at, 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false, nowMs)).events
+            for (m in listOf(0, 20, 1000)) move(at(m), 0)
+            move(at(2000), 300_000)
+            drive.route(route(2000, 12_000), trip(2000, 2500, 12_000), null)
+            assertEquals(1, listOf(2100, 2120, 2140).flatMap { move(at(it, 100), 301_000) }.filterIsInstance<DriveEvent.LostRoute>().size)
+            assertEquals(Doubt(), drive.doubt)
+        }
+    }
+
     /** Out and back along the same road: the core fails after these positions; where the car is after the next. */
     private fun failing(before: (Double) -> Sequence<Double>, after: (Double) -> List<Double>): Double {
         val whole = routeFixture("route/koeln-car.json")

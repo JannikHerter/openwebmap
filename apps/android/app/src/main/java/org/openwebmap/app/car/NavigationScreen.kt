@@ -14,8 +14,12 @@ import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Place
@@ -78,10 +82,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     /** The notice an alert was shown for, so each is shown once. */
     private var alerted: NavNotice? = null
 
-    /** The stop an alert asks about. */
-    private var asked: Place? = null
-
-    /** A new one for each question: the car ignores an alert whose id it is showing. */
+    /** A new one each time it asks: the car ignores an alert whose id it is showing. */
     private var questionId = FIRST_QUESTION_ALERT_ID
 
     init {
@@ -93,9 +94,15 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 } else {
                     // (one alert at a time: the question goes first)
                     announce(state.notice.takeUnless { state.arrived || state.question != null })
-                    ask(state.question)
                     invalidate()
                 }
+            }
+        }
+        // Only while this screen is in front, and again when it comes back: the car drops an alert over
+        // a list (a search along the route).
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                env.drives.map { it?.question }.distinctUntilChanged().collect(::ask)
             }
         }
         // what the line beside the arrival says can change while the car stands still
@@ -116,10 +123,9 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     }
 
     private fun ask(stop: Place?) {
-        if (stop == asked || carContext.carAppApiLevel < API_NOTICES) return
-        asked = stop
+        if (carContext.carAppApiLevel < API_NOTICES) return
         val app = carContext.getCarService(AppManager::class.java)
-        app.dismissAlert(questionId)
+        if (questionId > FIRST_QUESTION_ALERT_ID) app.dismissAlert(questionId)
         if (stop != null) app.showAlert(questionAlert(carContext, ++questionId, stop) { navigation.answerStop(stop, it) })
     }
 
