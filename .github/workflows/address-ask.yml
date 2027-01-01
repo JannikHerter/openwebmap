@@ -8,10 +8,10 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 3
+  asked: 4
   INDEX_RUN: '52623758642'
   OLD: ff7122942d862aeb1577404dbc3b11254cced844
-  NEW: 71a7a02f4896338267f77e509076231d48f662ae
+  NEW: a494e0babb36a1d9707109f43e75ad99b9746aec
   GH_TOKEN: ${{ github.token }}
 jobs:
   slots:
