@@ -40,6 +40,7 @@ fn limits(args: &[String]) -> Limits {
         short_places: number(args, "--short-places", d.short_places),
         near_places: number(args, "--near-places", d.near_places),
         near_areas: number(args, "--near-areas", d.near_areas),
+        kind_areas: number(args, "--kind-areas", d.kind_areas),
         village_places: number(args, "--village-places", d.village_places),
         buckets: number(args, "--buckets", d.buckets),
         like: number(args, "--like", d.like),

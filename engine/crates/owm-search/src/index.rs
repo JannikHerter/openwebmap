@@ -57,7 +57,7 @@ pub struct Need<'a> {
 }
 
 /// What a request limits its answers to. All of it has to fit a document.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     /// one of the filters that aren't `Exclude` has to fit (as far as the index knows: the
     /// ranking checks the documents again)

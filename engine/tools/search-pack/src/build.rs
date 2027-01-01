@@ -1882,6 +1882,94 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The only bakery for miles, hardly known, where a word's own list has just the best known ones: it is in
+    /// one of the further areas. Where enough are close by, nothing more is loaded.
+    #[test]
+    fn the_next_of_a_kind_is_found_in_further_areas() {
+        let (next, dutch) = (80, 320);
+        let place = |i: usize| {
+            // (along two roads, eight to an area)
+            let (lon, importance) = match i {
+                0..160 => (13.0 + 0.002 * i as f64, 0.0001),
+                160..400 => (16.0 + 0.002 * (i - 160) as f64, 0.0001),
+                _ => (8.0 + 0.002 * (i - 400) as f64, 0.1),
+            };
+            // the next one, a town with many, one behind the border, and many well known ones far away
+            let (name, kind) = match i == next || i == dutch || (160..200).contains(&i) || i >= 400 {
+                true => ("Bakery Hof", r#""osm_key":"shop","osm_value":"bakery""#),
+                false => ("Sammlung", r#""osm_key":"tourism","osm_value":"museum""#),
+            };
+            let country = if i == dutch || i >= 400 && i.is_multiple_of(2) { "nl" } else { "de" };
+            let id = 90_000 + i;
+            let name = format!(r#""name":{{"name":"{name} {i}"}},"country_code":"{country}""#);
+            let place = format!(r#""place_id":{id},"object_type":"N","object_id":{id},"address_type":"other""#);
+            let place = format!(r#"{place},{kind},"importance":{importance},{name}"#);
+            format!(r#"{{"type":"Place","content":[{{{place},"centroid":[{lon:.4},52]}}]}}"#) + "\n"
+        };
+        let places = PLACES.to_string() + &(0..1000).map(place).collect::<String>();
+        let dir = packed_of("next-of-a-kind", &places, &[]);
+        let e = Engine::open(&dir.join("index")).unwrap();
+        let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
+        let few = Limits { near_areas: 4, kind_areas: 0, alone: 0, parts: 0, ..Limits::default() };
+        let few = Limits { together: 0, anywhere: 0, ..few };
+        let more = Limits { kind_areas: 64, ..few };
+        let ask = |limits: Limits, q: &str| {
+            let mut host = Host::open(file.clone(), 1 << 24, limits).unwrap();
+            let (answers, traffic) = host.round(&[q.to_string()]).unwrap();
+            assert_eq!(answers[0].0, 200);
+            (answers[0].1.clone(), (traffic.requests, traffic.bytes, traffic.work))
+        };
+        let (here, town) = ("limit=5&zoom=12&lat=52&lon=13", "limit=5&zoom=12&lat=52&lon=16.04");
+        let only = "osm_tag=shop:bakery";
+        let asks = [
+            (format!("/api?q=bakery&{here}"), next),
+            (format!("/api?q=bakery&{only}&{here}"), next),
+            (format!("/api?q=bake&{only}&{here}"), next),
+            (format!("/api?q=bakery%20h&{only}&{here}"), next),
+            // (the many of the town are in the wrong country)
+            (format!("/api?q=bakery&{only}&countrycode=nl&{town}"), dutch),
+        ];
+        for (q, i) in &asks {
+            let has = |answer: &str| found(answer).contains(&(90_000 + *i as u64));
+            assert!(has(&server::handle_search(&e, q.split_once('?').unwrap().1).unwrap()), "{q}");
+            let (answer, (.., work)) = ask(more, q);
+            assert!(has(&answer) && !has(&ask(few, q).0), "{q}");
+            // whatever arrives first, and if all is there
+            for slow in [None, Some(false), Some(true)] {
+                let mut host = Host::open(file.clone(), 1 << 24, more).unwrap();
+                host.slow = slow;
+                for _ in 0..2 {
+                    let (answers, t) = host.round(std::slice::from_ref(q)).unwrap();
+                    assert_eq!((&answers[0].1, t.work), (&answer, work), "{q} {slow:?}");
+                }
+            }
+        }
+        let many = [format!("/api?q=bakery&{town}"), format!("/api?q=bakery&{only}&{town}")];
+        for q in &many {
+            assert_eq!(ask(few, q), ask(more, q), "{q}");
+        }
+
+        // what one search keeps is not taken for another filter: first one that has enough, then one that
+        // hasn't, and the other way round
+        let bytes = std::fs::read(dir.join("pack")).unwrap();
+        let root = Trailer::parse(&bytes[bytes.len() - TRAILER..]).unwrap().root;
+        let store = Store::new(1 << 24);
+        let id = store.open(bytes.len() as u64, root);
+        let read = |r: Range| Some(bytes[r.offset as usize..r.offset as usize + r.len].to_vec());
+        let (mut pack, _) = drive(&store, &mut retry(|s| Pack::open(s, id)), 0, read).unwrap();
+        pack.limits = more;
+        for both in [[&many[1], &asks[4].0], [&asks[4].0, &many[1]]] {
+            let mut job = retry(|s| {
+                let searcher = Searcher::new(&pack, s);
+                let answer = |q: &str| searcher.route("/api", q.split_once('?').unwrap().1);
+                Ok([answer(both[0])?, answer(both[1])?])
+            });
+            let (answers, _) = drive(&store, &mut job, 0, read).unwrap();
+            assert_eq!(answers.map(|a| a.unwrap().1), both.map(|q| ask(more, q).0), "{both:?}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// Houses of streets that are only in addresses, with a number in their name.
     #[test]
     fn houses_on_numbered_roads_are_found() {
