@@ -1,23 +1,53 @@
 // @vitest-environment page
 import type { AirQualityResponse, WarningsResponse } from "@openwebmap/shared";
-import { expect, test } from "vitest";
-import { openApp, screen, waitFor } from "../test/app.tsx";
+import { expect, test, vi } from "vitest";
+import { act, openApp, screen, tick, waitFor } from "../test/app.tsx";
 import { DRIVE, driveRoutes } from "../test/drive.ts";
 
 const DOM = "/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom";
 const WARNINGS = "/api/places/v1/warnings";
+const ice = {
+  id: "w1",
+  group: "SLIPPERINESS",
+  severity: "severe",
+  headline: "Amtliche UNWETTERWARNUNG vor GLATTEIS",
+  onset: "2026-12-03T18:00:00Z",
+  expires: "2026-12-03T21:00:00Z",
+  source: "dwd",
+} satisfies WarningsResponse["warnings"][number];
 const icy = {
-  warnings: [
-    {
-      id: "w1",
-      group: "SLIPPERINESS",
-      severity: "severe",
-      headline: "Amtliche UNWETTERWARNUNG vor GLATTEIS",
-      expires: "2099-01-01T08:00:00Z",
-      source: "dwd",
-    },
-  ],
+  warnings: [{ ...ice, expires: "2099-01-01T08:00:00Z" }],
 } satisfies WarningsResponse;
+
+test.each([
+  [{ warnings: [], coverage: ["covered"] }, "No weather warnings reported here."],
+  [{ warnings: [], coverage: ["none"] }, "Weather warning data unavailable."],
+  [{ warnings: [], coverage: ["old"] }, "Weather warnings may be out of date."],
+  [{ warnings: [], coverage: ["areas"] }, "Some weather warnings may be missing."],
+  [{ warnings: [] }, "Weather warning data unavailable."],
+  [{ warnings: [], coverage: ["covered", "covered"] }, "Weather warning data unavailable."],
+  [new Response("", { status: 503 }), "Weather warning data unavailable."],
+] as const)("a place with an empty answer shows %s as %s", async (answer, message) => {
+  await openApp(DOM, { routes: { [WARNINGS]: answer } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toBe(message);
+});
+
+test("an empty route answer speaks only for the points checked", async () => {
+  const answer = { warnings: [], coverage: Array(60).fill("covered") };
+  await openApp(DRIVE, { routes: { ...driveRoutes, [WARNINGS]: answer } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toBe("No weather warnings reported at the points checked.");
+});
+
+test("a route keeps the warning and flags a stale sample among fresh ones", async () => {
+  const coverage = Array(60).fill("covered");
+  coverage[32] = "old";
+  await openApp(DRIVE, { routes: { ...driveRoutes, [WARNINGS]: { ...icy, coverage } } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain("Severe weather warning: icy roads");
+  expect(card.textContent).toContain("Weather warnings may be out of date.");
+});
 
 test("a place card shows the weather warnings there, in the user's language", async () => {
   const { asked } = await openApp(DOM, { routes: { [WARNINGS]: icy } });
@@ -37,6 +67,76 @@ test("a route shows the warnings along it, asked for at 60 points and not its wh
   // from the start to the end of the drive
   expect(points.at(-1)?.[0]).toMatch(/^9\.40\d+,48\.23\d+$/);
   expect(points.at(-1)?.[59]).toMatch(/^9\.21\d+,48\.49\d+$/);
+});
+
+const now = "2026-12-03T20:45:00Z";
+
+test("a new warning survives a failed refresh until its cancellation reaches the open place", async () => {
+  const clear: WarningsResponse = { warnings: [], coverage: ["covered"] };
+  let answer: WarningsResponse | Response = clear;
+  const { asked } = await openApp(DOM, { now, routes: { [WARNINGS]: () => answer } });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toBe("No weather warnings reported here.");
+  const first = asked(WARNINGS).length;
+  answer = { ...clear, warnings: [ice] };
+  await tick(4 * 60_000);
+  expect(card.isConnected).toBe(true);
+  expect(card.textContent).toContain("icy roads");
+  answer = new Response("", { status: 503 });
+  await tick(4 * 60_000);
+  expect(card.textContent).toContain("icy roads");
+  expect(card.textContent).toContain("Some weather warnings may be missing.");
+  answer = clear;
+  await tick(4 * 60_000);
+  expect(card.textContent).toBe("No weather warnings reported here.");
+  expect(asked(WARNINGS)).toHaveLength(first + 3);
+});
+
+test("a route catches up once on return, without polling a hidden tab or routing again", async () => {
+  const answer: WarningsResponse = { warnings: [ice], coverage: Array(60).fill("covered") };
+  const { asked } = await openApp(DRIVE, {
+    now,
+    routes: { ...driveRoutes, [WARNINGS]: () => answer },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain("icy roads");
+  const first = asked(WARNINGS);
+  const routes = asked("/api/route/route").length;
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!visible);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await show(false);
+  answer.warnings = [{ ...ice, id: "w2", group: "WIND", expires: "2026-12-03T22:00:00Z" }];
+  await tick(18 * 60_000);
+  expect(asked(WARNINGS)).toHaveLength(first.length);
+  await show(true);
+  expect(card.isConnected).toBe(true);
+  expect(card.textContent).toContain("strong winds");
+  expect(card.textContent).not.toContain("icy roads");
+  await show(false);
+  await show(true);
+  expect(asked(WARNINGS)).toHaveLength(first.length + 1);
+  expect(asked(WARNINGS).at(-1)?.href).toBe(first.at(-1)?.href);
+  expect(asked("/api/route/route")).toHaveLength(routes);
+});
+
+test("a warning expires between refreshes without asking the server again", async () => {
+  const ending = { ...ice, expires: "2026-12-03T20:47:00Z" };
+  const rain = { ...ice, id: "w2", group: "RAIN" };
+  const { asked } = await openApp(DOM, {
+    now,
+    routes: { [WARNINGS]: { warnings: [ending, rain] } },
+  });
+  const card = await screen.findByRole("region", { name: "Weather warnings" });
+  expect(card.textContent).toContain("icy roads");
+  const first = asked(WARNINGS).length;
+  await tick(2 * 60_000);
+  expect(card.textContent).not.toContain("icy roads");
+  expect(card.textContent).toContain("heavy rain");
+  expect(asked(WARNINGS)).toHaveLength(first);
 });
 
 /** A warning of MeteoSwiss through MeteoAlarm, with markup in a text. */
@@ -134,6 +234,7 @@ test("a MeteoAlarm warning without the UI's language or English shows its own te
 
 test("a place card shows the air quality at the nearest station, credited", async () => {
   const { $ } = await openApp(DOM, {
+    now: "2026-11-24T15:00:00Z",
     routes: {
       "/api/places/v1/air": {
         air: {

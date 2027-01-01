@@ -6,7 +6,21 @@ for sources still missing, the evidence for each decision and the remaining cove
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
 `GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
-samples along a route). A map layer shows all of them as areas ([below](#on-the-map)). Browsers never contact the weather services.
+samples along a route). While a place or route is on screen, both apps ask again every
+four minutes. Android pauses the repeats while offline. On return the apps catch up
+once if due. A warning drops off at its expiry even between requests. A map layer
+shows all of them as areas ([below](#on-the-map)).
+Browsers never contact the weather services.
+
+The point response has one `coverage` value per point in request order. The service looks
+up the country using the shared borders and checks the feeds the client can credit, using
+the same freshness limits as the map. Only `covered` at every sample and an empty list
+means no warnings were reported at those points (moderate or higher). A route is sampled,
+so this says nothing about stretches between points. `none` means no data, including
+before the first poll. `old` means a feed is overdue. `areas` and `coast` mean some
+warnings in that country could not be placed, possibly only at sea or on the coast.
+Unexpired warnings still appear with a note about the gap. A failed request or a response
+without coverage cannot confirm an empty list. The legacy `fetched` time is DWD’s only.
 
 | Country | Source | Licence | Status |
 |---|---|---|---|
@@ -122,7 +136,7 @@ License (CC BY 4.0), along with the following additional requirements". How we m
 | Several countries: source "EUMETNET – MeteoAlarm"; one country: the national service's name | both, with every warning (the service by MeteoAlarm's list of providers, as a file's `senderName` may be a forecaster's name) |
 | The time of issue | next to the service (`sent`) |
 | A link to www.meteoalarm.org | in the source lines |
-| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start screen's card asks every 4 |
+| At most ten minutes from MeteoAlarm to the user, five on average | polled every 4 minutes, `max-age=60`, the start card, open places and routes ask every 4 |
 | The disclaimer about delays | The source lines keep the exact English text in every language. The [unsent draft](licence-requests.md#meteoalarms-area-outlines) asks whether we may translate it. |
 
 **Memory and CPU** (2026-12-23, `--max-old-space-size=432`, on a loaded machine): the real feeds of that day, all
@@ -707,6 +721,10 @@ contained timestamps from November 2025, so a zero cannot establish that a site 
   (`/api/places/v1/air`) and the map the apps send `eea=1&national=1`. With only
   `eea=1` the service adds just E2a to UBA and IRCEL. Older clients without either
   flag understand only UBA and IRCEL credits.
+- An open place card checks for a reading every 15 minutes while visible and online,
+  even with the map layer off. On return it checks once if due. The card shows the date
+  and time at the place. An empty answer clears the reading. If a request fails, the
+  reading stays only until it is more than four hours old, even offline.
 - [Luchtmeetnet](https://www.luchtmeetnet.nl/informatie/download-data/open-data) lists
   CC BY-ND. We use E2a for Dutch observations because we process the values.
 
@@ -749,8 +767,8 @@ returned HTTP 403 on 2026-12-27. We extracted the EEA columns from
 [EEAaq's 2025-11-25 snapshot](https://github.com/PaoloMaranzano/EEAaq_R/blob/521f1f8bfe7ec7864af632638383419d1251bfaf/Support_files/stations.rds)
 (2024 reports, 2025 for Austria). Its [conversion](https://github.com/PaoloMaranzano/EEAaq_R/blob/main/R/get_stations.R)
 keeps the original coordinates and adds a municipality prefix to each local ID. We use the
-reporting country from the station's EoI code instead. The snapshot contains 6,761 selected sampling
-points at 2,554 stations. Keep fixed points with a known
+reporting country from the station's EoI code instead. The snapshot contains 6,789 selected sampling
+points at 2,562 stations, eight of them on the Azores, Madeira and Svalbard. Keep fixed points with a known
 opening date, no closure and unambiguous coordinates inside our region. The [EEA reporting guide](https://eeadata.github.io/AQ.Documentation.ReportingGuide/tables/SamplingPoint.html)
 requires ending a point on relocation. Demand an exact match on country, sampling point
 and pollutant after the opening day. Never infer a site from a station name or a nearby

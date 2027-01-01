@@ -163,9 +163,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             if (begun.isEmpty()) throw NoAnswer()
         }
         val typo = !near && begun.values.none { it.strong }
+        // A nearby or a well-known literal match in any region also rules out a local spelling retry.
+        val onlyDistant = begun.values.all { it.onlyDistant }
         // … and a doctor in one puts off the far villages of another that only begin so
         val calledNear = begun.values.any { it.calledNear }
-        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) { begun.getValue(it).finish(typo, foundStreet, calledNear, near) }
+        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) {
+            begun.getValue(it).finish(typo, foundStreet, calledNear, near, onlyDistant)
+        }
     }
 
     /**

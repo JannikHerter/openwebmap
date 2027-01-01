@@ -146,6 +146,9 @@
     <string name="arrivals">Arrivées</string>
     <string name="noArrivals">Aucune arrivée dans les prochaines heures.</string>
     <string name="noDepartures">Aucun départ dans les prochaines heures.</string>
+    <string name="noTimetableStop">Nous n\'avons pas encore d\'horaires pour cet arrêt à partir du %1$s. Des bus et des trains peuvent quand même circuler.</string>
+    <string name="noTimetableSome">Des départs peuvent manquer ici : à partir du %1$s, nous n\'avons pas encore tous les horaires.</string>
+    <string name="noTimetableNear">Près du départ ou de l\'arrivée, nous n\'avons pas encore tous les horaires à partir du %1$s. D\'autres bus et trains peuvent circuler.</string>
     <string name="departuresError">Les départs ne sont pas disponibles pour le moment.</string>
     <string name="arrivalsError">Les arrivées ne sont pas disponibles pour le moment.</string>
     <string name="chooseTime">Choisir l’heure</string>
@@ -399,6 +402,7 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="recommendedConnection">Recommandé</string>
+    <string name="tripStartPast">L’heure de départ proposée est passée.</string>
     <string name="onCallBooking">Transport à la demande · Réservation généralement nécessaire</string>
     <string name="checkBooking">Vérifiez auprès du transporteur si vous devez réserver à l’avance</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
@@ -511,6 +515,8 @@
     <string name="transitError">Les transports en commun ne sont pas disponibles pour le moment.</string>
     <string name="transitBusy">De nombreux trajets sont recherchés en ce moment. Réessayez dans un instant.</string>
     <string name="transitLater">Plus tard</string>
+    <string name="transitPageError">Impossible de charger d’autres correspondances. Réessayez.</string>
+    <string name="transitPageEmpty">Aucune nouvelle correspondance trouvée pour cette plage horaire.</string>
     <string name="transitNone">Aucun trajet trouvé.</string>
     <string name="transitSearching">Recherche de trajets…</string>
     <string name="transitShort">Transports</string>
@@ -639,6 +645,7 @@
     <string name="sacPartT3">T3 ou plus difficile</string>
     <string name="hardestPath">Sentier le plus difficile : %1$s</string>
     <string name="noGradedPaths">Aucun sentier de montagne coté</string>
+    <string name="modePartWay">Partiel</string>
     <string name="routeEndsShort">L’itinéraire s’arrête à %1$s de la destination.</string>
     <string name="routeStartsFar">L’itinéraire commence à %1$s de votre départ.</string>
     <string name="routeMissesStop">L’itinéraire passe à %1$s de l’étape %2$d.</string>
@@ -646,6 +653,7 @@
     <string name="routeShortHike">Le chemin est peut-être plus difficile que votre limite ne le permet.</string>
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
+    <string name="wheelchairNearbyPath">Vérifiez l’entrée et l’étage à %1$s. L’itinéraire passe par un chemin tout proche pour éviter les marches.</string>
     <string name="wheelchairUnchecked">Les bordures de trottoir, la largeur et la pente ne sont pas vérifiées : certaines parties de cet itinéraire peuvent être impraticables en fauteuil roulant.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>
     <string name="wheelchairUncheckedShort">Bordures, largeur, pente non vérifiées</string>
@@ -701,7 +709,7 @@
     <string name="evChargeMin">≈ %1$s min de recharge</string>
     <string name="evTotal">Environ %1$s de recharge : %2$s avec les arrêts.</string>
     <string name="evAddStops">Les ajouter à l\'itinéraire</string>
-    <string name="evAssumes">Part avec %1$s de batterie et prévoit la consommation la plus élevée : même alors, il reste au moins %2$s à chaque borne et à destination. Vérifiez la disponibilité avant de partir.</string>
+    <string name="evAssumes">Le calcul suppose une charge de %1$s au départ et retient la consommation la plus élevée. Vous souhaitez garder au moins %2$s à chaque borne et à destination. Vérifiez la disponibilité des bornes avant de partir.</string>
     <string name="evBasis">La consommation dépend de la vitesse sur chaque route, de %1$s et de %2$s. Votre autonomie est comprise comme celle du constructeur (WLTP). La charge, le vent et la conduite la changent aussi.</string>
     <string name="evClimb">%1$s m de montée</string>
     <string name="evClimbUnknown">zéro montée (altitudes inconnues)</string>
@@ -713,6 +721,9 @@
     <string name="evFromTo">batterie %1$s → %2$s</string>
     <string name="evArrive">Arrivée avec ≈ %1$s de batterie.</string>
     <string name="evBelowReserve">La batterie peut descendre sous ce que vous voulez garder.</string>
+    <string name="evStayShort">Arrêt trop court. Prévoyez environ %1$s min de recharge en plus pour garder votre réserve.</string>
+    <string name="evStayUnknown">Puissance inconnue. Vérifiez si la durée de votre arrêt suffit.</string>
+    <string name="evTotalStays">%1$s aux arrêts. Total ≈ %2$s.</string>
     <string name="evTimeUnknown">Temps de recharge et durée totale inconnus. La puissance de recharge manque.</string>
     <string name="evNoStop">L\'autonomie couvre ce trajet sans recharge.</string>
     <string name="evPlanning">Recherche de bornes sur le trajet…</string>
@@ -772,6 +783,11 @@
     <string name="wxSourceAnm">Data source: Romanian National Meteorological Administration (ANM) — Meteo Romania Open Data Portal (opendata.geo.meteoromania.ro), CC BY 4.0 license · Adapté de ANM. À titre indicatif. Consultez les alertes officielles.</string>
     <string name="wxSourceMeteoalarm">Source : EUMETNET – MeteoAlarm (conditions équivalentes à CC BY 4.0)</string>
     <string name="wxWarnings">Alertes météo</string>
+    <string name="wxNoneHere">Aucune alerte météo signalée ici.</string>
+    <string name="wxNoneSampled">Aucune alerte météo signalée aux points vérifiés.</string>
+    <string name="wxUnavailable">Données d’alerte météo indisponibles.</string>
+    <string name="wxOutdated">Les alertes météo ne sont peut-être plus à jour.</string>
+    <string name="wxIncomplete">Certaines alertes météo peuvent manquer.</string>
     <string name="wxMapTime">Moment des alertes</string>
     <string name="wxMapLevels">Gravité, de modérée à extrême</string>
     <string name="wxMapModerate">Modérée</string>
@@ -861,6 +877,8 @@
     <string name="venueCount">Comptage %1$s</string>
     <string name="venueUsual">Fréquentation habituelle par heure</string>
     <string name="venueSensorNote">Les capteurs peuvent compter une personne plusieurs fois, même en dehors des heures d’ouverture.</string>
+    <string name="lastKnownAvailability">Dernière disponibilité connue</string>
+    <string name="lastKnownPrices">Derniers prix connus</string>
     <string name="parkingLive">Places libres maintenant</string>
     <string name="parkingFreeOneOf">1 place libre sur %1$s</string>
     <string name="parkingFreeOf">%1$s places libres sur %2$s</string>
@@ -995,7 +1013,7 @@
         <item quantity="many">Importer %d lieux</item>
         <item quantity="other">Importer %d lieux</item>
     </plurals>
-    <string name="importTracks">Ce fichier contient des traces, mais aucun lieu à enregistrer.</string>
+    <string name="importTracks">L’itinéraire emprunte les routes et sentiers cartographiés. Il peut différer de la trace GPX originale.</string>
     <string name="importShapes">Les lignes, traces et surfaces du fichier ne peuvent pas être enregistrées comme lieux.</string>
     <string name="importTooBig">Un fichier est trop volumineux. Dans Google Takeout, choisissez seulement « Enregistré » et « Maps (vos adresses) ».</string>
     <string name="importDamaged">Une partie d’un fichier n’a pas pu être lue : il peut manquer des lieux. Si c’est un fichier ZIP, décompressez-le et choisissez les fichiers qu’il contient.</string>
@@ -1221,10 +1239,13 @@
     <string name="meetingFind">Trouver un lieu de rencontre équitable</string>
     <string name="meetingSearching">Recherche…</string>
     <string name="meetingNone">Aucun café ou restaurant trouvé autour du milieu.</string>
+    <string name="meetingNoRoute">Impossible de trouver des itinéraires pour tout le monde. Essayez un autre mode de déplacement ou un autre point de départ.</string>
     <string name="meetingFailed">Le point de rencontre n\'a pas pu être calculé.</string>
+    <string name="trackOriginal">Trace GPX originale</string>
+    <string name="trackOriginalHint">La ligne suit exactement le fichier. L’itinéraire calculé peut être différent.</string>
     <string name="trackFollow">Trace GPX</string>
     <string name="trackPick">Choisissez une trace à suivre</string>
-    <string name="trackChoose">Suivre un fichier GPX</string>
+    <string name="trackChoose">Calculer un itinéraire à partir du GPX</string>
     <string name="trackActive">Vous suivez votre trace GPX.</string>
     <string name="trackNotShared">Les liens partagés ne contiennent que le départ et l\'arrivée.</string>
     <string name="trackClear">Arrêter</string>

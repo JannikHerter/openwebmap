@@ -122,7 +122,7 @@ apps/android/maplibre/build.sh [version|source|archive]   # our MapLibre: its re
 apps/android/scripts/light-avd.sh                  # prepare the small OWM_Light_API_30 phone for the Device panel
 apps/android/scripts/connected-test.sh <serial>     # its device tests on one device or emulator
 apps/android/scripts/dhu/dhu.sh start <serial>     # Android Auto's desktop head unit for a real phone
-apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]   # the device tests on an emulator of their own, as CI runs them
+apps/android/scripts/emulator-test.sh phone|phone-13|tablet [<Class>[#<method>]]   # the device tests on an emulator of their own, as CI runs them
 node apps/geocoder/eval/run.ts --queries data/geocoder-eval/queries.jsonl \
   --engine new=http://localhost:2322 [--engine photon=http://localhost:2323]   # search quality
 scripts/dev/heavy-lock.sh -- <command>   # shared queue, bounded web jobs may overlap (docs/development.md)
@@ -280,10 +280,10 @@ then every thread pays for reruns and a fix of its own.
   layouts: look there first. On a pull request it runs them at a phone's width only, on the merge
   train and main at a tablet's too: after a change to a wide layout, run `--tests '*AppFlowTabletTest'`
   of `:app:testDebugUnitTest` here (through `heavy-lock.sh`), or the train sends it back. The few that
-  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on a phone and a
-  tablet emulator on the merge train, and on main after a merge by hand; on the phone on your PR with the
+  need a device (docs/android.md#where-a-ui-test-runs) run when `apps/android` changes: on phones with Android 11
+  and 13 and a tablet on the merge train, and on main after a merge by hand; on the one with Android 11 on your PR with the
   `ready-to-merge` label ([Merging](#merging)); use the Android UI workflow's `test` input for a class or
-  method. For the map on a wide screen run both on your branch before you merge by hand
+  method. For the map on a wide screen, and for alarms, notifications, services or permissions, run all on your branch before you merge by hand
   (`gh workflow run android-ui.yml --ref <branch>`); on a device of your own use `connected-test.sh`, always with a
   serial: without one Gradle runs on every connected device, a personal phone included. Try
   navigation with Settings → "Simulated drive". Android Auto: `docs/android.md#android-auto`.

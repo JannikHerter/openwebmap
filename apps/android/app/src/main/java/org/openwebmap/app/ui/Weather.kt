@@ -49,6 +49,7 @@ import org.openwebmap.app.core.model.newestReading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
+import org.openwebmap.app.core.api.WarningsResponse
 import org.openwebmap.app.core.api.WeatherWarning
 import java.time.Instant
 import java.time.ZoneId
@@ -91,7 +92,28 @@ private const val WARNING_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_
 /** "Dec 23, 14:00": some were issued days ago. */
 private const val ISSUE_TIME = DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_ALL
 
-private fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+internal fun epochMs(iso: String?): Long? = iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+
+/** Web: WeatherWarnings.tsx warningNote. A gap at one sample matters for the whole route. */
+@Composable
+internal fun PointWarnings(answer: WarningsResponse, language: String, zone: ZoneId? = null) {
+    WeatherWarnings(answer.warnings, language, zone)
+    val coverage = answer.coverage
+    val note = when {
+        "old" in coverage -> R.string.wxOutdated
+        coverage.all { it == "none" } -> if (answer.warnings.isEmpty()) R.string.wxUnavailable else R.string.wxIncomplete
+        coverage.any { it != "covered" } -> R.string.wxIncomplete
+        answer.warnings.isNotEmpty() -> return
+        coverage.size == 1 -> R.string.wxNoneHere
+        else -> R.string.wxNoneSampled
+    }
+    Text(
+        stringResource(note),
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 /**
  * Official weather warnings at a place or along a route, from Germany (Deutscher Wetterdienst),
@@ -283,7 +305,7 @@ internal fun AirQualityRow(air: AirQuality, locale: Locale, zone: ZoneId) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(12.dp).background(AIR_COLORS.getOrElse(air.index) { AIR_COLORS[2] }, CircleShape))
             val provisional = if (air.provisional) " · ${stringResource(R.string.airProvisional)}" else ""
-            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone) }.orEmpty()
+            val time = epochMs(air.measuredAt)?.let { " · " + localDateTime(context, it, ISSUE_TIME, zone) }.orEmpty()
             Text(
                 "${stringResource(R.string.airQuality)}: ${stringResource(AIR_LEVELS.getOrElse(air.index) { R.string.airModerate })}$time$provisional",
                 Modifier.padding(start = 8.dp),

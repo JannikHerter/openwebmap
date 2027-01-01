@@ -36,18 +36,27 @@ it("hands out final answers only while the parser loads, never a guess for seaso
   const pending = evaluate(items, at, (known) => snapshots.push(known));
   expect(snapshots.map((s) => [...s.keys()])).toEqual([["cafe", "closed"]]);
   const complete = await pending;
+  const local = new Date(2027, 3, 27, 17, 59, 59);
   // the parser is there now: straight to the complete answer
   expect(await evaluate(items, at, (known) => snapshots.push(known))).toEqual(complete);
   expect(snapshots).toEqual([
     new Map([
       ["cafe", complete.get("cafe")],
-      ["closed", { state: "closed" }],
+      ["closed", { state: "closed", at: local }],
     ]),
   ]);
-  expect(complete.get("cafe")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 18) });
+  expect(complete.get("cafe")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 18),
+  });
   expect(complete.get("shop")).toEqual(complete.get("cafe"));
   expect(complete.get("winter")?.state).toBe("closed");
-  expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
+  expect(complete.get("season")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 20),
+  });
 }, 60_000);
 
 describe("opening hours on public holidays", () => {
@@ -84,7 +93,7 @@ describe("opening hours on the place's clock", () => {
         [{ id: "zoo", value, lngLat: berlin }],
         new Date(`${at}+01:00`),
       );
-      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+      expect(states.get("zoo")).toEqual({ state, at: new Date(at), nextChange: new Date(next) });
     }
   });
 
@@ -135,6 +144,7 @@ describe("nights past midnight", () => {
       );
       expect(states.get("bar"), `${value} ${at}`).toEqual({
         state,
+        at: new Date(at),
         ...(next ? { nextChange: new Date(next) } : {}),
       });
     }

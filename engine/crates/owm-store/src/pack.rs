@@ -10,7 +10,8 @@
 //! Everything from the root on is one read; the manifest says where it starts, a program with
 //! the whole file finds it through the trailer. The root holds the CRC of every directory page
 //! and those hold the CRC of every block: a pack is checked as it is read, and two packs with
-//! the same root are the same.
+//! the same root are the same. (Sheets hold their own, see below: only `Built::id` covers them too,
+//! so a file must never change under its name.)
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
 //! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
@@ -22,6 +23,11 @@
 //!                   keyed: the keys ([`put_keys`]); the first one is in the section table
 //!                   per block: u32 CRC of the stored bytes
 //! ```
+//!
+//! Two kinds have no directory, which saves the round trip that loads its page:
+//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
+//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
+//!   the CRC of the rest, exclusive-or their number.
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
@@ -38,10 +44,11 @@ pub const MAGIC: [u8; 8] = *b"OWMPACK2";
 pub const PAGE: usize = 128;
 /// more than a stored page can have (18 bytes an entry and 11 more)
 const MAX_PAGE: usize = 4096;
+/// stored size of a sheet (`Kind::Sheets`)
+pub const SHEET: usize = 4096;
 /// size of the trailer
 pub const TRAILER: usize = 32;
 /// largest stored block
-#[cfg(feature = "write")]
 pub(crate) const MAX_STORED: usize = (1 << 24) - 1;
 /// largest block after unpacking: a damaged or hostile block must not fill the memory
 pub(crate) const MAX_BLOCK: usize = 64 << 20;
@@ -59,15 +66,28 @@ pub enum Codec {
 pub enum Kind {
     Dense = 0,
     Keyed = 1,
+    Linked = 2,
+    Sheets = 3,
 }
 
 impl Kind {
+    /// Bytes of a block at most after unpacking: a reader's memory for what it reads from a block
+    /// may be many times that, so where blocks are small by nature the limit is too.
+    pub(crate) fn most(self) -> usize {
+        match self {
+            Kind::Dense | Kind::Keyed => MAX_BLOCK,
+            Kind::Linked => 1 << 20,
+            Kind::Sheets => 1 << 16,
+        }
+    }
+
     /// Bytes of an entry in memory: keyed ones start with the u64 key, then u24 stored length
-    /// and u32 CRC.
+    /// and u32 CRC. 0 for the kinds without a directory.
     fn entry(self) -> usize {
         match self {
             Kind::Dense => 7,
             Kind::Keyed => 15,
+            Kind::Linked | Kind::Sheets => 0,
         }
     }
 }
@@ -81,10 +101,12 @@ pub struct Section {
     pub version: u16,
     pub codec: Codec,
     pub kind: Kind,
-    /// number of blocks
+    /// number of blocks (0 for linked ones)
     pub count: usize,
     /// a few bytes for the section's reader (sizes, small tables)
     pub meta: Vec<u8>,
+    /// where the first block of a kind without a directory is
+    pub(crate) start: u64,
     pub(crate) pages: Vec<Page>,
     /// first key of each page (keyed sections)
     pub(crate) first_keys: Vec<u64>,
@@ -99,6 +121,11 @@ pub(crate) struct Page {
 }
 
 impl Section {
+    /// Where its directory starts, or its first block if it has none.
+    pub fn start(&self) -> u64 {
+        self.start
+    }
+
     /// A stored directory page as [`Section::find`] reads it: u64 offset of the first block, then
     /// the entries.
     pub(crate) fn unpack_page(&self, page: usize, stored: &[u8]) -> Option<Vec<u8>> {
@@ -107,6 +134,7 @@ impl Section {
         let base = r.varint()?;
         let lens = (0..n).map(|_| r.varint().filter(|l| *l < 1 << 24)).collect::<Option<Vec<_>>>()?;
         let keys = match self.kind {
+            Kind::Linked | Kind::Sheets => return None,
             Kind::Dense => Vec::new(),
             Kind::Keyed => take_keys(&mut r, *self.first_keys.get(page)?, n)?,
         };
@@ -127,6 +155,7 @@ impl Section {
         match self.kind {
             Kind::Dense => (key < self.count as u64).then_some(key as usize / PAGE),
             Kind::Keyed => self.first_keys.partition_point(|k| *k <= key).checked_sub(1),
+            Kind::Linked | Kind::Sheets => None,
         }
     }
 
@@ -165,6 +194,7 @@ impl Section {
                 }
                 lo
             }
+            Kind::Linked | Kind::Sheets => return None,
         };
         let len_at = |i: usize| {
             let b = &entries[(i + 1) * size - 7..];
@@ -177,6 +207,15 @@ impl Section {
         let crc = &entries[(i + 1) * size - 4..(i + 1) * size];
         Some(Entry { offset, len: len_at(i), crc: u32::from_le_bytes(crc.try_into().unwrap()) })
     }
+}
+
+/// A block of a `Kind::Linked` section, as its parent refers to it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Link {
+    /// from the section's first block
+    pub at: u64,
+    pub len: u32,
+    pub crc: u32,
 }
 
 /// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the
@@ -269,13 +308,20 @@ impl Root {
             let kind = match r.u8()? {
                 0 => Kind::Dense,
                 1 => Kind::Keyed,
+                2 => Kind::Linked,
+                3 => Kind::Sheets,
                 _ => return None,
             };
+            // (a patch is found by the key it shares with the old block)
+            if codec == Codec::Patch && kind.entry() == 0 {
+                return None;
+            }
             let count = r.count()?;
-            let mut offset = r.varint()?;
+            let start = r.varint()?;
+            let mut offset = start;
             let len = r.count()?;
             let meta = r.take(len)?.to_vec();
-            let pages = count.div_ceil(PAGE);
+            let pages = if kind.entry() == 0 { 0 } else { count.div_ceil(PAGE) };
             let pages = (0..pages)
                 .map(|_| {
                     let len = r.count().filter(|l| *l <= MAX_PAGE)?;
@@ -292,7 +338,18 @@ impl Root {
                 _ => Vec::new(),
             };
             let number = sections.len();
-            sections.push(Section { name, number, version, codec, kind, count, meta, pages, first_keys });
+            sections.push(Section {
+                name,
+                number,
+                version,
+                codec,
+                kind,
+                count,
+                meta,
+                start,
+                pages,
+                first_keys,
+            });
         }
         r.0.is_empty().then_some(Root { sections })
     }

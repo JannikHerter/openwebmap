@@ -167,6 +167,10 @@ class OfflineSearchTest {
         // one of the kind before what is only called so
         assertEquals("510", ids("airport").first())
         assertEquals("513", ids("kirche").first())
+        // the castle around, not the best known one, nor the better known streets, nor the village called so
+        assertEquals("731", ids("burg", "9.47", "48.15").first())
+        // … from 200 km away both castles, the streets are as far
+        assertEquals(setOf("731", "732"), ids("burg", "9.47", "46.5").take(2).toSet())
         // the nearer one of the kind, wherever the word is in its name
         assertEquals(listOf("517", "516"), ids("krankenhaus", "9.47", "48.15").take(2))
     }
@@ -282,6 +286,36 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a town before the province of its name`() {
+        // search.rs `a_town_before_the_province_of_its_name`
+        val region = open(File("src/test/resources/fixtures/offline/towns-and-areas.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, vararg at: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q) + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray
+                .map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        val views = listOf(
+            emptyArray(),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "4"),
+            arrayOf("lat" to "43.77", "lon" to "11.25", "zoom" to "12"),
+            arrayOf("lat" to "43.47", "lon" to "10.68", "zoom" to "12", "location_bias_scale" to "0.3"),
+        )
+        for (at in views) {
+            assertEquals(listOf("2", "1"), ids("Pisa", *at))
+            assertEquals(listOf("5", "4"), ids("Konya", *at))
+            assertEquals(listOf("6", "7"), ids("Toscana", *at))
+            assertEquals(listOf("9"), ids("Trieste", *at))
+            assertEquals(listOf("10", "11"), ids("Molise", *at))
+            assertEquals(listOf("13", "12"), ids("Isernia", *at))
+            assertEquals(listOf("13", "12"), ids("Isernua", *at))
+            assertEquals(listOf("14"), ids("Malta", *at))
+        }
+        assertEquals(listOf("1"), ids("Pisa", "layer" to "county"))
+    }
+
+    @Test
     fun `a village that the address does not have is typed`() {
         // search.rs `addresses_with_a_village_the_address_does_not_have`: Steenhuffel is a village of Londerzeel
         val region = open(File("src/test/resources/fixtures/offline/near-village.search.sqlite"))
@@ -381,6 +415,63 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a postcode in two halves comes before the houses of its numbers`() {
+        // search.rs `a_postcode_in_two_halves_before_the_houses_of_its_numbers`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-halves.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun found(vararg asked: Pair<String, String>): List<JsonObject> {
+            val answer = local.answer("/api", asked.toList())
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        fun first(q: String) = found("q" to q).first().let { it.s("housenumber") ?: it.s("name") }
+        for ((q, wanted) in listOf(
+            "407 11 Děčín" to "407 11",
+            "Decin 407 11" to "407 11",
+            // while the town is being typed
+            "407 11 Děč" to "407 11",
+            // the house with its postcode, and one where the postcode isn't
+            "Zvole 252, 252 45" to "252",
+            "Děčín 11" to "11",
+            "110 00 Zvole" to "110",
+        )) {
+            assertEquals(q, wanted, first(q))
+        }
+        // the same postcode in another town: the one nearer to the map stays the first
+        for ((lat, towns) in listOf("50.15" to listOf("Praha", "Pramanta"), "50.9" to listOf("Pramanta", "Praha"))) {
+            val places = found("q" to "110 00 Pra", "lon" to "14.2", "lat" to lat, "zoom" to "12")
+            assertEquals(lat, towns, places.take(2).map { it.s("city") })
+            assertEquals(lat, listOf("110 00", "110 00", null), places.take(3).map { it.s("name") })
+        }
+    }
+
+    @Test
+    fun `a postcode with the area around it`() {
+        // search.rs `a_postcode_with_a_place_around_it`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-area.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q))
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals(listOf("2", "1"), ids("7321 Vejle Kommune").take(2))
+        // the postcode names another village, but the house 11 here has it (and not the same number in Sweden)
+        assertEquals(listOf("7", "6"), ids("294 11 Loukov").take(2))
+        for ((q, wanted) in listOf(
+            "Vejle Kommune" to "1",
+            // the village has this postcode itself
+            "35750 Saint-Gonlay" to "4",
+            "Loukov 11, 294 11" to "6",
+            "Loukov 1329, 294 11" to "8",
+            // a street with its postcode
+            "Dlouhá 110 00" to "14",
+        )) {
+            assertEquals(q, wanted, ids(q).first())
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
@@ -413,6 +504,42 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `distant shop does not hide a nearby sight spelled almost the same`() {
+        // e2e_tests.rs `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`
+        val region = open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun ids(q: String, at: List<Pair<String, String>>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en", "location_bias_scale" to "0.3") + at)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        fun at(lon: Double, lat: Double, zoom: Int) = listOf("lon" to "$lon", "lat" to "$lat", "zoom" to "$zoom")
+        val berlin = at(13.405, 52.52, 14)
+        val q = "checkpoint charly"
+        assertEquals(listOf("10", "11"), ids(q, berlin))
+        assertEquals(listOf("12", "13"), ids("Zugspite", at(10.99, 47.48, 14)))
+        assertEquals(listOf("14", "15", "16"), ids("mini europa", at(4.352, 50.847, 14)))
+        for (bias in listOf(emptyList(), at(9.99, 53.55, 14), at(13.405, 52.52, 8))) {
+            assertEquals("$bias", listOf("11"), ids(q, bias))
+        }
+        assertEquals(listOf("11"), ids("checkpoint charly hamburg", berlin))
+        assertEquals(listOf("11"), ids(q, berlin + ("osm_tag" to "shop")))
+        assertEquals(listOf("11"), ids(q, berlin + ("layer" to "house")))
+
+        // Another region supplied a strong match. Only a distant one allows the local lookup.
+        // Keep one spelling suggestion, even with a station of the same name.
+        fun nearby(onlyDistant: Boolean): List<String> {
+            val pending = region.begin(SearchParams("Brandenburgr Tor", 13.385 to 52.516, 14))
+            assertFalse(pending.strong)
+            assertTrue(pending.onlyDistant)
+            return pending.finish(typo = false, foundStreet = false, calledNear = false, onlyDistant = onlyDistant)
+                .mapNotNull { region.index.info(it.target.doc)?.osm }
+        }
+        assertEquals(listOf("N1"), nearby(true))
+        assertEquals(emptyList<String>(), nearby(false))
+    }
+
+    @Test
     fun `a sight before its stops in the town typed`() {
         // e2e_tests.rs `a_sight_before_its_stops_in_the_town_typed`
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/sights-and-stops.search.sqlite"))) }
@@ -434,6 +561,26 @@ class OfflineSearchTest {
         assertTrue("$found", "9" in found && found.indexOf("2") in 0..<found.indexOf("9"))
         assertEquals("4", first("Aldi Berlin", "de", near))
         assertEquals("6", first("Hauptstraße Berlin", "de", near))
+    }
+
+    @Test
+    fun `a sight named with its town`() {
+        // e2e_tests.rs a_sight_named_with_its_town
+        val index = open(File("src/test/resources/fixtures/offline/sight-town.search.sqlite"))
+        val local = OfflineGeocoder { listOf(index) }
+        fun ids(q: String, vararg filters: Pair<String, String>): List<String?> {
+            val answer = local.answer("/api", listOf("q" to q, "lang" to "en") + filters)
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
+        }
+        assertEquals("1", ids("Belfry of Bruges").first())
+        assertEquals("2", ids("Royal Palace of Brussels").first())
+        assertEquals("3", ids("Royal Palace of Laeken").first())
+        assertEquals("4", ids("Berlin TV Tower").first())
+        assertEquals(listOf("5", "6"), ids("Vianden Castle"))
+        assertEquals("5", ids("Castle of Vianden").first())
+        assertFalse("1" in ids("Belfry of Brussels"))
+        assertFalse("1" in ids("Belfry of Bruges", "bbox" to "4,50,5,51"))
     }
 
     @Test

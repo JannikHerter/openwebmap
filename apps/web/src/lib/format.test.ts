@@ -5,6 +5,7 @@ import {
   formatDateTimeAt,
   formatSpan,
   formatTimeAt,
+  formatWeekday,
   isElsewhere,
   kilometres,
   miles,
@@ -57,8 +58,10 @@ describe("times elsewhere", () => {
 
   it("follow the device into another zone", () => {
     vi.stubEnv("TZ", "Europe/Berlin");
+    expect(formatWeekday(at)).toBe("Tue");
     expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30 local time");
     vi.stubEnv("TZ", "Europe/Helsinki");
+    expect(formatWeekday(at)).toBe("Wed");
     expect(h24(formatTimeAt(at, "Europe/Helsinki"))).toBe("00:30");
     expect(h24(formatTimeAt(at, "Europe/Berlin"))).toBe("23:30 local time");
   });

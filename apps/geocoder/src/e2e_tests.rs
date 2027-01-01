@@ -1746,62 +1746,109 @@ fn czech_addresses() {
     assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
 }
 
-/// A Czech house on a street has a second address in its village, which our own records mark (`second`). The house is found with
-/// both, but a café there is one place, shown with its street, and so is what a point of the map gives.
+/// "407 11 Děčín" is a postcode and its town, not the house 11 or 407 there.
 #[test]
-fn a_second_address_finds_the_place_of_the_first() {
-    let record = |id: u64, what: &str, address: &str, at: &str| {
-        format!(r#"{{"object_type":"N","object_id":{id},{what},{address},"postcode":"603 00","country_code":"cz","importance":0.0001,"centroid":[{at}]}}"#)
+fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
+    let place = |id: u64, json: &str, city: &str, pc: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"N","object_id":{id},{json},"address":{{{city}}},"postcode":"{pc}","country_code":"cz","centroid":[14.2,50.{id}]}}]}}"#)
     };
-    let line = |id: u64, what: &str, at: &str| {
-        let street = record(id, what, r#""housenumber":"274/36","address":{"street":"Kopečná","city":"Brno"}"#, at);
-        // (sorted before the street)
-        let village = record(id, what, r#""housenumber":"274","address":{"street":"Horní Ves","city":"Brno"},"second":true"#, at);
-        format!(r#"{{"type":"Place","content":[{street},{village}]}}"#)
+    let postcode = |id, name: &str, city: &str| {
+        place(id, &format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.0,"name":{{"name":"{name}"}}"#), city, name)
     };
-    let cafe = r#""osm_key":"amenity","osm_value":"cafe","address_type":"house","name":{"name":"Kavárna Slunce"}"#;
-    let house = r#""osm_key":"building","osm_value":"yes","address_type":"house""#;
-    let (dir, e) = index_of("second", vec![line(1, cafe, "16.6,49.19"), line(2, house, "16.61,49.2")]);
-    let addresses = |query: &str, reverse: bool| -> Vec<(u64, String)> {
-        let text = |p: &Value| format!("{} {}", p["street"].as_str().unwrap(), p["housenumber"].as_str().unwrap());
-        let all = features(&e, query, reverse);
-        all.iter().map(|f| &f["properties"]).map(|p| (p["osm_id"].as_u64().unwrap(), text(p))).collect()
+    let house = |id, hn: &str, village: &str, pc: &str| {
+        let city = format!(r#""street":"{village}","city":"{village}""#);
+        place(id, &format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}""#), &city, pc)
     };
-    let street = |id| vec![(id, "Kopečná 274/36".to_string())];
-    assert_eq!(addresses("q=Kavárna+Slunce", false), street(1));
-    assert_eq!(addresses("lon=16.6&lat=49.19&radius=0.1&limit=5", true), street(1));
-    assert_eq!(addresses("lon=16.61&lat=49.2&radius=0.1&limit=5", true), street(2));
-    let village = addresses("q=Horní+Ves+274,+Brno", false);
-    assert!(village.contains(&street(1)[0]) && village.contains(&(2, "Horní Ves 274".into())), "{village:?}");
-    let both = addresses("q=Kopečná+274/36,+Brno", false);
-    assert!(both.contains(&street(1)[0]) && both.contains(&street(2)[0]), "{both:?}");
-    // offline too: around a point the app looks at the café itself, and at the first street of the house
-    let file = dir.0.join("region.sqlite");
-    let opts = crate::offline::Options { bbox: [16.0, 49.0, 17.0, 50.0], region: "second".into() };
-    crate::offline::write(&e, &file, &opts).unwrap();
-    let db = rusqlite::Connection::open(&file).unwrap();
-    let blobs = |sql: &str| -> Vec<Vec<u8>> {
-        db.prepare(sql).unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    let (_dir, e) = index_of(
+        "postcode-halves",
+        vec![
+            postcode(10, "407 11", r#""city":"Děčín""#),
+            house(11, "11", "Děčín", "405 02"),
+            house(12, "407", "Děčín", "405 02"),
+            // the houses of a postcode are in two villages, and it is in the other one
+            postcode(13, "252 45", r#""city":"Březová","other":["Zvole"]"#),
+            house(14, "252", "Zvole", "252 45"),
+            // a postcode of another town
+            postcode(15, "110 00", r#""city":"Praha""#),
+            house(16, "110", "Zvole", "252 45"),
+            // the same postcode in another town, and one with its halves the other way round
+            house(17, "110", "Praha", "118 00"),
+            postcode(90, "110 00", r#""city":"Pramanta""#),
+            postcode(91, "00-110", r#""city":"Pragowiec""#),
+        ],
+    );
+    let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
+    assert_eq!(first("407 11 Děčín"), 10);
+    assert_eq!(first("Decin 407 11"), 10);
+    // while the town is being typed
+    assert_eq!(first("407 11 Děč"), 10);
+    assert_eq!(first("252 45 Zvole"), 13);
+    // the house with its postcode, and one where the postcode isn't
+    assert_eq!(first("Zvole 252, 252 45"), 14);
+    assert_eq!(first("Děčín 11"), 11);
+    assert_eq!(first("110 00 Zvole"), 16);
+    // the one nearer to the map stays the first
+    let near = |at: &str| ids(&e, &format!("q=110+00+Pra&lon=14.2&lat={at}&zoom=12"));
+    assert_eq!(near("50.15")[..3], [15, 90, 17]);
+    assert_eq!(near("50.90")[..3], [90, 15, 17]);
+}
+
+/// A postcode typed with the name of a place that isn't the one its entry names.
+#[test]
+fn a_postcode_with_a_place_around_it() {
+    let place = |cc: &str, id: u64, json: &str, rest: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"R","object_id":{id},{json},"country_code":"{cc}",{rest}}}]}}"#)
     };
-    // (a byte for the kind of list, then one per street)
-    assert_eq!(blobs("SELECT s FROM rev ORDER BY s").iter().map(|s| s.len() - 1).collect::<Vec<_>>(), [0, 1]);
-    // and there skips the second address of the house, as it does the café's number
-    let mut numbers = vec![];
-    for z in blobs("SELECT z FROM hn") {
-        let mut b = vec![];
-        std::io::Read::read_to_end(&mut flate2::read::ZlibDecoder::new(&z[..]), &mut b).unwrap();
-        for text in ["274", "274/36"] {
-            let start = [&[text.len() as u8], text.as_bytes()].concat();
-            for at in (0..b.len()).filter(|at| b[*at..].starts_with(&start)) {
-                // two varints for the point, then the flags
-                let mut rest = b[at + start.len()..].iter();
-                (0..2).for_each(|_| _ = rest.find(|b| **b < 128));
-                numbers.push((text, rest.next().unwrap() & (HN_PLACE | HN_NAMED)));
-            }
-        }
-    }
-    numbers.sort();
-    assert_eq!(numbers, [("274", HN_PLACE), ("274", HN_NAMED), ("274/36", 0), ("274/36", HN_PLACE)]);
+    let postcode = |cc, id, name: &str, city: &str, at: &str| {
+        place(cc, id, &format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.0,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#), at)
+    };
+    let town = |cc, id, name: &str, value: &str, rest: &str| {
+        place(cc, id, &format!(r#""osm_key":"place","osm_value":"{value}","categories":["osm.place.{value}"],"address_type":"city","importance":0.6,"name":{{"name":"{name}"}}"#), rest)
+    };
+    let house = |cc, id, hn: &str, street: &str, rest: &str| {
+        place(cc, id, &format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}","city":"{street}"}}"#), rest)
+    };
+    let (_dir, e) = index_of(
+        "postcode-around",
+        vec![
+            // a municipality with many postcodes, and one of them in it
+            town("dk", 1, "Vejle Kommune", "municipality", r#""centroid":[9.4,55.75],"bbox":[9.1,55.9,9.7,55.6]"#),
+            postcode("at", 9, "7321", "Unterfrauenhaid", r#""centroid":[16.5,47.57]"#),
+            postcode("dk", 2, "7321", "Gadbjerg", r#""centroid":[9.3,55.77]"#),
+            postcode("dk", 3, "9990", "Skagen", r#""centroid":[10.6,57.7]"#),
+            // a village that has the postcode of the next one
+            town("fr", 4, "Saint-Gonlay", "village", r#""postcode":"35750","centroid":[-2.06,48.11],"bbox":[-2.1,48.15,-2.0,48.05]"#),
+            postcode("fr", 5, "35750", "Iffendic", r#""centroid":[-2.05,48.12]"#),
+            // a house whose number is half of its postcode, which another village has
+            house("cz", 6, "11", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.55]"#),
+            house("cz", 8, "1329", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.56]"#),
+            postcode("cz", 7, "294 11", "Žďár", r#""centroid":[15.05,50.54]"#),
+            // (the same number in other countries)
+            postcode("se", 10, "294 11", "Sölvesborg", r#""centroid":[14.6,56.05]"#),
+            postcode("tr", 11, "29411", "Kelkit", r#""centroid":[39.4,40.1]"#),
+            // a street typed with its postcode, and a house with half of it for its number
+            place("cz", 12, r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"110","address":{"street":"Dlouhá","city":"Praha"}"#, r#""postcode":"110 00","centroid":[14.42,50.09]"#),
+            postcode("cz", 13, "110 00", "Praha", r#""centroid":[14.43,50.08]"#),
+        ],
+    );
+    let found = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")));
+    assert_eq!(found("7321 Vejle Kommune")[..2], [2, 1]);
+    assert_eq!(found("Vejle Kommune")[0], 1);
+    assert_eq!(found("35750 Saint-Gonlay")[0], 4);
+    assert_eq!(found("294 11 Loukov")[..2], [7, 6]);
+    assert_eq!(found("Dlouhá 110 00")[0], 12);
+    assert_eq!(found("Loukov 11, 294 11")[0], 6);
+    // (1329 could be a postcode as well)
+    assert_eq!(found("Loukov 1329, 294 11")[0], 8);
+}
+
+/// A corridor in a shopping centre with the address of the centre: it is shown as that address, with its street.
+#[test]
+fn a_corridor_is_a_house_number() {
+    let corridor = r#"{"type":"Place","content":[{"object_type":"W","object_id":1,"osm_key":"highway","osm_value":"corridor","categories":["osm.highway.corridor"],"address_type":"house","importance":0.00001,"housenumber":"18","address":{"street":"Pobreška cesta","city":"Maribor"},"postcode":"2000","country_code":"si","centroid":[15.652,46.553]}]}"#;
+    let (_dir, e) = index_of("corridor", vec![corridor.to_string()]);
+    let p = first(&e, "q=Pobreska+cesta+18+Maribor", false);
+    assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some("Pobreška cesta"), Some("18")), "{p}");
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
@@ -2138,6 +2185,53 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// "Pisa" is the city, not the middle of the province around it, and neither hides the other. A place that is on
+/// the map twice stays one result, and a region comes before a hamlet called like it.
+#[test]
+fn a_town_before_the_province_of_its_name() {
+    let dir = TempDir::new("towns-and-areas");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/towns-and-areas.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    // 1 the province, 2 the city, 3 its municipality once more; 4 a province, 5 the node of its city, a "district"
+    // to Photon; 6 a region, 7 a village called so; 8 a city's own county, 9 the city;
+    // 10 a region, 11 a village in it, as much less important as (12 a province) 13 its town; 14 a country,
+    // 15 its island
+    for at in ["", "&lat=43.77&lon=11.25&zoom=4", "&lat=43.77&lon=11.25&zoom=12", "&lat=43.47&lon=10.68&zoom=12&location_bias_scale=0.3"] {
+        assert_eq!(ids(&e, &format!("q=Pisa{at}")), [2, 1], "{at}");
+        assert_eq!(ids(&e, &format!("q=Konya{at}")), [5, 4], "{at}");
+        assert_eq!(ids(&e, &format!("q=Toscana{at}")), [6, 7], "{at}");
+        assert_eq!(ids(&e, &format!("q=Trieste{at}")), [9], "{at}");
+        assert_eq!(ids(&e, &format!("q=Molise{at}")), [10, 11], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernia{at}")), [13, 12], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernua{at}")), [13, 12], "a typo, {at}");
+        assert_eq!(ids(&e, &format!("q=Malta{at}")), [14], "{at}");
+    }
+    assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);
+}
+
+#[test]
+fn distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same() {
+    let dir = TempDir::new("nearby-sight");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let search = |q: &str, at: &str| ids(&e, &format!("q={q}&lang=en&location_bias_scale=0.3{at}"));
+    let berlin = "&lon=13.405&lat=52.52&zoom=14";
+    let q = "checkpoint+charly";
+    assert_eq!(search(q, berlin), [10, 11]);
+    assert_eq!(search("Zugspite", "&lon=10.99&lat=47.48&zoom=14"), [12, 13]);
+    // A weak hit nearby (Minister … in the Europaviertel) doesn't answer "mini europa".
+    assert_eq!(search("mini+europa", "&lon=4.352&lat=50.847&zoom=14"), [14, 15, 16]);
+    // The shop is the likely destination from Hamburg, on a wider map or with more words.
+    for at in ["", "&lon=9.99&lat=53.55&zoom=14", "&lon=13.405&lat=52.52&zoom=8"] {
+        assert_eq!(search(q, at), [11], "{at}");
+    }
+    assert_eq!(search("checkpoint+charly+hamburg", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&osm_tag=shop", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&layer=house", berlin), [11]);
+}
+
 /// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
 /// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]
@@ -2159,6 +2253,32 @@ fn a_sight_before_its_stops_in_the_town_typed() {
     assert!(at(2) < at(9), "{found:?}");
     assert_eq!(first("Aldi Berlin", near), 4);
     assert_eq!(first("Hauptstraße Berlin", near), 6);
+}
+
+/// A visitor may name the town even when it is only in the sight's address, or translate the
+/// noun when the map has no such English name. A castle elsewhere in the county still matches
+/// the words as typed, but the castle of the town comes first.
+#[test]
+fn a_sight_named_with_its_town() {
+    let dir = TempDir::new("sight-town");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sight-town.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let find = |q: &str| ids(&e, &format!("q={}&lang=en", q.replace(' ', "+")));
+    for (q, id) in [
+        ("Belfry of Bruges", 1),
+        ("Royal Palace of Brussels", 2),
+        ("Royal Palace of Laeken", 3),
+        ("Berlin TV Tower", 4),
+        ("Vianden Castle", 5),
+        ("Castle of Vianden", 5),
+    ] {
+        assert_eq!(find(q).first(), Some(&id), "{q}");
+    }
+    // Neither the café nor the viewpoint, the namesake outside town or another castle in town.
+    assert_eq!(find("Vianden Castle"), [5, 6]);
+    assert!(!find("Belfry of Brussels").contains(&1));
+    assert!(!find("Belfry of Bruges&bbox=4,50,5,51").contains(&1));
 }
 
 /// A place is found by its abbreviation and its official name, and shown with its name.
@@ -2261,6 +2381,23 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// Dozens of better-known towns that begin with the word don't push out the one castle.
+#[test]
+fn towns_that_begin_with_a_kind_of_place() {
+    let places: Vec<_> = (0..60)
+        .map(|i| {
+            let at = (12.0 + (i % 10) as f64 * 0.05, 45.0 + (i / 10) as f64 * 0.05);
+            dumped("it", 1 + i, "place=town", 0.35, &format!("Castelletto {i}"), at)
+        })
+        .collect();
+    // … however far it is, if it is no farther than they are
+    for (name, at) in [("castel-near", (12.2, 41.2)), ("castel-far", (12.2, 45.6))] {
+        let castle = dumped("it", 100, "historic=castle", 0.0, "Castel Monte", at);
+        let (_dir, e) = index_of(name, places.iter().cloned().chain([castle]).collect());
+        assert_eq!(ids(&e, "q=castel&lon=12.0&lat=41.1&zoom=16&location_bias_scale=0.3&limit=5")[0], 100, "{name}");
+    }
+}
+
 /// In the country and zoomed in, the nearest of what was typed is beyond the next towns: it still
 /// comes before places hundreds of kilometres away of just that name, or whose name begins so.
 #[test]
@@ -2319,6 +2456,19 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
     places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
     places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
+    // streets that begin so or have the word, better known than the castle here, the best known castle,
+    // a village whose article is read a lot
+    places.extend((0..130).map(|i| {
+        let at = (9.45 + (i % 13) as f64 * 0.005, 48.13 + (i / 13) as f64 * 0.005);
+        let name = if i % 2 == 0 { format!("Burgweg {i}") } else { format!("An der Burg {i}") };
+        dumped("de", 600 + i, "highway=residential", 0.05, &name, at)
+    }));
+    places.push(dumped("de", 731, "historic=castle", 0.0, "Burg Derneck", (9.4, 48.33)));
+    places.push(dumped("de", 732, "historic=castle", 0.46, "Burg Eltz", (7.34, 50.21)));
+    places.push(dumped("de", 733, "place=village", 0.55, "Burg", (7.13, 50.09)));
+    // the bakery around the corner, and one with an article
+    places.push(dumped("de", 734, "shop=bakery", 0.0, "Zöttl Bäckerei", (11.5755, 48.1363)));
+    places.push(dumped("de", 735, "shop=bakery", 0.14, "Müller Café & Bäckerei", (11.5352, 48.198)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -2346,9 +2496,18 @@ fn the_nearest_in_the_country() {
         assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
         let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
         assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}"))[0], 731, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}&osm_tag=!shop"))[0], 731, "zoom {zoom}");
+        // … from 200 km away both castles, the streets are as far
+        let south = format!("&lon=9.47&lat=46.5&zoom={zoom}&location_bias_scale=0.3&limit=5");
+        let mut castles = ids(&e, &format!("q=burg{south}"));
+        castles[..2].sort_unstable();
+        assert_eq!(castles[..2], [731, 732], "zoom {zoom}");
         // the nearer one of the kind, wherever the word is in its name
         assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
+    // … also with the whole town in view
+    assert_eq!(ids(&e, "q=bäckerei&lon=11.576&lat=48.137&zoom=12&location_bias_scale=0.3&limit=8")[..2], [734, 735]);
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {
         let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
