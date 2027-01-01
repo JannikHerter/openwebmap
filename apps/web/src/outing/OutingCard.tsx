@@ -29,13 +29,7 @@ const APPROACH_LABEL = {
 } as const satisfies Record<ApproachMode, string>;
 
 /** Where the Outing starts: the chosen place, else Home, else the current location. */
-export function useOutingHome(
-  outing: OutingSettings | undefined,
-  canLocate = true,
-): {
-  place?: Place;
-  failed: boolean;
-} {
+export function useOutingHome(outing: OutingSettings | undefined, canLocate = true) {
   const [saved] = useSaved();
   const chosen = outing && (outing.from ?? saved.find((p) => p.label === "home"));
   const locate = canLocate && !!outing && !chosen;
@@ -54,7 +48,7 @@ export function useOutingHome(
     };
   }, [locate]);
   const place = chosen ?? here;
-  return { ...(place ? { place } : {}), failed: !place && here === null };
+  return { place, failed: place === null };
 }
 
 /**
