@@ -2285,9 +2285,9 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     github.closeAllConnections();
     await new Promise((r) => github.close(r));
   });
-  const store = (command: string, env = {}) =>
+  const store = (command: string | string[], env = {}) =>
     run(
-      [command],
+      [command].flat(),
       {
         GITHUB_API_URL: api,
         GITHUB_UPLOAD_URL: api,
@@ -2378,6 +2378,91 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     expect((await store("save")).code).not.toBe(0);
     await restored();
     expect(readFileSync(zipPath("small-1"), "utf8")).toBe("changed");
+  });
+
+  describe("the walks between stops", () => {
+    const file = () => join(feedDir(), "..", "walks.txt");
+    const restoreWalks = (env = {}) => store(["restore-walks", file()], env);
+    const saveWalks = (env = {}) => store(["save-walks", file()], env);
+    const lines = (n: number, seconds = 200) =>
+      Array.from({ length: n }, (_, i) => `${i} 800000 ${i + 1} 800000 ${seconds} 20817\n`).join(
+        "",
+      );
+    const stored = () => assets.map((a) => a.name).filter((n) => n.startsWith("walks-"));
+    beforeEach(() => {
+      releases.push({ id: 8, name: "transit-feeds", draft: true });
+      mkdirSync(feedDir(), { recursive: true });
+    });
+
+    it("come back as they were, and the feeds' save leaves them alone", async () => {
+      const none = await restoreWalks();
+      expect(none.code, none.out).toBe(3);
+      expect(none.out).toContain("the store has no list");
+      // (nothing was answered either: no file)
+      expect((await saveWalks()).code).toBe(0);
+      expect(stored()).toEqual([]);
+
+      writeFileSync(file(), lines(20));
+      expect((await saveWalks()).out).toContain("20 stored for the next import, 0 before");
+      expect(stored()).toEqual([
+        expect.stringMatching(/^walks-[\dTZ.]+\.20\.[0-9a-f]{16}\.txt\.gz$/),
+      ]);
+      list({ id: "a" });
+      writeFileSync(zipPath("a"), "x");
+      writeFileSync(join(feedDir(), "state.json"), "{}");
+      expect((await store("save")).code).toBe(0);
+      expect((await store("restore")).code).toBe(0);
+
+      rmSync(file());
+      const back = await restoreWalks({ TRANSIT_TRIAL: "1" });
+      expect(back.code, back.out).toBe(0);
+      expect(readFileSync(file(), "utf8")).toBe(lines(20));
+      expect(readdirSync(join(feedDir(), "..")).filter((n) => n.includes("walks"))).toEqual([
+        "walks.txt",
+      ]);
+    });
+
+    it("are uploaded only when they changed, the last two stay, and a trial can't store any", async () => {
+      for (const n of [20, 21, 22]) {
+        writeFileSync(file(), lines(n));
+        expect((await saveWalks()).code).toBe(0);
+      }
+      expect(stored().map((n) => n.split(".")[2])).toEqual(["21", "22"]);
+      uploads = [];
+      expect((await saveWalks()).code).toBe(0);
+      expect(uploads).toEqual([]);
+      writeFileSync(file(), lines(23));
+      const trial = await saveWalks({ TRANSIT_TRIAL: "1" });
+      expect(trial.code).not.toBe(0);
+      expect(trial.out).toContain("a trial import only reads the store");
+      expect(uploads).toEqual([]);
+    });
+
+    it("are never replaced by a much shorter list", async () => {
+      writeFileSync(file(), lines(20));
+      await saveWalks();
+      const before = stored();
+      writeFileSync(file(), lines(17));
+      const short = await saveWalks();
+      expect(short.code).toBe(1);
+      expect(short.out).toContain("only 17 are left of 20");
+      rmSync(file());
+      expect((await saveWalks()).code).toBe(1);
+      expect(stored()).toEqual(before);
+      writeFileSync(file(), lines(18));
+      expect((await saveWalks()).code).toBe(0);
+    });
+
+    it("are not used when the file is damaged", async () => {
+      writeFileSync(file(), lines(20));
+      await saveWalks();
+      rmSync(file());
+      for (const asset of assets) asset.body = asset.body.subarray(0, 40);
+      const r = await restoreWalks();
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("is damaged");
+      expect(existsSync(file())).toBe(false);
+    });
   });
 });
 
