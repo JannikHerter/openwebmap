@@ -76,6 +76,9 @@ test("short landscape screens keep both turns, speed and position in view", {
   const warning = await alert.boundingBox();
   const sign = await page.locator(".nav-speed").boundingBox();
   expect(warning && sign && warning.y + warning.height <= sign.y).toBe(true);
+  // The speed display used to cover the last line of the air quality note.
+  const air = await page.locator(".air-legend").boundingBox();
+  expect(air && sign && air.y + air.height <= sign.y).toBe(true);
   // Nor may the trip bar grow into the sign: the arrival time has a line of its own.
   const bar = await page.locator(".nav-footer").boundingBox();
   expect(bar && sign && sign.y + sign.height <= bar.y).toBe(true);
