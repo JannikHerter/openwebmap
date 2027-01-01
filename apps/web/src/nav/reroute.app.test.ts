@@ -176,3 +176,65 @@ test("north-up guidance follows new fixes after a reload and re-centre", async (
   await device.move(at(6.956));
   await follows(6.956, 50);
 });
+
+test("a wrong turn after a stop, onto the street of the way there, gets a new route", async () => {
+  const xy = (x: number, y: number): [number, number] => [6.95 + x / 70_120, 50.943 + y / 111_195];
+  const leg = (points: [number, number][], km: number) => {
+    const summary = { length: km, time: km * 72 };
+    const end = points.length - 1;
+    const go = { type: 1, instruction: "Go.", begin_shape_index: 0, end_shape_index: end };
+    const arrive = {
+      type: 4,
+      instruction: "Arrive.",
+      begin_shape_index: end,
+      end_shape_index: end,
+    };
+    return {
+      shape: encodePolyline(points, 6),
+      maneuvers: [
+        { ...go, ...summary },
+        { ...arrive, length: 0, time: 0 },
+      ],
+      summary,
+    };
+  };
+  // east, back west 500 m further north to the bakery, and on north
+  const [bakery, town] = [xy(1000, 500), xy(1000, 8000)];
+  const there = leg([xy(0, 0), xy(3000, 0), xy(3000, 500), bakery], 5.5);
+  const trip = { legs: [there, leg([bakery, town], 7.5)], summary: { length: 13, time: 936 } };
+  const answer = later();
+  const asked: number[] = [];
+  let driving = false;
+  const { $, device, speech } = await openApp(
+    `/?dir=${[xy(0, 0), bakery, town].map((p) => p.join(",")).join(";")}&names=Home|Bakery|Town&mode=auto`,
+    {
+      position: xy(0, 0),
+      routes: {
+        ...driveRoutes,
+        [ROUTE]: async (request) => {
+          if (!driving) return { trip };
+          asked.push((await bodyOf(request)).locations.length);
+          return answer.promise;
+        },
+      },
+    },
+  );
+  await click(await screen.findByRole("button", { name: "Start" }));
+  const drive = async (...points: [number, number][]) => {
+    for (const p of points) await device.move(p, { accuracy: 8 });
+  };
+  await drive(xy(20, 0), xy(1500, 0), xy(3000, 250), xy(1500, 500), bakery, xy(1000, 700));
+  expect(speech.said.join()).toContain("Bakery");
+  const left = () => $(".nav-eta")?.textContent?.split(" · ")[1];
+  expect(left()).toBe("7.3 km");
+  driving = true;
+  // (three positions beside the route ask for a new one)
+  await drive(xy(700, 0), xy(720, 0), xy(740, 0));
+  await waitFor(() => expect($(".nav-status")?.textContent).toBe("Recalculating…"));
+  // (from here to the town, without the bakery)
+  await waitFor(() => expect(new Set(asked)).toEqual(new Set([2])));
+  // not the 12 km from there by way of the bakery, also while the new route isn't there yet
+  await drive(xy(760, 0));
+  expect(Number.parseFloat(left() ?? "")).toBeLessThan(8);
+  await answer.resolve({ trip });
+});

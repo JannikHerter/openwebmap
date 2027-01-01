@@ -1,18 +1,9 @@
 /* The "embed a map" dialog: loaded with it, after styles.css. */
 
 .embed-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   width: min(560px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
-}
-
-.embed-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .embed-dialog h2 {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  addSpeed,
   mergeSpeeds,
   packSpeeds,
   SourceSpeeds,
@@ -12,15 +13,10 @@ const tableOf = (speeds: Map<number, EdgeSpeed>) => sortSpeeds(packSpeeds(speeds
 const rows = (t: SpeedTable) =>
   Array.from(t.ids, (id, k) => [id, t.speedKph[k], t.freeFlowKph[k], t.closed[k]]);
 
-/** The rule, written with objects: closures win, otherwise the slowest, the first of equals. */
+/** The rule as a source applies it to its own records: `mergeSpeeds` must agree with it. */
 function reference(maps: Map<number, EdgeSpeed>[]): Map<number, EdgeSpeed> {
   const merged = new Map<number, EdgeSpeed>();
-  for (const map of maps)
-    for (const [id, speed] of map) {
-      const known = merged.get(id);
-      if (!known || (!known.closed && (speed.closed || speed.speedKph < known.speedKph)))
-        merged.set(id, speed);
-    }
+  for (const map of maps) for (const [id, speed] of map) addSpeed(merged, id, speed);
   return merged;
 }
 

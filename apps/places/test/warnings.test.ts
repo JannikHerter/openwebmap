@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/server.ts";
 import { mergeChains, parseDwd, WarningStore } from "../src/weather/dwd.ts";
 
@@ -341,12 +341,14 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     const poll = store.refreshMeteolux().then(() => {
       done = true;
     });
-    await new Promise((r) => setTimeout(r, 20));
     const at = Date.parse("2026-12-12T10:00:00Z");
-    expect(done).toBe(false);
-    expect(store.at([[6.03, 50.055]], at).warnings).toHaveLength(2);
-    release();
-    await poll;
+    try {
+      await vi.waitFor(() => expect(store.at([[6.03, 50.055]], at).warnings).toHaveLength(2));
+      expect(done).toBe(false);
+    } finally {
+      release();
+      await poll;
+    }
     expect(done).toBe(true);
   });
 });

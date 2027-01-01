@@ -273,6 +273,18 @@ describe("closureEdges (two-way streets)", () => {
     ]);
   });
 
+  it("says when a closure is mostly one of a slip road, which few feeds do", async () => {
+    const rampOnly = async (...edges: Edge[]) => {
+      const { closure, closureEdges } = await closureFor();
+      await closureEdges(closure, fakeMatcher(edges, undefined));
+      return (closure.event as TrafficEvent).rampOnly;
+    };
+    const short = { ...edge(1, 100), lengthM: 10 };
+    // drawn from the road it leaves; and a closed motorway with a bit of its slip road
+    expect(await rampOnly(short, edge(2, 101, "ramp"))).toBe(true);
+    expect(await rampOnly({ ...short, use: "ramp" }, edge(2, 101))).toBeUndefined();
+  });
+
   it("keeps the other carriageway of a dual carriageway open (different OSM ways)", async () => {
     const { closure, closureEdges } = await closureFor();
     const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], [edge(21, 200)]));
@@ -448,7 +460,8 @@ describe("Autobahn: the road of a closure", () => {
       const now = await poll("2026-11-21T12:00:00Z");
       const closed = now.events.filter((e) => e.blocking && e.geometry.type === "LineString");
       expect(closed.length).toBeGreaterThan(0);
-      expect(closed.every((e) => e.closedRoads?.length === 1)).toBe(true);
+      // (the matcher's only edge is one of a slip road)
+      expect(closed.every((e) => e.closedRoads?.length === 1 && e.rampOnly)).toBe(true);
       expect(now.edgeSpeeds.get(1)?.closed).toBe(true);
 
       const before = await poll("2026-11-19T13:00:00Z");
@@ -500,6 +513,81 @@ describe("Autobahn: a closed slip road that comes as a plain closure", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("Autobahn: a closure and jams on the same stretch", () => {
+  const item = (identifier: string, lon: number, more: Partial<AutobahnItem>): AutobahnItem => ({
+    identifier,
+    display_type: "WARNING",
+    geometry: {
+      type: "LineString",
+      coordinates: [
+        [lon, 51],
+        [lon, 51.01],
+      ],
+    },
+    ...more,
+  });
+  const jam = (id: string, lon: number, averageSpeed: string) =>
+    item(id, lon, { abnormalTrafficType: "QUEUING_TRAFFIC", averageSpeed });
+  const closure = item("closure", 7, { display_type: "CLOSURE" });
+  const jam68 = jam("jam68", 8, "68");
+  const jam40 = jam("jam40", 9, "40");
+
+  /** The speed of the edge they share when their matches are answered in this order. */
+  async function speedAfter(answered: AutobahnItem[]) {
+    const { vi } = await import("vitest");
+    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/autobahn/")) return Response.json({ roads: ["A1"] });
+      const type = url.endsWith("/warning") ? "WARNING" : url.endsWith("/closure") && "CLOSURE";
+      return Response.json({ items: answered.filter((i) => i.display_type === type) });
+    });
+    const matches = new Map<number | undefined, () => void>();
+    let asked = () => {};
+    const allAsked = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    try {
+      const poll = createAutobahnSource().poll({
+        userAgent: "test",
+        matcher: {
+          match: ({ coords }: MatchRequest) =>
+            new Promise((resolve) => {
+              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, use: "road" };
+              matches.set(coords[0]?.[0], () =>
+                resolve({
+                  edges: [{ ...edge, beginShapeIndex: 0, endShapeIndex: 1 }],
+                  shape: coords,
+                  lengthM: 1000,
+                }),
+              );
+              if (matches.size === answered.length) asked();
+            }),
+        },
+        log: () => {},
+        now: () => Date.parse("2026-12-28T16:36:00Z"),
+      } as never);
+      await Promise.race([allAsked, poll]);
+      for (const i of answered) matches.get(i.geometry?.coordinates[0]?.[0])?.();
+      const { edgeSpeeds, matchedCount } = await poll;
+      expect(matchedCount).toBe(answered.length);
+      return edgeSpeeds.get(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it("stays closed, whichever match is answered last", async () => {
+    const closed = { speedKph: 0, closed: true, origin: "autobahn:closure" };
+    expect(await speedAfter([jam68, closure])).toEqual(closed);
+    expect(await speedAfter([closure, jam68])).toEqual(closed);
+  });
+
+  it("has the speed of the slower jam, whichever match is answered last", async () => {
+    expect(await speedAfter([jam68, jam40])).toMatchObject({ speedKph: 40 });
+    expect(await speedAfter([jam40, jam68])).toMatchObject({ speedKph: 40 });
   });
 });
 

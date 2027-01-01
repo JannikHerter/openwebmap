@@ -116,6 +116,7 @@
     <string name="close">Sluiten</string>
     <string name="closedAhead">Weg verderop afgesloten: nieuwe route</string>
     <string name="closedAheadSpoken">De weg verderop is afgesloten. Nieuwe route.</string>
+    <string name="closureAheadSpoken">Afsluiting verderop. Nieuwe route.</string>
     <string name="closedNow">Gesloten</string>
     <string name="legalNotice">Colofon</string>
     <string name="legalNoticePath">/nl/legal-notice</string>
@@ -505,6 +506,8 @@
     <string name="toRoute">Ga naar de route op de kaart.</string>
     <string name="towards">richting %1$s</string>
     <string name="traffic">Verkeer</string>
+    <string name="roadClosedAhead">Over %1$s is de weg afgesloten.</string>
+    <string name="roadClosedAheadOn">Over %1$s is de weg afgesloten: %2$s.</string>
     <string name="trafficAhead">Over %1$s verkeersmelding: %2$s.</string>
     <string name="trafficDelay">%1$s min langzamer door verkeer</string>
     <string name="trafficEventGone">Deze melding is afgelopen of kon niet worden geladen.</string>

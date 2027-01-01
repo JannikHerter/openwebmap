@@ -392,6 +392,28 @@ describe("snapAhead", () => {
     expect(both(at(10_000), 0)?.unsure).toBe(true);
     expect(both(at(12_000))?.unsure).toBe(false);
   });
+  it("does not go back to a street the route used before a stop it has reached", () => {
+    // 3 km east, 500 m north and back west to the stop, then on north
+    const xy = (x: number, y: number): LngLat => [13 + x / 68_457, 52 + y / 111_195];
+    const route = [xy(0, 0), xy(3000, 0), xy(3000, 500), xy(1000, 500), xy(1000, 4000)];
+    const cum = cumulative(route);
+    const [stop, last] = [cum[3] ?? 0, (cum[3] ?? 0) + 200];
+    // a wrong turn after the stop, onto the street of the way there
+    const wrong = (reached: number) =>
+      snapAhead(route, xy(700, 0), last, 50, 90, [stop], cum, reached);
+    // off the route, for a new one to what is still ahead
+    expect(wrong(1)?.distanceM).toBeGreaterThan(50);
+    expect(wrong(1)?.alongM).toBeGreaterThan(stop - 100);
+    // (without a stop in between it is a way back like any other)
+    expect(wrong(0)?.alongM).toBeCloseTo(700, 0);
+    // nor little by little: turned round after it, and back the way it came
+    let snap = snapAhead(route, xy(1000, 520), stop, 50, 0, [stop], cum, 1);
+    for (let x = 1020; x <= 1200; x += 20)
+      snap = snapAhead(route, xy(x, 500), snap?.alongM, 50, 90, [stop], cum, 1);
+    expect(snap?.distanceM).toBeCloseTo(200, 0);
+    // (at the stop, but on the way on from it: what comes next isn't the stop)
+    expect(snap?.index).toBe(3);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
   });

@@ -1,3 +1,4 @@
+import type { Map as DevMap } from "maplibre-gl";
 import { REQUEST_TIMEOUT_MS } from "../src/lib/http.ts";
 import { expect, type Locator, mapIdle, retryRateLimit, test } from "./fixtures.ts";
 
@@ -138,10 +139,14 @@ test("search finds a town and outlines it on the map until its card closes", {
     // MapLibre's internals that map/hashGuard.ts patches: an update without them turns it off
     const missing = () =>
       page.evaluate(() => {
-        const hash = (window as unknown as { __owmMap: { _hash?: object } }).__owmMap._hash;
-        return ["_updateHash", "_updateHashUnthrottled", "_getCurrentHash", "_isValidHash"].filter(
-          (name) => typeof (hash as Record<string, unknown> | undefined)?.[name] !== "function",
-        );
+        const hash = window.__owmMap?._hash;
+        const methods = [
+          "_updateHash",
+          "_updateHashUnthrottled",
+          "_getCurrentHash",
+          "_isValidHash",
+        ] as const;
+        return methods.filter((name) => typeof hash?.[name] !== "function");
       });
     expect(await missing()).toEqual([]);
   }
@@ -158,7 +163,7 @@ test("search finds a town and outlines it on the map until its card closes", {
   await expect(card).toBeVisible();
   const outline = () =>
     page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       if (!map.getLayer("owm-place-outline")) return 0;
       return map.queryRenderedFeatures({ layers: ["owm-place-outline"] }).length;
     });
@@ -203,7 +208,7 @@ test("a car route from a shared link has live traffic info, and guides along it"
   if (!devBuild) return;
   // Check the vehicle itself. Previously only the rim turned when the map rotated.
   const turn = await car.getByRole("img", { name: "Car" }).evaluate((svg) => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const map = window.__owmMap as DevMap;
     const angle = () => {
       const matrix = (svg as SVGSVGElement).getScreenCTM();
       if (!matrix) throw new Error("Missing marker transform");
@@ -251,7 +256,7 @@ test("a tap on the map opens what is drawn there: a café, an office, a house, o
   const drawn = async (layer: string) => {
     await mapIdle(page);
     return page.evaluate((layer) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       const middle = map.project(map.getCenter());
       return map.queryRenderedFeatures({ layers: [layer] }).flatMap(({ geometry, properties }) => {
         if (geometry.type !== "Point" || !properties.name) return [];

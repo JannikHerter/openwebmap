@@ -145,6 +145,7 @@ describe("Digitraffic ferry suspensions", () => {
     expect(active.events[0]).toMatchObject({
       kind: "closure",
       blocking: true,
+      ferry: true,
       closedRoads: [ferry.polyline, encodePolyline(crossing.toReversed(), 6)],
     });
     expect(active.events[0]?.routable).toBeUndefined();

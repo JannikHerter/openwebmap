@@ -2,6 +2,7 @@
 //! Android through JNI, iOS from Swift. Few calls with whole requests and answers in them.
 //!
 //! - `owm_call` for pure functions (opening hours …): a request in, an answer out.
+//! - `owm_keep` for what stays between questions (a trip being driven).
 //! - `engine` for what reads the data files and may have to load a part of them first.
 //!
 //! Every pointer an `owm_…` function gets must come from `owm_alloc` or `owm_engine` and be
@@ -10,19 +11,23 @@
 use std::alloc::{Layout, alloc_zeroed, dealloc};
 use std::{ptr::null_mut, slice};
 
-#[cfg(all(target_arch = "wasm32", not(feature = "engine")))]
+#[cfg(all(target_arch = "wasm32", not(any(feature = "engine", feature = "nav"))))]
 mod arena;
 #[cfg(any(feature = "core", feature = "plan"))]
 mod call;
 #[cfg(feature = "engine")]
 mod engine;
-#[cfg(all(feature = "core", feature = "plan", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "core", feature = "plan", feature = "nav", not(target_arch = "wasm32")))]
 mod jni;
+#[cfg(feature = "nav")]
+mod kept;
 
 #[cfg(any(feature = "core", feature = "plan"))]
 pub use call::*;
 #[cfg(feature = "engine")]
 pub use engine::*;
+#[cfg(feature = "nav")]
+pub use kept::*;
 
 /// Bytes for the host. Who owns them, the function that writes them says.
 #[repr(C)]
@@ -35,6 +40,24 @@ pub struct Bytes {
 /// `at` points to `len` readable bytes (or `len` is 0).
 unsafe fn bytes<'a>(at: *const u8, len: usize) -> &'a [u8] {
     if len == 0 { &[] } else { unsafe { slice::from_raw_parts(at, len) } }
+}
+
+/// Hands an answer to the host: 1, or 0 when there is none.
+///
+/// # Safety
+/// `out` is writable.
+#[cfg(any(feature = "core", feature = "plan", feature = "nav"))]
+unsafe fn give(answer: Option<Vec<u8>>, out: *mut Bytes) -> i32 {
+    let Some(answer) = answer else { return 0 };
+    let at = owm_alloc(answer.len());
+    if at.is_null() {
+        return 0;
+    }
+    unsafe {
+        at.copy_from_nonoverlapping(answer.as_ptr(), answer.len());
+        out.write(Bytes { at, len: answer.len() });
+    }
+    1
 }
 
 /// Aligned for everything the interface reads or writes there, `Bytes` too. None: more than any
