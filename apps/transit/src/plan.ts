@@ -3,7 +3,7 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
-import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
+import { type SearchOn, stepFree, suggest, type WaysAhead, waysAhead } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
@@ -581,9 +581,6 @@ async function cachedRental(
     if (!job.waiting && !job.trip) forget();
   }
 }
-
-/** Not marked by `withoutSteps`, which only looks at trips in a wheelchair. */
-const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
 
 /** No further terminal is tried after this: the apps wait 15 s. */
 const OTHER_TERMINALS_MS = 5_000;
@@ -1184,7 +1181,7 @@ const MISSED_CHANGES_UNTIL_MS = 12_000;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {
-  const walks = direct.filter((it) => it.legs.every((l) => l.mode === "WALK"));
+  const walks = direct.filter((it) => stepFree(it) && it.legs.every((l) => l.mode === "WALK"));
   const walk = Math.min(...walks.map((it) => it.duration));
   return itineraries.every((it) => it.duration >= walk);
 }

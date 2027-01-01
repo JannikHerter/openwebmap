@@ -712,6 +712,30 @@ describe("plan", () => {
     expect(stairs.res.direct[0]?.legs[0]?.steps).toBe(true);
   });
 
+  it("still recommends a connection when a quicker walk the whole way has steps", async () => {
+    const O = { lat: 52.66, lon: 13.3 };
+    const X = offset(O, 0, 2400);
+    const { motis, valhalla, deps } = setup(O);
+    const q = new URLSearchParams({
+      fromPlace: `${O.lat},${O.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      time: iso(T0),
+      directModes: "WALK",
+      maxDirectTime: "3600",
+      pedestrianProfile: "WHEELCHAIR",
+      missedChanges: "true",
+    });
+    const walk = (await plan(deps, q)).direct[0];
+    valhalla.steps.add(walk?.legs[0]?.legGeometry.points ?? "");
+    motis.answer = (from, to) => ({
+      direct: [],
+      itineraries: [1800, 2100].flatMap((s) => motisAnswer(from, to, s).itineraries),
+    });
+    const res = await plan(deps, q);
+    expect(res.direct[0]?.legs[0]?.steps).toBe(true);
+    expect(res.itineraries.map((it) => it.recommended)).toEqual([true, undefined]);
+  });
+
   it("asks MOTIS nothing when no stop is in reach of a side", async () => {
     const O = { lat: 52.6, lon: 13.3 };
     const { motis, deps } = setup(O);
