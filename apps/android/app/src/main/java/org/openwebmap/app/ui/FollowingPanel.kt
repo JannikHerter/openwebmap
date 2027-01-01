@@ -253,6 +253,7 @@ private fun OtherWay(vm: AppViewModel, moment: TripMoment, now: Long) {
                 } else if (walkS > 0) {
                     Text(stringResource(R.string.walkFor, formatDuration(walkS, vm.strings)), style = MaterialTheme.typography.titleMedium)
                 }
+                BookingNote(legs)
                 There(way, way.chances, now)
                 if (way.legs.any { it.stepsUnchecked }) {
                     Text(stringResource(R.string.walkStepsUnchecked), Modifier.testTag("followSteps"), color = MaterialTheme.colorScheme.error)

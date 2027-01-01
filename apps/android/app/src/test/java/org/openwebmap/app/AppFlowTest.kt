@@ -4750,6 +4750,13 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun aTripIsFollowedStepByStepUntilItIsEnded() {
+        // (the ways to go on are by a bus that may have to be booked)
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            for (i in 1 until trips.length()) trips.getJSONObject(i).getJSONArray("legs").getJSONObject(1).put("mode", "BUS").put("routeLongName", "Rufbus A26")
+            plan.toString()
+        }
         app.container.settings.update { it.copy(chances = true) }
         launch()
         searchAndChoose("Rudolfplatz")
@@ -4779,6 +4786,7 @@ open class AppFlowTest : AppTest() {
         tap("followNotOn")
         waitForTag("followTakeWay")
         waitForText(app.getString(R.string.followMissed, "ICE 118"))
+        waitForText(app.getString(R.string.checkBooking))
         assertEquals(0, shown("followStep"))
         assertTrue(fakeHttp().followed.last().contains(""""said":{"ride":1,"aboard":false}"""))
         saveScreen("follow-missed")

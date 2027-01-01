@@ -550,19 +550,7 @@ private fun ItineraryCard(
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            val booking = when {
-                itinerary.legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
-                itinerary.legs.any { it.possibleOnCall } -> R.string.checkBooking
-                else -> null
-            }
-            if (booking != null) {
-                Text(
-                    stringResource(booking),
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
+            BookingNote(itinerary.legs)
             Arrival(itinerary)
             RiskyChange(itinerary, ::duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
@@ -583,6 +571,22 @@ private fun ItineraryCard(
             Text(stringResource(R.string.tripSearchAgain))
         }
     }
+}
+
+/** That a bus only comes for who has booked it. */
+@Composable
+internal fun BookingNote(legs: List<TransitLeg>) {
+    val booking = when {
+        legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
+        legs.any { it.possibleOnCall } -> R.string.checkBooking
+        else -> return
+    }
+    Text(
+        stringResource(booking),
+        Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.tertiary,
+    )
 }
 
 /** Say which end of the trip is affected, or just describe the walk when it is the whole trip. */

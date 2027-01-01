@@ -550,7 +550,7 @@ class FakeHttp(private val context: Context) : Http {
     /** The recorded first connection's rides as they are now; what is left of it (unless they said they missed a train) and the others. */
     private fun followedTrip(body: String): String {
         followed += body
-        val plan = org.json.JSONObject(fixture(transitPlan)).put("chancesId", "c1")
+        val plan = org.json.JSONObject(changePlan(fixture(transitPlan))).put("chancesId", "c1")
         val trips = plan.getJSONArray("itineraries")
         val rides = org.json.JSONArray()
         val legs = trips.getJSONObject(0).getJSONArray("legs")
