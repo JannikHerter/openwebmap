@@ -282,18 +282,20 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     for n in [1, 1000, 20_000, 60_000] {
         for start in [Vec::new(), long.clone(), [&[0], &long[..]].concat(), [&[1], &long[..]].concat()] {
             for fill in [&[0][..], &[1], &[2], &[0x7F], &again] {
-                let fill = fill.iter().copied().cycle().take(60_000);
-                rest.push(varint(n).into_iter().chain(start.iter().copied()).chain(fill).collect());
+                for len in [5000, 60_000] {
+                    let fill = fill.iter().copied().cycle().take(len);
+                    rest.push(varint(n).into_iter().chain(start.iter().copied()).chain(fill).collect());
+                }
             }
         }
     }
-    // (a damaged block is asked for `64 * its length` and some fixed memory at most)
+    // (a damaged block takes some hundred times its length at most: what a search keeps is counted by that)
     let check = |kind: &str, read: &dyn Fn(&[u8]) -> bool, bad: &[u8]| {
         let before = HELD.get();
         MOST.set(before);
         read(bad);
         let (most, len) = ((MOST.get() - before) as usize, bad.len());
-        assert!(most < 64 * len + (32 << 20), "{kind}: {len} bytes take {most}");
+        assert!(most < 256 * len + (4 << 20), "{kind}: {len} bytes take {most}");
     };
     // many streets that all say they have more houses than the sheet has bytes for together
     let many = sheet(
