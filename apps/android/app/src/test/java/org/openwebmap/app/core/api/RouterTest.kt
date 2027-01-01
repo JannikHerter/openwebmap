@@ -31,8 +31,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.ROAD_ROUTE_LIMIT_M
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.lineLength
@@ -2016,11 +2018,13 @@ class RouterTest {
     }
 
     /** A closure scheduled on the first route's shape (points 10 to 14), one the router applies then. */
-    private fun closureOnRoute(routable: Boolean = true, id: String = "w1"): String {
+    private fun closureOnRoute(routable: Boolean = true, id: String = "w1", against: Boolean = false): String {
         val shape = routeFixture("route/koeln-car.json").shape.subList(10, 15)
-        val coords = shape.joinToString(",") { "[${it.lon},${it.lat}]" }
+        val roads = if (against) listOf(shape, shape.reversed()).map { encodePolyline(it, 6).replace("\\", "\\\\") } else emptyList()
+        // (and the line 20 m off the road)
+        val coords = (if (against) shape.reversed().map { LngLat(it.lon, it.lat + 0.0002) } else shape).joinToString(",") { "[${it.lon},${it.lat}]" }
         return """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$coords]},""" +
-            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"startsAt":"2026-12-10T07:00:00Z","blocking":true,"routable":$routable}}]}"""
+            """"properties":{"id":"$id","source":"autobahn","kind":"closure","title":"Vollsperrung","active":false,"startsAt":"2026-12-10T07:00:00Z","blocking":true,"routable":$routable,"closedRoads":[${roads.joinToString { "\"$it\"" }}]}}]}"""
     }
 
     private val trafficRouter = Router(http, { "en-US" }, TrafficApi(http)) { "" }
@@ -2061,6 +2065,32 @@ class RouterTest {
     }
 
     @Test
+    fun `a detour does not come back onto the closure from its other end`() = runTest {
+        // the web app's test: the stop is on the closed road, the way round reaches it from the east
+        val stops = listOf(LngLat(7.0, 51.0), LngLat(7.05, 51.0))
+        val round = listOf(stops[0], LngLat(7.0, 51.01), LngLat(7.09, 51.01), LngLat(7.09, 51.0), stops[1])
+        val closed = listOf(LngLat(7.02, 51.0), LngLat(7.08, 51.0))
+        val roads = listOf(closed, closed.reversed()).joinToString { JsonPrimitive(encodePolyline(it, 6)).toString() }
+        http.on("/api/traffic/v1/events/along") {
+            ok(
+                """{"features":[{"geometry":{"type":"LineString","coordinates":[[7.02,51],[7.08,51]]},""" +
+                    """"properties":{"id":"both","kind":"closure","active":true,"routable":true,"closedRoads":[$roads]}}]}""",
+            )
+        }
+        http.on("/api/route/route") { r ->
+            val spots = r.json["exclude_locations"]?.jsonArray.orEmpty().size
+            if (spots > 3) return@on error(442)
+            val shape = JsonPrimitive(encodePolyline(if (spots > 0) round else stops, 6))
+            ok("""{"trip":{"summary":{"length":7,"time":600},"legs":[{"summary":{"length":7,"time":600},"shape":$shape,"maneuvers":[]}]}}""")
+        }
+        val route = trafficRouter.routes(stops, TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten)).first()
+        assertEquals(listOf(emptyList(), List(3) { "90" }, List(3) { "90" } + List(3) { "270" }), routeRequests().take(3).map { r ->
+            r.json["exclude_locations"]?.jsonArray.orEmpty().map { it.jsonObject["heading"].text }
+        })
+        assertTrue(route.plannedImpossible)
+    }
+
+    @Test
     fun `routing around planned closures leaves out the spots of the closures on the way, in their direction`() = runTest {
         http.on("/api/route/route") { ok(fixture("route/koeln-car.json")) }
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute()) }
@@ -2078,6 +2108,17 @@ class RouterTest {
         assertTrue(excluded.all { (it as kotlinx.serialization.json.JsonObject)["heading_tolerance"].text == "45" })
         assertEquals(1, route.plannedAvoided)
         assertFalse(route.plannedImpossible)
+        // a two-way road's closure can be drawn against the drive, beside the road: the spots are on it
+        http.requests.clear()
+        http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(against = true)) }
+        trafficRouter.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(avoidPlanned = true), PlannedTime(ten))
+        val driven = LineIndex(routeFixture("route/koeln-car.json").shape.subList(10, 15))
+        val spots = routeRequests().last().json["exclude_locations"]!!.jsonArray.map { it as kotlinx.serialization.json.JsonObject }
+        assertEquals(3, spots.size)
+        for (spot in spots) {
+            val on = driven.near(LngLat(spot["lon"].text!!.toDouble(), spot["lat"].text!!.toDouble()), 1.0)!!
+            assertEquals(bearingDeg(driven.shape[on.index], driven.shape[on.index + 1]), spot["heading"].text!!.toDouble(), 1.0)
+        }
         // a report the router doesn't apply is nothing to route around
         http.requests.clear()
         http.on("/api/traffic/v1/events/along") { ok(closureOnRoute(routable = false)) }
