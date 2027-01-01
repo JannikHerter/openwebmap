@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
@@ -45,7 +45,13 @@ test("on a phone a spot tapped with a trip planned opens over it, and can become
   const view = () => [app.map.getCenter(), app.map.getZoom()];
   const before = view();
 
-  await tap(app, SPOT);
+  // Hold each tap's reverse lookup until address.resolve(). On a busy machine even the first
+  // lookup can time out with the last card open and replace its pin before it becomes a stop.
+  const tapSpot = () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(new AbortController().signal);
+    return tap(app, SPOT);
+  };
+  await tapSpot();
   expect(heading()).toBe("Dropped pin");
   // the whole card, in the directions' place: the trip stays on the map, which doesn't move
   expect(app.$(".route-summary")).toBeNull();
@@ -56,12 +62,12 @@ test("on a phone a spot tapped with a trip planned opens over it, and can become
   await press("Escape", document.body);
   expect(names()).toBe("Origin|Via|Destination");
   expect(app.$(".route-summary")).not.toBeNull();
-  await tap(app, SPOT);
+  await tapSpot();
   await goBack();
   expect(app.$(".route-summary")).not.toBeNull();
 
   // added where it comes along the route, before its address is known
-  await tap(app, SPOT);
+  await tapSpot();
   await click(addStop(app));
   await waitFor(async () =>
     expect(stopsOf((await askedRouter(app)).at(-1))).toEqual([START, VIA, SPOT, END]),

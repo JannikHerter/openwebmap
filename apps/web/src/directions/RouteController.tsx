@@ -139,6 +139,7 @@ export function RouteController() {
           requestedAt,
           itineraries: withWalk(plan),
           cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+          noTimetable: plan.noTimetable,
           sharing,
         });
       let listed = false;

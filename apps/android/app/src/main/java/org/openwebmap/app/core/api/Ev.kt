@@ -13,6 +13,7 @@ import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.nav.stopsAlong
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -170,10 +171,39 @@ fun List<Place>.withChargingMinutes(charged: List<ChargingPlace>, use: Use, batt
 data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Span<Double>) {
     val minutes: List<Int> get() = stops.map { it.plannedMinutes }
 
-    /** The stays include their charging. Add only the untimed charges, in route order. */
-    fun stoppedMinutes(existing: List<ChargingPlace>, stays: Int): Span<Int> {
-        val added = stops + others.filterIndexed { i, _ -> existing[i].stayMin == null }
-        return Span(stays + added.sumOf { it.minutes?.low ?: 0 }, stays + added.sumOf { it.minutes?.high ?: 0 })
+    /** A charge may fit in the wait here or shorten one further on (web: ev.ts stoppedMinutes). */
+    fun stoppedMinutes(
+        via: List<Place>, existing: List<ChargingPlace>, suggestions: List<ChargingStop>,
+        route: Route, time: PlannedTime?,
+    ): Span<Int>? {
+        if (via.none { it.visit?.isFixed == true }) {
+            // Stays set by the driver already include charging.
+            val stays = via.sumOf { it.visit?.stayMin ?: 0 }
+            val added = stops + others.filterIndexed { i, _ -> existing[i].stayMin == null }
+            return Span(stays + added.sumOf { it.minutes?.low ?: 0 }, stays + added.sumOf { it.minutes?.high ?: 0 })
+        }
+        if (time == null || route.legTimesS.size != via.size + 1) return null
+        val legs = knownLegs(route.legTimesS)?.toMutableList() ?: return null
+        val at = existing.indices.associate { existing[it].viaIndex to others[it].minutes }
+        val all = via.mapIndexed { i, place -> place.visit to at[i] }.toMutableList()
+        // A suggestion has no leg yet. Keep the whole drive on the leg to the next waypoint.
+        if (suggestions.isNotEmpty()) {
+            val ends = stopsAlong(route, via.size) ?: via.map { alongOf(route.shape, it.lngLat) }
+            suggestions.forEachIndexed { i, stop ->
+                val index = i + ends.count { it <= stop.alongM }
+                all.add(index, null to stops[i].minutes)
+                legs.add(index, 0.0)
+            }
+        }
+        fun total(minutes: (Span<Int>) -> Int): Int {
+            val visits = all.map { (visit, charge) ->
+                if (visit?.stayMin != null || charge == null) visit
+                else (visit ?: Visit()).copy(stayMin = minutes(charge))
+            }
+            val times = tripTimes(legs, listOf(null) + visits + null, time, time.atMs)
+            return (waits(times).sum() / 60.0).roundToInt()
+        }
+        return Span(total { it.low }, total { it.high })
     }
 
     /** Whether less can be left somewhere than should be, in the steps of five the plan shows. */

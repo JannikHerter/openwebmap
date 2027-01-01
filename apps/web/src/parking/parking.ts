@@ -28,11 +28,13 @@ export async function fetchParking(
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
   const request = fetch(`/api/places/v1/parking?bbox=${bbox}&riders=1`, {
     signal: withTimeout(signal),
-  }).then(async (res) => (res.ok ? ((await res.json()) as ParkingResponse) : undefined));
-  const entry = { box: [w, s, e, n] as const, at: now, res: request as Promise<ParkingResponse> };
+  }).then(async (res) => {
+    // A failed refresh isn't a report that there are no counts here.
+    if (!res.ok) throw new Error(`parking: HTTP ${res.status}`);
+    return (await res.json()) as ParkingResponse;
+  });
   const answer = await request;
-  if (!answer) return { sites: [] };
-  recent.unshift(entry);
+  recent.unshift({ box: [w, s, e, n], at: now, res: request });
   recent.length = Math.min(recent.length, 4);
   return answer;
 }

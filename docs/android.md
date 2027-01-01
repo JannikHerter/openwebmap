@@ -307,8 +307,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
   “Leave now” uses available live traffic. Later routes may differ and use typical speeds
   without congestion forecasts or current or planned closure feeds. If the router cannot
-  find a route at that time, the row says so. Steps hides the comparison if the selected
-  drive has a warning about a closure, a time restriction or incomplete live traffic.
+  find a route at that time, the row says so. If a request fails, tap “Try again” or reopen
+  the comparison. Steps repeats only the failed requests at their original departure times.
+  Steps hides the comparison if the selected drive has a warning about a closure, a time
+  restriction or incomplete live traffic.
   The comparison also requires online directions without a fixed track, a custom motorway
   speed or planned closure avoidance. The last two would require extra lookups.
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
@@ -574,11 +576,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
   or "No delays known" only where a working traffic feed covers every country the route
   crosses (else "No live traffic data for part of this route"); a public transport trip that
-  starts or ends in a country without timetables here says so. The mode tabs say
-  how long the trip takes each way ("–": no route; the quickest connection of the next half
-  hour for public transport; web: `useModeDurations`, `fetchModeDuration`), and a route
-  leaving now says when it arrives. With "avoid
-  motorways" a route that still takes one says so (Valhalla's avoid is a preference). A traffic
+  starts or ends in a country without timetables here says so. The mode tabs say how long the
+  trip takes each way. A tab says "Part way" if the route misses the start, a stop or the
+  destination by at least 200 m, and "–" if there is no route. Public transport shows the
+  quickest connection of the next half hour (web `useModeDurations`, `fetchModeDuration`).
+  A route leaving now says when it arrives. With "avoid motorways" a route that still takes
+  one says so (Valhalla's avoid is a preference). A traffic
   report's card has the web popup's facts: in force now or scheduled, average and maximum
   speed, delay, cause, advisory, whether routing avoids or hasn't placed it, its times and
   when it was updated (web: `TrafficLayer.tsx` `eventPopup`, `traffic/labels.ts`).

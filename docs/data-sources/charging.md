@@ -135,6 +135,15 @@ What `apps/places/src/charging/ocpdb.ts` + `ocpdb-feed.ts` do:
     ("€0.47–€0.57/kWh").
   - 60 % of the sites have a price (2026-12-09; e-clearing.net's 14,000 sites have none: all
     its tariffs are net without a VAT rate).
+- **Register coordinates**. Some operators supply a city centre for a street several
+  kilometres away. For postcodes with at least five rows we leave out points over 15 km
+  from the median position. In urban districts (`Kreisfreie Stadt`, `Stadtkreis`) we also
+  leave out points over 5 km away if the same street and house number plus two other
+  numbers on that street appear within 2 km of the median. We use the first number of
+  a range. Villages can share a postcode and repeat street names, so they keep the wider
+  limit. We never move a charger to another site's coordinates. The 2026-12-08 register
+  lost four listings under the urban rule, including one in central Cologne whose
+  address the register also places 6.7 km away.
 - **Register duplicates**: a register entry (rows of one site merged: only when all have ids)
   is left out when every point has an EVSE id and the
   OCPDB has all of them within 1 km (only a third of the register's points carry one, often in
@@ -568,6 +577,10 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   only the charge that fits to the next leg. Without a known power it cannot verify a timed
   stop. In either case it withholds the arrival estimate until the plan works. Charging during
   a stay adds no time to that stay.
+- The trip total in the charging plan counts scheduled waits. A charge can fit into the wait
+  for a pickup at the same stop, or leave less time to wait at a later stop. Both ends of the
+  estimate use the trip's timetable. If the router omits leg times needed to work out a wait,
+  the plan shows the estimated battery on arrival without a trip total.
 - Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)

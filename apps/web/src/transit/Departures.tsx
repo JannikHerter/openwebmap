@@ -4,19 +4,22 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
+import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
+  type BoardAnswer,
   type BoardFilter,
   type BoardLine,
   boardRows,
   FIRST_ROWS,
+  fetchBoard,
   isLine,
   kindsOf,
   nextLimit,
   rowsToAsk,
   withLines,
 } from "./board.ts";
-import { type Departure, fetchBoard, fetchTripStops } from "./motis.ts";
+import { type Departure, fetchTripStops } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import {
   LineChip,
@@ -52,12 +55,13 @@ const KIND_LABEL = {
  * What leaves or arrives next at a stop/station (place card), refreshed every minute. Give it the
  * stop as key.
  */
-export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName?: string }) {
+export function Departures({ place }: { place: Place }) {
+  const { lngLat, name: cardName } = place;
   const [arrivals, setArrivals] = useState(false);
   const [{ time, kind, line }, setFilter] = useState<BoardFilter>({});
   const [limit, setLimit] = useState(FIRST_ROWS);
   /** By what was asked for: while an answer is on its way (or fails), an earlier one is there. */
-  const [answers, setAnswers] = useState<Record<string, { rows: Departure[]; asked: number }>>({});
+  const [answers, setAnswers] = useState<Record<string, BoardAnswer>>({});
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -70,6 +74,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const askedKind = line?.vehicle ?? kind;
   const board = `${arrivals}|${time}|`;
   const key = `${board}${askedKind ?? ""}`;
+  const wider = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for what is asked for, `attempt` asks again
   useEffect(() => {
@@ -78,16 +83,17 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
-      const query = { arrivals, time, kind: askedKind, n: asked };
+      const query = { arrivals, time, kind: askedKind, n: asked, wider: wider.current };
       setLoading(true);
-      const rows = await fetchBoard(lngLat, query, signal).catch(() => null);
+      const answer = await fetchBoard(place, query, signal).catch(() => null);
       if (signal.aborted) return;
       setNow(Date.now());
       setLoading(false);
-      setFailed(rows ? undefined : key);
-      if (rows) {
-        setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
-        setLines((known) => withLines(known, rows));
+      setFailed(answer ? undefined : key);
+      if (answer) {
+        wider.current ||= answer.wider;
+        setAnswers((all) => ({ ...all, [key]: answer }));
+        setLines((known) => withLines(known, answer.rows));
       }
     };
     // Drop past departures on return, even while the answer is on its way.
@@ -137,6 +143,8 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
 
   const kinds = kindsOf(lines);
   const choices = lines.filter((l) => !kind || l.vehicle === kind);
+  const counts = new Map<string, number>();
+  for (const { service } of choices) counts.set(service, (counts.get(service) ?? 0) + 1);
   const title = t(arrivals ? "arrivals" : "departures");
   const retry = (
     <button
@@ -150,6 +158,18 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       {t("tryAgain")}
     </button>
   );
+
+  const ended = answer?.noTimetable;
+  const noTimetable = ended ? (
+    <p className="fact info" role="status">
+      <Icon name="info" size={16} />
+      <span>
+        {t(ended.partly ? "noTimetableSome" : "noTimetableStop", {
+          date: formatDate(Date.parse(ended.from), "UTC"),
+        })}
+      </span>
+    </p>
+  ) : null;
 
   return (
     <section className="departures" aria-label={title}>
@@ -214,7 +234,9 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
             <option value="">{t("allLines")}</option>
             {choices.map((l, i) => (
               <option key={`${l.vehicle}|${l.service}`} value={i}>
-                {l.service}
+                {counts.get(l.service) === 1
+                  ? l.service
+                  : `${t(KIND_LABEL[l.vehicle])} ${l.service}`}
               </option>
             ))}
           </select>
@@ -222,6 +244,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       </div>
       {shown.length ? (
         <>
+          {noTimetable}
           {failed === key ? (
             <p role="status" className="delay">
               {t("boardStale")} {retry}
@@ -280,6 +303,8 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
         <p role="status" className="status muted">
           {t(arrivals ? "arrivalsError" : "departuresError")} {retry}
         </p>
+      ) : noTimetable && !expired ? (
+        noTimetable
       ) : (
         <p role="status" className="status muted">
           {t(

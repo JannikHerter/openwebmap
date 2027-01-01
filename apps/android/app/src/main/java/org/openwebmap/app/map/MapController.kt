@@ -232,6 +232,7 @@ private const val POI_LAYER = "pois"
 /** The offices and healthcare places the basemap leaves out (web: basemap/pois.ts EXTRA_POI_LAYER). */
 private const val EXTRA_POI_LAYER = "pois_extra"
 private val POI_LAYERS = arrayOf(POI_LAYER, EXTRA_POI_LAYER)
+internal val TRANSIT_LINE_LAYERS = arrayOf("owm-pt-urban", "owm-pt-rail", "owm-pt-bus", "owm-pt-ferry")
 
 /** The indoor maps begin here (the style's minzoom of their layers). */
 const val INDOOR_MIN_ZOOM = 17.0
@@ -2569,7 +2570,7 @@ class MapController(
                 if (styleLayers.transit) {
                     val near = 4 * context.resources.displayMetrics.density
                     val lineBox = RectF(point.x - near, point.y - near, point.x + near, point.y + near)
-                    addAll(map.queryRenderedFeatures(lineBox, "owm-pt-urban", "owm-pt-rail", "owm-pt-bus"))
+                    addAll(map.queryRenderedFeatures(lineBox, *TRANSIT_LINE_LAYERS))
                 }
             }
             val named = waymarkedRoutes(features.map { f -> ROUTE_PROPERTIES.associateWith { poiText(f.properties(), it) } })

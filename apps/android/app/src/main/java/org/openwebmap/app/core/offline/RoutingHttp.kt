@@ -65,11 +65,14 @@ class RoutingHttp(
      */
     private val avoid: (from: LngLat) -> List<List<ExcludedSpot>> = { emptyList() },
 ) : Http {
+    private class Health(val ticket: Long, val downUntil: Long)
+
     /**
-     * Until when the server counts as not answering, per server and endpoint: the road names of
-     * a route (trace_attributes) failing say nothing of whether it routes.
+     * The last result and when its pause ends, per server and endpoint. A failed lookup of
+     * road names (trace_attributes) says nothing about whether the server can route.
      */
-    private val serverDownUntil = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val health = java.util.concurrent.ConcurrentHashMap<String, Health>()
+    private val tickets = java.util.concurrent.atomic.AtomicLong()
 
     override fun canOverlapAlternatives(probes: Int) = online.canOverlapAlternatives(probes)
 
@@ -77,8 +80,7 @@ class RoutingHttp(
     internal fun prefersPhone(): Boolean {
         val server = serverOf()
         val now = nowMs()
-        return offlineFirst() || now < (serverDownUntil["$server /api/route/route"] ?: 0L) ||
-            now < (serverDownUntil["$server /api/route/trace_attributes"] ?: 0L)
+        return offlineFirst() || isDown("$server /api/route/route", now) || isDown("$server $ATTRIBUTES", now)
     }
 
     /** Keep the small estimate and the phone's chance to answer in a dead zone for covered trips. */
@@ -175,10 +177,8 @@ class RoutingHttp(
             checkTrip(host)
             val paused = isDown(key)
             if (offlineFirst() || (paused && !retry)) return null
-            return server(ATTRIBUTES, body).also { answer ->
-                checkTrip(host)
-                if (!paused && answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
-                if (paused && answer != null) serverDownUntil.remove(key)
+            return trackHealth(key, paused) {
+                server(ATTRIBUTES, body).also { checkTrip(host) }
             }
         }
 
@@ -299,7 +299,21 @@ class RoutingHttp(
 
     private suspend fun inBackground(): Boolean = currentCoroutineContext()[BackgroundSearch] != null
 
-    private fun isDown(key: String): Boolean = nowMs() < (serverDownUntil[key] ?: 0L)
+    private fun isDown(key: String, now: Long = nowMs()): Boolean = now < (health[key]?.downUntil ?: 0L)
+
+    /** Mode tabs can finish out of order. Only the latest-started request with a result
+     * decides the pause, even when its result was a success and there is no pause. */
+    private suspend fun trackHealth(key: String, paused: Boolean = false, ask: suspend () -> HttpResponse?): HttpResponse? {
+        val ticket = tickets.incrementAndGet()
+        val answer = ask()
+        // A retry when the phone found no way can end the pause, never extend it.
+        if (paused && answer == null) return null
+        health.compute(key) { _, last ->
+            if (last != null && last.ticket > ticket) last
+            else Health(ticket, if (answer == null) nowMs() + SERVER_DOWN_MS else 0L)
+        }
+        return answer
+    }
 
     /**
      * The answer to a search in the background: the server's, however long its turn takes. When
@@ -349,12 +363,11 @@ class RoutingHttp(
             // way for is still asked of the server, which may be back
             val own = phone(tiles, path, body, host)
             if (own.ok) return own
-            return server(path, body)?.also { serverDownUntil.remove(key) } ?: own
+            return trackHealth(key, paused = true) { server(path, body) } ?: own
         }
         if (inBackground()) return queued(tiles, path, body, host, key)
-        val answer = server(path, body)
-        if (answer == null) serverDownUntil[key] = nowMs() + SERVER_DOWN_MS
-        else if (answer !is UnmatchedLanes) return answer
+        val answer = trackHealth(key) { server(path, body) }
+        if (answer != null && answer !is UnmatchedLanes) return answer
         return phone(tiles, path, body, host)
     }
 

@@ -198,6 +198,40 @@ test("a kind and a line are asked for: the board then reaches further than the m
   expect(chips()).toHaveLength(5);
 });
 
+test("a bus and tram with the same number are labelled by kind only when offered together", async () => {
+  const { query, texts } = await openStation((url) => {
+    const board = answer(url);
+    // The later bus only appears when asking for buses.
+    if (url.searchParams.get("mode")?.includes("BUS")) {
+      for (const row of board.stopTimes) {
+        if ("displayName" in row && row.displayName === "132") row.displayName = "16";
+      }
+    }
+    return board;
+  });
+  const picker = screen.getByLabelText<HTMLSelectElement>("Line");
+  await click(button("Bus"));
+  await waitFor(() =>
+    expect(texts(".departures option")).toEqual(["All lines", "16", "132", "133"]),
+  );
+  await click(button("Bus"));
+  expect(texts(".departures option")).toEqual([
+    "All lines",
+    "ICE",
+    "S 6",
+    "Tram 16",
+    "Bus 16",
+    "132",
+    "133",
+  ]);
+  await change(picker, "Bus 16");
+  expect(query().mode).toContain("BUS");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Bus 16");
+  await change(picker, "Tram 16");
+  expect(query().mode).toBe("TRAM");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Tram 16");
+});
+
 test("arrivals say where they come from, and open the stops before this one", async () => {
   const [first] = answer(new URL(`http://x${BOARD}?n=1&time=${NOW}`)).stopTimes;
   const at = (name: string, time: string) => ({
@@ -271,4 +305,39 @@ test("a failed refresh keeps the rows still to come and says so", async () => {
   await click(within(screen.getByRole("region", { name: "Arrivals" })).getByText("Try again"));
   await waitFor(() => expect(places()[0]).toMatch(/^from Origin/));
   expect(stale.isConnected).toBe(false);
+});
+
+test("a stop whose timetable has ended says so, not that nothing leaves", async () => {
+  let noTimetable: object | undefined = { from: "2027-01-01" };
+  const app = await openApp("/?place=9.19,45.464&name=Duomo&cat=highway=bus_stop", {
+    now: Date.parse("2027-01-05T07:00:00Z"),
+    routes: { [BOARD]: () => ({ ...recorded, stopTimes: [], noTimetable }) },
+  });
+  const text = () => app.$(".departures")?.textContent;
+  await screen.findByText(
+    "We have no timetable for this stop from Friday, January 1 yet. Buses and trains may still run.",
+  );
+  expect(text()).not.toMatch(/No departures/);
+  // the publisher's new file is there
+  noTimetable = undefined;
+  await click(button("Arrivals"));
+  await waitFor(() => expect(text()).toMatch(/No arrivals in the next hours/));
+  expect(text()).not.toMatch(/We have no timetable/);
+});
+
+test("a stop with other lines says that departures may be missing", async () => {
+  const { rows, $ } = await openStation((url) => ({
+    ...answer(url),
+    // (none of a kind that is asked for)
+    ...(url.searchParams.has("mode") && { stopTimes: [] }),
+    noTimetable: { from: "2026-11-15", partly: true },
+  }));
+  const some =
+    /Some departures may be missing here: from Sunday, November 15, we don't have all timetables yet\./;
+  expect(rows()).toHaveLength(12);
+  expect($(".departures")?.textContent).toMatch(some);
+  // still so for a line that has no departure now, although others do
+  await change(screen.getByLabelText("Line"), "132");
+  await waitFor(() => expect(rows()).toHaveLength(0));
+  expect($(".departures")?.textContent).toMatch(some);
 });

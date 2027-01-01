@@ -423,7 +423,7 @@ Rome took 15 s on openwebmap.org right after a restart and 3 s when asked again.
 the parts that long drives share right after its start, in the background and several at once
 (`infra/valhalla/warm-up.py`):
 
-- the first page of every tile (the first route that uses a file of lower bounds compares it with all of them),
+- the first page of every tile (the router computes each fingerprint once for all the files of lower bounds),
 - the arcs of the lower bounds for cars and motorcycles (`road.bounds`): all of them, the important
   ones are spread over the whole file (not those for trucks, which are rare),
 - the motorways of the graph (level 0).
@@ -1554,12 +1554,15 @@ Before that the box can load the few timetables whose publishers don't answer Gi
    `.stale-feeds`, and the run fails after the upload.
 4. After the upload it asks the box's own Valhalla (the public `/api/route`) for the
    [walks between stops](data-sources/transit.md#walks-between-stops) this import lacked, two
-   requests at a time for at most 15 min, and keeps them in the Actions cache (`transit-walks-…`)
-   for the next import. It takes the first few days to collect them all (some 25 requests a
-   second), then seconds a day. A rate limit on `/api/route` ([below](#protecting-the-free-service))
+   requests at a time for at most 15 min, and stores the list for the next import in the same draft
+   release (`walks-<time>.<number of walks>.<content>.txt.gz`, the last two). At some 25,000 walks
+   a day it takes weeks to collect them all
+   ([how long](data-sources/transit.md#walks-between-stops)), then seconds a day. A rate limit on `/api/route` ([below](#protecting-the-free-service))
    ends the day's round early: leave out requests with the user agent
-   `OpenWebMap-data-scripts` until it is done. A lost cache starts over, an unreachable box only skips a day. Runs on
-   main only, not for pull requests.
+   `OpenWebMap-data-scripts` until it is done. An unreachable box only skips a day. If the list is missing, can't
+   be read or has lost more than a tenth of its walks, the timetable is uploaded all the same, but
+   the run's summary says so and the run fails at its end. A much shorter list never replaces the
+   stored one. Runs on main only, not for pull requests: they only read the list.
 
 On the box, `owm-transit-upload.path` starts `owm-transit-refresh` when a manifest is waiting
 (also after a reboot). The refresh takes the manifest out of the upload directory, copies the

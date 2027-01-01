@@ -10,6 +10,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.ModeTime
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
@@ -52,12 +53,12 @@ class ModeTimesTest : ViewModelTestBase() {
         assertTrue(previous.values.all { it != null })
         vm.setMode(TravelMode.BIKE)
         idle()
-        assertEquals(713.25, vm.ui.value.modeTimes["BIKE"])
+        assertEquals(ModeTime(713.25), vm.ui.value.modeTimes["BIKE"])
         vm.setMode(TravelMode.WALK)
         idle()
         assertEquals(RouteLoad.TOO_FAR, vm.ui.value.routeLoad)
         val ready = vm.ui.value.modeTimes
-        assertEquals(previous + mapOf("BIKE" to 713.25, "WALK" to null), ready)
+        assertEquals(previous + mapOf("BIKE" to ModeTime(713.25), "WALK" to null), ready)
         held.complete(Unit)
         idle()
         assertSame(ready, vm.ui.value.modeTimes)

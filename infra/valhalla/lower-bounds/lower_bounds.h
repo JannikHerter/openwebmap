@@ -21,6 +21,7 @@
 #include <boost/property_tree/ptree_fwd.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -65,8 +66,10 @@ public:
 
   // The bounds for a metric if there are any for exactly this road graph, else null. A file is
   // opened once per process and stays open.
-  static std::shared_ptr<const LowerBoundsFile>
-  Get(const std::string& directory, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
+  static std::shared_ptr<const LowerBoundsFile> Get(const std::string& directory,
+                                                    const LowerBoundsMetric& metric,
+                                                    baldr::GraphReader& reader,
+                                                    const std::function<void()>* interrupt = nullptr);
 
   ~LowerBoundsFile();
   LowerBoundsFile(const LowerBoundsFile&) = delete;
@@ -75,9 +78,13 @@ public:
 private:
   friend class LowerBounds;
   LowerBoundsFile() = default;
+  using Fingerprints = std::unordered_map<uint64_t, uint64_t>; // by tile id, for all profiles
   // What is wrong, or "".
-  std::string
-  Open(const std::string& path, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
+  std::string Open(const std::string& path,
+                   const LowerBoundsMetric& metric,
+                   baldr::GraphReader& reader,
+                   Fingerprints& fingerprints,
+                   const std::function<void()>* interrupt);
 
   // Has the disk fetch a block without waiting for it. Does nothing if it is in memory.
   void Fetch(size_t block) const;
@@ -181,7 +188,9 @@ class LowerBoundsFinder {
 public:
   explicit LowerBoundsFinder(const boost::property_tree::ptree& thor);
   // No file: nothing fits, go by the distance.
-  LowerBoundsFit Find(const Options& options, baldr::GraphReader& reader) const;
+  LowerBoundsFit Find(const Options& options,
+                      baldr::GraphReader& reader,
+                      const std::function<void()>* interrupt) const;
 
 private:
   std::string directory_;
