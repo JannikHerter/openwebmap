@@ -354,6 +354,11 @@ Another collection can be switched on in the same way. Caen is the one city of s
 file states no licence, the region's does. When a network's own file is switched on, the
 network has to leave the collection's `only_agencies`.
 
+**Grand Est is a fixed copy for now** (since 1 January 2027): the publisher's server refuses automatic downloads (403) since 30 December
+2026, the national portal's too. The address is the portal's own public copy of that morning, under the same licence, with Sélestat's
+trips until 31 August 2027. Changes after that day are missing. When the publisher's file answers again, go back to
+`https://transport.data.gouv.fr/resources/83634/download`.
+
 **When a network's own file ends**, look into its region's collection first: on 30 December 2026 it had departures in January
 for three of 54 French files that ended by 3 January (Flers, Sélestat, Yégo). In Sélestat this costs the delays, as they name the trips
 of its own file.

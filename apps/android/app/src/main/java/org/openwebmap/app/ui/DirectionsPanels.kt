@@ -614,6 +614,16 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, now: () -> Long, zoneOf: (B
     val context = LocalContext.current
     val zone = zoneOf(arriveBy)
     var menu by remember { mutableStateOf(false) }
+    fun chooseTime(arrival: Boolean) {
+        menu = false
+        val target = zoneOf(arrival)
+        // The dialog edits only the clock. Keep the day shown on the date chip even
+        // when the same instant falls on another day at the other end of the trip.
+        val initial = time?.let {
+            Instant.ofEpochMilli(it).atZone(zone).withZoneSameLocal(target).toInstant().toEpochMilli()
+        }
+        pickTime(context, initial, target) { onTime(it, arrival) }
+    }
     Box {
         DisclosureChip(
             label = when {
@@ -633,12 +643,10 @@ private fun WhenChip(time: Long?, arriveBy: Boolean, now: () -> Long, zoneOf: (B
                 onTime(null, false)
             }
             WhenItem(stringResource(R.string.departLabel), time != null && !arriveBy, "timeDepart") {
-                menu = false
-                pickTime(context, time, zoneOf(false)) { onTime(it, false) }
+                chooseTime(arrival = false)
             }
             WhenItem(stringResource(R.string.arriveLabel), time != null && arriveBy, "timeArrive") {
-                menu = false
-                pickTime(context, time, zoneOf(true)) { onTime(it, true) }
+                chooseTime(arrival = true)
             }
         }
     }

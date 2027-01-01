@@ -41,6 +41,7 @@ if (
       "apps/android/app/src/test/resources/fixtures/transit/updates.json",
     ],
     "apps/web": [
+      "engine",
       "apps/android/app/src/test/resources/fixtures",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
