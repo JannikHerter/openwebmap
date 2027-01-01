@@ -1,6 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { act, button, click, openApp, press, screen, tick } from "../test/app.tsx";
+import { act, box, button, click, fill, openApp, press, screen, tick } from "../test/app.tsx";
 import { DRIVE, driveRoutes, START } from "../test/drive.ts";
 
 test.each(["fitted", "zoomed"])("resizing the sheet while measuring on a %s trip", async (view) => {
@@ -28,7 +28,10 @@ test.each(["fitted", "zoomed"])("resizing the sheet while measuring on a %s trip
 });
 
 test("measure distance from the map menu", async () => {
-  const { map, $ } = await openApp("/#map=14/50.9413/6.9583");
+  const { map, $ } = await openApp("/#map=14/50.9413/6.9583", {
+    now: "2026-03-10T12:00:00Z",
+    stored: { recent: [{ id: "berlin", name: "Berlin", lngLat: [13.4, 52.52] }] },
+  });
   const point = (type: string, at: [number, number]) => act(async () => map.pointer(type, at));
   const start: [number, number] = [6.9583, 50.9413];
   const total = () => $(".measure-total")?.textContent;
@@ -49,6 +52,14 @@ test("measure distance from the map menu", async () => {
     "Point",
     "Point",
   ]);
+  // Escape belongs to the search field while typing, even with a measurement on the map.
+  await fill(box("Search places and addresses"), "Ber");
+  screen.getByRole("option", { name: /Berlin/ });
+  await press("Escape");
+  await tick(250);
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(total()).toBe("1.187 km");
+
   await click(button("Undo"));
   expect(total()).toBe("631 m");
   await press("Backspace");

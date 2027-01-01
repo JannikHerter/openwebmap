@@ -138,14 +138,15 @@ export function MeasureTool() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The search field uses Escape to dismiss suggestions and Backspace to edit.
+      if (e.target instanceof HTMLInputElement) return;
       // Escape that closed something else first (a popup, an open dialog such as "?")
       if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         dispatch({ type: "stopMeasure" });
       }
-      if (e.key === "Backspace" && !(e.target instanceof HTMLInputElement))
-        dispatch({ type: "measureUndo" });
+      if (e.key === "Backspace") dispatch({ type: "measureUndo" });
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
