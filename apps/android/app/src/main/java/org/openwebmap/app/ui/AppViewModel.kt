@@ -1899,8 +1899,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 regionSuggestions.clear()
                 _ui.update { it.copy(results = found.places, resultsFromPhone = found.fromPhone, searchLoad = Load.DONE) }
             },
-            failed = { e ->
-                _ui.update { it.copy(searchLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
+            failed = { e, places ->
+                _ui.update { it.copy(results = places, searchLoad = Load.ERROR, tooManyRequests = e.tooManyRequests, searchNeedsRegion = searchNeedsRegion()) }
             },
         )
     }
