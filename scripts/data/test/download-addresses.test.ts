@@ -327,6 +327,82 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(r.out).toContain("ov-de: 1200 addresses");
   });
 
+  function luxembourg() {
+    const overture = release(1);
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `COPY (
+        SELECT 'LU' AS country, 'Rue du Test' AS street, (i+1)::VARCHAR AS number,
+          NULL::VARCHAR AS unit, '4832' AS postcode, NULL::VARCHAR AS postal_city,
+          [{'value': 'Rodange'}] AS address_levels,
+          {'xmin': 5.81, 'ymin': 49.54 + i / 100000} AS bbox
+        FROM range(1200) t(i)
+      ) TO '${overture.OVERTURE_ADDRESSES}' (FORMAT parquet);`,
+    });
+    return { ...overture, REGION_COUNTRIES: "lu" };
+  }
+
+  it("doesn't hide a change to the Luxembourg dataset behind a copy", async () => {
+    mkdirSync(join(root, "served"));
+    writeFileSync(join(root, "served/adresses-georeferencees-bd-adresses"), '{"resources":[]}');
+    const changed = await download(luxembourg(), "");
+    expect(changed.code, changed.out).toBe(1);
+    expect(changed.out).toContain("no addresses.csv in dataset metadata");
+  });
+
+  it("uses the Luxembourg copy after lookup timeouts, then replaces it when the portal answers", async () => {
+    const output = join(root, "output");
+    const env = { ...luxembourg(), GITHUB_OUTPUT: output };
+    const path = join(root, "addresses/jsonl/lu.jsonl");
+    const first = () => JSON.parse(readFileSync(path, "utf8").split("\n")[0] ?? "");
+    const curl = join(root, "bin/curl");
+    const serveFiles = readFileSync(curl, "utf8");
+    writeFileSync(curl, "#!/bin/bash\necho 000\nexit 28\n");
+    const missing = await download({ ...env, OVERTURE_ADDRESSES: "/none" }, "");
+    expect(missing.code, missing.out).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe("missing=lu\n");
+    rmSync(output);
+    const r = await download(env, "");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.match(/dataset lookup failed/g)).toHaveLength(3);
+    expect(r.out).not.toContain("SyntaxError");
+    expect(r.out).toContain("copy of the register is used instead: lu");
+    expect(readFileSync(output, "utf8")).toBe("copies=lu\n");
+    expect(lines(path)).toBe(1200);
+    expect(first()).toMatchObject({
+      src: "ov-lu",
+      c: "lu",
+      city: { default: "Rodange" },
+      pc: "4832",
+    });
+    expect(existsSync(join(root, "addresses/jsonl/ov-lu.jsonl.zst"))).toBe(false);
+
+    writeFileSync(curl, serveFiles);
+    mkdirSync(join(root, "served"));
+    const dataset = join(root, "served/adresses-georeferencees-bd-adresses");
+    writeFileSync(
+      dataset,
+      JSON.stringify({
+        resources: [
+          { format: "csv", title: "addresses.csv", url: "https://example.org/addresses.csv" },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(root, "served/addresses.csv"),
+      [
+        "rue;numero;localite;code_postal;lat_wgs84;lon_wgs84;commune",
+        ...Array.from(
+          { length: 1100 },
+          (_, i) => `Rue du Test;${i + 1};Rodange;4832;49.54;5.81;Pétange`,
+        ),
+      ].join("\n"),
+    );
+    const later = await download(env, "");
+    expect(later.code, later.out).toBe(0);
+    expect(lines(path)).toBe(1100);
+    expect(first()).toMatchObject({ src: "lu", loc: "Pétange" });
+  });
+
   it("takes a German state's register from Overture when its portal doesn't answer", async () => {
     const overture = germany();
     const r = await download({ ...overture, GITHUB_ACTIONS: "true" });

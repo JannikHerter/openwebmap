@@ -276,6 +276,15 @@ Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are abo
 apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
 postcodes. It takes 95 s and 1.8 GB on a laptop.
 
+**Luxembourg** uses the same fallback when the dataset lookup or CSV download fails. On
+1 January 2027 the lookup timed out on both runners. The [OpenAddresses source](https://github.com/openaddresses/openaddresses/blob/master/sources/lu/countrywide.json)
+reads the shapefile of the same [BD-Adresses register](https://data.public.lu/fr/datasets/adresses-georeferencees-bd-adresses/)
+(CC0, no status column). Overture's [copy](https://docs.overturemaps.org/attribution/#luxembourg)
+keeps the locality and postcode but lacks the separate municipality. The copy collected on
+8 December 2026 yielded 179,077 addresses. Compared by street, number, postcode and locality
+with the official CSV of 21 December, 272 addresses were missing and 73 were only in the copy.
+Both conversions write `lu.jsonl`, so a successful retry replaces the copy.
+
 **One runner of GitHub's gets no answer, another one does.** On 23 December 2026 `opendata.bosa.be`
 (Belgium) took no connection from one build's runner from 23:09 to 23:52 UTC, while another
 runner downloaded all three files from 23:33 to 23:41. Two other builds and nine test runners reached
@@ -284,8 +293,8 @@ of its own (`registers`), and for those still missing at its end once more on an
 (`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
 "Re-run failed jobs" then repeats only it and what waits for it.
 
-**A German state that doesn't answer** has Overture's copy in its place by then. The second runner still
-asks for the state's own file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
+**Luxembourg or a German state that doesn't answer** has Overture's copy in its place by then. The second runner still
+asks for the original file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
 answered three builds from 25 to 26 December 2026 and not the one of 29 December, whose index then lacked 98,653 of
 Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx, except 408, a timeout: we don't go around that), nor for North
 Rhine-Westphalia, which has never answered GitHub (`NO_ANSWER_TO_GITHUB` in `download-addresses.sh`).
@@ -486,7 +495,7 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
   its previous conversion, with a warning. **A source that fails and has none fails the
-  script** (except [a German state's portal that doesn't answer](#a-portal-that-doesnt-answer)),
+  script** (except [an unreachable portal with a copy in Overture](#a-portal-that-doesnt-answer)),
   and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
   check before the swap counts documents (a register adds house numbers to streets, hardly
