@@ -181,7 +181,7 @@ fun BoxScope.NavigationOverlay(
     val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onBackToOldRoute, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         val label = if (compact && elsewhere) stringResource(R.string.navLocalTime, clock) else eta
-        Footer(state, strings, locale, label, onVoiceMode, onStop, modifier, compact)
+        Footer(state, strings, locale, label, state.remainingAt(now), onVoiceMode, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
@@ -621,6 +621,7 @@ private fun Footer(
     strings: AppStrings,
     locale: Locale,
     eta: String,
+    remainingS: Double,
     onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier,
@@ -647,7 +648,7 @@ private fun Footer(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
+                        "${formatDuration(remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,

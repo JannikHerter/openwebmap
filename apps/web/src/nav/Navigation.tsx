@@ -1,5 +1,13 @@
 import type * as maplibregl from "maplibre-gl";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
@@ -44,7 +52,7 @@ import "./notices.css";
 import "./steps.css";
 import "./tripBar.css";
 import { driveCamera, useTurnArrow } from "./drive3d.ts";
-import { type GpsProblem, gpsLost, usablePosition } from "./gps.ts";
+import { type GpsProblem, gpsLost, STANDING_MPS, usablePosition } from "./gps.ts";
 import {
   type Fix,
   type Guidance,
@@ -56,7 +64,13 @@ import {
 import { useOldGuide } from "./oldGuide.ts";
 import { wayBack } from "./oldRoute.ts";
 import { positionIcons } from "./positionIcons.ts";
-import { type TraveledLine, traveledLine } from "./progress.ts";
+import {
+  STOP_APPROACH_M,
+  STOP_NEAR_M,
+  STOP_REACHED_M,
+  type TraveledLine,
+  traveledLine,
+} from "./progress.ts";
 import { type RideFrame, ride, tunnelRide } from "./ride.ts";
 import { sharedRules } from "./rules.ts";
 import { useStreetScene } from "./streetScene.ts";
@@ -630,6 +644,12 @@ function observeTripBar(nav: HTMLElement | null) {
   };
 }
 
+interface ChargeForecast {
+  shape: LngLat[] | undefined;
+  reached: number;
+  charge?: { at: LngLat; ms: number; until?: number };
+}
+
 interface NavigationProps {
   onDriving3d: (on: boolean) => void;
 }
@@ -638,11 +658,14 @@ interface NavigationProps {
 export function Navigation(props: NavigationProps) {
   const [shared, setShared] = useState(() => sharedRules() && !!loadedNav());
   const [handover, setHandover] = useState<Handover>();
+  // The break can outlast a route change or a switch to the old rules.
+  const forecast = useRef<ChargeForecast>({ shape: undefined, reached: 0 });
   return (
     <Drive
       key={String(shared)}
       {...props}
       useRules={shared ? useGuide : useOldGuide}
+      forecast={forecast}
       handover={handover}
       onBroken={(at) => {
         setHandover(at);
@@ -655,9 +678,14 @@ export function Navigation(props: NavigationProps) {
 function Drive({
   onDriving3d,
   useRules,
+  forecast,
   handover,
   onBroken,
-}: NavigationProps & Pick<GuideInput, "handover" | "onBroken"> & { useRules: typeof useGuide }) {
+}: NavigationProps &
+  Pick<GuideInput, "handover" | "onBroken"> & {
+    useRules: typeof useGuide;
+    forecast: RefObject<ChargeForecast>;
+  }) {
   const { formatDistance } = useDistances();
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options, charging } = useAppState();
@@ -1010,11 +1038,50 @@ function Drive({
 
   const next = progress?.next;
   const zoneAt = useZoneAt();
+  // A charger can count as reached before the last turn. Keep the break in the
+  // forecast until the car leaves, without putting the stop back in a reroute.
+  const behind = guide.reached();
+  const previous = forecast.current;
+  let charge = previous.charge;
+  const update = fix && progress && routeStatus === "ready" && (fix.accuracyM ?? 0) < OFF_ROUTE_M;
+  if (update) {
+    if (behind > (previous.shape === shape ? previous.reached : 0)) {
+      const stop = waypoints[behind];
+      const minutes = stop && charging?.get(stop)?.stayMin;
+      charge = stop && minutes ? { at: stop.lngLat, ms: minutes * 60_000 } : undefined;
+    }
+    if (charge) {
+      const end = stops[behind - 1];
+      const toStop = end === undefined ? Infinity : end - progress.snap.alongM;
+      const approaching =
+        progress.snap.distanceM <= OFF_ROUTE_M &&
+        toStop >= -STOP_REACHED_M &&
+        toStop <= STOP_APPROACH_M;
+      if (!approaching && distanceM(fix.lngLat, charge.at) > STOP_NEAR_M) charge = undefined;
+      else if (charge.until === undefined && (fix.speedMps ?? 0) < STANDING_MPS)
+        charge = { ...charge, until: fix.takenMs + charge.ms };
+    }
+  }
+
+  useEffect(() => {
+    if (update) forecast.current = { shape, reached: behind, charge };
+  }, [forecast, update, shape, behind, charge]);
+
+  // Some browsers send no fixes while parked.
+  const [, refreshClock] = useState(0);
+  const now = Date.now();
+  const active = arrived ? undefined : charge;
+  const hereMs = active?.until === undefined ? (active?.ms ?? 0) : Math.max(0, active.until - now);
+  const counting = active?.until !== undefined && hereMs > 0;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => refreshClock(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [counting]);
+  // The trip continues after this charge. A later stop may have a fixed departure.
   const estimating = !arrived && progress !== undefined;
-  // on the clock of the destination: a drive to Finland arrives on Finnish time
-  // with the stays at the stops ahead
   const times = estimating
-    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, guide.reached(), Date.now())
+    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, now + hereMs)
     : [];
   const etaMs = times.at(-1)?.arrive ?? 0;
   // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
@@ -1304,7 +1371,7 @@ function Drive({
           <div className="nav-eta">
             <strong>{eta}</strong>
             <span>
-              {formatDuration(progress.remainingS + chargingMin * 60)} ·{" "}
+              {formatDuration(progress.remainingS + chargingMin * 60 + hereMs / 1000)} ·{" "}
               {formatDistance(progress.remainingM)}
             </span>
           </div>
