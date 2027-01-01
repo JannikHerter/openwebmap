@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { apart, holdPlatforms, knownStill, overAt } from "./following.ts";
+import { apart, holdPlatforms, isOpen, knownStill, overAt } from "./following.ts";
 import type { TransitItinerary, TransitLeg, TripChances } from "./motis.ts";
 
 const ride = (tripId: string, toStopId: string) =>
@@ -105,4 +105,17 @@ test("who was sent to another platform stays there while the live data is gone",
   // (their own train goes before what a plan of a moment before said of it)
   const own = way("own", leg({ ...gap, realTime: true }));
   expect(holdPlatforms(answer(gap), own, [way("a", leg(moved))]).rides[0]?.from.track).toBe("7");
+});
+
+test("a way is open until one has to set off for it, not until its vehicle leaves", () => {
+  const at = (min: number, aboard = false) => {
+    const bus = { ...ride("1", "D"), start: 20 * MIN, end: 30 * MIN };
+    const walk = { kind: "walk", start: 10 * MIN, end: 20 * MIN } as TransitLeg;
+    const it = { ...way("a", ...(aboard ? [bus] : [walk, bus])), start: 10 * MIN, end: 30 * MIN };
+    return isOpen(it, { aboard, stranded: false, now: min * MIN });
+  };
+  // (a minute for the clocks)
+  expect([at(9), at(10), at(11), at(19)]).toEqual([true, true, false, false]);
+  // in it already: until where one gets off
+  expect([at(25, true), at(31, true)]).toEqual([true, false]);
 });

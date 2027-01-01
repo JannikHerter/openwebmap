@@ -765,6 +765,17 @@ test("a way that wasn't checked for steps says so", async () => {
   );
 });
 
+test.each([
+  ["FLEX", "43", "needs advance booking"],
+  ["BUS", "AST 43", "whether advance booking is needed"],
+])("another way by a bus that has to be booked says so (%s)", async (mode, displayName, says) => {
+  const legs = other.legs.map((l) => (l.tripId ? { ...l, mode, displayName } : l));
+  const app = await follow(() => ({
+    ...{ rides: [ride(1), ride(3)], better: true, way: { ...other, legs } },
+  }));
+  await waitFor(() => expect(app.text(".follow-way .leg-alert")).toContain(says));
+});
+
 test("a day before, its times say so, and hardly anything is asked for", async () => {
   const app = await follow(() => ({ rides: [ride(1), ride(3)] }), { now: "2026-11-19T17:45:00Z" });
   const asked = () => app.requests.filter((r) => r.url.endsWith(FOLLOW)).length;

@@ -2958,7 +2958,8 @@ delay. The answer:
   or above it when that leaves more than an hour from now.
   Who says that they sit in a train that is reported as cancelled is believed: it runs.
 - In a wheelchair, `plan` has no way with a walk that has steps. One that couldn't be checked is marked, and the apps say so.
-- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. At a stop they start there. `own`: the first
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. (Where the
+  timetable asks for more time between two vehicles, `short-transfers.ts` checks that change too: MOTIS doesn't know that there is one.) At a stop they start there. `own`: the first
   one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
   When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
 

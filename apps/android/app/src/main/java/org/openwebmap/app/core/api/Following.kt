@@ -217,7 +217,8 @@ data class FollowAnswer(
         val (first, second) = ridesOf(way).let { it.firstOrNull() to it.getOrNull(1) }
         // (without a connection the last answer may be from before they got off)
         val off = if (stranded) second?.on?.start ?: way.end else first?.off?.end
-        val until = (if (aboard) off else first?.on?.start) ?: return true
+        // (the walk to its first vehicle takes its time: one has to set off)
+        val until = (if (aboard) off else first?.let { way.start }) ?: return true
         return until > now - 60_000
     }
 }

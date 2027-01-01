@@ -92,6 +92,17 @@ class FollowingTest {
     }
 
     @Test
+    fun `a way is open until one has to set off for it`() {
+        // ten minutes on foot to its train at 17:52
+        val far = trip.copy(start = at("17:42"), legs = trip.legs.mapIndexed { i, leg -> if (i == 0) leg.copy(start = at("17:42")) else leg })
+        val answer = FollowAnswer(live(0, 0), TransitPlan(listOf(far)), own = false, at = 0)
+        // (a minute for the clocks)
+        assertEquals(listOf(far.id, far.id, null, null), listOf("17:41", "17:42", "17:43", "17:50").map { answer.otherWay(needed = true, at(it))?.id })
+        // in its first train already: until where they get off
+        assertEquals(far.id, answer.copy(own = true, aboard = true, known = mapOf(far.id to TripChances(null, true)), plan = TransitPlan(listOf(trip, far))).otherWay(needed = false, at("17:53"))?.id)
+    }
+
+    @Test
     fun `stranded near the destination they walk, and without a connection the way on stays`() {
         val walk = trip.copy(id = "walk", legs = trip.legs.take(1))
         val stranded = FollowAnswer(live(0, 0), TransitPlan(listOf(trip), walk), own = false, at = 0)

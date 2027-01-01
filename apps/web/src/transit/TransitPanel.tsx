@@ -362,6 +362,21 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
   return it.legs.find((l) => l.kind === "transit");
 }
 
+/** That a bus only comes for who has booked it. */
+export function BookingNote({ legs }: { legs: TransitLeg[] }) {
+  const booking = legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
+    ? t("onCallBooking")
+    : legs.some((l) => l.possibleOnCall)
+      ? t("checkBooking")
+      : null;
+  return booking ? (
+    <span className="leg-alert">
+      <Icon name="warning" size={14} />
+      {booking}
+    </span>
+  ) : null;
+}
+
 /** The service checks the first and last walks, even ones too short for LegChips. */
 export function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
@@ -577,11 +592,6 @@ function ItineraryOption({
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
-  const booking = itinerary.legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
-    ? t("onCallBooking")
-    : itinerary.legs.some((l) => l.possibleOnCall)
-      ? t("checkBooking")
-      : null;
   const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
@@ -597,12 +607,7 @@ function ItineraryOption({
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
-      {booking ? (
-        <span className="leg-alert">
-          <Icon name="warning" size={14} />
-          {booking}
-        </span>
-      ) : null}
+      <BookingNote legs={itinerary.legs} />
       <WalkWarnings itinerary={itinerary} />
       <Arrival itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
@@ -719,6 +724,7 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
   const zoneAt = useZoneAt();
   const { departures, index, trip } = group;
   const ride = departures.find((d) => d.index === index)?.ride;
+  const past = useSuggestionPast(departures.find((d) => d.trip.recommended)?.trip);
   if (!ride || departures.length < 2) return null;
   return (
     <>
@@ -789,7 +795,7 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
                       .map((time) => journeyTime(time, endsOf(trip, zoneAt)[0]))
                       .join(" – "),
                   })}
-                  {choice.recommended ? (
+                  {choice.recommended && !past ? (
                     <>
                       {" "}
                       <span className="recommended">{t("recommendedConnection")}</span>
@@ -1360,6 +1366,12 @@ function usePastStart(start: number | undefined) {
   return useSyncExternalStore(watch, () => until !== undefined && Date.now() >= until);
 }
 
+/** Whether the suggested trip has started without them, for who wants to leave now. */
+function useSuggestionPast(suggested: TransitItinerary | undefined) {
+  const { rentals, transitTime } = useAppState();
+  return usePastStart(rentals || transitTime.time !== undefined ? undefined : suggested?.start);
+}
+
 /** One list of connections, with those before and after them a tap away. */
 function Connections({
   groups,
@@ -1379,16 +1391,13 @@ function Connections({
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
-  const { rentals, transitTime, routeStatus } = useAppState();
+  const { rentals, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
   const { paging, load, cursors: pages } = usePaging(theirs);
   const { refresh, locating } = useRefreshRoute();
-  const suggested =
-    rentals || transitTime.time !== undefined
-      ? undefined
-      : groups.find(({ trip }) => trip.recommended);
-  const past = usePastStart(suggested?.trip.start) ? suggested : undefined;
+  const suggested = groups.find(({ trip }) => trip.recommended);
+  const past = useSuggestionPast(suggested?.trip) ? suggested : undefined;
   const cursors = rentals ? undefined : pages;
   // Then every day's connections get its date. (Not for what the other list has: these stay put.)
   const showDates = groups.some(isOtherDay);

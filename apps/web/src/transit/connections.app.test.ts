@@ -703,6 +703,7 @@ test("how sure each of several departures is that share a card", async () => {
   const app = await openApp(
     "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit",
     {
+      now: "2026-11-20T17:50:00Z",
       stored: { "route-options": { chances: true } },
       routes: {
         ...driveRoutes,
@@ -718,6 +719,9 @@ test("how sure each of several departures is that share a card", async () => {
     expect.stringMatching(/Recommended.*95% sure by/),
     expect.stringContaining("(a guess)"),
   ]);
+  // like in the list: a trip that has started without them isn't the one to take
+  await tick(3_600_000);
+  expect(text(app, ".journey-choices")).not.toContain("Recommended");
 });
 
 test("a service that can't say how sure an arrival is leaves the connections as they were", async () => {
