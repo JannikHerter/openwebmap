@@ -2466,8 +2466,6 @@ class RouterTest {
         assertEquals(2, route.via.size)
     }
 
-    // ---- no route ----
-
     // ---- heights along the way ----
 
     @Test
@@ -2517,6 +2515,8 @@ class RouterTest {
         assertEquals(0 to 0, climb(listOf(10.0, 11.0, 10.0, 11.5, 10.0, 12.0)))
         assertEquals(30 to 10, climb(listOf(0.0, 10.0, 20.0, 30.0, 20.0)))
     }
+
+    // ---- no route ----
 
     @Test
     fun `an answer without a line is no route`() = runTest {
@@ -2714,7 +2714,9 @@ class RouterTest {
         assertEquals(7_736.0, route.lengthM, 1e-6)
         // and says so: the previews warn, and navigation never switches to such a route by itself
         assertTrue(route.timeRestricted)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.timeRestricted })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.timeRestricted })
     }
 
     @Test
@@ -2837,7 +2839,9 @@ class RouterTest {
         // RoutingHttp marks its own answers (no server in reach): no live traffic in those
         http.on("/api/route/route") { HttpResponse(200, fixture("route/koeln-car.json"), local = true) }
         assertTrue(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "x").onPhone)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.onPhone })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.onPhone })
         // … and its time for a stretch is none "with the traffic of now"
         http.on("/api/route/trace_route") { HttpResponse(200, fixture("trace/koeln-car-time.json"), local = true) }
         assertNull(router.liveTimeS(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()))
