@@ -121,6 +121,7 @@ test("the settings link to the legal pages in the language of the app", async ()
     ["Source code", "https://github.com/JannikHerter/openwebmap"],
     // written by the build (third-party-licenses.ts; scripts/ci/smoke-gateway.sh checks it's served)
     ["Open-source licences", "/third-party-licenses.txt"],
+    ["Map font licence (Noto)", "/map-assets/fonts/OFL.txt"],
   ]);
   await openApp("/", { stored: { language: "de" } });
   await click(button("Einstellungen"));

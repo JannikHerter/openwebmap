@@ -25,6 +25,11 @@ fn strips_marks(c: char) -> bool {
 /// Lower case, without diacritics of Latin/Greek/Cyrillic letters, ß → ss, German digraphs
 /// folded. Keeps all other characters (CJK and Hangul as they are, not decomposed).
 pub fn fold(s: &str) -> String {
+    german_digraphs(&fold_letters(s))
+}
+
+/// Before interpreting "ae", "oe" and "ue" as German spelling variants.
+pub(crate) fn fold_letters(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut strip = false;
     for orig in s.chars() {
@@ -73,12 +78,12 @@ pub fn fold(s: &str) -> String {
             }
         }
     }
-    german_digraphs(&out)
+    out
 }
 
 /// Lucene's GermanNormalizationFilter state machine, applied after diacritics folding:
 /// "ae", "oe", "ue" lose the "e" unless the vowel before belongs to a diphthong ("au", "eu").
-fn german_digraphs(s: &str) -> String {
+pub(crate) fn german_digraphs(s: &str) -> String {
     #[derive(PartialEq)]
     enum St {
         N,

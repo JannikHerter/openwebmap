@@ -228,6 +228,17 @@ describe("GET /v1/warnings/map and /areas", async () => {
     ]);
   });
 
+  it("reports missing areas and a stale feed at the queried points, keeping unexpired warnings", () => {
+    const points: Position[] = [
+      [4.35, 50.85],
+      [9.52, 47.14],
+    ];
+    expect(warnings.at(points, NOW).coverage).toEqual(["areas", "covered"]);
+    const later = warnings.at(points, NOW + 11 * MINUTE);
+    expect(later.coverage).toEqual(["old", "old"]);
+    expect(later.warnings[0]?.issuer).toBe("MeteoSwiss");
+  });
+
   it("gives a client that can't credit a publisher neither its warnings nor an empty map", () => {
     const without = warnings.onMap(["ch"], ["dwd"], { now: NOW });
     expect(without.warnings).toEqual([]);

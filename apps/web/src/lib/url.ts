@@ -21,6 +21,7 @@ import { type AppState, initialState, reachChoice, type TransitTime } from "../s
 import { parseLngLat } from "./geo.ts";
 import { t } from "./i18n.ts";
 import { incomingFromSearch } from "./incoming.ts";
+import { setTripNames, tripNamesFrom } from "./tripNames.ts";
 
 /**
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
@@ -28,6 +29,7 @@ import { incomingFromSearch } from "./incoming.ts";
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
  *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ *       (with nameEsc=1, "|" and "%" inside names are escaped before joining, see tripNames.ts)
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
  *   ?dir=…&stay=1-45&after=1-2026-11-20T10:00Z&by=2-2026-11-20T12:30Z   (at the stops, by their
@@ -156,7 +158,8 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
   }
   const dir = params.get("dir");
   if (dir) {
-    const names = (params.get("names") ?? "").split("|");
+    const parts = dir.split(";");
+    const names = tripNamesFrom(params, parts.length);
     // stops that are charging stations (an electric car charges there: `chg=1,2`)
     // Keep chg compatible with older links and Android. chgKw follows the same order,
     // with an empty entry for a manual stop whose power we don't know.
@@ -173,7 +176,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
           : undefined,
       );
     }
-    const waypoints = dir.split(";").map((part, i): Place | null => {
+    const waypoints = parts.map((part, i): Place | null => {
       const lngLat = parseLngLat(part);
       if (!lngLat) return null;
       const visit = visitFrom(params, i);
@@ -191,18 +194,20 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
     const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
     if (waypoints.length >= 2) {
       const linked = routeOptionsFrom(params, mode);
-      // a link with another range is about another car: ours says nothing about its battery
-      // (a truck's link has no range to compare)
+      // Another range or size means a different vehicle, even after going Back to this trip.
       const other =
         linked.vehicle &&
         (linked.vehicle !== options.vehicle ||
-          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm));
+          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm) ||
+          (linked.truckHeightM !== undefined && linked.truckHeightM !== options.truckHeightM) ||
+          (linked.truckWeightT !== undefined && linked.truckWeightT !== options.truckWeightT));
       return {
         ...initialState,
         view: "directions",
         waypoints,
         mode,
         options: { ...options, ...(other ? anyVehicle(options.vehicle) : {}), ...linked },
+        beforeTour: { options, transitTime: initialState.transitTime, linked: true },
         transitTime: transitTimeFrom(params),
         ...outingFrom(params, mode),
       };
@@ -348,6 +353,7 @@ export function urlFromState(state: AppState): string {
     "dir",
     "mode",
     "names",
+    "nameEsc",
     "chg",
     "chgKw",
     "stay",
@@ -402,7 +408,10 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
         )
         .join(";"),
     );
-    params.set("names", trip.map((w) => (w && !w.isMyLocation ? w.name : "")).join("|"));
+    setTripNames(
+      params,
+      trip.map((w) => (w && !w.isMyLocation ? w.name : "")),
+    );
     const charging = trip.flatMap((w, i) =>
       w?.category === "amenity=charging_station" && i > 0 && i < trip.length - 1 ? [i] : [],
     );
@@ -444,6 +453,8 @@ export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
   overTrip?: true;
+  /** Keep the local file when returning from a card, without copying it into history. */
+  gpxPreview?: true;
   details?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
@@ -464,9 +475,10 @@ export interface HistorySnapshot {
   outing?: AppState["outing"];
   /** Over the trip somebody is on: which one, the device keeps (transit/followed.ts). */
   following?: true;
-  /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
+  /** Going Back to a shared or pinned trip or a Tour must keep its options on that trip. */
   beforeTour?: AppState["beforeTour"];
-  addPlace?: AppState["addPlace"];
+  /** Only the key: a draft is private and a request may finish after we leave this entry. */
+  addPlaceForm?: { page: number; form: number };
   atSharing?: number;
 }
 
@@ -480,6 +492,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     reachMinutes: state.reachMinutes,
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
+  if (state.gpxPreview) snap.gpxPreview = true;
   if (state.place) snap.place = state.place;
   if (["place", "category", "reach"].includes(state.view) && state.overTrip) {
     snap.overTrip = true;
@@ -502,9 +515,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
-    // a note on its way: back here later, its answer went to the page of then
-    const { sending: _sending, ...addPlace } = state.addPlace;
-    snap.addPlace = addPlace;
+    snap.addPlaceForm = { page: performance.timeOrigin, form: state.addPlace.form };
   }
   return snap;
 }

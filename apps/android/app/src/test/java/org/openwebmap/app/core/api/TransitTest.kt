@@ -11,10 +11,12 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.time.Instant
+import java.time.LocalDate
 
 /** Ports apps/web/src/transit/motis.test.ts (the fixtures are the web app's). */
 class TransitTest {
@@ -431,18 +433,23 @@ class TransitTest {
             val long = request.query.toMap()["maxPreTransitTime"] == "2700"
             if (long) ok(fixture("transit/plan-koeln-duesseldorf.json")) else ok("""{"itineraries":[],"direct":[]}""")
         }
-        val plan = TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+        val trip = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), filters = TransitFilters(excludedModes = setOf(VehicleKind.BUS)))
+        val api = TransitApi(http) { "en" }
+        val plan = api.plan(trip)
         assertEquals(2, http.to("/api/transit/v6/plan").size)
         assertEquals(3, plan.itineraries.size)
         assertTrue(plan.laterCursor!!.startsWith("long:LATER|"))
         // the page after it is asked with the long walks, and so is the one after that
-        val api = TransitApi(http) { "en" }
-        val second = api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = plan.laterCursor))
+        val second = api.plan(trip.copy(cursor = plan.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
         assertTrue(second.laterCursor!!.startsWith("long:LATER|"))
         assertTrue(second.earlierCursor!!.startsWith("long:EARLIER|"))
-        api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = second.laterCursor))
+        api.plan(trip.copy(cursor = second.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
+        for (request in http.requests) {
+            val modes = request.query.toMap().getValue("transitModes")
+            assertTrue("REGIONAL_RAIL" in modes && "BUS" !in modes && "COACH" !in modes)
+        }
         // … while the pages of an ordinary plan keep their cursors as they come
         val server = FakeHttp()
         server.on("/api/transit/v6/plan") { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
@@ -644,7 +651,7 @@ class TransitTest {
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
-        api.board(at, BoardQuery())
+        api.board(Place("stop", "Stop", at), BoardQuery())
         assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
         // only a page of the server itself is linked
         api.directRentals(at, at)
@@ -774,12 +781,37 @@ class TransitTest {
     }
 
     @Test
+    fun `knows from which day on a timetable is missing`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(9.19, 45.46)
+        val day = LocalDate.parse("2027-01-01")
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""") }
+        val stop = Place("stop", "Duomo", at)
+        assertEquals(NoTimetable(day, partly = true), api.board(stop, BoardQuery()).noTimetable)
+        // a day this app can't read costs only the note
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"soon"}}""") }
+        assertNull(api.board(stop, BoardQuery()).noTimetable)
+        // a station whose own stops have none, but trains further out
+        val trains = fixture("transit/stoptimes-koeln-hbf.json")
+        http.on("/api/transit/v6/stoptimes") {
+            ok(if ("radius" to "150" in it.query) """{"stopTimes":[],"noTimetable":{"from":"2027-01-01"}}""" else trains)
+        }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
+        assertEquals(NoTimetable(day, partly = true), api.board(station, BoardQuery()).noTimetable)
+        // a trip: the second question, with long walks, has the same
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""") }
+        assertEquals(NoTimetable(day), api.plan(TransitQuery(at, at)).noTimetable)
+    }
+
+    @Test
     fun `asks for a board's kind, time and arrivals`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
         val api = TransitApi(http) { "de" }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
         suspend fun asked(query: BoardQuery): Map<String, String> {
-            assertEquals(8, api.board(LngLat(6.9589, 50.9432), query).size)
+            assertEquals(8, api.board(station, query).rows.size)
             return http.to("/api/transit/v6/stoptimes").last().query.toMap()
         }
         val plain = mapOf("center" to "50.943200,6.958900", "radius" to "150", "n" to "60", "language" to "de")
@@ -791,6 +823,48 @@ class TransitTest {
         // each kind is asked for by the modes that make it
         for ((kind, modes) in MODES_OF) assertEquals(setOf(kind), modes.split(",").map(::vehicleKind).toSet())
         assertEquals(VehicleKind.entries.toSet(), MODES_OF.keys)
+    }
+
+    @Test
+    fun `a station can find its platforms further out without picking up other stops`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Dublin Connolly", LngLat(-6.2471357, 53.3527247), category = "railway=station")
+        val path = "/api/transit/v6/stoptimes"
+        val local = """{"stopTimes":[]}"""
+        val trains = """{"stopTimes":[
+            {"mode":"REGIONAL_RAIL","place":{"name":"Connolly","arrival":"2026-11-20T17:55:00Z"}},
+            {"mode":"BUS","place":{"name":"Connolly"}},
+            {"mode":"SUBURBAN","place":{"name":"Dublin Pearse"}}]}"""
+        http.on(path) { ok(if (it.query.toMap()["radius"] == "150") local else trains) }
+        val query = BoardQuery(arrivals = true, time = ms("2026-11-20T17:50:00Z"), n = 150)
+        val board = api.board(station, query)
+        assertEquals(ms("2026-11-20T17:55:00Z"), board.rows.single().expected)
+        val (near, further) = http.requests.map { it.query.toMap() }
+        assertEquals("150", near["radius"])
+        assertEquals(near + mapOf("radius" to "250", "mode" to MODES_OF.getValue(VehicleKind.TRAIN)), further)
+        http.requests.clear()
+        for (other in listOf("highway=bus_stop", "railway=stop", "railway=tram_stop", "public_transport=station")) {
+            assertTrue(api.board(station.copy(category = other), query).rows.isEmpty())
+        }
+        assertTrue(api.board(station, query.copy(kind = VehicleKind.BUS)).rows.isEmpty())
+        assertEquals(List(5) { "150" }, http.requests.map { it.query.toMap()["radius"] })
+    }
+
+    @Test
+    fun `a station building keeps the local board if looking further fails`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Central", LngLat(2.0, 48.0), category = "building=train_station")
+        http.on("/api/transit/v6/stoptimes") {
+            if (it.query.toMap()["radius"] == "150") ok("""{"stopTimes":[{"mode":"BUS","displayName":"42"}]}""")
+            else HttpResponse(503, "")
+        }
+        assertEquals("42", api.board(station, BoardQuery()).rows.single().line)
+        assertEquals(2, http.requests.size)
+        // After the card has found trains, let it keep its previous board and show the error.
+        val refresh = runCatching { api.board(station, BoardQuery(wider = true)) }
+        assertTrue(refresh.exceptionOrNull() is TransitException)
     }
 
     @Test

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cumulative, distanceM, type LngLat, lineLength } from "../lib/geo.ts";
+import { missedStops } from "./missedStops.ts";
 import {
   fetchRouteDetails,
   laneIcon,
-  missedStops,
   type SpeedLimitSpan,
   signalPositions,
   speedLimitAt,

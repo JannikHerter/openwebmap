@@ -1,15 +1,22 @@
-import { REGION_BOX, REGION_CODES, ROAD_ROUTE_LIMIT_M } from "./region.ts";
+import { REGION_BOX, REGION_CODES, REGION_ISLANDS, ROAD_ROUTE_LIMIT_M } from "./region.ts";
 
 /**
  * What the server has data for: `/tiles/region.json`, written with the tiles (`region_json` in
  * scripts/data/regions.sh), so a server can add countries without an update of the apps. Until
  * it is there (the first start, an older server), the values the app was built with count.
  */
+export type RegionBox = readonly [west: number, south: number, east: number, north: number];
+
 export interface ServedRegion {
   /** ISO codes in lower case: the countries with roads, places and addresses. */
   countries: readonly string[];
-  /** West, south, east, north: where the detailed map is. It has more than the countries. */
-  bounds: readonly [number, number, number, number];
+  /** Where the detailed map is, without the islands. It has more than the countries. */
+  bounds: RegionBox;
+  /**
+   * The same for islands far from the rest (the Canaries, the Azores …): a box each, not one around
+   * everything, which would be half ocean. Apps from before 2027 only know `bounds`.
+   */
+  islands: readonly RegionBox[];
   /** The longest car trip the router accepts: the sum of the straight lines between the stops. */
   roadLimitM: number;
 }
@@ -19,30 +26,56 @@ export const REGION_PATH = "/tiles/region.json";
 export const BUILT_IN_REGION: ServedRegion = {
   countries: REGION_CODES,
   bounds: REGION_BOX,
+  islands: REGION_ISLANDS,
   roadLimitM: ROAD_ROUTE_LIMIT_M,
 };
+
+/** Every box with the detailed map, the large one first. */
+export const regionBoxes = ({ bounds, islands }: ServedRegion): readonly RegionBox[] => [
+  bounds,
+  ...islands,
+];
+
+/** The box around all of them: mostly sea between the islands. */
+export function aroundRegion(region: ServedRegion): RegionBox {
+  const side = (i: 0 | 1 | 2 | 3) => regionBoxes(region).map((box) => box[i]);
+  return [Math.min(...side(0)), Math.min(...side(1)), Math.max(...side(2)), Math.max(...side(3))];
+}
+
+/** Whether a point has the detailed map around it, or is at most `margin` degrees beyond a box. */
+export const inRegion = (region: ServedRegion, lon: number, lat: number, margin = 0): boolean =>
+  regionBoxes(region).some(
+    ([w, s, e, n]) =>
+      lon >= w - margin && lon <= e + margin && lat >= s - margin && lat <= n + margin,
+  );
+
+function isBox(box: unknown): box is RegionBox {
+  if (!Array.isArray(box) || box.length !== 4) return false;
+  if (!box.every((x) => typeof x === "number" && Number.isFinite(x))) return false;
+  const [w, s, e, n] = box as [number, number, number, number];
+  return -180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90;
+}
 
 /** The file's content, if it makes sense. Fields it has beyond these are for later versions. */
 export function parseRegion(json: unknown): ServedRegion | undefined {
   if (typeof json !== "object" || json === null) return undefined;
-  const { countries, bounds, roadLimitM } = json as Record<string, unknown>;
+  // (a server's data from before the islands has no such field)
+  const { countries, bounds, islands = [], roadLimitM } = json as Record<string, unknown>;
   if (
     !Array.isArray(countries) ||
     !countries.length ||
     !countries.every((c) => typeof c === "string" && /^[a-z]{2}$/.test(c)) ||
-    !Array.isArray(bounds) ||
-    bounds.length !== 4 ||
-    !bounds.every((x) => typeof x === "number" && Number.isFinite(x)) ||
+    !isBox(bounds) ||
+    !Array.isArray(islands) ||
+    !islands.every(isBox) ||
     typeof roadLimitM !== "number" ||
     !(roadLimitM > 0 && Number.isFinite(roadLimitM))
   )
     return undefined;
-  const [w, s, e, n] = bounds as [number, number, number, number];
-  if (!(-180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90)) return undefined;
-  return { countries: countries as string[], bounds: [w, s, e, n], roadLimitM };
+  return { countries: countries as string[], bounds, islands, roadLimitM };
 }
 
 export const sameRegion = (a: ServedRegion, b: ServedRegion) =>
   a.countries.join() === b.countries.join() &&
-  a.bounds.join() === b.bounds.join() &&
+  JSON.stringify(regionBoxes(a)) === JSON.stringify(regionBoxes(b)) &&
   a.roadLimitM === b.roadLimitM;

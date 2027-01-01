@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parsePlaces } from "../importer/geojson.ts";
 import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
 import type { Place } from "../search/photon.ts";
+import { withUndone } from "./lists.ts";
 import {
   MAX_SAVED,
   namesOnePlace,
@@ -18,6 +19,37 @@ import {
 
 const dom: Place = { id: "w1", name: "Kölner Dom", lngLat: [6.958, 50.941] };
 const office: Place = { id: "n2", name: "Office", lngLat: [6.9, 50.9] };
+
+describe("a saved OSM place", () => {
+  const link: SavedPlace = { ...dom, osm: { type: "way", id: 1 }, note: "Meet here" };
+  const search = { ...link, id: "W1", note: "Other note" };
+  const pin = { ...dom, id: "pin:6.958,50.941" };
+
+  it("keeps its stored id on save and when a pin resolves to it", () => {
+    const saved = [link];
+    expect(withSaved(saved, search)).toBe(saved);
+    expect(withResolved([link, { ...pin, list: "Trip" }], pin.id, search)).toEqual([
+      { ...link, list: "Trip" },
+    ]);
+    expect(withResolved(saved, link.id, search)).toBe(saved);
+  });
+
+  it("keeps old duplicates separately editable", () => {
+    expect(withOwnLabel([link, search], search, "Tower")).toEqual([
+      link,
+      { ...search, ownLabel: "Tower" },
+    ]);
+    expect(withUndone([link], [link, search], [link])).toEqual([link, search]);
+  });
+
+  it("stays distinct from a pin or a node with the same number at the same spot", () => {
+    const node: Place = { ...dom, id: "N1", osm: { type: "node", id: 1 } };
+    expect(withSaved([link], node)).toEqual([node, link]);
+    expect(withSaved([link], pin)).toEqual([pin, link]);
+    const kiosk = { ...pin, id: "poi:Kiosk", name: "Kiosk" };
+    expect(withSaved([pin], kiosk)).toEqual([kiosk, pin]);
+  });
+});
 
 describe("withLabel", () => {
   it("saves the place, keeps one home and takes the label back on a second tap", () => {

@@ -18,7 +18,7 @@
 }
 .live-trip .trip-fails > svg {
   flex: none;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .leg-stop mark {
   margin-inline: -2px;

@@ -1,5 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type LatLon, nearDistanceM } from "./geo.ts";
+import { routerUrl } from "./router-url.ts";
 import { type CompactExpansion, ExpansionTree, parseExpansion, withNewWays } from "./tree.ts";
 
 /**
@@ -58,12 +59,13 @@ export class Limiter {
 
 export class Valhalla {
   private readonly opts: ValhallaOptions;
-  private readonly fetch: typeof fetch;
+  private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   private readonly limiter: Limiter;
 
   constructor(opts: ValhallaOptions, limiter = new Limiter(8)) {
     this.opts = opts;
-    this.fetch = opts.fetch ?? fetch;
+    this.fetch =
+      opts.fetch ?? (async (url, init) => fetch(await routerUrl(url, init.signal), init));
     this.limiter = limiter;
   }
 

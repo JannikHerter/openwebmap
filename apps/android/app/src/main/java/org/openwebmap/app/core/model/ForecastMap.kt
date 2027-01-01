@@ -100,7 +100,11 @@ private fun HourValues.valueIn(x: Int, y: Int): ForecastValue? {
     if (field == ForecastField.TEMPERATURE) return ForecastValue(index - 100)
     val speed = index - 1
     if (direction == null || speed == 0) return ForecastValue(speed)
-    val from = direction.at(x * direction.width / values.width, y * direction.height / values.height)
+    // Each direction covers a square of 4 × 4 pixels. Only the last row can be short.
+    val side = values.width.toDouble() / direction.width
+    val row = (y / side).toInt()
+    if (row >= direction.height) return ForecastValue(speed)
+    val from = direction.at((x / side).toInt(), row)
     return ForecastValue(speed, if (from == 0) null else (from - 1) * 10)
 }
 

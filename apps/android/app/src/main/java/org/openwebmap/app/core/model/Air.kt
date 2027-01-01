@@ -16,6 +16,9 @@ const val AIR_LEVEL_COUNT = 5
 /** UBA's index colours, very good to very poor (web: air.ts AIR_COLORS, styles.css `.air-0` …). */
 val AIR_COLORS = listOf("#50ccaa", "#50f0e6", "#f0e641", "#ff5050", "#960032")
 
+/** Indicative PM2.5 only, separate from the five index colours. */
+const val AIR_SENSOR_COLOR = "#805ad5"
+
 /** A reading older than this is drawn faded (Belgium's come about two hours late). */
 const val AIR_OLD_MS = 2 * 3_600_000L
 
@@ -29,7 +32,10 @@ fun isOldReading(s: AirStation, nowMs: Long): Boolean = epochMs(s.measuredAt)?.l
  * it is drawn on top where dots overlap.
  */
 fun mapAirStations(stations: List<AirStation>): List<AirStation> =
-    stations.filter { it.index in 0 until AIR_LEVEL_COUNT && it.lon.isFinite() && it.lat.isFinite() }.sortedBy { it.index }
+    stations.filter {
+        val valid = if (it.monitorId != null) it.monitorId > 0 && it.index == null else it.index != null && it.index in 0 until AIR_LEVEL_COUNT
+        valid && it.lon.isFinite() && it.lat.isFinite()
+    }.sortedBy { it.index }
 
 /** The newest reading's time, for the legend's "Latest reading 14:00". */
 fun newestReading(stations: List<AirStation>): String? = stations.maxOfOrNull { it.measuredAt }?.takeIf { it.isNotEmpty() }
@@ -45,6 +51,7 @@ fun airState(stations: List<AirStation>?, failed: Boolean, view: BBox?, center: 
     if (stations == null) return if (failed) LayerState.Failed else LayerState.Loading
     if (view == null) return null
     if (stations.none { view.contains(LngLat(it.lon, it.lat)) }) {
+        if (failed) return LayerState.Failed
         return if (stations.any { distanceM(center, LngLat(it.lon, it.lat)) < NO_STATIONS_M }) LayerState.Empty else LayerState.NotHere
     }
     val newest = newestReading(stations) ?: return null
