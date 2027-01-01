@@ -155,7 +155,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **"Were you at the bakery?"** Without a position the app can't always tell whether the car was at
   a stop, so it asks, on the phone, aloud and in Android Auto (from car API 5), and keeps the stop in
   the trip until the driver answers, is at the stop or at a later one, or arrives
-  (`core/nav/StopsInDoubt.kt`; the same in the web app's `nav/stopsInDoubt.ts`). It asks in two cases:
+  (`core/nav/StopsInDoubt.kt`; the same in the web app's `nav/stopsInDoubt.ts` and the shared rules'
+  `owm-core/src/nav/doubt.rs`). It asks in two cases:
   - The route has the stop behind it, but no position was within 100 m of it along the route, and the
     car may have got there directly: the way there passes the same spot (within 40 m), or the way by
     the stop is at least 1.5 times as long as the straight line. On a route that leads on past the

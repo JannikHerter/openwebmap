@@ -1,18 +1,9 @@
 /* The preview of a saved map (CoverageDialog.tsx). Loaded with it, not at the start. */
 .offline-coverage {
   padding: 0;
-  border: 0;
-  border-radius: var(--radius);
   inline-size: min(760px, 94vw);
   max-inline-size: 94vw;
   max-block-size: 94dvh;
-  color: var(--fg);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-}
-
-.offline-coverage::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .offline-coverage header {

@@ -1,8 +1,8 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { type App, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
-import { driveRoutes } from "../test/drive.ts";
+import { type App, type AppOptions, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import { breakRules, driveRoutes } from "../test/drive.ts";
 import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
 
 /** Metres east of home along one straight street (and north of its middle). */
@@ -24,16 +24,20 @@ const tripTo = (bakery: number, side: number) => ({
   summary: { length: (2 * bakery + 10) / 1000, time: 217 },
 });
 
-async function startAt(m: number, bakery = 1500, side = 0) {
+async function startAt(
+  m: number,
+  { bakery = 1500, side = 0, ...given }: { bakery?: number; side?: number } & AppOptions = {},
+) {
   const trip = tripTo(bakery, side);
   const dir = [0, bakery, -10].map((stop) => at(stop).join(",")).join(";");
   const app = await openApp(`/?dir=${dir}&names=Home|Bakery|Home&mode=auto`, {
     position: at(m),
+    ...given,
     routes: {
       ...driveRoutes,
       "/api/route/route": { trip },
       "/api/route/trace_attributes": {
-        shape: encodePolyline([at(0), at(1500), at(-10)], 6),
+        shape: encodePolyline([at(0), at(bakery), at(-10)], 6),
         edges: [
           {
             begin_shape_index: 1,
@@ -105,9 +109,17 @@ test("a stop reached before losing GPS stays behind on the next reroute", async 
   ]);
 });
 
+test("the same when the shared rules fail before they know which way the car goes", async () => {
+  const app = await startAt(800, { stored: { sharedNavigationRules: true } });
+  const failed = await breakRules();
+  for (const m of [800, 770, 740]) await app.device.move(at(m), { accuracy: 8 });
+  expect(failed).toHaveBeenCalledOnce();
+  expect(left(app)).toBe("750 m");
+});
+
 test("after kilometres without a position the car is still on the way out", async () => {
   // GPS puts the car on the side of the way back
-  const app = await startAt(0, 12_000, 3);
+  const app = await startAt(0, { bakery: 12_000, side: 3 });
   for (const m of [20, 40, 10_000]) await app.device.move(at(m, 4), { accuracy: 8 });
   expect(left(app)).toBe("14 km");
   for (const m of [10_020, 10_040]) await app.device.move(at(m, 4), { accuracy: 8 });
@@ -120,8 +132,8 @@ const reachedBakery = "Stop reached: Bakery";
 const asksNothing = () => expect(screen.queryByText(question)).toBeNull();
 
 /** Seen 40 m from home, then 9 km out on the way back: it may have turned round before the bakery. */
-async function backWithoutPosition() {
-  const app = await startAt(0, 12_000);
+async function backWithoutPosition(given: AppOptions = {}) {
+  const app = await startAt(0, { bakery: 12_000, ...given });
   for (const m of [20, 40, 9000]) await app.device.move(at(m), { accuracy: 8 });
   asksNothing();
   for (const m of [8980, 8960]) await app.device.move(at(m), { accuracy: 8 });
@@ -146,6 +158,18 @@ test("a stop on the way out, passed without a position, counts when the driver w
   const stops = await stopsAskedLast(app);
   expect(stops).toHaveLength(2);
   expect(stops[1]?.[0]).toBeCloseTo(at(-10)[0], 5);
+});
+
+test("the question stays when the shared rules fail on the way", async () => {
+  const app = await backWithoutPosition({ stored: { sharedNavigationRules: true } });
+  const failed = await breakRules();
+  await app.device.move(at(8940), { accuracy: 8 });
+  expect(failed).toHaveBeenCalledOnce();
+  await app.device.move(at(8920), { accuracy: 8 });
+  await click(screen.getByRole("button", { name: "Yes" }));
+  asksNothing();
+  expect(left(app)).toBe("8.9 km");
+  expect(await askedRouter(app)).toHaveLength(app.routesAsked);
 });
 
 test("a stop the driver was not at yet gets a new route", async () => {
@@ -217,7 +241,7 @@ test("a gap too short to have been at the stop asks nothing", async () => {
 });
 
 test("with few positions the car goes on from the stop it was at", async () => {
-  const app = await startAt(9800, 12_000);
+  const app = await startAt(9800, { bakery: 12_000 });
   // (the way out, once the car moves)
   for (const m of [9820, 12_000, 11_400, 11_380]) await app.device.move(at(m), { accuracy: 8 });
   expect(left(app)).toBe("11 km");

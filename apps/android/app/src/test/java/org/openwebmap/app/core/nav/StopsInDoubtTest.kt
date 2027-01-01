@@ -8,7 +8,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
-import org.openwebmap.app.core.model.Place
 
 class StopsInDoubtTest {
     /** Metres east and north of a place in Cologne. */
@@ -87,8 +86,7 @@ class StopsInDoubtTest {
     @Test
     fun `the stops the car had the time to be at, in their order`() {
         fun gap(ms: Long) = Gap(at(0), at(1000), ms)
-        val stops = listOf(5000, 8000).map { Place(id = "N$it", name = "Stop", lngLat = at(it)) }
-        assertEquals(0, visitable(null, stops))
+        val stops = listOf(at(5000), at(8000))
         assertEquals(0, visitable(gap(100_000), stops))
         assertEquals(1, visitable(gap(200_000), stops))
         assertEquals(2, visitable(gap(310_000), stops))

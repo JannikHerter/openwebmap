@@ -8,16 +8,11 @@
   inset-block: 12px auto;
   inset-inline: calc(var(--panel-width) + 24px) 12px;
   margin: 0;
-  border: none;
-  border-radius: var(--radius);
   padding: 0;
   width: auto;
   max-width: none;
   max-height: calc(100dvh - 24px);
   overflow: hidden;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
 }
 
 .street-dialog[open] {

@@ -392,8 +392,11 @@ export type Action =
   | { type: "lookedUp"; id: string }
   /** While navigating: a new trip from here, keeping the current route until the new one is in. */
   | { type: "reroute"; waypoints: Array<Place | null> }
-  /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
-  | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route }
+  /**
+   * While navigating: switch to a route already looked up (from here, with the traffic of now), or
+   * back to the one `among` those it was chosen from.
+   */
+  | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route; among?: Route[] }
   /**
    * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
    * departures from now). `here`: a fresh position for the stops at "my location".
@@ -556,6 +559,8 @@ function clearRoutes(state: AppState): AppState {
     atSharing: _at,
     destinationQuery: _query,
     rentals: _rentals,
+    // (without its route there is something to ask the router again)
+    takenRoute: _taken,
     ...rest
   } = state;
   return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
@@ -1278,13 +1283,19 @@ export function reducer(state: AppState, action: Action): AppState {
         transitBusy: action.busy,
       };
     case "reroute":
-      return { ...state, waypoints: action.waypoints, routeStatus: "loading" };
+      return {
+        ...state,
+        waypoints: action.waypoints,
+        routeStatus: "loading",
+        // asked also from exactly where the route began
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
     case "takeRoute": {
       const next: AppState = {
         ...state,
         waypoints: action.waypoints,
-        routes: [action.route],
-        selectedRoute: 0,
+        routes: action.among ?? [action.route],
+        selectedRoute: action.among?.indexOf(action.route) ?? 0,
         routeStatus: "ready",
       };
       return { ...next, takenRoute: routeRequestKey(next) };

@@ -6,7 +6,6 @@ import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
-import org.openwebmap.app.core.model.Place
 import kotlin.math.max
 import kotlin.math.min
 
@@ -98,16 +97,15 @@ fun signalAt(before: Signal?, at: LngLat, ms: Long): Signal {
 }
 
 /** How many of these next stops the car may have been at, one after the other, in the gap. */
-fun visitable(gap: Gap?, stops: List<Place>): Int {
-    if (gap == null) return 0
+fun visitable(gap: Gap, stops: List<LngLat>): Int {
     val reachM = gap.ms / 1000.0 * MAX_MPS
     var at = gap.from
     var m = 0.0
     var n = 0
     for (stop in stops) {
-        m += distanceM(at, stop.lngLat)
-        if (m + distanceM(stop.lngLat, gap.to) > reachM) break
-        at = stop.lngLat
+        m += distanceM(at, stop)
+        if (m + distanceM(stop, gap.to) > reachM) break
+        at = stop
         n++
     }
     return n
