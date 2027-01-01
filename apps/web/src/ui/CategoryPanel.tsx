@@ -1737,7 +1737,7 @@ export function CategoryPanel() {
                     {drive != null ? (
                       <>
                         {" · "}
-                        <span className="drive-time">
+                        <span style={{ whiteSpace: "nowrap" }}>
                           {t("legCarMin", { min: Math.max(1, Math.round(drive / 60)) })}
                         </span>
                       </>
