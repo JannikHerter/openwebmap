@@ -4871,6 +4871,32 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun backFromALaterConnectionKeepsItInView() {
+        clock("17:45")
+        val link = "https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&names=Köln%20Hbf%7CDüsseldorf%20Hbf&mode=transit"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("itinerary-2")
+        fakeHttp().changePlan = { it.replace("2026-11-20T", "2026-11-21T") }
+        tap("itinerary-later")
+        waitForTag("itinerary-5")
+        fun inspect(tag: String) {
+            val row = scrollToInSheet(tag)
+            val before = top(tag)
+            row.performClick()
+            waitForTag("transitTripPanel")
+            pressBack()
+            waitForTag(tag)
+            row.assertIsDisplayed()
+            assertEquals(before, top(tag), 1f)
+        }
+        inspect("itinerary-4")
+        // The options above the list close when the next connection opens.
+        tap("optionsChip")
+        waitForTag("regionalOnly")
+        inspect("itinerary-5")
+    }
+
+    @Test
     fun aFailedPageCanBeRetriedWithoutLosingConnections() {
         launch()
         val model = vm()

@@ -180,7 +180,13 @@ import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
 
 @Composable
-internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, requestLocation: () -> Unit) {
+internal fun DirectionsPanel(
+    vm: AppViewModel,
+    ui: UiState,
+    settings: Prefs,
+    requestLocation: () -> Unit,
+    position: TransitListPosition?,
+) {
     if (ui.gpxPreview != null) {
         TrackPreview(vm, ui.gpxPreview)
         return
@@ -200,7 +206,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
         if (card != null) raiseSheet()
     }
     val sharing = ui.transitSearch?.sharing
-    val scroll = rememberPanelScroll(sharing?.from, listed = sharing != null)
+    val scroll = rememberPanelScroll(position, sharing?.from, listed = sharing != null)
     // While more trips may still come, the phone's sheet is as high as it can get:
     // it would rise with them under a short list, and the map with it.
     val high = if (sharing != null) scroll.panel.fillMaxHeight() else scroll.panel
