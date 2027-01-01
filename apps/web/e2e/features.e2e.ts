@@ -290,6 +290,8 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   const add = bar.getByRole("button", { name: "Add point" });
   await expect(total).toHaveText("0 m");
   if (touch) {
+    // The toolbar used to take taps meant for the home card underneath it.
+    await page.locator(".area-traffic").tap({ trial: true });
     // Sent together: a pause between them would be a long press.
     await Promise.all([finger("touchStart"), finger("touchMove", -60)]);
   } else {
