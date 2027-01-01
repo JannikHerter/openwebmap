@@ -40,7 +40,7 @@ amenity: hospital+healthcare=hospital dentist+healthcare=dentist veterinary clin
 amenity: cinema theatre library police townhall fire_station courthouse university+amenity=college
 amenity: school kindergarten childcare music_school driving_school language_school prison
 amenity: swimming_pool=leisure drinking_water fountain bbq recycling place_of_worship monastery
-amenity: fast_food+amenity=food_court ice_cream+shop=ice_cream nightclub casino+amenity=gambling
+amenity: fast_food+amenity=food_court ice_cream+shop=ice_cream nightclub casino+amenity=gambling+leisure=adult_gaming_centre
 amenity: car_wash car_rental car_sharing bicycle_rental bicycle_parking bicycle_repair_station taxi
 amenity: bus_station ferry_terminal boat_rental vehicle_inspection
 amenity: post_box parcel_locker bureau_de_change marketplace internet_cafe coworking_space
@@ -155,6 +155,8 @@ export const ALSO_TAGGED: Record<string, string> = {
   "amenity=kindergarten": "amenity=childcare",
   "amenity=townhall":
     "building=public building=civic building=government office=government tourism=attraction",
+  // (older Spielhallen)
+  "amenity=casino": "leisure=amusement_arcade",
   "amenity=theatre": "amenity=cinema",
   "amenity=cinema": "amenity=theatre",
   "amenity=clinic": "amenity=hospital",
@@ -163,6 +165,11 @@ export const ALSO_TAGGED: Record<string, string> = {
   "natural=beach": "leisure=beach_resort",
   "tourism=camp_site": "tourism=caravan_site",
   "tourism=museum": "tourism=gallery",
+  // (what OSM tags them today)
+  "amenity=nursing_home": "amenity=social_facility",
+  "historic=monument": "historic=memorial",
+  "shop=watches": "craft=clockmaker craft=watchmaker",
+  "craft=watchmaker": "craft=clockmaker shop=watches",
 };
 
 /**
@@ -263,6 +270,9 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
     words: `hauptbahnhof|centraal station|gare centrale|istasyon|stazione centrale|estación central|estação
       |dworzec główny|hlavní nádraží|hovedbanegård|hovedbanegården|centralstation|centralstationen`,
   },
+  // (a small town's only one is for buses)
+  { tags: ["amenity=bus_station"], words: "stazione|stazioni|estación|estaciones" },
+  { tags: ["aeroway=terminal", "amenity=ferry_terminal"], words: "terminal|terminál" },
   {
     tags: ["highway=bus_stop", "railway=tram_stop", "public_transport=station"],
     words: "durak|duraklar",
@@ -323,6 +333,15 @@ export const RANKING_WORDS: { tags: string[]; words: string }[] = [
     words: "hostal|hostales",
   },
   { tags: ["amenity=veterinary"], words: "vet|vets" },
+  // the apps' words for one kind that are as often tagged as another
+  { tags: ["amenity=kindergarten"], words: "garderie" },
+  { tags: ["amenity=school"], words: "maternelle|école maternelle" },
+  { tags: ["tourism=hostel", "tourism=hotel"], words: "pansiyon|butik otel" },
+  { tags: ["tourism=apartment"], words: "ferienwohnung|ferienwohnungen" },
+  { tags: ["shop=hardware"], words: "bouwmarkt|bouwmarkten" },
+  { tags: ["amenity=restaurant"], words: "churrasqueira" },
+  { tags: ["craft=caterer"], words: "traiteur" },
+  { tags: ["amenity=bar", "amenity=pub"], words: "herna" },
 ];
 
 /**
@@ -471,7 +490,7 @@ export const WORDS: Record<string, string> = {
     fr !Salle de sport|salle de fitness|centre de fitness; tr spor salonları|fitness|gym; ar جيم|نادي رياضي; es !Gimnasio|gimnasios|gym;
     it !Palestra|palestre; pl !Siłownia|siłownie|klub fitness; pt ginásios; cs !Posilovna|posilovny|fitko|fitness;
     da !Fitnesscenter|fitness; sv !Gym|gymmet|träning`,
-  "leisure=sauna": `en saunas; de Saunen|Dampfbad; fr saunas; tr saunalar|hamam; es saunas; it saune; pt saunas; cs sauny; da saunaer; sv bastur|sauna`,
+  "leisure=sauna": `en saunas; de Saunen|Dampfbad; fr saunas; tr saunalar; es saunas; it saune; pt saunas; cs sauny; da saunaer; sv bastur|sauna`,
   "leisure=ice_rink": `en skating rink|ice skating; de Eisbahn|Schlittschuhlaufen|Eishalle; nl ijsbaan|schaatsen; fr patinoires; es patinaje sobre hielo;
     it pattinaggio; pl łyżwy; cs zimní stadion|bruslení; da skøjtehal; sv ishall`,
   "leisure=bowling_alley": `en bowling; de Bowling|Kegelbahn; nl bowlen|bowling; fr bowlings; tr bowling; es !Bolera|bowling; it bowling;
@@ -525,7 +544,7 @@ export const WORDS: Record<string, string> = {
   "amenity=fast_food": `en takeaway food|chippy|fast food restaurants; de !Imbiss|Imbissbude|Pommesbude|Schnellrestaurant; nl !Snackbar|frituur|fastfood|friet; fr fast food|snack; tr büfe|hazır yemek; es fast food; it tavola calda|fast food; pl !Fast food; pt fast food; cs fast food|občerstvení; da grillbar|pølsevogn; sv gatukök|korvkiosk`,
   "amenity=ice_cream": `en !Ice cream parlour|ice cream|gelato|ice cream shop; de !Eisdiele|Eisdielen|Eis|Eissalon; nl ijs|ijssalons|ijsje; fr !Glacier|glaces|glaciers; tr dondurma; ar !مثلجات|بوظة|آيس كريم; es helado|helados|heladerías; it gelato|gelaterie; pl lody|lodziarnie; pt gelado|gelados|gelataria|geladarias; cs zmrzlinárna; da !Isbutik|ismejeri|is; sv !Glassbar|glass|glasskiosk`,
   "amenity=nightclub": `en !Night club|nightclubs|clubs|disco; de !Diskothek|Disco|Nachtclub|Disko|Diskotheken; nl !Nachtclub|discotheek|nachtclubs; fr boîtes de nuit|discothèque|club; tr gece kulüpleri|disko; es discotecas; it discoteche; pl !Klub nocny|dyskoteka|dyskoteki; pt discotecas; cs !Noční klub|diskotéka; da natklubber|diskotek; sv nattklubbar`,
-  "amenity=casino": `en casinos; de Casino|Spielbank; fr casinos; es casinos; it casinò; cs casino; da casino; sv casino`,
+  "amenity=casino": `en casinos; de Casino|Spielbank|Spielhalle|Spielothek; fr casinos; es casinos; it casinò; cs casino; da casino; sv casino`,
   "amenity=car_wash": `en car washes; de !Autowaschanlage|Waschanlage|Waschstraße|Autowäsche; nl autowasstraten|wasstraat; fr !Lavage auto|station de lavage|lavage voiture; tr oto yıkama; ar مغسلة سيارات; es !Lavado de coches|lavadero de coches|autolavado; it autolavaggi; pl myjnia|myjnie; pt lavagem auto|lavagem de carros; cs myčka|myčka aut; da vaskehal|autovask; sv biltvättar`,
   "amenity=car_rental": `en car hire|rent a car; de Mietwagen|Autoverleih; nl auto huren|autoverhuur; fr location voiture|location de voitures; tr rent a car|oto kiralama; ar تأجير سيارات; es !Alquiler de coches|alquiler de vehículos; it autonoleggio|noleggio auto; pl wynajem samochodów; pt !Aluguer de carros|rent a car|aluguer de automóveis; cs autopůjčovna|půjčovna aut; da billeje|biludlejning; sv hyrbil|biluthyrning`,
   "amenity=car_sharing": `en !Car sharing|carsharing; de !Carsharing|Car-Sharing; nl deelauto|deelauto's; fr !Autopartage; tr araç paylaşımı; es !Carsharing|coche compartido; it !Car sharing|carsharing; pl !Carsharing; pt !Partilha de carros|carsharing; cs !Sdílení aut|carsharing; da !Delebil|delebiler; sv !Bilpool|bilpooler`,
@@ -551,7 +570,7 @@ export const WORDS: Record<string, string> = {
   "amenity=coworking_space": `en coworking|coworking spaces; de !Coworking-Space|Coworking; nl !Coworking|flexwerken; fr !Coworking|espaces de coworking; es !Coworking; it !Coworking; pl coworking; cs !Coworking; da coworking; sv !Coworking`,
   "amenity=driving_school": `en driving schools; de Fahrschulen; nl rijscholen; fr auto-écoles; ar !مدرسة تعليم قيادة; es !Autoescuela|autoescuelas; it !Autoscuola|autoscuole; pl nauka jazdy|szkoła jazdy; pt escolas de condução; cs autoškoly; da køreskoler; sv !Körskola|trafikskolor|körskolor`,
   "amenity=courthouse": `en court; de Gerichte|Amtsgericht; nl !Rechtbank; fr palais de justice; es tribunal|juzgados; da !Domhus; sv !Tingsrätt|domstol`,
-  "railway=station": `en !Train station|railway station|train stations|station; de !Bahnhof|Bahnhöfe; nl !Treinstation|station|treinstations; fr !Gare|gares|gare ferroviaire; tr !Tren istasyonu|gar|tren garı; ar !محطة قطار|محطة قطارات; es !Estación de tren|estación de trenes|estaciones de tren; it !Stazione ferroviaria|stazione|stazione dei treni; pl !Dworzec kolejowy|stacja kolejowa|dworzec; pt !Estação de comboios|estação ferroviária|comboios; cs !Vlakové nádraží|nádraží|železniční stanice; da !Togstation|banegård|jernbanestation; sv !Tågstation|järnvägsstation|centralstation`,
+  "railway=station": `en !Train station|railway station|train stations|station; de !Bahnhof|Bahnhöfe; nl !Treinstation|station|treinstations; fr !Gare|gares|gare ferroviaire; tr !Tren istasyonu|gar|tren garı; ar !محطة قطار|محطة قطارات; es !Estación de tren|estación de trenes|estaciones de tren|estación|estaciones; it !Stazione ferroviaria|stazione|stazione dei treni|stazioni; pl !Dworzec kolejowy|stacja kolejowa|dworzec; pt !Estação de comboios|estação ferroviária|comboios; cs !Vlakové nádraží|nádraží|železniční stanice; da !Togstation|banegård|jernbanestation; sv !Tågstation|järnvägsstation|centralstation`,
   "railway=tram_stop": `en !Tram stop|tram stops|tram; de !Straßenbahnhaltestelle|Tramhaltestelle|Straßenbahn; nl !Tramhalte|tramhaltes; fr !Arrêt de tram|station de tram; tr !Tramvay durağı|tramvay; ar !محطة ترام; es !Parada de tranvía|tranvía; it !Fermata del tram|fermata tram; pl !Przystanek tramwajowy|tramwaj; pt !Paragem de elétrico; cs !Tramvajová zastávka|zastávka tramvaje; da !Letbanestation; sv !Spårvagnshållplats|spårvagn`,
   "highway=bus_stop": `en !Bus stop|bus stops; de !Bushaltestelle|Bushaltestellen|Haltestelle; nl !Bushalte|bushaltes; fr !Arrêt de bus|arrêts de bus; tr !Otobüs durağı|otobüs durakları; ar !موقف حافلات|موقف باص; es !Parada de autobús|parada de bus|paradas de autobús; it !Fermata dell'autobus|fermata autobus|fermata bus; pl !Przystanek autobusowy|przystanek|przystanki; pt !Paragem de autocarro|paragens de autocarro; cs !Autobusová zastávka|zastávka autobusu|zastávka; da !Busstoppested|stoppested; sv !Busshållplats|hållplats|busshållplatser`,
   "highway=rest_area": `en rest areas|rest stop; de !Rastplatz|Rastplätze|Autobahnparkplatz; nl !Verzorgingsplaats|rustplaats; fr aires de repos; pl !Miejsce obsługi podróżnych|mop; cs !Odpočívadlo; da rastepladser; sv rastplatser`,
@@ -609,7 +628,7 @@ export const WORDS: Record<string, string> = {
   "shop=tyres": `en !Tyre shop|tyres|tires|tire shop; de !Reifenhändler|Reifen|Reifenservice; nl !Bandenservice|banden|autobanden; fr pneus|pneumatiques; tr !Lastikçi|lastik; ar !إطارات; es !Neumáticos|taller de neumáticos; it gommisti|pneumatici; pl !Opony|wulkanizacja; pt !Pneus; cs !Pneuservis|pneumatiky; da !Dæk|dækcenter; sv däck|däckverkstad`,
   "shop=motorcycle": `en !Motorcycle dealer|motorbike shop; de Motorräder|Motorradgeschäft; nl !Motorzaak; fr !Magasin de motos|concession moto; es tienda de motos; it concessionaria moto`,
   "shop=motorcycle_repair": `en !Motorcycle repair; de Motorradwerkstätten; fr garage moto; es taller de motos; it officina moto`,
-  "shop=bicycle": `en !Bike shop|bicycle repair|bike repair|bike shops; de Fahrradgeschäft|Fahrradwerkstatt|Fahrradläden|Fahrradreparatur; nl fietsenmaker|fietsenwinkel|fietswinkels; fr réparation vélo|magasin de vélo|vélociste; tr !Bisikletçi|bisiklet tamircisi; es tienda de bicis|taller de bicicletas; it ciclista negozio|biciclette|riparazione bici; pl serwis rowerowy|sklep z rowerami; pt oficina de bicicletas; cs !Prodejna kol|servis kol|cykloservis; da cykelbutik|cykelsmed; sv cykelverkstad|cykelbutik`,
+  "shop=bicycle": `en !Bike shop|bicycle repair|bike repair|bike shops; de Fahrradgeschäft|Fahrradwerkstatt|Fahrradläden|Fahrradreparatur; nl fietsenmaker|fietsenwinkel|fietswinkels; fr réparation vélo|magasin de vélo|vélociste; tr !Bisikletçi; es tienda de bicis|taller de bicicletas; it ciclista negozio|biciclette|riparazione bici; pl serwis rowerowy|sklep z rowerami; pt oficina de bicicletas; cs !Prodejna kol|servis kol|cykloservis; da cykelbutik|cykelsmed; sv cykelverkstad|cykelbutik`,
   "shop=books": `en !Bookshop|bookstores|bookshops|bookstore; de !Buchladen|Buchhandlung|Buchläden|Buchhandlungen; nl !Boekhandel|boekenwinkels|boekwinkel; fr librairies; tr kitabevi|kitapçılar; ar !متجر كتب; es librerías; it librerie; pl księgarnie; pt livrarias; cs knihkupectví; da boghandlere; sv !Bokhandel|bokhandlar|bokaffär`,
   "shop=clothes": `en !Clothes shop|clothing|clothes|clothes store|boutique; de !Kleidung|Modegeschäft|Kleidungsgeschäft|Klamotten|Boutique; nl !Kledingwinkel|kleding|kledingwinkels; fr vêtements|magasins de vêtements|boutique de vêtements; tr giyim|butik; ar !ملابس; es tiendas de ropa|ropa; it abbigliamento|negozi di vestiti|vestiti; pl odzież|ubrania|butik; pt lojas de roupa|roupa; cs oblečení|móda; da tøj|tøjbutikker; sv kläder|klädbutik|klädbutiker`,
   "shop=shoes": `en !Shoe shop|shoes|shoe shops; de Schuhladen|Schuhe|Schuhgeschäfte; nl schoenen|schoenenwinkels|schoenwinkel; fr chaussures; tr ayakkabı; ar أحذية; es zapaterías|zapatos; it scarpe|calzature; pl buty|obuwie; pt sapatos; cs boty|obuv; da sko|skoforretning; sv skor|skobutik`,

@@ -1,6 +1,8 @@
+import type { ChargeLocation } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { describe, expect, it, vi } from "vitest";
-import { type LngLat, snapToLine } from "../lib/geo.ts";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import * as charging from "../charging/charging.ts";
+import { type LngLat, lineLength, snapToLine } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import * as photon from "../search/photon.ts";
 import {
@@ -10,6 +12,7 @@ import {
   lineToSend,
   namedStopsAhead,
   samplePoints,
+  searchAlongRoute,
 } from "./alongRoute.ts";
 import { findDetours, groupAlong } from "./detours.ts";
 import type { Maneuver, RouteOptions } from "./valhalla.ts";
@@ -94,6 +97,74 @@ describe("search along the route", () => {
     const near = decodePolyline(sent.line, 5) as LngLat[];
     for (const p of long.filter((_, i) => i % 50 === 0))
       expect(snapToLine(near, p)?.distanceM).toBeLessThanOrEqual(sent.offM * 1.5);
+  });
+});
+
+describe("charging along the route", () => {
+  const query = { osmTags: ["amenity:charging_station"] };
+  const station = (id: string, lat: number): ChargeLocation => ({
+    id,
+    name: id,
+    lngLat: [7, lat],
+    source: "bnetza",
+    connectors: [],
+  });
+
+  it("searches long stretches once each and lists the closest sites across the whole trip", async () => {
+    const far: LngLat[] = [
+      [7, 45],
+      [7, 50],
+    ];
+    const index = vi
+      .spyOn(photon, "placesAlong")
+      .mockResolvedValue({ places: [], total: 0, complete: true });
+    const feed = vi.spyOn(charging, "fetchChargingAlong").mockImplementation(async (points) => {
+      const start = points[0]?.[1] === 45;
+      const sites = start
+        ? Array.from({ length: 60 }, (_, i) => station(String(i), 45.01 + i * 0.001))
+        : [station("Last", 50)];
+      return { locations: [...sites, station("Shared", 47.55)], fetched: {} };
+    });
+    onTestFinished(() => {
+      index.mockRestore();
+      feed.mockRestore();
+    });
+    const answer = await searchAlongRoute(far, query);
+    const parts = feed.mock.calls.map(([points]) => points);
+    expect(index).toHaveBeenCalledTimes(1);
+    expect(parts).toHaveLength(18);
+    expect(parts.every((part) => part.length <= 2000 && lineLength(part) <= 300_000)).toBe(true);
+    expect(parts.slice(1).map((part) => part[0])).toEqual(parts.slice(0, -1).map((p) => p.at(-1)));
+    expect(answer.total).toBe(62);
+    expect(answer.complete).toBe(true);
+    expect(answer.places).toHaveLength(40);
+    expect(answer.places.at(-1)?.name).toBe("Last");
+    expect(answer.places.filter((p) => p.name === "Shared")).toHaveLength(1);
+    expect(answer.places).toEqual(answer.places.toSorted((a, b) => a.alongM - b.alongM));
+  });
+
+  it("keeps a working source on partial failure, and never adds sites to a filtered search", async () => {
+    const index = vi.spyOn(photon, "placesAlong").mockResolvedValue({
+      places: [place("Mapped", [7, 50.1])],
+      total: 1,
+      complete: true,
+    });
+    const feed = vi.spyOn(charging, "fetchChargingAlong").mockRejectedValue(new Error("offline"));
+    onTestFinished(() => {
+      index.mockRestore();
+      feed.mockRestore();
+    });
+    const mapped = await searchAlongRoute(line, query);
+    expect(mapped.places.map((p) => p.name)).toEqual(["Mapped"]);
+    expect(mapped.complete).toBe(false);
+    await searchAlongRoute(line, { ...query, extra: ["fee:no"] });
+    await searchAlongRoute(line, { name: "Hub" });
+    expect(feed).toHaveBeenCalledTimes(1);
+    feed.mockResolvedValue({ locations: [station("Extra", 50.15)], fetched: {} });
+    index.mockRejectedValue(new Error("unavailable"));
+    const extra = await searchAlongRoute(line, query);
+    expect(extra.places.map((p) => p.name)).toEqual(["Extra"]);
+    expect(extra.complete).toBe(false);
   });
 });
 

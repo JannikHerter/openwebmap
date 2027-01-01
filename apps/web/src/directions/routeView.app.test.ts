@@ -124,12 +124,20 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
   await waitFor(async () => expect(await limits()).toContain(1));
 });
 
-test.each<[string, string, Straight["lines"], RegExp]>([
+test.each<[string, string, Straight["lines"], RegExp, string]>([
   [
     "stops short of the destination",
     HIKE,
     [[VALLEY, TURN]],
     /^The route ends 1\.5 km from the destination\. .*harder than your hiking limit allows/,
+    "The route ends 1.5 km from the destination.",
+  ],
+  [
+    "has a larger gap at the start",
+    HIKE,
+    [[[11.02, 47.44], TURN]],
+    /^The route starts .* from your start\./,
+    "The route ends 1.5 km from the destination.",
   ],
   [
     // there and back: the destination is reached, but not the summit
@@ -140,10 +148,15 @@ test.each<[string, string, Straight["lines"], RegExp]>([
       [TURN, VALLEY],
     ],
     /^The route passes 1\.5 km from stop 1\. .*harder than your hiking limit allows/,
+    "You have arrived.",
   ],
-])("a hike that %s says so", async (_, url, lines, text) => {
+])("a hike that %s says so", async (_, url, lines, text, end) => {
   const app = await openApp(`${url}&sac=1`, { routes: straightRoutes({ lines }) });
   await waitFor(() => expect(app.$(".route-ends-short")?.textContent).toMatch(text));
+  const last = app.$(".maneuvers li:last-child button");
+  expect(last?.querySelector("bdi")?.textContent).toBe(end);
+  await click(last);
+  expect(app.$(".turn-details bdi")?.textContent).toBe(end);
 });
 
 test("guidance ends below the summit without announcing a visit or asking for a rating", async () => {

@@ -227,6 +227,9 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
+# and those that go on but have no trips at all for this long. Shorter ones are holidays and weekends:
+# ten files had none from 30 December 2026 to 3 January 2027
+EMPTY_DAYS = 7
 # and asks for a look at a watched one this many days before (nearly) nothing departs any more: time to
 # find out why there is no new file. Many publishers renew theirs late, so not earlier.
 ENDS_NOW_DAYS = 3
@@ -311,11 +314,17 @@ def realtime(f):
 
 
 NOTED_RT = ("rt_names_trips", "rt_unread")
+# What transit-prepare-feed.py finds in a file and leaves out: a file with many more of it than the day before needs a look.
+# (what is counted, what its new file has then, the report's heading for all of them)
+FOUND = {
+    "misplaced": ("calls at stops in a wrong place", "wrong positions or times", "Stops in a wrong place"),
+    "one-night": ("trips of one night in two service days", "a night's trips twice, or wrong days", "Night trips in two service days"),
+}
 
 
 def noted(st):
     """What stays noted of a feed whatever becomes of its file (look_for_trips, imported)."""
-    return {k: st[k] for k in (*NOTED_RT, "misplaced") if k in st}
+    return {k: st[k] for k in (*NOTED_RT, *FOUND) if k in st}
 
 
 def names_trips(f, state):
@@ -755,6 +764,36 @@ def runs_out(stats, day):
     while i > 0 and stats["trips"][i - 1] < busiest / 2:
         i -= 1
     return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
+
+
+def empty_days(stats, day):
+    """Of a file that goes on after ENDS_SOON_DAYS but has no trips for EMPTY_DAYS (or more) that begin
+    before: the first day without any and the next one with some (of the next file too, if it is known), None when
+    none was counted. Bastia's file ran until the summer, with departures only until 1 January 2027."""
+    if "trips" not in stats or stats.get("last_day", "") < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
+        return None
+    first, known = dt.date.fromisoformat(stats["from"]), stats.get("next", {})
+    if day < first:
+        return None
+    counted = len(stats["trips"]) - (day - first).days
+    for i in range(min(ENDS_SOON_DAYS, counted - EMPTY_DAYS + 1)):
+        since = day + dt.timedelta(days=i)
+        if not any(trips_on(stats, since + dt.timedelta(days=n)) for n in range(EMPTY_DAYS)):
+            again = next((day + dt.timedelta(days=n) for n in range(i + EMPTY_DAYS, counted)
+                          if trips_on(stats, day + dt.timedelta(days=n))), None)
+            # From its first day on the next file is used, and it can have its first trips later. (On that day it
+            # was to be taken: if it wasn't, it doesn't help)
+            if known.get("departs") and known["starts"] > day.isoformat() and not (again and again.isoformat() < known["starts"]):
+                again = dt.date.fromisoformat(known["departs"])
+                if (again - since).days < EMPTY_DAYS:
+                    return None
+            return since, again
+    return None
+
+
+def departs(stats):
+    """The first day a file has trips on, of those counted, or None: a calendar can begin days before."""
+    return next(((dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)).isoformat() for i, n in enumerate(stats["trips"]) if n), None)
 
 
 def starts_fully(new, old):
@@ -1361,7 +1400,8 @@ def download_feeds(feeds):
                 if isinstance(e, Refused):
                     new.pop("next", None)
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, alone(old)), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "departs": departs(e.stats), "full": starts_fully(e.stats, alone(old)),
+                                   "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1640,25 +1680,26 @@ def broken(fid, why):
     return 0
 
 
-def misplaced():
-    """What the import found at stops in a wrong place: feed → (calls, its line for the report). Written by import-transit.sh
-    from what transit-prepare-feed.py (11.) says."""
+def found(what):
+    """What the import found of this (FOUND): feed → (how many, its line for the report). Written by import-transit.sh
+    from what transit-prepare-feed.py (11., 12.) says."""
     try:
-        with open(os.path.join(ROOT, "data/transit/build/misplaced.md"), encoding="utf-8", errors="replace") as f:
-            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) of .*$", f.read(), re.M)}
+        with open(os.path.join(ROOT, f"data/transit/build/{what}.md"), encoding="utf-8", errors="replace") as f:
+            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) .*$", f.read(), re.M)}
     except FileNotFoundError:
         return {}
 
 
 def imported():
-    state, wrong = load_state(), misplaced()
+    state, now = load_state(), {what: found(what) for what in FOUND}
     for f in active():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
-            # [day, calls at stops in a wrong place, how many there were in the last import before that day]
-            day, was, before = st.get("misplaced", (None, None, None))
-            st["misplaced"] = [today().isoformat(), wrong.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
+            for what, those in now.items():
+                # [day, how many, how many there were in the last import before that day]
+                day, was, before = st.get(what, (None, None, None))
+                st[what] = [today().isoformat(), those.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
             for kept in ("prev", "alone"):
                 st.pop(kept, None)
                 if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
@@ -1909,18 +1950,28 @@ def report(out):
     soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
                   and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
                   < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
+    # (nor is this: Dinan's buses have no trips in their file for the two weeks after the holidays)
+    empty = []
+    for f in feeds:
+        st = state.get(f["id"], {})
+        gap = os.path.exists(zip_of(f["id"])) and empty_days(st, day)
+        if gap:
+            since, again = gap
+            empty.append((since, f"{f['id']} ({'none now' if since == day else f'from {since}'}"
+                                 f"{f', again from {again}' if again else ''})"))
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
-    # (a new file with many more calls at stops in a wrong place: something happened to its positions)
-    wrong, jumped = {fid: line for fid, (_, line) in misplaced().items() if os.path.exists(zip_of(fid))}, []
-    for f in feeds:
-        _, calls, was = state.get(f["id"], {}).get("misplaced", (None, 0, None))
-        if f["id"] in wrong and was is not None and calls > max(100, 2 * was):
-            jumped.append((f["id"], calls, was))
+    lines = {what: {fid: line for fid, (_, line) in found(what).items() if os.path.exists(zip_of(fid))} for what in FOUND}
+    jumped = []
+    for what, those in lines.items():
+        for f in feeds:
+            _, many_now, was = state.get(f["id"], {}).get(what, (None, 0, None))
+            if f["id"] in those and was is not None and many_now > max(100, 2 * was):
+                jumped.append((f["id"], what, many_now, was))
     look += [fid for fid in named + blind if fid not in look]
     if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
-        look += [fid for fid, *_ in jumped if fid not in look]
+        look += [fid for fid in dict.fromkeys(j[0] for j in jumped) if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
         text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
@@ -1930,16 +1981,20 @@ def report(out):
     for fid in blind:
         text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
                  "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
-    for fid, calls, was in jumped:
-        text += (f"\n**{fid}: {calls} calls at stops in a wrong place, {was} in the import before.** Its new file has wrong positions or "
-                 "times: look at its line below.\n")
+    for fid, what, many_now, was in jumped:
+        text += (f"\n**{fid}: {many_now} {FOUND[what][0]}, {was} in the import before.** Its new file has {FOUND[what][1]}: "
+                 "look at its line below.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
+    if empty:
+        text += (f"\n**Files that go on but have no trips for {EMPTY_DAYS} days or more**, so no departures then: "
+                 + ", ".join(line for _, line in sorted(empty)) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
-    if wrong:
-        text += "\n**Stops in a wrong place**, for their publishers:\n\n" + "\n".join(wrong.values()) + "\n"
+    for what, those in lines.items():
+        if those:
+            text += f"\n**{FOUND[what][2]}**, for their publishers:\n\n" + "\n".join(those.values()) + "\n"
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

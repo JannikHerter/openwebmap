@@ -258,8 +258,8 @@ private val MAP_HASH = Regex("map=\\d+(?:\\.\\d+)?/(-?\\d+\\.\\d+)/(-?\\d+\\.\\d
 
 /**
  * Coordinates in a map link from another app: Google Maps (`/@lat,lon,17z`, `?q=lat,lon`,
- * `!3dlat!4dlon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon`, `#map=z/lat/lon`), OsmAnd
- * (`pin=`). Short links (maps.app.goo.gl) can't be read without asking their server: null.
+ * `!3dlat!4dlon`), Apple Maps (`/place?coordinate=`, `ll=`), OpenStreetMap (`mlat`/`mlon`,
+ * `#map=z/lat/lon`), OsmAnd (`pin=`). Short links need a server lookup: null.
  */
 fun coordinatesInLink(link: String): LngLat? {
     if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(link)) return null
@@ -267,6 +267,11 @@ fun coordinatesInLink(link: String): LngLat? {
     val beforeHash = link.substringBefore('#')
     val path = beforeHash.substringBefore('?')
     val params = queryParams(beforeHash.substringAfter('?', ""))
+    val coordinate = params["coordinate"]
+    if (coordinate != null && path.equals("https://maps.apple.com/place", ignoreCase = true)) {
+        val point = PAIR.find(coordinate) ?: return null
+        return latLon(point.groupValues[1], point.groupValues[2])
+    }
     PLACE_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
     AT_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
     for (key in listOf("q", "ll", "query", "pin", "daddr", "destination")) {
