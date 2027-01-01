@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { distanceM } from "../lib/geo.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
 import {
@@ -16,7 +16,9 @@ import {
   fetchModeDuration,
   fetchPlaceDuration,
   fetchRoutes,
+  fetchTrackRoute,
   forgetTabRide,
+  hasSteps,
   mphAt,
   pickVia,
   type Route,
@@ -189,6 +191,111 @@ describe("costingOptions on foot", () => {
     // the wheelchair wins: no mountain paths in a wheelchair
     expect(costingOptions("pedestrian", { ...hike, wheelchair: true }, false)).toEqual({
       pedestrian: { use_ferry: 0.5, type: "wheelchair" },
+    });
+  });
+});
+
+describe("following a GPX track", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const points = [0, 1, 2, 3].map((i): [number, number] => [7 + i / 1000, 51]);
+  const piece = (line: LngLat[], length = 0.07) => ({
+    legs: [
+      {
+        shape: encodePolyline(line, 6),
+        maneuvers: [{ type: 4, instruction: "Arrive", begin_shape_index: 1, end_shape_index: 1 }],
+      },
+    ],
+    summary: { length, time: 15 },
+  });
+  const trip = (i: number) => piece(points.slice(i, i + 2));
+  const split = { trip: trip(0), alternates: [{ trip: trip(2) }] };
+
+  it("keeps the recorded points on a sparse motorway between two dense stretches", async () => {
+    // Taking every third point turned three 1.1 km stretches into a gap over 3 km.
+    const dense = (lon: number) =>
+      Array.from({ length: 1500 }, (_, i): LngLat => [lon + i / 10000, 51]);
+    const sparse = [7.15, 7.166, 7.182, 7.198].map((lon): LngLat => [lon, 51]);
+    const track = [...dense(7), ...sparse, ...dense(7.199)];
+    let sent: LngLat[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const { shape } = JSON.parse(String(init.body)) as { shape: { lon: number; lat: number }[] };
+      sent = shape.map(({ lon, lat }) => [lon, lat]);
+      return Response.json({ trip: piece(track, 25) });
+    });
+    await fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect(sent.length).toBeLessThanOrEqual(1500);
+    expect(sent[0]).toEqual(track[0]);
+    expect(sent.at(-1)).toEqual(track.at(-1));
+    expect(sent).toEqual(expect.arrayContaining(sparse));
+    expect(sent.slice(1).every((p, i) => distanceM(sent[i] as LngLat, p) < 2000)).toBe(true);
+  });
+
+  it("rejects a successful match that dropped an isolated start or destination", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ trip: trip(0) }));
+    const matched = points.slice(0, 2);
+    const follow = (track: LngLat[]) => fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    // A small snap is fine. A missing end can also be too close to split the trace.
+    await expect(follow([...matched, [7.0013, 51]])).resolves.toMatchObject({ shape: matched });
+    for (const lon of [7.01, 7.3]) {
+      await expect(follow([[lon, 51], ...matched])).rejects.toMatchObject({ noRoute: true });
+      await expect(follow([...matched, [lon, 51]])).rejects.toMatchObject({ noRoute: true });
+    }
+  });
+
+  it("accepts a straight road over 2 km only when the router follows the same segment", async () => {
+    const from: LngLat = [7.001, 51];
+    const to: LngLat = [7.034, 51];
+    const line: LngLat[] = [[7, 51], from, to, [7.035, 51]];
+    const parts = { trip: piece(line.slice(0, 2)), alternates: [{ trip: piece(line.slice(2)) }] };
+    let link = piece([from, to], 2.32);
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(url.endsWith("/trace_route") ? parts : { trip: link }),
+    );
+    const follow = (track = line) => fetchTrackRoute(track, "auto", DEFAULT_ROUTE_OPTIONS);
+    expect((await follow()).shape).toEqual(line);
+    // Valhalla can round one end differently or repeat the other.
+    const rounded: LngLat = [7.001001, 51];
+    link = piece([rounded, to, to], 2.32);
+    expect((await follow([[7, 51], rounded, to, [7.035, 51]])).lengthM).toBeCloseTo(2460);
+    const bend: LngLat = [7.02, 51.001];
+    // The match skipped a bend in the file, or the link adds a detour or moves a matched end.
+    await expect(follow([...line.slice(0, 2), bend, ...line.slice(2)])).rejects.toMatchObject({
+      noRoute: true,
+    });
+    link = piece([from, bend, to], 2.4);
+    await expect(follow()).rejects.toMatchObject({ noRoute: true });
+    link = piece([[7.0011, 51], to], 2.31);
+    await expect(follow()).rejects.toMatchObject({ noRoute: true });
+  });
+
+  it("routes the gap without adding a stop or losing the destination", async () => {
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.endsWith("/trace_route")) return Response.json(split);
+      expect(JSON.parse(String(init.body))).toMatchObject({
+        costing: "bicycle",
+        locations: [
+          { lon: 7.001, lat: 51 },
+          { lon: 7.002, lat: 51 },
+        ],
+      });
+      return Response.json({ trip: trip(1) });
+    });
+    const route = await fetchTrackRoute(points, "bicycle", DEFAULT_ROUTE_OPTIONS);
+    expect(route.shape).toEqual(points);
+    expect(route.lengthM).toBeCloseTo(210);
+    expect(route.legTimesS).toEqual([45]);
+    expect(route.maneuvers).toHaveLength(1);
+    expect(route.maneuvers[0]?.stop).toBeUndefined();
+  });
+
+  it("refuses a partial route when the gap cannot be routed", async () => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url.endsWith("/trace_route")
+        ? Response.json(split)
+        : Response.json({ error_code: 442 }, { status: 400 }),
+    );
+    await expect(fetchTrackRoute(points, "bicycle", DEFAULT_ROUTE_OPTIONS)).rejects.toMatchObject({
+      noRoute: true,
     });
   });
 });
@@ -1027,7 +1134,7 @@ describe("long bike and walking searches nobody is waiting for", () => {
 
   it("queues the bike and walking tabs' times on a long trip, never the car's", async () => {
     const asked = answer();
-    expect((await times(far)).every((s) => s === muenster.trip.summary.time)).toBe(true);
+    expect((await times(far)).every((t) => t?.seconds === muenster.trip.summary.time)).toBe(true);
     expect(asked.map((a) => [a.costing, a.lane])).toEqual([
       ["auto", null],
       ["bicycle", "background-far"],
@@ -1222,7 +1329,7 @@ describe("opening the Bike tab after its time", () => {
   it("shows the route of the tab's time, the same as a new request's", async () => {
     const { sent, release } = router();
     release();
-    expect(await time()).toBe(trip.summary.time);
+    expect((await time())?.seconds).toBe(trip.summary.time);
     const opened = await open(fromKey as RouteOptions);
     expect(sent).toHaveLength(1);
     forgetTabRide();
@@ -1441,6 +1548,49 @@ describe("fetchRoutes: wheelchair alternatives", () => {
     expect(rest.every((b) => b.exclude_locations?.length && b.elevation_interval)).toBe(true);
     expect(rest.some((b) => b.costing_options.pedestrian.walkway_factor !== undefined)).toBe(false);
   });
+
+  it("keeps the steps warning if the adjacent path misses a stop or still has a barrier", async () => {
+    const walk = (lat: number, type: number, destination = to) => ({
+      summary: { length: 2, time: 1800 },
+      legs: [
+        {
+          shape: encodePolyline([[from[0], lat], [7.63, 51.96], destination], 6),
+          maneuvers: [
+            { type, instruction: "Change floors.", begin_shape_index: 0, end_shape_index: 1 },
+            { type: 8, instruction: "Continue.", begin_shape_index: 1, end_shape_index: 2 },
+            { type: 4, instruction: "Arrive.", begin_shape_index: 2, end_shape_index: 2 },
+          ],
+        },
+      ],
+    });
+    const start = from[1] - 0.00003;
+    const steps = walk(start, 40);
+    const lift = start - 0.00001;
+    for (const candidate of [
+      walk(lift, 41),
+      walk(start - 0.00003, 39), // close to the original start but over 5 m from the pin
+      walk(from[1] + 0.00003, 39), // close to the pin but over 5 m from the original start
+      walk(lift, 39, [to[0] + 0.001, to[1]]),
+      { ...steps, legs: steps.legs.map(({ shape }) => ({ shape })) },
+      undefined,
+    ]) {
+      let calls = 0;
+      vi.stubGlobal("fetch", async (input: string) => {
+        if (!input.endsWith("/route")) return Response.json({ edges: [] });
+        if (++calls === 1) return Response.json({ trip: steps });
+        if (calls === 2) {
+          if (!candidate) throw new TypeError("Failed to fetch");
+          return Response.json({ error_code: 442 }, { status: 400 });
+        }
+        return Response.json({ trip: candidate });
+      });
+      const found = await routes();
+      expect(found.map(hasSteps)).toEqual([true]);
+      expect(found[0]?.wheelchairEnds).toBeUndefined();
+      expect(found[0]?.shape[0]?.[1]).toBeCloseTo(start, 6);
+      expect(calls).toBe(candidate ? 3 : 2);
+    }
+  });
 });
 
 describe("fetchModeDuration: the router's distance limits", () => {
@@ -1470,13 +1620,13 @@ describe("fetchModeDuration: the router's distance limits", () => {
   it("asks for a walk of 150 km in a straight line (Stuttgart → Frankfurt)", async () => {
     const { costings, times } = await asked([8.6821, 50.1109]);
     expect(costings).toEqual(["auto", "bicycle", "pedestrian"]);
-    expect(times.pedestrian).toBe(3600);
+    expect(times.pedestrian?.seconds).toBe(3600);
   });
 
   it("doesn't ask for a walk or a ride of 400 km, which the Bike tab itself would (Stuttgart → Hannover)", async () => {
     const { costings, times } = await asked([9.732, 52.3759]);
     expect(costings).toEqual(["auto"]);
-    expect(times).toEqual({ auto: 3600, bicycle: null, pedestrian: null });
+    expect(times).toEqual({ auto: { seconds: 3600, missed: [] }, bicycle: null, pedestrian: null });
   });
 
   it("names the limit of each vehicle (valhalla-limits.sh)", () => {
@@ -1536,7 +1686,9 @@ describe("the deadline of a far ride or walk", () => {
 
   it("gives the tabs' times of a far trip 45 s by bike and on foot, 15 s by car", async () => {
     const deadlines = router();
-    expect(await times(frankfurt)).toEqual(Array(3).fill(recorded.trip.summary.time));
+    expect((await times(frankfurt)).map((t) => t?.seconds)).toEqual(
+      Array(3).fill(recorded.trip.summary.time),
+    );
     expect(deadlines.sort()).toEqual([
       ["auto", 15_000],
       ["bicycle", 45_000],

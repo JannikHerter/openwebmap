@@ -153,11 +153,56 @@ class EvTest {
         assertEquals(0.6, enough.others.single().leave, 1e-9)
         assertEquals(Span(0.2, 0.2), enough.stops.single().arrive)
         // The next charger needs ten minutes. The first charge fits inside the 45-minute stay.
-        assertEquals(Span(55, 55), enough.stoppedMinutes(listOf(longer), 45))
+        val via = listOf(Place("a", "Charger", shape.first(), visit = Visit(stayMin = 45)))
+        val route = Route("drive", TravelMode.CAR, shape = shape, maneuvers = emptyList(), lengthM = 400_000.0, timeS = 14_400.0)
+        assertEquals(Span(55, 55), enough.stoppedMinutes(via, listOf(longer), listOf(next), route, null))
         val unknown = plan(longer.copy(charger = null))
         assertNull(unknown.others.single().minutes)
         assertEquals(0.2, unknown.others.single().leave, 1e-9)
         assertEquals(Span(0.0, 0.0), unknown.stops.single().arrive)
+    }
+
+    @Test
+    fun `a charge can overlap a scheduled wait at either end of the estimate`() {
+        val line = (0..3).map { LngLat(10.0 + it * 0.84, 50.0) }
+        val drive = Route(
+            "drive", TravelMode.CAR, shape = line, maneuvers = emptyList(), lengthM = cumulative(line).last(),
+            timeS = 10_800.0, legTimesS = List(3) { 3600.0 },
+        )
+        fun station(i: Int, kw: Double, visit: Visit) = Place(
+            "c$i", "Charger", line[i], category = "amenity=charging_station", charger = Charger("bnetza", kw), visit = visit,
+        )
+        val via = listOf(
+            station(1, 40.0, Visit(stayMin = 30, leaveAfter = 120 * 60_000L)),
+            station(2, 50.0, Visit(leaveAfter = 192 * 60_000L)),
+        )
+        val existing = chargingPlaces(drive, via)
+        val plan = chargePlan(emptyList(), tripUse(drive), battery(110), existing)
+        // An hour at the first stop. At the second, 12 minutes cover only the shorter charge.
+        assertEquals(Span(10, 15), plan.others.last().minutes)
+        assertEquals(Span(72, 75), plan.stoppedMinutes(via, existing, emptyList(), drive, PlannedTime(0)))
+    }
+
+    @Test
+    fun `a suggested charge shortens the wait at a later pickup, or an earlier one on an arrive by trip`() {
+        val drive = Route(
+            "drive", TravelMode.CAR, shape = shape, maneuvers = emptyList(), lengthM = cum.last(),
+            timeS = 3600.0, legTimesS = listOf(1800.0, 1800.0),
+        )
+        fun total(km: Int, arriveBy: Boolean = false, route: Route = drive): Span<Int>? {
+            val stop = ChargingStop(charger("a", shape[km].lon, 50.0), cum[km], 50.0)
+            val plan = chargePlan(listOf(stop), steady(100_000.0), battery(100, kwh = 50.0))
+            val time = if (arriveBy) PlannedTime(150 * 60_000L, true) else PlannedTime(0)
+            val visit = if (arriveBy) Visit(arriveBy = 60 * 60_000L) else Visit(leaveAfter = 90 * 60_000L)
+            val pickup = Place("p", "Pickup", shape[50], visit = visit)
+            return plan.stoppedMinutes(listOf(pickup), emptyList(), listOf(stop), route, time)
+        }
+        // The drive takes an hour, with an hour's wait and a 15-minute charge.
+        assertEquals(Span(60, 60), total(25))
+        assertEquals(Span(75, 75), total(75))
+        assertEquals(Span(75, 75), total(25, arriveBy = true))
+        assertEquals(Span(60, 60), total(75, arriveBy = true))
+        assertNull(total(25, route = drive.copy(legTimesS = listOf(null, 1800.0))))
     }
 
     @Test

@@ -2,9 +2,9 @@ import { useMemo, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { readStored, useStored, writeStored } from "../lib/storage.ts";
 import { queryFromState, snapshotOf, stateFromUrl } from "../lib/url.ts";
-import { myLocationPlace } from "../search/PlaceInput.tsx";
 import { activeTrack, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
+import { locateStart } from "./shortcut.ts";
 
 const KEY = "pinned-routes";
 const MODES = { auto: "car", bicycle: "bike", pedestrian: "walk", transit: "transit" } as const;
@@ -88,12 +88,11 @@ export function PinnedRoutes() {
           const mode = MODES[trip.mode];
           const start = trip.waypoints[0];
           const open = () => {
-            dispatch({ type: "openPinnedRoute", snapshot: snapshotOf(trip) });
-            if (!start) {
-              myLocationPlace()
-                .then((place) => dispatch({ type: "fillStart", place }))
-                .catch(() => {}); // permission denied: the start is editable
-            }
+            dispatch({
+              type: "openPinnedRoute",
+              snapshot: snapshotOf(trip),
+              startRequest: start ? undefined : locateStart(dispatch),
+            });
           };
           return (
             <li key={query}>

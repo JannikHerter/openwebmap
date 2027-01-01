@@ -194,18 +194,20 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
     const mode = MODES.find((m) => m === params.get("mode")) ?? "auto";
     if (waypoints.length >= 2) {
       const linked = routeOptionsFrom(params, mode);
-      // a link with another range is about another car: ours says nothing about its battery
-      // (a truck's link has no range to compare)
+      // Another range or size means a different vehicle, even after going Back to this trip.
       const other =
         linked.vehicle &&
         (linked.vehicle !== options.vehicle ||
-          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm));
+          (linked.vehicle === "car" && linked.evRangeKm !== options.evRangeKm) ||
+          (linked.truckHeightM !== undefined && linked.truckHeightM !== options.truckHeightM) ||
+          (linked.truckWeightT !== undefined && linked.truckWeightT !== options.truckWeightT));
       return {
         ...initialState,
         view: "directions",
         waypoints,
         mode,
         options: { ...options, ...(other ? anyVehicle(options.vehicle) : {}), ...linked },
+        beforeTour: { options, transitTime: initialState.transitTime, linked: true },
         transitTime: transitTimeFrom(params),
         ...outingFrom(params, mode),
       };
@@ -451,6 +453,8 @@ export interface HistorySnapshot {
   view: AppState["view"];
   place?: AppState["place"];
   overTrip?: true;
+  /** Keep the local file when returning from a card, without copying it into history. */
+  gpxPreview?: true;
   details?: true;
   nearbyList?: AppState["nearbyList"];
   directory?: AppState["directory"];
@@ -469,7 +473,7 @@ export interface HistorySnapshot {
   reachMinutes?: number;
   transitTime?: TransitTime;
   outing?: AppState["outing"];
-  /** A Tour's trip: the device's options to go back to (back there must not store its hike). */
+  /** Going Back to a shared or pinned trip or a Tour must keep its options on that trip. */
   beforeTour?: AppState["beforeTour"];
   /** Only the key: a draft is private and a request may finish after we leave this entry. */
   addPlaceForm?: { page: number; form: number };
@@ -486,6 +490,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
     reachMinutes: state.reachMinutes,
     transitTime: state.plannedTransitTime ?? state.transitTime,
   };
+  if (state.gpxPreview) snap.gpxPreview = true;
   if (state.place) snap.place = state.place;
   if (["place", "category", "reach"].includes(state.view) && state.overTrip) {
     snap.overTrip = true;

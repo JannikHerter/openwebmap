@@ -146,6 +146,9 @@
     <string name="arrivals">Ankünfte</string>
     <string name="noArrivals">Keine Ankünfte in den nächsten Stunden.</string>
     <string name="noDepartures">Keine Abfahrten in den nächsten Stunden.</string>
+    <string name="noTimetableStop">Für diese Haltestelle haben wir ab %1$s noch keinen Fahrplan. Busse und Bahnen können trotzdem fahren.</string>
+    <string name="noTimetableSome">Hier können Abfahrten fehlen: Ab %1$s haben wir noch nicht alle Fahrpläne.</string>
+    <string name="noTimetableNear">In der Nähe von Start oder Ziel haben wir ab %1$s noch nicht alle Fahrpläne. Es können mehr Busse und Bahnen fahren.</string>
     <string name="departuresError">Abfahrten sind gerade nicht verfügbar.</string>
     <string name="arrivalsError">Ankünfte sind gerade nicht verfügbar.</string>
     <string name="chooseTime">Zeit wählen</string>
@@ -399,6 +402,7 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="tripStartPast">Die vorgeschlagene Startzeit ist vorbei.</string>
     <string name="onCallBooking">Rufverkehr · Meist ist eine Voranmeldung nötig</string>
     <string name="checkBooking">Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist</string>
     <string name="riskyChange">Knapper Umstieg in %1$s (%2$s): Wenn Sie ihn verpassen, kommen Sie %3$s später an.</string>
@@ -511,6 +515,8 @@
     <string name="transitError">Die ÖPNV-Auskunft ist gerade nicht erreichbar.</string>
     <string name="transitBusy">Gerade werden sehr viele Verbindungen gesucht. Versuche es gleich noch einmal.</string>
     <string name="transitLater">Später</string>
+    <string name="transitPageError">Weitere Verbindungen konnten nicht geladen werden. Versuche es noch einmal.</string>
+    <string name="transitPageEmpty">Für diesen Zeitraum wurden keine weiteren Verbindungen gefunden.</string>
     <string name="transitNone">Keine Verbindung gefunden.</string>
     <string name="transitSearching">Suche Verbindungen…</string>
     <string name="transitShort">ÖPNV</string>
@@ -639,6 +645,7 @@
     <string name="sacPartT3">T3 oder schwerer</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
+    <string name="modePartWay">Teilroute</string>
     <string name="routeEndsShort">Die Route endet mit %1$s Abstand zum Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>
@@ -646,6 +653,7 @@
     <string name="routeShortHike">Der Weg dorthin ist vielleicht schwieriger, als deine Wandergrenze erlaubt.</string>
     <string name="hikeDifficultyParts">Schwierigkeit (SAC-Skala)</string>
     <string name="wheelchairSteps">Kein stufenloser Weg gefunden: diese Route hat Stufen oder eine Rolltreppe.</string>
+    <string name="wheelchairNearbyPath">Prüfe Eingang und Etage bei %1$s. Die Route führt über einen Weg direkt daneben, um Stufen zu vermeiden.</string>
     <string name="wheelchairUnchecked">Bordsteine, Breite und Steigung sind nicht geprüft: Teile dieses Weges können mit dem Rollstuhl unpassierbar sein.</string>
     <string name="wheelchairStepsShort">Diese Route hat Stufen oder eine Rolltreppe</string>
     <string name="wheelchairUncheckedShort">Bordsteine, Breite, Steigung ungeprüft</string>
@@ -701,7 +709,7 @@
     <string name="evChargeMin">≈ %1$s min laden</string>
     <string name="evTotal">Etwa %1$s Laden: %2$s mit den Stopps.</string>
     <string name="evAddStops">Zur Route hinzufügen</string>
-    <string name="evAssumes">Beginnt mit %1$s Akku und plant mit dem höheren Verbrauch: Auch dann bleiben an jeder Ladestation und am Ziel mindestens %2$s. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
+    <string name="evAssumes">Die Planung rechnet mit %1$s Akkuladung beim Start und dem höheren Verbrauch. Sie möchten an jeder Ladestation und am Ziel mindestens %2$s behalten. Prüfen Sie die Verfügbarkeit vor der Fahrt.</string>
     <string name="evBasis">Der Verbrauch ergibt sich aus dem Tempo auf jeder Straße, %1$s und %2$s. Ihre Reichweite gilt als Herstellerangabe (WLTP). Auch Beladung, Wind und Fahrweise ändern ihn.</string>
     <string name="evClimb">%1$s m bergauf</string>
     <string name="evClimbUnknown">keinen Steigungen (Höhen nicht bekannt)</string>
@@ -869,6 +877,8 @@
     <string name="venueCount">Sensorzählung %1$s</string>
     <string name="venueUsual">Übliche Anzahl pro Stunde</string>
     <string name="venueSensorNote">Sensoren können Personen mehrfach zählen, auch außerhalb der Öffnungszeiten.</string>
+    <string name="lastKnownAvailability">Letzte bekannte Verfügbarkeit</string>
+    <string name="lastKnownPrices">Zuletzt bekannte Preise</string>
     <string name="parkingLive">Freie Plätze jetzt</string>
     <string name="parkingFreeOneOf">1 von %1$s Plätzen frei</string>
     <string name="parkingFreeOf">%1$s von %2$s Plätzen frei</string>
@@ -998,7 +1008,7 @@
         <item quantity="one">%d Ort importieren</item>
         <item quantity="other">%d Orte importieren</item>
     </plurals>
-    <string name="importTracks">Diese Datei enthält Tracks, aber keine Orte zum Speichern.</string>
+    <string name="importTracks">Die Route wird auf kartierten Straßen und Wegen berechnet und kann vom ursprünglichen GPX-Track abweichen.</string>
     <string name="importShapes">Linien, Tracks und Flächen in der Datei lassen sich nicht als Orte speichern.</string>
     <string name="importTooBig">Eine Datei ist zu groß. Wählen Sie bei Google Takeout nur „Gespeichert“ und „Maps (Meine Orte)“.</string>
     <string name="importDamaged">Ein Teil einer Datei ließ sich nicht lesen, es können also Orte fehlen. Falls es eine ZIP-Datei ist: Entpacken Sie sie und wählen Sie die Dateien darin aus.</string>
@@ -1222,10 +1232,13 @@
     <string name="meetingFind">Fairen Treffpunkt finden</string>
     <string name="meetingSearching">Suche…</string>
     <string name="meetingNone">Keine Cafés oder Restaurants in der Mitte gefunden.</string>
+    <string name="meetingNoRoute">Es wurden keine Routen für alle gefunden. Versuche ein anderes Verkehrsmittel oder einen anderen Startpunkt.</string>
     <string name="meetingFailed">Der Treffpunkt konnte nicht berechnet werden.</string>
+    <string name="trackOriginal">Originaler GPX-Track</string>
+    <string name="trackOriginalHint">Die Linie entspricht genau der Datei. Die Wegbeschreibung kann davon abweichen.</string>
     <string name="trackFollow">GPX-Track</string>
     <string name="trackPick">Track zum Folgen auswählen</string>
-    <string name="trackChoose">GPX-Datei folgen</string>
+    <string name="trackChoose">Route aus GPX berechnen</string>
     <string name="trackActive">Sie folgen Ihrem GPX-Track.</string>
     <string name="trackNotShared">Geteilte Links enthalten nur Start und Ziel.</string>
     <string name="trackClear">Beenden</string>

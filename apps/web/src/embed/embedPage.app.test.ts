@@ -60,7 +60,8 @@ const LINE: [number, number][] = [
   [6.9603, 50.9375],
   [6.9, 51.05],
   [6.8, 51.15],
-  [6.7735, 51.2277],
+  // The road ends just short of the chosen destination.
+  [6.774, 51.2273],
 ];
 const ROUTE = `/embed?dir=6.9603,50.9375;6.7735,51.2277&names=K%C3%B6ln|D%C3%BCsseldorf&mode=auto&shape=${encodeURIComponent(encodePolyline(LINE, 5))}`;
 
@@ -91,8 +92,8 @@ test("a route draws the line from its link without asking the router", async () 
   expect(title()).toBe("Köln → Düsseldorf");
   expect(document.querySelectorAll(".marker.start, .marker.pin.end")).toHaveLength(2);
   expect(map.getSource("embed-route").data.geometry.coordinates).toEqual(LINE);
-  expect(map.getCenter().lng).toBeCloseTo((6.9603 + 6.7735) / 2);
-  expect(map.getCenter().lat).toBeCloseTo((50.9375 + 51.2277) / 2);
+  expect(map.getCenter().lng).toBeCloseTo((6.9603 + 6.7735) / 2, 6);
+  expect(map.getCenter().lat).toBeCloseTo((50.9375 + 51.2277) / 2, 6);
   const larger = href("View larger map");
   expect(larger.searchParams.get("dir")).toBe("6.9603,50.9375;6.7735,51.2277");
   expect(larger.searchParams.has("shape")).toBe(false);
@@ -100,6 +101,21 @@ test("a route draws the line from its link without asking the router", async () 
   map.jumpTo({ zoom: 13 });
   expect(href("View larger map").hash).toBe("");
   expect(fetched.mock.calls.filter(([url]) => url !== REGION_PATH)).toEqual([]);
+});
+
+test("resizing a route keeps the view the visitor picked or the link specified", async () => {
+  const { map } = await openEmbed(ROUTE);
+  map.zoomIn({}, { originalEvent: new MouseEvent("click") });
+  const zoom = map.getZoom();
+  map.height = 300;
+  map.resize();
+  expect(map.getZoom()).toBe(zoom);
+
+  const { map: linked } = await openEmbed(`${ROUTE}#map=12/51/6.9`);
+  linked.height = 300;
+  linked.resize();
+  expect(linked.getZoom()).toBe(12);
+  expect(linked.getCenter().toArray()).toEqual([6.9, 51]);
 });
 
 test("the route stays below the labels when the visitor's colour scheme changes", async () => {

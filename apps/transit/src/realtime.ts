@@ -700,7 +700,9 @@ export class RtRelay {
   ): Promise<{ body: Uint8Array; etag?: string; lastModified?: string }> {
     const headers: Record<string, string> = {
       "User-Agent": this.opts.userAgent,
-      Accept: "application/x-protobuf, application/octet-stream",
+      // anything else as a last resort: Brittany's server names its files
+      // application/protocolbuffer and answers 406 without it. The body is checked.
+      Accept: "application/x-protobuf, application/octet-stream, */*;q=0.1",
     };
     if (f.cfg.adapter === "pid" || f.cfg.adapter === "avl")
       headers.Accept = "application/xml, application/rss+xml, text/xml";

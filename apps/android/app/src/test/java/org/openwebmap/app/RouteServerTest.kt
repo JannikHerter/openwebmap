@@ -202,7 +202,7 @@ class RouteServerTest : ViewModelTestBase() {
         val shown = vm.ui.value
         assertEquals(2, shown.routes.size)
         assertEquals(1, shown.selectedRoute)
-        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"])
+        assertEquals(shown.routes[1].timeS, shown.modeTimes["CAR"]?.seconds)
         vm.selectRoute(0)
         primary.complete(Unit)
         idle()
@@ -265,7 +265,7 @@ class RouteServerTest : ViewModelTestBase() {
         assertTrue(plan.trip.use.low.last() > TripUse(plan.route).use.high.last())
         // the chart of its road types takes the same answer, and another charge changes nothing on the way
         runBlocking { assertEquals(plan.trip.heights, vm.roadBreakdown(plan.route, container.settings.serverUrl)?.heights) }
-        vm.setOptions(container.settings.prefs.value.routeOptions.copy(evStartPct = 10))
+        vm.setOptions { copy(evStartPct = 10) }
         idle()
         assertTrue(vm.ui.value.ev?.trip === plan.trip)
         assertEquals(true, vm.ui.value.ev?.needed)
@@ -338,12 +338,12 @@ class RouteServerTest : ViewModelTestBase() {
         assertNull(vm.ui.value.routeServer)
         val preview = vm.ui.value.route
         val slower = OwnVehicle("own", fuel = null, rangeKm = 10, batteryKwh = 77.0, maxKw = 50.0)
-        vm.chooseVehicle(slower, vm.prefs.value.routing)
+        vm.chooseVehicle(slower)
         idle()
         val minutes = vm.ui.value.via.single().chargingMinutes
         assertTrue(minutes > accepted.chargingMinutes)
         assertEquals(minutes, vm.ui.value.visits(vm.prefs.value)[1]?.stayMin)
-        vm.setOptions(vm.prefs.value.routing.copy(evRangeKm = 200))
+        vm.setOptions { copy(evRangeKm = 200) }
         idle()
         assertSame(preview, vm.ui.value.route)
         assertEquals(0, vm.ui.value.via.single().chargingMinutes)
