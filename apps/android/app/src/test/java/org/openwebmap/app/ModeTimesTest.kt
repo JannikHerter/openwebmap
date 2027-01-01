@@ -5,13 +5,17 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.ModeTime
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
+import org.openwebmap.app.core.outing.ApproachMode
+import org.openwebmap.app.core.text.directionsLinkIn
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.testing.text
@@ -49,12 +53,12 @@ class ModeTimesTest : ViewModelTestBase() {
         assertTrue(previous.values.all { it != null })
         vm.setMode(TravelMode.BIKE)
         idle()
-        assertEquals(713.25, vm.ui.value.modeTimes["BIKE"])
+        assertEquals(ModeTime(713.25), vm.ui.value.modeTimes["BIKE"])
         vm.setMode(TravelMode.WALK)
         idle()
         assertEquals(RouteLoad.TOO_FAR, vm.ui.value.routeLoad)
         val ready = vm.ui.value.modeTimes
-        assertEquals(previous + mapOf("BIKE" to 713.25, "WALK" to null), ready)
+        assertEquals(previous + mapOf("BIKE" to ModeTime(713.25), "WALK" to null), ready)
         held.complete(Unit)
         idle()
         assertSame(ready, vm.ui.value.modeTimes)
@@ -154,6 +158,38 @@ class ModeTimesTest : ViewModelTestBase() {
         held.complete(Unit)
         idle()
         assertTrue("TRANSIT" in vm.ui.value.modeTimes)
+    }
+
+    @Test
+    fun `a linked trip keeps regional transport for the return preview and leaves the next trip alone`() {
+        http.on(route) { ok(fixture("route/koeln-bike.json")) }
+        http.on(transit) { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
+        val link = "https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit"
+        vm.onIncoming(directionsLinkIn("$link&reg=1")!!)
+        idle()
+        vm.setMode(TravelMode.WALK)
+        vm.swap()
+        idle()
+        val quick = http.to(transit).last()
+        assertEquals("1", quick.param("numItineraries"))
+        assertTrue("REGIONAL_RAIL" in quick.param("transitModes").orEmpty())
+        val before = http.to(transit).size
+        vm.setOuting(ApproachMode.TRANSIT)
+        idle()
+        val outing = http.to(transit).drop(before)
+        assertTrue(outing.isNotEmpty() && outing.all { it.param("transitModes") == quick.param("transitModes") })
+        vm.setTransit()
+        idle()
+        assertEquals(quick.param("transitModes"), http.to(transit).last().param("transitModes"))
+        vm.setOptions { copy(bikeOnBoard = true) }
+        idle()
+        assertEquals(quick.param("transitModes"), http.to(transit).last().param("transitModes"))
+        vm.setWheelchair(true)
+        idle()
+        assertEquals(quick.param("transitModes"), http.to(transit).last().param("transitModes"))
+        vm.directionsTo(to)
+        idle()
+        assertNull(http.to(transit).last().param("transitModes"))
     }
 
     @Test

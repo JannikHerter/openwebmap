@@ -25,7 +25,7 @@ const sinceFmt = new Intl.DateTimeFormat(locale, {
  * "Usually X % full" per hour, like popular times, but learnt from the operator's own live
  * counts (no visitor data), with the live count against the usual for this hour.
  */
-export function UsualOccupancy({ site }: { site: ParkingSite }) {
+export function UsualOccupancy({ site, stale }: { site: ParkingSite; stale: boolean }) {
   const [typical, setTypical] = useState<ParkingTypical>();
   const timeZone = useZoneAt()(site.lngLat);
   useEffect(() => {
@@ -38,7 +38,7 @@ export function UsualOccupancy({ site }: { site: ParkingSite }) {
   }, [site.id]);
 
   if (typical?.id !== site.id) return null;
-  const compare = nowVsUsual(site, typical, timeZone);
+  const compare = stale ? undefined : nowVsUsual(site, typical, timeZone);
   return (
     <OccupancyChart
       typical={typical}

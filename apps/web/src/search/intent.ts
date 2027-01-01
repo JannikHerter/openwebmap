@@ -776,6 +776,7 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
   let nearMe = false;
   let nearest = false;
   let location: string | undefined;
+  let outsideLocation = items;
   let unknown = false;
   let fromTable = false;
   const naming: string[] = [];
@@ -857,7 +858,11 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
     const head = after[first] as Item;
     const tail = after[last] as Item;
     location = text(head.from, tail.to);
-    for (const a of after.slice(last + 1)) apply(a);
+    const rest = after.slice(last + 1);
+    for (const a of rest) apply(a);
+    // When checking for a name, "Park" in "cinema or theatre near Hyde Park" isn't a third kind.
+    if (fromTable && after.some((a, i) => i <= last && a.meaning?.kind === "category"))
+      outsideLocation = items.slice(0, k + 1).concat(rest);
     break;
   }
 
@@ -866,7 +871,7 @@ export function parseQuery(query: string, kinds?: KindWords): ParsedQuery {
   // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
   if (cuisine && categories.length === 1 && categories[0] === "bar") categories[0] = "restaurant";
 
-  if (fromTable && named(items, tokens, categories, cuisine)) unknown = true;
+  if (fromTable && named(outsideLocation, tokens, categories, cuisine)) unknown = true;
 
   if (!unknown && categories.length) {
     const intent: QueryIntent = { categories, filters, nearMe, notes };

@@ -150,6 +150,7 @@ async function loadTile(src: string, signal: AbortSignal): Promise<ImageBitmap |
 
 export default function SphereView({
   picture,
+  waitingForTiles,
   view,
   onView,
   label,
@@ -159,6 +160,7 @@ export default function SphereView({
   onRest,
 }: {
   picture: StreetPicture;
+  waitingForTiles: boolean;
   view: View;
   onView: (view: View) => void;
   label: string;
@@ -309,11 +311,23 @@ export default function SphereView({
     };
   }, []);
 
+  // The tile grid can come later than the preview. Keep the same download in either case.
+  const preview = useRef<Promise<HTMLImageElement> | undefined>(undefined);
+  useEffect(() => {
+    if (!glRef.current) return;
+    const abort = new AbortController();
+    preview.current = loadImage(picture.url, abort.signal);
+    return () => {
+      abort.abort();
+      preview.current = undefined;
+    };
+  }, [picture.url]);
+
   // the picture: 2048 px at once, the tiles in view once it stays a moment
-  // biome-ignore lint/correctness/useExhaustiveDependencies: one load per picture
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the picture and its grid affect drawing
   useEffect(() => {
     const ctx = glRef.current;
-    if (!ctx) return;
+    if (!ctx || !preview.current) return;
     const { gl } = ctx;
     const abort = new AbortController();
     const heading = picture.azimuth ?? 0;
@@ -404,7 +418,7 @@ export default function SphereView({
     };
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    loadImage(picture.url, abort.signal)
+    preview.current
       .then((img) => {
         if (abort.signal.aborted || glRef.current?.gl !== gl) return;
         const previous = shown.current?.tex;
@@ -422,6 +436,7 @@ export default function SphereView({
         shown.current = { tex: texture(gl, source), heading, vspan };
         if (previous) gl.deleteTexture(previous);
         draw();
+        if (waitingForTiles) return;
         timer = setTimeout(() => {
           if (abort.signal.aborted || !shown.current) return;
           settled = true;
@@ -443,7 +458,7 @@ export default function SphereView({
         }, HD_DELAY_MS);
       })
       .catch((err: Error) => {
-        if (err.name === "AbortError") return;
+        if (abort.signal.aborted || err.name === "AbortError") return;
         // not the last picture under this one's credit
         if (shown.current?.tex) gl.deleteTexture(shown.current.tex);
         shown.current = undefined;
@@ -468,7 +483,15 @@ export default function SphereView({
       clearTimeout(viewTimer);
       viewTurned.current = undefined;
     };
-  }, [picture.id, picture.collection]);
+  }, [
+    picture.id,
+    picture.collection,
+    picture.url,
+    picture.azimuth,
+    picture.tiles?.cols,
+    picture.tiles?.rows,
+    waitingForTiles,
+  ]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the view changes
   useEffect(() => {

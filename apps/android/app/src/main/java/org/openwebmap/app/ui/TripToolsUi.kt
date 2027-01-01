@@ -210,6 +210,7 @@ private fun MeetingPoint(vm: AppViewModel, ui: UiState, mode: TravelMode) {
         }
         when {
             load == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
+            load == Load.DONE && ui.meeting == null -> Hint(stringResource(R.string.meetingNoRoute))
             load == Load.DONE && meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
         }
         meeting.forEachIndexed { i, m ->
