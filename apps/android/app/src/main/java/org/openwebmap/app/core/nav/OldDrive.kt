@@ -172,13 +172,13 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
     }
 
     override fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress? {
-        // the stops asked about, when this route goes to them next
+        // the stops asked about, as far as this route goes to them next
         val doubted = toCome().take(doubt.held + doubt.maybe)
         this.route = route
         this.waypoints = waypoints
         routeFromHere = true
         begin()
-        if (toCome().take(doubted.size) == doubted) doubt = Doubt(maybe = doubted.size)
+        doubt = Doubt(maybe = doubted.zip(toCome()).takeWhile { (asked, next) -> asked == next }.size)
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
         // the way back beyond a stop when the car drove on away from it meanwhile.
         lastAlong = 0.0
@@ -208,6 +208,8 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
 
     override fun answered(visited: Boolean, asking: Boolean): Boolean {
         if (!doubt.any) return false
+        // (the gap is talked about: the next new route doesn't ask again)
+        signal = signal?.copy(gap = null)
         val passed = doubt.held > 0
         if (visited) reachedStops++
         doubt = when {

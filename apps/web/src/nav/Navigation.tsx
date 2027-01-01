@@ -1,5 +1,13 @@
 import type * as maplibregl from "maplibre-gl";
-import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { maneuverIcon } from "../directions/maneuvers.ts";
 import { showTraveled } from "../directions/RouteLayer.tsx";
@@ -638,12 +646,14 @@ interface NavigationProps {
 export function Navigation(props: NavigationProps) {
   const [shared, setShared] = useState(() => sharedRules() && !!loadedNav());
   const [handover, setHandover] = useState<Handover>();
+  const askedAbout = useRef<string>(undefined);
   return (
     <Drive
       key={String(shared)}
       {...props}
       useRules={shared ? useGuide : useOldGuide}
       handover={handover}
+      askedAbout={askedAbout}
       onBroken={(at) => {
         setHandover(at);
         setShared(false);
@@ -656,8 +666,14 @@ function Drive({
   onDriving3d,
   useRules,
   handover,
+  askedAbout,
   onBroken,
-}: NavigationProps & Pick<GuideInput, "handover" | "onBroken"> & { useRules: typeof useGuide }) {
+}: NavigationProps &
+  Pick<GuideInput, "handover" | "onBroken"> & {
+    useRules: typeof useGuide;
+    /** The stop asked about aloud, also by the rules before these. */
+    askedAbout: RefObject<string | undefined>;
+  }) {
   const { formatDistance } = useDistances();
   const map = useMap();
   const { routes, selectedRoute, waypoints, routeStatus, options, charging } = useAppState();
@@ -674,7 +690,7 @@ function Drive({
     [],
   );
   const simulate = simulateParam !== null;
-  const [fix, setFix] = useState<Fix | undefined>();
+  const [fix, setFix] = useState<Fix | undefined>(handover?.fix);
   const fixRef = useRef<Fix | undefined>(undefined);
   fixRef.current = fix;
   const [voiceMode, setVoiceMode] = useVoiceMode();
@@ -991,7 +1007,6 @@ function Drive({
   }, [arrived]);
 
   // once per stop: a new route takes the question away for a moment
-  const askedAbout = useRef<string>(undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: said when it is asked
   useEffect(() => {
     const stop = question?.lngLat.join();

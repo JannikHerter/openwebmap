@@ -542,11 +542,9 @@ impl Drive {
     /// Goes on with another route.
     fn take(&mut self, on: OnRoute, from_here: bool) {
         let before = std::mem::replace(&mut self.on, on);
-        // the stops asked about, when this route goes to them next
+        // the stops asked about, as far as this route goes to them next
         let asked = before.to_come().iter().take(before.held + before.maybe);
-        if self.on.to_come().iter().take(asked.len()).eq(asked.clone()) {
-            self.on.maybe = asked.len();
-        }
+        self.on.maybe = asked.zip(self.on.to_come()).take_while(|(asked, next)| asked == next).count();
         self.from_here = from_here;
         // Asked from where the car is, it begins there: not at the nearest spot, which may be
         // on the way back beyond a stop when the car drove on away from it meanwhile.
@@ -673,6 +671,10 @@ impl Drive {
         let passed = on.held > 0;
         if on.held + on.maybe == 0 {
             return false;
+        }
+        // (the gap is talked about: the next new route doesn't ask again)
+        if let Some(signal) = &mut self.signal {
+            signal.gap = None;
         }
         if visited {
             on.reached += 1;

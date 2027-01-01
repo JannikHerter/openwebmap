@@ -418,6 +418,8 @@ export function useOldGuide({
 
   const answerStop = (visited: boolean) => {
     if (!fix) return;
+    // (the gap is talked about: the next new route doesn't ask again)
+    if (signal.current) signal.current.gap = undefined;
     const passed = ready && held > 0;
     if (visited && passed) {
       // the route goes on past it already

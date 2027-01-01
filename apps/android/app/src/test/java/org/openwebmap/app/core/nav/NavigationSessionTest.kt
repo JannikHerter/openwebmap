@@ -2614,6 +2614,21 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `a gap the driver has answered for is not asked about again`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        answerStraight()
+        for (m in listOf(0.0, 20.0, 40.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        advance(12 * 60_000L)
+        for (m in listOf(9000.0, 8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        session.answerStop(state.question!!, visited = false)
+        settle()
+        for (m in listOf(9020.0, 9040.0, 9060.0)) session.onFix(fix(street(m).copy(lat = 50.943 + 100 / 111_195.0), accuracyM = 8.0))
+        settle()
+        assertEquals(2, routeRequests().size)
+        assertNull(state.question)
+    }
+
+    @Test
     fun `a gap too short to have been at the stop asks nothing`() = navTest {
         offTheRouteAfter(minutes = 2)
         assertNull(state.question)

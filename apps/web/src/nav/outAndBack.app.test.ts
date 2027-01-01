@@ -165,9 +165,11 @@ test("the question stays when the shared rules fail on the way", async () => {
   const failed = await breakRules();
   await app.device.move(at(8940), { accuracy: 8 });
   expect(failed).toHaveBeenCalledOnce();
-  await app.device.move(at(8920), { accuracy: 8 });
+  // (not said again, and answered without waiting for the next position)
+  expect(app.speech.said.filter((line) => line === question)).toHaveLength(1);
   await click(screen.getByRole("button", { name: "Yes" }));
   asksNothing();
+  await app.device.move(at(8920), { accuracy: 8 });
   expect(left(app)).toBe("8.9 km");
   expect(await askedRouter(app)).toHaveLength(app.routesAsked);
 });
@@ -198,8 +200,8 @@ test("at the stop after all, there is nothing to ask any more", async () => {
   expect(app.speech.said).toContain(reachedBakery);
 });
 
-/** On the way out at 5 km, `minutes` without a position, then back at 3 km on another street. */
-async function offTheRouteAfter(minutes: number) {
+/** To the bakery 12 km away and back, where the router has a route from everywhere. */
+async function startAnywhere() {
   const dir = [0, 12_000, -10].map((stop) => at(stop).join(",")).join(";");
   const app = await openApp(`/?dir=${dir}&names=Home|Bakery|Home&mode=auto`, {
     now: "2026-11-20T17:40:00Z",
@@ -208,6 +210,26 @@ async function offTheRouteAfter(minutes: number) {
   });
   await click(await screen.findByRole("button", { name: "Start" }));
   await waitFor(() => expect(app.$(".nav-eta")).not.toBeNull());
+  return app;
+}
+
+test("a gap the driver has answered for is not asked about again", async () => {
+  const app = await startAnywhere();
+  for (const m of [20, 40]) await app.device.move(at(m), { accuracy: 8 });
+  await tick(12 * 60_000);
+  for (const m of [9000, 8980, 8960]) await app.device.move(at(m), { accuracy: 8 });
+  await click(screen.getByRole("button", { name: "No" }));
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  const before = (await askedRouter(app)).length;
+  for (const m of [9020, 9040, 9060]) await app.device.move(at(m, 100), { accuracy: 8 });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  expect((await askedRouter(app)).length).toBeGreaterThan(before);
+  asksNothing();
+});
+
+/** On the way out at 5 km, `minutes` without a position, then back at 3 km on another street. */
+async function offTheRouteAfter(minutes: number) {
+  const app = await startAnywhere();
   for (const m of [20, 40, 1500, 3000, 5000]) await app.device.move(at(m), { speed: 20 });
   await tick(minutes * 60_000);
   for (const m of [3000, 2980, 2960]) await app.device.move(at(m, 200), { speed: 20 });

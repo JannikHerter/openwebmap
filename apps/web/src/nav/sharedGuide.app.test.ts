@@ -258,3 +258,21 @@ test("should they fail on the way back, the drive doesn't begin again on the way
   await go([20, 0], 0, 270);
   await waitFor(() => expect(speech.said).toContainEqual(expect.stringMatching(/arrived/i)));
 });
+
+test.each([
+  ["while a new route is asked for", "moved"],
+  ["with the new route", "route"],
+] as const)("should they fail %s, the driver is still asked about a stop", async (_, rule) => {
+  const { go, asked, answers, status } = await drive([12_000], { goal: 0 });
+  await go([9000, 8980, 8960], 0, 270);
+  const question = () => document.querySelector(".nav-question legend")?.textContent;
+  expect(question()).toBe("Were you at 12000?");
+  await go([8900, 8880, 8860], 100, 270);
+  await waitFor(() => expect(asked[0]).toEqual([8860, 12_000, 0]));
+  const failed = await breakRules(rule);
+  if (rule === "moved") await go([8840], 100, 270);
+  for (const answer of answers) await answer.resolve({ trip: trip(8860, [12_000], 0) });
+  await waitFor(() => expect(status()).toBeUndefined());
+  expect(failed).toHaveBeenCalledOnce();
+  expect(question()).toBe("Were you at 12000?");
+});

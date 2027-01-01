@@ -1119,6 +1119,11 @@ fn the_doubt_goes_on_on_a_new_route_to_the_same_stops() {
     d.on.maybe = 1;
     assert!(d.answered(true, false));
     assert_eq!(doubt(&d), (1, 0, 0));
+    // of two in doubt the first one still is when another stop comes between them
+    let mut d = back_unseen();
+    (d.on.held, d.on.maybe) = (0, 2);
+    d.take(to(&[8860.0, 12_000.0, 5000.0, 1000.0, 0.0]), true);
+    assert_eq!(doubt(&d), (0, 0, 1));
     // a route without that stop, or with another one before it
     for waypoints in [&[8860.0, 1000.0, 0.0][..], &[8860.0, 9500.0, 12_000.0, 1000.0, 0.0]] {
         let mut d = back_unseen();
@@ -1150,6 +1155,22 @@ fn a_new_route_after_a_long_gap_asks_about_the_stops_there_was_time_for() {
         assert_eq!(said, [Event::Lost(Lost::OffRoute)]);
         assert_eq!(doubt(&d), (0, 0, maybe), "{minutes}");
     }
+}
+
+#[test]
+fn a_gap_that_was_answered_for_is_not_asked_about_again() {
+    let after = Speech { now_ms: 720_000.0, ..FULL };
+    let mut d = errands();
+    go(&mut d, [0.0, 20.0, 40.0], 0.0);
+    for m in [9000.0, 8980.0, 8960.0] {
+        d.moved_to(fix(at(m, 0.0)), false, after);
+    }
+    assert_eq!(doubt(&d), (0, 1, 0));
+    assert!(d.answered(false, false));
+    d.take(trip(&[8960.0, 12_000.0, 0.0], vec![], &[8960.0, 12_000.0, 1000.0, 0.0]).on, true);
+    let off = [9020.0, 9040.0, 9060.0].map(|m| d.moved_to(fix(at(m, 100.0)), false, after));
+    assert_eq!(off.concat(), [Event::Lost(Lost::OffRoute)]);
+    assert_eq!(doubt(&d), (0, 0, 0));
 }
 
 #[test]

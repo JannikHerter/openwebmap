@@ -130,9 +130,9 @@ export const OTHER_WAY = encodePolyline(
 );
 
 /** From now on the rules shared with the Android app fail. */
-export async function breakRules() {
+export async function breakRules(rule: "moved" | "route" = "moved") {
   const { Drive } = await import("../nav/drive.ts");
-  const failed = vi.spyOn(Drive.prototype, "moved").mockImplementation(() => {
+  const failed = vi.spyOn(Drive.prototype, rule).mockImplementation(() => {
     throw new Error("unreachable");
   });
   const told = vi.spyOn(console, "error").mockImplementation(() => {});

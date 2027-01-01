@@ -171,6 +171,13 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         ask(6) {}?.let { r -> r.list { r.f64().takeUnless(Double::isNaN) } }.orEmpty()
 
     override fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress? {
+        val answer = ask(3) {
+            silent()
+            u8(1)
+            route(route, waypoints)
+        }
+        // (they begin with the route before this one: what is in doubt are stops of that trip)
+        val rules = if (answer == null) old() else null
         this.route = route
         this.waypoints = waypoints
         reports = emptyList()
@@ -178,15 +185,11 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         turnOf = -1
         fromHere = true
         alongM = 0.0
-        val answer = ask(3) {
-            silent()
-            u8(1)
-            route(route, waypoints)
-        } ?: return old().let { rules ->
-            rules.route(route, waypoints, fix).also {
-                stops = rules.stops
-                doubt = rules.doubt
-            }
+        if (answer == null) return rules!!.let {
+            val progress = it.route(route, waypoints, fix)
+            stops = it.stops
+            doubt = it.doubt
+            progress
         }
         stops = askStops()
         return answer(answer).progress

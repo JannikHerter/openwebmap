@@ -68,8 +68,9 @@ export interface Handover {
   reached: number;
   /** … and how many more, if the driver says so (`DriveAnswer`). */
   held: number;
-  /** The next ones, if the car may have been there without a position. */
+  /** The next ones on the way, if the car may have been there without a position. */
   maybe: Place[];
+  fix: Fix | undefined;
   /** The route is one asked from where the car was. */
   fromHere: boolean;
   /** Where along it the car was last, if that is sure. */
@@ -246,7 +247,8 @@ export function useGuide(input: GuideInput): Guide {
   const reports = useRef<TrafficEvent[]>([]);
   const last = useRef<DriveAnswer["progress"]>(undefined);
   const reached = useRef(0);
-  const doubt = useRef({ held: 0, maybe: 0 });
+  /** The next stops, as far as the driver is asked about them, and how many the route has behind it. */
+  const doubt = useRef<{ held: number; places: Place[] }>({ held: 0, places: [] });
   const [seen, setSeen] = useState<Seen>();
   const [stops, setStops] = useState<Array<number | undefined>>([]);
   // the route on which the destination was reached: from then on it stays reached, with no more
@@ -318,14 +320,15 @@ export function useGuide(input: GuideInput): Guide {
         console.error(error);
         const shape = drive.current?.shape;
         drive.current = undefined;
-        askAgain();
+        const pending = askAgain() || now.current.routeStatus !== "ready";
+        // (a route on its way has the stops ahead again)
+        const held = pending ? 0 : doubt.current.held;
         now.current.onBroken({
           shape,
           reached: reached.current,
-          held: doubt.current.held,
-          maybe: toCome()
-            .slice(0, doubt.current.maybe)
-            .filter((w) => w !== null),
+          held,
+          maybe: held ? [] : doubt.current.places,
+          fix: now.current.fix,
           fromHere: fromHere.current,
           alongM: lastM.current,
           arrived: !!shape && arrived.current === shape,
@@ -333,7 +336,7 @@ export function useGuide(input: GuideInput): Guide {
         return undefined;
       }
     },
-    [askAgain, toCome],
+    [askAgain],
   );
 
   const act = useCallback(
@@ -416,7 +419,10 @@ export function useGuide(input: GuideInput): Guide {
       if (!answer) return;
       const { progress, events, held, maybe } = answer;
       reached.current = answer.reached;
-      doubt.current = { held, maybe };
+      const places = toCome()
+        .slice(0, held + maybe)
+        .filter((w) => w !== null);
+      doubt.current = { held, places };
       last.current = progress;
       lastM.current = answer.lastM;
       const event = progress?.ahead && reports.current[progress.ahead.report];
@@ -425,7 +431,7 @@ export function useGuide(input: GuideInput): Guide {
         progress,
         ahead: event && progress?.ahead && { event, aheadM: progress.ahead.aheadM },
         held,
-        question: held + maybe ? (toCome()[0] ?? undefined) : undefined,
+        question: places[0],
       });
       for (const event of events) act(event, events);
     },
@@ -451,7 +457,8 @@ export function useGuide(input: GuideInput): Guide {
     const points = waypoints.map((w) => w?.lngLat);
     const before = drive.current;
     reached.current = 0;
-    doubt.current = { held: 0, maybe: 0 };
+    // (should the rules fail with this route: it may go to the same stops next)
+    doubt.current.held = 0;
     lastM.current = undefined;
     reports.current = [];
     if (before) {
