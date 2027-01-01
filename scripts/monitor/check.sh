@@ -7,6 +7,14 @@
 #
 #   scripts/monitor/check.sh          check, print, report (MONITOR_PING_URL)
 #   scripts/monitor/check.sh dry      check and print only
+#   OWM_SITE=… scripts/monitor/check.sh outside   only what a visitor sees, from another computer
+#            (.github/workflows/outside-check.yml, docs/hosting.md#a-look-from-outside)
+#
+# Each check's time is in the report. One that takes longer than MONITOR_SLOW_S (5 s; the transit
+# plan MONITOR_SLOW_TRANSIT_S, 10 s) fails like one without an answer.
+#
+# With MONITOR_RESTARTS=<per hour> it also restarts a service that hangs, before it checks
+# (scripts/monitor/restart.py, docs/hosting.md#restarting-what-hangs).
 #
 # Settings: ~/.config/openwebmap/monitor.env (MONITOR_PING_URL=…); the site from OWM_SITE in
 # infra/.env. A check that fails is tried once more after 30 s before it counts: the daily
@@ -25,13 +33,19 @@ SITE="${OWM_SITE:-$(sed -n 's/^OWM_SITE=//p' "$ROOT/infra/.env" 2>/dev/null | ta
 BASE="https://$SITE"
 DISK_MAX="${MONITOR_DISK_MAX:-85}"     # % of / in use
 CERT_MIN_DAYS="${MONITOR_CERT_DAYS:-14}" # Caddy renews 30 days before expiry
-FEEDS_STATE="${MONITOR_STATE_DIR:-$HOME/.local/state/openwebmap}/feeds.json"
+SLOW_S="${MONITOR_SLOW_S:-5}" SLOW_TRANSIT_S="${MONITOR_SLOW_TRANSIT_S:-10}"
+STATE_DIR="${MONITOR_STATE_DIR:-$HOME/.local/state/openwebmap}"
+FEEDS_STATE="$STATE_DIR/feeds.json" RESTART_STATE="$STATE_DIR/restarts.json"
+PROJECT="${MONITOR_PROJECT:-openwebmap}" # (another one: for a trial)
+MODE="${1:-}"
 # Berlin Hbf → Potsdam Hbf, as swap-staged.sh checks
 FROM="${HEALTH_FROM:-52.5251,13.3694}" TO="${HEALTH_TO:-52.3916,13.0670}"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
-get() { curl -fsS --max-time 20 "$@"; }
+# (a little over the limit, to see how late an answer is. All of them hanging, twice, has to fit
+# into the service's TimeoutStartSec)
+get() { curl -fsS --max-time $((SLOW_S + 5)) "$@"; }
 
 # each check prints one line of detail and returns 0/1
 check_page() { get "$BASE/" | grep '<title>' >/dev/null && echo "ok"; }
@@ -42,7 +56,7 @@ check_route() {
     -d "{\"locations\":[{\"lat\":$lat1,\"lon\":$lon1},{\"lat\":$lat2,\"lon\":$lon2}],\"costing\":\"auto\"}" \
     "$BASE/api/route/route" | grep '"trip"' >/dev/null && echo "ok"
 }
-check_transit() { get --max-time 30 "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep '"itineraries":\[{' >/dev/null && echo "ok"; }
+check_transit() { get --max-time $((SLOW_TRANSIT_S + 5)) "$BASE/api/transit/v6/plan?fromPlace=$FROM&toPlace=$TO" | grep '"itineraries":\[{' >/dev/null && echo "ok"; }
 check_places() { get "$BASE/api/places/health" | grep '"ok":true' >/dev/null && echo "ok"; }
 # the basemap, and the road shields' tiles built from it (without them the web map has none)
 check_tiles() {
@@ -75,7 +89,7 @@ PY
 }
 check_cert() {
   local end days
-  end="$(openssl s_client -connect "$SITE:443" -servername "$SITE" </dev/null 2>/dev/null |
+  end="$(timeout 10 openssl s_client -connect "$SITE:443" -servername "$SITE" </dev/null 2>/dev/null |
     openssl x509 -noout -enddate 2>/dev/null | cut -d= -f2)" || return 1
   [[ -n $end ]] || { echo "no certificate"; return 1; }
   days=$(( ($(date -d "$end" +%s) - $(date +%s)) / 86400 ))
@@ -91,9 +105,9 @@ check_disk() {
 check_containers() {
   # every container of the compose project runs and none is unhealthy
   local bad
-  bad="$(docker ps -a --filter label=com.docker.compose.project=openwebmap \
+  bad="$(timeout 10 docker ps -a --filter label=com.docker.compose.project="$PROJECT" \
     --format '{{.Label "com.docker.compose.service"}} {{.State}} {{.Status}}' |
-    awk '$2 != "running" || /\(unhealthy\)/ { print $1 " " $2 }' | sort | paste -sd, -)" || return 1
+    awk '/\(unhealthy\)/ { $2 = "unhealthy" } $2 != "running" { print $1 " " $2 }' | sort | paste -sd, -)" || return 1
   [[ -z $bad ]] && { echo "all running"; return 0; }
   echo "$bad"
   return 1
@@ -133,48 +147,103 @@ feeds_age() {
   FEEDS_RESULT=$?
 }
 
-CHECKS=(page search route transit places tiles traffic cert disk containers)
-declare -A detail
+CHECKS=(page search route transit places tiles traffic cert)
+[[ $MODE == outside ]] || CHECKS+=(disk containers)
+declare -A detail took
 failed=()
-run_check() { # name → detail[name], 0/1
-  local out rc
+run_check() { # name → $TMP/<name>.{detail,ms}, 0/1
+  local out rc start=${EPOCHREALTIME//[.,]/} ms limit=$SLOW_S
   out="$("check_$1" 2>&1)"
   rc=$?
-  detail[$1]="${out//$'\n'/ }"
+  ms=$(((${EPOCHREALTIME//[.,]/} - start) / 1000))
+  case $1 in cert | disk | containers) limit=0 ;; transit) limit=$SLOW_TRANSIT_S ;; esac
+  if ((rc == 0 && limit && ms > limit * 1000)); then
+    out="slow: over $limit s ($out)"
+    rc=1
+  fi
+  echo "${out//$'\n'/ }" >"$TMP/$1.detail"
+  echo "$ms" >"$TMP/$1.ms"
   return $rc
 }
-for c in "${CHECKS[@]}"; do run_check "$c" || failed+=("$c"); done
-if [[ ${#failed[@]} -gt 0 ]]; then
-  sleep "${MONITOR_RETRY_S:-30}"
-  again=()
-  for c in "${failed[@]}"; do run_check "$c" || again+=("$c"); done
-  failed=("${again[@]}")
+result() { # name → detail[name], took[name]
+  detail[$1]="$(<"$TMP/$1.detail")"
+  took[$1]="$(awk '{ printf "%.1f s", $1 / 1000 }' "$TMP/$1.ms")"
+}
+
+# First, so that the checks below show whether it helped
+restarted=0
+if [[ $MODE != outside ]]; then
+  restarts="${MONITOR_RESTARTS:-0}"
+  # never without telling
+  [[ -n ${MONITOR_PING_URL:-} ]] || restarts=0
+  dry=()
+  [[ $MODE != dry ]] || dry=(dry)
+  detail[restart]="$(python3 -I "$ROOT/scripts/monitor/restart.py" run "$PROJECT" "$ROOT/data" \
+    "$RESTART_STATE" "$restarts" "${dry[@]}" 2>&1)" || restarted=$?
+  restarts_until=${EPOCHREALTIME/,/.} # (some languages write a comma)
 fi
 
-feeds_age
+# one after the other, so that they don't slow each other down
+for c in "${CHECKS[@]}"; do
+  run_check "$c" || failed+=("$c")
+  result "$c"
+done
+if [[ ${#failed[@]} -gt 0 ]]; then
+  sleep "${MONITOR_RETRY_S:-30}"
+  again=() asked=()
+  for c in "${failed[@]}"; do run_check "$c" & asked+=($!); done
+  for i in "${!failed[@]}"; do
+    c=${failed[i]}
+    first="first try ${took[$c]}: ${detail[$c]:-no answer}"
+    wait "${asked[i]}" || again+=("$c")
+    result "$c"
+    detail[$c]+=" ($first)"
+  done
+  failed=("${again[@]}")
+fi
+# (an error of its own only counts when it is switched on)
+if [[ $restarted == 3 || ($restarted != 0 && $restarts != 0) ]]; then failed+=(restart); fi
+
+[[ $MODE == outside ]] || feeds_age
 {
   if [[ ${#failed[@]} -eq 0 ]]; then echo "OK $SITE"; else echo "FAILED $SITE: ${failed[*]}"; fi
   for c in "${CHECKS[@]}"; do
     s=ok
     [[ " ${failed[*]} " == *" $c "* ]] && s=FAIL
-    printf '%-4s %-10s %s\n' "$s" "$c" "${detail[$c]:-}"
+    printf '%-4s %-10s %6s  %s\n' "$s" "$c" "${took[$c]}" "${detail[$c]:-}"
   done
-  data_age
-  echo "data: $DATA_DETAIL old (update due from ${MONITOR_DATA_MAX_DAYS:-35} d)"
-  echo "$DATA_OLDEST" >"$TMP/data-oldest"
-  cat "$TMP/feeds"
-  [[ -f /var/run/reboot-required ]] && echo "note: a reboot is pending (/var/run/reboot-required)"
+  if [[ $MODE != outside ]]; then
+    s=ok
+    [[ " ${failed[*]} " == *" restart "* ]] && s=FAIL
+    printf '%-4s %-10s %6s  %s\n' "$s" restart "" "${detail[restart]}"
+    data_age
+    echo "data: $DATA_DETAIL old (update due from ${MONITOR_DATA_MAX_DAYS:-35} d)"
+    echo "$DATA_OLDEST" >"$TMP/data-oldest"
+    cat "$TMP/feeds"
+    [[ -f /var/run/reboot-required ]] && echo "note: a reboot is pending (/var/run/reboot-required)"
+  fi
 } | tee "$TMP/report"
 
-if [[ ${1:-} != dry ]]; then
+if [[ $MODE != dry ]]; then
   if [[ -z ${MONITOR_PING_URL:-} ]]; then
     echo "MONITOR_PING_URL not set in $CONF: not reported" >&2
   else
     suffix=""
     [[ ${#failed[@]} -gt 0 ]] && suffix=/fail
-    curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
-      "${MONITOR_PING_URL%/}$suffix" || echo "could not report to the ping URL" >&2
+    ping_site() { # suffix
+      curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" "${MONITOR_PING_URL%/}$1"
+    }
+    # A restart is a mail of its own. The ping service mails when a check changes, and this one
+    # is down already since the service hangs: up first
+    if ((restarted == 3)) && ! ping_site ""; then
+      echo "could not report the restart to the ping URL" >&2
+    elif ! ping_site "$suffix"; then
+      echo "could not report to the ping URL" >&2
+    elif ((restarted == 3)); then
+      python3 -I "$ROOT/scripts/monitor/restart.py" reported "$RESTART_STATE" "$restarts_until"
+    fi
   fi
+  [[ $MODE != outside ]] || exit $((${#failed[@]} > 0))
   if [[ -n ${DATA_PING_URL:-} ]] && (( $(cat "$TMP/data-oldest") < ${MONITOR_DATA_MAX_DAYS:-35} )); then
     curl -fsS --max-time 10 --retry 3 -o /dev/null --data-binary @"$TMP/report" \
       "${DATA_PING_URL%/}" || echo "could not report to the data ping URL" >&2

@@ -1,0 +1,39 @@
+# Looks at the public site from outside, from one of GitHub's computers: the server's own monitor
+# (scripts/monitor/check.sh) reaches the site over the server's own network and can't see that a
+# firewall or a route keeps visitors out (docs/hosting.md#a-look-from-outside).
+#
+# Off until the repository variable OUTSIDE_CHECK_SITE names the site (openwebmap.org). When the
+# check fails, GitHub mails whoever last changed the schedule below, for every failed run. With the
+# secret OUTSIDE_PING_URL (a healthchecks.io check of its own) there is one mail per outage, and
+# one when these runs stop.
+name: Outside check
+
+on:
+  schedule:
+    - cron: "11,41 * * * *" # (GitHub starts them late, or leaves some out when it is busy)
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/outside-check.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: outside-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    if: github.event_name != 'schedule' || vars.OUTSIDE_CHECK_SITE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/monitor
+          persist-credentials: false
+      - run: scripts/monitor/check.sh outside
+        env:
+          OWM_SITE: ${{ vars.OUTSIDE_CHECK_SITE || 'openwebmap.org' }}
+          MONITOR_PING_URL: ${{ github.event_name == 'schedule' && secrets.OUTSIDE_PING_URL || '' }}
