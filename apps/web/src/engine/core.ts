@@ -13,5 +13,5 @@ export const loadedCore = () => core.loaded;
 const plan = new Module(planUrl);
 /** Planning a trip: alternatives to a route. */
 export const loadPlan = () => plan.load();
-/** A trip is asked for: `loadPlan` follows with the answer. */
+/** Directions may open soon: `loadPlan` follows with the first route. */
 export const preparePlan = () => plan.prepare();
