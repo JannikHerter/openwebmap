@@ -244,9 +244,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
     (the list of icons is in the script).
 - **Texts** are Android string resources in English, German, Dutch and French
   (`res/values*/strings.xml`), started from the web app's dictionary. Spanish, Italian, Polish,
-  Portuguese, Czech, Danish and Swedish follow and may miss texts; `pnpm translations` writes
-  their files in `src/main/translations` ([i18n.md](i18n.md#languages-that-may-miss-texts)). Placeholders are all
-  `%1$s` style; numbers go in as text.
+  Portuguese, Czech, Danish and Swedish follow and may miss texts. `pnpm translations` lists
+  missing and outdated texts. `pnpm translations apply <lang> <dir>` writes the files in
+  `src/main/translations` ([translation guide](i18n.md#languages-that-may-miss-texts)).
+  Placeholders use `%1$s` and numbers go in as text.
 - **Directions** have four tabs: car, bike and walking (the router, with stops on the way —
   each a `break`, where turning round is allowed, as in the web app; navigation places them
   by the router's leg ends and counts them as reached in order: on the route from 40 m

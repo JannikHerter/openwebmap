@@ -8,7 +8,7 @@ import type { FuelPrices, FuelStation } from "@openwebmap/shared";
  * 01-01-00 inside Mobilithek's container format (hex → BASE64 → GZIP per document).
  *
  * These parsers read the unpacked XML documents. Fetching and unpacking the container needs
- * the approval and Mobilithek credentials (docs/data-sources/fuel.md#germany): until then
+ * the approval and Mobilithek credentials (docs/data-sources/fuel.md#germany-mts-k): until then
  * the store reads a hand-written example in the same structure.
  *
  * Duties as a consumer information service (§ 7 MTSKraftV) that this code keeps: prices are
