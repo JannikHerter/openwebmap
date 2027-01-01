@@ -18,7 +18,7 @@ import {
 } from "../src/plan.ts";
 import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
 import type { ChancesOf } from "../src/strategy/chances.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 const T0 = Date.parse("2026-12-02T07:30:00Z");
@@ -29,52 +29,13 @@ function motisAnswer(from: PlanOffset[], to: PlanOffset[], busS = 1200): MotisPl
   const b = to[0] as PlanOffset;
   const dep = T0 + 10 * 60_000;
   const arr = dep + busS * 1000;
-  const leg = (
-    mode: string,
-    f: { name: string; stopId?: string },
-    t: { name: string; stopId?: string },
-    s: number,
-    e: number,
-  ): MotisLeg => ({
-    mode,
-    from: { ...f, lat: 0, lon: 0 },
-    to: { ...t, lat: 0, lon: 0 },
-    duration: (e - s) / 1000,
-    startTime: iso(s),
-    endTime: iso(e),
-    scheduledStartTime: iso(s),
-    scheduledEndTime: iso(e),
-    realTime: false,
-    legGeometry: { points: "", precision: 7, length: 0 },
+  return singleRidePlan(a, b, {
+    access: "WALK",
+    ride: "BUS",
+    dep,
+    arr,
+    duration: a.duration + busS + b.duration,
   });
-  return {
-    direct: [],
-    itineraries: [
-      {
-        duration: a.duration + busS + b.duration,
-        startTime: iso(dep - a.duration * 1000),
-        endTime: iso(arr + b.duration * 1000),
-        transfers: 0,
-        legs: [
-          leg(
-            "WALK",
-            { name: "START" },
-            { name: "A", stopId: a.stopId },
-            dep - a.duration * 1000,
-            dep,
-          ),
-          leg("BUS", { name: "A", stopId: a.stopId }, { name: "B", stopId: b.stopId }, dep, arr),
-          leg(
-            "WALK",
-            { name: "B", stopId: b.stopId },
-            { name: "END" },
-            arr,
-            arr + b.duration * 1000,
-          ),
-        ],
-      },
-    ],
-  };
 }
 
 function setup(origin: { lat: number; lon: number }) {

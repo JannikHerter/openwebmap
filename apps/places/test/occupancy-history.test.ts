@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MIN_DAYS, OccupancyHistory, shareTaken } from "../src/occupancy-history.ts";
 import { ParkingStore } from "../src/parking.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const site = (free: number, extra: Partial<ParkingSite> = {}): ParkingSite => ({
   id: "rdw:forum",
@@ -105,9 +106,7 @@ describe("occupancy history", () => {
     for (const week of [0, 1, 2]) history.record([site(20)], SAT_14 + week * WEEK);
     const parking = new ParkingStore("test", fetch, undefined, history);
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       parking,
     });

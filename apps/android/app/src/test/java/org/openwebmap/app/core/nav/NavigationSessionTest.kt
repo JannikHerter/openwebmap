@@ -2358,17 +2358,17 @@ class NavigationSessionTest {
     private fun street(m: Double) = LngLat(6.95 + m / 70_120, 50.943)
 
     /** To the bakery and back home the same way, to a door 10 m west of where the car is parked. */
-    private fun startOutAndBack(nav: Nav) {
+    private fun startOutAndBack(nav: Nav, bakeryM: Double = 1500.0) {
         fun maneuver(type: Int, at: Int, to: Int, lengthM: Double, stop: Int? = null) =
             Maneuver(type, "Maneuver $type", stop, lengthM = lengthM, timeS = lengthM / 14, beginShapeIndex = at, endShapeIndex = to)
         val outAndBack = route.copy(
-            shape = listOf(street(0.0), street(1500.0), street(-10.0)),
-            maneuvers = listOf(maneuver(1, 0, 1, 1500.0), maneuver(4, 1, 1, 0.0, stop = 1), maneuver(1, 1, 2, 1510.0), maneuver(4, 2, 2, 0.0)),
-            lengthM = 3010.0,
+            shape = listOf(street(0.0), street(bakeryM), street(-10.0)),
+            maneuvers = listOf(maneuver(1, 0, 1, bakeryM), maneuver(4, 1, 1, 0.0, stop = 1), maneuver(1, 1, 2, bakeryM + 10), maneuver(4, 2, 2, 0.0)),
+            lengthM = 2 * bakeryM + 10,
             timeS = 215.0,
         )
         val home = Place(id = "N1", name = "Home", lngLat = street(0.0))
-        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(1500.0))
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(bakeryM))
         nav.session.start(outAndBack, listOf(home, bakery, home.copy(lngLat = street(-10.0))), RouteOptions())
     }
 
@@ -2413,6 +2413,26 @@ class NavigationSessionTest {
         startOutAndBack(this)
         for (m in listOf(800.0, 770.0, 740.0)) session.onFix(fix(street(m), accuracyM = 8.0))
         assertEquals(750.0, state.progress!!.remainingM, 5.0)
+    }
+
+    @Test
+    fun `a stop visited without a position counts once the car drives back`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        for (m in listOf(0.0, 20.0, 40.0, 9000.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        // it may still be on the way out (`street` is some 10 m off after so many kilometres)
+        assertEquals(15_010.0, state.progress!!.remainingM, 20.0)
+        assertEquals(emptyList<String>(), voice.texts.filter { it.startsWith("Stop reached") })
+        for (m in listOf(8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(8970.0, state.progress!!.remainingM, 20.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+    }
+
+    @Test
+    fun `with few positions the car goes on from the stop it was at`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        for (m in listOf(9800.0, 9820.0, 12_000.0, 11_700.0, 11_680.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(11_690.0, state.progress!!.remainingM, 20.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
     }
 
     @Test
