@@ -15,6 +15,7 @@ import {
   searchAlongRoute,
 } from "./alongRoute.ts";
 import { findDetours, groupAlong } from "./detours.ts";
+import * as planning from "./stopPlanning.ts";
 import type { Maneuver, RouteOptions } from "./valhalla.ts";
 import * as router from "./valhalla.ts";
 
@@ -204,7 +205,7 @@ describe("what a stop costs", () => {
     own = {},
   ) {
     const ends: string[] = [];
-    const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
+    const matrix = vi.spyOn(planning, "travelTimes").mockImplementation(async (from, to) => {
       ends.push(`${from[0]?.[1].toFixed(2)} - ${to.at(-1)?.[1].toFixed(2)}`);
       const time = (i: number, j: number) => (!i && j === to.length - 1 ? straight : 1000);
       return from.map((_, i) => to.map((_, j) => (i === missed ? null : time(i, j))));
