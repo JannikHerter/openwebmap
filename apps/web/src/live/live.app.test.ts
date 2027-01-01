@@ -3,6 +3,7 @@ import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
 import {
   type AppOptions,
+  act,
   button,
   click,
   fix,
@@ -132,6 +133,23 @@ test("the link shows the sharer's position without telling the server where, the
   // after leaving the shared view, moving the map updates the URL again
   app.map.jumpTo({ center: [7, 51] });
   await waitFor(() => expect(location.hash).toBe("#map=13/51/7"));
+});
+
+test("panning by keyboard pauses following until Re-centre, zoom and rotation don't", async () => {
+  const { map, $ } = await watch();
+  // MapLibre starts a camera move with the key that triggered it, without a drag.
+  const move = (key: string, options: object, shiftKey = false) =>
+    act(async () => {
+      map.easeTo(options, { originalEvent: new KeyboardEvent("keydown", { key, shiftKey }) });
+    });
+  await move("-", { zoom: 14 });
+  await move("ArrowRight", { bearing: 15 }, true);
+  expect($(".live-banner .link-button")).toBeNull();
+
+  await move("ArrowRight", { center: [13.409, 52.52] });
+  await click(button("Re-centre"));
+  expect(map.getCenter().toArray()).toEqual(BERLIN);
+  expect($(".live-banner .link-button")).toBeNull();
 });
 
 test("a link without its key says so", async () => {
