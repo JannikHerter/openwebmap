@@ -691,6 +691,7 @@ function Panel({
               {...sheetSwipe}
             />
           </header>
+          <MapFailure inSheet />
           <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             <ErrorBoundary inline>
               <DirectionsPanel />

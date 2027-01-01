@@ -316,7 +316,27 @@ export function useTripRefit(
   // zoomed or panned to before or during a measurement, including through Done.
   const movedFromFit = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sheet = useRef<{ height: number; retry: number; padding?: Required<PaddingOptions> }>({
+    height: 0,
+    retry: 0,
+  });
   const onSheetChange = useCallback(() => {
+    if (viewRef.current === "directions" && isMobile()) {
+      // Showing or clearing the tile retry after a pan shouldn't take the user back to the trip.
+      const retry =
+        document.querySelector(".directions-panel .map-failed")?.getBoundingClientRect().height ??
+        0;
+      const height = panelRect()?.height ?? 0;
+      const last = sheet.current;
+      sheet.current = { height, retry, padding: last.padding };
+      // The row may hit the sheet's height limit. Allow for fractional layout pixels too.
+      if (
+        last.padding === undefined &&
+        last.retry !== retry &&
+        Math.abs(height - last.height) < Math.abs(retry - last.retry) + 1
+      )
+        return;
+    }
     clearTimeout(timer.current);
     if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     timer.current = setTimeout(() => {
@@ -331,15 +351,17 @@ export function useTripRefit(
   // refitting for that alone could change publishers again. A pan cancels either check.
   useLayoutEffect(() => {
     if (!map || view !== "directions") return;
-    let last: Required<PaddingOptions> | undefined;
+    sheet.current = { height: 0, retry: 0 };
     const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
-      last = e.tripPadding;
+      const last = e.tripPadding;
+      sheet.current.padding = last;
       // Resizing the map or clearing its padding also fires movestart, without a move.
       if (last === undefined && !map.isMoving()) return;
       movedFromFit.current = last === undefined;
       if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     };
     const onOverlay = (edge: "top" | "bottom") => {
+      const last = sheet.current.padding;
       if (!last || !bounds.current || !isMobile() || questionOpen()) return;
       if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
     };

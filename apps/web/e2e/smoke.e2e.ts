@@ -430,7 +430,7 @@ test("mobile: search results cover the sheet below them (settings)", { tag: "@ph
   expect(covered).toEqual([]);
 });
 
-test("at 400 % browser zoom a failing map's message and Try again stay reachable", {
+test("a failing map's Try again stays reachable at 400 % zoom and in Directions", {
   tag: "@desktop",
 }, async ({ page }) => {
   // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
@@ -438,11 +438,23 @@ test("at 400 % browser zoom a failing map's message and Try again stay reachable
     route.fulfill({ status: 503, body: "" }),
   );
   await page.goto("/#map=12/50.94/6.96");
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("The map can't be loaded right now");
+  const alert = page.getByRole("alert").filter({ hasText: "The map can't be loaded right now" });
+  const retry = alert.getByRole("button", { name: "Try again" });
+  await expect(alert).toBeVisible();
   // the home panel used to cover the message and take the clicks meant for the button
   await page.setViewportSize({ width: 320, height: 203 });
   await expect(alert).toBeInViewport({ ratio: 1 });
   await page.getByRole("combobox").click({ trial: true, timeout: 5_000 });
-  await page.getByRole("button", { name: "Try again" }).click({ trial: true, timeout: 5_000 });
+  await retry.click({ trial: true, timeout: 5_000 });
+
+  // Opening Options makes the directions sheet reach past the middle of the phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Directions" }).click();
+  await page.locator(".options-toggle").click();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await retry.click({ trial: true, timeout: 5_000 });
+
+  // At 400% the warning wraps. Check before a click can scroll the sheet.
+  await page.setViewportSize({ width: 320, height: 203 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
 });

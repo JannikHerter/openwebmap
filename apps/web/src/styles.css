@@ -6037,6 +6037,21 @@ details[open] > summary::after {
 }
 
 @media (width < 768px) {
+  .directions-panel > .map-failed {
+    position: static;
+    flex: none;
+    padding: 4px 10px;
+
+    /* Below the map credits and the header, a wrapped warning can push Retry off screen. */
+    @media (height < 300px) {
+      display: grid;
+      grid-template-columns: 1fr max-content;
+      align-items: center;
+      padding-block: 0;
+      line-height: 1.2;
+    }
+  }
+
   /* Let the cards scroll on short screens, but let the search dropdown extend
      past the panel when it opens. */
   .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
@@ -6044,9 +6059,9 @@ details[open] > summary::after {
     overflow-y: auto;
   }
 
-  /* The tile error already explains an unsaved offline area. The general notice
-     would cover Retry when the translation wraps. */
-  .view-home:has(.map-failed button) .offline-notice {
+  /* The tile error already explains an unsaved offline area. A second notice
+     would cover Retry on Home or take up room in the Directions sheet. */
+  .app:has(.panel .map-failed button) .offline-notice {
     display: none;
   }
 }
