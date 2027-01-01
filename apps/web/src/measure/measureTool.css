@@ -1,4 +1,4 @@
-/* The measuring tool: loaded with it, after styles.css (which has its right-to-left rule). */
+/* The measuring tool: loaded with it, after styles.css. */
 
 .measure-aim {
   position: absolute;
@@ -17,9 +17,6 @@ body:has(.measure-aim) .map-crosshair {
 .measure-bar {
   position: absolute;
   z-index: 4;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   /* buttons wrapped to their own row stay at the end */
@@ -30,10 +27,6 @@ body:has(.measure-aim) .map-crosshair {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   padding: 10px 14px;
-  /* centred with left: 50%, an auto width would end at the screen's middle; when narrow, the
-     buttons go to their own row and leave the hint the width */
-  width: max-content;
-  max-width: calc(100vw - 32px);
   flex-wrap: wrap;
 }
 
@@ -59,9 +52,16 @@ body:has(.measure-bar) .offline-notice {
 @media (min-width: 768px) {
   .measure-bar {
     top: 72px;
-    bottom: auto;
-    left: calc(50% + var(--panel-width) / 2);
-    max-width: calc(100vw - var(--panel-width) - 32px);
+    /* Centre between the panel and the map buttons, which can span two columns. */
+    inset-inline: calc(var(--panel-width) + 16px) var(--controls-space);
+    width: fit-content;
+    margin-inline: auto;
+
+    /* With room reserved for two columns, keep wrapped actions clear of the target. */
+    @media (max-height: 480px) {
+      gap: 6px;
+      padding: 8px;
+    }
   }
 
   /* a live location is watched: under its banner (one line here) */
@@ -75,14 +75,10 @@ body:has(.measure-bar) .offline-notice {
     /* under the search box and chips, the width of the screen (the bottom has the map
        buttons, the radar bar and the traffic alert) */
     top: calc(env(safe-area-inset-top) + 136px);
-    bottom: auto;
     /* clear of the map buttons, which reach up here on a landscape phone */
     inset-inline: 12px 64px;
     gap: 8px;
     padding: 8px 10px;
-    width: auto;
-    max-width: none;
-    transform: none;
   }
 
   .measure-bar .action {

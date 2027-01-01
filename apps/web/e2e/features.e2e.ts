@@ -347,6 +347,12 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
     await page.getByRole("button", { name: "Back", exact: true }).tap();
     await expect(page.locator(".directions-panel")).toBeHidden();
     await expect(total).toHaveText(preview);
+  } else {
+    // In landscape a click meant for Zoom in could hit Done and discard the line.
+    await page.setViewportSize({ width: 896, height: 414 });
+    for (const name of ["Map layers", "Zoom in"]) {
+      await page.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 5000 });
+    }
   }
 });
 
