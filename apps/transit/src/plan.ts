@@ -1019,22 +1019,24 @@ async function planTrips(
     };
     return { ...res, asking };
   };
+  const ask = (q: URLSearchParams, stop = signal) =>
+    deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn, following?.aboard);
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
-    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
+    if (wheelchair) return ask(query);
     const began = Date.now();
-    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
+    const res = await ask(routed);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
       const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
+        if (!slow.until) return ask(q);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
         const deadline = AbortSignal.timeout(leftMs);
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
+        return raceAbort(ask(q, stop), stop);
       });
       repaired.catch(() => {}); // (awaited below)
       if (!slow.until) {

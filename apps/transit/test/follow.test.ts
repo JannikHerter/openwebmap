@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   joined,
+  Motis,
   type MotisItinerary,
   type MotisLeg,
   type MotisPlace,
   type PlanOffset,
 } from "../src/motis.ts";
 import type { PlanDeps } from "../src/plan.ts";
+import type { ShortTransfers } from "../src/short-transfers.ts";
 import { askForChances, type ChancesOf } from "../src/strategy/chances.ts";
 import { follow, parseFollowed } from "../src/strategy/follow.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
@@ -80,6 +82,8 @@ async function on(
   o: {
     said?: object;
     found?: MotisItinerary[];
+    /** Changes that take longer than MOTIS knows, and what it finds when it is told. */
+    short?: { check: ShortTransfers; found: MotisItinerary[] };
     query?: Record<string, string>;
     rides?: object[];
     told?: object;
@@ -112,6 +116,21 @@ async function on(
       return vehicle && joined(vehicle, id);
     },
   });
+  if (o.short) {
+    const { check, found } = o.short;
+    const real = new Motis(
+      "http://motis",
+      async (url, init) => {
+        const query = new URL(String(url)).searchParams;
+        const { fromOffsets, toOffsets } = JSON.parse(String(init?.body));
+        const plan = await FakeMotis.prototype.plan.call(motis, query, fromOffsets, toOffsets);
+        return Response.json(query.has("minTransferTime") ? { ...plan, itineraries: found } : plan);
+      },
+      undefined,
+      check,
+    );
+    fake.plan = (...args) => real.plan(...args);
+  }
   const valhalla = new FakeValhalla([
     ...[...Object.values(places), platform, home, origin],
     ...(o.stop ? [o.stop] : []),
@@ -295,6 +314,35 @@ describe("following a trip", () => {
       ["1", "3"],
     ]);
     expect(minutes(of?.fromOffsets)).toEqual({ C: 27, Z: 57 });
+  });
+
+  it("leaves the time to change out of their train that it takes there", async () => {
+    const start = { name: "START", lat: 0, lon: 0 };
+    const way = (ride: MotisLeg): MotisItinerary => {
+      const walk = { ...ride, mode: "WALK", tripId: undefined } as unknown as MotisLeg;
+      const legs = [{ ...walk, from: start, to: ride.from }, ride, { ...walk, from: ride.to, to: { ...start, name: "END" } }]; // biome-ignore format: a row
+      return { legs, startTime: at(40), endTime: ride.endTime, duration: 0, transfers: 0 };
+    };
+    const soon = way(vehicle("4", [["C", 68], ["D", 90]])); // biome-ignore format: a row
+    const later = way(vehicle("5", [["C", 73], ["D", 95]])); // biome-ignore format: a row
+    /** From the 1 to the 4 one needs 8 minutes. */
+    const pairs: string[] = [];
+    const check: ShortTransfers = (it) => {
+      const [first, second] = it.legs.filter((l) => l.tripId);
+      pairs.push(`${first?.tripId}-${second?.tripId}`);
+      return second?.tripId === "4" ? 8 : 0;
+    };
+    const { asked, plan } = await on(40, [one(5), two()], {
+      found: [soon],
+      short: { check, found: [soon, later] },
+    });
+    expect(new Set(pairs)).toEqual(new Set(["1-4", "1-5"]));
+    // (a later one may be hidden behind it: asked again, with that time at each stop)
+    expect(minutes(asked?.from)).toEqual({ C: 33, Z: 63 });
+    expect(plan?.itineraries.map(names)).toEqual([
+      "1 A-C, walk C-C, 2 C-D, walk D-END",
+      "1 A-C, walk C-C, 5 C-D, walk D-END",
+    ]);
   });
 
   it("may be to stay in the train and walk", async () => {

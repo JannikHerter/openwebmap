@@ -32,6 +32,7 @@ import {
 } from "./motis.ts";
 import { sharingCredits } from "./sources.ts";
 import {
+  BookingNote,
   endsOf,
   ItineraryDetails,
   journeyTime,
@@ -343,6 +344,7 @@ function WayOn({ trip, aboard, now }: { trip: TransitItinerary; aboard: boolean;
       ) : walk ? (
         <p className="follow-then">{t("walkFor", { duration: formatDuration(walk) })}</p>
       ) : null}
+      <BookingNote legs={legs} />
       <WalkWarnings itinerary={trip} />
     </>
   );

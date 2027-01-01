@@ -309,6 +309,14 @@ export const httpFetch = (async (input: string, init: RequestInit = {}) => {
  */
 export type Turn = <T>(ask: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
 
+/** For who sits in a vehicle when a trip starts: MOTIS doesn't know that its first change is out of that. */
+export interface ChangeFirst {
+  /** The trip with the ride they are on. */
+  withRide(it: MotisItinerary): MotisItinerary;
+  /** Seconds for that change that the offsets have. */
+  changeS: number;
+}
+
 export class Motis {
   private readonly base: string;
   private readonly fetch: typeof fetch;
@@ -616,13 +624,23 @@ export class Motis {
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
     turn?: Turn,
+    aboard?: ChangeFirst,
   ): Promise<MotisPlan> {
-    const search = (q: URLSearchParams) =>
-      this.postPlan(q, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const search = (q: URLSearchParams, offsets = fromOffsets) =>
+      this.postPlan(q, () => ({ fromOffsets: offsets, toOffsets }), signal, turn);
     const plan = await search(query);
-    return this.shortTransfers
-      ? checkTransfers(this.shortTransfers, query, plan, search, signal)
-      : plan;
+    const check = this.shortTransfers;
+    if (!check) return plan;
+    if (!aboard) return checkTransfers(check, query, plan, (q) => search(q), signal);
+    // (its time for a change is for those that it knows)
+    const again = (q: URLSearchParams) => {
+      const more = Math.max(0, Number(q.get("minTransferTime")) * 60 - aboard.changeS);
+      return search(
+        q,
+        fromOffsets.map((o) => ({ ...o, duration: o.duration + more })),
+      );
+    };
+    return checkTransfers((it, q) => check(aboard.withRide(it), q), query, plan, again, signal);
   }
 
   private postPlan(

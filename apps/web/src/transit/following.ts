@@ -277,7 +277,8 @@ export function isOpen(
   const [first, second] = ridesOf(way);
   // (without a connection the last answer may be from before they got off)
   const off = stranded ? (second?.on.start ?? way.end) : first?.off.end;
-  const until = aboard ? off : first?.on.start;
+  // (the walk to its first vehicle takes its time: one has to set off)
+  const until = aboard ? off : first && way.start;
   // (a minute for the clocks)
   return until === undefined || until > now - 60_000;
 }
