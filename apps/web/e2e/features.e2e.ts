@@ -505,9 +505,7 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
 // The router's services besides /route (sources_to_targets, trace_route, optimized_route,
 // isochrone), with its real limits. What the app makes of the answers: src/trip/tripTools,
 // src/directions/routeOptions and src/reach/reach.app.test.ts.
-test("the router times a meeting point, follows a GPX track, orders stops and finds what is in reach", {
-  tag: "@desktop",
-}, async ({ page }) => {
+test("the router times a meeting point", { tag: "@desktop" }, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
   await page.getByText("Trip tools").click();
@@ -515,7 +513,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
   const first = page.locator(".meeting-list li").first();
   await expect(first).toBeVisible({ timeout: 25_000 });
   await expect(first).toContainText(/Cologne: \d.*Düsseldorf: \d/);
+});
 
+test("the router follows a GPX track", { tag: "@desktop" }, async ({ page }) => {
   await page.goto("/?dir=;&mode=bicycle");
   await page.getByText("Trip tools").click();
   const gpx = `<gpx><trk><trkseg>${[
@@ -531,7 +531,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
     .setInputFiles({ name: "walk.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(gpx) });
   await expect(page.getByText("Following your GPX track.")).toBeVisible();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+});
 
+test("the router optimises the order of the stops", { tag: "@desktop" }, async ({ page }) => {
   // Leverkusen lies on the way to Düsseldorf
   await page.goto(
     "/?dir=6.9603,50.9375;6.7735,51.2277;6.9881,51.0327;6.7623,51.4344&names=Cologne|Düsseldorf|Leverkusen|Duisburg&mode=auto",
@@ -540,7 +542,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
   await expect
     .poll(() => new URL(page.url()).searchParams.get("names"), { timeout: 20_000 })
     .toBe("Cologne|Leverkusen|Düsseldorf|Duisburg");
+});
 
+test("the router finds what is in reach", { tag: "@desktop" }, async ({ page }) => {
   const reach = page.waitForResponse("**/api/route/isochrone", { timeout: 20_000 });
   await page.goto("/?reach=6.958300,50.941300&name=Dom&mode=bicycle&min=15");
   expect((await reach).status()).toBe(200);
