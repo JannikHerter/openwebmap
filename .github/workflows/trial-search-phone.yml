@@ -17,9 +17,9 @@ jobs:
         with: { node-version: 24 }
       - run: |
           set -euo pipefail
-          rustup target add wasm32-unknown-unknown
-          cd engine/tools/search-module && cargo build -q --profile wasm --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/wasm/search_module.wasm "$GITHUB_WORKSPACE/trial/phone/search.wasm"
-          stat -c "%s %n" "$GITHUB_WORKSPACE/trial/phone/search.wasm"
+          # the app's own module, of #1752's code (engine/build.sh wasm on t3/trial-search-in-browser)
+          gh run download 53176702314 -n modules -D "$RUNNER_TEMP/modules" && cp "$RUNNER_TEMP/modules/search.wasm" trial/phone/
+          stat -c "%s %n" trial/phone/search.wasm
       - name: The pieces of the pack that the questions need
         run: time WARM=1 node trial/phone/node.mjs; du -sh pieces; ls pieces | wc -l
         shell: bash -eo pipefail {0}
