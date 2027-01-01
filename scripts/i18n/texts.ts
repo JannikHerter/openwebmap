@@ -10,6 +10,7 @@ import {
   FOLLOWING_LANGUAGES,
   fitsEnglish,
   isFollowing,
+  isLabel,
   type LanguageId,
 } from "../../apps/web/src/lib/languages.ts";
 import { ATTRIBUTES } from "../../apps/web/src/place/attributes.ts";
@@ -141,8 +142,6 @@ export function labelTable(lang: "en" | "de" | "fr"): Texts {
   for (const kind of MISSING_KINDS) out[`missingKind.${kind.id}`] = kind.label[lang];
   return out;
 }
-
-const isLabel = (key: string) => /^(?:kind|cuisine|attribute|missingKind)\./.test(key);
 
 /**
  * English in every language that may miss texts: the addresses of the legal pages, which nobody

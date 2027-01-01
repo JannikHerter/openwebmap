@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
@@ -32,6 +33,7 @@ import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { namesPublishers } from "./sharing-credits.ts";
+import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -77,6 +79,8 @@ export interface PlanDeps {
   maxPrePostS: number;
   maxDirectS: number;
   now?: () => Date;
+  /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
+  chances?: { set: (id: string, question: ChancesOf) => void };
 }
 
 export class PlanError extends Error {
@@ -615,6 +619,8 @@ function nameTerminals(plan: MotisPlan, from?: Door, to?: Door): MotisPlan {
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
+  // (ours: whether somebody will ask for the chances, strategy/chances.ts)
+  "chances",
   // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
   "credits",
   "preTransitModes",
@@ -677,6 +683,18 @@ function directFactor(params: URLSearchParams): number {
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
+/** A plan with what its trips' chances can be asked for with, while the trips may still change. */
+type Askable = MotisPlan & { asking?: Parameters<typeof chancesOf>[1] };
+
+/** The plan with the id for `/v6/chances`, if they may be asked for: their answer goes by the order of its trips. */
+function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): MotisPlan {
+  const of = asking && chancesOf(res.itineraries, asking);
+  if (!of || !chances) return res;
+  const id = randomUUID();
+  chances.set(id, of);
+  return { ...res, chancesId: id };
+}
+
 async function planBetween(
   deps: PlanDeps,
   params: URLSearchParams,
@@ -685,15 +703,17 @@ async function planBetween(
   const result = await planTrips(deps, params, signal);
   // MOTIS keeps only the faster access to each departure. If the time of a
   // filled leg rules out the bike, ask again with the walks so the bus stays.
-  if (!deps.rentalOpen) return result;
+  if (!deps.rentalOpen) return withChancesId(deps, result);
   const open = result.itineraries.filter(deps.rentalOpen);
-  if (open.length === result.itineraries.length) return result;
-  const { rental: _, ...onFoot } = deps;
+  if (open.length === result.itineraries.length) return withChancesId(deps, result);
+  const { rental: _rental, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
     signal?.throwIfAborted();
     return undefined;
   });
-  if (!walked) return { ...result, itineraries: open };
+  // (from here on no chances with the ways of `result`: some are on the vehicles that are closed)
+  const { asking: _asking, ...found } = result;
+  if (!walked) return { ...found, itineraries: open };
   // MOTIS sizes pages by the trips it finds. Continue from the nearer
   // cursor, or the next page could skip departures only reachable on foot.
   const rides = pageOf(result, params);
@@ -708,10 +728,14 @@ async function planBetween(
         .filter((l) => l.tripId)
         .map((l) => [l.tripId, l.scheduledStartTime, l.from.stopId, l.to.stopId]),
     );
-  const kept = new Set(itineraries.map(key));
+  const kept = new Map(itineraries.map((it) => [key(it), it]));
   const recommended = itineraries.some((it) => it.recommended);
   for (const it of walked.itineraries) {
-    if (!onPage(it) || kept.has(key(it))) continue;
+    if (!onPage(it)) continue;
+    const same = kept.get(key(it));
+    // (the one suggested before may be on the closed vehicle)
+    if (same && it.recommended && !recommended) same.recommended = true;
+    if (same) continue;
     if (recommended) delete it.recommended;
     itineraries.push(it);
   }
@@ -724,14 +748,16 @@ async function planBetween(
     ...walked.direct,
     ...result.direct.filter((it) => it.legs.some((l) => l.rental)),
   ].sort((a, b) => a.duration - b.duration);
-  return { ...(shorter ? walked : result), itineraries, direct };
+  const { asking } = walked;
+  const merged = { ...(shorter ? walked : found), itineraries, direct };
+  return withChancesId(deps, { ...merged, ...(asking ? { asking } : {}) });
 }
 
 async function planTrips(
   deps: PlanDeps,
   params: URLSearchParams,
   signal?: AbortSignal,
-): Promise<MotisPlan> {
+): Promise<Askable> {
   const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
@@ -927,6 +953,11 @@ async function planTrips(
     signal?.throwIfAborted();
     return itineraries;
   };
+  const askable = (res: MotisPlan): Askable => {
+    if (params.get("chances") !== "true") return res;
+    const deadline = arriveBy ? time.getTime() : undefined;
+    return { ...res, asking: { query: routed, fromOffsets, toOffsets, deadline } };
+  };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
@@ -966,7 +997,7 @@ async function planTrips(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return { ...res, itineraries: await weighed({ ...res, itineraries }) };
+    return askable({ ...res, itineraries: await weighed({ ...res, itineraries }) });
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
@@ -991,7 +1022,7 @@ async function planTrips(
       }
     }
     const itineraries = await fillTransfers(deps.valhalla, res.itineraries, weighed(res), signal);
-    return { ...res, itineraries };
+    return askable({ ...res, itineraries });
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again

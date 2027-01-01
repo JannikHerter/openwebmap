@@ -34,6 +34,61 @@ describe("server", () => {
     expect(parseTransitCredits(credits)).toEqual(credits);
   });
 
+  it("says a plan's chances after it, by its id", async () => {
+    const stop = (stopId: string, lat: number, lon: number) => ({
+      stopId,
+      name: stopId,
+      lat,
+      lon,
+      modes: ["BUS"],
+    });
+    const [a, b] = [stop("a", 48.101, 11.1), stop("b", 48.199, 11.2)];
+    const [startTime, endTime] = ["2026-12-28T08:00:00Z", "2026-12-28T09:00:00Z"];
+    const times = { startTime, endTime, scheduledStartTime: startTime, scheduledEndTime: endTime };
+    const legGeometry = { points: "", precision: 7, length: 0 };
+    const ride = { mode: "BUS", tripId: "t", from: a, to: b, duration: 3600, ...times };
+    const legs = [{ ...ride, realTime: false, legGeometry }];
+    const itineraries = [{ duration: 3600, startTime, endTime, transfers: 0, legs }];
+    const motis = new FakeMotis([a, b], () => ({ direct: [], itineraries })).asMotis();
+    const asked: unknown[] = [];
+    motis.strategy = async (_query, question, from, to) => {
+      asked.push(question.trips, from[0]?.stopId, to[0]?.stopId);
+      return [{ arrivals: [{ time: endTime, chance: 1 }], never: 0, guessed: true }];
+    };
+    const server = createApp({
+      motis,
+      valhalla: new FakeValhalla([a, b]),
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+      limits: { plans: new RateLimiter(5, 0.001), sharing: new RateLimiter(1, 0.001) },
+    });
+    const headers = { "x-client-ip": "1.1.1.1" };
+    const url = "/api/v6/plan?fromPlace=48.1,11.1&toPlace=48.2,11.2";
+    const find = async (more = "") => {
+      const answer = await server.request(`${url}${more}`, { headers });
+      return (await answer.json()) as { chancesId?: string };
+    };
+    const without = await find();
+    expect(without.chancesId).toBeUndefined();
+    const found = await find("&chances=true");
+    expect(asked).toEqual([]);
+    const chances = (id = "") => server.request(`/api/v6/chances?id=${id}`, { headers });
+    // (asked twice, searched once)
+    for (const answer of await Promise.all([chances(found.chancesId), chances(found.chancesId)]))
+      expect(await answer.json()).toEqual({
+        trips: [{ chances: { likely: endTime, sure: endTime, guessed: true } }],
+      });
+    const trip = { tripId: "t", fromStopId: "a", departure: startTime };
+    expect(asked).toEqual([
+      [{ rides: [{ ...trip, toStopId: "b", arrival: endTime }], egress: 0 }],
+      "a",
+      "b",
+    ]);
+    expect((await chances("another")).status).toBe(404);
+    // they count as plans
+    expect((await chances(found.chancesId)).status).toBe(429);
+  });
+
   it("names trains by their number on departure boards", async () => {
     const train = { mode: "HIGHSPEED_RAIL", displayName: "601A", tripShortName: "6607" };
     const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();

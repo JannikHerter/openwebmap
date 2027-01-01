@@ -31,6 +31,7 @@ private val KINDS: Map<String, Map<String, String>> = mapOf(
     "place_of_worship" to mapOf("en" to "Place of worship", "de" to "Gotteshaus", "nl" to "Gebedshuis", "fr" to "Lieu de culte"),
     "attraction" to mapOf("en" to "Attraction", "de" to "Sehenswürdigkeit", "nl" to "Bezienswaardigheid", "fr" to "Attraction"),
     "hospital" to mapOf("en" to "Hospital", "de" to "Krankenhaus", "nl" to "Ziekenhuis", "fr" to "Hôpital"),
+    "aerodrome" to mapOf("en" to "Airport", "de" to "Flughafen", "nl" to "Luchthaven", "fr" to "Aéroport"),
     "station" to mapOf("en" to "Station", "de" to "Bahnhof", "nl" to "Station", "fr" to "Gare"),
     "railway_station" to mapOf("en" to "Railway station", "de" to "Bahnhof", "nl" to "Station", "fr" to "Gare"),
     "train_station" to mapOf("en" to "Railway station", "de" to "Bahnhof", "nl" to "Station", "fr" to "Gare"),

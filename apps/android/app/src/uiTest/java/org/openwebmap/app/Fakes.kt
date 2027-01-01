@@ -169,6 +169,8 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/places/v1/reviews" && reviewsHeld?.await() == false) return HttpResponse(503, "")
         if (path.startsWith("/api/places/v1/live/")) liveHeld?.await()
         if (path == "/api/transit/v6/plan") planQueries += query.toMap()
+        if (path == "/api/transit/v6/chances") chancesHeld?.await()
+        if (path == "/api/transit/v6/plan" && query.any { it.first == "pageCursor" }) pageHeld?.await()
         if (path == "/api/transit/v6/plan" && sharesVehicles(query) && sharingHeld?.await() == false) return HttpResponse(503, "")
         if (path == "/api/transit/v6/stoptimes") {
             boardAsked += query.toMap()
@@ -260,7 +262,12 @@ class FakeHttp(private val context: Context) : Http {
                     it.put("itineraries", org.json.JSONArray()).put("direct", org.json.JSONArray().put(trip)).toString()
                 }
             path == "/api/transit/v6/plan" && sharesVehicles(query) && query.any { it.first == "pageCursor" } -> withSharedBikes(fixture(transitPlan)).replace("2026-11-20T", "2026-11-21T")
-            path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withSharedBikes(fixture(transitPlan))
+            path == "/api/transit/v6/plan" && sharesVehicles(query) && sharedTrips -> withChances(withSharedBikes(fixture(transitPlan)), query, "with-bikes")
+            path == "/api/transit/v6/plan" && ("chances" to "true") in query -> withChances(changePlan(fixture(transitPlan)), query, "c1")
+            path == "/api/transit/v6/chances" && ("id" to "with-bikes") in query ->
+                """{"trips":[{"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T19:07:00Z"},"recommended":true}]}"""
+            path == "/api/transit/v6/chances" ->
+                """{"trips":[{"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T18:51:00Z"},"recommended":true},{"chances":{"likely":"2026-11-20T18:35:00Z","sure":"2026-11-20T18:40:00Z","guessed":true}}]}"""
             path == "/api/transit/v6/plan" -> if (noTransitRoute) return HttpResponse(404, "") else changePlan(fixture(transitPlan))
             // where public transport gets one in time: a square per step, its edge in the north
             path == "/api/transit/v1/reach" -> {
@@ -394,6 +401,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var sharingHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
+    /** How sure the arrivals are, and another page of connections, wait for these. */
+    var chancesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var pageHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     private fun sharesVehicles(query: List<Pair<String, String>>) = ("directModes" to "WALK,RENTAL") in query
 
     /** The recorded connections as the service answers with shared bikes: the last walk is a ride. */
@@ -407,6 +418,9 @@ class FakeHttp(private val context: Context) : Http {
         }
         return answer.toString()
     }
+
+    private fun withChances(plan: String, query: List<Pair<String, String>>, id: String) =
+        if (("chances" to "true") in query) plan.replaceFirst("{", """{"chancesId":"$id",""") else plan
 
     /** How late the rides of [transitPlan] run now, in minutes by trip id. The others' runs don't answer. */
     @Volatile
