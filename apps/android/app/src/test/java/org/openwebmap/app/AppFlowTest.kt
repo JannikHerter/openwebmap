@@ -3249,6 +3249,7 @@ open class AppFlowTest : AppTest() {
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")
+        compose.onNodeWithText(app.getString(R.string.shareTrackHint)).assertDoesNotExist()
         tap("tripToolsToggle")
         pickDocument("trackChoose", "two-tracks.gpx")
         waitForTag("trackChoice0")
@@ -3258,6 +3259,7 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("trackChoice0").performClick()
         compose.waitUntil(20_000) { model.ui.value.route?.id == "track" }
         assertEquals(listOf(LngLat(9.0, 48.0), LngLat(9.0, 48.01)), model.ui.value.track)
+        waitForText(app.getString(R.string.shareTrackHint))
         assertTrue(app.container.places.places.value.saved.isEmpty())
     }
 
@@ -4070,6 +4072,8 @@ open class AppFlowTest : AppTest() {
         assertEquals(5, vm.ui.value.track?.size)
         assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
         assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
+        waitForTag("shareTrip")
+        waitForText(app.getString(R.string.shareTrackHint))
     }
 
     @Test

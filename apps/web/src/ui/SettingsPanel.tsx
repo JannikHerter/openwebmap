@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useDistances, useSetDistanceUnits } from "../lib/DistanceSettings.tsx";
-import { download, toGPX } from "../lib/exchange.ts";
+import { download } from "../lib/exchange.ts";
+import { toGPX } from "../lib/exportGpx.ts";
 import { withTimeout } from "../lib/http.ts";
 import {
   LANGUAGES,

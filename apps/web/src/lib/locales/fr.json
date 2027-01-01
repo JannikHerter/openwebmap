@@ -932,6 +932,8 @@
   "qrCode": "Code QR avec le lien",
   "shareAlternativeHint": "Le lien et le code QR ne conservent pas cette variante. L’itinéraire est recalculé à partir de vos étapes. Envoyez le fichier GPX pour partager le tracé exact.",
   "shareAlternativeLocationHint": "Le lien et le code QR omettent votre position et ne conservent pas cette variante. Le fichier GPX contient ce tracé et votre position exacte.",
+  "shareTrackHint": "Le lien et le code QR ne contiennent pas la trace. L’itinéraire est recalculé du départ à l’arrivée. Envoyez le fichier GPX pour partager le tracé exact.",
+  "shareTrackLocationHint": "Le lien et le code QR omettent votre position et la trace. Le fichier GPX contient ce tracé et votre position exacte.",
   "exportRouteGpx": "Fichier GPX",
   "pinRoute": "Épingler l’itinéraire",
   "unpinRoute": "Désépingler l’itinéraire",

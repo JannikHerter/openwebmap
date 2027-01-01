@@ -1243,6 +1243,8 @@
     <string name="lezCheckVehicle">check whether your vehicle may enter</string>
     <string name="lezCarRules">without a permit, cars need at least %1$s (diesel) or %2$s (petrol). Check registration and exemptions. Rules from OpenStreetMap, last edited %3$s</string>
     <string name="lezInfo">Rules</string>
+    <string name="shareTrackHint">The link omits the track. The route is recalculated from the start and end. Send the GPX file for this exact path.</string>
+    <string name="shareTrackLocationHint">The link leaves your location blank and omits the track. The GPX file includes this path and your precise location.</string>
     <string name="exportRouteGpx">GPX file</string>
     <string name="pinRoute">Add route to home screen</string>
     <string name="pinRouteFailed">Home screen shortcut unavailable.</string>

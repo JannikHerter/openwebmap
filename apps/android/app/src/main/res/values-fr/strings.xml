@@ -1234,6 +1234,8 @@
     <string name="lezCheckVehicle">vérifiez si votre véhicule peut y entrer</string>
     <string name="lezCarRules">sans autorisation, les voitures doivent respecter au minimum %1$s (diesel) ou %2$s (essence). Vérifiez l’enregistrement et les dérogations. Règles issues d’OpenStreetMap, dernière modification le %3$s</string>
     <string name="lezInfo">Règles</string>
+    <string name="shareTrackHint">Le lien ne contient pas la trace. L’itinéraire est recalculé du départ à l’arrivée. Envoyez le fichier GPX pour partager le tracé exact.</string>
+    <string name="shareTrackLocationHint">Le lien omet votre position et la trace. Le fichier GPX contient ce tracé et votre position exacte.</string>
     <string name="exportRouteGpx">Fichier GPX</string>
     <string name="pinRoute">Ajouter l’itinéraire à l’écran d’accueil</string>
     <string name="pinRouteFailed">Ce raccourci est indisponible.</string>

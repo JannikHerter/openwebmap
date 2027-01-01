@@ -1480,6 +1480,7 @@ export function DirectionsPanel() {
           <div className="route-details">
             <RouteActions
               route={route}
+              following={following}
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />

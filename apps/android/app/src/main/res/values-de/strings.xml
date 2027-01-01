@@ -1227,6 +1227,8 @@
     <string name="lezCheckVehicle">prüfen Sie, ob Ihr Fahrzeug einfahren darf</string>
     <string name="lezCarRules">ohne Genehmigung brauchen Pkw mindestens %1$s (Diesel) oder %2$s (Benzin). Prüfen Sie Registrierung und Ausnahmen. Regeln aus OpenStreetMap, zuletzt bearbeitet am %3$s</string>
     <string name="lezInfo">Regeln</string>
+    <string name="shareTrackHint">Der Link enthält den Track nicht. Die Route wird von Start bis Ziel neu berechnet. Für den genauen Verlauf senden Sie die GPX-Datei.</string>
+    <string name="shareTrackLocationHint">Der Link lässt Ihren Standort frei und enthält den Track nicht. Die GPX-Datei enthält den Routenverlauf und Ihren genauen Standort.</string>
     <string name="exportRouteGpx">GPX-Datei</string>
     <string name="pinRoute">Route zum Startbildschirm hinzufügen</string>
     <string name="pinRouteFailed">Die Verknüpfung ist nicht verfügbar.</string>

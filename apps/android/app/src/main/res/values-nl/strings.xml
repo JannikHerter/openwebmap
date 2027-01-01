@@ -1227,6 +1227,8 @@
     <string name="lezCheckVehicle">controleer of je voertuig erin mag</string>
     <string name="lezCarRules">zonder toelating hebben auto’s minimaal %1$s (diesel) of %2$s (benzine) nodig. Controleer registratie en vrijstellingen. Regels uit OpenStreetMap, laatst bewerkt op %3$s</string>
     <string name="lezInfo">Regels</string>
+    <string name="shareTrackHint">De link bevat de track niet. De route wordt opnieuw berekend van start tot eindpunt. Stuur het GPX-bestand om precies deze route te delen.</string>
+    <string name="shareTrackLocationHint">De link laat je locatie leeg en bevat de track niet. Het GPX-bestand bevat deze route en je exacte locatie.</string>
     <string name="exportRouteGpx">GPX-bestand</string>
     <string name="pinRoute">Route toevoegen aan startscherm</string>
     <string name="pinRouteFailed">Snelkoppeling niet beschikbaar.</string>

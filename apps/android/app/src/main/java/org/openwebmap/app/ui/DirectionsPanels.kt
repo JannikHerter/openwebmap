@@ -2028,6 +2028,14 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
         }
     }
     val link = vm.tripLink()
+    if (link != null && ui.activeTrack != null) {
+        Text(
+            stringResource(if (ui.from?.isMyLocation == true) R.string.shareTrackLocationHint else R.string.shareTrackHint),
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     FlowRow(Modifier.padding(horizontal = 8.dp)) {
         if (link != null) {
             TextButton(

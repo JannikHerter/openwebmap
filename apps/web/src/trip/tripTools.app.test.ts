@@ -114,6 +114,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
   await waitFor(() => expect(again.$(".route-summary")).not.toBeNull());
   expect(again.asked(TRACE).length).toBeGreaterThan(0);
   expect(again.asked("/api/route/route")).toEqual([]);
+  screen.getByRole("button", { name: "Share", description: /link and QR code.*GPX file/i });
   await openTools();
   expect(screen.getByText(/^Following your GPX track\./)).toBeTruthy();
   await click(button("Stop"));
