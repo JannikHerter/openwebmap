@@ -5,3 +5,6 @@ export const DEFAULT_VIEW = {
   bearing: 0,
   pitch: 0,
 };
+
+/** How far the start map can zoom in before MapLibre takes over. */
+export const FIRST_MAX_ZOOM = DEFAULT_VIEW.zoom + 3;
