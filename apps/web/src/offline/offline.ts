@@ -34,7 +34,7 @@ export interface AreaPlan {
   tiles: number;
 }
 
-const AREAS_KEY = "offline-areas";
+export const areasKey = "offline-areas";
 /** The area being saved (unfinished.ts). */
 export const unfinishedKey = "offline-unfinished";
 export const BASEMAP_URL = "/tiles/basemap.pmtiles";
@@ -121,11 +121,9 @@ export function tooLarge(plan: AreaPlan): boolean {
 }
 
 export function readAreas(): OfflineArea[] {
-  const stored = readStored<unknown>(AREAS_KEY, []);
+  const stored = readStored<unknown>(areasKey, []);
   return Array.isArray(stored) ? (stored as OfflineArea[]) : [];
 }
-
-export const areasKey = AREAS_KEY;
 
 /** Stop the other workers on failure and drain any cache writes: the caller may delete the area. */
 async function run(jobs: (() => Promise<void>)[], controller: AbortController) {
@@ -283,7 +281,7 @@ export function renameArea(id: string, label: string): boolean {
   renamed.name = label.trim() || original;
   // Storage may be full or disabled. Leave the editor open if the name didn't stick.
   return writeStored(
-    AREAS_KEY,
+    areasKey,
     areas.map((a) => {
       if (a !== area) return a;
       return renamed.name === original ? renamed : { ...renamed, originalName: original };
@@ -296,7 +294,7 @@ export async function deleteArea(id: string): Promise<void> {
   const area = areas.find((a) => a.id === id);
   if (!area) return;
   writeStored(
-    AREAS_KEY,
+    areasKey,
     areas.filter((a) => a.id !== id),
   );
   await caches.delete(cacheName(area.cacheId ?? id));

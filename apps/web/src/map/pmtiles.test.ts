@@ -651,6 +651,22 @@ describe("areas saved from different versions", () => {
     await expect(read(`${url}/1/1/0`)).rejects.toMatchObject({ status: 404 });
   });
 
+  it("checks the saved areas once when the worker fails and only a coarser tile exists", async () => {
+    const url = "https://x.org/coarser-only.pmtiles";
+    saveAreas(
+      url,
+      { a: [HEADER, DIRECTORY], b: [HEADER, DIRECTORY, LONG_TILE] },
+      { b: COARSER_TILE },
+    );
+    const fallback = vi.spyOn(await import("../offline/savedTiles.ts"), "savedTile");
+    try {
+      await expect(read(`${url}/1/1/0`)).rejects.toMatchObject({ status: 404 });
+      expect(fallback).toHaveBeenCalledTimes(1);
+    } finally {
+      fallback.mockRestore();
+    }
+  });
+
   it("never completes one version's tile with another's bytes", async () => {
     const url = "https://x.org/incomplete.pmtiles";
     saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, TILE] });
