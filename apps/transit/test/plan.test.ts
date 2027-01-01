@@ -1,6 +1,7 @@
 import { setImmediate } from "node:timers/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
+import { streetLeg } from "../src/access.ts";
 import type { IfMissed } from "../src/changes.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { GbfsStore } from "../src/gbfs/store.ts";
@@ -8,14 +9,13 @@ import { distanceM } from "../src/geo.ts";
 import type { MotisItinerary, MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   fastestDirect,
-  PlanError,
   parsePlace,
   plan,
   pruneOffsets,
   slowerThanDirect,
-  streetLeg,
   withoutSteps,
 } from "../src/plan.ts";
+import { PlanError } from "../src/plan-request.ts";
 import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
 import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
 

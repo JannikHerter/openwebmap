@@ -1,6 +1,6 @@
 import { distanceM, type LatLon } from "./geo.ts";
 import type { Turn } from "./motis.ts";
-import { PlanError, raceAbort } from "./plan.ts";
+import { PlanError, raceAbort } from "./plan-request.ts";
 
 /**
  * MOTIS' searches at once, and those for far trips among them. MOTIS runs one per core, and the
@@ -168,6 +168,6 @@ export function turnsIn(line: Line, reach: Reach, until: number): Turn {
     // MOTIS goes on searching when its client is gone: the place is taken until it answers
     const found = ask();
     found.then(leave, leave);
-    return signal ? raceAbort(found, signal) : found;
+    return raceAbort(found, signal);
   };
 }

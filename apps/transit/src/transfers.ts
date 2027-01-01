@@ -2,7 +2,7 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { TtlCache } from "./cache.ts";
 import { distanceM } from "./geo.ts";
 import type { MotisItinerary, MotisLeg } from "./motis.ts";
-import { raceAbort } from "./plan.ts";
+import { raceAbort } from "./plan-request.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**

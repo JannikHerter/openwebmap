@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { walkAccess } from "../src/access.ts";
+import { streetLeg, walkAccess } from "../src/access.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
 import { GbfsStore, type GbfsView } from "../src/gbfs/store.ts";
 import type { ParsedFeed, Pickup, ReturnStation, VehicleType } from "../src/gbfs/types.ts";
 import { distanceM, type LatLon } from "../src/geo.ts";
-import { streetLeg } from "../src/plan.ts";
 import { choosePickups, RentalPlanner, SWITCH_S } from "../src/rental.ts";
 import { ExpansionTree } from "../src/tree.ts";
 import {
@@ -155,8 +154,7 @@ describe("RentalPlanner", () => {
     const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
     const sides = async (vehicle: LatLon, e?: typeof exits) => {
       const v = new FakeValhalla([scooter, stop, vehicle, O]);
-      const walk = (reverse: boolean) =>
-        walkAccess(motis, v, O, 900, reverse, undefined, "pedestrian", e);
+      const walk = (reverse: boolean) => walkAccess(motis, v, O, 900, reverse, "pedestrian", e);
       const planner = () => new RentalPlanner(fakeStore([pickup(vehicle)]), motis, v);
       const walkFrom = await walk(false);
       const walkTo = await walk(true);
@@ -197,7 +195,7 @@ describe("RentalPlanner", () => {
     const v = new FakeValhalla([bike, stop, ...docks]);
     const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
     const exits = new Map([["s", [{ ...offset(O, 0, 1300), in: 90, out: 90 }]]]);
-    const walkFrom = await walkAccess(motis, v, O, 900, false, undefined, "pedestrian", exits);
+    const walkFrom = await walkAccess(motis, v, O, 900, false, "pedestrian", exits);
     const store = fakeStore([pickup(bike, { returnConstraint: "ANY_STATION" })], docks);
     const { start } = await new RentalPlanner(store, motis, v).plan({
       from: O,

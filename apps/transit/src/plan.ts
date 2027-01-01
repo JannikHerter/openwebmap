@@ -1,14 +1,23 @@
-import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
-import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
+import { decodePolyline } from "@openwebmap/shared/polyline";
+import {
+  type AccessSide,
+  ceilMinutes,
+  streetLeg,
+  type WalkAccess,
+  walkAccess,
+  walkSide,
+} from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
 import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
-import { nearbyExit, type StationExits } from "./exits.ts";
+import type { StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
   chargedOffsets,
+  firstWalk,
   isOn,
   LONG_WALK_S,
+  lastWalk,
   longWalkQueries,
   onCall,
   type Page,
@@ -19,17 +28,10 @@ import {
   withLongWalks,
   worthWalking,
 } from "./longwalks.ts";
-import type {
-  Motis,
-  MotisItinerary,
-  MotisLeg,
-  MotisPlace,
-  MotisPlan,
-  PlanOffset,
-  Turn,
-} from "./motis.ts";
+import type { Motis, MotisItinerary, MotisLeg, MotisPlan, PlanOffset, Turn } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
+import { PlanError, raceAbort } from "./plan-request.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { namesPublishers } from "./sharing-credits.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
@@ -44,16 +46,6 @@ type WalkCosting = Extract<Costing, "pedestrian" | "wheelchair">;
  * Valhalla, MOTIS plans the public transport part with them as offsets (POST
  * /api/v6/plan), and we put the walking (and shared-vehicle) legs back into its answer.
  */
-
-/** One side of the trip (start or destination) for one kind of access (walking, sharing). */
-export interface AccessSide {
-  offsets: PlanOffset[];
-  /**
-   * The legs that replace MOTIS' leg for an offset (START → stop or stop → END, without a
-   * geometry), or undefined if this side didn't make that offset.
-   */
-  legsFor(leg: MotisLeg): MotisLeg[] | undefined | Promise<MotisLeg[] | undefined>;
-}
 
 export interface PlanDeps {
   /** Every search of the plan in MOTIS waits for its turn here (line.ts); none: at once. */
@@ -77,15 +69,6 @@ export interface PlanDeps {
   maxPrePostS: number;
   maxDirectS: number;
   now?: () => Date;
-}
-
-export class PlanError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.name = "PlanError";
-    this.status = status;
-  }
 }
 
 const COORD = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*-?\d+(?:\.\d+)?)?\s*$/;
@@ -118,76 +101,6 @@ function seconds(params: URLSearchParams, name: string, fallback: number, max: n
   return Math.min(n, max);
 }
 
-const iso = (ms: number) =>
-  new Date(Math.floor(ms / 60_000) * 60_000).toISOString().replace(".000Z", "Z");
-
-/** A MOTIS street leg (WALK, RENTAL …) with a geometry. */
-export function streetLeg(
-  mode: string,
-  from: MotisPlace,
-  to: MotisPlace,
-  startMs: number,
-  durationS: number,
-  distM: number,
-  shape: Array<[number, number]>,
-): MotisLeg {
-  const endMs = startMs + durationS * 1000;
-  const start = iso(startMs);
-  const end = iso(endMs);
-  return {
-    mode,
-    from: { ...from, departure: start, scheduledDeparture: start },
-    to: { ...to, arrival: end, scheduledArrival: end },
-    duration: Math.round(durationS),
-    startTime: start,
-    endTime: end,
-    scheduledStartTime: start,
-    scheduledEndTime: end,
-    realTime: false,
-    scheduled: false,
-    distance: Math.round(distM),
-    legGeometry: {
-      points: encodePolyline(shape.map(swapLatLon), 6),
-      precision: 6,
-      length: shape.length,
-    },
-  };
-}
-
-/** The walking side: offsets to every stop in reach, and the walk legs from the tree. */
-export function walkSide(access: WalkAccess | undefined, exits?: StationExits): AccessSide {
-  return {
-    offsets: walkOffsets(access),
-    legsFor(leg) {
-      if (!access || leg.mode !== "WALK") return undefined;
-      const stopPlace = access.reverse ? leg.from : leg.to;
-      const known = stopPlace.stopId ? access.stops.get(stopPlace.stopId) : undefined;
-      // MOTIS hands parent stations on to their platforms: those we place on the tree here
-      const reach = known?.reach ?? access.tree.snap(stopPlace.lat, stopPlace.lon);
-      if (!reach) return [leg];
-      const shape = access.tree.path(reach, known?.exit ?? stopPlace);
-      // (the line has no floors: from the exit straight to the platform)
-      if (known?.exit) shape[access.reverse ? "unshift" : "push"]([stopPlace.lat, stopPlace.lon]);
-      const exit =
-        exits &&
-        stopPlace.stopId &&
-        (known?.exit ? known.exit.label : nearbyExit(exits.get(stopPlace.stopId), shape));
-      return [
-        {
-          ...leg,
-          ...(exit ? { nearbyExit: exit } : {}),
-          distance: Math.round(known?.distM ?? reach.distM),
-          legGeometry: {
-            points: encodePolyline(shape.map(swapLatLon), 6),
-            precision: 6,
-            length: shape.length,
-          },
-        },
-      ];
-    },
-  };
-}
-
 /** Replaces MOTIS' first and last street legs with ours. */
 async function fillLegs(
   it: MotisItinerary,
@@ -211,16 +124,19 @@ async function fillLegs(
     isEnd && last ? replace(last, dest) : undefined,
   ]);
   const middle = legs.slice(head ? 1 : 0, tail ? legs.length - 1 : legs.length);
-  const out = [...(head ?? []), ...middle, ...(tail ?? [])];
-  const s0 = out[0]?.startTime ?? it.startTime;
-  const e0 = out[out.length - 1]?.endTime ?? it.endTime;
   // a walk to a shared vehicle known only after planning can end a little later
+  return withLegs(it, [...(head ?? []), ...middle, ...(tail ?? [])]);
+}
+
+function withLegs(it: MotisItinerary, legs: MotisLeg[]): MotisItinerary {
+  const startTime = legs[0]?.startTime ?? it.startTime;
+  const endTime = legs[legs.length - 1]?.endTime ?? it.endTime;
   return {
     ...it,
-    legs: out,
-    startTime: s0,
-    endTime: e0,
-    duration: Math.round((Date.parse(e0) - Date.parse(s0)) / 1000),
+    legs,
+    startTime,
+    endTime,
+    duration: Math.round((Date.parse(endTime) - Date.parse(startTime)) / 1000),
   };
 }
 
@@ -314,9 +230,7 @@ function cachedWalk(
   if (!v) {
     // not tied to this request's signal: another request may use it
     const exits = costing === "wheelchair" ? undefined : deps.stationExits;
-    v = detach(() =>
-      walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing, exits),
-    );
+    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, costing, exits));
     v.catch(() => accessCache.delete(key));
     // a longer walk (the app's second try) is a tree of up to ~4 MB: shared only while it
     // is being computed, not kept
@@ -392,15 +306,13 @@ function longWalkSearch(
 ) {
   const start = [walkSide(walkFrom), ...q.otherStart];
   const dest = [walkSide(walkTo, q.exits), ...q.otherDest];
-  const pre = mergeOffsets(start);
-  const post = mergeOffsets(dest);
-  const fromOffsets = pruneOffsets(pre, post, q.fast.all);
-  const toOffsets = pruneOffsets(post, pre, q.fast.all);
+  const { fromOffsets, toOffsets } = planOffsets(start, dest, q.fast.all);
   const farther = (maxS: number) => (o: PlanOffset) =>
     o.mode === "WALK" && o.duration > ceilMinutes(maxS);
-  const farFrom = fromOffsets.filter(farther(q.preMaxS));
+  const far = farther(q.preMaxS);
+  const farFrom = fromOffsets.filter(far);
   const farTo = toOffsets.filter(farther(q.postMaxS));
-  const nearFrom = fromOffsets.filter((o) => !farFrom.includes(o));
+  let nearFrom: PlanOffset[] | undefined;
   const done = new Map<string, Promise<MotisItinerary[]>>();
   return {
     start,
@@ -421,12 +333,14 @@ function longWalkSearch(
       if (known) return known;
       // MOTIS would drop a walk to a bus that runs for one near by that has to be called, where the
       // timetable doesn't type that as such: then the stops farther away are searched on their own
-      const sides: Array<[PlanOffset[], PlanOffset[]]> = called
-        ? [
-            [farFrom, toOffsets],
-            [nearFrom, farTo],
-          ]
-        : [[fromOffsets, toOffsets]];
+      let sides: Array<[PlanOffset[], PlanOffset[]]>;
+      if (called) {
+        nearFrom ??= fromOffsets.filter((o) => !far(o));
+        sides = [
+          [farFrom, toOffsets],
+          [nearFrom, farTo],
+        ];
+      } else sides = [[fromOffsets, toOffsets]];
       const timeoutS = Math.max(1, Math.ceil((until - Date.now()) / 1000));
       const found = Promise.all(
         longWalkQueries(q.query, time, q.preMaxS, q.postMaxS, maxTransfers, timeoutS).flatMap(
@@ -480,27 +394,6 @@ async function planLongWalks(
   return res;
 }
 
-export function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    p.catch(() => {}); // nobody waits for it: its own failure would end the process
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    p.then(
-      (v) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(v);
-      },
-      (e) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(e);
-      },
-    );
-  });
-}
-
 /**
  * Shared-vehicle options being computed, per trip: the app asks for a quick and a full plan
  * of the same trip at once. Only while in flight: a finished one holds its Valhalla trees.
@@ -515,7 +408,7 @@ interface RentalJob {
 
 async function cachedRental(
   rental: RentalPlanner,
-  q: Omit<RentalTripInput, "walkFrom" | "walkTo" | "signal">,
+  q: Omit<RentalTripInput, "walkFrom" | "walkTo">,
   walkFromP: Promise<WalkAccess | undefined>,
   walkToP: Promise<WalkAccess | undefined>,
   signal?: AbortSignal,
@@ -560,7 +453,7 @@ async function cachedRental(
         job.trip.then(forget, forget);
       }
     }
-    return await (signal ? raceAbort(job.trip, signal) : job.trip);
+    return await raceAbort(job.trip, signal);
   } finally {
     job.waiting--;
     if (!job.waiting && !job.trip) forget();
@@ -585,7 +478,7 @@ function terminalDoors(
   const p = parsePlace(place);
   const doors = p && deps.airports?.doorsAt(deps, p);
   if (!doors) return undefined;
-  return (signal ? raceAbort(doors, signal) : doors).catch((e) => {
+  return raceAbort(doors, signal).catch((e) => {
     if (signal?.aborted) throw e;
     console.error(
       `${new Date().toISOString()} terminals failed, planning to the airport's middle:`,
@@ -779,9 +672,8 @@ async function planTrips(
       : undefined;
   // Bind the walks to this request only after both lookups succeed. If the second
   // throws a 503, there's no Promise.all to handle an abort of the first.
-  const walkFromP =
-    sharedFrom && signal ? raceAbort(sharedFrom, signal) : Promise.resolve(sharedFrom);
-  const walkToP = sharedTo && signal ? raceAbort(sharedTo, signal) : Promise.resolve(sharedTo);
+  const walkFromP = sharedFrom ? raceAbort(sharedFrom, signal) : Promise.resolve(undefined);
+  const walkToP = sharedTo ? raceAbort(sharedTo, signal) : Promise.resolve(undefined);
   const [walkFrom, walkTo, walkDirect, rent, parked] = await Promise.all([
     walkFromP,
     walkToP,
@@ -864,8 +756,7 @@ async function planTrips(
   const usable = wheelchair ? direct.filter(stepFree) : direct;
   // Nothing that takes as long as walking the whole way (MOTIS' rule for all its direct trips)
   const fast = fastestDirect(usable, directFactor(params));
-  const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
-  const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
+  const { fromOffsets, toOffsets } = planOffsets(startSides, destSides, fast.all);
   const query = new URLSearchParams(params);
   for (const p of STREET_PARAMS) query.delete(p);
   query.set("directModes", "");
@@ -1276,15 +1167,7 @@ export async function withoutSteps(
           r.replacement.shape,
         );
       }
-      const s0 = legs[0]?.startTime ?? it.startTime;
-      const e0 = legs[legs.length - 1]?.endTime ?? it.endTime;
-      return {
-        ...it,
-        legs,
-        startTime: s0,
-        endTime: e0,
-        duration: Math.round((Date.parse(e0) - Date.parse(s0)) / 1000),
-      };
+      return withLegs(it, legs);
     }),
   );
 }
@@ -1334,19 +1217,8 @@ export function pruneOffsets(
  */
 export function slowerThanDirect(it: MotisItinerary, fast: { all: number; walk: number }): boolean {
   if (minutes(it.duration) >= fast.all) return true;
-  const first = it.legs[0];
-  const last = it.legs[it.legs.length - 1];
-  const offsetLeg = (l: MotisLeg | undefined, end: "START" | "END") =>
-    l &&
-    (end === "START"
-      ? l.from.name === "START" && !l.from.stopId
-      : l.to.name === "END" && !l.to.stopId)
-      ? l
-      : undefined;
-  const a = offsetLeg(first, "START");
-  const b = it.legs.length > 1 ? offsetLeg(last, "END") : undefined;
-  const walked = (l: MotisLeg | undefined) => (l?.mode === "WALK" ? l.duration : 0);
-  return walked(a) + walked(b) >= fast.walk;
+  const walked = (leg: MotisLeg | undefined) => (leg ? leg.duration : 0);
+  return walked(firstWalk(it)) + walked(lastWalk(it)) >= fast.walk;
 }
 
 /** One offset per stop and mode: the fastest. */
@@ -1361,4 +1233,11 @@ function mergeOffsets(sides: AccessSide[]): PlanOffset[] {
   return [...best.values()];
 }
 
-export { ceilMinutes };
+function planOffsets(start: AccessSide[], dest: AccessSide[], fastest: number) {
+  const pre = mergeOffsets(start);
+  const post = mergeOffsets(dest);
+  return {
+    fromOffsets: pruneOffsets(pre, post, fastest),
+    toOffsets: pruneOffsets(post, pre, fastest),
+  };
+}

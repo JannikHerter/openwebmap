@@ -39,11 +39,11 @@ export const chargedOffsets = (offsets: PlanOffset[], limitS: number): PlanOffse
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 
 /** The walk to the first stop / from the last one (MOTIS names the ends START and END). */
-const walkTo = (it: MotisItinerary): MotisLeg | undefined => {
+export const firstWalk = (it: MotisItinerary): MotisLeg | undefined => {
   const l = it.legs[0];
   return l?.mode === "WALK" && l.from.name === "START" && !l.from.stopId ? l : undefined;
 };
-const walkFrom = (it: MotisItinerary): MotisLeg | undefined => {
+export const lastWalk = (it: MotisItinerary): MotisLeg | undefined => {
   const l = it.legs.at(-1);
   return it.legs.length > 1 && l?.mode === "WALK" && l.to.name === "END" && !l.to.stopId
     ? l
@@ -59,8 +59,8 @@ export function realWalks(
   preMaxS: number,
   postMaxS: number,
 ): MotisItinerary | undefined {
-  const first = walkTo(it);
-  const last = walkFrom(it);
+  const first = firstWalk(it);
+  const last = lastWalk(it);
   const longFirst = first && first.duration > ceilMinutes(preMaxS);
   const longLast = last && last.duration > ceilMinutes(postMaxS);
   if (!longFirst && !longLast) return undefined;
