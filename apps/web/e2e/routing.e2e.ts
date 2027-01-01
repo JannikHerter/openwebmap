@@ -10,9 +10,9 @@ import { expect, mapIdle, type Page, test } from "./fixtures.ts";
  * the router and makes of the answers: src/directions/*.app.test.ts, src/nav/*.app.test.ts.
  */
 
-test("live location leaves the Directions header tappable with Options open", {
+test("live location and the Directions header stay tappable as the sheet folds", {
   tag: "@phone",
-}, async ({ page }) => {
+}, async ({ page, context, devBuild }) => {
   await page.goto("/?live=missing");
   const banner = page.locator(".live-banner");
   await expect(banner).toBeVisible();
@@ -20,11 +20,20 @@ test("live location leaves the Directions header tappable with Options open", {
   const options = page.locator(".options-toggle");
   await options.tap();
   await expect(options).toHaveAttribute("aria-expanded", "true");
-  await banner.getByRole("button", { name: "Close" }).tap({ trial: true });
+  const close = banner.getByRole("button", { name: "Close" });
+  await close.tap({ trial: true });
 
   const toggle = page.locator(".sheet-toggle");
   await toggle.tap();
   await expect(options).toBeHidden();
+  // Going offline during a tile request would test the map failure layout instead.
+  if (devBuild) {
+    await mapIdle(page);
+    await context.setOffline(true);
+    await expect(page.locator(".offline-notice")).toBeInViewport();
+    await close.tap({ trial: true });
+    await context.setOffline(false);
+  }
   await toggle.tap();
   await expect(options).toBeVisible();
   await page.getByRole("button", { name: "Back", exact: true }).tap();
