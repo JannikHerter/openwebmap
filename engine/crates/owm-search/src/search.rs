@@ -1972,7 +1972,7 @@ fn score(
             if !ctx
                 .phrases
                 .iter()
-                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| n.contains(ph.as_str()))))
+                .all(|alt| alt.iter().any(|ph| names.iter().any(|n| text::find(n, ph).is_some())))
             {
                 off_phrase.insert(id);
                 continue;
@@ -2922,7 +2922,8 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
     let qq = format!(" {} ", q.norm);
     let own = format!(" {own} ");
     let names: Vec<String> = names.map(|n| format!(" {} ", text::norm_phrase(n))).collect();
-    !names.contains(&qq) && names.iter().any(|n| n != "  " && qq.contains(n) && !own.contains(n))
+    let has = |text: &str, name: &str| text::find(text, name).is_some();
+    !names.contains(&qq) && names.iter().any(|n| n != "  " && has(&qq, n) && !has(&own, n))
 }
 
 /// One of a street's names is in the query (normalized, between spaces) as a whole.
