@@ -4,89 +4,12 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 20 } # (only the tests; with the packs 45)
-  format5:
+    with: { jobs: 1, minutes: 40 } # (only the tests; with the packs 45)
+  levels: # (the tests of every pull request of the stack by itself)
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 25 # (100)
-    env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }
-      - name: Tests of the new code
-        run: |
-          (cd engine && cargo --version && cargo fmt --version && cargo clippy --version) && (cd engine/tools/search-pack && cargo --version)
-          use() { git rm -rqf --cached engine/crates/owm-search engine/tools/search-pack; rm -rf engine/crates/owm-search engine/tools/search-pack/src; git checkout "$1" -- engine/crates/owm-search engine/tools/search-pack; }
-          git checkout "origin/$(cat trial/new)" -- engine/tools/search-module
-          git checkout "origin/$(cat trial/new)" -- engine/crates/owm-store
-          use "origin/$(cat trial/new)"; git checkout "origin/$(cat trial/new)" -- apps/geocoder
-          export CARGO_TARGET_DIR=$PWD/target; mkdir -p files bin
-          { (cd engine && cargo fmt -p owm-store --check && rustfmt --check --edition 2024 crates/owm-search/src/pack/mod.rs crates/owm-search/src/angle.rs crates/owm-search/tests/pack.rs; f=$?; cargo clippy -p owm-store --no-deps --all-features --all-targets 2>&1 | tail -60; exit $f) && (cd engine/tools/search-pack && cargo fmt --check); } || touch failed-format
-          (cd engine && cargo clippy -p owm-search --no-deps --all-features --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy
-          (cd engine/tools/search-pack && cargo clippy --no-deps --all-targets -- -D warnings 2>&1 | tail -60) || touch failed-clippy-tool
-          (cd engine && cargo test --no-fail-fast -p owm-search -p owm-store --all-features 2>&1 | tail -90 && cargo test -p owm-ffi --no-default-features --features search 2>&1 | tail -30) || touch failed-test
-          (cd engine/tools/search-pack && cargo test --locked 2>&1 | tail -90) || touch failed-test-tool
-          (cd engine/tools/search-pack && cargo test --locked --features owm-store/small 2>&1 | tail -60) || touch failed-test-tool-small-tables
-          if [ -e trial/debug.mjs ]; then node trial/edit.mjs ./debug.mjs; (cd engine/tools/search-pack && cargo test --locked big_town 2>&1 | grep -v Compiling | tail -4000 > ../../../debug.txt); grep -B40 "found false" debug.txt | head -150; exit 1; fi
-          for v in new; do
-            [ $v = new ] || { use "$(cat trial/old)"; git checkout "$(cat trial/old)" -- engine/crates/owm-store/src/write.rs engine/crates/owm-store/src/store.rs engine/crates/owm-store/src/crc.rs engine/crates/owm-store/src/pack.rs; }
-            (cd engine && RUSTFLAGS="-Cllvm-args=-inline-threshold=10" cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search 2>&1 | tail -30) || bad=1
-            cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v.wasm; (cd engine/tools/search-module && cargo build --profile wasm --target wasm32-unknown-unknown --locked 2>&1 | tail -5) || bad=1; brotli -q 11 -c target/wasm32-unknown-unknown/wasm/search_module.wasm | wc -c; brotli -q 11 -c files/$v.wasm | wc -c
-            (cd engine && RUSTFLAGS="-Cllvm-args=-inline-threshold=10" cargo build -p owm-ffi --profile wasm --target wasm32-unknown-unknown --no-default-features --features search --config 'profile.wasm.strip="debuginfo"' 2>&1 | tail -1); cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm files/$v-names.wasm; node trial/wasm-size.mjs target/wasm32-unknown-unknown/wasm/owm_ffi.wasm 9000 > size-$v.log; echo "SIZES $v"; head -40 size-$v.log
-            (cd engine/tools/search-pack && cargo build --release --locked 2>&1 | tail -30) && cp target/release/search-pack bin/$v || bad=1
-          done
-          (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -3); cp target/release/geocoder bin/
-          ls -l files bin; [ ! -e trial/only-tests ] || ! ls failed-* || bad=1; [ -z "$bad" ]
-        shell: bash -o pipefail {0}
-      - name: Both packs
-        if: hashFiles('trial/only-tests') == ''
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup; rm -rf target; mkdir -p data
-          gh run download "$(cat trial/pack-run)" -n pack -D files; rm files/*.pack
-          for i in 0 1 2 3 4 5; do
-            curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe48-20261224/search.tar.zst.00$i"
-          done | zstd -dc --long=31 | tar -x -C data
-          index=$(dirname "$(find data -name docs.bin | head -1)"); echo "index=$index" >> "$GITHUB_ENV"
-          for v in new old; do # (at the same time: 2 threads each)
-            {
-            bin/$v build --index "$index" --out files/$v.pack --bbox 2.5,49.4,9.5,53.6 --threads 2 2> err-$v.txt > files/build-$v.txt || { tail err-$v.txt; exit 1; }
-            tail -4 err-$v.txt; bin/$v ask --pack files/$v.pack '/api?q=Utrecht&limit=1' | cut -c1-1200; } &
-          done
-          wait; [ -s files/new.pack ] && [ -s files/old.pack ]
-          { ls -l files/*.pack | awk '{print $5, $9}'; diff files/build-old.txt files/build-new.txt || true; } | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
-      - name: Measure
-        if: hashFiles('trial/only-tests') == ''
-        run: |
-          for net in slow fast; do
-            jobs=
-            for m in old new; do DETAILS=$([ $m = new ] && echo 1 || true) NET=$net CASES="as it is,no CPU,only round trips" node trial/sim.mjs files/$m.wasm files/$m.pack files/pairs.json times-$net-$m.json > result-$net-$m.md & jobs="$jobs $!"; done
-            for j in $jobs; do wait $j || failed=1; done
-          done
-          for r in result-*.md; do echo "## $r"; cat $r; done | tee -a "$GITHUB_STEP_SUMMARY"
-          [ -z "$failed" ]
-        shell: bash {0}
-      - name: The same answers?
-        if: always() && hashFiles('trial/only-tests') == ''
-        run: |
-          bin/geocoder serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
-          bin/new serve --pack files/new.pack --listen 127.0.0.1:2332 --workers 1 2> new.log &
-          bin/old serve --pack files/old.pack --listen 127.0.0.1:2333 --workers 1 2> old.log &
-          for p in 2331 2332 2333; do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 90 || { tail -n +1 *.log; exit 1; }; done
-          node trial/compare.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 http://127.0.0.1:2333 http://127.0.0.1:2333 http://127.0.0.1:2333 > compare.md; code=$?
-          tail -c 20000 compare.md | tee -a "$GITHUB_STEP_SUMMARY"; exit $code
-        shell: bash {0}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: format5, path: "times-*.json\nresult-*\ncompare.md\ndiffer.json\nfiles/build-*.txt\nfiles/*.wasm\n*.log" }
-      - name: Did all checks pass?
-        run: "! ls failed-*"
-  levels: # (the tests of every pull request of the stack by itself)
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 80
     env: { CARGO_TERM_COLOR: never }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
