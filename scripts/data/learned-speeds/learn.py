@@ -90,7 +90,7 @@ def every_road(roads, area):
     shapely.prepare(country)
     for way in np.flatnonzero(roads.way["rank"] <= RANK["tertiary"]):
         line = roads.line(way)
-        if roads.way["limit"][way] <= TOWN_LIMIT or not shapely.contains_xy(country, roads.xy[line] / (roads.kx, METRES_PER_DEGREE)).all():
+        if roads.way["limit"][way] <= TOWN_LIMIT or len(line) < 2 or not country.contains_properly(shapely.LineString(roads.xy[line] / (roads.kx, METRES_PER_DEGREE))):
             continue
         oneway, back = roads.way["oneway"][way] or roads.way["roundabout"][way], roads.way["back"][way]
         for forward in (True, False) if not oneway else (not back,):

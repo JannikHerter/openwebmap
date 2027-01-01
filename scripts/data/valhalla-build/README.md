@@ -250,7 +250,7 @@ with `luajit lua/test_driveway.lua` before compiling the builder.
 An average says the same about every road of a class with the same limit. The Dutch road authorities publish measured travel times
 (NDW, CC0) for a part of the main roads. From these a model learns what makes a road slow or fast (class, limit, lanes,
 lights, junctions, bends, houses and shops around it: only what OpenStreetMap knows), and says it for all of them with a limit above 50 km/h
-(or none tagged, outside towns), from motorway to tertiary: 126,605 ways, `learned-speeds.bin`. The patch reads that file and gives
+(or none tagged, outside towns), from motorway to tertiary: 126,600 ways, `learned-speeds.bin`. The patch reads that file and gives
 the edges of these ways their speed, after the rules above and before the shortcuts and the lower bounds are computed. The graph doesn't grow.
 
 - A road that isn't in the file keeps its speed from the rules above: smaller roads, new ways, all other countries.
@@ -290,7 +290,7 @@ no clear advantage: so there is no rule for them. **Not shown:** a gain against 
 nothing here says how good it is on a working day. Roads above 50 with traffic lights have hardly any cameras to compare with (8 stretches): we are nearer
 to the cars' positions there too, but those miss a part of the wait.
 
-Of the 10.4 million edges both graphs have (without shortcuts), 269,912 got another speed from the file: none with a limit up to 50, none above its limit. (This and the table above: with 82 more ways in the file, which cross the
+Of the 10.4 million edges both graphs have (without shortcuts), 269,912 got another speed from the file: none with a limit up to 50, none above its limit. (This and the table above: with 87 more ways in the file, which cross the
 border or lie behind it, and before towns without a tagged limit were told by the density too.) The file as
 first learned, on two graphs from one copy of the map: no truck faster, 135 of 882 car trips take another way, 8 of 300 bike trips (0.7 instead of 0.8 km
 of them on main roads without a bike lane) and 6 of 263 truck trips.
