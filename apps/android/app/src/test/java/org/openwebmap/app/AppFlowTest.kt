@@ -6186,6 +6186,12 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText(app.getString(R.string.close)).performClick()
         compose.waitUntil(5_000) { shown("warningsAt") == 0 }
         assertNull(vm.ui.value.place)
+        // Closing the dialog leaves the outline to inspect, changing the day clears it.
+        assertEquals(1, shapes("owm-warnings-exact")!!.size)
+        tap("warningsTime-0")
+        compose.waitUntil(5_000) { levels() == listOf(0) && shapes("owm-warnings-exact")!!.isEmpty() }
+        tap("warningsTime-2")
+        compose.waitUntil(5_000) { levels() == listOf(2) }
 
         // where there may be warnings we can't show, a tap says so
         tapMap(LngLat(4.35, 50.85))
@@ -6210,6 +6216,16 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(5_000) { shapes("owm-warnings") == null }
         Espresso.pressBack()
         compose.waitUntil(5_000) { levels() == listOf(2) }
+
+        // Closer in the outline belongs to the pin's card.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            vm.onViewChanged(COLOGNE, 11.0, org.openwebmap.app.core.geo.BBox(6.9, 50.9, 7.0, 51.0))
+            vm.onMapTapped(COLOGNE)
+        }
+        compose.waitUntil(5_000) { shapes("owm-warnings-exact")!!.size == 1 }
+        assertEquals(COLOGNE, vm.ui.value.place?.lngLat)
+        Espresso.pressBack()
+        compose.waitUntil(5_000) { vm.ui.value.place == null && shapes("owm-warnings-exact")!!.isEmpty() }
     }
 
     /** Web: weather/forecastLayer.app.test.ts, with the same pictures (packages/shared). */

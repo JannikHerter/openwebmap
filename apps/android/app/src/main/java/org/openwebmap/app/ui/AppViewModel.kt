@@ -2570,8 +2570,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (nav.value != null) return
         // (zoomed out: the weather warnings there, when their layer is on)
         if (viewZoom < 9.0) return warnings.tap(at)
-        warnings.tap(at, open = false)
-        showPlace(pin(at), moveMap = false)
+        val place = pin(at)
+        showPlace(place, moveMap = false)
+        warnings.tap(at, pinId = place.id)
     }
 
     /** A town's name on the map: that town (searched by its name there), not a pin next to it. */
