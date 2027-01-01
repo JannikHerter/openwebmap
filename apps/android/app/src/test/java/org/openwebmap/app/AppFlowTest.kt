@@ -3175,6 +3175,43 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFailedExportShowsTheWarningWithTheExportButtons() {
+        val saved = SavedPlace(Place("node/1", "Rudolfplatz", COLOGNE))
+        app.container.places.update { it.copy(saved = listOf(saved)) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        tap("exportGeoJSON")
+        scenario!!.onActivity { activity ->
+            val picker = shadowOf(activity).nextStartedActivityForResult.intent
+            assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.action)
+            // The chosen destination is no longer available.
+            val missing = File(activity.cacheDir, "missing/places.geojson")
+            shadowOf(activity).receiveResult(picker, Activity.RESULT_OK, Intent().setData(Uri.fromFile(missing)))
+        }
+        waitForTag("dataMessage")
+        compose.onNodeWithTag("dataMessage").assertTextEquals(app.getString(R.string.exportFailed)).assertIsDisplayed()
+        compose.onNodeWithTag("exportGeoJSON").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTransferTooLargeForALinkShowsTheWarningOnEveryAttempt() {
+        val saved = List(MAX_SAVED) { i ->
+            SavedPlace(Place("saved$i", "P$i", LngLat(6.9 + i / 10000.0, 50.9)), note = "x".repeat(1000))
+        }
+        app.container.places.update { it.copy(saved = saved) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        repeat(2) {
+            // Scroll down just far enough to tap Send, leaving the warning below the edge.
+            scrollToInSheet("alwaysShowScale")
+            tap("transferSend")
+            compose.onNodeWithTag("dataMessage").assertTextEquals(app.getString(R.string.transferTooLong)).assertIsDisplayed()
+            compose.onNodeWithTag("transferSend").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun aTransferLinkAsksAndAddsThePlacesWithTheirListAndNote() {
         // made by the web app's transferLink: "Kölner Dom" (home, list "Trip", note "Tower") and a pin
         val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
