@@ -1,0 +1,45 @@
+/* Keep the warning and retry in reach even with the directions sheet collapsed. */
+.panel-header:has(.location-fallback) {
+  flex-wrap: wrap;
+}
+
+.location-fallback {
+  order: 1;
+  flex-basis: 100%;
+}
+
+@media (width < 768px) {
+  /* Re-centre appears on a pan. Resizing the sheet would refit the route or reset
+     a turn preview. Leave room for the banner to wrap above the turn marker. */
+  .directions-panel:is(.collapsed, :has(> .turn-preview)) > .live-banner {
+    position: fixed;
+    --map-middle: calc((100dvh - var(--sheet-h) - var(--attrib-h, 34px)) / 2);
+    --safe-top: env(safe-area-inset-top);
+    inset-block-start: clamp(var(--safe-top), var(--map-middle) - 7rem, var(--safe-top) + 136px);
+    inset-inline: 8px var(--controls-space);
+    inline-size: fit-content;
+  }
+
+  .directions-panel > .live-banner > span {
+    overflow-wrap: anywhere;
+  }
+
+  /* Above the header, even when Options grows the sheet to 85% of the screen. */
+  .directions-panel:not(.collapsed, :has(> .turn-preview)) > .live-banner {
+    inline-size: 100%;
+    max-inline-size: none;
+    padding-block-end: 0;
+    box-shadow: none;
+  }
+
+  /* Only a short screen needs extra room for the notice and a row to edit below it. */
+  .directions-panel:has(.location-fallback, .live-banner) {
+    max-height: clamp(55%, 14rem, 85%);
+  }
+}
+
+@media print {
+  .location-fallback button {
+    display: none;
+  }
+}

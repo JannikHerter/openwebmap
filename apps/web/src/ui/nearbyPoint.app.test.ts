@@ -1,11 +1,12 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   act,
   box,
   button,
   click,
   fill,
+  fix,
   goBack,
   goForward,
   openApp,
@@ -32,6 +33,37 @@ const routes = {
   },
 };
 const heading = () => document.querySelector(".category h2")?.textContent;
+
+test.each(["fix", "timeout"])("Search this area wins over a late location %s", async (result) => {
+  const { map, $, $$, asked } = await openApp("/#map=10/50.9375/6.9603", {
+    position: null,
+    routes,
+  });
+  const gps = vi.spyOn(navigator.geolocation, "getCurrentPosition");
+  await click(button("Restaurants"));
+  expect(gps).toHaveBeenCalled();
+  // While the browser is locating us in Berlin, zoom into Cologne and search there.
+  await click(button("Zoom in"));
+  await click(button("Search this area"));
+  const names = () => $$(".category .result-name").map((el) => el.textContent);
+  await waitFor(() => expect(names()).toEqual(["Near", "Far"]));
+  const moves = map.moves.length;
+
+  await act(async () => {
+    for (const [success, failure] of gps.mock.calls) {
+      if (result === "fix") success(fix([13.405, 52.52]));
+      else failure?.({ code: 3 } as GeolocationPositionError);
+    }
+  });
+  expect(map.moves.slice(moves)).toEqual([]);
+  const centres = asked("/api/search/reverse").flatMap(({ searchParams: q }) =>
+    q.has("osm_tag") ? [`${q.get("lon")},${q.get("lat")}`] : [],
+  );
+  expect(new Set(centres)).toEqual(new Set(["6.960300,50.937500"]));
+  expect(names()).toEqual(["Near", "Far"]);
+  expect(map.data("owm-nearby")).toHaveLength(2);
+  expect($(".category")?.textContent).not.toContain("Zoom in");
+});
 
 test("a category lists places, also while search fails; Back and Forward move between the views", async () => {
   const { $ } = await openApp("/#map=14/50.9375/6.9603", {

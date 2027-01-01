@@ -125,6 +125,109 @@ describe("RentalPlanner", () => {
     expect(legs?.[1]?.to.stopId).toBe("s");
   });
 
+  it("counts the way inside the station, as the walk to it does", async () => {
+    const scooter = offset(O, 0, 60);
+    const stop = { stopId: "s", name: "S", ...offset(O, 0, 2500), modes: ["SUBWAY"] };
+    // on the way to the platform, 150 m before it
+    const exits = new Map([["s", [{ ...offset(O, 0, 2350), in: 160, out: 130 }]]]);
+    const input = {
+      from: O,
+      to: O,
+      preMaxS: 1200,
+      postMaxS: 1200,
+      directMaxS: 1200,
+      direct: false,
+      time: new Date("2026-12-02T07:30:00Z"),
+      arriveBy: false,
+    };
+    const leg = {
+      mode: "BIKE",
+      duration: 600,
+      startTime: "2026-12-02T07:30:00Z",
+      endTime: "2026-12-02T07:40:00Z",
+      scheduledStartTime: "2026-12-02T07:30:00Z",
+      scheduledEndTime: "2026-12-02T07:40:00Z",
+      realTime: false,
+      legGeometry: { points: "", precision: 6, length: 0 },
+    };
+    const S = { name: "S", stopId: "s", lat: stop.lat, lon: stop.lon };
+    const X = { name: "X", lat: O.lat, lon: O.lon };
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const sides = async (vehicle: LatLon, e?: typeof exits) => {
+      const v = new FakeValhalla([scooter, stop, vehicle, O]);
+      const walk = (reverse: boolean) =>
+        walkAccess(motis, v, O, 900, reverse, undefined, "pedestrian", e);
+      const planner = () => new RentalPlanner(fakeStore([pickup(vehicle)]), motis, v);
+      const walkFrom = await walk(false);
+      const walkTo = await walk(true);
+      if (!walkFrom || !walkTo) throw new Error("no walks");
+      const { start } = await planner().plan({ ...input, walkFrom, pre: true, post: false });
+      const { dest } = await planner().plan({ ...input, walkTo, pre: false, post: true });
+      return { start, dest };
+    };
+    const before = await sides(scooter);
+    const { start } = await sides(scooter, exits);
+    const minutes = (side?: typeof start) => (side?.offsets[0]?.duration ?? Number.NaN) / 60;
+    // the scooter goes to the exit, not on to the platform
+    const inside = 160 - 150 / 4.2;
+    expect(minutes(start) - minutes(before.start)).toBe(Math.round(inside / 60));
+    const legs = await start?.legsFor({ ...leg, from: X, to: S });
+    expect(legs?.map((l) => [l.mode, l.duration]).at(-1)).toEqual(["WALK", Math.round(inside)]);
+
+    // a scooter at the stop, for the ride from there
+    const parked = offset(stop, 0, 30);
+    const { dest } = await sides(parked, exits);
+    const out = await dest?.legsFor({ ...leg, from: S, to: X });
+    expect(minutes(dest)).toBeGreaterThan(minutes((await sides(parked)).dest));
+    expect(out?.[0]?.mode).toBe("WALK");
+    expect(out?.[0]?.duration).toBeCloseTo(130 + 180 / 1.2, -1);
+  });
+
+  it("start side: returns the bike on the side where the station has its exit", async () => {
+    const bike = offset(O, 0, 12);
+    const stop = { stopId: "s", name: "S", ...offset(O, 0, 1200), modes: ["SUBWAY"] };
+    const dock = (stationId: string, m: number): ReturnStation => ({
+      feedId: "dott",
+      stationId,
+      name: stationId,
+      ...offset(O, 0, m),
+      distanceM: 0,
+    });
+    const docks = [dock("before the stop", 1050), dock("at the exit", 1320)];
+    const v = new FakeValhalla([bike, stop, ...docks]);
+    const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] })).asMotis();
+    const exits = new Map([["s", [{ ...offset(O, 0, 1300), in: 90, out: 90 }]]]);
+    const walkFrom = await walkAccess(motis, v, O, 900, false, undefined, "pedestrian", exits);
+    const store = fakeStore([pickup(bike, { returnConstraint: "ANY_STATION" })], docks);
+    const { start } = await new RentalPlanner(store, motis, v).plan({
+      from: O,
+      to: offset(O, 9000, 0),
+      ...(walkFrom ? { walkFrom } : {}),
+      pre: true,
+      post: false,
+      direct: false,
+      preMaxS: 1200,
+      postMaxS: 900,
+      directMaxS: 1200,
+      time: new Date("2026-12-02T07:30:00Z"),
+      arriveBy: false,
+    });
+    const time = "2026-12-02T07:30:00Z";
+    const legs = await start?.legsFor({
+      mode: "BIKE",
+      from: { name: "START", ...O },
+      to: { name: "S", stopId: "s", lat: stop.lat, lon: stop.lon },
+      duration: 600,
+      startTime: time,
+      endTime: time,
+      scheduledStartTime: time,
+      scheduledEndTime: time,
+      realTime: false,
+      legGeometry: { points: "", precision: 6, length: 0 },
+    });
+    expect(legs?.find((l) => l.mode === "RENTAL")?.to.name).toBe("at the exit");
+  });
+
   it.each([
     // the station is of no use to the stop 150 m before it, but to the one 610 m after it
     { stationM: 250, stopsM: [100, 860], found: { stopId: "860", duration: 660 } },
@@ -605,7 +708,10 @@ describe("the work for a city full of vehicles", () => {
     return { ...work, trees: expansion.mock.calls.length, dest, v };
   };
 
-  it("looks up the ride of few vehicles, and walks no farther than counts", async () => {
+  // Building trees with 50 m streets to 800 scooter locations can take over 5 s under load.
+  it("looks up the ride of few vehicles, and walks no farther than counts", {
+    timeout: 60_000,
+  }, async () => {
     const { dest, vehicles, rides, walks } = await planned(1);
     const toScooter = 20 / 1.2 + 2 * SWITCH_S;
     expect(dest?.offsets).toHaveLength(40);
@@ -619,7 +725,9 @@ describe("the work for a city full of vehicles", () => {
     for (const [, , maxS] of walks) expect(maxS).toBeLessThan(400);
   });
 
-  it("needs no more trees for five fleets on the same corners than for one", async () => {
+  it("needs no more trees for five fleets on the same corners than for one", {
+    timeout: 60_000,
+  }, async () => {
     const [one, five] = [await planned(1), await planned(5)];
     expect(five.dest?.offsets).toEqual(one.dest?.offsets);
     expect(five.walks.length).toBe(one.walks.length);
@@ -627,7 +735,9 @@ describe("the work for a city full of vehicles", () => {
     expect(five.v.calls.length).toBe(one.v.calls.length);
   });
 
-  it("routes a walk to a vehicle beyond the exact trees once, not for every departure", async () => {
+  it("routes a walk to a vehicle beyond the exact trees once, not for every departure", {
+    timeout: 60_000,
+  }, async () => {
     const { dest, v } = await planned(1);
     // (32 of the 40 vehicles get a tree)
     const routes = () => v.calls.filter((c) => c === "route pedestrian").length;

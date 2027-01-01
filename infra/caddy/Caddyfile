@@ -83,6 +83,29 @@ http://:8004 {
 			max_size 64KiB
 		}
 		import limit /route/{path.file} X-Question {http.request.body_base64}
+		# Take the writer's view before a live search. A poll that lands while Valhalla
+		# works is too late. Send no coordinates, and keep routing even without traffic.
+		@live path /api/route/route
+		reverse_proxy @live {$TRAFFIC_UPSTREAM} 127.0.0.1:8004 {
+			method GET
+			rewrite /routing-traffic?
+			header_up -*
+			lb_policy first
+			lb_try_duration 1s
+			lb_try_interval 10ms
+			fail_duration 5s
+			transport http {
+				dial_timeout 300ms
+				response_header_timeout 500ms
+			}
+			@known status 204
+			handle_response @known {
+				header X-Owm-Traffic-Missing {rp.header.X-Owm-Traffic-Missing}
+			}
+			handle_response {
+				header X-Owm-Traffic-Missing *
+			}
+		}
 	}
 }
 # … or, along a line that is known already, in the length of the line. Only as long as the question
@@ -439,17 +462,19 @@ http://:8080 {$OWM_SITE} {
 		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
 		# build can add countries. A server with older tiles has none: not an error, the apps
 		# then use the region they were built with
-		@region path /region.json /sky.json
+		# The speed limits to check (apps/signs) likewise: asked for when the layer picker opens, and
+		# a server without the list doesn't offer that layer.
+		@region path /region.json /sky.json /speed-signs.json
 		header @region Cache-Control "no-cache"
 		# … and the kinds of sky for sun and shade on the streets: without them the web app
 		# doesn't offer that layer
 		@noRegion {
-			path /region.json /sky.json
+			path /region.json /sky.json /speed-signs.json
 			not file
 		}
 		respond @noRegion 204
 		@tiles {
-			not path /region.json /sky.json /offline/regions.json
+			not path /region.json /sky.json /speed-signs.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

@@ -1,0 +1,738 @@
+diff --git a/include/nigiri/routing/bounds_graph.h b/include/nigiri/routing/bounds_graph.h
+new file mode 100644
+index 00000000..5813d800
+--- /dev/null
++++ b/include/nigiri/routing/bounds_graph.h
+@@ -0,0 +1,61 @@
++#pragma once
++
++#include <cstdint>
++#include <filesystem>
++
++#include "cista/memory_holder.h"
++
++#include "nigiri/footpath.h"
++#include "nigiri/types.h"
++
++namespace nigiri {
++struct timetable;
++}  // namespace nigiri
++
++namespace nigiri::routing {
++
++// The graphs for the lower bounds once more, but cheaper to search. All
++// distances in them are the same as in the timetable's:
++//
++// - Edges are missing if a way over other stops takes no longer.
++// - Stops close to each other on the map are close to each other in memory. So
++//   they have other numbers here ("nodes", also of type location_idx_t).
++//
++// They are in a file of their own. A timetable without it works as well, with
++// the graphs it has itself. Those are still needed for real-time updates.
++struct bounds_graph {
++  using graph_t = vecvec<location_idx_t, footpath>;
++
++  static bounds_graph build(timetable const&);
++  void write(std::filesystem::path const&) const;
++
++  std::uint64_t made_from_{0U};  // checksum of the timetable's graphs
++  vector_map<location_idx_t, location_idx_t> node_;  // location -> node
++  vector_map<location_idx_t, location_idx_t> loc_;  // node -> location
++  array<graph_t, kNProfiles> fwd_, bwd_;  // like fwd/bwd_search_lb_graph_
++};
++
++// The searches in the timetable use the graphs for as long as this exists.
++// Must not outlive the timetable, nor may the timetable change or move.
++struct used_bounds_graph {
++  // Throws if they were made from another timetable.
++  used_bounds_graph(timetable const&, cista::wrapped<bounds_graph>);
++
++  // Throws also if there is no such file, or if it's broken.
++  used_bounds_graph(timetable const&, std::filesystem::path const&);
++
++  used_bounds_graph(used_bounds_graph const&) = delete;
++  used_bounds_graph& operator=(used_bounds_graph const&) = delete;
++  used_bounds_graph(used_bounds_graph&&) = delete;
++  used_bounds_graph& operator=(used_bounds_graph&&) = delete;
++  ~used_bounds_graph();
++
++  // nullptr if there are none.
++  static bounds_graph const* find(timetable const&);
++
++private:
++  timetable const& tt_;
++  cista::wrapped<bounds_graph> graph_;
++};
++
++}  // namespace nigiri::routing
+diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
+index f5e494fd..ea700d35 100644
+--- a/include/nigiri/routing/lower_bounds.h
++++ b/include/nigiri/routing/lower_bounds.h
+@@ -5,6 +5,7 @@
+ #include <limits>
+ #include <vector>
+ 
++#include "nigiri/routing/bounds_graph.h"
+ #include "nigiri/routing/dijkstra.h"
+ #include "nigiri/types.h"
+ 
+@@ -29,6 +30,8 @@ struct lower_bounds {
+   // All lower bounds are zero.
+   void init_zero(std::size_t n_locations);
+ 
++  // If `lb_graph` is one of the timetable's and there is a cheaper one with the
++  // same distances (see bounds_graph), it takes that.
+   void init(timetable const&,
+             query const&,
+             vecvec<location_idx_t, footpath> const& lb_graph,
+@@ -97,6 +100,7 @@ private:
+ 
+   // Settles the next closest locations. All of them settled: kFinished.
+   void advance();
++  void advance_by_nodes();
+ 
+   // Continues until l is settled or everything up to `max` is. Returns the
+   // answer of within().
+@@ -108,6 +112,8 @@ private:
+   vecvec<location_idx_t, footpath> const* graph_{nullptr};
+   bitvec_map<location_idx_t> const* has_rt_{nullptr};
+   vecvec<location_idx_t, footpath> const* rt_graph_{nullptr};
++  // If set, graph_, pq_ and dists_ have its nodes instead of locations.
++  bounds_graph const* nodes_{nullptr};
+   dial<label, get_bucket> pq_;
+   std::vector<dist_t> dists_;  // tentative
+   std::vector<dist_t> lb_;  // final, incl. those from the parents
+diff --git a/src/routing/bounds_graph.cc b/src/routing/bounds_graph.cc
+new file mode 100644
+index 00000000..7ef30b3e
+--- /dev/null
++++ b/src/routing/bounds_graph.cc
+@@ -0,0 +1,293 @@
++#include "nigiri/routing/bounds_graph.h"
++
++#include <algorithm>
++#include <functional>
++#include <limits>
++#include <map>
++#include <mutex>
++#include <queue>
++#include <utility>
++#include <vector>
++
++#include "cista/io.h"
++
++#include "utl/parallel_for.h"
++#include "utl/verify.h"
++
++#include "nigiri/logging.h"
++#include "nigiri/timetable.h"
++
++namespace nigiri::routing {
++
++namespace {
++
++struct edges {
++  std::vector<std::size_t> begin_, end_;  // location -> its edges in data_
++  std::vector<footpath> data_;
++};
++
++// Removes edges if there's a way from their start to their end that takes no
++// longer. One stop after the other, looking only at the edges still there: so
++// each step leaves all distances as they are.
++//
++// Several edges of the same stop can go in one step: the way that replaces an
++// edge starts with a shorter one. If that goes, too, its own replacement starts
++// with an even shorter one. The last one in this row stays.
++void remove_useless(edges& g) {
++  // How many stops to look at around each one. A few edges less would go with
++  // fewer of them, hardly any more with more.
++  constexpr auto const kMaxStops = 200U;
++  constexpr auto const kNone = std::numeric_limits<unsigned>::max();
++
++  struct entry {
++    unsigned dist_{kNone};
++    unsigned first_{kNone};  // the first edge of some way that takes dist_
++  };
++  using label_t = std::pair<unsigned, std::uint32_t>;
++
++  auto const target = [](footpath const& e) { return to_idx(e.target()); };
++  auto const minutes = [](footpath const& e) {
++    return static_cast<unsigned>(e.duration().count());
++  };
++
++  auto const n = static_cast<std::uint32_t>(g.begin_.size());
++  auto state = std::vector<entry>(n);
++  auto touched = std::vector<std::uint32_t>{};
++  for (auto u = std::uint32_t{0U}; u != n; ++u) {
++    if (g.end_[u] - g.begin_[u] < 2U) {
++      continue;
++    }
++
++    auto pq = std::priority_queue<label_t, std::vector<label_t>,
++                                  std::greater<label_t>>{};
++    auto const reach = [&](std::uint32_t const v, unsigned const dist,
++                           unsigned const first) {
++      auto& s = state[v];
++      if (dist < s.dist_) {
++        if (s.dist_ == kNone) {
++          touched.push_back(v);
++        }
++        s = {dist, first};
++        pq.emplace(dist, v);
++      } else if (dist == s.dist_) {
++        s.first_ = std::min(s.first_, first);
++      }
++    };
++
++    auto longest = 0U;
++    for (auto i = g.begin_[u]; i != g.end_[u]; ++i) {
++      if (target(g.data_[i]) != u) {
++        auto const w = minutes(g.data_[i]);
++        longest = std::max(longest, w);
++        reach(target(g.data_[i]), w, w);
++      }
++    }
++    for (auto n_stops = 0U; !pq.empty() && n_stops != kMaxStops;) {
++      auto const [dist, x] = pq.top();
++      pq.pop();
++      if (dist > state[x].dist_) {
++        continue;
++      }
++      ++n_stops;
++      auto const first = state[x].first_;
++      for (auto i = g.begin_[x]; i != g.end_[x]; ++i) {
++        auto const v = target(g.data_[i]);
++        auto const d = dist + minutes(g.data_[i]);
++        if (v != u && d <= longest) {
++          reach(v, d, first);
++        }
++      }
++    }
++
++    auto to = g.begin_[u];
++    for (auto i = g.begin_[u]; i != g.end_[u]; ++i) {
++      if (state[target(g.data_[i])].first_ >= minutes(g.data_[i])) {
++        g.data_[to++] = g.data_[i];
++      }
++    }
++    g.end_[u] = to;
++
++    for (auto const v : touched) {
++      state[v] = {};
++    }
++    touched.clear();
++  }
++}
++
++edges copy(bounds_graph::graph_t const& from) {
++  auto g = edges{};
++  g.begin_.reserve(from.size());
++  g.end_.reserve(from.size());
++  g.data_.reserve(from.data_.size());
++  for (auto const& bucket : from) {
++    g.begin_.push_back(g.data_.size());
++    g.data_.insert(end(g.data_), begin(bucket), end(bucket));
++    g.end_.push_back(g.data_.size());
++  }
++  return g;
++}
++
++// The position on a Hilbert curve over the map.
++std::uint64_t get_place(geo::latlng const& pos) {
++  constexpr auto const kSize = std::uint32_t{1U << 16U};
++  auto const scale = [](double const x, double const max) {
++    return static_cast<std::uint32_t>(
++        std::clamp((x + max) / (2 * max), 0.0, 1.0) * (kSize - 1U));
++  };
++  auto x = scale(pos.lng(), 180.0);
++  auto y = scale(pos.lat(), 90.0);
++  auto place = std::uint64_t{0U};
++  for (auto s = kSize / 2U; s != 0U; s /= 2U) {
++    auto const rx = (x & s) != 0U ? 1U : 0U;
++    auto const ry = (y & s) != 0U ? 1U : 0U;
++    place += std::uint64_t{s} * s * ((3U * rx) ^ ry);
++    if (ry == 0U) {
++      if (rx == 1U) {
++        x = kSize - 1U - x;
++        y = kSize - 1U - y;
++      }
++      std::swap(x, y);
++    }
++  }
++  return place;
++}
++
++std::uint64_t get_checksum(timetable const& tt) {
++  auto h = std::uint64_t{14695981039346656037ULL};
++  auto const add = [&](std::uint64_t const x) {
++    h = (h ^ x) * 1099511628211ULL;
++    h ^= h >> 32U;
++  };
++  add(tt.n_locations());
++  for (auto const* graphs :
++       {&tt.fwd_search_lb_graph_, &tt.bwd_search_lb_graph_}) {
++    for (auto const& g : *graphs) {
++      add(g.bucket_starts_.size());
++      for (auto const x : g.bucket_starts_) {
++        add(x);
++      }
++      add(g.data_.size());
++      for (auto const& x : g.data_) {
++        add(x.value());
++      }
++    }
++  }
++  return h;
++}
++
++struct registry {
++  std::mutex mutex_;
++  std::map<timetable const*, bounds_graph const*> graphs_;
++};
++
++registry& get_registry() {
++  static auto x = registry{};
++  return x;
++}
++
++cista::wrapped<bounds_graph> read(std::filesystem::path const& p) {
++  utl::verify(std::filesystem::file_size(p) != 0U, "bounds graph: empty file");
++  // PRIVATE: the pages stay those of the file, so the kernel can drop them.
++  return cista::read_mmap<bounds_graph>(p, cista::mmap::protection::PRIVATE);
++}
++
++}  // namespace
++
++bounds_graph bounds_graph::build(timetable const& tt) {
++  auto const timer = scoped_timer{"nigiri.bounds_graph"};
++  auto const n = tt.n_locations();
++
++  auto out = bounds_graph{};
++  out.made_from_ = get_checksum(tt);
++
++  struct job {
++    graph_t const* from_;
++    graph_t* to_;
++    edges edges_{};
++  };
++  auto jobs = std::vector<job>{};
++  for (auto p = 0U; p != kNProfiles; ++p) {
++    for (auto const& [from, to] :
++         {std::pair{&tt.fwd_search_lb_graph_[p], &out.fwd_[p]},
++          std::pair{&tt.bwd_search_lb_graph_[p], &out.bwd_[p]}}) {
++      if (from->size() == n) {  // empty for profiles without footpaths
++        jobs.push_back({from, to});
++      }
++    }
++  }
++  utl::parallel_for_run(jobs.size(), [&](std::size_t const i) {
++    jobs[i].edges_ = copy(*jobs[i].from_);
++    remove_useless(jobs[i].edges_);
++  });
++
++  // Stops without edges come last.
++  auto order = std::vector<std::pair<std::uint64_t, location_idx_t>>{};
++  order.reserve(n);
++  for (auto l = location_idx_t{0U}; l != n; ++l) {
++    auto const has_edges =
++        std::any_of(begin(jobs), end(jobs), [&](job const& j) {
++          return j.edges_.begin_[to_idx(l)] != j.edges_.end_[to_idx(l)];
++        });
++    order.emplace_back(has_edges ? get_place(tt.locations_.coordinates_[l])
++                                 : std::numeric_limits<std::uint64_t>::max(),
++                       l);
++  }
++  std::sort(begin(order), end(order));
++  out.node_.resize(n);
++  out.loc_.reserve(n);
++  for (auto const& [_, l] : order) {
++    out.node_[l] = location_idx_t{out.loc_.size()};
++    out.loc_.push_back(l);
++  }
++
++  for (auto& j : jobs) {
++    auto tmp = std::vector<footpath>{};
++    for (auto const l : out.loc_) {
++      tmp.clear();
++      for (auto i = j.edges_.begin_[to_idx(l)]; i != j.edges_.end_[to_idx(l)];
++           ++i) {
++        auto const& e = j.edges_.data_[i];
++        tmp.emplace_back(out.node_[e.target()], e.duration());
++      }
++      j.to_->emplace_back(tmp);
++    }
++    log(log_lvl::info, "nigiri.bounds_graph", "{} of {} edges",
++        j.to_->data_.size(), j.from_->data_.size());
++    j.edges_ = {};
++  }
++  return out;
++}
++
++void bounds_graph::write(std::filesystem::path const& p) const {
++  cista::write(p, *this);
++}
++
++used_bounds_graph::used_bounds_graph(timetable const& tt,
++                                     cista::wrapped<bounds_graph> graph)
++    : tt_{tt}, graph_{std::move(graph)} {
++  utl::verify(graph_->made_from_ == get_checksum(tt),
++              "bounds graph: made from another timetable");
++  auto& r = get_registry();
++  auto const lock = std::scoped_lock{r.mutex_};
++  auto const is_first = r.graphs_.emplace(&tt, graph_.get()).second;
++  utl::verify(is_first, "bounds graph: the timetable has one");
++}
++
++used_bounds_graph::used_bounds_graph(timetable const& tt,
++                                     std::filesystem::path const& p)
++    : used_bounds_graph{tt, read(p)} {}
++
++used_bounds_graph::~used_bounds_graph() {
++  auto& r = get_registry();
++  auto const lock = std::scoped_lock{r.mutex_};
++  r.graphs_.erase(&tt_);
++}
++
++bounds_graph const* used_bounds_graph::find(timetable const& tt) {
++  auto& r = get_registry();
++  auto const lock = std::scoped_lock{r.mutex_};
++  auto const it = r.graphs_.find(&tt);
++  return it == end(r.graphs_) ? nullptr : it->second;
++}
++
++}  // namespace nigiri::routing
+diff --git a/src/routing/lower_bounds.cc b/src/routing/lower_bounds.cc
+index 6d5bcca6..bc353fcf 100644
+--- a/src/routing/lower_bounds.cc
++++ b/src/routing/lower_bounds.cc
+@@ -8,6 +8,26 @@
+ 
+ namespace nigiri::routing {
+ 
++namespace {
++
++bounds_graph::graph_t const* find_cheaper(timetable const& tt,
++                                          bounds_graph const* const x,
++                                          bounds_graph::graph_t const* graph) {
++  if (x != nullptr) {
++    for (auto p = 0U; p != kNProfiles; ++p) {
++      if (graph == &tt.fwd_search_lb_graph_[p] && !x->fwd_[p].empty()) {
++        return &x->fwd_[p];
++      }
++      if (graph == &tt.bwd_search_lb_graph_[p] && !x->bwd_[p].empty()) {
++        return &x->bwd_[p];
++      }
++    }
++  }
++  return nullptr;
++}
++
++}  // namespace
++
+ void lower_bounds::init_zero(std::size_t const n_locations) {
+   radius_ = kFinished;
+   lb_.assign(n_locations, 0U);
+@@ -26,6 +46,27 @@ void lower_bounds::init(timetable const& tt,
+   pq_ = dial<label, get_bucket>{kMaxTravelTime.count()};
+   lb_.assign(tt.n_locations(), kUnreachable);
+   init_dijkstra(tt, q, pq_, dists_);
++
++  nodes_ = used_bounds_graph::find(tt);
++  auto const* const cheaper = find_cheaper(tt, nodes_, &lb_graph);
++  if (cheaper == nullptr) {
++    nodes_ = nullptr;
++    return;
++  }
++  graph_ = cheaper;
++  auto labels = std::vector<label>{};
++  while (!pq_.empty()) {
++    labels.push_back(pq_.top());
++    pq_.pop();
++  }
++  for (auto const& x : labels) {
++    dists_[to_idx(x.l_)] = std::numeric_limits<dist_t>::max();
++  }
++  for (auto const& x : labels) {
++    auto const node = nodes_->node_[x.l_];
++    dists_[to_idx(node)] = std::min(dists_[to_idx(node)], x.d_);
++    pq_.push(label{node, x.d_});
++  }
+ }
+ 
+ void lower_bounds::settle(location_idx_t const l, dist_t const d) {
+@@ -48,6 +89,11 @@ void lower_bounds::advance() {
+     return;
+   }
+ 
++  if (nodes_ != nullptr) {
++    advance_by_nodes();
++    return;
++  }
++
+   // Most of the time goes into waiting for memory: load what the next ones
+   // need while this one is processed. (Not in a function of its own: GCC would
+   // drop it.)
+@@ -75,6 +121,48 @@ void lower_bounds::advance() {
+   radius_ = d;
+ }
+ 
++void lower_bounds::advance_by_nodes() {
++  auto const d = pq_.top().d_;
++  while (!pq_.empty() && pq_.top().d_ == d) {
++    auto const node = pq_.top().l_;
++    if (auto const* const x = pq_.after_top(8U); x != nullptr) {
++      __builtin_prefetch(&dists_[to_idx(x->l_)]);
++      __builtin_prefetch(&nodes_->loc_[x->l_]);
++      __builtin_prefetch(&graph_->bucket_starts_[to_idx(x->l_)]);
++    }
++    if (auto const* const x = pq_.after_top(4U); x != nullptr) {
++      auto const l = to_idx(nodes_->loc_[x->l_]);
++      __builtin_prefetch(&lb_[l]);
++      __builtin_prefetch(&tt_->locations_.children_.index_[l]);
++      __builtin_prefetch(graph_->data_.data() +
++                         graph_->bucket_starts_[to_idx(x->l_)]);
++    }
++    if (!dijkstra_step(*graph_,
++                       static_cast<bitvec_map<location_idx_t> const*>(nullptr),
++                       rt_graph_, pq_, dists_,
++                       std::numeric_limits<dist_t>::max())) {
++      continue;
++    }
++
++    auto const l = nodes_->loc_[node];
++    if (has_rt_ != nullptr && has_rt_->test(l)) {
++      for (auto const& e : (*rt_graph_)[l]) {
++        auto const to = nodes_->node_[e.target()];
++        auto const dist = d + e.duration().count();
++        if (dist < dists_[to_idx(to)] && dist < pq_.n_buckets()) {
++          dists_[to_idx(to)] = static_cast<dist_t>(dist);
++          pq_.push(label{to, static_cast<dist_t>(dist)});
++        }
++      }
++    }
++    if (lb_[to_idx(l)] == kUnreachable) {
++      lb_[to_idx(l)] = d;
++    }
++    settle(l, d);
++  }
++  radius_ = d;
++}
++
+ bool lower_bounds::extend(std::uint32_t const l, int const max) {
+   while (radius_ < max && lb_[l] == kUnreachable) {
+     if (!pq_.empty() && static_cast<int>(pq_.top().d_) > max) {
+diff --git a/test/routing/bounds_graph_test.cc b/test/routing/bounds_graph_test.cc
+new file mode 100644
+index 00000000..722a11f4
+--- /dev/null
++++ b/test/routing/bounds_graph_test.cc
+@@ -0,0 +1,164 @@
++#include "gtest/gtest.h"
++
++#include <algorithm>
++#include <filesystem>
++#include <fstream>
++#include <iterator>
++#include <random>
++#include <string>
++#include <vector>
++
++#include "nigiri/routing/bounds_graph.h"
++#include "nigiri/timetable.h"
++
++using namespace nigiri;
++using namespace nigiri::routing;
++
++namespace {
++
++using graph_t = bounds_graph::graph_t;
++
++int random(std::mt19937& gen, int const from, int const to) {
++  return std::uniform_int_distribution<int>{from, to}(gen);
++}
++
++// Every pair of stops has an edge with a probability of `percent`, some have
++// two. Stops can also have one to themselves.
++graph_t random_graph(std::mt19937& gen, unsigned const n, int const percent) {
++  auto const max = random(gen, 0, 3) == 0 ? 3 : 30;
++  auto g = graph_t{};
++  for (auto from = 0U; from != n; ++from) {
++    auto edges = std::vector<footpath>{};
++    for (auto to = location_idx_t{0U}; to != n; ++to) {
++      for (auto i = random(gen, 0, 9) == 0 ? 2 : 1; i != 0; --i) {
++        if (random(gen, 0, 99) < percent) {
++          edges.emplace_back(to, duration_t{random(gen, 0, max)});
++        }
++      }
++    }
++    g.emplace_back(edges);
++  }
++  return g;
++}
++
++timetable random_timetable(std::mt19937& gen, unsigned const n) {
++  auto tt = timetable{};
++  for (auto i = 0U; i != n; ++i) {
++    tt.locations_.names_.emplace_back(translation_idx_t{0U});
++    tt.locations_.coordinates_.push_back(
++        {random(gen, -90, 90) * 1.0, random(gen, -180, 180) * 1.0});
++  }
++  for (auto const p : {kDefaultProfile, kFootProfile}) {
++    tt.fwd_search_lb_graph_[p] = random_graph(gen, n, random(gen, 1, 40));
++    tt.bwd_search_lb_graph_[p] = random_graph(gen, n, random(gen, 1, 40));
++  }
++  return tt;
++}
++
++// From every stop to every other one. Name: the location of a node.
++template <typename Name>
++std::vector<int> distances(graph_t const& g, Name&& name) {
++  auto const n = g.size();
++  auto d = std::vector<int>(n * n, 1 << 20);
++  for (auto l = location_idx_t{0U}; l != n; ++l) {
++    d[name(l) * n + name(l)] = 0;
++    for (auto const& e : g[l]) {
++      auto& x = d[name(l) * n + name(e.target())];
++      x = std::min(x, static_cast<int>(e.duration().count()));
++    }
++  }
++  for (auto via = 0U; via != n; ++via) {
++    for (auto a = 0U; a != n; ++a) {
++      for (auto b = 0U; b != n; ++b) {
++        d[a * n + b] = std::min(d[a * n + b], d[a * n + via] + d[via * n + b]);
++      }
++    }
++  }
++  return d;
++}
++
++}  // namespace
++
++TEST(routing, bounds_graph_same_distances) {
++  auto gen = std::mt19937{42U};
++  auto n_before = 0U, n_after = 0U;
++  for (auto run = 0U; run != 200U; ++run) {
++    auto const tt =
++        random_timetable(gen, static_cast<unsigned>(random(gen, 1, 40)));
++    auto const x = bounds_graph::build(tt);
++
++    auto const check = [&](graph_t const& a, graph_t const& b) {
++      EXPECT_EQ(
++          distances(a, [](location_idx_t const l) { return to_idx(l); }),
++          distances(b, [&](location_idx_t const l) {
++            return to_idx(x.loc_[l]);
++          }));
++      n_before += a.data_.size();
++      n_after += b.data_.size();
++    };
++    for (auto const p : {kDefaultProfile, kFootProfile}) {
++      check(tt.fwd_search_lb_graph_[p], x.fwd_[p]);
++      check(tt.bwd_search_lb_graph_[p], x.bwd_[p]);
++    }
++    EXPECT_TRUE(x.fwd_[kWheelchairProfile].empty());
++    for (auto l = location_idx_t{0U}; l != tt.n_locations(); ++l) {
++      EXPECT_EQ(l, x.loc_[x.node_[l]]);
++    }
++  }
++  EXPECT_LT(n_after * 2U, n_before);
++}
++
++TEST(routing, bounds_graph_file) {
++  auto const p =
++      std::filesystem::temp_directory_path() / "nigiri_bounds_graph_test.bin";
++  auto gen = std::mt19937{42U};
++  auto tt = random_timetable(gen, 100U);
++  auto const other = random_timetable(gen, 100U);
++  auto const written = bounds_graph::build(tt);
++  written.write(p);
++
++  EXPECT_EQ(nullptr, used_bounds_graph::find(tt));
++  {
++    auto const used = used_bounds_graph{tt, p};
++    auto const* const x = used_bounds_graph::find(tt);
++    ASSERT_NE(nullptr, x);
++    EXPECT_EQ(written.loc_, x->loc_);
++    for (auto const p : {kDefaultProfile, kFootProfile, kCarProfile}) {
++      EXPECT_EQ(written.fwd_[p].bucket_starts_, x->fwd_[p].bucket_starts_);
++      EXPECT_EQ(written.fwd_[p].data_, x->fwd_[p].data_);
++      EXPECT_EQ(written.bwd_[p].bucket_starts_, x->bwd_[p].bucket_starts_);
++      EXPECT_EQ(written.bwd_[p].data_, x->bwd_[p].data_);
++    }
++    EXPECT_EQ(nullptr, used_bounds_graph::find(other));
++  }
++  EXPECT_EQ(nullptr, used_bounds_graph::find(tt));
++
++  // Made from another timetable, even if it's only one edge.
++  EXPECT_ANY_THROW((used_bounds_graph{other, p}));
++  auto& e = tt.bwd_search_lb_graph_[kFootProfile].data_.back();
++  auto const old = e;
++  e = footpath{old.target(), old.duration() + duration_t{1}};
++  EXPECT_ANY_THROW((used_bounds_graph{tt, p}));
++  e = old;
++  EXPECT_NO_THROW((used_bounds_graph{tt, p}));
++
++  // Cut off or damaged.
++  auto content = std::string{};
++  {
++    auto in = std::ifstream{p, std::ios::binary};
++    content = {std::istreambuf_iterator<char>{in}, {}};
++  }
++  auto const with = [&](std::string const& s) {
++    std::ofstream{p, std::ios::binary | std::ios::trunc} << s;
++    EXPECT_ANY_THROW((used_bounds_graph{tt, p}));
++    EXPECT_EQ(nullptr, used_bounds_graph::find(tt));
++  };
++  with(content.substr(0U, content.size() / 2U));
++  with(content.substr(0U, 4U));
++  with("");
++  content[content.size() / 2U] ^= 1;
++  with(content);
++
++  std::filesystem::remove(p);
++  EXPECT_ANY_THROW((used_bounds_graph{tt, p}));
++}
+diff --git a/test/routing/lower_bounds_test.cc b/test/routing/lower_bounds_test.cc
+index d916ddba..99f7c81c 100644
+--- a/test/routing/lower_bounds_test.cc
++++ b/test/routing/lower_bounds_test.cc
+@@ -2,10 +2,12 @@
+ 
+ #include <algorithm>
+ #include <limits>
++#include <optional>
+ #include <random>
+ #include <vector>
+ 
+ #include "nigiri/common/prefilled_memory.h"
++#include "nigiri/routing/bounds_graph.h"
+ #include "nigiri/routing/dijkstra.h"
+ #include "nigiri/routing/lower_bounds.h"
+ #include "nigiri/routing/query.h"
+@@ -25,6 +27,7 @@ timetable random_timetable(std::mt19937& gen) {
+   auto tt = timetable{};
+   for (auto i = 0U; i != kLocations; ++i) {
+     tt.locations_.names_.emplace_back(translation_idx_t{0U});
++    tt.locations_.coordinates_.push_back({location(gen) / 10.0, 8.0});
+     tt.locations_.equivalences_.emplace_back();
+     tt.locations_.equivalences_[location_idx_t{i}].push_back(location_idx_t{i});
+     tt.locations_.children_.emplace_back();
+@@ -68,9 +71,15 @@ TEST(routing, lower_bounds_same_as_dijkstra) {
+   auto limit = std::uniform_int_distribution<int>{-5, 400};
+ 
+   auto n_unreachable = 0U;
+-  for (auto run = 0U; run != 200U; ++run) {
+-    auto const tt = random_timetable(gen);
+-    auto const graph = random_graph(gen, 2U + run % 2U);
++  for (auto run = 0U; run != 400U; ++run) {
++    auto tt = random_timetable(gen);
++    tt.bwd_search_lb_graph_[kFootProfile] = random_graph(gen, 2U + run % 2U);
++    auto const& graph = tt.bwd_search_lb_graph_[kFootProfile];
++    auto cheaper = std::optional<used_bounds_graph>{};
++    if (run >= 200U) {
++      cheaper.emplace(tt, cista::wrapped{cista::raw::make_unique<bounds_graph>(
++                              bounds_graph::build(tt))});
++    }
+     auto const rt_graph = random_graph(gen, 3U);
+     auto has_rt = bitvec_map<location_idx_t>{};
+     has_rt.resize(kLocations);

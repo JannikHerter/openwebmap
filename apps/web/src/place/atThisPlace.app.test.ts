@@ -1,6 +1,6 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
-import { button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import { expect, test, vi } from "vitest";
+import { act, button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 
 /** "At this place": the shops and services inside a venue on its card. */
 
@@ -36,6 +36,45 @@ const INSIDE = {
 };
 const MUSEUM = "/?place=4.885040,52.359843&name=Rijksmuseum&osm=w29989787&cat=tourism%3Dmuseum";
 const INSIDE_API = "/api/search/inside";
+
+test("the card and directory refresh when each place closes and on return", async () => {
+  const museum = feature(29989787, "Rijksmuseum", "tourism", "museum", {
+    opening_hours: "09:00-18:00",
+  });
+  museum.properties.osm_type = "W";
+  const shop = feature(2, "Rijksshop", "shop", "gift", { opening_hours: "09:00-18:01; PH off" });
+  const { $, $$, asked } = await openApp(MUSEUM, {
+    now: "2026-12-19T16:59:00Z", // 17:59 in Amsterdam
+    timeZone: "America/New_York",
+    routes: {
+      "/api/search/api": { features: [museum] },
+      [INSIDE_API]: { ...INSIDE, features: [shop] },
+    },
+  });
+  const states = () =>
+    $$(".oh-state, .at-this-place .result-open").map((el) => el.textContent.split(" · ")[0]);
+  await waitFor(() => expect(states()).toEqual(["Open now", "Open now"]));
+  const requests = asked("/api/search/*").length;
+  await click($(".oh-week summary"));
+  await tick(60_000);
+  expect(states()).toEqual(["Closed", "Open now"]);
+  await tick(60_000);
+  expect(states()).toEqual(["Closed", "Closed"]);
+  expect($<HTMLDetailsElement>(".oh-week")?.open).toBe(true);
+
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const visible = (shown: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!shown);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await visible(false);
+  vi.setSystemTime(new Date("2026-12-20T08:01:00Z")); // next morning, 09:01
+  await visible(true);
+  expect(states()).toEqual(["Open now", "Open now"]);
+  expect($(".oh-week .today th")?.textContent).toBe("Sun");
+  expect(asked("/api/search/*")).toHaveLength(requests);
+});
 
 test("a museum's card lists what's inside it, by floor, with the floor plan", async () => {
   const { asked, map, $, $$ } = await openApp(MUSEUM, {

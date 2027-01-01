@@ -1,13 +1,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { normalize } from "../../../apps/web/src/search/intent.ts";
 import { CATEGORIES } from "../../../apps/web/src/ui/categories.ts";
 import { PLACE_KINDS } from "../../../packages/shared/src/place-kinds.ts";
-import { KOTLIN_DATA, kotlinData, SEARCH_WORDS, searchWords } from "../place-kinds.ts";
+import { KOTLIN_DATA, kotlinData, ownWords, SEARCH_WORDS, searchWords } from "../place-kinds.ts";
 import {
   ALSO_NAMES,
+  ALSO_TAGGED,
   CATEGORY_KINDS,
   KINDS,
+  NEVER_KINDS,
   ONE_PER_TOWN,
   RANKED,
   WORDS,
@@ -28,9 +31,31 @@ describe("the table of the kinds of place", () => {
   });
 
   it("has words, marks and categories only for kinds and categories that exist", () => {
-    for (const id of [...Object.keys(WORDS), ...RANKED, ...ONE_PER_TOWN]) expect(ids).toContain(id);
+    const named = [WORDS, ALSO_TAGGED].flatMap(Object.keys);
+    for (const id of [...named, ...RANKED, ...ONE_PER_TOWN]) expect(ids).toContain(id);
     const categories = CATEGORIES.map((c) => c.id as string);
     for (const { category } of kinds) if (category) expect(categories).toContain(category);
+  });
+
+  it("has our words for a kind we list them for, not for one the schema has them for", () => {
+    const listed = new Map<string, string[]>();
+    for (const id of ids)
+      for (const [lang, { words }] of ownWords(id))
+        for (const word of words) {
+          const key = `${lang} ${normalize(word)}`;
+          listed.set(key, [...(listed.get(key) ?? []), id]);
+        }
+    // "stazione" was the bus station: Roma Termini came after one 21 km away
+    expect(listed.get("it stazione")).toEqual(["railway=station"]);
+    const lost = [...listed].filter(([key, by]) => {
+      const [, lang = "", word = ""] = /^(\S+) (.*)$/.exec(key) ?? [];
+      // (the apps take the first kind that has it)
+      const first = kinds.find((k) =>
+        (k.names as Record<string, string>)[lang]?.split("|").some((n) => normalize(n) === word),
+      );
+      return !NEVER_KINDS.has(word) && !by.includes(first?.id ?? "");
+    });
+    expect(lost.map(([key]) => key)).toEqual([]);
   });
 
   it("asks the search index for less than its limit of 16 tags", () => {

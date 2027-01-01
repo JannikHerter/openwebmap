@@ -123,7 +123,7 @@ function alongPieces(shape: LngLat[]): LngLat[][] {
  */
 export async function fetchEventsAlong(
   shape: Array<[number, number]>,
-  opts: { signal?: AbortSignal; activeOnly?: boolean; at?: number; withinM?: number } = {},
+  opts: { signal?: AbortSignal | undefined; activeOnly?: boolean; withinM?: number } = {},
 ): Promise<EventsResponse> {
   const parts = await Promise.all(
     alongPieces(shape).map(async (piece) => {
@@ -132,9 +132,6 @@ export async function fetchEventsAlong(
         within: String(opts.withinM ?? 100),
       });
       if (opts.activeOnly) params.set("active", "1");
-      // to the minute, so that trips planned for the same time share the HTTP cache
-      if (opts.at !== undefined)
-        params.set("at", new Date(Math.floor(opts.at / 60_000) * 60_000).toISOString());
       const res = await fetch(`${BASE}/events/along?${params}`, {
         signal: withTimeout(opts.signal),
       });
@@ -152,18 +149,6 @@ export async function fetchEventsAlong(
       return true;
     });
   return { type: "FeatureCollection", features };
-}
-
-/**
- * Roadworks and closures scheduled at `at` along a route. Throws if a piece can't be looked
- * up: an incomplete check must not read as "none".
- */
-export function fetchPlannedAlong(
-  shape: Array<[number, number]>,
-  at: number,
-  signal?: AbortSignal,
-): Promise<EventsResponse> {
-  return fetchEventsAlong(shape, { at, ...(signal ? { signal } : {}) });
 }
 
 export async function fetchSources(): Promise<SourcesResponse> {

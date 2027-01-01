@@ -37,10 +37,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.ImageryNote
+import org.openwebmap.app.core.api.GROUND_FROM
 import org.openwebmap.app.core.api.imageryNotes
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -103,11 +105,15 @@ internal fun TerrainViewer(
         LaunchedEffect(Unit) { finish(true) }
         return
     }
-    var credit by remember { mutableStateOf<ImageryNote?>(null) }
+    val wifi by app.connectivity.unmeteredWifi.collectAsStateWithLifecycle()
+    val ground = !satellite && wifi != null && (camera?.zoom ?: 0.0) >= GROUND_FROM
+    var credit by remember(satellite, ground) { mutableStateOf<ImageryNote?>(null) }
     var creditLine by remember(satellite) { mutableStateOf(CreditLine()) }
-    LaunchedEffect(camera, satellite) {
+    LaunchedEffect(camera, satellite, ground) {
         val view = camera ?: return@LaunchedEffect
-        if (satellite) imageryNotes(app.http, view.bounds, view.zoom, tilted = true).collect { credit = it }
+        if (satellite || ground) imageryNotes(app.http, view.bounds, view.zoom, tilted = true, ground = ground).collect {
+            credit = it.takeUnless { ground && it.credits.isEmpty() }
+        }
     }
 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -124,16 +130,19 @@ internal fun TerrainViewer(
                     val zoom = camera?.zoom ?: controller.zoom
                     val bearing = camera?.bearing ?: controller.map.cameraPosition.bearing
                     val pitch = camera?.pitch ?: 61.0
-                    val region = servedRegion.value.bounds
+                    val region = servedRegion.value.boxes.joinToString(",") { (w, s, e, n) -> "$w,$s,$e,$n" }
                     TerrainClient(
                         context.assets, app, prefs.serverUrl, kind, language, prefs.layers, center,
-                        "${center.lon},${center.lat},$zoom,$bearing,$pitch,${region.west},${region.south},${region.east},${region.north}",
+                        "${center.lon},${center.lat},$zoom,$bearing,$pitch,$region",
                         onView = { data ->
                             if (data == "moved") moved = true
                             else terrainView(data)?.let { camera = it; ready = true }
                         },
                         onFailure = { finish(true) },
                     )
+                }
+                LaunchedEffect(ready, ground) {
+                    if (ready && !satellite) client.setGroundColours(ground)
                 }
                 // A missing/old system WebView or unavailable WebGL must leave the map usable.
                 LaunchedEffect(ready) {
@@ -176,7 +185,7 @@ internal fun TerrainViewer(
                     if (!ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
                     Row(Modifier.align(Alignment.BottomEnd), verticalAlignment = Alignment.Bottom) {
                         // (as on the flat map: whole for a moment, then behind the button)
-                        val note = credit.takeIf { satellite }
+                        val note = credit
                         val line = creditLine.inView(note)
                         SideEffect { creditLine = line }
                         if (line.shown && ready) CreditTimeout(note?.credits) { creditLine = line.stood(note) }
@@ -185,7 +194,7 @@ internal fun TerrainViewer(
                                 Text(it, Modifier.padding(6.dp), style = MaterialTheme.typography.labelSmall)
                             }
                         }
-                        MapCreditsButton(satellite, imagery = note)
+                        MapCreditsButton(satellite || ground, imagery = note)
                     }
                 }
             }
