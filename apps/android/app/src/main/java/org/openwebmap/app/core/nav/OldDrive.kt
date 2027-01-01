@@ -357,9 +357,9 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         val first = if (last == null) firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM ?: 0.0, deg) else null
         // (the direction decides only near a stop, where the route may turn back, and after a gap)
         val snap = first?.snap
-            ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops)
+            ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops, accuracyM = fix.accuracyM ?: 0.0)
             ?: return null
-        if (snap.distanceM <= OFF_ROUTE_M && precise && first?.unsure != true) lastAlong = snap.alongM
+        if (snap.distanceM <= OFF_ROUTE_M && precise && !(first?.unsure ?: snap.unsure)) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
         val next = if (nextIndex >= 0) route.maneuvers[nextIndex] else route.maneuvers.lastOrNull()
