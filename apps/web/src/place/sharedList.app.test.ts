@@ -1,12 +1,14 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type AppOptions,
   button,
   click,
   goBack,
+  later,
   openApp,
   screen,
+  tick,
   waitFor,
   within,
 } from "../test/app.tsx";
@@ -101,6 +103,40 @@ test("a list is shared by link, shown on the map and saved as a copy", async () 
   await screen.findByText("Früh am Dom"); // in the saved places
   expect(reloaded.list()).toBeNull();
 });
+
+test.each(["before", "after"])(
+  "only the copied link is confirmed when the write finishes %s removing notes",
+  async (when) => {
+    await openApp("/", { stored: { saved: SAVED } });
+    const write = later<void>();
+    const writeText = vi.fn(() => write.promise);
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    await click(button("Share “Köln”"));
+    const dialog = await shareDialog();
+    const notes = dialog.getByRole("checkbox", { name: "Include my notes" });
+    const withoutNotes = await dialog.link();
+    await click(notes);
+    const withNotes = await dialog.link(withoutNotes);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await click(button("Copy link"));
+    if (when === "before") {
+      await write.resolve();
+      button("Link copied");
+      await tick(1000);
+    }
+
+    await click(notes);
+    await vi.waitFor(() => expect(dialog.el.dataset.url).toBe(withoutNotes), { timeout: 15_000 });
+    if (when === "after") await write.resolve();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(withNotes);
+    await click(button("Copy link"));
+    expect(writeText).toHaveBeenNthCalledWith(2, withoutNotes);
+    await tick(1000);
+    button("Link copied");
+    await tick(1000);
+    button("Copy link");
+  },
+);
 
 test("the sharer's own link: all of it saved already, whatever form the ids have", async () => {
   await openApp("/", { stored: { saved: SAVED } });
