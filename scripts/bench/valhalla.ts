@@ -39,7 +39,7 @@ import {
   isochrone,
   type Kind,
   type LngLat,
-  percentile,
+  ranked,
   rng,
   trafficMatch,
   transitMatrix,
@@ -146,31 +146,13 @@ async function load(
 
 function summary(results: Result[], seconds: number) {
   const ok = results.filter((r) => r.status === 200);
-  const stats = (rs: Result[]) => ({
-    n: rs.length,
-    p50: Math.round(
-      percentile(
-        rs.map((r) => r.ms),
-        50,
-      ),
-    ),
-    p95: Math.round(
-      percentile(
-        rs.map((r) => r.ms),
-        95,
-      ),
-    ),
-    p99: Math.round(
-      percentile(
-        rs.map((r) => r.ms),
-        99,
-      ),
-    ),
-  });
+  const stats = (rs: Result[]) => {
+    const p = ranked(rs.map((r) => r.ms));
+    return { n: rs.length, p50: Math.round(p(50)), p95: Math.round(p(95)), p99: Math.round(p(99)) };
+  };
+  const grouped = Map.groupBy(ok, (r) => r.kind);
   const kinds: Record<string, ReturnType<typeof stats>> = {};
-  for (const kind of [...new Set(ok.map((r) => r.kind))].sort()) {
-    kinds[kind] = stats(ok.filter((r) => r.kind === kind));
-  }
+  for (const kind of [...grouped.keys()].sort()) kinds[kind] = stats(grouped.get(kind) ?? []);
   return {
     requests: results.length,
     errors: results.length - ok.length,
