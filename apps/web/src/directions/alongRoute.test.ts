@@ -204,7 +204,13 @@ describe("what a stop costs", () => {
       missed,
       own = {},
       walk,
-    }: { missed?: number; own?: Partial<RouteOptions>; walk?: LngLat[] } = {},
+      alternative = false,
+    }: {
+      missed?: number;
+      own?: Partial<RouteOptions>;
+      walk?: LngLat[];
+      alternative?: boolean;
+    } = {},
   ) {
     const ends: string[] = [];
     const matrix = vi.spyOn(router, "travelTimes").mockImplementation(async (from, to) => {
@@ -215,7 +221,7 @@ describe("what a stop costs", () => {
     const seconds: Array<number | null> = [];
     try {
       await findDetours(
-        { shape: walk ?? line, maneuvers: ms },
+        { shape: walk ?? line, maneuvers: ms, alternative },
         alongM.map(at),
         { mode: walk ? "pedestrian" : "auto", options: own as RouteOptions, live: true },
         (_, s) => void seconds.push(s),
@@ -241,9 +247,14 @@ describe("what a stop costs", () => {
 
   it("allows a different street all the way to the end of a short walk", async () => {
     const walk = line.slice(0, 4); // 3.3 km
-    const trip = [maneuver(0, 3, 1500)];
-    expect((await detours(trip, [0, 400], 1500, { walk })).ends).toEqual(["50.00 - 50.03"]);
-    expect((await detours(trip, [3200], 1500, { walk })).ends).toEqual(["50.00 - 50.03"]);
+    // The default walk can avoid a busy road both before and after the stop. The matrix ignores it.
+    const start = await detours([maneuver(0, 3, 1620)], [0, 400], 1500, { walk });
+    expect(start.ends).toEqual(["50.00 - 50.03"]);
+    expect(start.seconds).toEqual([500, 500]);
+    // The two extra minutes of a chosen alternative don't count against the stop.
+    const end = await detours([maneuver(0, 3, 1620)], [3200], 1500, { walk, alternative: true });
+    expect(end.ends).toEqual(["50.00 - 50.03"]);
+    expect(end.seconds).toEqual([380]);
     // On a longer walk the matrix stays local.
     expect((await detours([maneuver(0, 20, 15000)], [0], 1500, { walk: line })).ends).toEqual([
       "50.00 - 50.01",

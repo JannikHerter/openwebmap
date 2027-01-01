@@ -30,7 +30,7 @@ const AT_ONCE = 2;
  * little differently. */
 const SLOWER_S = 180;
 
-type Line = Pick<Route, "shape" | "maneuvers">;
+type Line = Pick<Route, "shape" | "maneuvers"> & { alternative: boolean };
 
 /**
  * Places in route order, together while they are near each other and no stop is between them:
@@ -72,7 +72,8 @@ export async function findDetours(
   const lengthM = cum.at(-1) ?? 0;
   // On a short walk a stop can change the street all the way to the destination.
   // Use the real ends (or intervening stops) when the walk fits in one group span.
-  const marginM = mode === "pedestrian" && lengthM <= spanM ? lengthM : leadM;
+  const shortWalk = mode === "pedestrian" && lengthM <= spanM;
+  const marginM = shortWalk ? lengthM : leadM;
   const stopsM = route.maneuvers.flatMap((m) =>
     m.stop === undefined ? [] : [cum[m.beginShapeIndex] ?? 0],
   );
@@ -101,7 +102,9 @@ export async function findDetours(
       const quickest = times[0]?.[stops.length] ?? null;
       const chosen = timeTo(route, cum, to) - timeTo(route, cum, from);
       const slower = quickest === null || chosen > quickest + SLOWER_S;
-      const straight = slower && !own ? chosen : quickest;
+      // The matrix ignores route selection. On a short walk we know the full time
+      // of a selected alternative, so its extra minutes don't count against the stop.
+      const straight = (shortWalk && route.alternative) || (slower && !own) ? chosen : quickest;
       for (const [i, { id, lngLat }] of group.entries()) {
         const [there, on] = [times[0]?.[i], times[i + 1]?.[stops.length]];
         let through = there != null && on != null ? there + on : null;
