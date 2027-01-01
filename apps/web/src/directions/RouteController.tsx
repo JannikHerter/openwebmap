@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { loadPlan } from "../engine/core.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import {
@@ -130,6 +131,8 @@ export function RouteController() {
       RouteOptions,
       TripTime | null,
     ];
+    // what picks the alternatives: with the route, not after it
+    if (m !== "transit") loadPlan().catch(() => {});
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
