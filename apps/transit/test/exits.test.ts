@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { decodePolyline } from "@openwebmap/shared/polyline";
@@ -48,7 +48,9 @@ hall,far,1,5
     );
     const script = resolve(import.meta.dirname, "../../../scripts/data/transit-exits.py");
     const file = join(dir, "station-exits.json");
-    writeFileSync(file, execFileSync("python3", ["-I", script, `de=${dir}`, "broken=/nowhere"]));
+    const ways = join(dir, "station-ways.txt");
+    const args = ["-I", script, "--ways", ways, `de=${dir}`, "broken=/nowhere"];
+    writeFileSync(file, execFileSync("python3", args));
     const exits = await loadStationExits(file);
     expect(exits.get("de_platform")).toEqual([
       // (a part of the way has no time)
@@ -60,6 +62,12 @@ hall,far,1,5
       { ...at, in: 120 },
       { ...at, label: "Platz, Aufzug", out: 150 },
       { ...at, in: 135, out: 135 },
+    ]);
+    // for the import, by place: not the platform without one
+    expect(readFileSync(ways, "utf8").trim().split("\n")).toEqual([
+      "5252100 1341260 5252107 1341263 120 -1",
+      "5252100 1341260 5252107 1341263 -1 150",
+      "5252100 1341260 5252107 1341263 135 135",
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
