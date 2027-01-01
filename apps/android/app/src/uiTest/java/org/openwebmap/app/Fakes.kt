@@ -242,7 +242,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/search/inside" && query.contains("osm" to "W101") -> {
                 // A museum where neither restaurant is in the four-place preview.
                 fun entry(id: Int, key: String, value: String, name: String) =
-                    """{"geometry":{"coordinates":[6.958,50.941]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"$key","osm_value":"$value","name":"$name"}}"""
+                    """{"geometry":{"coordinates":[6.958,50.941]},"properties":{"osm_type":"N","osm_id":$id,"osm_key":"$key","osm_value":"$value","name":"$name","extra":{"level":"-1"}}}"""
                 val art = (1..4).map { entry(it, "tourism", "artwork", "Garden $it") }
                 val food = listOf(entry(5, "amenity", "cafe", "Garden Café"), entry(6, "amenity", "restaurant", "The Terrace"))
                 """{"features":[${(art + food).joinToString(",")}],"venue":{"bbox":[6.95,50.94,6.96,50.95]}}"""

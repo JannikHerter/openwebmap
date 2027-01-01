@@ -102,6 +102,7 @@ import android.util.Log
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
@@ -932,12 +933,22 @@ open class AppFlowTest : AppTest() {
         val museum = Place("W101", "City Museum", COLOGNE, category = "tourism=museum", osmType = "way", osmId = 101)
         compose.runOnIdle { vm.showPlace(museum) }
         tap("atThisPlaceAll")
-        tap(hasText(app.getString(R.string.addPlaceFood)))
-        waitForText("Garden Café")
-        compose.onNodeWithText("Garden 1").assertDoesNotExist()
         enterText("directorySearch", "garden")
         compose.onNodeWithText("The Terrace").assertDoesNotExist()
         saveScreen("venue-directory")
+        tap("floorPlan")
+        compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom >= 17 } }
+        saveScreen("venue-floor")
+        if (!panelBesideMap()) {
+            val panel = compose.onNodeWithTag("panel").fetchSemanticsNode().boundsInRoot
+            val screen = compose.onNodeWithTag("root").fetchSemanticsNode().boundsInRoot
+            assertTrue("Directory covers too much of the map: $panel on $screen", panel.top > screen.height / 2)
+            compose.onNodeWithContentDescription(app.getString(R.string.expandPanel)).performClick()
+        }
+        compose.onNodeWithTag("directorySearch").assertIsDisplayed().assertIsNotFocused().assertTextContains("garden")
+        tap(hasText(app.getString(R.string.addPlaceFood)))
+        waitForText("Garden Café")
+        compose.onNodeWithText("Garden 1").assertDoesNotExist()
         tap(hasText("Garden Café"))
         waitForTag("placePanel")
         assertEquals("Garden Café", vm.ui.value.place?.name)
@@ -946,8 +957,10 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("Garden 1").assertDoesNotExist()
         compose.onNodeWithText("Garden Café").assertIsDisplayed()
         assertTrue(fakeHttp().searchAsked.isEmpty())
+        tap("floorPlan")
         pressBack()
         waitForTag("atThisPlaceAll")
+        assertFalse(vm.ui.value.collapsed)
         assertEquals(museum.id, vm.ui.value.place?.id)
     }
 

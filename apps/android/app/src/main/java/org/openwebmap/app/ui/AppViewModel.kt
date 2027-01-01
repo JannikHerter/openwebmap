@@ -1315,7 +1315,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val s = _ui.value
         val directory = s.directory
         if (s.panel == Panel.PLACE && directory != null) {
-            if (s.place?.id == directory.venue.id) setDirectory(directory.parent)
+            if (s.place?.id == directory.venue.id) _ui.update { it.copy(directory = directory.parent, collapsed = false) }
             else showPlace(directory.venue, directory = directory)
             return true
         }
