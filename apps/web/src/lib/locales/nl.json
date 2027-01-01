@@ -623,6 +623,7 @@
   "penalizedRoute": "Langdurige afsluitingsmelding – de routeplanning vermijdt deze weg waar mogelijk",
   "notPlacedRoute": "Nog niet aan het wegennet gekoppeld – routes kunnen deze weg nog gebruiken",
   "locate": "Mijn locatie tonen",
+  "locateDenied": "Geef deze site in je browser toegang tot je locatie en probeer het opnieuw.",
   "zoomIn": "Inzoomen",
   "resetNorth": "Kaart met het noorden boven",
   "zoomOut": "Uitzoomen",

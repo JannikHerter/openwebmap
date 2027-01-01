@@ -623,6 +623,7 @@
   "penalizedRoute": "Langfristige Sperrmeldung – die Routenplanung meidet diese Straße wenn möglich",
   "notPlacedRoute": "Noch nicht dem Straßennetz zugeordnet – Routen können diese Straße noch nutzen",
   "locate": "Meinen Standort anzeigen",
+  "locateDenied": "Erlauben Sie dieser Website im Browser den Standortzugriff und versuchen Sie es erneut.",
   "zoomIn": "Hineinzoomen",
   "resetNorth": "Karte nach Norden ausrichten",
   "zoomOut": "Herauszoomen",
