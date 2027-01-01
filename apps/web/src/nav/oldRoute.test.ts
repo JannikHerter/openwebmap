@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { routeChoices } from "../directions/alternatives.ts";
 import type { Maneuver, Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { restOfRoute, wayBack } from "./oldRoute.ts";
@@ -120,6 +121,11 @@ test("the way back is there until the two routes part", () => {
   // as much slower as the switch had saved, so the same way isn't taken again at once
   expect(way?.among.map((r) => r.timeS)).toEqual([420, 300]);
   expect(way?.route).toBe(way?.among[0]);
+  // also when a stretch of the old route could not be timed: what is left has a time of its own
+  const vague = { ...before, route: { ...old, speedIncomplete: true } };
+  const now100 = { route: faster, alongM: 100, remainingS: 300, reached: 0, speedMps: 20 };
+  const among = wayBack(vague, 120, { ...now100, here: place("here", at(1600)) })?.among ?? [];
+  expect(routeChoices(among).fastest).toBe(1);
   // with the stop reached on the way
   expect(back(700, 1)?.waypoints.map((w) => w?.name)).toEqual(["here", "stop 2", "goal"]);
   // the turn-off is 10 s away

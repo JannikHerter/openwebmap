@@ -97,6 +97,8 @@ export function restOfRoute(
     maneuvers,
     lengthM: route.lengthM * (1 - alongM / totalM),
     timeS,
+    // (`timeS` is measured, however well the whole route could be timed)
+    speedIncomplete: undefined,
     legTimesS: laterS && [
       Math.max(
         0,
