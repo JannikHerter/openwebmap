@@ -3682,6 +3682,30 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @Config(qualifiers = "w660dp-h320dp-land-mdpi")
+    fun listSharingExplainsTheLimitOnAShortScreen() {
+        val stations = List(201) { i ->
+            val place = Place("station$i", "Station $i", LngLat(6.9 + i * 0.001, 50.9))
+            SavedPlace(place, note = if (i == 0) "Meet here" else null)
+        }
+        val home = SavedPlace(Place("home", "Home", COLOGNE), PlaceLabel.HOME)
+        app.container.places.update { it.copy(saved = stations + home) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.savedPlaces)).performClick()
+        tap("shareGeneralList")
+        waitForTag("shareListDialog")
+        compose.onNodeWithTag("shareListSend").assertIsNotEnabled()
+
+        // Even when the first line fits, the advice to export as a file can be cut off.
+        val warning = compose.onNodeWithTag("shareListTooMany").assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        warning.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse(layouts.single().didOverflowHeight)
+        assertEquals(warning.size.height.toFloat(), warning.boundsInRoot.height, 1f)
+        compose.onNodeWithTag("shareListNotes").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun aSharedListLinkShowsTheListAndSavesACopy() {
         // made by the web app's encodeList + linkOfJson: "Köln" with the Dom (a note) and a pin
         val value = "Nc5BCoJAFIDhqzze-iHj6JhKrXIXncBENF455MzIOCQRXasLdLHAaPmv_u-JdyxjQoslHj7v0SLhhGVd_4o9VM4gZVGh8liSElGRxjInXFKVSCElEnaGrQ6P3TR2Z27dpV2cnwc9IWHlzG10c2APKYESWbaB_2Y_atNDGBiCW9ifbM8X5xligQ3VeGQO2l5hctoG2CYrYgU0zesL"
