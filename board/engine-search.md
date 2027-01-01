@@ -515,7 +515,8 @@ a temporary file of its own per build; the tool's lock file (it was out of date:
 
 ## On a real phone (27 December, begun)
 
-**Since 1 January the test uses the pack of run 53145004554 (until 8 January) and the search of #1752** (`t3/trial-search-phone` at e8950f16cb): the workflow `trial-search-phone.yml` builds the module and collects the pieces of the pack that the questions need (artifact `phone`, 30 days: unpack `pieces.tar` into `.phone-pieces/`, `search.wasm` into `trial/phone/`). So the test also works after the pack's artifacts are gone.
+**Since 1 January the test uses the pack of run 53145004554 and the app's own `search.wasm` of #1752's code** (`t3/trial-search-phone` at 46e8966600). Run 53177808985 has all it needs in the artifact `phone` until 31 January (634 MB: unpack `pieces.tar` into `.phone-pieces/`, put `search.wasm` into `trial/phone/`), also after the pack's artifacts are gone. Then, on the owner's word only, `trial/phone/go.sh RZCT30T817K start,server,pasted,fast,slow,real hand` on the PC.
+The same in Node on a runner, middle / 95 %: a pasted question computes 57 / 155 ms, 3 / 5 round trips, 541 / 1,353 kB. Typing, last letter to the list: 20 Mbit/s and 60 ms 113 / 402 ms, 1.6 Mbit/s and 150 ms 1.4 / 4.7 s. 42 to 58 MB of memory.
 
 Branch `t3/trial-search-phone`, `trial/phone/`: `typing.mjs` (the model, runs in Node and in a browser's worker), `pack.mjs` (reads Europe's pack by ranges from the run's artifacts, no download of 13.5 GB), `go.sh SERIAL` (the test on a phone over USB), `report.mjs`.
 The phone (Galaxy A52s, on the PC) is not measured yet: it needs the owner's go. The page in Chrome on the PC, computing not multiplied, middle / 95 %:
