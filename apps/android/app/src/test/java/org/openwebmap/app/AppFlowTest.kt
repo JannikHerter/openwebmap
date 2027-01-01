@@ -1175,6 +1175,51 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the recorded 402-second drive and its three estimates")
+    fun leaveNowFollowsTheClockInDirectionsAndSteps() {
+        clock("12:12")
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("route-0")
+        compose.onNodeWithTag("routeSummary").assert(hasText(at("12:18"), substring = true))
+        clock("12:13")
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(1))
+        for (tag in listOf("routeSummary", "routeClock")) {
+            compose.onNodeWithTag(tag).assert(hasText(at("12:19"), substring = true))
+        }
+
+        tap("stepsButton")
+        fun compare() {
+            tap("compareDepartures")
+            val duration = "7 ${app.getString(R.string.minAbbr)}"
+            compose.waitUntil(20_000) { compose.onAllNodesWithText(duration, useUnmergedTree = true).fetchSemanticsNodes().size == 4 }
+        }
+        fun rows() = compose.onAllNodesWithText(" – ", substring = true, useUnmergedTree = true).fetchSemanticsNodes()
+            .map { it.config[SemanticsProperties.Text].single().text.replace('\u00a0', ' ') }
+        fun resume(utc: String) {
+            scenario!!.moveToState(Lifecycle.State.CREATED)
+            clock(utc)
+            scenario!!.moveToState(Lifecycle.State.RESUMED)
+            compose.waitForIdle()
+        }
+        compare()
+        val asked = fakeHttp().routeRequests.size
+        val opened = rows()
+        assertTrue(opened.first().endsWith("${at("12:13")} – ${at("12:19")}"))
+        resume("12:32")
+        assertTrue(rows().first().endsWith("${at("12:32")} – ${at("12:38")}"))
+        assertEquals(opened.drop(1), rows().drop(1))
+
+        // The first later departure is due. Only another tap asks for new estimates.
+        resume("12:43")
+        assertTrue(rows().isEmpty())
+        assertEquals(asked, fakeHttp().routeRequests.size)
+        compare()
+        assertTrue(rows()[1].endsWith("${at("13:13")} – ${at("13:19")}"))
+        assertEquals(asked + 3, fakeHttp().routeRequests.size)
+    }
+
+    @Test
     fun pickTheTripDateBeforeTheTime() {
         // Keep the app's clock inside the system date picker's range.
         val now = java.time.ZonedDateTime.now().withHour(10).withMinute(15).withSecond(0).withNano(0)

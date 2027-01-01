@@ -94,8 +94,9 @@ internal fun StopTimes(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val to = ui.to ?: return
     val context = LocalContext.current
     val visits = ui.visits(prefs)
-    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs) else null
-    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
+    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR }
+        ?: if (ui.routeLoad == RouteLoad.READY) vm.currentMinute() else vm.now()
+    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs, day) else null
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("stopTimes")) {
         (ui.via + to).forEachIndexed { i, place ->

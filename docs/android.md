@@ -325,9 +325,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
-- **Compare departure times** in Steps keeps the selected drive first. On request it asks the
-  same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
-  “Leave now” uses available live traffic. Later routes may differ and use typical speeds
+- **Compare departure times** in Steps keeps the selected drive first. Opening it asks the
+  same server for three route summaries, 30, 60 and 120 minutes after the departure shown
+  then. With “Leave now”, the selected trip and its stops follow the clock, including on
+  return to the app. The later estimates keep their requested times. When the first is due,
+  the comparison closes. Opening it again asks for fresh estimates.
+  Only “Leave now” uses available live traffic. Later routes may differ and use typical speeds
   without congestion forecasts or current or planned closure feeds. If the router cannot
   find a route at that time, the row says so. If a request fails, tap “Try again” or reopen
   the comparison. Steps repeats only the failed requests at their original departure times.

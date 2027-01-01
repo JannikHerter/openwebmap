@@ -609,7 +609,7 @@ private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modif
 /** Whether its start has passed, for who wants to leave now: then it is no recommendation any more. */
 @Composable
 private fun AppViewModel.isPast(ui: UiState, trip: TransitItinerary) =
-    ui.tripTime == null && ui.panel != Panel.RENTALS && trip.start < openingTime()
+    ui.tripTime == null && ui.panel != Panel.RENTALS && trip.start < currentMinute()
 
 /** Times here are for boarding, not for starting the walk. Keep the selected trip in view
  * when switching again, even after paging through several hours of connections. */

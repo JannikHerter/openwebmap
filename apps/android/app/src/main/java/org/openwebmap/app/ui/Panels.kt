@@ -59,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -1087,7 +1088,7 @@ private fun copyText(context: Context, text: String, @StringRes copied: Int = R.
 /** The list, filter chips and map all follow the clock only with "Open now". */
 @Composable
 internal fun UiState.rememberCategoryBase(vm: AppViewModel): List<Place> {
-    val now = if (nearbyHours == NearbyHours.Now) vm.openingTime() else null
+    val now = if (nearbyHours == NearbyHours.Now) vm.currentMinute() else null
     return remember(categoryPlaces, nearbyHours, now, chargerFilters, categories) { categoryFilterBase(now ?: vm.now()) }
 }
 
@@ -1402,7 +1403,7 @@ internal class StepsState(val route: Route) {
     val step get() = index?.let { route.maneuvers[it] }
     val point get() = step?.let { route.shape.getOrNull(it.beginShapeIndex) }
 
-    /** When the selected drive leaves, once its comparison with later departures was opened. */
+    /** The departure the later estimates were requested from, even as Leave now advances. */
     var departure by mutableStateOf<Long?>(null)
     var comparing by mutableStateOf(false)
 
@@ -1438,6 +1439,16 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
 internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val server = departureServer(ui, prefs) ?: return
     val departure = steps.departure ?: return
+    // Keep estimates at the departures we asked for. Once the first is due, only a new
+    // tap starts another comparison, even if the app was in the background until then.
+    if (steps.route.departAt == null && vm.currentMinute() >= laterDepartureTimes(departure).first()) {
+        SideEffect {
+            steps.comparing = false
+            steps.departure = null
+            steps.later.clear()
+        }
+        return
+    }
     LaunchedEffect(steps, server, departure, steps.attempt) {
         // Coming back online can restart the effect. Keep the rows already answered.
         val pending = laterDepartureTimes(departure).filterNot { it in steps.later }
@@ -1503,10 +1514,11 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
         LazyColumn(Modifier.testTag("steps"), state = steps.list) {
             if (departureServer(ui, prefs) != null) item {
                 Column(Modifier.padding(horizontal = 16.dp)) {
+                    val departure = drive.departAt ?: vm.currentMinute()
                     DisclosureChip(
                         stringResource(R.string.compareDepartures), steps.comparing,
                         onClick = {
-                            if (steps.departure == null) steps.departure = drive.departAt ?: System.currentTimeMillis()
+                            if (steps.departure == null) steps.departure = departure
                             if (!steps.comparing) steps.retryFailed()
                             steps.comparing = !steps.comparing
                         },
@@ -1517,7 +1529,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     if (steps.comparing && start != null) {
                         val later = steps.later
                         val stayS = staysS(ui.visits(prefs)).sum()
-                        DepartureRow(drive, start, DepartureEstimate.Duration(drive.timeS), strings, stayS, selected = true)
+                        DepartureRow(drive, departure, DepartureEstimate.Duration(drive.timeS), strings, stayS, selected = true)
                         for (at in laterDepartureTimes(start)) {
                             DepartureRow(drive, at, later[at], strings, stayS)
                         }

@@ -82,6 +82,7 @@ import { RouteActions } from "./RouteActions.tsx";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
+import { useRouteClock } from "./useRouteClock.ts";
 import { useTripUse } from "./useTripUse.ts";
 import {
   type BikeType,
@@ -1146,11 +1147,13 @@ export function DirectionsPanel() {
   const when = { ...(mode === "auto" ? transitTime : { arriveBy: false }), visits };
   const timed =
     route && routeStatus === "ready" && !outingRoute && times?.length === waypoints.length - 1;
-  const stopTimes = timed ? routeTimes(route, when, Date.now()) : undefined;
+  const now = useRouteClock(!!route && !outingRoute && route.departAt === undefined);
+  const departure = route?.departAt ?? now;
+  const stopTimes = timed ? routeTimes(route, when, now) : undefined;
   const stayS = waitedS(stopTimes ?? []);
   const arrival =
     route && !outingRoute
-      ? (stopTimes?.at(-1)?.arrive ?? (route.departAt ?? Date.now()) + route.timeS * 1000)
+      ? (stopTimes?.at(-1)?.arrive ?? departure + route.timeS * 1000)
       : undefined;
   // each end on its own clock: Germany to Finland arrives on Finnish time
   const zoneAt = useZoneAt();
@@ -1159,7 +1162,7 @@ export function DirectionsPanel() {
   ) as [string, string];
   /** The day too when a stay moves the arrival to another one. */
   const arrivalTime = (at: number) =>
-    stayS && !sameDay([route?.departAt ?? Date.now(), startZone], [at, endZone])
+    stayS && !sameDay([departure, startZone], [at, endZone])
       ? formatDateTimeAt(at, endZone)
       : formatTimeAt(at, endZone);
 
@@ -1232,7 +1235,7 @@ export function DirectionsPanel() {
 
       <Waypoints optimize={<OptimizeStops />} legs={legs} />
       {mode !== "transit" && !state.outing && !following ? (
-        <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? Date.now()} />
+        <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? now} />
       ) : null}
 
       <RouteToolbar mode={mode} options={options} />
@@ -1501,6 +1504,7 @@ export function DirectionsPanel() {
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&
+              arrival !== undefined &&
               routeStatus === "ready" &&
               !following &&
               !route.timeRestricted &&
@@ -1512,6 +1516,8 @@ export function DirectionsPanel() {
                 <DepartureComparison
                   key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
                   route={route}
+                  start={[departure, startZone]}
+                  end={[arrival, endZone]}
                 />
               ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (

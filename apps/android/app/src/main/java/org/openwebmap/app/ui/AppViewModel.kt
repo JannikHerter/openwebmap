@@ -2487,8 +2487,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The time of day (see `AppContainer.clock`). */
     fun now(): Long = c.clock()
 
-    /** One clock for all visible opening hours. A new foreground subscription reads it immediately. */
-    val openingMinutes by lazy {
+    /** One clock for visible opening hours and trips leaving now. A new foreground subscription reads it immediately. */
+    val clockMinutes by lazy {
         kotlinx.coroutines.flow.flow {
             while (true) {
                 val at = now()
