@@ -362,6 +362,21 @@ function firstTransit(it: TransitItinerary): TransitLeg | undefined {
   return it.legs.find((l) => l.kind === "transit");
 }
 
+/** That a bus only comes for who has booked it. */
+export function BookingNote({ legs }: { legs: TransitLeg[] }) {
+  const booking = legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
+    ? t("onCallBooking")
+    : legs.some((l) => l.possibleOnCall)
+      ? t("checkBooking")
+      : null;
+  return booking ? (
+    <span className="leg-alert">
+      <Icon name="warning" size={14} />
+      {booking}
+    </span>
+  ) : null;
+}
+
 /** The service checks the first and last walks, even ones too short for LegChips. */
 export function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
@@ -577,11 +592,6 @@ function ItineraryOption({
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
-  const booking = itinerary.legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
-    ? t("onCallBooking")
-    : itinerary.legs.some((l) => l.possibleOnCall)
-      ? t("checkBooking")
-      : null;
   const ride = !first && itinerary.legs.find((l) => l.rental);
   const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
@@ -597,12 +607,7 @@ function ItineraryOption({
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
-      {booking ? (
-        <span className="leg-alert">
-          <Icon name="warning" size={14} />
-          {booking}
-        </span>
-      ) : null}
+      <BookingNote legs={itinerary.legs} />
       <WalkWarnings itinerary={itinerary} />
       <Arrival itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />

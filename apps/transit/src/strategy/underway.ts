@@ -1,4 +1,11 @@
-import type { MotisItinerary, MotisLeg, MotisPlace, MotisVehicle, PlanOffset } from "../motis.ts";
+import type {
+  ChangeFirst,
+  MotisItinerary,
+  MotisLeg,
+  MotisPlace,
+  MotisVehicle,
+  PlanOffset,
+} from "../motis.ts";
 import type { AccessSide } from "../plan.ts";
 
 /**
@@ -392,7 +399,7 @@ export function restOf(
 }
 
 /** Somebody who sits in a vehicle, for a plan from there (plan.ts). */
-export interface Aboard {
+export interface Aboard extends ChangeFirst {
   /** Where it stops next, or where it ends. */
   next: MotisPlace;
   /** Where it ends: the last stop that it isn't said to leave out. */
@@ -412,6 +419,16 @@ export function aboard({ vehicle, on }: Riding, now: number): Aboard {
     return open && !stop.cancelled && stop.dropoffType !== "NOT_ALLOWED" ? [{ stop, i }] : [];
   });
   const legTo = (i: number) => part(vehicle, stops, on, i);
+  /** Their ride to a stop, and the change there. */
+  const legsTo = (to: MotisPlace) => {
+    const station = stationOf(to) ?? to.stopId;
+    const found =
+      coming.find(({ stop }) => stop.stopId === to.stopId) ??
+      coming.find(({ stop }) => station && (stationOf(stop) ?? stop.stopId) === station);
+    if (!found) return undefined;
+    const off = legTo(found.i);
+    return [off, walkLeg(off.to, to, ms(off.endTime), CHANGE_S)];
+  };
   return {
     next: (coming[0]?.stop ?? stops.at(-1)) as MotisPlace,
     last: stops.findLast((stop, i) => i >= on && !stop.cancelled) ?? (stops[on] as MotisPlace),
@@ -425,15 +442,15 @@ export function aboard({ vehicle, on }: Riding, now: number): Aboard {
           stopId ? [{ stopId, duration, mode: "WALK" as const }] : [],
         );
       }),
-      legsFor({ to }) {
-        const station = stationOf(to) ?? to.stopId;
-        const found =
-          coming.find(({ stop }) => stop.stopId === to.stopId) ??
-          coming.find(({ stop }) => station && (stationOf(stop) ?? stop.stopId) === station);
-        if (!found) return undefined;
-        const off = legTo(found.i);
-        return [off, walkLeg(off.to, to, ms(off.endTime), CHANGE_S)];
-      },
+      legsFor: ({ to }) => legsTo(to),
+    },
+    changeS: CHANGE_S,
+    withRide(it) {
+      const [first, ...rest] = it.legs;
+      const ride = first && legsTo(first.to);
+      const whole = ride ? { ...it, legs: [...ride, ...rest] } : it;
+      // (to get off and on again is no change, and is left out later)
+      return staysOn(whole, vehicle.numbers) ? it : whole;
     },
     staying(toOffsets, to) {
       // (on foot: a shared bike would be another leg)
