@@ -121,7 +121,6 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
     private sealed interface State {
         data object Loading : State
         data class Found(val places: List<Place>, val from: LngLat) : State
-        data object NoPosition : State
         data class Failed(val message: Int) : State
     }
 
@@ -137,9 +136,12 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
         state = State.Loading
         job = lifecycleScope.launch {
             val location = env.container.location
-            val here = if (!location.hasPermission) null
+            val enabled = location.isEnabled
+            val here = if (!enabled || !location.hasPermission) null
             else location.awaitRecentFix(20_000)?.lngLat
-            state = if (here == null) State.NoPosition else try {
+            state = if (here == null) {
+                State.Failed(if (enabled) R.string.locationUnavailable else R.string.locationOff)
+            } else try {
                 val limit = carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST)
                 val places = env.container.geocoder.nearby(
                     here, category.osmTags, NEARBY_RADIUS_KM, limit, carChargersOnly = category == Category.CHARGING,
@@ -165,7 +167,6 @@ class NearbyScreen(private val env: CarEnv, private val category: Category) : Sc
                 template.setSingleList(list.build()).build()
             }
             // what went wrong, as a row that tries again: the same template, whatever the host's version
-            State.NoPosition -> template.setSingleList(retry(R.string.locationUnavailable)).build()
             is State.Failed -> template.setSingleList(retry(s.message)).build()
         }
     }
