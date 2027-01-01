@@ -1197,9 +1197,6 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
     }
-    if house {
-        house_before_its_street(e, &mut hits, &rewritten)?;
-    }
 
     // Photon's lenient retry (typos): fuzzy words, and with more than two words one may be
     // missing ("2<-1 6<-2"). Photon only retries without any hit; we also retry when nothing
@@ -2977,38 +2974,6 @@ fn postcode_before_its_area(e: &dyn Index, hits: &mut [Hit], postcodes: &[String
                 return Ok(());
             }
             _ => {}
-        }
-    }
-    Ok(())
-}
-
-/// The same words, or other ways to write them ("St." and "Sankt").
-fn same_name(rules: &Rules, a: &str, b: &str) -> bool {
-    a.split(' ').count() == b.split(' ').count()
-        && a.split(' ').zip(b.split(' ')).all(|(a, b)| a == b || rules.is_same_word(a, b))
-}
-
-/// "St. Lorenzen 71", where the street is "St. Lorenzen" and its houses say "Sankt Lorenzen": the house was only found in
-/// other words (`rewritten`), and comes before the street beside it, which has no number 71. Only if both names are the
-/// same but for such words: "Calle Mayor 5" is also looked for as "Mayor 5", and finds Plaza Mayor 5.
-fn house_before_its_street(e: &dyn Index, hits: &mut [Hit], rewritten: &[Target]) -> Answer<()> {
-    let Some(first) = hits.first().cloned() else { return Ok(()) };
-    let Target::Doc(id) = first.target else { return Ok(()) };
-    if !e.doc(id)?.is_some_and(|d| d.flags & model::F_STREET != 0) {
-        return Ok(());
-    }
-    let Some(at) = hits.iter().position(|h| matches!(h.target, Target::Hn(_))) else { return Ok(()) };
-    let beside = dist_km(first.lon, first.lat, hits[at].lon, hits[at].lat) < 1.0;
-    if !beside || !rewritten.contains(&hits[at].target) {
-        return Ok(());
-    }
-    let Target::Hn(i) = hits[at].target else { return Ok(()) };
-    let Some(house) = e.house(i)? else { return Ok(()) };
-    if let (Some(a), Some(b)) = (e.info(id)?, e.info(house.street)?) {
-        let names = |n: &Names| n.values().map(|n| text::norm_phrase(n)).collect::<Vec<_>>();
-        let theirs = names(&b.n);
-        if names(&a.n).iter().any(|a| theirs.iter().any(|b| same_name(e.rules(), a, b))) {
-            move_before(hits, at, 0);
         }
     }
     Ok(())

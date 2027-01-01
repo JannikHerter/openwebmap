@@ -1809,39 +1809,6 @@ fn a_postcode_with_a_place_around_it() {
     assert_eq!(found("Loukov 1329, 294 11")[0], 8);
 }
 
-/// The street is "St. Lorenzen", its houses say "Sankt Lorenzen": the house typed comes first either way. But no house
-/// of another street, that only has the name without its "Calle".
-#[test]
-fn a_house_before_its_street_in_other_words() {
-    let place = |cc: &str, id: u64, json: String, at: [f64; 2]| {
-        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":{at:?}}}]}}"#)
-    };
-    // (a well-known street: its score is the higher one)
-    let street = |cc, id, name: &str, town: &str, at| {
-        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.5,"name":{{"name":"{name}"}},"address":{{{town}}}"#), at)
-    };
-    let house = |cc, id, hn: &str, street: &str, town: &str, at| {
-        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}",{town}}}"#), at)
-    };
-    let (valley, madrid) = (r#""district":"Sankt Lorenzen im Lesachtal","city":"Lesachtal""#, r#""city":"Madrid""#);
-    let (_dir, e) = index_of(
-        "house-other-words",
-        vec![
-            street("at", 1, "St. Lorenzen im Lesachtal", valley, [12.780, 46.700]),
-            house("at", 2, "71", "Sankt Lorenzen im Lesachtal", valley, [12.781, 46.702]),
-            house("at", 3, "90", "Sankt Lorenzen im Lesachtal", valley, [12.9, 46.8]),
-            street("es", 4, "Calle Mayor", madrid, [-3.708, 40.416]),
-            house("es", 5, "7", "Calle Mayor", madrid, [-3.707, 40.416]),
-            house("es", 6, "5", "Plaza Mayor", madrid, [-3.707, 40.415]),
-        ],
-    );
-    let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
-    assert_eq!(first("St. Lorenzen im Lesachtal 71, Sankt Lorenzen im Lesachtal"), 2);
-    assert_eq!(first("Sankt Lorenzen im Lesachtal 71"), 2);
-    assert_eq!(first("St. Lorenzen im Lesachtal"), 1);
-    assert_eq!(first("Calle Mayor 5, Madrid"), 4);
-}
-
 /// A corridor in a shopping centre with the address of the centre: it is shown as that address, with its street.
 #[test]
 fn a_corridor_is_a_house_number() {

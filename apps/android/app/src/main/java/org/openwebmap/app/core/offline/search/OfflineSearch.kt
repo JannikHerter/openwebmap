@@ -992,7 +992,6 @@ class OfflineSearch(val index: RegionIndex) {
             }
             hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         }
-        if (house) hits0 = houseBeforeItsStreet(hits0, rewritten)
         val tScore = System.nanoTime()
         val hits = hits0
         // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
@@ -1977,29 +1976,6 @@ class OfflineSearch(val index: RegionIndex) {
             }
         }
         return hits
-    }
-
-    /**
-     * search.rs `house_before_its_street`. "St. Lorenzen 71", where the street is "St. Lorenzen" and its houses say
-     * "Sankt Lorenzen": the house was only found in other words (`rewritten`), and comes before the street beside it.
-     * Only if both names are the same but for such words: "Calle Mayor 5" is also looked for as "Mayor 5", and finds
-     * Plaza Mayor 5.
-     */
-    private fun houseBeforeItsStreet(hits: List<Hit>, rewritten: Set<Target>): List<Hit> {
-        val first = hits.firstOrNull() ?: return hits
-        if (first.target.isHn || index.flags(first.target.doc) and F_STREET == 0) return hits
-        val at = hits.indexOfFirst { it.target.isHn }
-        if (at < 0 || hits[at].target !in rewritten) return hits
-        if (distKm(first.lon, first.lat, hits[at].lon, hits[at].lat) >= 1.0) return hits
-        fun names(id: Int) = index.info(id)?.names?.values.orEmpty().map(::normPhrase)
-        val theirs = names(hits[at].target.doc)
-        return if (names(first.target.doc).any { a -> theirs.any { b -> sameName(a, b) } }) movedBefore(hits, at, 0) else hits
-    }
-
-    /** The same words, or other ways to write them ("St." and "Sankt"). */
-    private fun sameName(a: String, b: String): Boolean {
-        val (one, other) = a.split(' ') to b.split(' ')
-        return one.size == other.size && one.zip(other).all { (x, y) -> x == y || index.rules.isSameWord(x, y) }
     }
 
     /** A house with one of these postcodes (each in one word; a Dutch one also without its letters). */

@@ -446,8 +446,8 @@ class OfflineSearchTest {
     }
 
     @Test
-    fun `a postcode with the area around it, and a house before its street`() {
-        // search.rs `a_postcode_with_a_place_around_it` and `a_house_before_its_street_in_other_words`
+    fun `a postcode with the area around it`() {
+        // search.rs `a_postcode_with_a_place_around_it`
         val region = open(File("src/test/resources/fixtures/offline/postcode-area.search.sqlite"))
         val local = OfflineGeocoder { listOf(region) }
         fun ids(q: String): List<String?> {
@@ -466,12 +466,6 @@ class OfflineSearchTest {
             "Loukov 1329, 294 11" to "8",
             // a street with its postcode
             "Dlouhá 110 00" to "14",
-            // the street is "St. Lorenzen", its houses say "Sankt Lorenzen"
-            "St. Lorenzen im Lesachtal 71, Sankt Lorenzen im Lesachtal" to "11",
-            "Sankt Lorenzen im Lesachtal 71" to "11",
-            "St. Lorenzen im Lesachtal" to "10",
-            // not number 5 of the Plaza Mayor
-            "Calle Mayor 5, Madrid" to "16",
         )) {
             assertEquals(q, wanted, ids(q).first())
         }
