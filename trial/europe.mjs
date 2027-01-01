@@ -41,6 +41,11 @@ await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).to
   if (town && !seen.has(`${cc} ${town}`)) { seen.add(`${cc} ${town}`); add("a town from far away", town, { town, at: [+lon, +lat] }, { lon: 10, lat: 50, zoom: 5 }); }
 });
 const right = (f, w) => (w.id ? `${f.properties.osm_type}${f.properties.osm_id}` === w.id || (f.properties.name === w.name && km(f.geometry.coordinates, w.at) < 1) : w.house ? `${f.properties.housenumber}`.toLowerCase() === w.house.toLowerCase() && km(f.geometry.coordinates, w.at) < 0.3 : f.properties.name && km(f.geometry.coordinates, w.at) < 25);
+// only the questions, each with whether the server has it among the first five: for trials without a server
+if (pack === "questions") {
+  await pool(4, questions, async (q) => { const a = await get(server, q.path); q.server = (a ?? []).slice(0, 5).some((f) => right(f, q.want)); });
+  writeFileSync("questions.ndjson", questions.map((q) => JSON.stringify(q)).join("\n") + "\n"); console.log(questions.length, "questions"); process.exit(0);
+}
 const rows = { country: {}, kind: {} }, lost = [];
 await pool(4, questions, async (q) => {
   const [a, b] = await Promise.all([get(server, q.path), get(pack, q.path)]);

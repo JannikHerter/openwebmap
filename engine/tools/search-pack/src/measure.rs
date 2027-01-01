@@ -392,6 +392,10 @@ pub fn typing(
                 *e = (e.0 + 1, e.1 + t.bytes);
                 by_category.entry(&q.category).or_default().push(t);
                 slow.push((t.round_trips, t.bytes, format!("{} {typed:?}", q.id)));
+                if std::env::var_os("LETTERS").is_some() {
+                    let by: Vec<String> = host.trips.iter().map(|t| format!("{t:?}")).collect();
+                    eprintln!("{}\t{}\t{:.0}\t{}\t{}\t{typed}\t{}", t.bytes, t.round_trips, t.ms, t.work, q.id, by.join(" > "));
+                }
             }
         }
         if typed_last != cold {
