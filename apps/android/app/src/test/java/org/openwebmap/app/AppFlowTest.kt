@@ -4073,6 +4073,26 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("mode-BIKE").assert(hasContentDescription("${app.getString(R.string.bike)}, $partial"))
         waitForTag("routeEndsShort")
         compose.onNodeWithTag("routeEndsShort").assertTextContains(app.getString(R.string.routeGapNotInTime), substring = true)
+
+        // The spoken descriptions above can be complete even when the screen only says “P…”.
+        compose.waitUntil(10_000) { "TRANSIT" in model.ui.value.modeTimes }
+        val transit = formatDuration(checkNotNull(model.ui.value.modeTimes["TRANSIT"]).seconds, model.strings)
+        fun checkComparison() {
+            scrollToInSheet("mode-CAR")
+            for ((tab, label) in listOf("mode-BIKE" to partial, "mode-TRANSIT" to transit)) {
+                val text = hasAnyAncestor(hasTestTag(tab)) and hasText(label)
+                val node = compose.onNode(text, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+                val layouts = mutableListOf<TextLayoutResult>()
+                node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+                val layout = layouts.single()
+                assertFalse("$tab shortens $label", layout.isLineEllipsized(layout.lineCount - 1))
+                assertTrue("$tab clips $label", node.boundsInRoot.height + 1f >= layout.multiParagraph.height)
+            }
+        }
+        resizeMap(360, 780)
+        checkComparison()
+        resizeMap(600, 960, fontScale = 1.3f)
+        checkComparison()
     }
 
     @Test
@@ -4849,12 +4869,14 @@ open class AppFlowTest : AppTest() {
         val http = fakeHttp()
         http.routesHeld = routes
         http.bikeEstimateHeld = bike
-        app.container.settings.update { it.copy(transit = true) }
+        http.routeFixture = "route/zuerich-bregenz.json"
         try {
-            launch()
+            val trip = "https://openwebmap.org/?dir=8.5402,47.3782;9.7394332,47.5020688&mode=transit"
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
             val vm = vm()
-            scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
             waitForTag("itinerary-0")
+            // The drive takes 1 h 37 min, two lines in the side panel.
+            resizeMap(600, 960)
             val carTab = scrollToInSheet("mode-CAR")
             val bikeTab = compose.onNodeWithTag("mode-BIKE")
             fun bounds() = listOf(carTab, bikeTab).map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
