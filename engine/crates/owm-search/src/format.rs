@@ -43,7 +43,7 @@ fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) 
 /// "KaDeWe" isn't in "Kaufhaus des Westens".
 fn other_names(m: &mut Map<String, Value>, names: &Names) {
     let list: Vec<&str> =
-        ["short", "official"].iter().filter_map(|k| names.get(*k)).flat_map(|n| n.split(';')).collect();
+        ["short", "official"].into_iter().filter_map(|k| names.get(k)).flat_map(|n| n.split(';')).collect();
     if !list.is_empty() {
         m.insert("other_names".into(), texts(list));
     }

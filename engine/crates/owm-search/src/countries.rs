@@ -115,7 +115,7 @@ impl Words {
         let mut out = Words::default();
         let mut at = 0;
         for w in text::words_folded(&folded, false) {
-            let start = folded[at..].find(w.as_str()).map(|i| at + i).unwrap_or(at);
+            let start = text::find(&folded[at..], &w).map(|i| at + i).unwrap_or(at);
             let gap = &folded[at..start];
             let mut sep = [',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' ');
             // ("ul. Długa": a dot and a space separate words like a space does)
