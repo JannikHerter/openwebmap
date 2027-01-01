@@ -42,7 +42,7 @@ use serde_json::Value;
 use crate::json;
 use crate::map::{HashMap, HashSet};
 use crate::model::{Meta, Names};
-use crate::sorted::{self, Sorted};
+use crate::sorted::Sorted;
 use crate::text;
 
 const TABLE: &str = include_str!("countries.json");
@@ -96,7 +96,7 @@ fn table() -> &'static Sorted<Country> {
     T.get_or_init(|| {
         let table: Value = json::read(TABLE).unwrap_or_default();
         let rows = table.as_object().into_iter().flatten();
-        sorted::collect(rows.map(|(cc, row)| (cc.clone(), Country::new(row))))
+        rows.map(|(cc, row)| (cc.clone(), Country::new(row))).collect()
     })
 }
 
@@ -673,13 +673,13 @@ pub fn rows(codes: &BTreeSet<String>) -> String {
 pub fn indexed_names(meta: &Meta, cc: &str, names: &Names) -> Names {
     let more = |l: &String| meta.place_languages.contains(l) && !meta.languages.contains(l);
     let indexed = names.iter().filter(|(l, _)| !more(l) || languages(cc).contains(l));
-    sorted::collect(indexed.map(|(l, n)| (l.clone(), n.clone())))
+    indexed.map(|(l, n)| (l.clone(), n.clone())).collect()
 }
 
 /// The other names of the index's countries, folded, and their codes: "almanya" → "de".
 pub fn country_words(meta: &Meta) -> Sorted<String> {
     let mut indexed = HashSet::new();
-    let mut out: Sorted<String> = Sorted::new();
+    let mut out: HashMap<String, String> = HashMap::new();
     let mut unclear = HashSet::new();
     let key = |n: &String| text::words(n).join(" ");
     let countries = || meta.country_codes.iter().filter_map(|cc| Some((cc, meta.countries.get(cc)?)));
@@ -696,8 +696,7 @@ pub fn country_words(meta: &Meta) -> Sorted<String> {
             }
         }
     }
-    out.retain(|n, _| !unclear.contains(n));
-    out
+    out.into_iter().filter(|(n, _)| !unclear.contains(n)).collect()
 }
 
 /// The languages spoken there, besides the local names' own.

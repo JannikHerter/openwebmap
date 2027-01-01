@@ -48,7 +48,6 @@ use crate::map::{HashMap, HashSet};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{MAX_QUERY_CHARS, MAX_RADIUS_KM, TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
-use crate::sorted::Sorted;
 use crate::text;
 use crate::translit;
 use crate::weights::Weights;
@@ -180,20 +179,13 @@ pub struct Pack {
 fn read_meta(meta: &[u8]) -> Option<Meta> {
     let v = json::read(str::from_utf8(meta).ok()?)?;
     let names = |v: &serde_json::Value| -> Option<Names> {
-        let mut out = Names::new();
-        for (k, v) in v.as_object()? {
-            out.insert(k.clone(), v.as_str()?.to_string());
-        }
-        Some(out)
+        v.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()
     };
-    let mut countries = Sorted::new();
-    for (cc, n) in v["countries"].as_object()? {
-        countries.insert(cc.clone(), names(n)?);
-    }
+    let countries = v["countries"].as_object()?.iter().map(|(cc, n)| Some((cc.clone(), names(n)?)));
     Some(Meta {
         languages: texts(&v["languages"]),
         place_languages: texts(&v["place_languages"]),
-        countries,
+        countries: countries.collect::<Option<_>>()?,
         country_codes: texts(&v["country_codes"]),
         kv: texts(&v["kv"]),
         docs: v["docs"].as_u64()?,
