@@ -1713,6 +1713,53 @@ fn czech_addresses() {
     assert_eq!(hn("Schiesswasen 14 Waldstetten"), None);
 }
 
+/// "407 11 Děčín" is a postcode and its town, not the house 11 or 407 there.
+#[test]
+fn a_postcode_in_two_halves_before_the_houses_of_its_numbers() {
+    let place = |id: u64, json: &str, city: &str, pc: &str| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"N","object_id":{id},{json},"address":{{{city}}},"postcode":"{pc}","country_code":"cz","centroid":[14.2,50.{id}]}}]}}"#)
+    };
+    let postcode = |id, name: &str, city: &str| {
+        place(id, &format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.0,"name":{{"name":"{name}"}}"#), city, name)
+    };
+    let house = |id, hn: &str, village: &str, pc: &str| {
+        let city = format!(r#""street":"{village}","city":"{village}""#);
+        place(id, &format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}""#), &city, pc)
+    };
+    let (_dir, e) = index_of(
+        "postcode-halves",
+        vec![
+            postcode(10, "407 11", r#""city":"Děčín""#),
+            house(11, "11", "Děčín", "405 02"),
+            house(12, "407", "Děčín", "405 02"),
+            // the houses of a postcode are in two villages, and it is in the other one
+            postcode(13, "252 45", r#""city":"Březová","other":["Zvole"]"#),
+            house(14, "252", "Zvole", "252 45"),
+            // a postcode of another town
+            postcode(15, "110 00", r#""city":"Praha""#),
+            house(16, "110", "Zvole", "252 45"),
+            // the same postcode in another town, and one with its halves the other way round
+            house(17, "110", "Praha", "118 00"),
+            postcode(90, "110 00", r#""city":"Pramanta""#),
+            postcode(91, "00-110", r#""city":"Pragowiec""#),
+        ],
+    );
+    let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
+    assert_eq!(first("407 11 Děčín"), 10);
+    assert_eq!(first("Decin 407 11"), 10);
+    // while the town is being typed
+    assert_eq!(first("407 11 Děč"), 10);
+    assert_eq!(first("252 45 Zvole"), 13);
+    // the house with its postcode, and one where the postcode isn't
+    assert_eq!(first("Zvole 252, 252 45"), 14);
+    assert_eq!(first("Děčín 11"), 11);
+    assert_eq!(first("110 00 Zvole"), 16);
+    // the one nearer to the map stays the first
+    let near = |at: &str| ids(&e, &format!("q=110+00+Pra&lon=14.2&lat={at}&zoom=12"));
+    assert_eq!(near("50.15")[..3], [15, 90, 17]);
+    assert_eq!(near("50.90")[..3], [90, 15, 17]);
+}
+
 /// Houses whose street OSM has no way for become a hidden street, made from the address of
 /// the first of them in the dump, also when the parser threads deliver a later one first: they
 /// take a few MB of whole lines each, and the second house is in the last, short one.
