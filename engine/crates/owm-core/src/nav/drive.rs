@@ -55,11 +55,7 @@ const ARRIVAL_RADIUS_M: f64 = 50.0;
 /// … with a position at least this good.
 const ARRIVAL_MAX_ACCURACY_M: f64 = 100.0;
 
-/// A report this close ahead is announced, once …
-const ANNOUNCE_M: f64 = 2_000.0;
-/// … not when it is upon us already …
-const ANNOUNCE_MIN_M: f64 = 100.0;
-/// … nor with a turn this close, which is to be heard.
+/// A report isn't announced with a turn this close, which is to be heard.
 const TURN_FIRST_M: f64 = 400.0;
 
 /// Close to the destination another way isn't worth looking for.
@@ -107,6 +103,8 @@ pub struct Speech {
     pub voice: Voice,
     /// Something is being said.
     pub speaking: bool,
+    /// The time: a report that is over is not announced.
+    pub now_ms: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,6 +125,8 @@ pub enum Event {
     Turn(usize, f64),
     /// A report to announce: its place in the host's list, metres.
     Report(usize, f64),
+    /// … that may be called a closed road.
+    RoadClosed(usize, f64),
     /// A stop on the way (1: the first).
     Stop(usize),
     Arrived,
@@ -179,6 +179,8 @@ pub enum Verdict {
     /// A closure waits ahead, but this answer doesn't help: ask again soon.
     AskSoon,
     RoundClosure,
+    /// … one that may be called a closed road.
+    RoundClosedRoad,
     Faster(f64),
 }
 
@@ -479,6 +481,7 @@ impl Drive {
                     Verdict::Keep => w.u8(0),
                     Verdict::AskSoon => w.u8(1),
                     Verdict::RoundClosure => w.u8(2),
+                    Verdict::RoundClosedRoad => w.u8(4),
                     Verdict::Faster(saving_s) => {
                         w.u8(3);
                         w.f64(saving_s);
@@ -526,6 +529,7 @@ impl Drive {
                 Event::Arrived => (4, 0, 0.0),
                 Event::Lost(why) => (5, why as usize, 0.0),
                 Event::Back => (6, 0, 0.0),
+                Event::RoadClosed(report, metres) => (7, report, metres),
             };
             w.u8(kind);
             w.count(which);
@@ -652,17 +656,12 @@ impl Drive {
         if speech.voice == Voice::Muted || speech.speaking || turn_first {
             return events;
         }
-        let new = reports::ahead(&self.on.reports, p.snap.along_m).into_iter().find(|a| {
-            let report = &self.on.reports[a.report];
-            report.sure
-                && (ANNOUNCE_MIN_M..=ANNOUNCE_M).contains(&a.ahead_m)
-                && !self.announced.contains(&report.id)
-        });
-        if let Some(a) = new {
-            let report = &self.on.reports[a.report];
-            self.announced.push(report.id.clone());
-            events.push(Event::Report(report.index, a.ahead_m));
-        }
+        let announced = &mut self.announced;
+        let new = reports::announce(&self.on.reports, p.snap.along_m, speech.now_ms, announced);
+        events.extend(new.map(|(report, ahead_m)| match report.closes_road() {
+            true => Event::RoadClosed(report.index, ahead_m),
+            false => Event::Report(report.index, ahead_m),
+        }));
         events
     }
 
@@ -725,7 +724,8 @@ impl Drive {
         }
         let left = rest(&on.route.line, asked.snap.index, asked.snap.point);
         if !asked.closures.is_empty() && avoids(&asked.closures, fresh, &left, unsure_ok) {
-            return Verdict::RoundClosure;
+            let road = asked.closures.iter().any(Report::closes_road);
+            return if road { Verdict::RoundClosedRoad } else { Verdict::RoundClosure };
         }
         // no way round (or the bridge is beside our road): faster by the times, if at all
         times
@@ -735,6 +735,7 @@ impl Drive {
 }
 
 /// The voice (0 none yet, 1 full, 2 alerts only, 3 muted), and 4 more while something is being said.
+/// Then the time.
 fn speech(r: &mut Reader) -> Option<Speech> {
     let byte = r.u8()?;
     let voice = match byte & 3 {
@@ -743,5 +744,5 @@ fn speech(r: &mut Reader) -> Option<Speech> {
         2 => Voice::AlertsOnly,
         _ => Voice::Muted,
     };
-    Some(Speech { voice, speaking: byte & 4 != 0 })
+    Some(Speech { voice, speaking: byte & 4 != 0, now_ms: r.f64()? })
 }

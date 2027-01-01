@@ -1,0 +1,15 @@
+[package]
+name = "transit-replay"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[profile.release]
+debug = 1
+lto = "thin"
+
+[profile.test]
+opt-level = 2
+
+[workspace]

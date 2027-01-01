@@ -8,7 +8,6 @@ import { bearingDeg, cumulative, distanceM, type LngLat, pointAlong } from "../l
 import { speechLanguage, t, tSpeech } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { eventTitle } from "../traffic/labels.ts";
 import {
   arrivalText,
   CLOSURE_RECHECK_MS,
@@ -21,6 +20,7 @@ import {
   NOTICE_SPEECH_MS,
   progressAt,
   RETRY_MS,
+  reportAhead,
   waitsAhead,
 } from "./guide.ts";
 import {
@@ -32,12 +32,14 @@ import {
   tripFrom,
 } from "./progress.ts";
 import {
-  ANNOUNCE_M,
   avoidsClosures,
   canStillFollow,
   closuresAhead,
   eventsAhead,
+  isClosedRoad,
   positionEvents,
+  recordsOf,
+  reportToSay,
   shownAhead,
   worthSwitching,
 } from "./traffic.ts";
@@ -375,20 +377,15 @@ export function useOldGuide({
   useEffect(() => {
     if (!progress || progress.snap.distanceM > OFF_ROUTE_M || routeStatus !== "ready") return;
     if ((fix?.accuracyM ?? 0) >= OFF_ROUTE_M) return;
-    const next = shown.find(
-      (a) => !announced.current.has(a.event.id) && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M,
-    );
+    const next = reportToSay(shown, announced.current, Date.now());
     if (!next) return;
     // Leave room for spoken turns only in full guidance. A report that is still ahead
     // when the driver turns sound back on, or a voice loads, can still be heard.
     if (mode === "muted" || !voice || speaking()) return;
     if (mode === "full" && progress.distanceToNext < 400) return;
-    announced.current.add(next.event.id);
+    for (const id of recordsOf(next, shown)) announced.current.add(id);
     speak(
-      tSpeech("trafficAhead", {
-        what: eventTitle(next.event, tSpeech),
-        distance: formatSpokenDistance(next.aheadM),
-      }),
+      reportAhead(next.event, isClosedRoad(next.event), formatSpokenDistance(next.aheadM)),
       speech.current,
       { alert: true },
     );
@@ -540,7 +537,7 @@ export function useOldGuide({
           speak(
             Number.isFinite(saving)
               ? tSpeech("fasterRouteSpoken", { min: Math.round(saving / 60) })
-              : tSpeech("closedAheadSpoken"),
+              : tSpeech(closures.some(isClosedRoad) ? "closedAheadSpoken" : "closureAheadSpoken"),
             speech.current,
             { alert: true, interrupt: false },
           );

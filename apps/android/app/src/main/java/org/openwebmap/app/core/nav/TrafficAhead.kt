@@ -8,7 +8,9 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -230,4 +232,47 @@ fun shownAhead(ahead: List<EventAhead>, shape: List<LngLat>): List<EventAhead> =
     val g = a.event.geometry as? EventGeometry.Point
     if (g == null || !a.event.blocking) true
     else snapToLine(shape, g.at)?.let { it.distanceM <= POINT_SHOWN_M } ?: false
+}
+
+/**
+ * Whether the voice may say that the road is closed: the whole carriageway, now, for everyone,
+ * and the service named the road (`closedRoads`), so that `eventOnRoute` has checked that the
+ * route drives along it. Not a closed slip road, an open bridge or a ferry that isn't
+ * running: those keep their title.
+ */
+fun isClosedRoad(event: TrafficEvent): Boolean =
+    event.blocking && event.closedRoads.isNotEmpty() && !event.rampOnly && !event.ferry && !event.advisory
+
+/** Two reports that start this close to each other are records of the same closure. */
+private const val SAME_CLOSURE_M = 100.0
+
+/**
+ * Whether the driver knows of closure `a` from `told`. Nobody gets to what lies behind a closed
+ * road, so another report there (a second record, the next section) is news only once the first
+ * is passed. A lesser closure (a slip road) covers only its own second record.
+ */
+private fun covers(told: EventAhead, a: EventAhead): Boolean {
+    if (told.event.kind != TrafficEventKind.CLOSURE || a.event.kind != TrafficEventKind.CLOSURE) return false
+    val behindM = a.aheadM - told.aheadM
+    if (behindM < -SAME_CLOSURE_M) return false
+    return isClosedRoad(told.event) || (!isClosedRoad(a.event) && behindM <= SAME_CLOSURE_M)
+}
+
+/**
+ * The ids that are announced with `said`: its own and those of its other records, which a later
+ * answer may have without it.
+ */
+fun recordsOf(said: EventAhead, shown: List<EventAhead>): List<String> =
+    listOf(said.event.id) +
+        shown.filter { covers(said, it) && abs(it.aheadM - said.aheadM) <= SAME_CLOSURE_M }.map { it.event.id }
+
+/** The report to announce next: close enough, still in force, and news (`announced`: the ids). */
+fun reportToSay(shown: List<EventAhead>, announced: Set<String>, nowMs: Long): EventAhead? {
+    // (reports are up to two minutes old, or more without a connection)
+    val inForce = shown.filter { holds(it.event, heardAtMs = nowMs, nowMs = nowMs) }
+    val told = inForce.filter { it.event.id in announced }
+    return inForce.firstOrNull { a ->
+        a.event.id !in announced && a.aheadM >= 100 && a.aheadM <= ANNOUNCE_M &&
+            told.none { covers(it, a) }
+    }
 }

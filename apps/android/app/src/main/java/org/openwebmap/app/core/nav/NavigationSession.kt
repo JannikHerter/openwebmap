@@ -638,7 +638,7 @@ class NavigationSession(
                 s = s.copy(congestion = emptyList())
             }
         }
-        val answer = rules?.moved(fix, asking = s.status != RouteStatus.READY, Speech(s.voiceMode, voice.isSpeaking)) ?: return
+        val answer = rules?.moved(fix, asking = s.status != RouteStatus.READY, Speech(s.voiceMode, voice.isSpeaking, known.now())) ?: return
         val progress = answer.progress
         // Guidance belongs to the road the car is on: beside the route, and while a new one
         // is asked for, the progress is only the nearest spot on a road it may not be on.
@@ -680,13 +680,18 @@ class NavigationSession(
                 val text = m.verbalAlert ?: return
                 say(withDistance(withOneLanguage(text, m.streetNames, strings.language), event.metres, strings), interrupt)
             }
-            is DriveEvent.Report -> say(
-                strings.trafficAhead(
-                    eventTitle(event.report, strings),
-                    strings.spokenDistance(distanceReading(event.metres, strings.distanceUnits)),
-                ),
-                alert = true,
-            )
+            is DriveEvent.Report -> {
+                val distance = strings.spokenDistance(distanceReading(event.metres, strings.distanceUnits))
+                val road = event.report.road
+                say(
+                    when {
+                        !event.closed -> strings.trafficAhead(eventTitle(event.report, strings), distance)
+                        road.isNullOrEmpty() -> strings.roadClosedAhead(distance)
+                        else -> strings.roadClosedAheadOn(road, distance)
+                    },
+                    alert = true,
+                )
+            }
             // said also from a car park beside the route; queued behind a turn prompt of this
             // same position, not cut off by it
             is DriveEvent.Stop -> trip.getOrNull(event.index)?.let { say(strings.stopReached(it.name), interrupt = false) }
@@ -947,7 +952,7 @@ class NavigationSession(
             soon = verdict == Verdict.AskSoon
             val notice = when (verdict) {
                 is Verdict.Faster -> NavNotice.Faster(verdict.savingS)
-                Verdict.RoundClosure -> NavNotice.ClosedAhead
+                is Verdict.RoundClosure -> NavNotice.ClosedAhead
                 else -> continue
             }
             // the way just looked up, as it is: asking again could bring another one.
@@ -956,7 +961,8 @@ class NavigationSession(
             showNotice(notice)
             say(
                 if (notice is NavNotice.Faster) strings.fasterRouteSpoken(Math.round(notice.savingS / 60).toInt())
-                else strings.closedAheadSpoken,
+                else if (verdict == Verdict.RoundClosure(road = true)) strings.closedAheadSpoken
+                else strings.closureAheadSpoken,
                 interrupt = false,
                 alert = true,
             )

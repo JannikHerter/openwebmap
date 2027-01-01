@@ -27,7 +27,7 @@ class DriveTest {
             (0..18).map { i ->
                 val at = LngLat((shape[i].lon + shape[i + 1].lon) / 2, (shape[i].lat + shape[i + 1].lat) / 2)
                 val fix = Fix(at, speedMps = 14.0, accuracyM = 5.0)
-                rule.moved(fix, asking = false, Speech(VoiceMode.MUTED, false)).progress!!.sinceTurnM
+                rule.moved(fix, asking = false, Speech(VoiceMode.MUTED, false, nowMs = 0)).progress!!.sinceTurnM
             }.also { rule.close() }
         }
         since[0].zip(since[1]).forEach { (old, shared) -> assertEquals(old, shared, 1e-6) }

@@ -14,9 +14,10 @@ import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.TrafficEventKind
 
 /** What can be said now. */
-data class Speech(val mode: VoiceMode, val speaking: Boolean)
+data class Speech(val mode: VoiceMode, val speaking: Boolean, val nowMs: Long)
 
 enum class Lost { OFF_ROUTE, WRONG_WAY, TO_TRIP }
 
@@ -28,7 +29,8 @@ sealed interface DriveEvent {
     /** … is here. */
     data class Turn(val index: Int, val metres: Double) : DriveEvent
 
-    data class Report(val report: TrafficEvent, val metres: Double) : DriveEvent
+    /** [closed]: it may be called a closed road. */
+    data class Report(val report: TrafficEvent, val metres: Double, val closed: Boolean) : DriveEvent
 
     /** A stop on the way is reached (1: the first). */
     data class Stop(val index: Int) : DriveEvent
@@ -62,7 +64,8 @@ sealed interface Verdict {
     /** A closure waits ahead, but this answer doesn't help: ask again soon. */
     data object AskSoon : Verdict
 
-    data object RoundClosure : Verdict
+    /** [road]: round one that may be called a closed road. */
+    data class RoundClosure(val road: Boolean) : Verdict
 
     data class Faster(val savingS: Double) : Verdict
 }
@@ -158,7 +161,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         fromHere = true
         alongM = 0.0
         val answer = ask(3) {
-            u8(SILENT)
+            silent()
             u8(1)
             route(route, waypoints)
         } ?: return old().let { rules -> rules.route(route, waypoints, fix).also { stops = rules.stops } }
@@ -169,6 +172,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
     override fun moved(fix: Fix, asking: Boolean, speech: Speech): DriveAnswer {
         val answer = ask(0) {
             u8(speech.mode.ordinal + 1 + if (speech.speaking) 4 else 0)
+            f64(speech.nowMs.toDouble())
             u8(if (asking) 1 else 0)
             point(fix.lngLat)
             for (value in listOf(fix.accuracyM, fix.speedMps, fix.bearingDeg)) f64(value ?: Double.NaN)
@@ -179,11 +183,18 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
     override fun reports(reports: List<TrafficEvent>) {
         this.reports = reports
         ask(2) {
-            u8(SILENT)
+            silent()
             list(reports) { event ->
                 text(event.id)
-                val flags = listOf(event.blocking, closesRoad(event), event.geometry is EventGeometry.Point)
+                val flags = listOf(
+                    event.blocking,
+                    closesRoad(event),
+                    event.geometry is EventGeometry.Point,
+                    event.kind == TrafficEventKind.CLOSURE,
+                    event.rampOnly || event.ferry || event.advisory,
+                )
                 u8(flags.withIndex().sumOf { (bit, on) -> if (on) 1 shl bit else 0 })
+                f64(event.endsAt?.let(::timeMs)?.toDouble() ?: Double.NaN)
                 list(event.geometry.points) { point(it) }
                 list(event.closedRoads) { road -> list(decodePolyline(road, 6)) { point(it) } }
             }
@@ -204,7 +215,8 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         } ?: return old().judge(found)
         return when (r.u8()) {
             1 -> Verdict.AskSoon
-            2 -> Verdict.RoundClosure
+            2 -> Verdict.RoundClosure(road = false)
+            4 -> Verdict.RoundClosure(road = true)
             3 -> Verdict.Faster(r.f64())
             else -> Verdict.Keep
         }
@@ -257,7 +269,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
             when (kind) {
                 0 -> DriveEvent.Early(index, metres)
                 1 -> DriveEvent.Turn(index, metres)
-                2 -> DriveEvent.Report(reports[index], metres)
+                2, 7 -> DriveEvent.Report(reports[index], metres, closed = kind == 7)
                 3 -> DriveEvent.Stop(index)
                 4 -> DriveEvent.Arrived
                 5 -> DriveEvent.LostRoute(Lost.entries[index])
@@ -268,8 +280,11 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
     }
 
     private companion object {
-        /** Nothing can be said now: what is due stays due. */
-        const val SILENT = 0
+        /** Nothing can be said now: what is due stays due (also the time doesn't matter). */
+        fun Writer.silent() {
+            u8(0)
+            f64(0.0)
+        }
 
         fun Writer.route(route: Route, waypoints: List<Place>) {
             f64(route.timeS)

@@ -196,6 +196,14 @@ export const arrivalText = ({
 /** Something is being said right now (or the browser can't tell). */
 const speaking = () => typeof speechSynthesis !== "undefined" && speechSynthesis.speaking;
 
+/** What the voice says of a report ahead. `closed`: it may call the road closed. */
+export function reportAhead(report: TrafficEvent, closed: boolean, distance: string): string {
+  if (!closed) return tSpeech("trafficAhead", { what: eventTitle(report, tSpeech), distance });
+  return report.road
+    ? tSpeech("roadClosedAheadOn", { road: report.road, distance })
+    : tSpeech("roadClosedAhead", { distance });
+}
+
 /** What the rules said last, and the route and reports it was about. */
 interface Seen {
   shape: LngLat[];
@@ -250,6 +258,7 @@ export function useGuide(input: GuideInput): Guide {
       // (while a new route is asked for, what is due on the one before stays due)
       ready: !!now.current.voice && now.current.routeStatus === "ready",
       speaking: speaking(),
+      now: Date.now(),
     }),
     [],
   );
@@ -318,13 +327,13 @@ export function useGuide(input: GuideInput): Guide {
           // earlier street
           return say(text && withDistance(text, event.metres, units), { interrupt });
         }
-        case "report": {
+        case "report":
+        case "road-closed": {
           const report = reports.current[event.index];
           if (!report) return;
+          const closed = event.kind === "road-closed";
           const distance = formatSpokenDistance(event.metres);
-          return say(tSpeech("trafficAhead", { what: eventTitle(report, tSpeech), distance }), {
-            alert: true,
-          });
+          return say(reportAhead(report, closed, distance), { alert: true });
         }
         case "stop": {
           // queued behind a turn prompt of this same position, not cutting it off
@@ -541,7 +550,9 @@ export function useGuide(input: GuideInput): Guide {
       say(
         verdict.kind === "faster"
           ? tSpeech("fasterRouteSpoken", { min: Math.round(savingS / 60) })
-          : tSpeech("closedAheadSpoken"),
+          : tSpeech(
+              verdict.kind === "round-closed-road" ? "closedAheadSpoken" : "closureAheadSpoken",
+            ),
         { alert: true, interrupt: false },
       );
     };

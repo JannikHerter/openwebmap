@@ -20,7 +20,7 @@ class SharedNavigationSessionTest : NavigationSessionTest() {
         fun at(alongM: Double) = pointAlong(route.shape, metres, alongM).point
         val trip = listOf(0.0, 1_000.0, metres.last()).map { Place(id = "$it", name = "$it", lngLat = at(it)) }
         val drive = CoreDrive(route, trip)
-        fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false))
+        fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false, nowMs = 0))
         assertEquals(listOf(DriveEvent.Stop(1)), (0..1_100 step 20).flatMap { move(it.toDouble()).events }.filterIsInstance<DriveEvent.Stop>())
         // what it kept is gone, as after a mistake in there
         drive.close()
@@ -41,7 +41,7 @@ class SharedNavigationSessionTest : NavigationSessionTest() {
         fun at(alongM: Double) = pointAlong(shape, metres, alongM).point
         val trip = listOf(0.0, total / 2, total).map { Place(id = "$it", name = "$it", lngLat = at(it)) }
         val drive = CoreDrive(route, trip)
-        fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false))
+        fun move(alongM: Double) = drive.moved(Fix(at(alongM), 13.0, 5.0), asking = false, Speech(VoiceMode.FULL, speaking = false, nowMs = 0))
         before(total).forEach { move(it) }
         drive.close()
         return total - after(total).map { move(it) }.last().progress!!.snap.alongM
