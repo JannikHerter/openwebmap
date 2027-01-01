@@ -4367,6 +4367,16 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.chancesSure, "").trim(), substring = true)
         compose.onNodeWithTag("journeyDeparture-1").assertTextContains(app.getString(R.string.chancesGuess, "|").substringAfter("|").trim(), substring = true)
         saveScreen("transit-departures")
+        // like in the list: a trip that has started without them isn't the one to take
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        val before = app.container.clock
+        app.container.clock = { java.time.Instant.parse("2026-12-20T09:42:00Z").toEpochMilli() }
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("journeyDeparture-0") and hasText(app.getString(R.string.recommendedConnection))).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        app.container.clock = before
         tap("journeyDeparture-1")
         compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }
         waitForText("Tropical Islands")
