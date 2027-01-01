@@ -163,6 +163,15 @@ is complete, hasn't expired, has started by today and tomorrow where the older f
 at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
 file that really shrank.
 
+A new file also waits when it has lost whole days: on three or more of the next 14 it has less than a tenth of the older
+file's trips (of 20 or more), and later days have them again. On 1 January 2027 two of Kraków's files had no trips on any
+working day, 76,455 fewer in two weeks for the one, and as many as before on Sundays, so its busiest day looked right.
+Such a file can be meant (school holidays, a network that closes), so the older one is used for seven days at most, counted from
+the first refused file, and never longer than it lasts itself. The report names the feed, the days and how many trips are missing, and
+calls for a look whatever the feed's size. A file that only ends earlier doesn't wait, nor one that lost one or two days.
+The limits come from the imports of 25 December to 1 January: of 2,418 pairs of an older and a newer file only Kraków's
+were caught, also when each of the next 100 days was taken for the day of the import.
+
 **A file that breaks the import** (`import-transit.sh`): MOTIS' log names the feed. Its file of
 the last import comes back, or the feed is left out, and the import runs again, up to 10 times.
 The same file is tried again after a week. A `required` feed without an older file stops the
@@ -177,7 +186,7 @@ monitor alerts) only when a watched feed is missing, has ended or loses most of 
 of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch and Pabianice 1; Germany's, Luxembourg's,
 Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
 5 % of the feeds and more than three failed at once, or when a feed suddenly has many calls at [stops in a wrong place](transit-timetable.md)
-or night trips in two service days (over 100, and more than twice as many as in the import before). Watched are the `required` ones, those with `max_age_days` (small ones that
+or night trips in two service days (over 100, and more than twice as many as in the import before), or when a new file has lost whole days. Watched are the `required` ones, those with `max_age_days` (small ones that
 matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
