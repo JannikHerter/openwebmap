@@ -30,6 +30,7 @@ const REVOKE_KEY = "owm:live-revoke";
 const REVOKE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
 const SEND_EVERY_MS = 10_000;
 const SEND_AFTER_M = 25;
+const FIRST_FIX_MAX_AGE_MS = 30_000;
 
 let session: LiveSession | undefined;
 /** How often a share that isn't moving says "still here". */
@@ -132,7 +133,7 @@ function stopOnServer(id: string, token: string, expiresAt: number): Promise<voi
   });
 }
 
-function run(stored: Stored, key: CryptoKey) {
+function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
   const { id, token, expiresAt } = stored;
   const url = `${window.location.origin}/?live=${encodeURIComponent(id)}#k=${stored.key}`;
   set({ id, url, expiresAt, status: "starting" });
@@ -215,6 +216,9 @@ function run(stored: Stored, key: CryptoKey) {
   }
   const stop = () => finish(true);
   stopCurrent = stop;
+  // A stationary device may not repeat the fix for the watch. The relay request
+  // can take time, so only use it while it still meets the startup age limit.
+  if (initial && Date.now() - initial.timestamp <= FIRST_FIX_MAX_AGE_MS) void send(initial);
 }
 
 /** Thrown when there is no position to share (not allowed, or no fix). */
@@ -222,13 +226,13 @@ export class NoLocationError extends Error {
   override name = "NoLocationError";
 }
 
-function firstFix(): Promise<void> {
+function firstFix(): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new NoLocationError("no geolocation"));
     navigator.geolocation.getCurrentPosition(
-      () => resolve(),
+      resolve,
       () => reject(new NoLocationError("no position")),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 30_000 },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: FIRST_FIX_MAX_AGE_MS },
     );
   });
 }
@@ -237,7 +241,7 @@ export async function startLive(minutes: number): Promise<void> {
   stopLive();
   const mine = ++generation;
   // a share with nothing to show helps no one: there must be a position first
-  await firstFix();
+  const initial = await firstFix();
   if (mine !== generation) return;
   const res = await fetch(API, {
     method: "POST",
@@ -254,7 +258,7 @@ export async function startLive(minutes: number): Promise<void> {
   const { key, text } = await newKey();
   // stopped or started again while this one was being created: end it right away
   if (mine !== generation) return void stopOnServer(id, token, Date.parse(expiresAt));
-  run({ id, token, key: text, expiresAt: Date.parse(expiresAt) }, key);
+  run({ id, token, key: text, expiresAt: Date.parse(expiresAt) }, key, initial);
 }
 
 export function stopLive(): void {
