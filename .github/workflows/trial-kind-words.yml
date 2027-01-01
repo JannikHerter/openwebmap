@@ -1,0 +1,30 @@
+name: Trial - words for a kind of place in Europe's pack
+on: { push: { branches: [t3/trial-kind-words] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 25 }
+  kinds:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}", PACK_RUN: "53145004554" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The program and the pack, at the same time
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc
+          (cd engine/tools/search-pack && cargo build -q --release --locked && cp target/release/search-pack ../../../sp) & build=$!
+          for i in 0 1 2 3; do gh run download "$PACK_RUN" -n "europe-$i" -D "p$i" & done
+          wait; test -x sp
+          for i in 0 1 2 3; do cat "p$i/part.$i" >> europe.pack; rm "p$i/part.$i"; done; stat -c %s europe.pack
+      - name: The variants
+        run: |
+          one() { ./sp answer --pack europe.pack --kind-parts $1 < trial/lost.ndjson | node trial/score.mjs "$1 parts"; }
+          cost() { ./sp typing --pack europe.pack --queries trial/typed.jsonl --every 1 --kind-parts $1 > typing-$1.txt; }
+          for n in 2 4 8 16 32; do one $n; done
+          for n in 2 4 8 16 32; do cost $n & done; wait
+          for n in 2 4 8 16 32; do echo "== $n parts"; head -30 typing-$n.txt; done

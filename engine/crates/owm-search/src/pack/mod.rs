@@ -83,6 +83,8 @@ pub struct Limits {
     pub anywhere: u64,
     /// parts around the map of words that have more places than that
     pub parts: usize,
+    /// … if only places of some kinds are wanted: the next zoo may be far
+    pub kind_parts: usize,
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
@@ -136,6 +138,7 @@ impl Default for Limits {
             together: 24 << 10,
             anywhere: 256 << 10,
             parts: 2,
+            kind_parts: 2,
             typing_areas: 6,
             named_areas: 16,
             towns: 2,
@@ -399,7 +402,7 @@ struct Found {
 
 /// The words of a question, how they are meant, the ways to write them.
 type AskKey =
-    (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, Option<(i32, i32)>, Option<String>, Option<usize>);
+    (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, Option<(i32, i32)>, Option<String>, Option<usize>, bool);
 
 /// The places that have the words of a question with typos.
 struct About {
@@ -746,8 +749,8 @@ impl<'a> Searcher<'a> {
     }
 
     /// The blocks of a word's places in the tree, and whether they have all of them. If there
-    /// are more than `most` bytes below its nodes: the best known ones, and those around the map.
-    fn blocks_of(&self, b: &Branch, most: u64) -> (Vec<Link>, bool) {
+    /// are more than `most` bytes below its nodes: the best known ones, and `parts` around the map.
+    fn blocks_of(&self, b: &Branch, most: u64, parts: usize) -> (Vec<Link>, bool) {
         let mut out: Vec<Link> = b.chain.iter().map(|e| e.link).collect();
         if b.bytes <= most {
             out.extend(b.below.iter().map(|e| e.link));
@@ -764,7 +767,7 @@ impl<'a> Searcher<'a> {
                 .filter_map(|(i, e)| Some((e.distance(lon, lat).filter(|km| *km <= MAX_KM)?, i)))
                 .collect();
             sort_by(&mut near, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-            out.extend(near.iter().take(self.pack.limits.parts).map(|(_, i)| b.below[*i].link));
+            out.extend(near.iter().take(parts).map(|(_, i)| b.below[*i].link));
         }
         (out, false)
     }
@@ -904,6 +907,7 @@ impl<'a> Searcher<'a> {
     /// The places that may have all the words, and whether those are all there are.
     fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
         let kind = tree_kind(ask.filter);
+        let some_kinds = kind.is_none() && ask.filter.tags.iter().any(|t| t.kind != TagKind::Exclude);
         let around = ask.cells.map(|c| self.middle(c));
         let key = (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
@@ -912,6 +916,7 @@ impl<'a> Searcher<'a> {
             around.map(|(lon, lat)| (model::enc_coord(lon), model::enc_coord(lat))),
             ask.country.map(str::to_string),
             kind,
+            some_kinds,
         );
         let known = self.session.borrow().asked.get(&key).cloned();
         if let Some(found) = known {
@@ -919,6 +924,7 @@ impl<'a> Searcher<'a> {
             return Ok(found);
         }
         let limits = &self.pack.limits;
+        let parts = if some_kinds { limits.kind_parts } else { limits.parts };
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
         // each word, and the other ways to write it as whole words
@@ -998,7 +1004,7 @@ impl<'a> Searcher<'a> {
             }
         }
         for (i, b) in &branches {
-            let (links, all) = self.blocks_of(b, below.min((below * 2).saturating_sub(spent)));
+            let (links, all) = self.blocks_of(b, below.min((below * 2).saturating_sub(spent)), parts);
             for link in links {
                 lists.extend(pending.now(self.block(link))?);
             }
@@ -1021,7 +1027,7 @@ impl<'a> Searcher<'a> {
             let word = in_tree(text::prefix_term(&j.word));
             let Some(b) = pending.now(self.branch(&word, j.prefix))? else { continue };
             if known && !all && b.complete && b.bytes <= below {
-                for link in self.blocks_of(&b, below).0 {
+                for link in self.blocks_of(&b, below, limits.parts).0 {
                     lists.extend(pending.now(self.block(link))?);
                 }
             }
@@ -1032,7 +1038,7 @@ impl<'a> Searcher<'a> {
             for (_, word, prefix) in &forms {
                 let word = tree::country_word(c as u16, word);
                 let Some(b) = pending.now(self.branch(&word, *prefix))? else { continue };
-                for link in self.blocks_of(&b, limits.alone).0 {
+                for link in self.blocks_of(&b, limits.alone, limits.parts).0 {
                     lists.extend(pending.now(self.block(link))?);
                 }
             }
@@ -1289,7 +1295,7 @@ impl<'a> Searcher<'a> {
             words_left -= 1;
             let mut spent = 0;
             for b in &branches {
-                let (links, all) = self.blocks_of(b, share.saturating_sub(spent));
+                let (links, all) = self.blocks_of(b, share.saturating_sub(spent), self.pack.limits.parts);
                 whole &= all;
                 for link in links {
                     spent += link.len as u64;
@@ -1338,7 +1344,7 @@ impl<'a> Searcher<'a> {
         for ((t, known), count) in ask.words.iter().zip(&mut known).zip(&mut count) {
             let start = text::prefix_term(t.word);
             let Some(b) = pending.now(self.branch(start, true))? else { continue };
-            for link in self.blocks_of(&b, self.pack.limits.together).0 {
+            for link in self.blocks_of(&b, self.pack.limits.together, self.pack.limits.parts).0 {
                 let Some(places) = pending.now(self.block(link))? else { continue };
                 *count += places.iter().filter(|p| p.named(start, t.typing)).count() as u32;
                 lists.push(places);

@@ -53,6 +53,7 @@ fn limits(args: &[String]) -> Limits {
         meant_bytes: number(args, "--meant-bytes", d.meant_bytes),
         meant_areas: number(args, "--meant-areas", d.meant_areas),
         parts: number(args, "--parts", d.parts),
+        kind_parts: number(args, "--kind-parts", d.kind_parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
         towns: number(args, "--towns", d.towns),
