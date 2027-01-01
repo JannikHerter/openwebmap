@@ -13,7 +13,7 @@
       "what": "JavaScript of the first load, Brotli: the page's scripts and preloads, MapLibre and its worker included"
     },
     "web.initial.css": {
-      "budget": 24350,
+      "budget": 24383,
       "unit": "bytes",
       "what": "Stylesheets of the first load, Brotli"
     },

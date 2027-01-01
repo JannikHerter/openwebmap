@@ -2916,6 +2916,25 @@ details[open] > summary::after {
   display: flex;
 }
 
+@media (width >= 768px) {
+  /* Count the tip when MapLibre first measures the menu, before its anchor
+     class sets the flex direction. */
+  :where(.context-menu) {
+    flex-direction: column;
+  }
+
+  .context-menu {
+    /* Above the search chips when opening upwards. */
+    z-index: 3;
+    /* Half the map is always free on one side. Allow for the 4px gap and rounding. */
+    max-block-size: calc(50dvh - 6px);
+  }
+
+  .context-menu .maplibregl-popup-content {
+    overflow-y: auto;
+  }
+}
+
 .context-menu .maplibregl-popup-content > div {
   display: flex;
   flex-direction: column;
@@ -2928,7 +2947,9 @@ details[open] > summary::after {
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  white-space: nowrap;
+  @media (width < 768px) {
+    white-space: nowrap;
+  }
 }
 
 .context-menu button:hover {
