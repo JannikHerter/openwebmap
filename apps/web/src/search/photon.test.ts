@@ -956,6 +956,23 @@ describe("station names", () => {
     expect(ids({ ...field, tags: { wikidata: "Q2" } })[0]).toBe("N2");
   });
 
+  it("recognises the full name across a hyphen when ranking a landmark and an airfield", () => {
+    const view = { center: [6.92, 45.01] as LngLat, radiusKm: 10 };
+    const church = at("W1", "Notre Dame des Neiges", [6.922, 45.007], {
+      category: "amenity=place_of_worship",
+      tags: { wikidata: "Q1" },
+    });
+    const field = at("N2", "Altisurface Notre-Dame-des-Neiges-Abbaye", [3.928, 44.601], {
+      category: "aeroway=aerodrome",
+    });
+    const sign = at("N3", "Notre-Dame des Neiges", [6.59, 44.897]);
+    const ids = (airport: Place) =>
+      mergeResults([church, sign], [], sign.name, 8, view, [], [airport]).map((p) => p.id);
+    expect(ids(field)).toEqual(["W1", "N2", "N3"]);
+    expect(ids({ ...field, name: church.name })[0]).toBe("N2");
+    expect(ids({ ...field, name: "Altisurface Notre Dame des Neiges" })).toEqual(["W1", "N3"]);
+  });
+
   it("'Schiphol' is the airport; 'Frankfurt' the city, then its airport", () => {
     const amsterdam = { center: [4.9, 52.37] as [number, number], radiusKm: 10 };
     const hamlet = { ...at("R1", "Schiphol", [4.76, 52.31]), kind: "district" };

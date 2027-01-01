@@ -693,16 +693,27 @@ export function mergeResults(
   kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
-  const around = (p: Place) =>
-    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
+  const near = (p: Place, minKm = 0) =>
+    !view || distanceM(p.lngLat, view.center) <= Math.max(view.radiusKm, minKm) * 1000;
+  const around = (p: Place) => near(p, AROUND_KM);
+  function closest(places: Place[], center: LngLat, max = Infinity) {
+    let best: Place | undefined;
+    for (const p of places) {
+      const m = distanceM(p.lngLat, center);
+      if (m < max) {
+        best = p;
+        max = m;
+      }
+    }
+    return best;
+  }
   // our country: that of the nearest place found
   const home =
     kind && view
-      ? biased
-          .filter((p) => p.country && around(p))
-          .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
-          .sort((a, b) => a.m - b.m)[0]?.country
+      ? closest(
+          biased.filter((p) => p.country && around(p)),
+          view.center,
+        )?.country
       : undefined;
   // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
   // "city" too: with a pool in Piscina, that is what is meant)
@@ -740,12 +751,16 @@ export function mergeResults(
     )
     .slice(0, 2);
   const others = global
-    .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
+    .filter((p) => isSettlement(p) && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
   const isStreet = (p: Place) => p.category?.startsWith("highway=") ?? false;
   // every typed word as a whole word, in any order ("Munich airport" → "Munich
   // International Airport")
   const words = q.split(/\s+/).filter(Boolean);
+  // "Notre-Dame" can be written "Notre Dame". Only relax a full name, so a
+  // hyphenated word can't match scattered parts of a longer airport name.
+  const spaced = (s: string) => s.replace(/(\p{L})[-\u2010](?=\p{L})/gu, "$1 ");
+  const fullName = spaced(q);
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
@@ -754,8 +769,9 @@ export function mergeResults(
   const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    ([normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
-      words.every((w) => wholeWord(name, w)),
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some(
+      (name) =>
+        words.every((w) => wholeWord(name, w)) || (fullName !== q && spaced(name) === fullName),
     ) ||
       (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
@@ -883,12 +899,7 @@ export function mergeResults(
     ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
     : [];
   const asAirport = (p: Place) =>
-    p.category !== "aeroway=terminal"
-      ? p
-      : (airfields
-          .map((a) => ({ a, m: distanceM(a.lngLat, p.lngLat) }))
-          .filter(({ m }) => m < TERMINAL_M)
-          .sort((a, b) => a.m - b.m)[0]?.a ?? p);
+    p.category === "aeroway=terminal" ? (closest(airfields, p.lngLat, TERMINAL_M) ?? p) : p;
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -901,10 +912,7 @@ export function mergeResults(
   const aName =
     !!code &&
     query.trim() !== code &&
-    [...biased, ...global, ...native].some(
-      (p) =>
-        (SETTLEMENT_KINDS.has(p.kind ?? "") || wellKnown(p)) && normalize(p.name).startsWith(q),
-    );
+    candidates.some((p) => (isSettlement(p) || wellKnown(p)) && normalize(p.name).startsWith(q));
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
@@ -930,7 +938,7 @@ export function mergeResults(
       index === 0 &&
       !wellKnown(airport) &&
       !around(airport) &&
-      normalize(airport.name) !== q &&
+      spaced(normalize(airport.name)) !== fullName &&
       best &&
       wellKnown(best) &&
       around(best) &&

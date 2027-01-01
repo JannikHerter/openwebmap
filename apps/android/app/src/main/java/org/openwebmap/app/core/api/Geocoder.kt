@@ -278,6 +278,7 @@ private val HBF = Regex("\\bHbf\\b\\.?", RegexOption.IGNORE_CASE)
 private val BHF = Regex("\\b(Bhf|Bf)\\b\\.?", RegexOption.IGNORE_CASE)
 private val CS = Regex("\\bCS\\b")
 private val SPACES = Regex("\\s+")
+private val WORD_HYPHEN = Regex("(\\p{L})[-\u2010](?=\\p{L})")
 private val ABOUT_PARKING = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE)
 private val STARTS_WITH_NUMBER = Regex("^-?\\d")
 
@@ -572,7 +573,11 @@ fun mergeResults(
     // International Airport"), in the name as shown or in its own language
     val words = q.split(SPACES).filter { it.isNotEmpty() }
     val nativeName = native.associate { it.id to name(it) }
-    fun allWords(n: String) = words.all { wholeWord(n, it) }
+    // "Notre-Dame" can be written "Notre Dame". Only relax a full name, so a
+    // hyphenated word can't match scattered parts of a longer airport name.
+    fun spaced(s: String) = s.replace(WORD_HYPHEN, "$1 ")
+    val fullName = spaced(q)
+    fun allWords(n: String) = words.all { wholeWord(n, it) } || (fullName != q && spaced(n) == fullName)
     // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
     // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
     val abbreviation = q.length > 4 || query.none { it.isLowerCase() }
@@ -715,7 +720,7 @@ fun mergeResults(
             val index = when {
                 byCode(airport) -> 0
                 lead.isNotEmpty() || exact.isNotEmpty() -> lead.size + exact.size
-                !wellKnown(airport) && !around(airport) && name(airport) != q &&
+                !wellKnown(airport) && !around(airport) && spaced(name(airport)) != fullName &&
                     best != null && wellKnown(best) && around(best) && hasWord(best) -> 1
                 else -> 0
             }

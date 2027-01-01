@@ -698,6 +698,19 @@ class GeocoderTest {
     }
 
     @Test
+    fun `recognises the full name across a hyphen when ranking a landmark and an airfield`() {
+        val view = SearchView(LngLat(6.92, 45.01), 10.0)
+        val church = at("W1", "Notre Dame des Neiges", 6.922, 45.007, "amenity=place_of_worship", "Q1")
+        val field = at("N2", "Altisurface Notre-Dame-des-Neiges-Abbaye", 3.928, 44.601, "aeroway=aerodrome")
+        val sign = at("N3", "Notre-Dame des Neiges", 6.59, 44.897)
+        fun results(airport: Place) =
+            ids(mergeResults(listOf(church, sign), emptyList(), sign.name, 8, view, emptyList(), listOf(airport)))
+        assertEquals(listOf("W1", "N2", "N3"), results(field))
+        assertEquals("N2", results(field.copy(name = church.name)).first())
+        assertEquals(listOf("W1", "N3"), results(field.copy(name = "Altisurface Notre Dame des Neiges")))
+    }
+
+    @Test
     fun `Schiphol is the airport, Frankfurt the city and then its airport`() {
         val amsterdam = SearchView(LngLat(4.9, 52.37), 10.0)
         val hamlet = at("R1", "Schiphol", 4.76, 52.31, kind = "district")
