@@ -80,6 +80,8 @@ RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 WALKS="$T/walks.txt"
 WALKS_WANTED="$T/build/walks-wanted.txt"
 STATION_WAYS="$T/build/station-ways.txt"
+# OSM's entrances of metro stations, for the metros without times of their own
+ENTRANCES="$DATA/tiles/subway-entrances.json"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -547,15 +549,17 @@ build_osr() {
 # The stations' exits and the ways to the platforms, only from the folders used for this import:
 # station-exits.json for the transit service, station-ways.txt for the changes over the street (add_walks.cc).
 station_exits() {
-  local exits="$T/build/station-exits.json" id folder with_ways=()
+  local exits="$T/build/station-exits.json" id folder feeds=() options=(--ways "$STATION_WAYS")
+  # (made by the monthly map build: build-overlays.sh entrances)
+  if [[ -s "$ENTRANCES" ]]; then options+=(--entrances "$ENTRANCES"); fi
   rm -f "$exits"
   : >"$STATION_WAYS"
   for id in "${CONFIG_DATASETS[@]}"; do
     folder="$T/build/feeds/$id"
-    if [[ -f "$folder.from" && -s "$folder/pathways.txt" ]]; then with_ways+=("$id=$folder"); fi
+    if [[ -f "$folder.from" ]]; then feeds+=("$id=$folder"); fi
   done
-  if ((${#with_ways[@]})) &&
-    ! python3 -I "$ROOT/scripts/data/transit-exits.py" --ways "$STATION_WAYS" "${with_ways[@]}" >"$exits"; then
+  if ((${#feeds[@]})) &&
+    ! python3 -I "$ROOT/scripts/data/transit-exits.py" "${options[@]}" "${feeds[@]}" >"$exits"; then
     echo "    could not read the stations' exits, leaving them out" >&2
     rm -f "$exits"
     : >"$STATION_WAYS"
