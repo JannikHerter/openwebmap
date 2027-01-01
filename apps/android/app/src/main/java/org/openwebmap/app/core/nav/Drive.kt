@@ -36,6 +36,7 @@ sealed interface DriveEvent {
     data class Stop(val index: Int) : DriveEvent
 
     data object Arrived : DriveEvent
+    data object RejoinTrack : DriveEvent
 
     /** Ask for a new route from here. */
     data class LostRoute(val why: Lost) : DriveEvent
@@ -273,6 +274,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
                 3 -> DriveEvent.Stop(index)
                 4 -> DriveEvent.Arrived
                 5 -> DriveEvent.LostRoute(Lost.entries[index])
+                8 -> DriveEvent.RejoinTrack
                 else -> DriveEvent.Back
             }
         }
@@ -297,6 +299,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
                 u8(if (m.verbalAlert.isNullOrBlank()) 0 else 1)
             }
             list(waypoints) { point(it.lngLat) }
+            u8(if (route.id == "track") 1 else 0)
         }
     }
 }

@@ -1314,7 +1314,7 @@ export async function fetchTrackRoute(
   // (in between it may lead through one)
   const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
   if (refused) await refused;
-  const { trackShape, connectTrace } = await import("./track.ts");
+  const { trackShape, connectTrace, coversTrack } = await import("./track.ts");
   const shape = trackShape(track);
   const res = await fetch("/api/route/trace_route", {
     method: "POST",
@@ -1363,13 +1363,7 @@ export async function fetchTrackRoute(
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) await adjustMotorwayTime(trip, speed, false, signal);
   const route = toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
-  // Even a single, successful match can silently leave out one end of the track.
-  for (const i of [0, -1]) {
-    const stop = shape.at(i);
-    const at = route.shape.at(i);
-    if (!stop || !at || route.shape.length < 2 || distanceM(stop, at) >= MISSED_STOP_M)
-      throw new RoutingError("Incomplete track", true);
-  }
+  if (!coversTrack(shape, route.shape)) throw new RoutingError("Incomplete track", true);
   return route;
 }
 

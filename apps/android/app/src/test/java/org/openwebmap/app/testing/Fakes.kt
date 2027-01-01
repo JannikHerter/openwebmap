@@ -165,6 +165,7 @@ open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUn
     override val hourAbbr = "h"
     override val rerouting = "Recalculating…"
     override val routeFromHere = "Route from your location…"
+    override val toRoute = "Make your way to the route on the map."
     override val routeEnd = "End of route"
     override fun routeEndsShort(distance: String) = "The route ends $distance from the destination."
     override val arrived = "You have arrived"

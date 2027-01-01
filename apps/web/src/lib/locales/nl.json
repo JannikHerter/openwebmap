@@ -123,6 +123,7 @@
   "navSteps": "Stappen",
   "thenLabel": "Daarna",
   "rerouting": "Route wordt opnieuw berekend…",
+  "rejoinTrack": "Ga naar de route op de kaart.",
   "routeFromHere": "Route vanaf je locatie…",
   "startsFromHere": "De navigatie begint bij je locatie, niet bij {from}.",
   "gpsDenied": "Locatietoegang staat uit: sta het voor deze site toe in de browser om te navigeren.",

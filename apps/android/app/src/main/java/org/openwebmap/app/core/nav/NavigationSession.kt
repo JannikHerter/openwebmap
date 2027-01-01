@@ -725,6 +725,7 @@ class NavigationSession(
                 } ?: strings.arrived
                 say(message, interrupt = false)
             }
+            DriveEvent.RejoinTrack -> say(strings.toRoute)
             is DriveEvent.LostRoute -> {
                 val fix = s.fix ?: return
                 val toTrip = event.why == Lost.TO_TRIP

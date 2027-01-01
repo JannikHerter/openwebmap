@@ -375,7 +375,7 @@ fn the_time_left_is_each_stretchs_own() {
 /// A drive along the road with these stops, to 6850 m.
 fn trip(shape: &[f64], legs: Vec<Maneuver>, waypoints: &[f64]) -> Drive {
     let waypoints = waypoints.iter().map(|&m| Some(at(m, 0.0))).collect();
-    Drive::new(OnRoute::new(route(road(shape), legs), waypoints), false)
+    Drive::new(OnRoute::new(route(road(shape), legs), waypoints, false), false)
 }
 
 fn passed(on: &OnRoute, along_m: f64, tolerance_m: f64) -> Vec<usize> {
@@ -517,6 +517,21 @@ fn three_positions_off_the_route_ask_for_a_new_one_once() {
     // the answer begins on the road beside the car: from this spot it isn't asked again
     assert_eq!(go(&mut d, [600.0; 9], 80.0), []);
     assert_eq!(go(&mut d, [660.0, 670.0, 680.0], 80.0), [Event::Lost(Lost::OffRoute)]);
+}
+
+#[test]
+fn a_track_prompts_once_per_detour_and_repeats_the_missed_turn_on_return() {
+    let mut d = drive();
+    d.on.track = true;
+    let turn = [Event::Turn(1, 0.0)];
+    assert_eq!(kinds(&go(&mut d, [1950.0], 0.0)), turn);
+    assert_eq!(go(&mut d, [1950.0; 2], 80.0), []);
+    assert_eq!(go(&mut d, [1950.0], 80.0), [Event::RejoinTrack]);
+    let vague = Fix { accuracy_m: 80.0, ..fix(at(1950.0, 0.0)) };
+    assert_eq!(d.moved_to(vague, false, FULL), []);
+    assert_eq!(go(&mut d, [1950.0; 4], 80.0), []);
+    assert_eq!(kinds(&go(&mut d, [1950.0], 0.0)), turn);
+    assert_eq!(go(&mut d, [1950.0; 3], 80.0), [Event::RejoinTrack]);
 }
 
 #[test]
@@ -903,7 +918,7 @@ fn a_closed_road_is_told_from_another_closure_when_announced_and_when_gone_round
     ] {
         let shape = long_road();
         let ends = vec![shape.first().copied(), shape.last().copied()];
-        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends), false);
+        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends, false), false);
         d.on.reports = placed(&[Closed { flags, ..a }]);
         go(&mut d, [3010.0], 0.0);
         assert_eq!(d.ask_for_other(false), 2);
@@ -1015,7 +1030,7 @@ fn another_way_is_asked_for_and_judged() {
     let start = |car_m: f64| {
         let shape = long_road();
         let ends = vec![shape.first().copied(), shape.last().copied()];
-        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends), false);
+        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends, false), false);
         go(&mut d, [car_m], 0.0);
         d
     };

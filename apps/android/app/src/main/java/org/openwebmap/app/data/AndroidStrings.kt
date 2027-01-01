@@ -72,6 +72,7 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     override val hourAbbr: String get() = context.getString(R.string.hourAbbr)
     override val rerouting: String get() = context.getString(R.string.rerouting)
     override val routeFromHere: String get() = context.getString(R.string.routeFromHere)
+    override val toRoute: String get() = context.getString(R.string.toRoute)
     override val routeEnd: String get() = context.getString(R.string.routeEnd)
     override fun routeEndsShort(distance: String) = context.getString(R.string.routeEndsShort, distance)
     override val arrived: String get() = context.getString(R.string.arrived)

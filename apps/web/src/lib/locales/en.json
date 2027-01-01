@@ -123,6 +123,7 @@
   "navSteps": "Steps",
   "thenLabel": "Then",
   "rerouting": "Recalculating…",
+  "rejoinTrack": "Make your way to the route on the map.",
   "routeFromHere": "Route from your location…",
   "startsFromHere": "Navigation starts from your location, not from {from}.",
   "gpsDenied": "Location access is off: allow it for this site in the browser to navigate.",

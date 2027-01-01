@@ -357,6 +357,8 @@ export function useGuide(input: GuideInput): Guide {
           }
           // after what is being said (a "stop reached" of the last stop just before the end)
           return say(arrivalText(now.current), { interrupt: false });
+        case "rejoin-track":
+          return say(tSpeech("rejoinTrack"));
         case "lost": {
           if (!fix) return;
           const first = event.why === "to-trip";
@@ -599,7 +601,7 @@ export function useGuide(input: GuideInput): Guide {
     const timer = setTimeout(() => {
       retries.current += 1;
       const here = now.current.fix;
-      if (here) askFrom(here);
+      if (here && now.current.route?.id !== "track") askFrom(here);
       dispatch({ type: "retryRoutes" });
     }, delay);
     return () => clearTimeout(timer);

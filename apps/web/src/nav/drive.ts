@@ -5,6 +5,7 @@ import type { LngLat, Snap } from "../lib/geo.ts";
 
 /** What of a route the rules look at. */
 export interface DriveRoute {
+  id: string;
   shape: LngLat[];
   maneuvers: Array<{
     beginShapeIndex: number;
@@ -52,7 +53,7 @@ export type DriveEvent =
   | { kind: "early" | "turn" | "report" | "road-closed"; index: number; metres: number }
   | { kind: "stop"; index: number }
   | { kind: "lost"; why: "off-route" | "wrong-way" | "to-trip" }
-  | { kind: "arrived" | "back" };
+  | { kind: "arrived" | "back" | "rejoin-track" };
 
 export interface DriveAnswer {
   /** How many of the stops are behind. */
@@ -222,6 +223,7 @@ function writeRoute(w: Writer, route: DriveRoute, waypoints: Array<LngLat | unde
     w.u8(m.verbalAlert ? 1 : 0);
   });
   w.list(waypoints, (p) => w.point(p ?? [Number.NaN, Number.NaN]));
+  w.u8(route.id === "track" ? 1 : 0);
 }
 
 function answer(r: Reader): DriveAnswer {
@@ -264,10 +266,13 @@ function event(r: Reader): DriveEvent {
     "lost",
     "back",
     "road-closed",
+    "rejoin-track",
   ] as const;
   const kind = kinds[r.u8()] ?? "back";
   const [index, metres] = [r.i32(), r.f64()];
   if (kind === "lost") return { kind, why: lost[index] ?? "off-route" };
   if (kind === "stop") return { kind, index };
-  return kind === "arrived" || kind === "back" ? { kind } : { kind, index, metres };
+  return kind === "arrived" || kind === "back" || kind === "rejoin-track"
+    ? { kind }
+    : { kind, index, metres };
 }

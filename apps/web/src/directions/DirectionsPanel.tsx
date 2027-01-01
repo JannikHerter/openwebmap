@@ -1440,7 +1440,7 @@ export function DirectionsPanel() {
               ) : null}
               {/* a trip planned from elsewhere: Start guides from where the device is, not from
                   there (a simulated drive does start there). Beside Start, also while it sticks */}
-              {waypoints[0] && !waypoints[0].isMyLocation && !simulated ? (
+              {waypoints[0] && !waypoints[0].isMyLocation && !simulated && !following ? (
                 <span className="muted start-from-here">
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
