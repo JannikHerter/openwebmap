@@ -1,9 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import { joinTrips } from "../directions/track.ts";
+import { joinTrips, MAX_JUNCTIONS, MAX_TRACK_M } from "../directions/trackParts.ts";
 import { RoutingError, type ValhallaTrip } from "../directions/valhalla.ts";
-import { MAX_TRACK_M } from "../importer/gpx.ts";
 import { distanceM, type LngLat, lineLength, snapToLine } from "../lib/geo.ts";
-import { MAX_JUNCTIONS } from "./junctions.ts";
 
 /** A sign may be on the other side of a junction from the cycle lane. */
 const JUNCTION_TOLERANCE_M = 25;
