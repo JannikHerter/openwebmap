@@ -19,6 +19,7 @@ pub mod model;
 pub mod pack;
 pub mod rerank;
 pub mod search;
+mod sight;
 mod sort;
 pub mod text;
 mod town;

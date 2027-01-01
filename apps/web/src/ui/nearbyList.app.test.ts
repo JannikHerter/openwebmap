@@ -50,6 +50,33 @@ const nearby = (answer: (params: URLSearchParams) => Found[]): Routes => ({
 
 const names = ({ $$ }: App) => $$(".category .result-name").map((row) => row.textContent);
 
+test("the list and card name the weekday only for changes on another local day", async () => {
+  const pharmacy = (id: number, name: string, opening_hours: string) =>
+    place(id, name, [13.379 + id / 10000, 52.516], "amenity=pharmacy", { opening_hours });
+  const { $, $$ } = await openApp("/#map=16/52.516/13.379", {
+    // Saturday at 08:00 in Berlin, still Friday on the device.
+    now: "2027-01-09T07:00:00Z",
+    timeZone: "America/Los_Angeles",
+    routes: nearby(() => [
+      pharmacy(1, "Market Pharmacy", "Mo-Fr 09:00-18:00"),
+      pharmacy(2, "Park Pharmacy", "Mo-Sa 09:00-18:00; PH off"),
+      pharmacy(3, "Station Pharmacy", "Sa 07:00-02:00"),
+    ]),
+  });
+  await click(button("Pharmacies"));
+  await waitFor(() =>
+    expect($$(".category .result-open").map((line) => line.textContent)).toEqual([
+      "Closed · opens Mon at 9:00 AM",
+      "Closed · opens 9:00 AM",
+      "Open now · closes Sun at 2:00 AM",
+    ]),
+  );
+  await click(screen.getByText("Market Pharmacy"));
+  await waitFor(() =>
+    expect($(".place-card")?.textContent).toContain("Closed · opens Mon at 9:00 AM"),
+  );
+});
+
 test("open now: a list of closed shops looks further for an open one (Sunday)", async () => {
   // Sunday noon in Cologne: the 20 supermarkets within 1 km are closed, the one at the station
   // (2 km away, in the 3 km answer) is open

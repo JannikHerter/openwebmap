@@ -26,3 +26,66 @@
     width: 26px;
   }
 }
+
+/* Share the space above the trip bar between the speed display and the map buttons.
+   MapLibre's (i) takes 24px plus two 10px margins. */
+.view-navigating {
+  --credit-start: 10px;
+  --credit-end: var(--controls-space);
+}
+.view-navigating:where(:has(.nav-speed)) {
+  --credit-start: calc(20px + var(--nav-speed-size));
+}
+.view-navigating:where(:has(.speed-sign + .speedometer)) {
+  --credit-start: calc(28px + 2 * var(--nav-speed-size));
+}
+.view-navigating .maplibregl-ctrl-bottom-right {
+  margin-inline: var(--credit-start) var(--credit-end);
+  inset-block-end: var(--trip-inset, 90px);
+}
+.view-navigating .imagery-credit {
+  inset-inline: auto calc(var(--credit-end) + 44px);
+  inset-block-end: calc(var(--trip-inset, 90px) + 6px);
+  max-width: calc(100vw - var(--credit-start) - var(--credit-end) - 44px);
+  overflow-wrap: anywhere;
+  max-block-size: 12dvh;
+  overflow-y: auto;
+}
+.view-navigating .imagery-credit.scrollable {
+  pointer-events: auto;
+}
+
+/* Once opened the attribution needs its own row. */
+.view-navigating:has(.maplibregl-compact-show) .imagery-credit {
+  inset-block-end: calc(var(--trip-inset, 90px) + var(--attrib-h, 34px) + 4px);
+}
+.view-navigating .maplibregl-ctrl-attrib-inner {
+  max-height: 20dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* In landscape the turn and the vehicle use the first half and the centre.
+   On the narrowest screens both sit in separate rows above and below the credits. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .view-navigating {
+    --credit-end: 114px;
+    --credit-start: calc(50vw + 28px);
+  }
+  .view-navigating .imagery-credit {
+    max-block-size: 30dvh;
+  }
+  @media (max-width: 540px) {
+    .view-navigating {
+      --credit-start: 8px;
+      --credit-end: 0px;
+    }
+    /* The (i) stays at the top of the opened attribution. Keep it below the turn. */
+    .view-navigating .maplibregl-ctrl-attrib-inner {
+      max-height: 20px;
+    }
+    .view-navigating .imagery-credit {
+      max-block-size: 36px;
+    }
+  }
+}

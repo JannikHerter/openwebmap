@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { type Action, type AppState, routeRequestKey, type TransitPage } from "../state.tsx";
-import { optionsQuery, planTransit } from "./motis.ts";
+import { optionsQuery, planTransit, TransitError } from "./motis.ts";
 import { usesSharing } from "./preferences.ts";
 
 /**
@@ -19,7 +19,7 @@ export async function askPage(
   page: TransitPage,
   shared: boolean,
   signal: AbortSignal,
-): Promise<Action | undefined> {
+) {
   const { waypoints, transitTime, sharing, options } = state;
   const cursor = cursorsOf(state, shared)?.[page];
   const from = waypoints[0];
@@ -45,7 +45,12 @@ export async function askPage(
     cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
     page,
     sharing: shared ? "page" : undefined,
-  };
+  } satisfies Action;
+}
+
+/** When the second list is empty, the page it is still checking for shared vehicles. */
+export function sharedPage(sharing: AppState["sharing"]) {
+  return sharing?.behind?.find(({ page }) => sharing.cursors?.[page]);
 }
 
 /**
@@ -56,10 +61,7 @@ export async function askPage(
 export function useSharedPages(state: AppState, dispatch: (action: Action) => void): void {
   const { sharing, itineraries } = state;
   // (an object of its own for each time it was asked for: the next one starts after a failed one)
-  const asked =
-    sharing?.status === "ready" && !itineraries.some(usesSharing)
-      ? sharing.behind?.find(({ page }) => sharing.cursors?.[page])
-      : undefined;
+  const asked = sharing && !itineraries.some(usesSharing) ? sharedPage(sharing) : undefined;
   const trip = pagedTrip(state);
   const latest = useRef(state);
   latest.current = state;
@@ -67,11 +69,16 @@ export function useSharedPages(state: AppState, dispatch: (action: Action) => vo
     if (!asked || !trip) return;
     const { page } = asked;
     const controller = new AbortController();
-    const failed: Action = { type: "sharedPageFailed", page };
     askPage(latest.current, page, true, controller.signal)
-      .catch(() => undefined)
+      .catch(
+        (err): Action => ({
+          type: "sharedPageFailed",
+          page,
+          noRoute: err instanceof TransitError && err.noRoute,
+        }),
+      )
       .then((loaded) => {
-        if (!controller.signal.aborted) dispatch(loaded ?? failed);
+        if (!controller.signal.aborted) dispatch(loaded ?? { type: "sharedPageFailed", page });
       });
     return () => controller.abort();
   }, [asked, trip, dispatch]);

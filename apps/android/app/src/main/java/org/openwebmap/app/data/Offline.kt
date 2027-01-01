@@ -98,6 +98,9 @@ class OfflineStore(
     private val _download = MutableStateFlow<OfflineDownload?>(null)
     val download: StateFlow<OfflineDownload?> = _download.asStateFlow()
 
+    /** A stopped download can still be on screen until its error is dismissed. */
+    private fun runningId() = _download.value?.takeIf { it.problem == null }?.region?.id
+
     private val _begun = MutableStateFlow<Map<String, Long>>(emptyMap())
 
     /**
@@ -169,7 +172,7 @@ class OfflineStore(
      */
     @Synchronized
     private fun noteBegun() {
-        val running = _download.value?.takeIf { it.problem == null }?.region?.id
+        val running = runningId()
         val server = serverOf()
         // what was begun from this server, and from others
         val (here, elsewhere) = dir.listFiles().orEmpty()
@@ -294,7 +297,7 @@ class OfflineStore(
                 // another server was set
                 if (asked != listsAsked || server != serverOf()) return@launch
                 val wanted = offered.flatMap { r -> filesOf(r).map { part(it).name } }.toSet()
-                val running = _download.value?.region?.id
+                val running = runningId()
                 // only what was begun of this server's builds (another server's stays for its list)
                 deleteParts(
                     dir.listFiles().orEmpty().filter {

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefreshRoute } from "./directions/RefreshRoute.tsx";
+import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
 import { takeOverSearch } from "./first/handover.ts";
@@ -60,7 +60,7 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
-import { isMobile, SheetExpanded } from "./ui/layout.ts";
+import { isMobile, SheetExpanded, useIsMobile } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
@@ -274,11 +274,21 @@ function UrlSync() {
       // a phone the trip can't be changed beside a card: there the entry's own is the newer one.
       const { overTrip, waypoints, mode, options, transitTime } = snapshotOf(now);
       const sameTrip =
-        restored.overTrip || (restored.view === "directions" && entry?.under !== lastPage.current);
-      if (overTrip && sameTrip && !isMobile())
+        overTrip &&
+        (restored.overTrip ||
+          (restored.view === "directions" && entry?.under !== lastPage.current));
+      const startRequest = sameTrip ? now.startRequest : undefined;
+      if (sameTrip && !isMobile())
         restored = { ...restored, waypoints, mode, options, transitTime };
+      // On a phone only the shortcut's GPS fix can have arrived behind the card.
+      else if (startRequest && waypoints[0] && !restored.waypoints[0])
+        restored = { ...restored, waypoints: [waypoints[0], ...restored.waypoints.slice(1)] };
       lastPage.current = pageOf(before);
-      dispatch({ type: "restore", snapshot: restored });
+      dispatch({
+        type: "restore",
+        snapshot: restored,
+        startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -606,7 +616,9 @@ function PlaceView({ place, terminalPicker }: { place: Place; terminalPicker: Te
 function Panel({
   expanded,
   setExpanded,
+  sheetRef,
 }: {
+  sheetRef: React.Ref<HTMLElement>;
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
@@ -643,7 +655,7 @@ function Panel({
   if (view === "directions") {
     return (
       <>
-        <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+        <main ref={sheetRef} className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
           <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
             <button
               type="button"
@@ -772,6 +784,10 @@ export function App() {
   const [driving3d, setDriving3d] = useState(false);
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
+  // Options can raise the sheet into the live banner. Move just the banner there,
+  // leaving the viewer mounted and the measuring tool's own layout alone.
+  const [liveSheet, setLiveSheet] = useState<HTMLElement | null>(null);
+  const mobile = useIsMobile();
   const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -844,14 +860,20 @@ export function App() {
           </ErrorBoundary>
           <LayerStack />
           <RoutePopups />
-          <LiveViewer />
+          <LiveViewer sheet={liveSheet} />
           <TransferImport />
           <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
           {/* Start the requested trip before the panel asks for times for the other modes. */}
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
-          <Panel expanded={expanded} setExpanded={setExpanded} />
+          <RefreshRouteProvider>
+            <Panel
+              expanded={expanded}
+              setExpanded={setExpanded}
+              sheetRef={mobile && watchingLive && !measure ? setLiveSheet : null}
+            />
+          </RefreshRouteProvider>
           <UrlSync />
           <PreloadViews />
         </SheetExpanded.Provider>
