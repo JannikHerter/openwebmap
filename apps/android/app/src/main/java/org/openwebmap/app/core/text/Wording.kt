@@ -36,6 +36,7 @@ interface AppStrings {
     val routeEnd: String
     fun routeEndsShort(distance: String): String
     val closedAheadSpoken: String
+    val closureAheadSpoken: String
 
     /** "Part of this route is closed to cars at this time …", shown and spoken. */
     val routeTimeRestricted: String
@@ -54,6 +55,8 @@ interface AppStrings {
     /** "Were you at the bakery?" (web: `stopVisited`) */
     fun stopVisited(name: String): String
     fun trafficAhead(what: String, distance: String): String
+    fun roadClosedAhead(distance: String): String
+    fun roadClosedAheadOn(road: String, distance: String): String
     fun fasterRouteSpoken(minutes: Int): String
 
     /** "Near Aral." after a turn prompt (web: `landmarkSpoken`). */

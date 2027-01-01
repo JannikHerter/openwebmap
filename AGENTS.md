@@ -40,7 +40,8 @@ apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives s
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
-                         offsets; MOTIS has no street graph (ADR 0012). Also where designed
+                         offsets; MOTIS has no street graph (ADR 0012). replay/ (Rust, research, built in Docker:
+                         see its README) sends travellers through past days to compare ways to plan. Also where designed
                          Tours start and hikes by public transport (Stages of hiking routes).
 apps/archive             Records the traffic and realtime feeds for good (ADR 0031): asks the traffic and
                          transit services over the local network, writes data/archive. Never put

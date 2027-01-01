@@ -22,7 +22,7 @@ import {
   placesInside,
 } from "./inside.ts";
 import { OpenLine } from "./OpenLine.tsx";
-import { evaluateOpenStates, type OpenState } from "./openingHours.ts";
+import { evaluateOpenStates, type OpenState, placesWithHours } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 
 /** Places shown before "View all". */
@@ -79,17 +79,7 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
   useEffect(() => {
     let cancelled = false;
     let stop: (() => void) | undefined;
-    const items = inside.places
-      .filter((p) => p.tags?.opening_hours)
-      .map((p) => ({
-        id: p.id,
-        value: p.tags?.opening_hours ?? "",
-        lngLat: p.lngLat,
-        region: {
-          ...(p.country ? { country: p.country } : {}),
-          ...(p.state ? { state: p.state } : {}),
-        },
-      }));
+    const items = placesWithHours(inside.places);
     const refresh = () =>
       evaluateOpenStates(items)
         .then((states) => {

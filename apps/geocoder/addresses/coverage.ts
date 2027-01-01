@@ -13,6 +13,7 @@
  */
 import { createReadStream, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { mulberry32 } from "../eval/common.ts";
 import type { Address } from "./registers.ts";
 
 function arg(name: string): string | undefined {
@@ -29,18 +30,6 @@ const concurrency = Number(arg("--concurrency") ?? 4);
 const files = process.argv
   .slice(2)
   .filter((a, i, all) => a.endsWith(".jsonl") && !all[i - 1]?.startsWith("--"));
-
-/** mulberry32: a small seeded PRNG, so a sample can be drawn again. */
-function rng(s: number): () => number {
-  let a = s >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 async function sample(file: string, k: number, rand: () => number): Promise<Address[]> {
   const res: Address[] = [];
@@ -145,7 +134,7 @@ async function main() {
       .map((l) => JSON.parse(l) as Address);
   } else {
     all = [];
-    for (const f of files) all.push(...(await sample(f, perSource, rng(seed))));
+    for (const f of files) all.push(...(await sample(f, perSource, mulberry32(seed))));
     if (samplesFile)
       writeFileSync(samplesFile, `${all.map((a) => JSON.stringify(a)).join("\n")}\n`);
   }
@@ -160,7 +149,11 @@ async function main() {
     }),
   );
   const bySrc = new Map<string, Result[]>();
-  for (const r of results) bySrc.set(r.src, [...(bySrc.get(r.src) ?? []), r]);
+  for (const r of results) {
+    const group = bySrc.get(r.src);
+    if (group) group.push(r);
+    else bySrc.set(r.src, [r]);
+  }
   const pct = (n: number, d: number) => `${((100 * n) / d).toFixed(1)}`.padStart(5);
   console.log("source      n   covered  R@1    R@5");
   const rows: Record<string, { n: number; covered: number; r1: number; r5: number }> = {};

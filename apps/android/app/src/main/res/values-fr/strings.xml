@@ -116,6 +116,7 @@
     <string name="close">Fermer</string>
     <string name="closedAhead">Route fermée devant : nouvel itinéraire</string>
     <string name="closedAheadSpoken">La route devant est fermée. Nouvel itinéraire.</string>
+    <string name="closureAheadSpoken">Fermeture devant. Nouvel itinéraire.</string>
     <string name="closedNow">Fermé</string>
     <string name="legalNotice">Mentions légales</string>
     <string name="legalNoticePath">/fr/legal-notice</string>
@@ -495,6 +496,8 @@
     <string name="toRoute">Rejoignez l\'itinéraire sur la carte.</string>
     <string name="towards">direction %1$s</string>
     <string name="traffic">Trafic</string>
+    <string name="roadClosedAhead">Dans %1$s, la route est fermée.</string>
+    <string name="roadClosedAheadOn">Dans %1$s, la route est fermée : %2$s.</string>
     <string name="trafficAhead">Dans %1$s, info trafic : %2$s.</string>
     <string name="trafficDelay">%1$s min de plus à cause du trafic</string>
     <string name="trafficEventGone">Ce signalement est terminé ou n\'a pas pu être chargé.</string>

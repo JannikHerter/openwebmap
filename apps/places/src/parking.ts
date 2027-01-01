@@ -531,11 +531,18 @@ export class ParkingStore {
 
   /** How full a car park usually is, from the counts recorded so far. */
   typical(id: string): ParkingTypical | undefined {
+    if (!this.history) return undefined;
+    // City ids are city:<feed>.<local id>. The local part can itself contain dots.
     const site = id.startsWith("city:")
-      ? this.polls.flatMap((p) => p.current).find((c) => c.site.id === id)?.site
-      : [this.de, this.gent, this.vdl, this.nl].flat().find((s) => s.id === id);
+      ? this.polls
+          .find((p) => id.startsWith(`city:${p.source.id}.`))
+          ?.current.find((c) => c.site.id === id)?.site
+      : (this.de.find((s) => s.id === id) ??
+        this.gent.find((s) => s.id === id) ??
+        this.vdl.find((s) => s.id === id) ??
+        this.nl.find((s) => s.id === id));
     // (a car park the feeds have dropped is only asked for from an old card)
-    return this.history?.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
+    return this.history.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
   }
 
   /**
