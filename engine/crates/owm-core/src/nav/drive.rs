@@ -546,10 +546,8 @@ impl Drive {
         // the stops asked about, as far as this route goes to them next
         let asked = before.to_come().iter().take(before.held + before.maybe);
         self.on.maybe = asked.zip(self.on.to_come()).take_while(|(asked, next)| asked == next).count();
-        // (a gap before this route says nothing of a stop added with it)
-        if let Some(signal) = &mut self.signal {
-            signal.gap = None;
-        }
+        // (the time before this route says nothing of a stop added with it)
+        self.signal = None;
         self.from_here = from_here;
         // Asked from where the car is, it begins there: not at the nearest spot, which may be
         // on the way back beyond a stop when the car drove on away from it meanwhile.

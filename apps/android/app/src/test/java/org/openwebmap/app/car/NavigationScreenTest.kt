@@ -1,6 +1,8 @@
 package org.openwebmap.app.car
 
+import androidx.car.app.OnDoneCallback
 import androidx.car.app.model.Alert
+import androidx.car.app.model.AlertCallback
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
@@ -259,13 +261,21 @@ class NavigationScreenTest : CarTest() {
     fun `the car asks about a stop until the driver answers`() {
         val answers = mutableListOf<Boolean>()
         val stop = Place(id = "N8", name = "Bäckerei", lngLat = LngLat(6.95, 50.94))
-        val alert = questionAlert(carContext, 2, stop) { answers += it }
+        var refused = 0
+        val alert = questionAlert(carContext, 2, stop, { refused++ }) { answers += it }
         assertEquals("Were you at Bäckerei?", alert.title.toString())
         assertEquals(Alert.DURATION_SHOW_INDEFINITELY.toLong(), alert.durationMillis)
         assertEquals(listOf("Yes", "No"), alert.actions.map { it.title.toString() })
         alert.actions.forEach { it.click() }
         idle()
         assertEquals(listOf(true, false), answers)
+
+        // closed by the driver, or there was no map to show it over
+        for (reason in listOf(AlertCallback.REASON_USER_ACTION, AlertCallback.REASON_NOT_SUPPORTED)) {
+            alert.callbackDelegate!!.sendCancel(reason, object : OnDoneCallback {})
+        }
+        idle()
+        assertEquals(1, refused)
     }
 
     @Test
