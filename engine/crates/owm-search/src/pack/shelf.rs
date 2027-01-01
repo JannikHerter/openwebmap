@@ -7,13 +7,10 @@
 
 use std::any::{Any, TypeId};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::map::HashMap;
 use crate::sort::sort;
-
-/// Bytes of blocks (unpacked, before they are taken apart) that are kept.
-const KEPT: usize = 6 << 20;
 
 /// A section, where in it, and what was made of it.
 type Key = (&'static str, u64, TypeId);
@@ -34,10 +31,36 @@ pub struct Shelf {
 
 impl Shelf {
     pub fn get<T: 'static>(&self, section: &'static str, at: u64) -> Option<Rc<T>> {
+        self.with_size(section, at).map(|k| k.0)
+    }
+
+    /// … and the bytes of memory it takes.
+    pub fn with_size<T: 'static>(&self, section: &'static str, at: u64) -> Option<(Rc<T>, usize)> {
         let mut kept = self.kept.borrow_mut();
         let k = kept.get_mut(&(section, at, TypeId::of::<T>()))?;
         k.used = self.clock.get();
-        k.what.clone().downcast().ok()
+        Some((k.what.clone().downcast().ok()?, k.bytes))
+    }
+
+    /// Whether it is there. (Asking doesn't count as use.)
+    pub fn has<T: 'static>(&self, section: &'static str, at: u64) -> bool {
+        self.kept.borrow().contains_key(&(section, at, TypeId::of::<T>()))
+    }
+
+    #[cfg(feature = "write")]
+    pub fn memory(&self) -> usize {
+        self.bytes.get()
+    }
+
+    #[cfg(feature = "write")]
+    pub fn strays(&self) -> usize {
+        use super::{Header, Places};
+        let kept = self.kept.borrow();
+        let headers: Vec<&Header> = kept.values().filter_map(|k| k.what.downcast_ref()).collect();
+        let areas = kept.iter().filter(|(key, _)| key.0 == "areas");
+        let lists = areas.filter_map(|(_, k)| k.what.downcast_ref::<Places>());
+        let first = lists.filter_map(|places| places.first());
+        first.filter(|p| !headers.iter().any(|h| p.is_with(&h.addresses))).count()
     }
 
     pub fn put<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, bytes: usize) {
@@ -46,11 +69,11 @@ impl Shelf {
         self.bytes.set(self.bytes.get() + bytes - old.map_or(0, |o| o.bytes));
     }
 
-    /// Another search begins: drops what wasn't used for longest, if there is too much. (A search
-    /// that still runs has its own hold on what it uses.)
-    pub fn tidy(&self) {
+    /// Another search begins: drops what wasn't used for longest, if all takes more memory than `most`.
+    /// (A search that still runs has its own hold on what it uses.)
+    pub fn tidy(&self, most: usize) {
         self.clock.set(self.clock.get() + 1);
-        if self.bytes.get() <= KEPT {
+        if self.bytes.get() <= most {
             return;
         }
         let mut kept = self.kept.borrow_mut();
@@ -58,7 +81,7 @@ impl Shelf {
         sort(&mut old);
         old.dedup();
         for used in old {
-            if self.bytes.get() <= KEPT {
+            if self.bytes.get() <= most {
                 break;
             }
             kept.retain(|_, k| {
@@ -75,17 +98,20 @@ impl Shelf {
 mod tests {
     use super::*;
 
+    const KEPT: usize = 32 << 20;
+
     #[test]
     fn drops_what_was_not_used() {
         let s = Shelf::default();
         for at in 0..8 {
-            s.tidy();
+            s.tidy(KEPT);
             s.put("tree", at, Rc::new(at), KEPT / 8);
             assert_eq!(s.get::<u64>("tree", 0).as_deref(), Some(&0));
         }
         assert_eq!(s.kept.borrow().len(), 8);
         s.put("tree", 8, Rc::new(8u64), 1);
-        s.tidy();
+        assert!(s.has::<u64>("tree", 1) && !s.has::<u32>("tree", 1) && !s.has::<u64>("tree", 9));
+        s.tidy(KEPT);
         let there: Vec<u64> = (0..9).filter(|at| s.get::<u64>("tree", *at).is_some()).collect();
         assert_eq!(there, [0, 2, 3, 4, 5, 6, 7, 8]);
         assert_eq!(s.bytes.get(), KEPT / 8 * 7 + 1);

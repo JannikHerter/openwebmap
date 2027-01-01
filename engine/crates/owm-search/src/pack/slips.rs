@@ -213,6 +213,8 @@ pub mod write {
             let mut s = Slips { sheets: (list.len() * 3 / SIZE) as u32 + 1, list };
             while (0..s.sheets).any(|i| s.sheet(i).len() > SIZE) {
                 s.sheets += s.sheets / 64 + 1;
+                // (more sheets don't tell words apart that have the same letters without one)
+                assert!(s.sheets as usize <= s.list.len() + 64, "too many words that a slip makes the same");
             }
             s
         }

@@ -188,6 +188,15 @@ pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     Some(out)
 }
 
+/// Bytes that they take in memory, about.
+pub fn memory(list: &[Entry]) -> usize {
+    let texts = |e: &Entry| match &e.kind {
+        Kind::Leaf { to, .. } => e.key.len() + to.len(),
+        _ => e.key.len(),
+    };
+    list.iter().map(|e| size_of::<Entry>() + texts(e)).sum()
+}
+
 #[cfg(feature = "write")]
 pub fn write_entries(out: &mut Vec<u8>, list: &[Entry], mut before: u64) {
     owm_store::put_varint(out, list.len() as u64);
@@ -245,6 +254,11 @@ impl Page {
         Some(Page { above: list()?, entries: list()? })
     }
 
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        memory(&self.above) + memory(&self.entries)
+    }
+
     #[cfg(feature = "write")]
     pub fn write(&self) -> Vec<u8> {
         let mut out = Vec::new();
@@ -290,6 +304,11 @@ impl Pages {
         let lengths = out.len();
         self.0.iter().for_each(|(_, link)| owm_store::put_varint(out, link.len as u64));
         lengths
+    }
+
+    /// Where the last page ends.
+    pub fn end(&self) -> u64 {
+        self.0.last().map_or(0, |(_, l)| l.at + l.len as u64)
     }
 
     /// The page a key is on, if there is one that may have it.
@@ -653,8 +672,9 @@ pub mod write {
             }
             let size = self.shape.part;
             if pairs.len() > size {
-                let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2).to_radians().cos();
-                let wide = (b[2] as f64 - b[0] as f64) * middle > b[3] as f64 - b[1] as f64;
+                let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2);
+                let across = (b[2] as f64 - b[0] as f64) * crate::angle::cos(middle.to_radians());
+                let wide = across > b[3] as f64 - b[1] as f64;
                 pairs.sort_unstable_by_key(|p| {
                     let (lon, lat) = (self.at)(p.1);
                     (if wide { lon } else { lat }, *p)

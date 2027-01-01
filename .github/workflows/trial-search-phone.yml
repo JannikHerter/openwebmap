@@ -1,0 +1,31 @@
+name: Trial - the phone test's module and pieces
+on: { push: { branches: [t3/trial-search-phone] } }
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 20 }
+  prepare:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}", PIECES: "${{ github.workspace }}/pieces" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with: { node-version: 24 }
+      - run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          cd engine/tools/search-module && cargo build -q --profile wasm --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/wasm/search_module.wasm "$GITHUB_WORKSPACE/trial/phone/search.wasm"
+          stat -c "%s %n" "$GITHUB_WORKSPACE/trial/phone/search.wasm"
+      - name: The pieces of the pack that the questions need
+        run: time WARM=1 node trial/phone/node.mjs; du -sh pieces; ls pieces | wc -l
+        shell: bash -eo pipefail {0}
+      - name: The whole test once, in Node
+        run: node trial/phone/node.mjs trial/phone/runner.json 1 start,pasted,fast,slow && node trial/phone/report.mjs trial/phone/runner.json; du -sh pieces
+        shell: bash -eo pipefail {0}
+      - run: tar -C pieces -cf pieces.tar .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: phone, path: "pieces.tar\ntrial/phone/search.wasm\ntrial/phone/runner.json", compression-level: 0, retention-days: 30 }

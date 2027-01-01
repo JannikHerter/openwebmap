@@ -22,18 +22,27 @@
 //!   ("1974. Sokak", "641/1 Sk."): that number is no house number and no postcode.
 //! - `quarters`: words behind the name of a quarter in an address ("Fener Mah."): a street through
 //!   several quarters has one of them in the index, so its houses are asked for theirs.
+//! - `letters`: the letters of a canton or the country that people and the post write behind a town, and the
+//!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
+//!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
+//! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
+//!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
+//!   village's municipality counts as its address's town. (Not Denmark's: "Roskilde Kommune" is no name
+//!   people type. Towns that are a district of their own, such as Linz, have a lower level: not known here.)
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use serde_json::Value;
 
 use crate::json;
+use crate::map::{HashMap, HashSet};
 use crate::model::{Meta, Names};
+use crate::sorted::Sorted;
 use crate::text;
 
 const TABLE: &str = include_str!("countries.json");
@@ -51,6 +60,8 @@ struct Country {
     flats: Vec<String>,
     numbered: Vec<String>,
     quarters: Vec<String>,
+    municipality: Option<u8>,
+    letters: Vec<String>,
 }
 
 impl Country {
@@ -69,6 +80,8 @@ impl Country {
             flats: list("flats"),
             numbered: list("numbered"),
             quarters: list("quarters"),
+            municipality: row["municipality"].as_f64().map(|level| level as u8),
+            letters: list("letters"),
         }
     }
 }
@@ -78,12 +91,12 @@ pub(crate) fn texts(list: &Value) -> Vec<String> {
     list.as_array().into_iter().flatten().filter_map(|v| Some(v.as_str()?.to_string())).collect()
 }
 
-fn table() -> &'static BTreeMap<String, Country> {
-    static T: OnceLock<BTreeMap<String, Country>> = OnceLock::new();
+fn table() -> &'static Sorted<Country> {
+    static T: OnceLock<Sorted<Country>> = OnceLock::new();
     T.get_or_init(|| {
         let table: Value = json::read(TABLE).unwrap_or_default();
         let rows = table.as_object().into_iter().flatten();
-        crate::sort::map(rows.map(|(cc, row)| (cc.clone(), Country::new(row))))
+        rows.map(|(cc, row)| (cc.clone(), Country::new(row))).collect()
     })
 }
 
@@ -92,35 +105,75 @@ fn table() -> &'static BTreeMap<String, Country> {
 pub struct Words {
     pub words: Vec<String>,
     pub seps: Vec<char>,
+    // Only allocated if a number part differs before German folding ("13-AE" vs "13-A").
+    number_words: Option<Vec<String>>,
 }
 
 impl Words {
     pub fn new(raw: &str) -> Words {
-        let folded = text::fold(raw);
-        let words = text::words_folded(&folded, false);
-        let mut seps = Vec::with_capacity(words.len());
+        let folded = text::fold_letters(raw);
+        let mut out = Words::default();
         let mut at = 0;
-        for w in &words {
-            let start = folded[at..].find(w.as_str()).map(|i| at + i).unwrap_or(at);
+        for w in text::words_folded(&folded, false) {
+            let start = text::find(&folded[at..], &w).map(|i| at + i).unwrap_or(at);
             let gap = &folded[at..start];
-            seps.push([',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' '));
+            let mut sep = [',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' ');
             // ("ul. Długa": a dot and a space separate words like a space does)
-            if seps.last() != Some(&',') && gap.chars().any(char::is_whitespace) {
-                *seps.last_mut().unwrap() = ' ';
+            if sep != ',' && gap.chars().any(char::is_whitespace) {
+                sep = ' ';
             }
             at = start + w.len();
+            // The same word can be the addition in "5-Koeln" or the town "Köln".
+            if w.contains('e') {
+                let name = text::german_digraphs(&w);
+                let number = name != w
+                    && (w.starts_with(|c: char| c.is_ascii_digit())
+                        || (matches!(sep, '-' | '/') && out.words.last().is_some_and(|s| is_hn_word(s))));
+                out.push(name, sep, number.then_some(w));
+            } else {
+                out.push(w, sep, None);
+            }
         }
-        Words { words, seps }
+        out
+    }
+
+    pub(crate) fn spaced(words: Vec<String>) -> Self {
+        Words { seps: vec![' '; words.len()], words, ..Default::default() }
+    }
+
+    pub(crate) fn number_words(&self) -> &[String] {
+        self.number_words.as_deref().unwrap_or(&self.words)
+    }
+
+    pub(crate) fn push(&mut self, word: String, sep: char, number: Option<String>) {
+        if let Some(number) = number {
+            self.number_words.get_or_insert_with(|| self.words.clone()).push(number);
+        } else if let Some(numbers) = &mut self.number_words {
+            numbers.push(word.clone());
+        }
+        self.words.push(word);
+        self.seps.push(sep);
+    }
+
+    fn join_last(&mut self, w: &str) {
+        self.words.last_mut().unwrap().push_str(w);
+        if let Some(numbers) = &mut self.number_words {
+            numbers.last_mut().unwrap().push_str(w);
+        }
+    }
+
+    /// Keep a word's spelling with it when a rewrite drops or inserts other words.
+    pub(crate) fn push_from(&mut self, q: &Words, i: usize) {
+        let number = q.number_words.as_ref().map(|words| words[i].clone());
+        self.push(q.words[i].clone(), q.seps[i], number);
     }
 
     pub fn truncate(&mut self, n: usize) {
         self.words.truncate(n);
         self.seps.truncate(n);
-    }
-
-    fn push(&mut self, word: String, sep: char) {
-        self.words.push(word);
-        self.seps.push(sep);
+        if let Some(numbers) = &mut self.number_words {
+            numbers.truncate(n);
+        }
     }
 }
 
@@ -231,8 +284,9 @@ pub struct Rules {
     flats: Vec<String>,
     numbered: HashSet<String>,
     quarters: HashSet<String>,
+    letters: HashMap<String, Vec<String>>,
     /// `country_words`
-    countries: BTreeMap<String, String>,
+    countries: Sorted<String>,
 }
 
 /// A query rewritten for a second search: its words, and other ways to write some of them.
@@ -268,6 +322,9 @@ impl Rules {
             r.flats.extend(c.flats.iter().cloned());
             r.numbered.extend(c.numbered.iter().map(fold));
             r.quarters.extend(c.quarters.iter().map(fold));
+            for (letters, word) in c.letters.iter().filter_map(|l| l.split_once(' ')) {
+                r.letters.entry(text::fold(letters)).or_default().push(text::fold(word));
+            }
             let omit: Vec<String> = c.omit.iter().map(fold).collect();
             r.omit.extend(omit.iter().cloned());
             for group in c.kinds.iter().chain(&c.same) {
@@ -290,7 +347,7 @@ impl Rules {
         r
     }
 
-    pub fn with_country_words(self, countries: BTreeMap<String, String>) -> Rules {
+    pub fn with_country_words(self, countries: Sorted<String>) -> Rules {
         Rules { countries, ..self }
     }
 
@@ -378,6 +435,11 @@ impl Rules {
         out
     }
 
+    /// Whether a word only says that something is a street ("ulica", "Street"), and names may lack it.
+    pub fn is_street_word(&self, w: &str) -> bool {
+        self.omit.contains(w)
+    }
+
     /// "бл" of "бл. 62": part of the house number.
     pub fn is_block(&self, w: &str) -> bool {
         self.blocks.contains(w)
@@ -401,9 +463,14 @@ impl Rules {
     fn rewrites_in(&self, typed: &Words, q: &Words, country: Option<String>, out: &mut Vec<Rewrite>) {
         let same = |w: &Words| -> Vec<(String, Vec<String>)> {
             let mut out: Vec<(String, Vec<String>)> = Vec::new();
-            for x in &w.words {
-                if let Some(o) = self.same.get(x).filter(|_| !out.iter().any(|(y, _)| y == x)) {
-                    out.push((x.clone(), o.clone()));
+            for (i, x) in w.words.iter().enumerate() {
+                let mut others = self.same.get(x).cloned().unwrap_or_default();
+                // (behind a town: not "AG Weser" or "Hauptstrasse 10 ge")
+                if i > 0 && w.words[i - 1].chars().all(char::is_alphabetic) {
+                    others.extend(self.letters.get(x).into_iter().flatten().cloned());
+                }
+                if !others.is_empty() && !out.iter().any(|(y, _)| y == x) {
+                    out.push((x.clone(), others));
                 }
             }
             out
@@ -428,8 +495,8 @@ impl Rules {
             let plain = self.without_extras(q, whole);
             add(plain.clone(), whole, Vec::new(), None);
             let mut short = Words::default();
-            for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
-                short.push(w.clone(), *s);
+            for i in (0..plain.words.len()).filter(|&i| !self.omit.contains(&plain.words[i])) {
+                short.push_from(&plain, i);
             }
             let short = Some(short).filter(|s| has_name(&s.words));
             if let Some(short) = &short {
@@ -438,9 +505,10 @@ impl Rules {
             let mut glued = Words::default();
             for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
                 let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
-                match glued.words.last_mut() {
-                    Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
-                    _ => glued.push(w.clone(), *s),
+                if before && *s == ' ' && self.glued.contains(w) {
+                    glued.join_last(w);
+                } else {
+                    glued.push_from(&plain, i);
                 }
             }
             add(glued, whole, Vec::new(), None);
@@ -469,7 +537,7 @@ impl Rules {
         }
         let mut rest = Words::default();
         for i in (0..q.words.len()).filter(|i| !(at..=end).contains(i)) {
-            rest.push(q.words[i].clone(), q.seps[i]);
+            rest.push_from(q, i);
         }
         (at < end && !rest.words.is_empty()).then(|| (rest, q.words[at..end].to_vec()))
     }
@@ -495,7 +563,7 @@ impl Rules {
         };
         let mut rest = Words::default();
         for i in (0..q.words.len()).filter(|i| !town.contains(i)) {
-            rest.push(q.words[i].clone(), q.seps[i]);
+            rest.push_from(q, i);
         }
         let street = (0..q.words.len()).filter(|i| !town.contains(i) && !(at..at + n).contains(i));
         let street: Vec<String> = street.map(|i| q.words[i].clone()).collect();
@@ -508,17 +576,17 @@ impl Rules {
     fn without_extras(&self, q: &Words, whole: bool) -> Words {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
-        for (x, s) in q.words.iter().zip(&q.seps) {
+        for (i, (x, s)) in q.words.iter().zip(&q.seps).enumerate() {
             if matches!(s, '.' | '-' | '/')
                 && let Some(last) = w.words.last()
             {
                 let one = format!("{last}{x}");
                 if one == "sn" || NUMBER_WORDS.contains(&one.as_str()) || self.same.contains_key(&one) {
-                    *w.words.last_mut().unwrap() = one;
+                    w.join_last(x);
                     continue;
                 }
             }
-            w.push(x.clone(), *s);
+            w.push_from(q, i);
         }
         let digit = |x: &str| x.starts_with(|c: char| c.is_ascii_digit());
         let pcs = self.postcodes(&w);
@@ -570,9 +638,9 @@ impl Rules {
             i += 1;
         }
         let mut out = Words::default();
-        for (i, (x, s)) in w.words.into_iter().zip(w.seps).enumerate() {
-            if keep[i] {
-                out.push(x, s);
+        for (i, keep) in keep.into_iter().enumerate() {
+            if keep {
+                out.push_from(&w, i);
             }
         }
         out
@@ -605,13 +673,13 @@ pub fn rows(codes: &BTreeSet<String>) -> String {
 pub fn indexed_names(meta: &Meta, cc: &str, names: &Names) -> Names {
     let more = |l: &String| meta.place_languages.contains(l) && !meta.languages.contains(l);
     let indexed = names.iter().filter(|(l, _)| !more(l) || languages(cc).contains(l));
-    crate::sort::map(indexed.map(|(l, n)| (l.clone(), n.clone())))
+    indexed.map(|(l, n)| (l.clone(), n.clone())).collect()
 }
 
 /// The other names of the index's countries, folded, and their codes: "almanya" → "de".
-pub fn country_words(meta: &Meta) -> BTreeMap<String, String> {
+pub fn country_words(meta: &Meta) -> Sorted<String> {
     let mut indexed = HashSet::new();
-    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    let mut out: HashMap<String, String> = HashMap::new();
     let mut unclear = HashSet::new();
     let key = |n: &String| text::words(n).join(" ");
     let countries = || meta.country_codes.iter().filter_map(|cc| Some((cc, meta.countries.get(cc)?)));
@@ -628,8 +696,7 @@ pub fn country_words(meta: &Meta) -> BTreeMap<String, String> {
             }
         }
     }
-    out.retain(|n, _| !unclear.contains(n));
-    out
+    out.into_iter().filter(|(n, _)| !unclear.contains(n)).collect()
 }
 
 /// The languages spoken there, besides the local names' own.
@@ -640,6 +707,11 @@ pub fn languages(cc: &str) -> &'static [String] {
 /// Houses there have two numbers, "1234/12", and either is used alone (Czechia, Slovakia).
 pub fn two_numbers(cc: &str) -> bool {
     table().get(cc).is_some_and(|c| c.two_numbers)
+}
+
+/// The `admin_level` of the country's municipalities, if the table has it.
+pub fn municipality(cc: &str) -> Option<u8> {
+    table().get(cc).and_then(|c| c.municipality)
 }
 
 #[cfg(test)]
@@ -654,7 +726,7 @@ mod tests {
     /// `Country::new` leaves out what it doesn't know: a slip in the table would go unseen.
     #[test]
     fn the_table_has_only_known_fields() {
-        const LISTS: [&str; 10] = [
+        const LISTS: [&str; 11] = [
             "postcodes",
             "languages",
             "omit",
@@ -665,6 +737,7 @@ mod tests {
             "flats",
             "numbered",
             "quarters",
+            "letters",
         ];
         let table: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(TABLE).unwrap();
         assert_eq!(table.len(), super::table().len());
@@ -674,6 +747,7 @@ mod tests {
                 let good = match name.as_str() {
                     "address" => v.is_string(),
                     "two_numbers" => v.is_boolean(),
+                    "municipality" => v.as_u64().is_some_and(|level| (2..=11).contains(&level)),
                     n => LISTS.contains(&n) && v.as_array().is_some_and(|l| l.iter().all(Value::is_string)),
                 };
                 assert!(good, "{cc}: {name}");
@@ -865,6 +939,21 @@ mod tests {
             ("bd".into(), vec!["boulevard".into(), "bvd".into(), "bld".into(), "blvd".into()])
         );
         assert_eq!(r[0].same[1], ("st".into(), vec!["saint".into()]));
+    }
+
+    #[test]
+    fn letters_behind_a_town() {
+        let same = |q: &str| {
+            Rules::of(&["ch", "li", "lu"]).rewrites(&Words::new(q)).into_iter().next().map(|r| r.same)
+        };
+        let of = |letters: &str, word: &str| Some(vec![(letters.to_string(), vec![word.to_string()])]);
+        assert_eq!(same("Hauptstrasse 10 Reinach AG"), of("ag", "aargau"));
+        assert_eq!(same("Hauptstrasse 10, 5734 Reinach (AG)"), of("ag", "aargau"));
+        assert_eq!(same("Oxnerweg 15 Mauren FL"), of("fl", "liechtenstein"));
+        // at the start, behind a number, and the canton's name, which has no other way to write it
+        for q in ["AG Weser", "Hauptstrasse 10 ge", "Hauptstrasse 10 Luzern"] {
+            assert_eq!(same(q), None, "{q}");
+        }
     }
 
     #[test]

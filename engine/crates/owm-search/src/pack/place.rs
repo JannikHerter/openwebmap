@@ -7,14 +7,16 @@
 //! ```
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
+use super::TEXT;
 use super::houses::IN_SHEET;
+use crate::map::HashMap;
 use crate::model::{self, Doc, Info, Names};
+use crate::sort::sort;
 use crate::text;
 
 /// Coordinates are stored in steps of 1e-6° (11 cm), the ranking counts in 1e-7°.
@@ -54,13 +56,19 @@ const ASKED: usize = 16;
 #[derive(Debug, Default)]
 struct PartOf {
     names: Keyed,
+    /// further words of addresses, folded by the writer (a second time could change them: "Zoeendaal",
+    /// "zoendaal", "zondaal")
+    folded: bool,
     /// as `text::words` makes them
     words: OnceCell<Vec<String>>,
 }
 
 impl PartOf {
     fn words(&self) -> &[String] {
-        self.words.get_or_init(|| words_of(&self.names))
+        self.words.get_or_init(|| match self.folded {
+            true => self.names.iter().flat_map(|(_, n)| text::words_folded(n, true)).collect(),
+            false => words_of(&self.names),
+        })
     }
 }
 
@@ -76,9 +84,36 @@ struct Address {
 }
 
 /// Names by the number of their key in `Shared`.
-type Keyed = Vec<(u32, String)>;
+pub(crate) type Keyed = Vec<(u32, String)>;
+
+/// Bytes that names take in memory, about, with their words when somebody asks for those: each has a
+/// string, and most are longer than the space that is left for one letter here.
+pub(crate) fn names_memory(names: &Keyed) -> usize {
+    names.iter().map(|(_, n)| size_of::<(u32, String)>() + 8 * n.len()).sum()
+}
+
+/// The same of a list of words, or other texts.
+pub fn texts_memory(list: &[String]) -> usize {
+    list.iter().map(|t| size_of::<String>() + t.len()).sum()
+}
+
+/// … of the places of a block, with their two lists and the table by id, without their addresses.
+pub fn places_memory(places: &[Rc<Place>]) -> usize {
+    places.iter().map(|p| 64 + p.memory()).sum()
+}
+
+/// … and their addresses, if no other block has these.
+pub fn addresses_memory(places: &[Rc<Place>]) -> usize {
+    places.first().map_or(0, |p| p.table.memory())
+}
 
 impl Addresses {
+    /// Bytes it takes in memory, about, also for the words asked for.
+    pub fn memory(&self) -> usize {
+        let parts = self.parts.iter().map(|p| size_of::<PartOf>() + names_memory(&p.names));
+        parts.chain(self.list.iter().map(|a| size_of::<Address>() + ASKED + 8 * a.postcode.len())).sum()
+    }
+
     fn part(&self, i: u32) -> Option<&PartOf> {
         self.parts.get((i as usize).checked_sub(1)?)
     }
@@ -187,6 +222,23 @@ struct Words {
 }
 
 impl Place {
+    /// Bytes it takes in memory, about, without its addresses.
+    pub fn memory(&self) -> usize {
+        size_of::<Place>()
+            + names_memory(&self.names)
+            + self.number.as_ref().map_or(0, String::len)
+            + self.street.as_ref().map_or(0, names_memory)
+            // (nobody asks for the words of these)
+            + self.extra.iter().map(|(_, v)| size_of::<(u32, String)>() + v.len()).sum::<usize>()
+            + self.points.len() * size_of::<[f32; 2]>()
+    }
+
+    /// Its address is in this table.
+    #[cfg(feature = "write")]
+    pub(super) fn is_with(&self, table: &Rc<Addresses>) -> bool {
+        Rc::ptr_eq(&self.table, table)
+    }
+
     fn words(&self) -> &Words {
         self.words.get_or_init(|| Words {
             name: words_of(&self.names),
@@ -210,12 +262,19 @@ impl Place {
 
     /// The word is within `max` edits a word of its address.
     pub fn addressed_about(&self, word: &str, max: u8) -> bool {
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
         let fits = |w: &String| about(word, w, max, false).is_some();
         self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
     }
 
-    /// A word of its address is this one, or starts with it.
+    /// A word of its address is this one, or starts with it. (One without a name and a number is shown
+    /// with its address, but no word finds it.)
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
         self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
@@ -224,13 +283,6 @@ impl Place {
     /// (`has_details`). `None` if the pack is damaged.
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
         let (k, v) = shared.kv(self.doc.kv)?;
-        let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
-            let mut out = Names::new();
-            for (k, n) in list {
-                out.insert(keys.get(*k as usize)?.clone(), n.clone());
-            }
-            Some(out)
-        };
         let address = self.table.list.get(self.address as usize)?;
         let mut a = [0; 5];
         let mut terms = shared.country_terms.get(address.country as usize)?.clone();
@@ -240,6 +292,11 @@ impl Place {
                 terms.extend(p.names.iter().map(|(_, n)| text::norm_phrase(n)));
             }
         }
+        // (as in the server's `terms.bin`)
+        sort(&mut terms);
+        terms.dedup();
+        let further = self.table.part(address.parts[5]).and_then(|p| p.names.first());
+        terms.extend(further.iter().flat_map(|(_, n)| n.split('\n').skip(1)).map(str::to_string));
         let postcode = Some(address.postcode.clone()).filter(|p| !p.is_empty());
         Some(Info {
             n: names(&self.names, &shared.name_keys)?,
@@ -271,7 +328,7 @@ impl Place {
 #[derive(Default)]
 pub struct Parts {
     names: Vec<Names>,
-    numbers: BTreeMap<Names, u32>,
+    numbers: HashMap<Names, u32>,
 }
 
 impl Parts {
@@ -365,7 +422,7 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
 
 /// Memory that the strings of one block may take which repeat another one or its beginning: a
 /// damaged block could do that with a long one for a byte or two each time. (A good one's take about
-/// ten times its bytes. The shelf counts bytes, so all that it keeps has a limit too.)
+/// ten times its bytes. What it takes in the end is counted: `memory`.)
 pub(crate) fn room(bytes: usize) -> usize {
     bytes.saturating_mul(64).min(16 << 20)
 }
@@ -384,17 +441,12 @@ pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Opti
     Some(s)
 }
 
-pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
-    let mut out = Names::new();
-    for _ in 0..r.count()? {
-        let k = keys.get(r.count()?)?.clone();
-        out.insert(k, string(r)?);
-    }
-    Some(out)
+pub(crate) fn names(list: &Keyed, keys: &[String]) -> Option<Names> {
+    list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
-fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+pub(crate) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
     let mut out = Vec::new();
     for _ in 0..r.count()? {
         let k = r.count()?;
@@ -410,7 +462,7 @@ fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
 pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     let mut out = Addresses { country_words: shared.country_words.clone(), ..Addresses::default() };
     for _ in 0..r.count()? {
-        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, words: OnceCell::new() });
+        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, ..PartOf::default() });
     }
     for _ in 0..r.count()? {
         let country = r.count()?.try_into().ok()?;
@@ -420,6 +472,9 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
             if *p as usize > out.parts.len() {
                 return None;
             }
+        }
+        if let Some(further) = (parts[5] as usize).checked_sub(1) {
+            out.parts[further].folded = true;
         }
         out.list.push(Address { parts, postcode: string(r)?, country, ..Address::default() });
     }
@@ -451,6 +506,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     let has = r.take(n)?;
     let kinds = r.take(n)?;
+    let marks = r.take(n)?;
     let mut columns = |n: usize| -> Option<Vec<u32>> {
         (0..n).map(|_| r.varint().and_then(|v| v.try_into().ok())).collect()
     };
@@ -474,7 +530,7 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
             kv: kv[i],
             country,
             kind: kinds[i] & 15,
-            flags: kinds[i] >> 4,
+            flags: kinds[i] >> 4 | marks[i] << 4,
         };
         let id = first_id.checked_add(ids[i])?;
         let primary = has[i] & PRIMARY != 0;
@@ -498,7 +554,9 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     // (the number after the last one says that it stands here)
     for p in out.iter_mut().filter(|p| p.doc.kv as usize == shared.kv.len()) {
-        p.doc.kv += shared.rare.number(&string(r)?)?;
+        // (they stay as long as the pack is open: a search that ends doesn't free them)
+        let kv = string(r).filter(|kv| kv.len() <= TEXT)?;
+        p.doc.kv += shared.rare.number(&kv)?;
     }
     for p in &mut out {
         p.names = keyed(r, shared.name_keys.len())?;
@@ -565,6 +623,21 @@ pub mod write {
         /// further words that the place is found by and that no answer shows, with spaces
         /// between them
         pub more: String,
+        /// the towns it names besides its parts (a village's municipality): folded, in the order in which
+        /// the ranking takes them out of the query. No answer shows them either.
+        pub around: Vec<String>,
+    }
+
+    impl FullAddress {
+        /// `more` and `around` as they stand in the table of parts: a line each.
+        pub fn further(&self) -> String {
+            let mut out = self.more.clone();
+            for town in &self.around {
+                out.push('\n');
+                out.push_str(town);
+            }
+            out
+        }
     }
 
     /// A string without what it begins with like `last`.
@@ -623,7 +696,8 @@ pub mod write {
             }
             let mut parts = [0; 6];
             // (any key does: `info` leaves these out)
-            let more = Names::from_iter((!a.more.is_empty()).then(|| ("default".into(), a.more.clone())));
+            let more = Some(a.further()).filter(|s| !s.is_empty());
+            let more = Names::from_iter(more.map(|s| ("default".into(), s)));
             for (i, p) in a.parts.iter().chain([&more]).enumerate().filter(|(_, p)| !p.is_empty()) {
                 parts[i] = *self.part_ids.entry(p.clone()).or_insert_with(|| {
                     self.parts.push(p.clone());
@@ -685,7 +759,9 @@ pub mod write {
             }
             out.push(has);
         }
+        // (four of the flags stand with the kind, the rarer ones apart: that column packs to nothing)
         out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+        out.extend(all().map(|p| p.doc.flags >> 4));
         borders.push(out.len());
         for (id, ..) in places {
             put_varint(out, *id as u64);
@@ -763,7 +839,7 @@ mod tests {
 
     #[test]
     fn addresses_know_their_words_however_many_are_asked_for() {
-        let part = |n: String| PartOf { names: vec![(0, n)], words: OnceCell::new() };
+        let part = |n: String| PartOf { names: vec![(0, n)], ..PartOf::default() };
         let address =
             |i: u32| Address { parts: [i, 0, 0, 0, 0, 0], postcode: format!("10{i}"), ..Address::default() };
         let table = Addresses {

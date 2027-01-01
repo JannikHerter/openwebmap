@@ -13,7 +13,7 @@ use owm_search::pack::details::{self, IN_BLOCK};
 use owm_search::pack::houses::Sheet;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, put_places};
-use owm_search::pack::place::{Parts, Rare, Shared, addresses, places};
+use owm_search::pack::place::{self, Parts, Place, Rare, Shared, addresses, places};
 use owm_search::pack::slips;
 use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
 use owm_search::pack::tree::{self, Branch, Entry, Page, Pages};
@@ -44,6 +44,7 @@ fn sources() -> Vec<Source> {
         postcode: pc.map(str::to_string),
         country: 0,
         more: if pc.is_some() { "minett sud".into() } else { String::new() },
+        around: if pc.is_some() { vec!["zolver".into(), "bieles".into(), "lu".into()] } else { Vec::new() },
     };
     vec![
         Source {
@@ -131,7 +132,9 @@ fn places_come_back_as_they_were() {
             (a, b) => assert_eq!(a, b),
         }
     }
-    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, ["4001", "esch sur alzette", "lu", "luxemburg"]);
+    // (then the towns besides its parts, one of them called like the country's code)
+    let terms = ["4001", "esch sur alzette", "lu", "luxemburg", "zolver", "bieles", "lu"];
+    assert_eq!(back[0].info(&shared, &mut parts).unwrap().r, terms);
     // found by its names, in one word too, and by its address
     assert!(
         back[0].named("eglise", false)
@@ -141,6 +144,7 @@ fn places_come_back_as_they_were() {
     assert!(back[0].addressed("esch", false) && back[0].addressed("4001", false));
     // … and by words that no answer shows
     assert!(back[0].addressed("minett", false) && back[0].addressed("sud", false));
+    assert!(back[0].addressed("zolver", false) && !back[1].addressed("zolver", false));
     // ("ue" is folded to "u", as in "Muenchen")
     assert!(back[1].addressed("grandru", false) && !back[1].named("grandru", true));
 }
@@ -165,11 +169,15 @@ fn further_tags_are_found_by_a_places_number() {
     let blocks = [0, 1, 2].map(block);
     let sizes = [0, 1, 2].map(|i| blocks[i].len() as u32);
     let list = details::write::list(&sizes);
-    let link = |number| details::link(&list, Link { at: 1000, len: 50 }, number);
     let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
+    let end = 1050 + (first + last) as u64;
+    let link_to = |number, end| details::link(&list, Link { at: 1000, len: 50 }, number, end);
+    let link = |number| link_to(number, end);
     assert_eq!(link(31), Some(Link { at: 1050, len: first }));
     assert_eq!((link(32), link(96)), (None, None));
     assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last }));
+    // (the last one reaches into the next area)
+    assert!(link_to(31, end - 1).is_some() && link_to(64, end - 1).is_none());
     for (number, tags) in &places {
         let block = &blocks[(number / IN_BLOCK) as usize];
         let mut found = details::tags(block, *number, &shared).unwrap();
@@ -184,7 +192,7 @@ fn further_tags_are_found_by_a_places_number() {
                 let mut b = block.clone();
                 b[i] = v;
                 for b in [&b[..], &b[..i]] {
-                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70));
+                    let _ = (details::tags(b, 31, &shared), details::link(b, Link::default(), 70, 1 << 40));
                 }
             }
         }
@@ -250,7 +258,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         let table = addresses(&mut r, &shared)?;
         places(&mut r, &shared, 100, &table)
     };
-    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, ..Area::default() };
+    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, end: 1 << 40, ..Area::default() };
     let house = |n: u64| SourceHouse {
         house: House {
             lon: 61_000_000,
@@ -312,10 +320,14 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         (
             "links of details",
             details::write::list(&[9, 0]),
-            Box::new(|b| details::link(b, Link::default(), 5).is_some()),
+            Box::new(|b| details::link(b, Link::default(), 5, 1 << 40).is_some()),
         ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
-        ("points", vec![2, 0, 2, 2, 1, 2, 2], Box::new(|b| area::points(b, &small).is_some())),
+        (
+            "points",
+            vec![2, 0, 2, 2, 1, 2, 2, 1, 1, 2, 2],
+            Box::new(|b| area::PlacePoints::parse(b, &small).is_some()),
+        ),
         ("places", block(&shared, &sources), Box::new(|b| places_of(b).is_some())),
         (
             "houses",
@@ -349,7 +361,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
             }
         }
     }
-    // (a damaged block takes some hundred times its length at most: what a search keeps is counted by that)
+    // (a damaged block takes some hundred times its length at most)
     let check = |kind: &str, read: &dyn Fn(&[u8]) -> bool, bad: &[u8]| {
         let before = HELD.get();
         MOST.set(before);
@@ -373,6 +385,194 @@ fn a_small_damaged_block_cant_fill_the_memory() {
             }
         }
     }
+}
+
+/// A block taken apart, and the bytes it says it takes.
+type Taken = (Box<dyn std::any::Any>, usize);
+
+/// `Limits::memory` counts what blocks say they take: the allocator knows how much that is.
+#[test]
+fn what_blocks_say_they_take_is_what_they_take() {
+    let shared = shared();
+    let varint = |v: u64| {
+        let mut out = Vec::new();
+        owm_store::put_varint(&mut out, v);
+        out
+    };
+    let check = |what: &str, bytes: &[u8], read: &dyn Fn(&[u8]) -> Taken| {
+        let before = HELD.get();
+        let (block, said) = read(bytes);
+        let held = (HELD.get() - before) as usize;
+        assert!(held > 100_000 && said < 16 * held && held < 4 * said, "{what}: {held} bytes, {said} said");
+        drop(block);
+    };
+    let counted = |places: Vec<Place>| -> (Vec<Rc<Place>>, usize) {
+        let places: Vec<Rc<Place>> = places.into_iter().map(Rc::new).collect();
+        let said = place::places_memory(&places) + place::addresses_memory(&places);
+        (places, said)
+    };
+    let read_sheet = |b: &[u8]| -> Taken {
+        let (sheet, streets) = Sheet::parse(b, 3, &shared).unwrap();
+        let (streets, places) = counted(streets);
+        let said = sheet.memory() + places;
+        (Box::new((sheet, streets)), said)
+    };
+    let read_places = |b: &[u8]| -> Taken {
+        let mut r = Reader(b);
+        let table = addresses(&mut r, &shared).unwrap();
+        let found = places(&mut r, &shared, 100, &table).unwrap();
+        drop(table);
+        let (found, said) = counted(found);
+        (Box::new(found), said)
+    };
+    // localities that no house has: a list without names, one with a letter, one with many
+    let none = sheet(&[], &shared);
+    for (what, list) in [
+        ("no name", vec![0]),
+        ("a letter", vec![1, 0, 1, b'a']),
+        ("names", [&[60][..], &[1, 4, b'a', b'b', b'c', b'd'].repeat(60)].concat()),
+    ] {
+        let lists = list.iter().copied().cycle().take(5000 * list.len());
+        let b: Vec<u8> = none[..none.len() - 1].iter().copied().chain(varint(5000)).chain(lists).collect();
+        check(what, &b, &read_sheet);
+    }
+    // houses, each with a locality of its own, and streets without houses
+    let source = &sources()[0];
+    let houses: Vec<SourceHouse> = (0..2000)
+        .map(|i| SourceHouse {
+            house: House { osm: i, number: i.to_string(), postcode: Some("4001".into()), ..House::default() },
+            parts: [names(&[("default", &format!("Lallange {i}"))]), Names::new()],
+        })
+        .collect();
+    let street = |id, houses| SourceStreet { id, place: source, houses, before: 0, all: 2000 };
+    check("houses", &sheet(&[street(1, &houses)], &shared), &read_sheet);
+    check("streets", &sheet(&(0..900).map(|i| street(i, &[])).collect::<Vec<_>>(), &shared), &read_sheet);
+    // places with many addresses, names, tags, points
+    let many = |change: &dyn Fn(usize, &mut Source)| -> Vec<u8> {
+        let mut list = vec![sources().swap_remove(1); 900];
+        list.iter_mut().enumerate().for_each(|(i, s)| change(i, s));
+        block(&shared, &list)
+    };
+    check("places", &many(&|_, _| ()), &read_places);
+    let towns = |i: usize, s: &mut Source| s.address.parts[2] = names(&[("default", &format!("Esch {i}"))]);
+    check("towns", &many(&towns), &read_places);
+    check("tags", &many(&|_, s| s.info.x = names(&[("cuisine", &"pizza;".repeat(40))])), &read_places);
+    check("points", &many(&|_, s| s.info.pts = vec![[6.1, 49.6]; 50]), &read_places);
+    check("numbers", &many(&|_, s| s.info.hn = Some("12a".repeat(300))), &read_places);
+
+    // an area's header: addresses of which each part is an empty list of names (a byte), and one word after
+    // the other that begins like the last one, which are a few bytes each too
+    let small = Area { bounds: [0, 0, 1_000_000, 1_000_000], places: 9, end: 1 << 40, ..Area::default() };
+    let buckets = |list: &[(String, Link, u32)], common: &[String]| {
+        let parts = area::write::Parts {
+            points: Link::default(),
+            words: Link::default(),
+            starts: Link::default(),
+            details: Link::default(),
+            buckets: list,
+            first_sheet: 3,
+            sheets: &[[0, 0, 1000, 1000]],
+            common,
+            countries: &[],
+            addresses: &Table::default(),
+        };
+        area::write::header(&small, &parts, &shared)
+    };
+    let read_header = |b: &[u8]| -> Taken {
+        let h = Header::parse(b, &small, &shared).unwrap();
+        let said = h.memory();
+        (Box::new(h), said)
+    };
+    let none = buckets(&[], &[]);
+    assert!(none.ends_with(&[0, 0]));
+    let parts = [varint(50_000), vec![0; 50_001]].concat();
+    check("empty parts", &[&none[..none.len() - 2], &parts].concat(), &read_header);
+    // a header whose blocks reach into the next area
+    let long = buckets(&[("a".into(), Link { at: 0, len: 900 }, 1)], &[]);
+    let of = |end| Header::parse(&long, &Area { end, ..small }, &shared).is_some();
+    assert!(of(900) && !of(899));
+    let words: Vec<String> = (10_000..15_000).map(|i| format!("{}{i}", "a".repeat(100))).collect();
+    let list: Vec<_> = words.iter().map(|w| (w.clone(), Link::default(), 0)).collect();
+    check("buckets", &buckets(&list, &[]), &read_header);
+    check("short buckets", &buckets(&vec![(String::new(), Link::default(), 0); 9000], &[]), &read_header);
+    check("common words", &buckets(&[], &words), &read_header);
+
+    // what else stands in blocks
+    let vocabulary = area::write::vocabulary(&words.iter().map(String::as_str).collect::<Vec<_>>());
+    check("vocabulary", &vocabulary, &|b| {
+        let words = area::vocabulary(b).unwrap();
+        let said = place::texts_memory(&words);
+        (Box::new(words), said)
+    });
+    for of in [vec![], vec!["rue".to_string(), "gare".to_string()]] {
+        check("starts", &area::write::starts(&[vec![(of, 40); 9000]]), &|b| {
+            let starts = Starts::parse(b, 1).unwrap();
+            let said = starts.memory();
+            (Box::new(starts), said)
+        });
+    }
+    let mut points = Vec::new();
+    area::write::points(&mut points, &(0..30_000).map(|i| (i, 100, 100)).collect::<Vec<_>>());
+    points.push(0);
+    let many = Area { places: 30_000, ..small };
+    // (the last one is a place of the next area)
+    assert!(area::PlacePoints::parse(&points, &Area { places: 29_999, ..small }).is_none());
+    check("points of an area", &points, &|b| {
+        let points = area::PlacePoints::parse(b, &many).unwrap();
+        let said = points.memory();
+        (Box::new(points), said)
+    });
+    let node = tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true };
+    for leaf in [false, true] {
+        let kind = |w: &String| match leaf {
+            true => tree::Kind::Leaf { to: w.clone(), pairs: 9 },
+            false => node.clone(),
+        };
+        let entries = words.iter().map(|w| Entry { key: w.clone(), kind: kind(w), link: Link::default() });
+        check("page", &Page { above: Vec::new(), entries: entries.collect() }.write(), &|b| {
+            let page = Page::parse(b).unwrap();
+            let said = page.memory();
+            (Box::new(page), said)
+        });
+    }
+    for areas in [0, 30] {
+        let word = |w: &String| Word {
+            word: w.clone(),
+            places: 9,
+            areas: (0..areas).map(|i| (i, 1)).collect(),
+            cut: false,
+        };
+        check("words", &words::write(&words.iter().map(word).collect::<Vec<_>>()), &|b| {
+            let words: Vec<Rc<Word>> = words::parse(b).unwrap().into_iter().map(Rc::new).collect();
+            let said = words.iter().map(|w| w.memory()).sum();
+            (Box::new(words), said)
+        });
+    }
+}
+
+#[test]
+fn a_house_with_several_numbers_is_as_high_as_the_last() {
+    for (number, highest) in [("12-16", "16"), ("1234/12", "1234"), ("8a-c", "8"), ("315", "315"), ("", "")] {
+        assert_eq!(area::write::highest(number), area::height(highest), "{number}");
+    }
+}
+
+/// A kind of place that the root doesn't have stays in memory until the pack is closed.
+#[test]
+fn a_rare_kind_has_no_long_name() {
+    let shared = shared();
+    let kind = |len: usize| {
+        let mut s = sources().swap_remove(1);
+        s.info.v = "x".repeat(len);
+        s
+    };
+    let read = |b: &[u8]| {
+        let mut r = Reader(b);
+        let table = addresses(&mut r, &shared).unwrap();
+        places(&mut r, &shared, 100, &table).is_some()
+    };
+    let most = owm_search::pack::TEXT - "craft=".len();
+    assert!(read(&block(&shared, &[kind(most)])) && !read(&block(&shared, &[kind(most + 1)])));
 }
 
 #[test]
@@ -406,8 +606,8 @@ fn houses_come_back_as_they_were() {
     assert_eq!(s.houses.len(), 6);
     for (i, (h, w)) in s.houses.iter().zip(all).enumerate() {
         assert_eq!(*h, House { street: if i < 5 { 900 } else { 17 }, ..w.house.clone() });
-        assert_eq!(s.parts(i).0.unwrap_or_default(), w.parts[0]);
-        assert_eq!(s.parts(i).1, None);
+        assert_eq!(s.parts(i, &shared).0.unwrap_or_default(), w.parts[0]);
+        assert_eq!(s.parts(i, &shared).1, None);
     }
     assert_eq!(s.numbers[1], "12a");
     // the streets, with their first houses
@@ -461,11 +661,11 @@ fn areas_are_what_the_lines_cut() {
     let none = area::write::areas(all, &[]).0;
     assert_eq!(area::areas(&mut Reader(&none)), Some(Vec::new()));
     let back = area::areas(&mut Reader(&out)).unwrap();
-    let at = |a: Area, at| {
+    let at = |a: Area, at, end| {
         let top = Link { at: at + a.header.len as u64, ..a.top };
-        Area { header: Link { at, ..a.header }, top, ..a }
+        Area { header: Link { at, ..a.header }, top, end, ..a }
     };
-    assert_eq!(back, [at(one, 0), at(two, 1000), at(three, 1050)]);
+    assert_eq!(back, [at(one, 0, 1000), at(two, 1000, 1050), at(three, 1050, 1110)]);
     // damaged: no endless cutting, no crash
     for i in 0..out.len() {
         for v in [0, 1, 2, 0x7F, 0x80, 0xFF] {

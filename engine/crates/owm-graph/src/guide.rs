@@ -1,5 +1,5 @@
-//! What a route says about its roads and a search doesn't need: OSM's way, names, signs, turn lanes, limits for
-//! vehicles. Read next to its [`Block`](crate::block::Block), only for the blocks a route goes through.
+//! What a route says about its roads and a search doesn't need: OSM's way, names, signs, turn lanes.
+//! Read next to its [`Block`](crate::block::Block), only for the blocks a route goes through.
 //! The bytes are meant to be deflated: equal things lie next to each other, texts are at the end.
 
 /// Text of Valhalla's kinds: bytes, because tagged ones hold numbers too.
@@ -21,8 +21,6 @@ pub enum What {
     Sign(u16, u32),
     /// One mask of arrows per lane.
     Lanes(u32),
-    /// Type, vehicles and flag; value.
-    Limit(u32, u64),
 }
 
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
@@ -117,16 +115,12 @@ impl Guide {
             edge = e;
             match what {
                 What::Sign(kind, t) => {
-                    put(&mut out, u64::from(kind) * 3);
+                    put(&mut out, u64::from(kind) * 2);
                     text(&mut out, t);
                 }
                 What::Lanes(t) => {
                     put(&mut out, 1);
                     text(&mut out, t);
-                }
-                What::Limit(kind, value) => {
-                    put(&mut out, u64::from(kind) * 3 + 2);
-                    put(&mut out, value);
                 }
             }
         }
@@ -183,10 +177,9 @@ impl Guide {
         for _ in 0..c.count()? {
             edge = edge.checked_add(c.small()?)?;
             let k = c.small()?;
-            let what = match k % 3 {
-                0 => What::Sign((k / 3).try_into().ok()?, text(&mut c)?),
-                1 => What::Lanes(text(&mut c)?),
-                _ => What::Limit(k / 3, c.get()?),
+            let what = match k % 2 {
+                0 => What::Sign((k / 2).try_into().ok()?, text(&mut c)?),
+                _ => What::Lanes(text(&mut c)?),
             };
             g.more.push((edge, what));
         }
@@ -212,12 +205,7 @@ mod tests {
         let g = Guide {
             ways: vec![way(1 << 40, &[(0, 0), (16, 1)]), way(7, &[(0, 0)]), way(9, &[])],
             roads: vec![0, 0, 1, 0, 2, 1],
-            more: vec![
-                (3, What::Sign(515, 2)),
-                (3, What::Lanes(3)),
-                (9, What::Limit(77, 350)),
-                (9, What::Sign(2, 0)),
-            ],
+            more: vec![(3, What::Sign(515, 2)), (3, What::Lanes(3)), (9, What::Sign(2, 0))],
             texts: ["Rue de la Gare", "N 7", "Trier", "\u{1}\u{2}"].map(|t| t.as_bytes().to_vec()).to_vec(),
         };
         let bytes = g.to_bytes();

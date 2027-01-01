@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
-use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after};
+use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after, texts_memory};
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
@@ -74,6 +74,8 @@ pub struct Area {
     /// its header, then the best known places (for one or two letters); the other blocks follow
     pub header: Link,
     pub top: Link,
+    /// where the last of them ends
+    pub end: u64,
 }
 
 impl Area {
@@ -136,9 +138,9 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         let top = Link { at: at.checked_add(header.len as u64)?, len: top };
         let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
         let reach = [5, 6, 7, 8].map(column);
-        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
-        id = id.checked_add(places)?;
         at = top.at.checked_add(top.len as u64)?.checked_add(more as u64)?;
+        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top, end: at });
+        id = id.checked_add(places)?;
     }
     Some(out)
 }
@@ -155,7 +157,11 @@ pub struct Bucket {
 
 #[derive(Debug)]
 pub struct Header {
+    /// where its block is
+    pub at: u64,
     pub first_id: u32,
+    /// how many places the area has
+    count: u32,
     pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
     /// where every place is, by id
@@ -216,9 +222,15 @@ impl Header {
             let country = r.varint()?.try_into().ok()?;
             countries.push((country, from_corner(&mut r, 0)?, from_corner(&mut r, 1)?));
         }
+        // (a block of another area would bring that one's places, and addresses that nobody counts)
+        if details.at.checked_add(details.len as u64)? > area.end {
+            return None;
+        }
         let addresses = addresses(&mut r, shared)?;
         Some(Header {
+            at: area.header.at,
             first_id: area.first_id,
+            count: area.places,
             addresses,
             buckets,
             points,
@@ -229,6 +241,16 @@ impl Header {
             common,
             countries,
         })
+    }
+
+    /// Bytes it takes in memory, about, with the addresses.
+    pub fn memory(&self) -> usize {
+        let buckets = self.buckets.iter().map(|b| size_of::<Bucket>() + b.from.len());
+        buckets.sum::<usize>()
+            + self.sheets.len() * size_of::<(u32, [i32; 4])>()
+            + self.countries.len() * size_of::<(u16, i32, i32)>()
+            + texts_memory(&self.common)
+            + self.addresses.memory()
     }
 
     /// The blocks that have the word, or with `prefix` words that start with it.
@@ -256,7 +278,9 @@ impl Header {
     }
 
     pub fn places(&self, bytes: &[u8], shared: &Shared) -> Option<Vec<Place>> {
+        // (an id after the area's last one would stand for a place of the next area)
         places(&mut Reader(bytes), shared, self.first_id, &self.addresses)
+            .filter(|list| list.iter().all(|p| p.id - self.first_id < self.count))
     }
 }
 
@@ -306,6 +330,12 @@ impl Starts {
         Some(out)
     }
 
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        let streets = self.streets.len() * size_of::<(u32, u8, std::ops::Range<usize>)>();
+        texts_memory(&self.list) + streets + self.of.len() * size_of::<u32>()
+    }
+
     /// Per sheet whether a street in it may have all the words (each in one of its forms) and so
     /// high a number: `Some(true)`, or `Some(false)` if it needs a word of `other` to be elsewhere.
     pub fn sheets(&self, forms: &[super::Form], height: u8, other: u32) -> Vec<Option<bool>> {
@@ -344,19 +374,52 @@ pub fn vocabulary(bytes: &[u8]) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Where the places of an area are (1e-7°), by id. A street of several ways has several points.
-pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
-    let mut r = Reader(bytes);
-    let mut out = Vec::new();
-    let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
-    for _ in 0..r.count()? {
-        id = id.checked_add(r.varint()?.try_into().ok()?)?;
-        lon = lon.checked_add(r.signed()?)?;
-        lat = lat.checked_add(r.signed()?)?;
-        let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
-        out.push((id, v(lon)?, v(lat)?));
+/// Where the places of an area are.
+#[derive(Debug, Default, PartialEq)]
+pub struct PlacePoints {
+    /// id, lon and lat (1e-7°), by id. A street of several ways has several points. After the first
+    /// `shown` those of places without a name and an address (`F_CATEGORY_ONLY`), by id again: "what
+    /// is here" doesn't show them.
+    pub all: Vec<(u32, i32, i32)>,
+    shown: usize,
+}
+
+impl PlacePoints {
+    pub fn parse(bytes: &[u8], area: &Area) -> Option<PlacePoints> {
+        let mut r = Reader(bytes);
+        let mut out = PlacePoints::default();
+        for category_only in [false, true] {
+            if category_only {
+                out.shown = out.all.len();
+            }
+            let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
+            let count = r.count()?;
+            // (each of these places has one point)
+            if category_only && count > area.places as usize {
+                return None;
+            }
+            for _ in 0..count {
+                id = id.checked_add(r.varint()?.try_into().ok()?)?;
+                if id - area.first_id >= area.places {
+                    return None;
+                }
+                lon = lon.checked_add(r.signed()?)?;
+                lat = lat.checked_add(r.signed()?)?;
+                let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
+                out.all.push((id, v(lon)?, v(lat)?));
+            }
+        }
+        Some(out)
     }
-    Some(out)
+
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        self.all.len() * size_of::<(u32, i32, i32)>()
+    }
+
+    pub fn shown(&self) -> &[(u32, i32, i32)] {
+        &self.all[..self.shown]
+    }
 }
 
 #[cfg(feature = "write")]
@@ -462,6 +525,11 @@ pub mod write {
     }
 
     /// The streets of each sheet: the words of its names, its highest number ([`Starts`]).
+    /// [`height`] of a house's highest number: "12-16" is also the house at 14, and "1234/12" has two.
+    pub fn highest(number: &str) -> u8 {
+        number.split(|c: char| !c.is_ascii_digit()).map(height).max().unwrap_or(0)
+    }
+
     pub fn starts(sheets: &[Vec<(Vec<String>, u8)>]) -> Vec<u8> {
         let begin = |w: &String| w.chars().take(START).collect::<String>();
         let mut counts: std::collections::BTreeMap<String, u32> = Default::default();
@@ -506,18 +574,16 @@ pub mod write {
         out
     }
 
-    /// (id after the area's first, lon, lat in 1e-7°), ascending by id.
-    pub fn points(list: &[(u32, i32, i32)]) -> Vec<u8> {
-        let mut out = Vec::new();
-        put_varint(&mut out, list.len() as u64);
+    /// (id after the area's first, lon, lat in 1e-7°), ascending by id. Two such lists: `PlacePoints`.
+    pub fn points(out: &mut Vec<u8>, list: &[(u32, i32, i32)]) {
+        put_varint(out, list.len() as u64);
         let (mut id, mut lon, mut lat) = (0, 0i64, 0i64);
         for p in list {
             let at = |v: i32| (v as f64 / 100.0).round() as i64;
-            put_varint(&mut out, (p.0 - id) as u64);
-            put_varint(&mut out, zigzag(at(p.1) - lon));
-            put_varint(&mut out, zigzag(at(p.2) - lat));
+            put_varint(out, (p.0 - id) as u64);
+            put_varint(out, zigzag(at(p.1) - lon));
+            put_varint(out, zigzag(at(p.2) - lat));
             (id, lon, lat) = (p.0, at(p.1), at(p.2));
         }
-        out
     }
 }

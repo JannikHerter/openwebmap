@@ -59,6 +59,9 @@ pub(crate) const MAX_BLOCK: usize = 64 << 20;
 pub enum Codec {
     Raw = 0,
     Deflate = 1,
+    /// Only in packs on top of others: whole blocks, or patches against the block with the same section and key
+    /// in the lowest pack (`patch.rs`). Never against another patch, so a reader needs one old block at most.
+    Patch = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,6 +159,20 @@ impl Section {
             Kind::Keyed => self.first_keys.partition_point(|k| *k <= key).checked_sub(1),
             Kind::Linked | Kind::Sheets => None,
         }
+    }
+
+    /// The keys of an unpacked page and their blocks' stored lengths.
+    pub(crate) fn keys(&self, page: usize, bytes: &[u8]) -> Vec<(u64, usize)> {
+        let entries = bytes.get(8..).unwrap_or_default().chunks_exact(self.kind.entry());
+        let first = (page * PAGE) as u64;
+        entries
+            .zip(first..)
+            .map(|(e, place)| {
+                let (key, rest) = e.split_at(e.len() - 7);
+                let key = key.try_into().map_or(place, u64::from_le_bytes);
+                (key, u32::from_le_bytes([rest[0], rest[1], rest[2], 0]) as usize)
+            })
+            .collect()
     }
 
     /// A block's place in the file and CRC, from its unpacked directory page.
@@ -287,6 +304,7 @@ impl Root {
             let codec = match r.u8()? {
                 0 => Codec::Raw,
                 1 => Codec::Deflate,
+                2 => Codec::Patch,
                 _ => return None,
             };
             let kind = match r.u8()? {
@@ -296,6 +314,10 @@ impl Root {
                 3 => Kind::Sheets,
                 _ => return None,
             };
+            // (a patch is found by the key it shares with the old block)
+            if codec == Codec::Patch && kind.entry() == 0 {
+                return None;
+            }
             let count = r.count()?;
             let start = r.varint()?;
             let mut offset = start;

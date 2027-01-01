@@ -25,6 +25,11 @@ fn strips_marks(c: char) -> bool {
 /// Lower case, without diacritics of Latin/Greek/Cyrillic letters, ß → ss, German digraphs
 /// folded. Keeps all other characters (CJK and Hangul as they are, not decomposed).
 pub fn fold(s: &str) -> String {
+    german_digraphs(&fold_letters(s))
+}
+
+/// Before interpreting "ae", "oe" and "ue" as German spelling variants.
+pub(crate) fn fold_letters(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut strip = false;
     for orig in s.chars() {
@@ -73,12 +78,12 @@ pub fn fold(s: &str) -> String {
             }
         }
     }
-    german_digraphs(&out)
+    out
 }
 
 /// Lucene's GermanNormalizationFilter state machine, applied after diacritics folding:
 /// "ae", "oe", "ue" lose the "e" unless the vowel before belongs to a diphthong ("au", "eu").
-fn german_digraphs(s: &str) -> String {
+pub(crate) fn german_digraphs(s: &str) -> String {
     #[derive(PartialEq)]
     enum St {
         N,
@@ -211,6 +216,15 @@ pub fn norm_phrase(s: &str) -> String {
     words_folded(&fold(s), false).join(" ")
 }
 
+/// Where a text has a part. The standard library's search is made for long texts, and takes 3 kB in the
+/// search module.
+pub(crate) fn find(text: &str, part: &str) -> Option<usize> {
+    if part.is_empty() {
+        return Some(0);
+    }
+    text.as_bytes().windows(part.len()).position(|w| w == part.as_bytes())
+}
+
 /// Levenshtein distance (with adjacent transpositions) of `a` and `b`, or of `a` and the
 /// closest prefix of `b` when `prefix` is set; None if above `max`.
 pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize> {
@@ -244,6 +258,15 @@ pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_is_found_as_the_standard_library_does() {
+        for text in ["", " ", "aab", " a b a ", "ü - ö - ", "– - é"] {
+            for part in ["", " ", "a", "ab", "aab", " a ", " - ", "é", "longer than all of them"] {
+                assert_eq!(find(text, part), text.find(part), "{part:?} in {text:?}");
+            }
+        }
+    }
 
     #[test]
     fn folds_diacritics_and_german_spellings() {
@@ -410,6 +433,16 @@ mod vectors {
         "Hôtel-Dieu",
         "naïve café",
         "ООО «Ромашка»",
+        "19ა",
+        "შოთა რუსთაველის ქუჩა",
+        "Երևան",
+        "ԵՐԵՎԱՆ",
+        "Եղեգնաձոր",
+        "Ոսկեվազ",
+        "Թումանյան փողոց 2Ա",
+        "3Ե",
+        "10-2Ո",
+        "Օվկիանոս և ով",
     ];
 
     fn vectors() -> serde_json::Value {

@@ -1,0 +1,15 @@
+[package]
+name = "height-pack"
+description = "Makes a pack of heights from GLO-30 and Mapterhorn's terrain tiles, and checks it against them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-heights = { path = "../../crates/owm-heights", features = ["write"] }
+owm-store = { path = "../../crates/owm-store", features = ["write"] }
+# reads the archive and its WebP tiles, and has the height steps of today's archive
+openwebmap-tiles = { path = "../../../apps/tiles", default-features = false }
+# GLO-30's files are TIFFs of deflated blocks
+miniz_oxide.workspace = true

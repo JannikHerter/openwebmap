@@ -164,7 +164,8 @@ fn main() -> io::Result<()> {
         sum += x.0;
         crossings += x.1;
     });
-    done("every bit of every road and junction is the same, read back from the pack");
+    done("every bit of every road and junction but their positions is the same, read back from the pack");
+    println!("           {}", sum.moved.report());
     println!(
         "           directed edges from one area into another, followed there and back: {crossings}; that lead to no cell: {}",
         sum.nowhere

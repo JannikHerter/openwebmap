@@ -2,8 +2,8 @@
 // Needs `gh` signed in. Nothing here is printed or passed on: the links are secret for the minutes that they live.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-const REPO = "repos/JannikHerter/openwebmap", RUN = "51935418041", PART = 4500 * 2 ** 20, PIECE = 1 << 16;
-export const SIZE = 13541869844;
+const REPO = "repos/JannikHerter/openwebmap", RUN = "53145004554", PART = 4500 * 2 ** 20, PIECE = 1 << 16;
+export const SIZE = 14390271851;
 const dir = process.env.PIECES ?? new URL("../../.phone-pieces/", import.meta.url).pathname;
 mkdirSync(dir, { recursive: true });
 const gh = (...a) => execFileSync("gh", a, { encoding: "utf8" }).trim();

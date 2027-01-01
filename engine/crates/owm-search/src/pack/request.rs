@@ -23,9 +23,22 @@ impl SearchPack {
 
     /// A request as the server gets it: `/api`, `/reverse`, and what stands after the "?".
     pub fn request(&self, path: &str, query: &str) -> Request {
-        self.shelf.tidy();
+        self.shelf.tidy(self.limits.shelf);
         let (path, query) = (path.to_string(), query.to_string());
         Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
+    }
+
+    /// For tests: bytes of memory that stay for the next search.
+    #[cfg(feature = "write")]
+    pub fn kept(&self) -> usize {
+        self.shelf.memory()
+    }
+
+    /// For tests: lists of places that stay although the header they share their addresses with doesn't,
+    /// so that nobody counts those.
+    #[cfg(feature = "write")]
+    pub fn strays(&self) -> usize {
+        self.shelf.strays()
     }
 }
 
@@ -42,6 +55,11 @@ impl Request {
     /// Places and points the last step looked at (`Limits::work`).
     pub fn work(&self) -> u64 {
         self.work
+    }
+
+    /// Bytes of memory that its blocks take, about (`Limits::memory`).
+    pub fn memory(&self) -> usize {
+        self.session.memory
     }
 
     fn answer(&mut self, store: &Store) -> Result<(u16, String), Stop> {
@@ -67,9 +85,15 @@ impl Job for Request {
     type Out = (u16, String);
 
     fn step(&mut self, store: &Store) -> Step<Self::Out> {
+        let missed = store.missed();
         match self.answer(store) {
             Ok(a) => Step::Done(a),
+            // (what takes too much memory ends at once, also while something is missing)
+            Err(_) if self.memory() > self.pack.limits.memory => Step::Failed,
             Err(Stop::Miss) => Step::Load,
+            // (once the rest is there, the answer may not need what is damaged: it doesn't depend on what
+            // arrives first)
+            Err(Stop::Damaged) if store.missed() > missed => Step::Load,
             Err(Stop::Damaged) => Step::Failed,
         }
     }

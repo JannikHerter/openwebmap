@@ -1257,5 +1257,160 @@
       "ооо",
       "ромашка"
     ]
+  },
+  {
+    "fold": "19ა",
+    "housenumber": "19a",
+    "in": "19ა",
+    "latin": "19a",
+    "phrase": "19ა",
+    "postcode": "19ა",
+    "query_words": [
+      "19ა"
+    ],
+    "words": [
+      "19ა"
+    ]
+  },
+  {
+    "fold": "შოთა რუსთაველის ქუჩა",
+    "housenumber": "shotarustaveliskucha",
+    "in": "შოთა რუსთაველის ქუჩა",
+    "latin": "shota rustavelis kucha",
+    "phrase": "შოთა რუსთაველის ქუჩა",
+    "postcode": "შოთარუსთაველისქუჩა",
+    "query_words": [
+      "შოთა",
+      "რუსთაველის",
+      "ქუჩა"
+    ],
+    "words": [
+      "შოთა",
+      "რუსთაველის",
+      "ქუჩა"
+    ]
+  },
+  {
+    "fold": "երեւան",
+    "housenumber": "yerevan",
+    "in": "Երևան",
+    "latin": "yerevan",
+    "phrase": "երեւան",
+    "postcode": "երևան",
+    "query_words": [
+      "երեւան"
+    ],
+    "words": [
+      "երեւան"
+    ]
+  },
+  {
+    "fold": "երեվան",
+    "housenumber": "yerevan",
+    "in": "ԵՐԵՎԱՆ",
+    "latin": "yerevan",
+    "phrase": "երեվան",
+    "postcode": "երեվան",
+    "query_words": [
+      "երեվան"
+    ],
+    "words": [
+      "երեվան"
+    ]
+  },
+  {
+    "fold": "եղեգնաձոր",
+    "housenumber": "yeghegnadzor",
+    "in": "Եղեգնաձոր",
+    "latin": "yeghegnadzor",
+    "phrase": "եղեգնաձոր",
+    "postcode": "եղեգնաձոր",
+    "query_words": [
+      "եղեգնաձոր"
+    ],
+    "words": [
+      "եղեգնաձոր"
+    ]
+  },
+  {
+    "fold": "ոսկեվազ",
+    "housenumber": "voskevaz",
+    "in": "Ոսկեվազ",
+    "latin": "voskevaz",
+    "phrase": "ոսկեվազ",
+    "postcode": "ոսկեվազ",
+    "query_words": [
+      "ոսկեվազ"
+    ],
+    "words": [
+      "ոսկեվազ"
+    ]
+  },
+  {
+    "fold": "թումանյան փողոց 2ա",
+    "housenumber": "tumanyanpoghots2a",
+    "in": "Թումանյան փողոց 2Ա",
+    "latin": "tumanyan poghots 2a",
+    "phrase": "թումանյան փողոց 2ա",
+    "postcode": "թումանյանփողոց2ա",
+    "query_words": [
+      "թումանյան",
+      "փողոց",
+      "2ա"
+    ],
+    "words": [
+      "թումանյան",
+      "փողոց",
+      "2ա"
+    ]
+  },
+  {
+    "fold": "3ե",
+    "housenumber": "3e",
+    "in": "3Ե",
+    "latin": "3e",
+    "phrase": "3ե",
+    "postcode": "3ե",
+    "query_words": [
+      "3ե"
+    ],
+    "words": [
+      "3ե"
+    ]
+  },
+  {
+    "fold": "10-2ո",
+    "housenumber": "10-2o",
+    "in": "10-2Ո",
+    "latin": "10-2o",
+    "phrase": "10 2ո",
+    "postcode": "102ո",
+    "query_words": [
+      "10",
+      "2ո"
+    ],
+    "words": [
+      "10",
+      "2ո",
+      "102ո"
+    ]
+  },
+  {
+    "fold": "օվկիանոս եւ ով",
+    "housenumber": "ovkianosevov",
+    "in": "Օվկիանոս և ով",
+    "latin": "ovkianos yev ov",
+    "phrase": "օվկիանոս եւ ով",
+    "postcode": "օվկիանոսևով",
+    "query_words": [
+      "օվկիանոս",
+      "եւ",
+      "ով"
+    ],
+    "words": [
+      "օվկիանոս",
+      "եւ",
+      "ով"
+    ]
   }
 ]

@@ -40,6 +40,8 @@ fn limits(args: &[String]) -> Limits {
         short_places: number(args, "--short-places", d.short_places),
         near_places: number(args, "--near-places", d.near_places),
         near_areas: number(args, "--near-areas", d.near_areas),
+        kind_areas: number(args, "--kind-areas", d.kind_areas),
+        village_places: number(args, "--village-places", d.village_places),
         buckets: number(args, "--buckets", d.buckets),
         like: number(args, "--like", d.like),
         alone: number(args, "--alone", d.alone),
@@ -61,6 +63,9 @@ fn limits(args: &[String]) -> Limits {
         nearest: number(args, "--nearest", d.nearest),
         nearest_of: number(args, "--nearest-of", d.nearest_of),
         work: number(args, "--work", d.work),
+        tagged: number(args, "--tagged", d.tagged),
+        memory: number(args, "--memory", d.memory),
+        shelf: number(args, "--shelf", d.shelf),
     }
 }
 
@@ -91,6 +96,7 @@ fn main() -> std::io::Result<()> {
                 page: number(&args, "--page", d.page),
                 kind: number(&args, "--kind", d.kind),
                 letters: number(&args, "--letters", d.letters),
+                kinds: number(&args, "--kinds", d.kinds),
             };
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));

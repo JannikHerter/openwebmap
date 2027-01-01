@@ -1,7 +1,6 @@
 //! Work that may have to wait for blocks.
 
-use std::collections::HashSet;
-
+use crate::map::HashSet;
 use crate::store::{PackId, Range, Stop, Store, merge};
 
 pub enum Step<T> {

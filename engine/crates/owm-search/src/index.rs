@@ -57,7 +57,7 @@ pub struct Need<'a> {
 }
 
 /// What a request limits its answers to. All of it has to fit a document.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Filter {
     /// one of the filters that aren't `Exclude` has to fit (as far as the index knows: the
     /// ranking checks the documents again)
@@ -199,6 +199,9 @@ pub trait Index {
     fn postcodes(&self, words: &[String], country: Option<&str>, k: usize) -> Answer<Vec<u32>>;
     /// the documents of all pools
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>>;
+    /// the tags of the kind of place that this phrase (`text::norm_phrase`) is the word for, if it is
+    /// one (`kinds::of`)
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>>;
     /// in how many documents a word (or prefix) is
     fn frequency(&self, field: Field, word: &str) -> Answer<f64>;
 
