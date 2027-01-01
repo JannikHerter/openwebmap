@@ -1,5 +1,5 @@
 import { PMTiles } from "pmtiles";
-import { readStored, writeStored } from "../lib/storage.ts";
+import { readStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
 import { rangeKey, SavingSource } from "./ranges.ts";
 
@@ -35,7 +35,7 @@ export interface AreaPlan {
   tiles: number;
 }
 
-const AREAS_KEY = "offline-areas";
+export const areasKey = "offline-areas";
 /** The area being saved (unfinished.ts). */
 export const unfinishedKey = "offline-unfinished";
 export const BASEMAP_URL = "/tiles/basemap.pmtiles";
@@ -45,7 +45,7 @@ export const BASEMAP_MAX_ZOOM = 15;
 export const MAX_TILES = 4000;
 const PARALLEL = 6;
 /** Mean size of a basemap tile in a city, measured on our archive; for the estimate only. */
-const AVERAGE_TILE_BYTES = 45_000;
+export const AVERAGE_TILE_BYTES = 45_000;
 /** Each saveStyleAssets copy adds about 4.9 MB of page and bundle files, 0.8 MB of
  * fonts and 0.45 MB of sprites (response bodies, before browser overhead). The
  * service worker's own app cache is separate and stays when an area is deleted. */
@@ -105,20 +105,14 @@ export function countTiles(bbox: Bbox, minZoom: number, maxZoom: number): number
   return total;
 }
 
-export function estimateTileBytes(tiles: number): number {
-  return tiles * AVERAGE_TILE_BYTES;
-}
-
 export function tooLarge(plan: AreaPlan): boolean {
   return plan.tiles > MAX_TILES;
 }
 
 export function readAreas(): OfflineArea[] {
-  const stored = readStored<unknown>(AREAS_KEY, []);
+  const stored = readStored<unknown>(areasKey, []);
   return Array.isArray(stored) ? (stored as OfflineArea[]) : [];
 }
-
-export const areasKey = AREAS_KEY;
 
 /** Stop the other workers on failure and drain any cache writes: the caller may delete the area. */
 async function run(jobs: (() => Promise<void>)[], controller: AbortController) {
@@ -264,33 +258,4 @@ export async function saveArea(
   } finally {
     signal.removeEventListener("abort", abort);
   }
-}
-
-/** Only the local label changes. Keep the latest download metadata and cache identity. */
-export function renameArea(id: string, label: string): boolean {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return false;
-  const original = area.originalName ?? area.name;
-  const { originalName: _original, ...renamed } = area;
-  renamed.name = label.trim() || original;
-  // Storage may be full or disabled. Leave the editor open if the name didn't stick.
-  return writeStored(
-    AREAS_KEY,
-    areas.map((a) => {
-      if (a !== area) return a;
-      return renamed.name === original ? renamed : { ...renamed, originalName: original };
-    }),
-  );
-}
-
-export async function deleteArea(id: string): Promise<void> {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return;
-  writeStored(
-    AREAS_KEY,
-    areas.filter((a) => a.id !== id),
-  );
-  await caches.delete(cacheName(area.cacheId ?? id));
 }

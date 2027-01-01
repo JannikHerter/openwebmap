@@ -3,10 +3,10 @@ import { readStored, writeStored } from "../lib/storage.ts";
 import { type Connection, connection, currentDownload, runDownload } from "./downloads.ts";
 import {
   AREA_ASSET_BYTES,
+  AVERAGE_TILE_BYTES,
   archives,
   areasKey,
   cacheName,
-  estimateTileBytes,
   markComplete,
   newCacheId,
   type OfflineArea,
@@ -118,7 +118,7 @@ async function refreshAreas(areas: OfflineArea[], signal: AbortSignal) {
   if (!stale.length || stale.some(tooLarge)) return;
   const { quota, usage } = await navigator.storage.estimate();
   const bytes = stale.reduce(
-    (n, a) => n + AREA_ASSET_BYTES + Math.max(a.bytes, estimateTileBytes(a.tiles)),
+    (n, a) => n + AREA_ASSET_BYTES + Math.max(a.bytes, a.tiles * AVERAGE_TILE_BYTES),
     0,
   );
   if (quota === undefined || usage === undefined || !(quota - usage >= bytes + 200 * 1024 ** 2))

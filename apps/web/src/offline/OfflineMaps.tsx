@@ -14,18 +14,16 @@ import {
   subscribeNetwork,
   wifiOnlyKey,
 } from "./downloads.ts";
+import { deleteArea, planArea, renameArea } from "./manageAreas.ts";
 import {
   AREA_ASSET_BYTES,
   type AreaPlan,
+  AVERAGE_TILE_BYTES,
   areasKey,
   type Bbox,
-  deleteArea,
-  estimateTileBytes,
   type OfflineArea,
-  renameArea,
   unfinishedKey,
 } from "./offline.ts";
-import { planArea } from "./planArea.ts";
 import {
   discardUnfinished,
   goOn,
@@ -182,7 +180,7 @@ export function OfflineMaps() {
           <Icon name="download" size={16} />
           <span>
             {t("offlineSaveView")}
-            {view ? ` (${formatAreaSize(estimateTileBytes(view.plan.tiles))})` : ""}
+            {view ? ` (${formatAreaSize(view.plan.tiles * AVERAGE_TILE_BYTES)})` : ""}
           </span>
         </button>
       )}
@@ -198,7 +196,7 @@ export function OfflineMaps() {
             <>
               {unfinished.name ? <bdi>{unfinished.name}. </bdi> : null}
               {t("offlineMissing", {
-                size: formatBytes(estimateTileBytes(unfinished.tiles - unfinished.done)),
+                size: formatBytes((unfinished.tiles - unfinished.done) * AVERAGE_TILE_BYTES),
               })}{" "}
             </>
           )}
