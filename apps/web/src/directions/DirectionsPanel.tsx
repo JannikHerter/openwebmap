@@ -42,8 +42,8 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
-import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
+import { fetchSources } from "../traffic/panelApi.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import {
   outsideTransitCoverage,

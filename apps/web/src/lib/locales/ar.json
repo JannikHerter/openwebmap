@@ -648,6 +648,8 @@
   "areaMoreWarning_many": "+{n} تحذيرًا آخر",
   "areaMoreWarning_other": "+{n} تحذير آخر",
   "areaReports": "في هذه المنطقة",
+  "areaReportCentre": "في وسط المنطقة",
+  "areaReportOffset": "على بُعد {distance} باتجاه {dir} من وسط المنطقة",
   "areaReportsZoom": "قرّب الخريطة لرؤية البلاغات في هذه المنطقة.",
   "areaReportsNone": "لا توجد ازدحامات أو حوادث أو إغلاقات مُبلَّغ عنها في المنطقة المعروضة.",
   "areaReportsUnavailableFor": "بلاغات المرور غير متاحة حاليًا في {country}.",

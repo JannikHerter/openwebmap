@@ -592,6 +592,8 @@
   "areaMoreWarning_one": "+1 weitere",
   "areaMoreWarning_other": "+{n} weitere",
   "areaReports": "In diesem Gebiet",
+  "areaReportCentre": "In der Mitte dieses Gebiets",
+  "areaReportOffset": "Von der Gebietsmitte {distance} nach {dir}",
   "areaReportsZoom": "Zoomen Sie hinein, um die Meldungen in diesem Gebiet zu sehen.",
   "areaReportsNone": "Keine Staus, Unfälle oder Sperrungen im sichtbaren Bereich gemeldet.",
   "areaReportsUnavailableFor": "Für {country} sind derzeit keine Verkehrsmeldungen verfügbar.",

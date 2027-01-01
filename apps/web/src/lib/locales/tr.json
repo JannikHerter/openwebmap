@@ -592,6 +592,8 @@
   "areaMoreWarning_one": "+1 daha",
   "areaMoreWarning_other": "+{n} daha",
   "areaReports": "Bu bölgede",
+  "areaReportCentre": "Bölgenin merkezinde",
+  "areaReportOffset": "Bölgenin merkezinden {dir} yönünde {distance}",
   "areaReportsZoom": "Bu bölgedeki bildirimleri görmek için yakınlaştırın.",
   "areaReportsNone": "Görünen alanda bildirilen sıkışıklık, kaza veya yol kapanması yok.",
   "areaReportsUnavailableFor": "{country} için trafik bildirimlerine şu anda ulaşılamıyor.",

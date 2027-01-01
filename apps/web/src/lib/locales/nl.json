@@ -592,6 +592,8 @@
   "areaMoreWarning_one": "+1 meer",
   "areaMoreWarning_other": "+{n} meer",
   "areaReports": "In dit gebied",
+  "areaReportCentre": "In het midden van dit gebied",
+  "areaReportOffset": "{distance} ten {dir} van het midden van dit gebied",
   "areaReportsZoom": "Zoom in om de meldingen in dit gebied te zien.",
   "areaReportsNone": "Geen files, ongevallen of afsluitingen gemeld in beeld.",
   "areaReportsUnavailableFor": "Verkeersmeldingen voor {country} zijn momenteel niet beschikbaar.",

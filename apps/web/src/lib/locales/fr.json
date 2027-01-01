@@ -592,6 +592,8 @@
   "areaMoreWarning_one": "+{n} autre",
   "areaMoreWarning_other": "+{n} autres",
   "areaReports": "Dans cette zone",
+  "areaReportCentre": "Au centre de la zone",
+  "areaReportOffset": "À {distance} du centre de la zone, direction {dir}",
   "areaReportsZoom": "Zoomez pour voir les signalements de cette zone.",
   "areaReportsNone": "Aucun bouchon, accident ni fermeture signalé dans la vue.",
   "areaReportsUnavailableFor": "Infos trafic indisponibles pour ce pays ({country}).",
