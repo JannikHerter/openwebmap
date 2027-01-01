@@ -1,12 +1,29 @@
-type LevelListener = (level: string) => void;
-const levelListeners = new Set<LevelListener>();
+import { useSyncExternalStore } from "react";
+import type { Place } from "../search/photon.ts";
 
-/** Shows this level in the indoor layer's floor picker ("At this place" → floor plan). */
-export function requestIndoorLevel(level: string): void {
-  for (const listener of levelListeners) listener(level);
+// The active card supplies the whole directory, even when its list is filtered.
+let plan: { level: string; places: Place[] } = { level: "0", places: [] };
+const listeners = new Set<() => void>();
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
-export function onIndoorLevelRequest(listener: LevelListener): () => void {
-  levelListeners.add(listener);
-  return () => levelListeners.delete(listener);
+export const useIndoorPlan = () => useSyncExternalStore(subscribe, () => plan);
+
+function update(change: Partial<typeof plan>) {
+  plan = { ...plan, ...change };
+  for (const listener of listeners) listener();
+}
+
+export function showIndoorPlaces(places: Place[]) {
+  update({ places });
+  return () => update({ places: [] });
+}
+
+export function requestIndoorLevel(level: string) {
+  update({ level });
 }

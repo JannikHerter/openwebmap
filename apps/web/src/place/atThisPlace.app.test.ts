@@ -1,4 +1,5 @@
 // @vitest-environment page
+import { featureFilter } from "@maplibre/maplibre-gl-style-spec";
 import { expect, test, vi } from "vitest";
 import { act, button, click, fill, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 
@@ -131,6 +132,58 @@ test("a museum's card lists what's inside it, by floor, with the floor plan", as
   // a place in the list opens its own card
   await click(items().find((item) => item.textContent.includes("Het Café")));
   expect($(".place-card h2")?.textContent).toBe("Het Café");
+});
+
+test("a filtered floor plan still uses the whole directory for shops without rooms", async () => {
+  const bar = feature(11833268403, "Café", "amenity", "bar", { level: "0;1" });
+  const features = [
+    ...INSIDE.features,
+    bar,
+    { ...bar, properties: { ...bar.properties, osm_key: "shop", osm_value: "bookmaker" } },
+    feature(11833268404, "Café", "amenity", "bar", { level: "-1" }),
+    feature(11833268405, "Café", "amenity", "bar"),
+  ];
+  const { map, asked, $ } = await openApp(MUSEUM, {
+    now: "2026-03-10T12:00:00Z",
+    routes: { [INSIDE_API]: { ...INSIDE, features } },
+  });
+  Object.defineProperties(map.getCanvas(), {
+    clientWidth: { value: map.width },
+    clientHeight: { value: map.height },
+  });
+  map.features = ["-1", "0", "1"].map((level) => ({
+    layer: { id: "owm-indoor-hit" },
+    source: "owm-overlays",
+    sourceLayer: "indoor",
+    geometry: { type: "Point", coordinates: [4.885, 52.36] },
+    properties: { indoor: "corridor", level },
+  }));
+  await click(await screen.findByRole("button", { name: "View all (10)" }));
+  const before = asked(INSIDE_API).length;
+  await fill(screen.getByRole("searchbox", { name: "Search by name here" }), "Rijksshop");
+  await tick(200);
+  await click(button("Floor plan"));
+  const picker = await screen.findByRole("group", { name: "Floor" });
+  const visible = () => {
+    const filter = featureFilter(map.getFilter("pois"), "layers[0].filter");
+    return [17604019312819, 17604019312820, 17604019312821].map((id) =>
+      filter.filter({ zoom: 19 }, {
+        type: 1,
+        id,
+        properties: { kind: "bar", name: "Café" },
+        geometry: [],
+      } as never),
+    );
+  };
+  await waitFor(() => expect(visible()).toEqual([false, true, true]));
+  for (const name of ["0", "1"]) {
+    await click(within(picker).getByRole("button", { name }));
+    expect(visible()).toEqual([true, false, true]);
+  }
+  expect(asked(INSIDE_API)).toHaveLength(before);
+  // Opening the shop leaves the directory. Its filters must leave with it.
+  await click($(".at-this-place .list-item"));
+  await waitFor(() => expect(visible()).toEqual([true, true, true]));
 });
 
 test("a venue search combines name and category and survives Back from a result", async () => {

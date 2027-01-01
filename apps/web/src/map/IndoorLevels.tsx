@@ -1,10 +1,12 @@
 import type { ExpressionSpecification, FilterSpecification, Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
+import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { useSheetHeight } from "../ui/layout.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { EXTRA_POI_LAYER, POI_LAYERS } from "./basemap/pois.ts";
 import {
+  directoryPois,
   farFrom,
   freeBoxes,
   type IndoorFeature,
@@ -57,9 +59,9 @@ const NOTHING: InView = { levels: [], values: [], rooms: [] };
 /**
  * Floor picker for the indoor layer, shown where indoor data of several floors is in view,
  * zoomed in. Off the ground floor the map underneath is dimmed, and the basemap's POIs of
- * shops mapped as rooms on another floor are hidden (the basemap has no `level`).
+ * shops on another floor are hidden using the open venue directory and named rooms.
  */
-export function IndoorLevels({ level }: { level: string }) {
+export function IndoorLevels({ level, places }: { level: string; places: Place[] }) {
   const map = useMap();
   const [layers] = useMapLayers();
   const [inView, setInView] = useState<InView>(NOTHING);
@@ -171,16 +173,18 @@ export function IndoorLevels({ level }: { level: string }) {
   const hidden = useMemo(() => {
     if (!picking) return "";
     const pois = otherFloorPois(rooms, shown);
-    return pois ? JSON.stringify(pois) : "";
-  }, [picking, rooms, shown]);
+    return JSON.stringify(
+      POI_LAYERS.map((id) => directoryPois(places, shown, id === EXTRA_POI_LAYER, pois)),
+    );
+  }, [picking, rooms, shown, places]);
 
   useEffect(() => {
     if (!map) return;
-    const extra = hidden ? (JSON.parse(hidden) as ExpressionSpecification) : undefined;
+    const filters: (ExpressionSpecification | null)[] = hidden ? JSON.parse(hidden) : [];
     const apply = () => {
-      for (const layer of POI_LAYERS) {
+      for (const [i, layer] of POI_LAYERS.entries()) {
         if (!map.getLayer(layer)) continue;
-        const next = withFloorPois(map.getFilter(layer) ?? undefined, extra);
+        const next = withFloorPois(map.getFilter(layer) ?? undefined, filters[i] ?? undefined);
         map.setFilter(layer, (next ?? null) as FilterSpecification | null);
       }
     };

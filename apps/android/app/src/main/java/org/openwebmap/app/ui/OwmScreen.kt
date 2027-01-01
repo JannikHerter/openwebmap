@@ -550,7 +550,10 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // the picker is up: several floors in view (one alone is drawn, nothing else changes),
         // not while navigating (no map buttons, so no picker)
         val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && !navigating
-        LaunchedEffect(controller, shownLevel, pickingLevel, indoorTiles) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorTiles) }
+        val indoorPlaces = ui.placeExtras.inside?.places.orEmpty()
+        LaunchedEffect(controller, shownLevel, pickingLevel, indoorTiles, indoorPlaces) {
+            controller?.setIndoorLevel(shownLevel, pickingLevel, indoorTiles, indoorPlaces)
+        }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it

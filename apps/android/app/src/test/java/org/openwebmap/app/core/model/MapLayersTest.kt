@@ -102,6 +102,27 @@ class MapLayersTest {
     }
 
     @Test
+    fun `the whole directory distinguishes adjacent IDs of the same name on different floors`() {
+        val bar = Place("bar", "Café", LngLat(16.376, 48.186), osmType = "node", osmId = 11833268403, tags = mapOf("level" to "0;1"))
+        val other = bar.copy(osmId = 11833268404, tags = mapOf("level" to "-2"))
+        val unknown = bar.copy(osmId = 11833268405, tags = emptyMap())
+        val places = listOf(bar, bar.copy(category = "shop=bookmaker"), other, unknown)
+        val id = """["number",["id"],0]"""
+        val key = """["concat",["floor",["/",$id,1000000000]],":",["%",$id,1000000000]]"""
+        val rooms = otherFloorPois(listOf(room("Café", "1")), "-2")
+        assertJson(
+            """["match",$key,"17604:19312819",true,"17604:19312820",false,$rooms]""",
+            directoryPois(places, "-2", false, rooms),
+        )
+        for (level in listOf("0", "1")) {
+            assertJson(
+                """["match",$key,"118:332684031",false,"118:332684041",true,false]""",
+                directoryPois(places, level, true, null),
+            )
+        }
+    }
+
+    @Test
     fun `a room more than a couple of kilometres away is far`() {
         val at = LngLat(11.565, 48.139)
         assertFalse(farFrom(listOf(square(11.566, 48.1395, 0.001)), at))
