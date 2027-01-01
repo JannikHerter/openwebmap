@@ -403,7 +403,7 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
 
   it("keeps a search answer that came after its card stopped waiting", async () => {
     let release = () => {};
-    let got: unknown;
+    const got = vi.fn();
     const late = commonsSearch(
       "slow-u",
       () =>
@@ -412,14 +412,11 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
         }),
       1,
       20,
-      (json) => {
-        got = json;
-      },
+      got,
     );
     await expect(late).rejects.toThrow(/too late/);
     release();
-    await new Promise((r) => setTimeout(r, 5));
-    expect(got).toEqual({ query: { search: [] } });
+    await vi.waitFor(() => expect(got).toHaveBeenCalledWith({ query: { search: [] } }));
   });
 
   it("asks Commons once for a search two cards want at the same time", async () => {
@@ -457,16 +454,15 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
 
   it("lets only a few Commons searches wait", async () => {
     let release = () => {};
-    const slow = () =>
-      new Promise<unknown>((resolve) => {
-        release = () => resolve({});
-      });
-    const waiting = [1, 2, 3, 4].map(() => commonsSearch("u", slow, 1));
-    await expect(commonsSearch("u", slow, 1)).rejects.toThrow(/queue full/);
-    for (const w of waiting) {
-      await new Promise((r) => setTimeout(r, 0));
+    const held = new Promise<unknown>((resolve) => {
+      release = () => resolve({});
+    });
+    const waiting = [1, 2, 3, 4].map(() => commonsSearch("u", () => held, 1));
+    try {
+      await expect(commonsSearch("u", () => held, 1)).rejects.toThrow(/queue full/);
+    } finally {
       release();
-      await w;
+      await Promise.all(waiting);
     }
   });
 
@@ -494,7 +490,8 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     await expect(late).rejects.toThrow(/too late/);
     release();
     await first;
-    await new Promise((r) => setTimeout(r, 5));
+    // The following search runs only after the expired entry has left the queue.
+    await commonsSearch("c", async () => ({}));
     expect(asked).toBe(false);
   });
 
