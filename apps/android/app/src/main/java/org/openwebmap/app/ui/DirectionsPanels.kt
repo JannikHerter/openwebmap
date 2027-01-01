@@ -465,6 +465,7 @@ internal fun DisclosureChip(
     @DrawableRes icon: Int? = null,
     /** A chevron at its end: for a chip that opens a menu (one that opens a card shows it by its colour). */
     chevron: Boolean = false,
+    wrapLabel: Boolean = false,
 ) {
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
     // a button that opens something (not a filter that is on or off: a screen reader says
@@ -473,7 +474,7 @@ internal fun DisclosureChip(
     AssistChip(
         onClick = onClick,
         label = {
-            Text(label, maxLines = 1)
+            Text(label, maxLines = if (wrapLabel) Int.MAX_VALUE else 1)
             if (count > 0) {
                 Surface(
                     Modifier.padding(start = 6.dp).clearAndSetSemantics {},
@@ -496,6 +497,8 @@ internal fun DisclosureChip(
         } else {
             null
         },
+        // Give long words room between the icons at large text sizes.
+        horizontalArrangement = if (wrapLabel) Arrangement.spacedBy(4.dp) else AssistChipDefaults.horizontalArrangement(),
         colors = if (open) {
             AssistChipDefaults.assistChipColors(
                 containerColor = scheme.secondaryContainer,

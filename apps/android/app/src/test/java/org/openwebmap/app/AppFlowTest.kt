@@ -3117,6 +3117,20 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun departureComparisonLabelFitsInANarrowPanelAtLargeText() {
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        tap("stepsButton")
+        resizeMap(600, 480, fontScale = 1.5f)
+        // The chip still exposes its full label to accessibility when only "Compare" is drawn.
+        val label = app.getString(R.string.compareDepartures)
+        val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertFalse("$label clipped", layouts.single().hasVisualOverflow)
+    }
+
+    @Test
     fun drivingToANameAfterCyclingPreviewsACarRoute() {
         app.container.settings.update { it.copy(mode = TravelMode.BIKE) }
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=Rudolfplatz&mode=d")).setClass(app, MainActivity::class.java))

@@ -1528,7 +1528,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                             steps.comparing = !steps.comparing
                         },
                         modifier = Modifier.testTag("compareDepartures"),
-                        icon = R.drawable.ic_clock, chevron = true,
+                        icon = R.drawable.ic_clock, chevron = true, wrapLabel = true,
                     )
                     val start = steps.departure
                     if (steps.comparing && start != null) {
