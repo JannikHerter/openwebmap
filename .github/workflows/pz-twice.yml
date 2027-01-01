@@ -9,7 +9,7 @@ concurrency: { group: pz-twice, cancel-in-progress: true }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 60 }
+    with: { jobs: 1, minutes: 110 }
   twice:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -21,12 +21,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: motis
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: motis.tar
           key: transit-motis-${{ hashFiles('scripts/data/build-transit-motis.sh', 'scripts/data/transit-motis/*.patch') }}
-          fail-on-cache-miss: true
-      - run: docker load -i motis.tar; rm motis.tar; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - run: |
+          if [[ '${{ steps.motis.outputs.cache-hit }}' == true ]]; then docker load -i motis.tar
+          else scripts/data/build-transit-motis.sh 2>&1 | grep -vE '^\[[0-9]+/'; docker save -o motis.tar "$MOTIS_IMAGE"; fi
+      - if: steps.motis.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: motis.tar, key: "${{ steps.motis.outputs.cache-primary-key }}" }
+      - run: python3 -I scripts/ci/smoke-transit-walks.py
+      - run: rm motis.tar; docker builder prune -af >/dev/null; sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
       - run: python3 -I scripts/data/transit-store.py restore
       - run: scripts/ci/runner-disk.sh
       - name: The known walks
