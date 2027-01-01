@@ -28,6 +28,8 @@ const STORE_KEY = "owm:live-share";
 /** Shares the user stopped whose deletion the relay hasn't confirmed: retried until it has. */
 const REVOKE_KEY = "owm:live-revoke";
 const REVOKE_RETRY_MS = [2_000, 5_000, 15_000, 30_000, 60_000];
+/** Leave some margin above the relay's 2.5 s minimum (ADR 0009) for timer rounding. */
+const UPDATE_GAP_MS = 3000;
 const SEND_EVERY_MS = 10_000;
 const SEND_AFTER_M = 25;
 const FIRST_FIX_MAX_AGE_MS = 30_000;
@@ -142,13 +144,14 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
   let last: { lat: number; lon: number; at: number } | undefined;
   let lastPos: GeolocationPosition | undefined;
   let sending: AbortController | undefined;
+  let gap: ReturnType<typeof setTimeout> | undefined;
   let finished = false;
   const send = async (pos: GeolocationPosition, force = false) => {
     if (finished) return;
     lastPos = pos;
     const { latitude: lat, longitude: lon, accuracy } = pos.coords;
     const now = Date.now();
-    if (sending) return;
+    if (sending || gap !== undefined) return;
     if (
       !force &&
       last &&
@@ -166,13 +169,14 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
         // a phone lying still gets no new fixes: then the last one, confirmed now
         t: force ? now : pos.timestamp,
       });
+      if (request.signal.aborted) return;
       const put = await fetch(`${API}/${encodeURIComponent(id)}`, {
         method: "PUT",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify(blob),
         signal: withTimeout(request.signal),
       });
-      if (finished || sending !== request) return;
+      if (request.signal.aborted) return;
       if (put.status === 404 || put.status === 403) return finish(false);
       if (put.ok) {
         last = { lat, lon, at: now };
@@ -181,7 +185,15 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
     } catch {
       // offline for a moment: the next fix tries again
     } finally {
-      if (sending === request) sending = undefined;
+      sending = undefined;
+      // The upload itself may have been slow. Count from the reply, then check only
+      // the newest fix against the usual time and distance limits.
+      if (!finished) {
+        gap = setTimeout(() => {
+          gap = undefined;
+          if (lastPos && lastPos !== pos) void send(lastPos);
+        }, UPDATE_GAP_MS);
+      }
     }
   };
 
@@ -193,7 +205,6 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
       lastPos = undefined;
       last = undefined;
       sending?.abort();
-      sending = undefined;
       if (session?.id === id) set({ ...session, status: "no-location" });
     },
     { enableHighAccuracy: true, maximumAge: 5000 },
@@ -207,6 +218,8 @@ function run(stored: Stored, key: CryptoKey, initial?: GeolocationPosition) {
   function finish(byUser: boolean) {
     if (finished) return;
     finished = true;
+    sending?.abort();
+    clearTimeout(gap);
     if (watch !== undefined) navigator.geolocation.clearWatch(watch);
     clearTimeout(timer);
     clearInterval(keepAlive);
