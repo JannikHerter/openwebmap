@@ -7,7 +7,6 @@
 
 import type { LngLat } from "../lib/geo.ts";
 
-export const SKY_PATH = "/tiles/sky.json";
 /** The tiles' only zoom: further out, a street is too thin to tell its two sides apart. */
 export const SKY_ZOOM = 14;
 
