@@ -464,13 +464,15 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             controller?.firstStyle?.await() ?: return@LaunchedEffect
             if (!ui.offline) vm.refreshRegion()
         }
+        // (only its way: the times change every minute)
+        val followedLegs = vm.following.collectAsStateWithLifecycle().value?.trip?.legs
         val ground = canExplore && !exploring && !picking && wifi != null && tilted &&
             zoom >= org.openwebmap.app.core.api.GROUND_FROM && prefs.baseLayer == BaseLayer.MAP
         LaunchedEffect(controller, ground) {
             controller?.setGroundColours(ground)
             vm.setGroundColours(ground)
         }
-        MapEffects(controller, vm, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved)
+        MapEffects(controller, vm, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved, followedLegs)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         ForecastOnMap(controller, vm.forecast, mapPrefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
@@ -1027,6 +1029,8 @@ private fun MapEffects(
     // the shared list that was opened (web: SharedList.tsx's store)
     sharedList: org.openwebmap.app.core.text.SharedList?,
     saved: org.openwebmap.app.data.Places,
+    /** The ways of the trip by public transport somebody is on. */
+    followedLegs: List<org.openwebmap.app.core.api.TransitLeg>?,
 ) {
     val c = controller ?: return
     val route by remember(nav) { derivedStateOf { nav.value?.route } }
@@ -1084,9 +1088,10 @@ private fun MapEffects(
             },
         )
     }
-    // public transport: the open connection, or the first of the list
+    // public transport: the trip somebody is on, the open connection, or the first of the list
     val transitLegs = when {
         navigating -> emptyList()
+        ui.besideCard.panel == Panel.FOLLOWING -> followedLegs.orEmpty()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
         ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { outingLegs(ui.outingPlan) }
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()

@@ -50,6 +50,7 @@ import org.openwebmap.app.core.text.sharedListIn
 import org.openwebmap.app.core.text.transferIn
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.resolvesToLan
+import org.openwebmap.app.nav.TripService
 import org.openwebmap.app.parking.ACTION_OPEN_PARKING
 import org.openwebmap.app.parking.ACTION_WALK_TO_CAR
 import org.openwebmap.app.ui.AppViewModel
@@ -162,10 +163,14 @@ class MainActivity : ComponentActivity() {
 
     /** The navigation notification needs asking for on Android 13+; navigation works without. */
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) (application as OwmApp).container.run {
-            navigation.onNotificationsAllowed()
-            // due already, and not shown so far
-            settings.prefs.value.parked?.takeIf { it.untilMs != null }?.let { parkingReminder.sync(it, clock()) }
+        if (granted) {
+            (application as OwmApp).container.run {
+                navigation.onNotificationsAllowed()
+                // due already, and not shown so far
+                settings.prefs.value.parked?.takeIf { it.untilMs != null }?.let { parkingReminder.sync(it, clock()) }
+            }
+            // (it began while they were not, and what it said then was not seen)
+            if (vm.following.value != null) TripService.start(this)
         }
         answered()
     }
@@ -181,7 +186,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askForNotifications() = ask {
         val needed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedForNotifications &&
-            (vm.nav.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value) || vm.parkingEnds()) &&
+            (vm.nav.value != null || vm.following.value != null || vm.prefs.value.timeline || isDownloading(offline.download.value) || vm.parkingEnds()) &&
             (application as OwmApp).container.askForNotifications &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (needed) {
@@ -251,6 +256,7 @@ class MainActivity : ComponentActivity() {
         closeStrayKeyboard()
         // only a fresh start reads its intent: after a rotation it was handled already
         if (savedInstanceState == null) handleIntent(intent)
+        if (vm.following.value == null) TripService.clear(this)
         hadLocalNetwork = hasLocalNetwork()
         val folds = WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this)
             .map { info -> info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull() }
@@ -289,6 +295,11 @@ class MainActivity : ComponentActivity() {
             val downloading by remember { downloading() }.collectAsStateWithLifecycle(initialValue = false)
             androidx.compose.runtime.LaunchedEffect(downloading) {
                 if (downloading) askForNotifications()
+            }
+            // a trip by public transport: its notification shows the next step
+            val following = vm.following.collectAsStateWithLifecycle().value != null
+            androidx.compose.runtime.LaunchedEffect(following) {
+                if (following) askForNotifications()
             }
             // the app's own theme can differ from the system's: the status bar icons follow
             // the app (dark icons over the light map, light ones over the dark map)
@@ -375,8 +386,10 @@ class MainActivity : ComponentActivity() {
             vm.openTimeline()
             return
         }
-        // from the reminder of a parking time's end
         when (intent?.action) {
+            // from the notifications of a trip by public transport
+            org.openwebmap.app.nav.ACTION_OPEN_TRIP -> return vm.openFollowing()
+            // from the reminder of a parking time's end
             ACTION_OPEN_PARKING -> return vm.openParkedCar(walk = false)
             ACTION_WALK_TO_CAR -> return vm.openParkedCar(walk = true)
         }

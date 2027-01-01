@@ -4808,6 +4808,83 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFollowedTripSaysWhenTheLocalTicketIsValidOnAnIce() {
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            plan.getJSONArray("itineraries").getJSONObject(0).getJSONArray("legs").getJSONObject(3)
+                .put("mode", "REGIONAL_RAIL").put("displayName", "RE1")
+            plan.toString()
+        }
+        app.container.settings.update { it.copy(chances = true, regionalOnly = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("itinerary-0")
+        tap("followTrip")
+        waitForTag("followStep")
+        waitForText(app.getString(R.string.ifMissedLongDistance))
+        tap("followEnd")
+        compose.waitUntil(5_000) { app.container.following.state.value == null }
+        app.container.settings.update { it.copy(chances = false, regionalOnly = false) }
+    }
+
+    @Test
+    fun aTripIsFollowedStepByStepUntilItIsEnded() {
+        // (the ways to go on are by a bus that may have to be booked)
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            val trips = plan.getJSONArray("itineraries")
+            for (i in 1 until trips.length()) trips.getJSONObject(i).getJSONArray("legs").getJSONObject(1).put("mode", "BUS").put("routeLongName", "Rufbus A26")
+            plan.toString()
+        }
+        app.container.settings.update { it.copy(chances = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("itinerary-0")
+        tap("followTrip")
+        waitForTag("followStep")
+        waitForText("RB 48")
+        waitForText(app.getString(R.string.chancesSure, "").trim())
+        assertEquals(0, shown("followWay"))
+        saveScreen("follow-board")
+        // on the train: where to get off
+        fun at(time: String) {
+            app.container.clock = { java.time.Instant.parse("2026-11-20T$time:00Z").toEpochMilli() }
+            compose.mainClock.advanceTimeBy(6_000)
+        }
+        at("17:53")
+        waitForText(app.getString(R.string.followGetOff))
+        waitForText(app.getString(R.string.followThen))
+        saveScreen("follow-alight")
+        // the next one left without them: how to go on, which is the trip from then on
+        at("18:00")
+        waitForText("Düsseldorf Hbf")
+        tap("followNotOn")
+        waitForTag("followTakeWay")
+        waitForText(app.getString(R.string.followMissed, "ICE 118"))
+        waitForText(app.getString(R.string.checkBooking))
+        assertEquals(0, shown("followStep"))
+        assertTrue(fakeHttp().followed.last().contains(""""said":{"ride":1,"aboard":false}"""))
+        saveScreen("follow-missed")
+        tap("followTakeWay")
+        waitForTag("followStep")
+        assertEquals(0, shown("followWay"))
+        // the way back to it from the map, and the end of it
+        while (vm().ui.value.panel != Panel.HOME) pressBack()
+        tap("followResume")
+        tap("followEnd")
+        compose.waitUntil(5_000) { app.container.following.state.value == null }
+        app.container.settings.update { it.copy(chances = false) }
+    }
+
+    @Test
     fun leaveNowRecommendationOnReturnFromTheStationBoard() {
         val http = fakeHttp()
         var refreshed = false
