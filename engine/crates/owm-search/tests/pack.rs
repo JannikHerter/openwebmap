@@ -163,13 +163,13 @@ fn further_tags_are_found_by_a_places_number() {
         if own.is_empty() { Vec::new() } else { details::write::block(&own, &shared) }
     };
     let blocks = [0, 1, 2].map(block);
-    let sizes = [0, 1, 2].map(|i| (blocks[i].len() as u32, i as u32));
+    let sizes = [0, 1, 2].map(|i| blocks[i].len() as u32);
     let list = details::write::list(&sizes);
-    let link = |number| details::link(&list, Link { at: 1000, len: 50, crc: 0 }, number);
+    let link = |number| details::link(&list, Link { at: 1000, len: 50 }, number);
     let (first, last) = (blocks[0].len() as u32, blocks[2].len() as u32);
-    assert_eq!(link(31), Some(Link { at: 1050, len: first, crc: 0 }));
+    assert_eq!(link(31), Some(Link { at: 1050, len: first }));
     assert_eq!((link(32), link(96)), (None, None));
-    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last, crc: 2 }));
+    assert_eq!(link(64), Some(Link { at: 1050 + first as u64, len: last }));
     for (number, tags) in &places {
         let block = &blocks[(number / IN_BLOCK) as usize];
         let mut found = details::tags(block, *number, &shared).unwrap();
@@ -265,7 +265,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let (sources, own) = (sources(), [house(8), house(9)]);
     let street = |id, place| SourceStreet { id, place, houses: &own, before: 0, all: 2 };
     let starts = [(vec!["rue".to_string(), "gare".to_string()], 40)];
-    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0, crc: 7 } };
+    let entry = |key: &str, kind| Entry { key: key.into(), kind, link: Link { at: 0, len: 0 } };
     let entries = [
         entry("ha", tree::Kind::Node { pairs: 9, exact: 1, bytes: 9, small: true }),
         entry("hab\0", tree::Kind::Leaf { to: "habe".into(), pairs: 9 }),
@@ -274,11 +274,9 @@ fn a_small_damaged_block_cant_fill_the_memory() {
     let page = Page { above: entries[..1].to_vec(), entries: entries[1..].to_vec() };
     let mut pages = Vec::new();
     Pages(vec![("ha".into(), Link::default()), ("haupt".into(), Link::default())]).write(&mut pages);
-    let mut all = Vec::new();
-    area::write::put_all(&mut all, [0, 0, 2000, 1000], true);
-    area::write::put_line(&mut all, [0, 0, 2000, 1000], 0, 1000);
-    area::write::put_area(&mut all, &small, 1000);
-    area::write::put_area(&mut all, &small, 1000);
+    let mut line = Vec::new();
+    area::write::put_line(&mut line, [0, 0, 2000, 1000], 0, 1000);
+    let all = area::write::areas([0, 0, 2000, 1000], &[(&line, small, 1000), (&[], small, 1000)]).0;
     let mut table = Table::default();
     table.add(&sources[0].address);
     let header = area::write::header(
@@ -313,7 +311,7 @@ fn a_small_damaged_block_cant_fill_the_memory() {
         ),
         (
             "links of details",
-            details::write::list(&[(9, 1), (0, 0)]),
+            details::write::list(&[9, 0]),
             Box::new(|b| details::link(b, Link::default(), 5).is_some()),
         ),
         ("vocabulary", area::write::vocabulary(&["ab", "abc"]), Box::new(|b| area::vocabulary(b).is_some())),
@@ -434,10 +432,8 @@ fn houses_come_back_as_they_were() {
 
 #[test]
 fn areas_are_what_the_lines_cut() {
-    let mut out = Vec::new();
     let all = [-20_000, 0, 60_000, 100_000];
-    area::write::put_all(&mut out, all, true);
-    let link = |len| Link { at: 0, len, crc: 7 };
+    let link = |len| Link { at: 0, len };
     let one = Area {
         bounds: [-20_000, 0, 11_000, 100_000],
         places: 5,
@@ -457,11 +453,13 @@ fn areas_are_what_the_lines_cut() {
     };
     let three =
         Area { bounds: [11_000, 4_000, 60_000, 100_000], first_id: 7, places: 1, header: link(1), ..one };
-    area::write::put_line(&mut out, all, 0, 11_000);
-    area::write::put_area(&mut out, &one, 1000);
-    area::write::put_line(&mut out, [11_000, 0, 60_000, 100_000], 1, 4_000);
-    area::write::put_area(&mut out, &two, 50);
-    area::write::put_area(&mut out, &three, 60);
+    let mut lines = [Vec::new(), Vec::new()];
+    area::write::put_line(&mut lines[0], all, 0, 11_000);
+    area::write::put_line(&mut lines[1], [11_000, 0, 60_000, 100_000], 1, 4_000);
+    let list = [(&lines[0][..], one, 1000), (&lines[1][..], two, 50), (&[][..], three, 60)];
+    let (out, _) = area::write::areas(all, &list);
+    let none = area::write::areas(all, &[]).0;
+    assert_eq!(area::areas(&mut Reader(&none)), Some(Vec::new()));
     let back = area::areas(&mut Reader(&out)).unwrap();
     let at = |a: Area, at| {
         let top = Link { at: at + a.header.len as u64, ..a.top };
@@ -575,7 +573,7 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         for i in (0..b.entries.len()).rev() {
             below_of.insert(at, below(&b.entries, &ends, i, at));
             let len = 1000 + i as u32 * 37 % 3000;
-            link(&mut b.entries, &ends, i, Link { at, len, crc: 0 });
+            link(&mut b.entries, &ends, i, Link { at, len });
             block_at.insert(at, i);
             at += len as u64;
         }
@@ -596,6 +594,9 @@ fn the_tree_finds_what_a_look_at_every_word_finds() {
         }
         asked.insert("zzz");
         asked.insert("hauptx");
+        // (words that aren't there, some between two pages)
+        let others: Vec<String> = words.iter().flat_map(|w| [format!("{w}a"), format!("{w}z")]).collect();
+        asked.extend(others.iter().map(String::as_str));
         let (mut by_nodes, mut large, mut cells) = (0, 0, 0);
         for word in asked {
             for prefix in [false, true] {
@@ -670,7 +671,7 @@ fn a_node_isnt_below_itself() {
     let node = |key: &str, at, len| Entry {
         key: key.into(),
         kind: tree::Kind::Node { pairs: 1, exact: 1, bytes: 0, small: false },
-        link: Link { at, len, crc: 0 },
+        link: Link { at, len },
     };
     let list = |key: &str, len: u32| {
         let mut out = Vec::new();

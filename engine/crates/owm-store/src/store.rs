@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use crate::crc::crc32;
+use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 use crate::patch;
 
@@ -54,7 +54,8 @@ enum What {
     Page(usize, usize),
     /// how it is packed, its CRC, bytes at most after unpacking
     Stored(Codec, u32, usize),
-    Sheet(Codec, u32),
+    /// how it is packed, bytes at most after unpacking; starts with its CRC (`own_crc`)
+    Own(Codec, usize),
 }
 
 struct Kept {
@@ -188,12 +189,12 @@ impl Store {
                 let s = &root.sections[section];
                 (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
             }
-            What::Sheet(codec, number) => {
+            What::Own(codec, most) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
-                if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
+                if own_crc(rest, r.offset) != u32::from_le_bytes(*crc) {
                     return None;
                 }
-                unpack_to(codec, rest, Kind::Sheets.most())?
+                unpack_to(codec, rest, most)?
             }
             What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
             What::Stored(Codec::Patch, _, most) => match bytes.split_first()? {
@@ -383,7 +384,7 @@ impl Store {
         if link.len as usize > MAX_STORED {
             return Err(Stop::Damaged);
         }
-        let what = What::Stored(s.codec, link.crc, s.kind.most());
+        let what = What::Own(s.codec, s.kind.most());
         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
     }
 
@@ -392,7 +393,7 @@ impl Store {
     pub fn loaded(&self, id: PackId, section: &str, link: Link) -> Option<Block> {
         let root = self.root(id).ok()?;
         let s = root.section(section).filter(|s| s.kind == Kind::Linked)?;
-        let what = What::Stored(s.codec, link.crc, s.kind.most());
+        let what = What::Own(s.codec, s.kind.most());
         self.cached(id, s.start.checked_add(link.at)?, what).ok()?
     }
 
@@ -404,7 +405,7 @@ impl Store {
             return Ok(None);
         }
         let offset = s.start.checked_add(number as u64 * SHEET as u64);
-        self.at(id, offset, SHEET, What::Sheet(s.codec, number)).map(Some)
+        self.at(id, offset, SHEET, What::Own(s.codec, s.kind.most())).map(Some)
     }
 
     fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {

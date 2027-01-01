@@ -23,9 +23,8 @@ pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
     for i in 0..r.count()? {
         // (a length of 0: no place there has any)
         let len: u32 = r.varint()?.try_into().ok()?;
-        let crc = if len > 0 { r.u32()? } else { 0 };
         if i == block {
-            return (len > 0).then_some(Link { at, len, crc });
+            return (len > 0).then_some(Link { at, len });
         }
         at = at.checked_add(len as u64)?;
     }
@@ -63,15 +62,12 @@ pub mod write {
         out
     }
 
-    /// The list of an area's blocks: length and CRC of each.
-    pub fn list(blocks: &[(u32, u32)]) -> Vec<u8> {
+    /// The list of an area's blocks: the length of each.
+    pub fn list(blocks: &[u32]) -> Vec<u8> {
         let mut out = Vec::new();
         put_varint(&mut out, blocks.len() as u64);
-        for (len, crc) in blocks {
+        for len in blocks {
             put_varint(&mut out, *len as u64);
-            if *len > 0 {
-                out.extend_from_slice(&crc.to_le_bytes());
-            }
         }
         out
     }
