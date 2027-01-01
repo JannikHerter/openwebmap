@@ -98,35 +98,45 @@ impl Shelf {
     pub fn put(&self, name: &str, bytes: &[u8]) -> std::io::Result<()> {
         let file = self.work();
         let all = [bytes, &hash(bytes).to_le_bytes()].concat();
-        let done = fs::write(&file, &all).and_then(|()| self.place(&file, name, all.len() as u64));
-        if done.is_err() {
+        if let Err(e) = fs::write(&file, &all) {
             let _ = fs::remove_file(&file);
+            return Err(e);
+        }
+        self.place(&file, name, all.len() as u64)
+    }
+
+    /// Moves a file from `work` into `new`, after making room. Whatever fails (a full disk), nothing stays in `work`.
+    fn place(&self, file: &Path, name: &str, length: u64) -> std::io::Result<()> {
+        let mut gone = None;
+        let done = self.moves(file, name, blocks(length), &mut gone);
+        // (without the lock: it may be a hundred thousand files)
+        if let Some(gone) = gone {
+            let _ = fs::remove_dir_all(gone);
+        }
+        if done.is_err() {
+            let _ = fs::remove_file(file);
         }
         done
     }
 
-    /// Moves a file into `new`, after making room.
-    fn place(&self, file: &Path, name: &str, length: u64) -> std::io::Result<()> {
+    /// `gone`: what was `old`, to be deleted.
+    fn moves(&self, file: &Path, name: &str, size: u64, gone: &mut Option<PathBuf>) -> std::io::Result<()> {
         let (new, old) = (self.folder.join(NEW), self.folder.join(OLD));
-        let mut gone = None;
-        {
-            let mut filled = self.filled.lock().unwrap();
-            if *filled > 0 && *filled + blocks(length) > self.half {
-                if old.exists() {
-                    let work = self.work();
-                    fs::rename(&old, &work)?;
-                    gone = Some(work);
-                }
-                fs::rename(&new, &old)?;
-                *filled = 0;
+        let mut filled = self.filled.lock().unwrap();
+        if *filled > 0 && *filled + size > self.half {
+            if old.exists() {
+                let work = self.work();
+                fs::rename(&old, &work)?;
+                *gone = Some(work);
             }
-            let goal = new.join(name);
-            fs::create_dir_all(goal.parent().unwrap_or(&new))?;
-            fs::rename(file, goal)?;
-            *filled += blocks(length);
+            fs::rename(&new, &old)?;
+            *filled = 0;
         }
-        // (without the lock: it may be a hundred thousand files)
-        gone.map_or(Ok(()), fs::remove_dir_all)
+        let goal = new.join(name);
+        fs::create_dir_all(goal.parent().unwrap_or(&new))?;
+        fs::rename(file, goal)?;
+        *filled += size;
+        Ok(())
     }
 }
 
@@ -160,6 +170,13 @@ mod tests {
             assert!(size(&folder.0).unwrap() <= limit, "after {i}");
         }
         assert_eq!(shelf.get("a/1"), None);
+        // one that can't be placed leaves nothing behind, also if there was no room for it
+        for i in 0..20 {
+            shelf.put(&format!("b/{i}"), b"").unwrap();
+            shelf.put(&"long".repeat(100), b"").unwrap_err();
+            assert_eq!(size(&shelf.folder.join(WORK)).unwrap(), 0, "after {i}");
+        }
+        shelf.put("a/199", &199u32.to_le_bytes()).unwrap();
         // a restart keeps both halves
         let before = size(&folder.0).unwrap();
         let shelf = Shelf::open(&folder.0, limit).unwrap();
