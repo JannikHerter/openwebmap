@@ -4817,6 +4817,30 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aFollowedTripSaysWhenTheLocalTicketIsValidOnAnIce() {
+        fakeHttp().changePlan = { raw ->
+            val plan = org.json.JSONObject(raw)
+            plan.getJSONArray("itineraries").getJSONObject(0).getJSONArray("legs").getJSONObject(3)
+                .put("mode", "REGIONAL_RAIL").put("displayName", "RE1")
+            plan.toString()
+        }
+        app.container.settings.update { it.copy(chances = true, regionalOnly = true) }
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-0")
+        tap("itinerary-0")
+        tap("followTrip")
+        waitForTag("followStep")
+        waitForText(app.getString(R.string.ifMissedLongDistance))
+        tap("followEnd")
+        compose.waitUntil(5_000) { app.container.following.state.value == null }
+        app.container.settings.update { it.copy(chances = false, regionalOnly = false) }
+    }
+
+    @Test
     fun aTripIsFollowedStepByStepUntilItIsEnded() {
         // (the ways to go on are by a bus that may have to be booked)
         fakeHttp().changePlan = { raw ->

@@ -48,7 +48,9 @@ import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TripMoment
 import org.openwebmap.app.core.api.TripStep
+import org.openwebmap.app.core.api.deutschlandticketCovers
 import org.openwebmap.app.core.api.failureOf
+import org.openwebmap.app.core.api.itineraryFare
 import org.openwebmap.app.core.api.ridesOf
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
@@ -61,7 +63,7 @@ import kotlin.math.roundToInt
  * only when they need one (web: transit/Following.tsx).
  */
 @Composable
-internal fun FollowingPanel(vm: AppViewModel) {
+internal fun FollowingPanel(vm: AppViewModel, regionalOnly: Boolean) {
     val following by vm.following.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(vm.now()) }
     LaunchedEffect(following) {
@@ -114,7 +116,8 @@ internal fun FollowingPanel(vm: AppViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        TripLegs(vm, shown, found = shown, failure = failureOf(shown))
+        val localTicket = remember(shown, regionalOnly) { regionalOnly && deutschlandticketCovers(itineraryFare(shown)) }
+        TripLegs(vm, shown, found = shown, failure = failureOf(shown), localTicket)
         TransitAttribution()
     }
 }
