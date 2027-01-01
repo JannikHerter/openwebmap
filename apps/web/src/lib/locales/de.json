@@ -240,6 +240,7 @@
   "offlineMissing": "Es fehlen etwa {size}. Diese Karte lässt sich noch nicht offline nutzen.",
   "offlineGoesOn": "Wenn du die Seite schließt, hält das Speichern an. Es geht weiter, wenn du die Karte wieder öffnest, in erkannten Mobilfunknetzen und getakteten Verbindungen aber nicht von selbst.",
   "offlineHint": "Speichert diesen Kartenausschnitt. Orte darin lassen sich nach Namen suchen. Routen und Verkehr brauchen eine Verbindung.",
+  "offlineStorage": "Der geschätzte Speicherbedarf enthält für jede Karte eine Kopie der App, der Schriften und der Symbole.",
   "offlineSaveView": "Diese Ansicht speichern",
   "offlineSaving": "Kartenbereich wird gespeichert",
   "offlineFailed": "Der Bereich konnte nicht gespeichert werden.",

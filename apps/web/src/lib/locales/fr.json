@@ -240,6 +240,7 @@
   "offlineMissing": "Il manque environ {size}. Cette carte n’est pas encore utilisable hors ligne.",
   "offlineGoesOn": "Si vous fermez la page, l’enregistrement s’arrête. Il reprend quand vous rouvrez la carte, mais pas tout seul sur les réseaux mobiles ou limités détectés.",
   "offlineHint": "Enregistre cette vue avec la recherche de lieux par nom. Les itinéraires et le trafic nécessitent une connexion.",
+  "offlineStorage": "L’espace de stockage estimé inclut une copie de l’application, des polices et des icônes pour chaque carte.",
   "offlineSaveView": "Enregistrer cette vue",
   "offlineSaving": "Enregistrement de la zone",
   "offlineFailed": "La zone n'a pas pu être enregistrée.",

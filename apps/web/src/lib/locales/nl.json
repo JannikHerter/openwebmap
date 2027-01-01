@@ -240,6 +240,7 @@
   "offlineMissing": "Er ontbreekt nog ongeveer {size}. Deze kaart is nog niet offline te gebruiken.",
   "offlineGoesOn": "Als je de pagina sluit, stopt het opslaan. Het gaat verder als je de kaart weer opent, maar niet vanzelf op herkende mobiele netwerken en verbindingen met datalimiet.",
   "offlineHint": "Bewaart deze kaart zodat je op naam naar plekken kunt zoeken. Voor routes en verkeer heb je een verbinding nodig.",
+  "offlineStorage": "De geschatte opslagruimte omvat voor elke kaart een kopie van de app, lettertypen en pictogrammen.",
   "offlineSaveView": "Deze weergave bewaren",
   "offlineSaving": "Kaartgebied wordt bewaard",
   "offlineFailed": "Het gebied kon niet worden bewaard.",

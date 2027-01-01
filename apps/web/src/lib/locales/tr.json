@@ -240,6 +240,7 @@
   "offlineMissing": "Yaklaşık {size} eksik. Bu harita henüz çevrim dışı kullanılamaz.",
   "offlineGoesOn": "Sayfayı kapatırsanız kayıt durur. Haritayı yeniden açtığınızda devam eder, ancak algılanan mobil ve tarifeli ağlarda kendiliğinden devam etmez.",
   "offlineHint": "Bu görünümü kaydeder ve yerleri adına göre aramanızı sağlar. Rotalar ve trafik için bağlantı gerekir.",
+  "offlineStorage": "Tahmini depolama alanına her harita için uygulamanın, yazı tiplerinin ve simgelerin bir kopyası dahildir.",
   "offlineSaveView": "Bu görünümü kaydet",
   "offlineSaving": "Harita alanı kaydediliyor",
   "offlineFailed": "Alan kaydedilemedi.",

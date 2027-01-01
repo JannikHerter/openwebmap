@@ -240,6 +240,7 @@
   "offlineMissing": "About {size} missing. This map can’t be used offline yet.",
   "offlineGoesOn": "If you close the page, saving stops. It goes on the next time you open the map, but not by itself on known mobile or metered networks.",
   "offlineHint": "Saves this view and lets you search for places by name. Routes and traffic need a connection.",
+  "offlineStorage": "Storage estimates include a copy of the app, fonts and icons for each map.",
   "offlineSaveView": "Save this view",
   "offlineSaving": "Saving map area",
   "offlineFailed": "The area could not be saved.",
