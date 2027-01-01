@@ -25,7 +25,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Andorra</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
-<td>Armenia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
+<td>Armenia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
 <td>Austria</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
@@ -58,7 +58,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Faroe Islands</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>Finland</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
+<td>Finland</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>France</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
@@ -130,7 +130,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>North Macedonia</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>Norway</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
+<td>Norway</td><td align="center">✅</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Poland</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">◐</td><td align="center">✅</td>
@@ -166,7 +166,7 @@ A server can use a smaller region or still be running an earlier build. Check
 <td>Türkiye</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td>
 </tr>
 <tr>
-<td>United Kingdom</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">✅</td>
+<td>United Kingdom</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">◐</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">–</td><td align="center">◐</td><td align="center">✅</td><td align="center">✅</td>
 </tr>
 <tr>
 <td>Vatican City</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">✅</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">–</td><td align="center">◐</td>
@@ -194,12 +194,13 @@ What the columns mean, and what ◐ stands for:
   traffic states. ◐ some roads, regions or cities ([traffic.md](traffic.md)).
 - **Aerial photos** from zoom 11 on. ◐ some regions or cities only. Further out, the
   [Sentinel-2 overview](imagery.md#further-out-sentinel-2-zoom-510) reaches beyond those
-  surveys, including parts of Türkiye where WorldCover fills the gaps in BKG.
+  surveys. [WorldCover](imagery.md#türkiye-armenia-and-georgia) fills gaps in BKG in Türkiye
+  and provides the overview in Armenia and Georgia at tile zooms 8–11.
 - **Charging**: ✅ says whether a charger is free, ◐ only some of them do, or none
   ([charging.md](charging.md)).
 - **Fuel prices**: ✅ nationwide station feed, ◐ some stations (CY, IS, RO) or national caps (BE, LU) ([fuel.md](fuel.md)).
 - **Parking**: free spaces in car parks. ◐ some cities, or some of the car parks ([parking.md](parking.md)).
-- **Air** means measuring stations. ◐ marks [EEA](weather.md#european-environment-agency-eea) and [other networks](weather.md#national-and-local-air-measurements) where only some stations report within four hours.
+- **Air** means measuring stations. ◐ marks [EEA](weather.md#european-environment-agency-eea) and [other networks](weather.md#national-and-local-air-measurements) where only some stations report within four hours. Armenia has [indicative PM2.5 points only](weather.md#outdoor-sensors-in-armenia).
 - **Warnings**: of the weather service, **Rain radar**: ◐ the radars don't see all of
   the country, less than a tenth missing doesn't count. In Italy and Vatican City, Radar-DPC adds
   rain in gaps but cannot confirm dry weather ([weather.md](weather.md)). For warnings, ◐ only some of them

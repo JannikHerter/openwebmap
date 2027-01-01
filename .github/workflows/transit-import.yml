@@ -56,6 +56,7 @@ on:
       - scripts/data/download-transit.sh
       - scripts/data/import-transit.sh
       - scripts/data/refresh-transit.sh
+      - scripts/data/transit-ended.py
       - scripts/data/transit-exits.py
       - scripts/data/regions.sh
       - scripts/data/sharing-feeds.jsonl
@@ -148,7 +149,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       # the store of the feeds' last good files is a draft release (transit-store.py), which
-      # can't be read with less. Only its two steps get the token, and they run main's script
+      # can't be read with less. Only its steps get the token, and they run main's script
       contents: write
     # the upload key is only there for runs from main (the environment allows no other branch)
     environment: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'transit-upload' || '' }}
@@ -238,13 +239,24 @@ jobs:
       # nothing for a few countries; for hundreds of feeds a compressed disk
       - name: Room for the unpacked feeds
         run: scripts/ci/runner-disk.sh
-      # the walks between stops that earlier runs asked for (the last step). Without them the
-      # import works too, with fewer connections
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data/transit/walks.txt
-          key: transit-walks-${{ github.run_id }}
-          restore-keys: transit-walks-
+      # the walks between stops that earlier runs asked for (the last steps). Without them the
+      # import works too, with fewer connections: it goes on, says so and fails at its end
+      - id: known_walks
+        name: Restore the walks between stops
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          store=scripts/data/transit-store.py rc=0
+          # (main's copy, as for the feeds)
+          if [[ -n $TRANSIT_TRIAL ]]; then store="$RUNNER_TEMP/base/$store"; fi
+          python3 -I "$store" restore-walks data/transit/walks.txt | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
+          case $rc in
+            0) ;;
+            3) echo "::warning::the store has no list of walks between stops: this import has none" ;;
+            *) echo "**Walks between stops: the stored list could not be read**, so this import has none." >>"$GITHUB_STEP_SUMMARY"
+               echo "::warning::the stored walks between stops could not be read: this import has none" ;;
+          esac
       - id: imported
         name: Import
         run: |
@@ -293,19 +305,29 @@ jobs:
         run: python3 -I scripts/data/transit-store.py save
       # asks our own server for the walks this import lacked, for tomorrow's: after the upload,
       # so that doesn't wait. Two at a time (some 25 a second) for a quarter of an hour in the
-      # first days, then a few seconds a day. (Pull requests don't ask it)
+      # first weeks, then a few seconds a day. (Pull requests don't ask it. Nor does a run that couldn't
+      # read the stored list: its own would be far shorter and isn't kept)
       - id: walks
-        if: ${{ !cancelled() && steps.imported.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+        if: ${{ !cancelled() && steps.imported.outcome == 'success' && contains(fromJSON('["0", "3"]'), steps.known_walks.outputs.rc) && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
         env:
           TRANSIT_WALKS_URL: https://openwebmap.org/api/route
           TRANSIT_WALKS_MINUTES: 15
         run: scripts/data/import-transit.sh walks
-      - if: ${{ !cancelled() && steps.walks.outcome == 'success' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: data/transit/walks.txt
-          key: transit-walks-${{ github.run_id }}
+      # (its exit status counts only in the last step, so that the feeds' own look comes first)
+      - id: keep_walks
+        name: Keep the walks for the next run
+        if: ${{ !cancelled() && steps.walks.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rc=0
+          python3 -I scripts/data/transit-store.py save-walks data/transit/walks.txt 2>&1 | tee -a "$GITHUB_STEP_SUMMARY" || rc=$?
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
       - if: steps.report.outputs.look != '0'
         run: |
-          echo "::error::feeds need a look (too old, many failed at once, or realtime names merged trips), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
+          echo "::error::feeds need a look (too old, many failed at once, realtime names merged trips, or many stops in a wrong place), see the summary: $(paste -sd ' ' data/transit/build/data/.stale-feeds)"
+          exit 1
+      - if: ${{ !cancelled() && steps.known_walks.outcome == 'success' && !env.TRANSIT_TRIAL && (steps.known_walks.outputs.rc != '0' || (steps.keep_walks.outcome == 'success' && steps.keep_walks.outputs.rc != '0')) }}
+        run: |
+          echo "::error::the list of walks between stops is missing, unreadable or much shorter than the last one, or could not be stored: see the summary (docs/data-sources/transit.md#walks-between-stops)"
           exit 1

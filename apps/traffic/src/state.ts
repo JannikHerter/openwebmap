@@ -321,6 +321,17 @@ export class TrafficState {
     return false;
   }
 
+  /** Like loading(), but a successful poll must also have reached the router. */
+  routingLoading(missing: readonly string[]): string[] {
+    const countries = new Set<string>();
+    for (const id of missing) {
+      const s = this.sources.get(id);
+      if (s && (!s.polled || s.snapshotAt !== undefined))
+        countries.add(s.status.country.toLowerCase());
+    }
+    return [...countries];
+  }
+
   update(id: string, snapshot: SourceSnapshot, at: number): void {
     const s = this.sources.get(id);
     if (!s) return;

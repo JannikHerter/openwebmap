@@ -11,7 +11,7 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
-import { askedRouter, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { askedRouter, followTrace, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 import type { MotisItinerary, MotisLeg, MotisPlanResponse } from "../transit/motis.ts";
 import type { Stage } from "./hikes.ts";
 
@@ -156,7 +156,8 @@ const stage: Stage = {
   from: { stopId: "a", name: "Bonn Hbf", lat: 50.732, lon: 7.0971, travelS: 46 },
   to: { stopId: "b", name: "Königswinter", lat: 50.7008, lon: 7.1839, travelS: 2467 },
   ...{ lengthM: 11886, ascentM: 261, descentM: 194, hikeS: 12962 },
-  shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C",
+  // The line reaches the far end of the Stage. A long jump to the last stop would split it.
+  shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`Cpc@ypAr{@{zA~z@{_Bvt@_cBjRk}A",
 };
 const openHikes = async (stages: Stage[]) => {
   const app = await openApp("/", {
@@ -164,12 +165,7 @@ const openHikes = async (stages: Stage[]) => {
     routes: {
       ...routes,
       "/api/transit/v1/hikes": { stages },
-      "/api/route/trace_route": async (request) => {
-        const { shape } = (await request.clone().json()) as { shape: LngLat[] };
-        return {
-          trip: straightTrip([HANNOVER, BROCKEN], { speed: 4, heights: () => shape.length }),
-        };
-      },
+      "/api/route/trace_route": followTrace({ speed: 4, heights: () => 100 }),
     },
   });
   await click(button("Hikes"));

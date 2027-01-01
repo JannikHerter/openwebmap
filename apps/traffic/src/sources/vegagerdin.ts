@@ -1,7 +1,7 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
+import { isn93ToWgs84 } from "@openwebmap/shared/projections";
 import { parseDatex3Record } from "../datex3.ts";
-import { isn93ToWgs84 } from "../projections.ts";
 import {
   child,
   copyString,

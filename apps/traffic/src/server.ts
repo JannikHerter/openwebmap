@@ -53,6 +53,7 @@ export function createApp(deps: {
   state: TrafficState;
   live: { readonly status: LiveTrafficStatus };
   matcher: Matcher;
+  graphKnown?: () => boolean;
   limits?: { requests: RateLimiter; sources: RateLimiter };
   cache?: ResponseCache;
 }): Hono {
@@ -101,6 +102,17 @@ export function createApp(deps: {
     });
 
   app.get("/health", (c) => c.json({ ok: true }));
+
+  // The gateway asks before a live search. It needs no route coordinates for this.
+  app.get("/routing-traffic", (c) => {
+    const missing = deps.graphKnown?.() === false ? undefined : live.status.missingSources;
+    c.header("Cache-Control", "no-store");
+    c.header(
+      "X-Owm-Traffic-Missing",
+      missing ? state.routingLoading(missing).join(",") || "none" : "*",
+    );
+    return c.body(null, 204);
+  });
 
   app.get("/v1/sources", (c) => {
     const body: SourcesResponse & {

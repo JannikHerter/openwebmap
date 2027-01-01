@@ -8,9 +8,8 @@ import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
-import { occluded } from "./labelOcclusion.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import {
