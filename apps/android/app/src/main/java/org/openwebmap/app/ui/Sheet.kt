@@ -154,8 +154,11 @@ fun BottomSheet(
         // or more for what the panel says must show (never more than 3/4 of its greatest height)
         val essential = minOf(with(density) { essentialPx.toDp() }, highest * MID_GROWS_TO - footerDp)
         val middle = maxOf(half - footerDp, essential, firstRow)
+        // The keyboard can leave less than a row. Keep the drag stops ordered even
+        // when the measured content rounds up to the next pixel.
+        val full = minOf(highest - footerDp, room).coerceAtLeast(0.dp)
         SheetBody(
-            collapsed, onCollapsed, minOf(highest - footerDp, room), minOf(middle, room), peek,
+            collapsed, onCollapsed, full, minOf(middle, full), minOf(peek, full),
             panelKey, opensFull, onRestingHeight,
             footer = footer?.let { f ->
                 { Box(Modifier.heightIn(max = available - reserve).onSizeChanged { footerPx = it.height }) { f() } }

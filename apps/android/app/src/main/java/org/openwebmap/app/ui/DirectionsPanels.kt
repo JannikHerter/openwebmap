@@ -1924,7 +1924,9 @@ private fun FooterControls(vm: AppViewModel, simulate: Boolean, enabled: Boolean
     Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).routeDim(dim)) {
         // Measure the buttons first. If the details need to scroll, show the warning
         // next to Start first, even when it arrives after the route.
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), reverseScrolling = true)) { details() }
+        // When the details fit, a swipe here still drags the phone's sheet.
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll, enabled = scroll.maxValue > 0, reverseScrolling = true)) { details() }
         val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
         FlowRow(
             Modifier.fillMaxWidth().padding(top = 8.dp),
