@@ -89,6 +89,45 @@ test("a category word lists the places nearby, Back from one returns to the filt
   await waitFor(() => expect(app.$(".home-panel")).not.toBeNull());
 });
 
+test.each([
+  { zoom: 12.8, gps: true },
+  { zoom: 10.8, gps: false },
+])(
+  "Back from an automatic fit at zoom $zoom keeps the next category nearby",
+  async ({ zoom, gps }) => {
+    const results = [place(1, "Market", "shop=supermarket", [6.93, 50.941])];
+    const app = await openApp("/#map=15.45/50.94117/6.95817", {
+      position: null,
+      routes: nearby(results),
+    });
+    if (gps) {
+      const fix: LngLat = [6.92, 50.941];
+      expect(app.map.getBounds().contains(fix)).toBe(false);
+      vi.spyOn(await import("./pivot.ts"), "lastPosition").mockReturnValue({
+        lngLat: fix,
+        at: Date.now(),
+      });
+    }
+    // FakeMap normally ignores padding. A desktop fit puts the search point to the
+    // right of the canvas centre so the sidebar doesn't cover the nearest results.
+    const camera = app.map.cameraForBounds.bind(app.map);
+    vi.spyOn(app.map, "cameraForBounds").mockImplementationOnce((...args) => {
+      const fit = camera(...args);
+      fit.center.lng = 6.940336;
+      return { ...fit, zoom };
+    });
+    await click(button("Supermarkets"));
+    await waitFor(() => expect(names(app)).toEqual(["Market"]));
+    expect(app.map.getZoom()).toBe(zoom);
+    await click(app.$(".search-bar button[aria-label=Back]"));
+    await act(async () => void app.map.resize()); // opening the keyboard
+    results[0] = place(2, "Dom Café", "amenity=cafe", [6.95817, 50.94117]);
+    await click(button("Cafés"));
+    await waitFor(() => expect(names(app)).toEqual(["Dom Café"]));
+    expect(centres(app)).toEqual(new Set(["6.958170,50.941170"]));
+  },
+);
+
 test("a fresh Nearby search follows a pan, adding a category keeps the search centre", async () => {
   const cologne: LngLat = [6.958, 50.941];
   const berlin: LngLat = [13.405, 52.52];
@@ -99,7 +138,7 @@ test("a fresh Nearby search follows a pan, adding a category keeps the search ce
       "/api/search/reverse": (_, { searchParams: q }) => {
         const tags = q.getAll("osm_tag");
         if (tags.includes("shop:supermarket"))
-          return found([place(1, "Market", "shop=supermarket", cologne)]);
+          return found([place(1, "Market", "shop=supermarket", [6.93, 50.941])]);
         if (!tags.includes("amenity:pharmacy")) return found([]);
         pharmacies.add(`${q.get("lon")},${q.get("lat")}`);
         return found([place(2, "Apotheke", "amenity=pharmacy", berlin)]);
@@ -112,6 +151,7 @@ test("a fresh Nearby search follows a pan, adding a category keeps the search ce
     });
   await click(button("Supermarkets"));
   await waitFor(() => expect(names(app)).toEqual(["Market"]));
+  expect(app.map.getZoom()).toBeLessThan(15); // the pan replaces an automatic fit
   await pan(berlin);
   await search("pharmacies");
   await click(await option(/^Pharmacies/));
@@ -258,6 +298,15 @@ test("results that come before the table of kinds wait for it, and so does Enter
   await table.resolve();
   // the kind's list, not the chain's or a store
   await waitFor(() => expect(pressed("Casino")).toBe("true"));
+});
+
+test("Enter before the table arrives finds parks in Dutch", async () => {
+  const table = lateTable();
+  await openApp("/", { stored: { language: "nl" } });
+  await fill(box("Zoek plaatsen en adressen"), "parken bij mij in de buurt");
+  await press("Enter");
+  await table.resolve();
+  await waitFor(() => expect(pressed("Park")).toBe("true"));
 });
 
 test("a table of kinds that comes during the search: the results wait for the town it asks for", async () => {

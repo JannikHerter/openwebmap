@@ -400,8 +400,8 @@ test("a failed feed leaves the OSM places and the other feed's stations intact",
   expect(map.getZoom()).toBeLessThan(16);
 });
 
-test("feed-only gas stations appear without a false empty state and sort by price", async () => {
-  const { fuel, texts, $ } = await nearby([]);
+test("feed-only stations keep their price order on Back from a map dot", async () => {
+  const { fuel, texts, $, map } = await nearby([]);
   await click(button("Gas stations"));
   const area = await fuel.call();
   await screen.findByText("Searching…");
@@ -432,4 +432,12 @@ test("feed-only gas stations appear without a false empty state and sort by pric
   expect(first()).toContain("East Fuel");
   expect(first()).toContain("Super E10 1.699 €");
   expect(fuel.calls).toHaveLength(1);
+
+  const pin = map.data("owm-nearby").find((f) => f.properties.name === cheaper.name);
+  map.features = [{ ...pin, layer: { id: "owm-nearby-dots" } }];
+  await act(async () => map.pointer("click", pin.geometry.coordinates));
+  expect($(".place-card h2")?.textContent).toBe("East Fuel");
+  await click(button("Back"));
+  await waitFor(() => expect(first()).toContain("East Fuel"));
+  expect(button("Cheapest first").getAttribute("aria-pressed")).toBe("true");
 });

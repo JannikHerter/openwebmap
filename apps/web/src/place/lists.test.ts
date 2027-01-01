@@ -38,6 +38,12 @@ describe("a list's name", () => {
     expect(splitEmoji("🍕")).toEqual({ emoji: "🍕", text: "" });
   });
 
+  it("matches dotted İ with i but keeps dotless ı and other accents distinct", () => {
+    expect(listNamed(["istanbul"], "İSTANBUL")).toBe("istanbul");
+    expect(listNamed(["kir"], "kır")).toBe("kır");
+    expect(listNamed(["Köln"], "Koln")).toBe("Koln");
+  });
+
   it("is found by its words, unless the emoji says it is another one", () => {
     const names = ["🏖️ Holiday", "Food"];
     expect(listNamed(names, " holiday ")).toBe("🏖️ Holiday");

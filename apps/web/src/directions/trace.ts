@@ -16,7 +16,7 @@ const CHUNK_M = 150_000;
  * trip and the rest as "alternates", so a long straight motorway with few vertices went
  * missing from times, speed limits and colours. Pieces get points at most this far apart.
  */
-const MAX_GAP_M = 1_000;
+export const MAX_GAP_M = 1_000;
 
 /**
  * Splits a shape into pieces of at most CHUNK_M (sharing their end/start vertex), for the

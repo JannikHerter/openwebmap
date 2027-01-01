@@ -465,7 +465,10 @@ export class FakeMap extends Evented {
     return this;
   }
   private arrive(options: Any, data?: Any) {
-    if (options.center) this.center = LngLat.convert(options.center);
+    // MapLibre skips easing altogether for an instant move (including reduced motion).
+    if (this.animates && options.duration) options.easing?.(1);
+    if (options.center)
+      this.center = this.cameraUpdate?.().center ?? LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     const pitched = options.pitch !== undefined && options.pitch !== this.pitch;
@@ -520,6 +523,16 @@ export class FakeMap extends Evented {
   getBearing = () => this.bearing;
   getPitch = () => this.pitch;
   getPadding = () => this.padding;
+  private cameraUpdate: (() => { center?: LngLat }) | null = null;
+  setTransformCameraUpdate(update: typeof this.cameraUpdate) {
+    this.cameraUpdate = update;
+  }
+  /** Draw an intermediate frame of a move whose path the app supplies. */
+  cameraFrame(t: number) {
+    this.moves.at(-1)?.options.easing?.(t);
+    this.center = this.cameraUpdate?.().center ?? this.center;
+    this.fire("move");
+  }
   setPadding(padding: Any) {
     this.padding = padding;
     return this;

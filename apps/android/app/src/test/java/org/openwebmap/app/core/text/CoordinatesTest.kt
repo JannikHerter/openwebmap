@@ -21,7 +21,24 @@ class CoordinatesTest {
     }
 
     @Test
+    fun `reads the whole decimal degree before a compass letter`() {
+        assertEquals(LngLat(6.958, 50.941), parseCoordinates("50.941000°N 6.958000°E"))
+        assertEquals(LngLat(4.897, 52.378), parseCoordinates("Amsterdam: 52.378000°\u00a0N, 4.897000° E"))
+        assertEquals(LngLat(-43.1722, -22.9083), parseCoordinates("43,1722°w; 22,9083°s"))
+    }
+
+    @Test
+    fun `does not mistake the tail of an invalid degree for a coordinate`() {
+        assertNull(parseCoordinates("91.000°N 6.000°E"))
+        assertNull(parseCoordinates("50.000°N 181.000°E"))
+        assertNull(parseCoordinates("1050.000°N 6°E"))
+        assertNull(parseCoordinates("50.5°30′N 6°E"))
+        assertNull(parseCoordinates("50.1°N 6.2°S"))
+    }
+
+    @Test
     fun `reads degrees, minutes and seconds`() {
+        assertEquals(LngLat(13.25, 52.5), parseCoordinates("52°30′ North, 13°15′ East"))
         val p = parseCoordinates("""52°30'59"N 13°22'40"E""")!!
         assertEquals(13.3778, p.lon, 0.0005)
         assertEquals(52.5164, p.lat, 0.0005)

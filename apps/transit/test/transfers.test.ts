@@ -162,6 +162,32 @@ describe("fillTransfers", () => {
     const it = trip("t", 0, 60, 5, { from, to });
     expect(await walkOf(it, valhalla)).toEqual(it.legs[1]);
   });
+
+  it("routes while the choice is open but waits only for the walks of trips that stay", async () => {
+    const [a, b] = stops(48.6, 240);
+    const kept = trip("kept", 0, 60, 5, { from: a, to: b });
+    const dropped = trip("dropped", 0, 60, 5, { from: b, to: a });
+    const valhalla = new FakeValhalla([]);
+    const route = valhalla.route.bind(valhalla);
+    const chosen = new Promise<MotisItinerary[]>((choose) => {
+      valhalla.route = (from, to, costing) => {
+        if (from === a) return route(from, to, costing);
+        // The choice arrives while the other walk is still missing.
+        choose([kept]);
+        return new Promise(() => {});
+      };
+    });
+    // Neither walk can time out.
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(new AbortController().signal);
+    try {
+      const trips = await fillTransfers(valhalla, [kept, dropped], chosen);
+      expect(trips).toHaveLength(1);
+      expect(trips[0]?.legs[1]).toMatchObject({ from: a, to: b, distance: 240 });
+      expect(valhalla.calls).toEqual(["route pedestrian"]);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
 });
 
 describe("fillTransfers", () => {
@@ -216,5 +242,32 @@ describe("plan with walks between stops", () => {
   it("doesn't use them in a wheelchair: nobody checked them for steps", async () => {
     const { asked, start } = await ask(trip("walk", 0, 60, 8), { pedestrianProfile: "WHEELCHAIR" });
     expect({ asked, start }).toEqual({ asked: ["false"], start: ["plain0"] });
+  });
+
+  it("doesn't route a change that the plan can already drop on a later page", async () => {
+    const [a, b] = stops(48.5, 240);
+    const change = trip("change", 0, 60, 4, { from: a, to: b });
+    const direct = trip("direct", 0, 61, 0, { changes: 0 });
+    direct.legs = [
+      { ...(direct.legs[0] as MotisLeg), endTime: direct.endTime, duration: direct.duration },
+    ];
+    const motis = new FakeMotis([near, last], () => ({
+      direct: [],
+      itineraries: [change, direct],
+    }));
+    motis.departures = async (_, departures) => departures.map(() => []);
+    const valhalla = new FakeValhalla([near, last]);
+    const result = await plan(
+      { motis: motis.asMotis(), valhalla, maxPrePostS: 1800, maxDirectS: 7200 },
+      new URLSearchParams({
+        fromPlace: `${from.lat},${from.lon}`,
+        toPlace: `${to.lat},${to.lon}`,
+        time: iso(-5),
+        pageCursor: `LATER|${T0 / 1000}`,
+        missedChanges: "true",
+      }),
+    );
+    expect(result.itineraries).toEqual([direct]);
+    expect(valhalla.calls).not.toContain("route pedestrian");
   });
 });

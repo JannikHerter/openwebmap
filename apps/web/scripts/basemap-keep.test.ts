@@ -49,9 +49,16 @@ it("refuses what it can't read the attributes from", () => {
     filter: ["match", ["get", "kind"], ["path", "rail"], true, false],
     reads: expect.arrayContaining(["colour"]),
   });
-  expect(layer({}, ["all", ["has", "ref"], ["within", {}]])[0]?.filter).toEqual([
-    ...["all", ["has", "ref"], ["maybe"]],
-  ]);
+  for (const test of [
+    ["within", {}],
+    ["!", ["boolean", ["global-state", "terrain"], false]],
+  ]) {
+    expect(layer({}, ["all", ["has", "ref"], test])[0]?.filter).toEqual([
+      "all",
+      ["has", "ref"],
+      ["maybe"],
+    ]);
+  }
   expect(() => layer({ "line-color": ["get", ["concat", "a", "b"]] })).toThrow("which attribute");
   expect(() => layer({ "line-width": { property: "width" } })).toThrow("legacy");
   expect(() => layer({ "line-color": ["get", "a", ["properties"]] })).toThrow();

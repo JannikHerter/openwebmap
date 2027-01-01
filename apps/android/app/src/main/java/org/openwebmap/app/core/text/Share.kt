@@ -55,7 +55,7 @@ private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toStr
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
  * opens as one (web: url.ts `routeOptionParams`): `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
- * `rent=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
+ * `rent=1`, `reg=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
  */
 fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>> {
     val p = ArrayList<Pair<String, String>>()
@@ -79,6 +79,7 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
         if (o.hikeDifficulty != DEFAULT_HIKE_DIFFICULTY) p += "sac" to o.hikeDifficulty.toString()
     }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
+    if (mode == "transit" && o.regionalOnly) p += "reg" to "1"
     if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
     if (mode == "transit" && o.parkRide) p += "pr" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) {
@@ -136,7 +137,10 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
         o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
     }
-    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1")
+    if (mode == "transit") o = o.copy(
+        sharing = params["rent"] == "1", regionalOnly = params["reg"] == "1",
+        bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1",
+    )
     return o
 }
 

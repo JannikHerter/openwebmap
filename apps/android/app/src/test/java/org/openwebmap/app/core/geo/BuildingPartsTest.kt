@@ -27,7 +27,9 @@ class BuildingPartsTest {
         var read = 0
 
         fun scan(tiles: List<TileOutline<LngLat>>, parts: Set<LngLat>, groups: Int = Int.MAX_VALUE, far: Boolean = false): Set<Long> {
-            outlines.load(parts.map { TilePart(it, far) })
+            // These tests isolate the spatial index and caching. Each synthetic
+            // point stands for a part large enough to replace its outline.
+            outlines.load(parts.map { TilePart(it, far, 1.0, ground = true) })
             goOn(tiles, groups)
             return outlines.outlines
         }
@@ -92,6 +94,27 @@ class BuildingPartsTest {
     fun `a part is where its outer ring's vertices are on average`() {
         val part = tilePart(listOf(listOf(box(1.0, 1.0, 2.0, 3.0), box(1.4, 1.4, 1.6, 1.6))), LngLat::lon, LngLat::lat)
         assertEquals(LngLat(1.4, 1.8), part?.at) // the closing vertex counts twice, as on the web
+    }
+
+    @Test
+    fun `a porch, upper storey or duplicate tile does not hollow out a building`() {
+        val house = outline(1, listOf(box(0.0, 0.0, 0.001, 0.001)))
+        val slice = outline(1, listOf(box(0.0, 0.0, 0.0004, 0.001)))
+        val view = View()
+        fun part(id: String, from: Double, to: Double, elevated: Boolean = false) =
+            checkNotNull(tilePart(listOf(listOf(box(from, 0.0, to, 0.001))), LngLat::lon, LngLat::lat, id, elevated))
+        fun scan(vararg parts: TilePart): Set<Long> {
+            view.outlines.load(parts.toList())
+            view.goOn(listOf(slice, house))
+            return view.outlines.outlines
+        }
+        val porch = part("a", 0.0, 0.0003)
+        val wing = part("b", 0.0003, 0.0006)
+        assertTrue(scan(porch, part("a", 0.0, 0.00025)).isEmpty())
+        assertTrue(scan(part("c", 0.0, 0.0009, elevated = true)).isEmpty())
+        assertEquals(setOf(1L), scan(porch, wing))
+        assertTrue("unloading the wing restores the house", scan(porch).isEmpty())
+        assertEquals(setOf(1L), scan(part("a", 0.0, 0.0005)))
     }
 
     @Test
