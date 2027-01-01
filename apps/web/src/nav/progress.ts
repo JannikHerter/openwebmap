@@ -148,7 +148,9 @@ export function snapAhead(
   const ky = R * rad;
   let best: (Snap & { unsure?: boolean }) | undefined;
   let bestScore = Number.POSITIVE_INFINITY;
-  const fromM = lastAlongM - SNAP_BACK_M;
+  // not back before a stop it has reached (which may lie a little ahead: reached from 40 m before)
+  const reachedM = turnsAlongM.slice(0, reached).findLast((t) => t !== undefined) ?? 0;
+  const fromM = Math.max(lastAlongM - SNAP_BACK_M, Math.min(reachedM, lastAlongM));
   const toM = Math.min(lastAlongM + SNAP_AHEAD_M, untilM);
   // Only project segments in the window. Keep one extra metre before it because a
   // zero-length segment uses a denominator of 1 in the boundary test below.
@@ -171,7 +173,8 @@ export function snapAhead(
     // only the part of the segment inside the window along the route
     const lo = Math.max(0, (fromM - along) / (segM || 1));
     const hi = Math.min(1, (toM - along) / (segM || 1));
-    if (lo <= hi) {
+    // (not one that only ends where the window begins: the next one begins there)
+    if (lo <= hi && (lo < 1 - 1e-9 || segM === 0)) {
       const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
       const px = ax + dx * tt;
       const py = ay + dy * tt;
@@ -198,15 +201,17 @@ export function snapAhead(
   if (!best || best.distanceM > maxDistanceM) {
     // nothing near in the window: the whole line, but near a stop not beyond the next one when
     // the route comes back from it (a car turned round early, after a gap, is off the route
-    // then, not past a stop it never got to)
+    // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+    // route used on the way there, the car is off the route
     const first = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM);
     const anywhere = first && { ...first.snap, unsure: first.unsure };
     if (
       !anywhere ||
       !best ||
-      anywhere.alongM <= untilM ||
-      (next !== undefined &&
-        !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))
+      (anywhere.alongM >= reachedM &&
+        (anywhere.alongM <= untilM ||
+          (next !== undefined &&
+            !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))))
     )
       best = anywhere;
   }
