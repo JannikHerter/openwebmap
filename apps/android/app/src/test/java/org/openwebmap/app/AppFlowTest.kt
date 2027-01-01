@@ -3969,6 +3969,37 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("holds the driving order while switching to walking")
+    fun onlyTheCurrentTripCanReorderStops() {
+        val trip = "https://openwebmap.org/?dir=6.9732,50.9409;6.974,50.958;6.940605,50.936596;6.9583,50.9413" +
+            "&mode=auto&names=Deutz%7CZoo%7CRudolfplatz%7CDom"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        val model = vm()
+        waitForTag("route-0")
+        fun stops() = model.ui.value.via.map { it.name }
+        val swap = HttpResponse(200, """{"trip":{"locations":[{"original_index":0},{"original_index":2},{"original_index":1},{"original_index":3}]}}""")
+        val driving = CompletableDeferred<HttpResponse>()
+        val walking = CompletableDeferred<HttpResponse>()
+        var requests = 0
+        fakeHttp().optimizeReply = {
+            val reply = if (++requests == 1) driving else walking
+            withContext(NonCancellable) { reply.await() }
+        }
+        tap("optimizeStops")
+        compose.waitUntil(10_000) { requests == 1 }
+        tap("mode-WALK")
+        compose.waitUntil(10_000) { model.ui.value.route?.mode == TravelMode.WALK }
+        tap("optimizeStops")
+        compose.waitUntil(10_000) { requests == 2 }
+        driving.complete(swap)
+        compose.waitForIdle()
+        assertEquals(listOf("Zoo", "Rudolfplatz"), stops())
+        compose.onNodeWithTag("optimizeStops").assertIsNotEnabled()
+        walking.complete(swap)
+        compose.waitUntil(10_000) { stops() == listOf("Rudolfplatz", "Zoo") }
+    }
+
+    @Test
     fun changingARouteOptionKeepsTheRoutesOnTheScreenUntilTheNewOnesAreThere() {
         launch()
         searchAndChoose("Rudolfplatz")

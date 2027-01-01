@@ -489,6 +489,8 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var routeReply: (suspend (String) -> HttpResponse?)? = null
     @Volatile
+    var optimizeReply: (suspend () -> HttpResponse)? = null
+    @Volatile
     var bikeEstimateHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     @Volatile
     var routeFixture = "route-car.json"
@@ -599,6 +601,7 @@ class FakeHttp(private val context: Context) : Http {
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
         if (path == "/api/transit/v6/follow") return HttpResponse(200, followedTrip(body))
+        if (path == "/api/route/optimized_route") optimizeReply?.let { return it() }
         if (path == "/api/route/route") routeRequests += body
         if (path == "/api/places/v1/fuel/complaints") fuelReports += body
         if (path == "/api/places/v1/notes") notes += body
