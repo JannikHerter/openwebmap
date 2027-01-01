@@ -142,7 +142,7 @@ impl Default for Limits {
             parts: 2,
             typing_areas: 6,
             named_areas: 16,
-            towns: 2,
+            towns: 1,
             small_town: 3,
             typo_areas: 2,
             typo_places: 48_000,
