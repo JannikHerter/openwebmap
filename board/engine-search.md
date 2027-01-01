@@ -515,6 +515,8 @@ a temporary file of its own per build; the tool's lock file (it was out of date:
 
 ## On a real phone (27 December, begun)
 
+**Since 1 January the test uses the pack of run 53145004554 (until 8 January) and the search of #1752** (`t3/trial-search-phone` at e8950f16cb): the workflow `trial-search-phone.yml` builds the module and collects the pieces of the pack that the questions need (artifact `phone`, 30 days: unpack `pieces.tar` into `.phone-pieces/`, `search.wasm` into `trial/phone/`). So the test also works after the pack's artifacts are gone.
+
 Branch `t3/trial-search-phone`, `trial/phone/`: `typing.mjs` (the model, runs in Node and in a browser's worker), `pack.mjs` (reads Europe's pack by ranges from the run's artifacts, no download of 13.5 GB), `go.sh SERIAL` (the test on a phone over USB), `report.mjs`.
 The phone (Galaxy A52s, on the PC) is not measured yet: it needs the owner's go. The page in Chrome on the PC, computing not multiplied, middle / 95 %:
 
@@ -607,7 +609,7 @@ The owner said yes to the test in Firefox (Chrome is switched off on this phone)
   - **Typing in all of Europe as an app asks**, with a map and `details=0` (run 53168983260, 150 questions; middle/95 %; the contract in brackets): first letter 4/4 round trips (4) and 360 to 380/460 kB (325, the root alone is 174); a further letter 1/4 round trips (1/3), 49 to 53/370 to 460 kB (50/200), 19 to 26/135 to 270 ms (100), words for a kind 49/173 kB and 39 ms. So the middle fits, the slow end is twice too much, and that isn't because of a missing map. Without `details=0` it is 6 round trips for the first letter.
   - **#1750, final code, run 53165815055**: within 50 km 99.5 % (12 of 2,312 lost), far away 85.8 %, all else the same. Time to compute 10 to 17 % less in the middle than #1424's code on the same runner. Module 216,809 B.
   - **What makes the slow end** (run 53170594903, 19 limits one by one, `letters.tsv`; run 53173832951 with the answers to 7,900 questions whose right answer is known: `questions.ndjson` of the first run, `trial/ask.mjs`, `trial/quality.mjs`, `trial/sweep.mjs` on `t3/trial-kind-words`): 16 % of the letters load more than 200 kB, mostly when a second or third word has just begun ("Rua d"). No limit alone is the cause, nor is the rounded place of the app's second request.
-    - `towns` 1 instead of 2: loses nothing (2 right answers more), a further letter 373 kB at 95 % instead of 407, a pasted one 270 ms instead of 401. Branch `t3/search-one-town` on #1750, no PR yet.
+    - `towns` 1 instead of 2: loses nothing (2 right answers more), a further letter 373 kB at 95 % instead of 407, a pasted one 270 ms instead of 401. #1752 on #1750, module 216,734 B, tests pass.
     - `named_areas` 8 instead of 16 on top of that: 323 kB, but 3 of 428 addresses with a typo are lost. Not taken, unless the phone shows that it is needed.
     - `near_places` 24,000: first letter 351 kB instead of 376, a few places lost. Not taken.
     - The rest needs another layout for a word that has just begun, not limits.
