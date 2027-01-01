@@ -51,6 +51,15 @@ class ListsTest {
     }
 
     @Test
+    fun `typing istanbul finds and reuses İstanbul without dropping other accents`() {
+        val trip = place("p", "⭐ İstanbul")
+        assertEquals("⭐ İstanbul", listNamed(trip.lists, "istanbul"))
+        assertEquals(listOf(trip), calledBy(listOf(trip), "istanbul"))
+        assertEquals("Koln", listNamed(listOf("Köln"), "Koln"))
+        assertEquals("kır", listNamed(listOf("kir"), "kır"))
+    }
+
+    @Test
     fun `a place on several lists is in the group of each, and one on none in the first`() {
         assertEquals(
             listOf(SavedGroup(null, listOf(c)), SavedGroup("🏖️ Holiday", listOf(a)), SavedGroup("Food", listOf(a, b))),
