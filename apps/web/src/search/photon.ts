@@ -43,6 +43,8 @@ export interface Place {
   /** A pin named after the place of the index nearest to it: "Near …" on its card. */
   namedNear?: boolean;
   isMyLocation?: boolean;
+  /** The car's direction of travel there: a route asked for while driving begins in it. */
+  headingDeg?: number;
   /** A route refresh had to keep this stop's previous GPS position. */
   locationRefreshError?: "denied" | "unavailable";
   /** Photon result type: house, street, city, district, county, state, country, other … */
