@@ -69,6 +69,21 @@ class TripFollowerTest {
     ) { testScheduler.currentTime }
 
     @Test
+    fun `asks again at once when the train was to leave while a question was under way`() = runTest {
+        val follower = follower()
+        ratingMs = 5_000
+        val own = trip("own", 0, 100)
+        follower.start(own.copy(legs = own.legs.map { it.copy(start = 2_000) }), "fromPlace=1&toPlace=2", "server")
+        advanceTimeBy(5_500)
+        assertEquals(1, asked.size)
+        advanceTimeBy(1_000)
+        assertEquals(2, asked.size)
+        // (and then no more than usual)
+        advanceTimeBy(30_000)
+        assertEquals(2, asked.size)
+    }
+
+    @Test
     fun `asks often near a change and seldom between, until half an hour after the end`() = runTest {
         val follower = follower()
         follower.start(trip("own", 5, 100), "fromPlace=1&toPlace=2", "server")

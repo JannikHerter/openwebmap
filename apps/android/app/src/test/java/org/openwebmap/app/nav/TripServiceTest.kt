@@ -56,6 +56,9 @@ class TripServiceTest : ViewModelTestBase() {
 
     /** The second train ends early, and they can walk from there. */
     private var walks = false
+
+    /** Then the next train there leaves so many hours later. */
+    private var morning: Long? = null
     private var chancesId: String? = null
     private var now = at("17:45")
 
@@ -76,7 +79,11 @@ class TripServiceTest : ViewModelTestBase() {
             rides[1].put("to", JSONObject(rides[1].getJSONObject("to").toString()).put("cancelled", true))
             val whole = plan.getJSONArray("itineraries").getJSONObject(0)
             plan.put("direct", JSONArray().put(JSONObject(whole.toString()).put("legs", JSONArray().put(legs.getJSONObject(0)))))
-            plan.put("itineraries", JSONArray())
+            fun later(part: JSONObject) = JSONObject(part.toString()).apply {
+                for (time in listOf("startTime", "endTime")) put(time, Instant.parse(getString(time)).plusSeconds(morning!! * 3600).toString())
+            }
+            val next = morning?.let { later(ways.getJSONObject(1)).put("legs", ways.getJSONObject(1).getJSONArray("legs").let { all -> JSONArray((0 until all.length()).map { later(all.getJSONObject(it)) }) }) }
+            plan.put("itineraries", JSONArray(listOfNotNull(next)))
         }
         return JSONObject().put("own", !walks).put("rides", JSONArray(rides.map { it.put("realTime", isLive) })).put("plan", plan).put("since", since).toString()
     }
@@ -182,6 +189,12 @@ class TripServiceTest : ViewModelTestBase() {
         assertTrue(title(alert)!!, title(alert)!!.startsWith("ICE 118 does not stop in Düsseldorf Hbf"))
         val text = alert!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
         assertTrue(text, text.startsWith("Walk "))
+        // above tomorrow's first train, below one that leaves soon
+        for ((hours, order) in listOf(10L to "^Walk .* · ICE ", 0L to "^ICE .* · Walk ")) {
+            morning = hours
+            wakeAt("17:${if (hours > 0) 47 else 48}")
+            assertTrue(text(alert)!!, Regex(order).containsMatchIn(text(alert)!!))
+        }
     }
 
     @Test
