@@ -3457,6 +3457,33 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun swapReversesTheBendsOfAnOpenGpxTrack() = checkTrackSwap(loop = false)
+
+    @Test
+    fun swapReversesAGpxLoopEvenWithIdenticalStops() = checkTrackSwap(loop = true)
+
+    private fun checkTrackSwap(loop: Boolean) {
+        launch()
+        val model = vm()
+        val end = if (loop) "48" else "48.01"
+        val track = parseTracks(
+            """<gpx><trk><trkseg>
+                <trkpt lat="48" lon="9"/><trkpt lat="48.003" lon="9.006"/>
+                <trkpt lat="48.007" lon="9.002"/><trkpt lat="$end" lon="9"/>
+            </trkseg></trk></gpx>""",
+        ).single()
+        compose.runOnIdle { model.followTrack(track, "Start", "End", TravelMode.WALK) }
+        compose.waitUntil(20_000) { model.ui.value.route?.id == "track" }
+        for (points in listOf(track.points.reversed(), track.points)) {
+            val previous = model.ui.value.route
+            tap("swap")
+            compose.waitUntil(20_000) { model.ui.value.route?.let { it !== previous } == true }
+            assertEquals(points, model.ui.value.activeTrack?.points)
+            assertEquals(points, model.ui.value.route?.shape)
+        }
+    }
+
+    @Test
     fun takeoutPreviewCanBeCancelledAndReopenedWithoutSavingDuplicates() {
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
@@ -4239,6 +4266,8 @@ open class AppFlowTest : AppTest() {
         assertTrue(track.junctions)
         assertEquals(3, track.points.size)
         assertTrue(snapToLine(requireNotNull(vm.ui.value.route).shape, track.points[1])!!.distanceM <= 25)
+        tap("swap")
+        assertEquals(track.copy(points = track.points.reversed()), vm.ui.value.activeTrack)
     }
 
     @Test

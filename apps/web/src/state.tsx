@@ -226,7 +226,7 @@ export interface AppState {
   atSharing?: number;
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
-  /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
+  /** Request a new route even with the same stops, e.g. on refresh or reversing a loop. */
   routeAttempt?: number;
   /**
    * The request key (`routeRequestKey`) of a junction trip or a faster way in navigation.
@@ -1087,8 +1087,19 @@ export function reducer(state: AppState, action: Action): AppState {
       } else waypoints[action.index] = null;
       return withWaypoints(state, waypoints, picking);
     }
-    case "swapWaypoints":
-      return withWaypoints(state, [...state.waypoints].reverse());
+    case "swapWaypoints": {
+      const waypoints = state.waypoints.toReversed();
+      const track = activeTrack(state);
+      if (!track) return withWaypoints(state, waypoints);
+      return {
+        ...clearRoutes(state),
+        waypoints,
+        picking: undefined,
+        track: { ...track, points: track.points.toReversed() },
+        // A loop's endpoints alone wouldn't change the request key.
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
+    }
     case "setWaypoints":
       return withWaypoints(state, action.waypoints);
     case "reorderWaypoints":

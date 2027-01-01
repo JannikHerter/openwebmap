@@ -722,6 +722,11 @@ describe("GPX tracks", () => {
   it("is followed while the trip runs between its ends", () => {
     expect(activeTrack(withTrack)?.points).toBe(track);
   });
+  it("keeps numbered junctions as junctions when reversing the trip", () => {
+    const trip = { ...withTrack, track: { points: track, junctions: true as const } };
+    const swapped = reducer(trip, { type: "swapWaypoints" });
+    expect(activeTrack(swapped)).toEqual({ points: track.toReversed(), junctions: true });
+  });
   it("stops counting once the trip changes", () => {
     const changed = reducer(withTrack, { type: "setWaypoint", index: 1, place: place(8) });
     expect(activeTrack(changed)).toBeUndefined();
