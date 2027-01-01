@@ -14,6 +14,7 @@ mod crc;
 mod job;
 mod pack;
 mod patch;
+pub mod sort;
 mod store;
 #[cfg(feature = "write")]
 mod write;
