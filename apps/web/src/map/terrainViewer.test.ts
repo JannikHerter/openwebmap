@@ -14,7 +14,13 @@ class StubMap {
   listeners: Record<string, Listener> = {};
   view = [0, 0, 0, 0];
   setLayoutProperty = vi.fn();
-  options: { center: number[]; maxBounds: number[][]; style: { layers: Layer[] } };
+  options: {
+    center: number[];
+    maxBounds: number[][];
+    maxZoom: number;
+    zoomLevelsToOverscale: number;
+    style: { layers: Layer[] };
+  };
   constructor(options: StubMap["options"]) {
     this.options = options;
     maps.push(this);
@@ -77,6 +83,7 @@ it("the Android app's 3D view opens anywhere in the served region, with the worl
   window.dispatchEvent(start);
   await vi.waitFor(() => expect(maps).toHaveLength(1));
   const map = maps[0] as StubMap;
+  expect(map.options.maxZoom - map.options.zoomLevelsToOverscale).toBeGreaterThanOrEqual(17);
   expect(map.options.center).toEqual([25.78, 71.17]);
   expect(map.options.maxBounds).toEqual(phoneCameraBounds());
   expect(trackBuildingParts).toHaveBeenCalledWith(map, expect.any(Function));

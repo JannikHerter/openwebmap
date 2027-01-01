@@ -24,7 +24,7 @@ export const eaves = `
     bool slab = false;
     #ifdef OWM_PHOTO
     vec4 photo = vec4(0.);
-    bool checkRoof = a_normal_ed.z <= -16384 && OWM_PHOTO == 131072. && gradient_height >= 7.;
+    bool checkRoof = a_normal_ed.z <= -16384 && gradient_height >= 7.;
     if (pitched && !spire && (checkRoof || face == 2 || face == 3)) {
         vec2 centre = fract(u_projection_tile_mercator_coords.xy * OWM_PHOTO)
             + a_centroid * (OWM_PHOTO * u_projection_tile_mercator_coords.z);
@@ -149,8 +149,8 @@ export const facadeVertex = `
         // Look for red above *both* green and blue, so grass and sand are not tile.
         if (photo.a > .95 && (face == 2 || face == 3)) {
             float red = min(photo.r-photo.g, .77*(photo.r-photo.b));
-            warmth = smoothstep(.005,.069,red);
-            value = mix(seed, smoothstep(.18,.63,dot(photo.rgb,vec3(.25,.5,.25))),.79);
+            warmth = mix(warmth, smoothstep(.005,.069,red), survey);
+            value = mix(seed, smoothstep(.18,.63,dot(photo.rgb,vec3(.25,.5,.25))),.79*survey);
         }
         #endif
         if (slab && face != 1) {
@@ -183,7 +183,7 @@ export const facadeVertex = `
                         float tone = smoothstep(.11,.71,dot(colour.rgb,vec3(.25,.5,.25)));
                         vec3 clay = mix(vec3(.49,.26,.18),vec3(.81,.48,.33),tone);
                         vec3 slate = mix(vec3(.395,.42,.435),vec3(.69,.685,.64),tone);
-                        surface = mix(surface,mix(slate,clay,heat),.84);
+                        surface = mix(surface,mix(slate,clay,heat),.84*survey);
                     }
                 }
                 #endif

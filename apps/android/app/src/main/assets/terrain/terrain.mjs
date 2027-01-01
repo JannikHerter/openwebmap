@@ -40,6 +40,8 @@ async function openMap(start, port) {
     maxPitch: 70,
     minZoom: 3,
     maxZoom: 19.5,
+    // Split vector tiles through z17 so roofs and gardens can sample their photo.
+    zoomLevelsToOverscale: 2.5,
     // Like phoneCameraBounds on the web. It holds the whole screen, not just its centre: the
     // region's own size on every side leaves that room at its edges, zoomed out too.
     maxBounds: [
