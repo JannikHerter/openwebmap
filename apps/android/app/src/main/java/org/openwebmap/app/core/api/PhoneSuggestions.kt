@@ -19,7 +19,8 @@ internal fun stillMatching(places: List<Place>, text: String): List<Place> {
     val wanted = words(expandAbbreviations(text))
     if (wanted.isEmpty()) return emptyList()
     return places.filter { place ->
-        val have = words(listOfNotNull(place.name, place.address, place.tags["name"]).joinToString(" "))
+        val expanded = if (place.category in STATION) expandAbbreviations(place.name) else null
+        val have = words(listOfNotNull(place.name, expanded, place.address, place.tags["name"]).joinToString(" "))
         wanted.all { w -> have.any { it.startsWith(w) } }
     }
 }

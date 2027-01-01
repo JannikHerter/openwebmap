@@ -85,6 +85,18 @@ class RouteAreasTest {
     }
 
     @Test
+    fun `panning past a downloaded town keeps its map in a gap between route cells`() {
+        val town = OfflineRegion(bbox = listOf(7.25, 51.75, 7.5, 52.0))
+        val cells = cellsAlong(listOf(LngLat(7.1, 50.1), LngLat(9.1, 52.1)))
+        val route = areaRegion(cells, info().copy(bbox = listOf(7.0, 50.0, 9.25, 52.25)))!!
+        val maps = listOf(town, route)
+        assertSame(town, regionNear(maps, LngLat(7.251, 51.83)))
+        assertSame(town, regionNear(maps, LngLat(7.249, 51.83)))
+        // Just beyond the last route cell, the route's map is nearer.
+        assertSame(route, regionNear(maps, LngLat(9.251, 52.1)))
+    }
+
+    @Test
     fun `an answer that is no area is none`() {
         val cells = listOf(cellAt(ehingen))
         assertNull(areaRegion(cells, info().copy(built = "../x")))

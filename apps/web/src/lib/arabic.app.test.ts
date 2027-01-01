@@ -24,6 +24,7 @@ test("Arabic: Latin names, numbers and coordinates keep their own direction", as
 
 test("Arabic: the forecast's rain is in the language's unit", async () => {
   const { $ } = await openApp("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom", {
+    now: "2026-06-10T09:30:00Z",
     stored,
     routes: {
       "/api/places/v1/forecast": {

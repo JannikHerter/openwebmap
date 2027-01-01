@@ -69,6 +69,11 @@ test("an own electric car fills in the options, and its data stays on the device
   expect(vehicle().value).toBe("car");
   await waitFor(() => expect(plugsAsked(app)).toBe("50"));
 
+  // Changing that car's range doesn't change the Leaf selected for the next trip.
+  await fill(screen.getByLabelText("Electric car: range (km)"), "350");
+  expect(location.search).toContain("ev=350");
+  expect(JSON.parse(localStorage.getItem("owm:route-options") ?? "{}").evRangeKm).toBe(240);
+
   await change(vehicle(), "Leaf");
   await waitFor(() => expect(location.search).toMatch(/[?&]ev=240$/));
   await click(button("Change Leaf"));

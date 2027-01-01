@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.media.ImageReader
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.car.app.SurfaceContainer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -29,6 +30,7 @@ import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.encodeRegions
 import org.openwebmap.app.map.MePuck
 import org.openwebmap.app.map.NavigationIcon
+import org.openwebmap.app.map.RideView
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -189,12 +191,15 @@ class CarMapSurfaceTest {
         instrumentation.runOnMainSync {
             renderer.setStyle(dark = true, serverUrl = app.container.settings.serverUrl, language = "de")
             renderer.setMe(MePuck(COLOGNE, null, 90.0, icon = NavigationIcon.CAR))
-            renderer.follow(COLOGNE, 0.0, 15.0, 0.0, animate = false)
+            // During guidance this is a view in the car display's density, not a symbol on a tile.
+            val east = RideView(COLOGNE, 90.0, true, 15.0, 0.0, null, SystemClock.uptimeMillis(), 0.0, 90.0)
+            renderer.ride(east, emptyList(), animate = false)
         }
         assertTrue("no car on the new surface", drewTheMap(larger, 40_000, "car-map-dark") { showsCar(it, 640, 360, 1.5f) })
 
         // Browsing, now on the larger night map without a turn card.
         instrumentation.runOnMainSync {
+            renderer.stopFollowing()
             renderer.setStyle(true, app.container.settings.serverUrl, "de", app.container.offlineMapHere())
         }
         assertTrue("missing explanation while browsing", drewTheMap(larger, 40_000, "car-map-gap-browse") { showsLabel(it, 640, 675) })

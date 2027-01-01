@@ -63,7 +63,7 @@ function shownName(name: string, lang: string): string {
 }
 
 /** Our words of a kind by language, the name to show apart: "en !Pharmacy|drugstore; tr …". */
-function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
+export function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
   const out = new Map<string, { show?: string; words: string[] }>();
   for (const part of (WORDS[id] ?? "").split(";")) {
     const text = part.replace(/\s+/g, " ").trim();
@@ -105,8 +105,16 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
       names: {},
     })),
   ];
-  // of two kinds with the same word in a language, the first gets it
+  // of two kinds with the same word in a language, the first gets it, but one we list for a kind before one
+  // that has it from the schema: "stazione" is the train station, not only an alias of the bus station
   const taken = new Map<string, string>();
+  const ours = new Map<string, string>();
+  for (const { id } of rows)
+    for (const [lang, { words }] of ownWords(id))
+      for (const word of words) {
+        const key = `${lang} ${normalize(word)}`;
+        if (!ours.has(key)) ours.set(key, id);
+      }
   for (const row of rows) {
     const own = ownWords(row.id);
     const presetIds = [row.id, ...(row.tags ?? []).map((t) => t.replace(":", "="))].flatMap(
@@ -124,7 +132,8 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
         // the name to show stays, whatever else it means
         const shown = words.size === 0;
         if (key.length < 2 || words.has(key)) continue;
-        if (!shown && (NEVER_KINDS.has(key) || taken.has(`${lang} ${key}`))) continue;
+        const owner = taken.get(`${lang} ${key}`) ?? ours.get(`${lang} ${key}`) ?? row.id;
+        if (!shown && (NEVER_KINDS.has(key) || owner !== row.id)) continue;
         words.set(key, shown ? shownName(word, lang) : word);
         if (!taken.has(`${lang} ${key}`)) taken.set(`${lang} ${key}`, row.id);
       }

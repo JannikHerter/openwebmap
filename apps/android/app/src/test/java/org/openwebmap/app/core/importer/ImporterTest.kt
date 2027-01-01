@@ -76,6 +76,43 @@ class ImporterTest {
         for (track in tracks) assertEquals(1112.0, track.distanceM, 1.0)
     }
 
+    private fun section(vararg latitudes: Double) = "<trk><trkseg>" +
+        latitudes.joinToString("") { """<trkpt lat="$it" lon="9"/>""" } + "</trkseg></trk>"
+
+    @Test
+    fun `orders the whole chain, keeping small gaps and using a shared stretch only once`() {
+        val first = section(48.0, 48.01)
+        val middle = section(48.0106, 48.03, 48.031, 48.032, 48.04)
+        val last = section(48.03, 48.031, 48.032, 48.05)
+        val track = parseTracks("<gpx>$last$first$middle</gpx>").single()
+        assertEquals(listOf(48.0, 48.01, 48.0106, 48.03, 48.031, 48.032, 48.05), track.points.map { it.lat })
+        assertEquals(5560.0, track.distanceM, 1.0)
+        assertEquals(listOf(4, 2, 5), track.segments.map { it.size })
+        assertEquals(48.04, track.segments.last().last().lat, 0.0)
+    }
+
+    @Test
+    fun `retains separate original segments for the map`() {
+        val gpx = "<gpx>" + (section(48.0, 49.0) + section(48.0, 47.0)).replace("</trk><trk>", "") + "</gpx>"
+        val track = parseTracks(gpx).single()
+        assertEquals(listOf(listOf(48.0, 49.0), listOf(48.0, 47.0)), track.segments.map { line -> line.map { it.lat } })
+    }
+
+    @Test
+    fun `keeps the original choices for branches, cycles, crossings and overlong chains`() {
+        val first = section(48.0, 48.01)
+        val second = section(48.01, 48.02)
+        for (parts in listOf(
+            listOf(first, second, section(48.01, 48.03)),
+            listOf(first, section(48.01, 48.0)),
+            listOf(first, second, section(49.0, 49.01), section(49.01, 49.0)),
+            listOf(section(48.0, 48.02, 48.03), section(48.02, 48.04)),
+            listOf(section(48.0, 49.0), section(49.0, 50.0)),
+        )) {
+            assertEquals(parts.size, parseTracks("<gpx>${parts.joinToString("")}</gpx>").size)
+        }
+    }
+
     // ---- files of other apps ----
 
     /** An item as `expected.json` writes it. */
@@ -412,6 +449,48 @@ class ImporterTest {
     }
 
     @Test
+    fun `uses the first saved match within 30 m even across a latitude boundary`() {
+        val name = "Café West"
+        val saved = listOf(
+            SavedPlace(Place(id = "far", name = name, lngLat = LngLat(6.5, 50.50027))), // just over 30 m
+            SavedPlace(Place(id = "other", name = "Café East", lngLat = LngLat(6.5, 50.5))),
+            SavedPlace(Place(id = "N7", name = "CAFÉ-WEST", lngLat = LngLat(6.5, 50.500269), osmType = "node", osmId = 7)),
+            SavedPlace(Place(id = "tie", name = name, lngLat = LngLat(6.5, 50.499731))),
+            SavedPlace(Place(id = "closer", name = name, lngLat = LngLat(6.5, 50.5))),
+        )
+        val imported = toSaved(
+            listOf(
+                item(name),
+                item(name).copy(approximate = true),
+                item(name, Extra(osmType = "way", osmId = 8)),
+                item(name, Extra(tags = mapOf("overture:id" to "a1"))),
+            ),
+            saved,
+        )
+        assertEquals(Place(id = "N7", name = name, lngLat = LngLat(6.5, 50.5), osmType = "node", osmId = 7), imported.first().place)
+        assertEquals(listOf("N7", "pin:6.500000,50.500000", "w8", "overture:a1"), imported.map { it.place.id })
+    }
+
+    @Test
+    fun `does not scan every saved place for every pin in a second export`() {
+        fun at(i: Int) = LngLat(6 + (i / 100) / 100.0, 50 + (i % 100) / 1000.0)
+        val stops = List(1500) { SavedPlace(Place(id = "N$it", name = "Water", lngLat = at(it))) }
+        val saved = object : AbstractList<SavedPlace>() {
+            var reads = 0
+            override val size = stops.size
+            override fun get(index: Int) = stops[index].also { reads++ }
+        }
+        toSaved(listOf(item("Water").copy(approximate = true)), saved)
+        assertTrue(saved.reads <= saved.size) // only the names for pin ids
+        saved.reads = 0
+        val pins = List(1000) { ImportItem("Water", at(1000 + it)) }
+        val imported = toSaved(pins, saved)
+        assertEquals("N1000", imported.first().place.id)
+        assertEquals("pin:6.190000,50.099000", imported.last().place.id)
+        assertTrue("saved places read ${saved.reads} times", saved.reads <= 2 * saved.size)
+    }
+
+    @Test
     fun `saves a place next to one of another name at the same spot`() {
         val saved = listOf(SavedPlace(Place(id = "pin:6.500000,50.500000", name = "Muster GmbH", lngLat = LngLat(6.5, 50.5))))
         val work = item("Musterstr. 7", Extra(lists = listOf("L"), label = PlaceLabel.WORK))
@@ -431,8 +510,37 @@ class ImporterTest {
     // ---- the review ----
 
     @Test
+    fun `a place is shown on every list but chosen once with just the checked lists`() {
+        val cathedral = SavedPlace(
+            Place("w4532022", "Kölner Dom", LngLat(6.9583, 50.9413), osmType = "way", osmId = 4532022),
+            note = "Meet at 11", ownLabel = "Meeting point", list = "Sightseeing", moreLists = listOf("Weekend"),
+        )
+        val cafe = SavedPlace(Place("n7", "Café", LngLat(6.96, 50.94), osmType = "node", osmId = 7), list = "Weekend")
+        val places = listOf(cathedral, cafe)
+        for (write in listOf(::toGPX, ::toGeoJSON)) {
+            val review = ImportReview(read("backup", write(places).toByteArray()))
+            fun chosen(vararg skip: String) = review.copy(leftOut = skip.toSet()).chosen(emptyList(), "near")
+            assertEquals(listOf("Kölner Dom", "Café"), review.lists.getValue("Weekend").map { it.name })
+            assertEquals(places, chosen())
+            assertEquals(listOf(cathedral.copy(moreLists = emptyList())), chosen("Weekend"))
+            assertEquals(listOf(cathedral.copy(list = "Weekend", moreLists = emptyList()), cafe), chosen("Sightseeing"))
+            assertTrue(chosen("Weekend", "Sightseeing").isEmpty())
+        }
+    }
+
+    @Test
+    fun `a list that is never first can be imported without replacing local lists or notes`() {
+        val saved = listOf(SavedPlace(Place("N123", "Café", LngLat(6.5, 50.5), osmType = "node", osmId = 123), list = "Food", note = "My note"))
+        val review = ImportReview(read("places.gpx", fixture("openwebmap.gpx")), leftOut = setOf("🏖️ Holiday", "Food", ""))
+        assertEquals(1, review.lists.getValue("Friends").size)
+        val merged = mergePlaces(saved, review.chosen(saved, "near"))
+        assertEquals(listOf(saved.single().copy(moreLists = listOf("Friends"))), merged.saved)
+        assertEquals(1, merged.updated)
+    }
+
+    @Test
     fun `sorts places for the review and saves only what is chosen`() {
-        val near = ImportItem("Rough", LngLat(6.0, 50.0), approximate = true)
+        val near = ImportItem("Rough", LngLat(6.0, 50.0), approximate = true, extra = Extra(lists = listOf("Food")))
         val review = ImportReview(
             Imported(listOf(item("A", Extra(lists = listOf("Food"))), near, ImportItem("Lost"), item("B"), ImportItem("At home", extra = Extra(address = "Musterstr. 1")))),
         )
@@ -443,5 +551,6 @@ class ImporterTest {
         assertEquals(listOf("A", "B"), review.chosen(emptyList(), "about here").map { it.place.name })
         val chosen = review.copy(leftOut = setOf("Food"), wanted = setOf(1)).chosen(emptyList(), "about here")
         assertEquals(listOf("B" to null, "Rough" to "about here"), chosen.map { it.place.name to it.place.address })
+        assertNull(chosen.last().list)
     }
 }
