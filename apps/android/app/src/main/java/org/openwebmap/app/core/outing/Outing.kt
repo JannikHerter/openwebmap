@@ -155,7 +155,7 @@ data class OutingInput(
 class OutingException(val part: String) : Exception("no $part")
 
 /** A request that may fail without failing the Outing (a cancelled one still cancels it). */
-private suspend fun <T> orNull(block: suspend () -> T): T? = try {
+internal suspend fun <T> optionalRequest(block: suspend () -> T): T? = try {
     block()
 } catch (e: kotlinx.coroutines.CancellationException) {
     throw e
@@ -272,7 +272,7 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     }
 
     // by car: to a named car park near the start, else as close as the roads go
-    val parking = orNull { deps.parkings(tourFrom) }?.let { chooseParking(it, tourFrom) }
+    val parking = optionalRequest { deps.parkings(tourFrom) }?.let { chooseParking(it, tourFrom) }
     val driveTo = parking?.lngLat ?: tourFrom
     var drive = firstRoute(deps, listOf(input.home, driveTo), TravelMode.CAR, input.options, PlannedTime(time))
     val car = drive.shape.lastOrNull() ?: driveTo
@@ -295,9 +295,9 @@ suspend fun planOuting(input: OutingInput, deps: OutingDeps, now: Long = System.
     var lastBack: OutingLeg? = null
     val back: OutingLeg? = when {
         toCar > BACK_TO_CAR_WALK_M -> {
-            val walkBack = async { orNull { firstRoute(deps, listOf(tourTo, car), backMode, backOptions) } }
-            val transit = async { orNull { transitLeg(deps, input, tourTo, car, tourEnd, false, dayEnd) } }
-            val last = async { orNull { transitLeg(deps, input, tourTo, car, dayEnd, true) } }
+            val walkBack = async { optionalRequest { firstRoute(deps, listOf(tourTo, car), backMode, backOptions) } }
+            val transit = async { optionalRequest { transitLeg(deps, input, tourTo, car, tourEnd, false, dayEnd) } }
+            val last = async { optionalRequest { transitLeg(deps, input, tourTo, car, dayEnd, true) } }
             val walked = walkBack.await()?.let { OutingLeg(tourEnd, tourEnd + (it.timeS * 1000).roundToLong(), walk = it) }
             val ride = transit.await()
             val chosen = if (walked != null && (ride == null || walked.end <= ride.end)) walked else ride ?: walked
