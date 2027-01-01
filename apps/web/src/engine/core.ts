@@ -78,8 +78,11 @@ async function load(): Promise<Core> {
         look();
         bytes.set(name, desk + 8);
         bytes.set(request, desk + at);
-        if (!wasm.owm_call(desk + 8, name.length, desk + at, request.length, desk))
+        if (!wasm.owm_call(desk + 8, name.length, desk + at, request.length, desk)) {
+          // (whoever still has this module can go on with it)
+          wasm.owm_dealloc(desk, length);
           throw new Error("the shared code doesn't understand the request");
+        }
         look();
         const answer = view.getUint32(desk, true);
         const size = view.getUint32(desk + 4, true);
