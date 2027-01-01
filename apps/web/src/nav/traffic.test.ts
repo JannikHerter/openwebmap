@@ -274,7 +274,7 @@ describe("isClosedRoad and reportToSay", () => {
     ...event(id, from, to),
     kind: "closure" as const,
     blocking: true,
-    closedRoads: ["the road, as the traffic service placed it"],
+    closedRoads: [encodePolyline(road.slice(from, to + 1), 6)],
     ...more,
   });
   /** The ids said one after the other, standing at a point of the road (~70 m apart). */

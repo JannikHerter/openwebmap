@@ -246,7 +246,7 @@ class TrafficAheadTest {
 
     private fun closed(id: String, from: Int, to: Int) = event(id, from, to, blocking = true).copy(
         kind = TrafficEventKind.CLOSURE,
-        closedRoads = listOf("the road, as the traffic service placed it"),
+        closedRoads = listOf(encodePolyline(road.subList(from, to + 1), 6)),
     )
 
     /** The ids said one after the other, standing at a point of the road (~70 m apart). */

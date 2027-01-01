@@ -428,7 +428,7 @@ test("a road closing ahead is told and gone round when its line runs against the
   // the reports are looked up every two minutes …
   await driveOn(70);
   await waitFor(() => expect($(".nav-traffic-title")?.textContent).toBe("Closed road"));
-  expect(speech.said.at(-1)).toMatch(/^Traffic report ahead in 1\.5 kilomet.*Closed road\.$/);
+  expect(speech.said.at(-1)).toMatch(/^In 1\.5 kilomet\w+ the road is closed\.$/);
   // … and another way every three
   await driveOn(60);
   await waitFor(() =>
