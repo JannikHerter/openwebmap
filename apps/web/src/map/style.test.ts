@@ -1,5 +1,5 @@
-import { diff } from "@maplibre/maplibre-gl-style-spec";
-import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import { diff, featureFilter } from "@maplibre/maplibre-gl-style-spec";
+import type { FilterSpecification, LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
 import {
@@ -57,6 +57,17 @@ describe("buildStyle", () => {
       layout: { visibility: "visible" },
       paint: { "fill-extrusion-opacity": 0.9 },
     });
+  });
+
+  it("the tilted map's skyline starts at zoom 13, the other buildings at 15", () => {
+    const layer = buildStyle({ ...base, tilted: true }).layers.find(
+      (l) => l.id === BUILDINGS_3D_LAYER,
+    );
+    expect(layer?.minzoom).toBe(13);
+    const { filter } = featureFilter((layer as { filter: FilterSpecification }).filter, "test");
+    const drawn = (zoom: number, height: number) =>
+      filter({ zoom }, { type: 3, properties: { kind: "building", height } } as never);
+    expect([drawn(13, 24), drawn(13, 23), drawn(15, 23)]).toEqual([true, false, true]);
   });
 
   it("only requests ground colours for the full tilted map on a suitable connection", () => {

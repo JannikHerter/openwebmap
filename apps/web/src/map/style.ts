@@ -49,7 +49,7 @@ export const CONTOUR_SOURCE = "owm-contours";
 
 /** 3D buildings; shown only while the map is tilted (see MapView). */
 export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
-/** At z14 whole neighbourhoods are merged into one multipolygon per height.
+/** At z13 and z14 whole neighbourhoods are merged into one multipolygon per height.
  * Keep those on the ground until the tiles distinguish individual buildings. */
 export const SKYLINE_METRES = 24;
 export const CANOPY_LAYER = "owm-canopy";
@@ -365,7 +365,8 @@ function buildings3d(
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "buildings",
-    minzoom: 14,
+    // The detailed view starts with the skyline, so a tilted city isn't empty below 14.
+    minzoom: detailed ? 13 : 14,
     filter: detailed
       ? [
           "any",
