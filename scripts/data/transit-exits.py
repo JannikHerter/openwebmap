@@ -188,7 +188,7 @@ if __name__ == "__main__":
             try:
                 metros |= {f"{feed}_{stop}": (at, f"{feed}_{station}")
                            for stop, (at, station) in metro_platforms(Path(folder)).items()}
-            except (KeyError, OSError, ValueError, csv.Error) as e:
+            except (IndexError, KeyError, OSError, ValueError, csv.Error) as e:
                 print(f"    {feed}: no entrances for its metros ({e!r})", file=sys.stderr)
         if not (Path(folder) / "pathways.txt").exists():
             continue

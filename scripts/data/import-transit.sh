@@ -576,9 +576,9 @@ build() {
   # refresh imports again instead of skipping
   local feeds_used failed id new tries=0
   python3 -I "$ROOT/scripts/data/transit-feeds.py" required || exit 1
-  # (MOTIS doesn't count this file among the timetable's inputs)
+  # (MOTIS doesn't count these files among the timetable's inputs)
   touch -a "$WALKS"
-  if [[ $WALKS -nt $T/build/data/meta/tt.json ]]; then rm -f "$T/build/data/meta/tt.json"; fi
+  if [[ $WALKS -nt $T/build/data/meta/tt.json || $ENTRANCES -nt $T/build/data/meta/tt.json ]]; then rm -f "$T/build/data/meta/tt.json"; fi
   while true; do
     feeds_used="$(cd "$T/feeds" && stat -c '%n %s %Y' -- *.gtfs.zip 2>/dev/null || true)"
     prepare_feeds
