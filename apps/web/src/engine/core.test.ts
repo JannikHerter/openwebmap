@@ -58,22 +58,3 @@ test("a download that never ends is given up, and the next call tries again", as
   fetched.mockImplementation(real);
   await expect(loadCore()).resolves.toBeDefined();
 });
-
-test("prepared: downloaded once, and opened only when it is needed", async () => {
-  vi.resetModules();
-  const { loadPlan, preparePlan } = await import("./core.ts");
-  const fetched = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(new TypeError("offline"));
-  const opened = vi.spyOn(WebAssembly, "instantiate");
-  preparePlan();
-  await vi.waitFor(async () => {
-    // one that failed doesn't count
-    preparePlan();
-    expect(fetched).toHaveBeenCalledTimes(2);
-  });
-  await fetched.mock.results[1]?.value;
-  expect(opened).not.toHaveBeenCalled();
-  await loadPlan();
-  preparePlan();
-  expect(opened).toHaveBeenCalledTimes(1);
-  expect(fetched).toHaveBeenCalledTimes(2);
-});
