@@ -608,6 +608,39 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun homeSearchOnSmallTablets() {
+        launch()
+        fun checkPrompt(width: Int, height: Int, scale: Float, locale: String, prompt: String) {
+            resizeMap(width, height, scale, locale = locale)
+            val node = compose.onNodeWithText(prompt, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertFalse("$prompt cut short at $width dp, $scale×", layouts.single().isLineEllipsized(0))
+            saveScreen("home-$width-$locale-$scale")
+        }
+        checkPrompt(600, 960, 1f, "en", "Search")
+        checkPrompt(672, 840, 1f, "fr", "Rechercher")
+        checkPrompt(600, 960, 1.5f, "de", "Suchen")
+        checkPrompt(600, 960, 1.5f, "fr", "Rechercher")
+        // Right-to-left layout with the English fallback strings.
+        checkPrompt(600, 960, 1.5f, "ar", "Search")
+
+        val bounds = listOf(R.string.savedPlaces, R.string.settings, R.string.directions).map {
+            val node = compose.onNodeWithContentDescription(app.getString(it)).assertIsDisplayed().assertHasClickAction().fetchSemanticsNode()
+            val min = 48 * node.layoutInfo.density.density - 1
+            assertTrue("Touch target ${node.touchBoundsInRoot} needs $min", node.touchBoundsInRoot.width >= min && node.touchBoundsInRoot.height >= min)
+            node.touchBoundsInRoot
+        }
+        val search = compose.onNodeWithTag("searchBar").fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.none { it.overlaps(search) })
+        assertTrue("Directions beside search in RTL: $bounds $search", bounds.last().right <= search.left && bounds.last().center.y in search.top..search.bottom)
+        tap("searchBar")
+        enterText("searchField", "Berlin")
+        compose.onNodeWithTag("searchField").assertIsFocused().assertTextContains("Berlin")
+        saveScreen("home-query")
+    }
+
+    @Test
     fun searchKeepsFocusWhenResultsArriveAndLetsYouClearTheField() {
         launch()
         compose.onNodeWithTag("searchBar").performClick()
@@ -971,7 +1004,7 @@ open class AppFlowTest : AppTest() {
     }
 
     /** Resize just this activity's map, with a status bar and three-button navigation. */
-    private fun resizeMap(width: Int, height: Int, fontScale: Float = 1f, fold: Fold? = null) {
+    private fun resizeMap(width: Int, height: Int, fontScale: Float = 1f, fold: Fold? = null, locale: String? = null) {
         val vm = vm()
         scenario!!.onActivity { activity ->
             activity.setContent {
@@ -986,7 +1019,8 @@ open class AppFlowTest : AppTest() {
                             .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, 48.dp.roundToPx()))
                             .build()
                     }
-                    DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(bars)) {
+                    val insets = DeviceConfigurationOverride.WindowInsets(bars)
+                    DeviceConfigurationOverride(if (locale == null) insets else insets then DeviceConfigurationOverride.Locales(LocaleList(locale))) {
                         // The inset override creates a new Android view with its own density.
                         CompositionLocalProvider(LocalDensity provides density) {
                             Box(Modifier.requiredSize(width.dp, height.dp)) {
