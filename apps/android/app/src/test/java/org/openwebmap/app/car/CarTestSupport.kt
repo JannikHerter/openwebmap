@@ -46,6 +46,7 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.RideView
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import java.io.File
@@ -223,6 +224,13 @@ class RecordingRenderer : CarMapRenderer {
         congestion = spans
     }
 
+    var turnArrow: List<LngLat> = emptyList()
+        private set
+
+    override fun setTurn(points: List<LngLat>) {
+        turnArrow = points
+    }
+
     override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
         traveled = if (shape != null && snap != null) traveledPart(shape, snap) else null
     }
@@ -255,6 +263,20 @@ class RecordingRenderer : CarMapRenderer {
     override fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean) {
         camera = Camera.Follow(at, bearing, zoom, tilt, animate)
         cameraMoves++
+    }
+
+    var rideView: RideView? = null
+    var rideShape: List<LngLat>? = null
+    override fun ride(view: RideView, shape: List<LngLat>, animate: Boolean) {
+        rideView = view
+        rideShape = shape
+        follow(view.at, if (view.northUp) 0.0 else view.heading ?: 0.0, view.zoom, view.tilt, animate)
+    }
+
+    override fun stopFollowing() {
+        rideView = null
+        rideShape = null
+        if (camera is Camera.Follow) camera = null
     }
 
     override fun fit(box: BBox, animate: Boolean) {

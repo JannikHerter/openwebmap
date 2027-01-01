@@ -1,7 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
-import { editParked, PARKED_ID, useMovingParked } from "../parking/parked.ts";
+import { cancelParkedLocation, editParked, PARKED_ID, useMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
 import {
   fitPadding,
@@ -114,6 +114,8 @@ export function Markers() {
       .setLngLat(selected.lngLat)
       .addTo(map);
     placeMarker.current = marker;
+    // A fix during the drag would replace the marker before it can fire dragend.
+    if (movingParked) marker.on("dragstart", cancelParkedLocation);
     marker.on("dragend", () => {
       const { lng, lat } = marker.getLngLat();
       editParked({ lngLat: [lng, lat] });

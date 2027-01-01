@@ -19,6 +19,9 @@ structure of the real ones:
 | `organic-maps.gpx` | One list per file, its name in the metadata |
 | `openwebmap.gpx` | Our own export (`toGPX`) |
 | `table.csv`, `table-comma.csv`, `my-maps.csv` | Coordinates in two columns, with decimal commas, and as WKT |
+| `table-gps.csv`, `table-wkt.csv` | Semicolons separate the columns, starting with GPS latitude or WKT |
+| `table-tab.csv`, `table-single.csv` | A quoted pair of coordinates first in a tab-separated table or alone in one column |
+| `table-elevation.csv` | A comma in the coordinate heading and a second column the importer ignores |
 
 `expected.json`: per file the items, `at` = [longitude, latitude], `near` = the coordinates are
 only roughly right, `more` = what else is saved with the place.

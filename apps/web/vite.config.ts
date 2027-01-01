@@ -13,6 +13,7 @@ import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
 import { firstMap } from "./first-plugin.ts";
+import { maplibreBuildings } from "./maplibre-buildings.ts";
 import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
@@ -302,9 +303,12 @@ export default defineConfig({
       ),
     },
   },
+  // Allow the tile worker to import the 3D geometry only on the tilted map.
+  worker: { format: "es", plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
     maplibreLabelDirection(),
+    maplibreBuildings(),
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),
