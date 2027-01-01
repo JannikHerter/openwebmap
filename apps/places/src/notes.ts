@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { SWEEP_MS } from "@openwebmap/shared/limits";
-import { inBounds, regionWithMargin } from "./region.ts";
+import { inRegion } from "./region.ts";
 
 /**
  * "Report a problem" → an anonymous OpenStreetMap note, sent by this service so the user's
@@ -20,7 +20,7 @@ export function validateNote(body: unknown): NoteInput | string {
   const lon = Number(b.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return "lat/lon required";
   // with a margin; notes elsewhere aren't ours to send
-  if (!inBounds(regionWithMargin(0.2), lat, lon)) return "outside the region";
+  if (!inRegion(lat, lon, 0.2)) return "outside the region";
   const text = typeof b.text === "string" ? b.text.replace(/\r\n/g, "\n").trim() : "";
   if (text.length < 10) return "text too short";
   if (text.length > 1000) return "text too long";

@@ -5,7 +5,7 @@
 | Data | [Mapterhorn](https://mapterhorn.com) terrain tiles (code BSD-3), release v0.0.13 |
 | File | `data/tiles/terrain.pmtiles`, served by the gateway at `/tiles/terrain.pmtiles` (range requests) |
 | Download | `scripts/data/download-terrain.sh` (also `download.sh terrain`, a step of `update-region.sh`) |
-| Extract | `pmtiles extract https://download.mapterhorn.com/planet.pmtiles --bbox=$TILES_BBOX --maxzoom=12`, then [coarser height steps](#coarser-height-steps) at z12 |
+| Extract | `pmtiles extract https://download.mapterhorn.com/planet.pmtiles --maxzoom=12` for the region: `--bbox=` one box, or `--region=` a file with the boxes of [remote islands](../rollout-europe.md#remote-islands) too, then [coarser height steps](#coarser-height-steps) at z12 |
 | Encoding | Terrarium RGB, 512 px WebP tiles |
 | Refresh | Mapterhorn releases every few months; the extract is kept for 90 days (`FORCE=1` refreshes) |
 

@@ -371,9 +371,18 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             if (compact) voiceWarning()
             else if (state.turnShown == TurnShown.LIVE) state.lanes?.let { Lanes(it, compact = false) }
+            // A reroute can pick a path beside steps after the user left the planner.
+            if (state.status == RouteStatus.READY) {
+                for (i in state.route.wheelchairEnds) {
+                    if (i == 0 && (state.arrived || (state.progress?.nextIndex ?: 0) > 1)) continue
+                    val name = state.waypoints.getOrNull(i)?.name ?: stringResource(R.string.myLocation)
+                    NoticeLine(R.drawable.ic_warning, stringResource(R.string.wheelchairNearbyPath, name), maxLines = 3)
+                }
+            }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
+                else if (state.route.trafficIncomplete) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTrafficIncomplete))
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
@@ -490,10 +499,10 @@ private fun SignLine(sign: ManeuverSign) {
 }
 
 @Composable
-private fun NoticeLine(icon: Int, text: String) {
+private fun NoticeLine(icon: Int, text: String, maxLines: Int = 2) {
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(icon, null, size = 18.dp)
-        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -503,7 +512,7 @@ private fun NoticeLine(icon: Int, text: String) {
  */
 @Composable
 private fun Speed(state: NavState, modifier: Modifier) {
-    if (state.arrived) return
+    if (state.arrived || state.gps != null) return
     val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { it * 3.6 }
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return

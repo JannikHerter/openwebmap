@@ -53,6 +53,8 @@ internal class TerrainClient(
         view.postWebMessage(WebMessage(start, arrayOf(remote)), STYLE_ORIGIN.toUri())
     }
 
+    fun setGroundColours(allowed: Boolean) = port?.postMessage(WebMessage(if (allowed) "ground" else "vector"))
+
     fun zoomBy(delta: Double) = port?.postMessage(WebMessage(delta.toString()))
 
     fun close() {

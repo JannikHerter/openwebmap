@@ -117,12 +117,14 @@ it("merges trips that are the same on other days, but not where realtime data na
     { id: "c", ...live, same_trips: "any-number" },
     { id: "d", ...live, rt_trips: false },
     { id: "e", same_trips: "any-number" },
+    { id: "f", ...live, rt: [rt, `${rt}/vm`], rt_adapter: ["foli-alerts", "foli"] },
   );
   const { out } = await run(["shell"]);
   expect(out.match(/^prepare .*same-trips.*$/gm)).toEqual([
     "prepare a|--same-trips|merge",
     "prepare d|--same-trips|merge",
     "prepare e|--same-trips|any-number",
+    "prepare f|--same-trips|merge",
   ]);
 });
 
@@ -238,6 +240,83 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
     expect(state().a.rt_names_trips).toBeUndefined();
   });
 
+  it("reports the stops in a wrong place, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" }, { id: "b" });
+    for (const id of ["a", "b"]) files[`/${id}.zip`] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    /** An import on a day that found so many calls in a's file: its report. */
+    const imports = async (day: string, calls: number) => {
+      // (the day's new file)
+      files["/a.zip"] = { body: gtfs(30 + calls), date: day, etag: `"${day}"` };
+      await run(["download"], { OWM_TODAY: day });
+      const lines = calls
+        ? `- **a**: ${calls} of 9000 calls left out, at 2 stops in a wrong place: A\n`
+        : "";
+      writeFileSync(join(root, "data/transit/build/misplaced.md"), lines);
+      await run(["imported"], { OWM_TODAY: day });
+      return run(["report"], { OWM_TODAY: day });
+    };
+    const first = await imports("2026-12-21", 300);
+    expect(first.code, first.out).toBe(0);
+    expect(first.out).toContain("- **a**: 300 of 9000 calls left out, at 2 stops");
+    // a few more are the timetable's change of days
+    expect((await imports("2026-12-22", 500)).code).toBe(0);
+    const many = await imports("2026-12-23", 1001);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1001 calls at stops in a wrong place, 500 in the import before.**",
+    );
+    // no pull request can help it
+    const trial = await run(["report"], { OWM_TODAY: "2026-12-23", TRANSIT_TRIAL: "1" });
+    expect(trial.code, trial.out).toBe(0);
+    // the same day's second import still compares with the day before
+    expect((await imports("2026-12-23", 1001)).code).toBe(1);
+    expect((await imports("2026-12-24", 1001)).code).toBe(0);
+    const none = await imports("2026-12-25", 0);
+    expect(none.code).toBe(0);
+    expect(none.out).not.toContain("wrong place");
+    expect((await imports("2026-12-26", 101)).code).toBe(1);
+  });
+
+  it("reports night trips in two service days, and calls for a look when they are many more than before", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30), ...today };
+    mkdirSync(join(root, "data/transit/build"), { recursive: true });
+    await run(["download"]);
+    const imports = async (day: string, trips: number) => {
+      const line = `- **a**: ${trips} trips on 2026-12-30 left out, 9000 in all nights, that also run in the service day before: lines N1`;
+      writeFileSync(join(root, "data/transit/build/one-night.md"), trips ? `${line}\n` : "");
+      await run(["imported"], { OWM_TODAY: day });
+      const report = await run(["report"], { OWM_TODAY: day });
+      expect(
+        report.out.includes(
+          `**Night trips in two service days**, for their publishers:\n\n${line}\n`,
+        ),
+      ).toBe(trips > 0);
+      return report;
+    };
+    // (the first import with this check has nothing to compare with)
+    expect((await imports("2026-12-21", 500)).code).toBe(0);
+    expect((await imports("2026-12-22", 900)).code).toBe(0);
+    const many = await imports("2026-12-23", 1801);
+    expect(many.code, many.out).toBe(1);
+    expect(many.out).toContain(
+      "**a: 1801 trips of one night in two service days, 900 in the import before.**",
+    );
+    // a feed with both kinds is one to look at, for two reasons
+    const st = state();
+    st.a.misplaced = ["2026-12-23", 500, 1];
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    writeFileSync(
+      join(root, "data/transit/build/misplaced.md"),
+      "- **a**: 500 of 9000 calls left out, at 2 stops in a wrong place: A\n",
+    );
+    const both = await run(["report"], { OWM_TODAY: "2026-12-23" });
+    expect(both.out).toContain("**Look at:** a (required or watched)\n");
+    expect(both.out.match(/ in the import before/g)).toHaveLength(2);
+    expect((await imports("2026-12-24", 0)).code).toBe(0);
+  });
+
   it("writes only plain characters of a message's id into the report", async () => {
     list({ id: "a", ...marked() });
     files["/a.zip"] = { body: gtfs(30), ...today };
@@ -249,8 +328,61 @@ describe("trips merged although the feed has realtime (rt_trips)", { timeout: 60
 });
 
 describe("transit-feeds.py download", { timeout: 60_000 }, () => {
+  const table = (id: string, name: string) =>
+    python(
+      "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
+      zipPath(id),
+      name,
+    );
+
+  it("keeps regular and express coaches without school or on-demand variants", async () => {
+    const nord = "fr-hdf-nord-1";
+    const aisne = "fr-hdf-aisne";
+    list({ id: nord }, { id: aisne });
+    for (const [id, lines] of [
+      [nord, ["904", "904S", "904E"]],
+      [aisne, ["500", "500_TAD"]],
+    ] as const) {
+      files[`/${id}.zip`] = {
+        body: gtfs(lines.length, undefined, undefined, {
+          "routes.txt":
+            "route_id,agency_id,route_short_name,route_type\n" +
+            lines.map((line, i) => `r${i},A,${line},3\n`).join(""),
+          "trips.txt": `route_id,service_id,trip_id\n${lines.map((_, i) => `r${i},d,t${i}\n`).join("")}`,
+        }),
+      };
+    }
+    const result = await run(["download"]);
+    expect(state()[nord].trips[0], result.out).toBe(2);
+    expect(state()[aisne].trips[0], result.out).toBe(1);
+  });
+
+  it("applies MTS holiday exceptions to winter weekdays even with the missing r", async () => {
+    const id = "pt-metro-transportes-do-sul";
+    list({ id });
+    files[`/${id}.zip`] = {
+      body: gtfs(2, undefined, undefined, {
+        "__MACOSX/._agency.txt": "metadata",
+        "trips.txt": "route_id,service_id,trip_id\nr,DS_inverno,t0\nr,DOM,t1\n",
+        "calendar.txt":
+          "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+          "DS_inverno,1,1,1,1,1,0,0,20261201,20270301\nDOM,0,0,0,0,0,0,1,20261201,20270301\n",
+        "calendar_dates.txt":
+          "service_id,exception_type,date\nDS_inveno,2,20261225\nDOM,1,20261225\n",
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()[id].trips.slice(0, 5), result.out).toEqual([1, 1, 1, 0, 1]);
+  });
+
   it("keeps only usable public trips and their calls in the downloaded files", async () => {
-    const ids = ["lv-riga", "es-generalitat-valenciana", "pl-polregio"];
+    const ids = [
+      "lv-riga",
+      "es-generalitat-valenciana",
+      "pl-polregio",
+      "es-amb",
+      "es-catalonia-intercity-bus",
+    ];
     list(...ids.map((id) => ({ id })));
     const times = (ends: string[]) =>
       "trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type\n" +
@@ -262,6 +394,25 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       "stop_times.txt": times(["s2", "s2"]),
     };
     files["/lv-riga.zip"] = { body: gtfs(2, undefined, undefined, riga, undefined, "gtfs (4)/") };
+    files["/es-amb.zip"] = {
+      body: gtfs(3, undefined, undefined, {
+        "feed_info.txt": "feed_start_date,feed_end_date\n20261223,20261228\n",
+        "calendar_dates.txt": "service_id,date,exception_type\nd,20261225,2\nd,20270101,1\n",
+        "stop_times.txt": times(["s2", "s2"]).replace(
+          "t1,8:00:00,8:00:00,s1,1,0",
+          "t1,8:00:00,8:00:00,s1,1,2",
+        ),
+      }),
+    };
+    files["/es-catalonia-intercity-bus.zip"] = {
+      body: gtfs(4, undefined, undefined, {
+        "routes.txt":
+          "route_id,agency_id,route_long_name,route_type\nr,A,Bus,3\nd,A,Bus (TAD),3\nc,A,R2 Clic.cat,3\n",
+        "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\nc,d,t3\n",
+        "nota.txt": 'route_id,trip_id,nota\nr,t1,"Reserva\nprèvia"\n',
+        "stop_times.txt": times(["s2", "s2", "s2", "s2"]),
+      }),
+    };
     files["/es-generalitat-valenciana.zip"] = {
       body: gtfs(3, undefined, undefined, {
         "routes.txt":
@@ -281,19 +432,15 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       }),
     };
     const result = await run(["download"]);
+    expect(state()["es-amb"].last_day, result.out).toBe("2026-12-28");
+    expect(state()["es-amb"].trips.slice(0, 7)).toEqual([1, 1, 0, 1, 1, 1, 0]);
     for (const id of ids) {
       expect(state()[id]?.trips[0], result.out).toBe(1);
-      const table = (name: string) =>
-        python(
-          "import sys,zipfile; print(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]).decode())",
-          zipPath(id),
-          name,
-        );
-      expect(table("stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      expect(table(id, "stop_times.txt").trim().split(/\r?\n/).slice(1)).toEqual([
         "t0,8:00:00,8:00:00,s1,1,0",
         "t0,8:10:00,8:10:00,s2,2,0",
       ]);
-      if (id === "pl-polregio") expect(table("stops.txt")).not.toMatch(/s[3-6],/);
+      if (id === "pl-polregio") expect(table(id, "stops.txt")).not.toMatch(/s[3-6],/);
     }
     list({ id: "lv-riga" });
     files["/lv-riga.zip"] = {
@@ -301,6 +448,43 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     };
     expect((await run(["download"])).out).toContain("expected one set of GTFS tables");
     expect(state()["lv-riga"].trips[0]).toBe(1);
+  });
+
+  it("keeps STA's regional services and station parents without competing timetables or impossible buses", async () => {
+    list({ id: "it-sta" });
+    files["/it-sta.zip"] = {
+      body: gtfs(9, undefined, undefined, {
+        "routes.txt":
+          "route_id,route_short_name,route_type\n3-200-S-27a-1,REG,2\n3-124-S-27a-1,REG,2\n" +
+          "3-400-T-27a-1,REG,2\n5-100-N-27a-1,RE,2\na,110,3\nb,140,3\nc,811,3\n",
+        "trips.txt":
+          "route_id,service_id,trip_id,trip_short_name\n3-200-S-27a-1,d,train,16287\n3-124-S-27a-1,d,oebb,1827\n" +
+          "3-400-T-27a-1,d,local,16243\n3-400-T-27a-1,d,through,16225\n" +
+          "5-100-N-27a-1,d,trenord,2691\na,d,bus,\na,d,fast,\nb,d,trentino,\nc,d,swiss,\n",
+        "stops.txt":
+          "stop_id,stop_name,stop_lat,stop_lon,parent_station\nx,A,46,11,p\np,A,46,11,\ny,B,46.024,11,\nz,C,46.01,11,\n",
+        // Same minute over 2.7 km even with rounding is too fast for a bus.
+        "stop_times.txt":
+          "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+          ["train", "oebb", "local", "through", "trenord", "bus", "fast", "trentino", "swiss"]
+            .map((t) => {
+              const time = t === "fast" ? "08:00:00" : "08:05:00";
+              return `${t},08:00:00,08:00:00,x,1\n${t},${time},${time},y,2\n`;
+            })
+            .join(""),
+      }),
+    };
+    const result = await run(["download"]);
+    expect(state()["it-sta"]?.trips[0], result.out).toBe(3);
+    expect(table("it-sta", "trips.txt").trim().split(/\r?\n/).slice(1)).toEqual([
+      "3-200-S-27a-1,d,train,16287",
+      "3-400-T-27a-1,d,local,16243",
+      "a,d,bus,",
+    ]);
+    const stops = table("it-sta", "stops.txt");
+    expect(stops).toContain("p,A,46,11,");
+    expect(stops).not.toContain("z,C");
+    expect(table("it-sta", "stop_times.txt").trim().split(/\r?\n/)).toHaveLength(7);
   });
 
   it("downloads a feed once, then asks only for a newer one", async () => {
@@ -1281,6 +1465,91 @@ describe("transit-feeds.py after the import", { timeout: 60_000 }, () => {
     expect(existsSync(zipPath("a"))).toBe(true);
   });
 
+  it("names files that go on but have no trips for a week or more", async () => {
+    // (the file's first day and today are 29 December, the counts go on for 120 days)
+    const days = (empty: number, length: number) =>
+      Array.from({ length: 120 }, (_, i) => (i >= empty && i < empty + length ? 0 : 5));
+    const from = (starts: string, departs = starts) => ({
+      starts,
+      departs,
+      full: null,
+      seen: "2026-12-29T05:00:00+00:00",
+    });
+    const cases = {
+      week: { trips: days(6, 7) },
+      "no-end": { trips: days(4, 120) },
+      now: { trips: days(0, 40) },
+      // six days are a holiday, and a week that begins later is named later
+      short: { trips: days(3, 6) },
+      later: { trips: days(7, 30) },
+      full: { trips: days(0, 0) },
+      // named as one that ends
+      ends: { trips: days(4, 120), last_day: "2027-01-01" },
+      // the next file begins within a week, before or after the last trips. One that comes later leaves a gap,
+      // and so does one that should be in use already
+      next: { trips: days(4, 120), next: from("2027-01-02") },
+      soon: { trips: days(4, 120), next: from("2027-01-08") },
+      "too-late": { trips: days(4, 120), next: from("2027-01-09") },
+      missed: { trips: days(4, 120), next: from("2026-12-29") },
+      // its calendar can begin before its first trips
+      mondays: { trips: days(4, 120), next: from("2027-01-08", "2027-01-11") },
+      // (this file's trips after the next one's start are never shown, those before are)
+      replaced: { trips: days(4, 10), next: from("2027-01-11", "2027-01-18") },
+      between: { trips: days(4, 8), next: from("2027-01-20") },
+      // (a few trips in the days before the next file aren't none)
+      thin: { trips: days(9, 0).map((n, i) => (i < 4 ? 60 : n)), next: from("2027-01-08") },
+      // counted for too few days to say
+      few: { trips: [5, 0, 0, 0, 0, 0, 0] },
+      uncounted: { trips: undefined },
+      undated: { last_day: undefined, trips: days(4, 120) },
+      // counted from tomorrow on: nobody knows about today
+      tomorrow: { from: "2026-12-30", trips: days(0, 6) },
+    };
+    const ids = Object.keys(cases);
+    list(...ids.map((id) => ({ id })));
+    for (const id of ids) files[`/${id}.zip`] = { body: gtfs(30) };
+    await run(["download"]);
+    const st = state();
+    for (const [id, given] of Object.entries(cases))
+      Object.assign(st[id], { from: "2026-12-29", last_day: "2027-06-01" }, given);
+    writeFileSync(join(feedDir(), "state.json"), JSON.stringify(st));
+    const { code, out } = await run(["report"], { OWM_TODAY: "2026-12-29" });
+    expect(code, out).toBe(0);
+    expect(out).toContain(
+      "**Files that go on but have no trips for 7 days or more**, so no departures then: " +
+        "now (none now, again from 2027-02-07), between (from 2027-01-02, again from 2027-01-10), missed (from 2027-01-02), " +
+        "mondays (from 2027-01-02, again from 2027-01-11), no-end (from 2027-01-02), replaced (from 2027-01-02, again from 2027-01-18), " +
+        "too-late (from 2027-01-02, again from 2027-01-09), week (from 2027-01-04, again from 2027-01-11)\n",
+    );
+    // a day later that one begins within seven days
+    const next = await run(["report"], { OWM_TODAY: "2026-12-30" });
+    expect(next.out).toContain("later (from 2027-01-05, again from 2027-02-04)");
+    rmSync(zipPath("now"));
+    expect((await run(["report"], { OWM_TODAY: "2026-12-29" })).out).not.toContain("now (none");
+  });
+
+  it("notes the first day a next file has trips on, however few, which can be after its calendar begins", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: gtfs(30, "20261201", "20270630"), date: "2026-12-01" };
+    await run(["download"]);
+    const mondays =
+      "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+      "s,1,0,0,0,0,0,0,20270108,20270630\n";
+    files["/a.zip"] = {
+      body: gtfs(2, "20270108", "20270630", {
+        "calendar.txt": mondays,
+        "trips.txt": "route_id,service_id,trip_id\nr,s,t0\nr,s,t1\n",
+      }),
+      date: "2026-12-22",
+    };
+    await run(["download"]);
+    expect(state().a.next).toMatchObject({
+      starts: "2027-01-08",
+      departs: "2027-01-11",
+      full: null,
+    });
+  });
+
   it("notices when most of a file's trips end soon, though a few go on for months", async () => {
     // metro and buses for 14 days, trains until March
     const service = (id: string, end: string) => `${id},1,1,1,1,1,1,1,20261201,${end}\n`;
@@ -2016,9 +2285,9 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     github.closeAllConnections();
     await new Promise((r) => github.close(r));
   });
-  const store = (command: string, env = {}) =>
+  const store = (command: string | string[], env = {}) =>
     run(
-      [command],
+      [command].flat(),
       {
         GITHUB_API_URL: api,
         GITHUB_UPLOAD_URL: api,
@@ -2109,6 +2378,91 @@ describe("transit-store.py", { timeout: 60_000 }, () => {
     expect((await store("save")).code).not.toBe(0);
     await restored();
     expect(readFileSync(zipPath("small-1"), "utf8")).toBe("changed");
+  });
+
+  describe("the walks between stops", () => {
+    const file = () => join(feedDir(), "..", "walks.txt");
+    const restoreWalks = (env = {}) => store(["restore-walks", file()], env);
+    const saveWalks = (env = {}) => store(["save-walks", file()], env);
+    const lines = (n: number, seconds = 200) =>
+      Array.from({ length: n }, (_, i) => `${i} 800000 ${i + 1} 800000 ${seconds} 20817\n`).join(
+        "",
+      );
+    const stored = () => assets.map((a) => a.name).filter((n) => n.startsWith("walks-"));
+    beforeEach(() => {
+      releases.push({ id: 8, name: "transit-feeds", draft: true });
+      mkdirSync(feedDir(), { recursive: true });
+    });
+
+    it("come back as they were, and the feeds' save leaves them alone", async () => {
+      const none = await restoreWalks();
+      expect(none.code, none.out).toBe(3);
+      expect(none.out).toContain("the store has no list");
+      // (nothing was answered either: no file)
+      expect((await saveWalks()).code).toBe(0);
+      expect(stored()).toEqual([]);
+
+      writeFileSync(file(), lines(20));
+      expect((await saveWalks()).out).toContain("20 stored for the next import, 0 before");
+      expect(stored()).toEqual([
+        expect.stringMatching(/^walks-[\dTZ.]+\.20\.[0-9a-f]{16}\.txt\.gz$/),
+      ]);
+      list({ id: "a" });
+      writeFileSync(zipPath("a"), "x");
+      writeFileSync(join(feedDir(), "state.json"), "{}");
+      expect((await store("save")).code).toBe(0);
+      expect((await store("restore")).code).toBe(0);
+
+      rmSync(file());
+      const back = await restoreWalks({ TRANSIT_TRIAL: "1" });
+      expect(back.code, back.out).toBe(0);
+      expect(readFileSync(file(), "utf8")).toBe(lines(20));
+      expect(readdirSync(join(feedDir(), "..")).filter((n) => n.includes("walks"))).toEqual([
+        "walks.txt",
+      ]);
+    });
+
+    it("are uploaded only when they changed, the last two stay, and a trial can't store any", async () => {
+      for (const n of [20, 21, 22]) {
+        writeFileSync(file(), lines(n));
+        expect((await saveWalks()).code).toBe(0);
+      }
+      expect(stored().map((n) => n.split(".")[2])).toEqual(["21", "22"]);
+      uploads = [];
+      expect((await saveWalks()).code).toBe(0);
+      expect(uploads).toEqual([]);
+      writeFileSync(file(), lines(23));
+      const trial = await saveWalks({ TRANSIT_TRIAL: "1" });
+      expect(trial.code).not.toBe(0);
+      expect(trial.out).toContain("a trial import only reads the store");
+      expect(uploads).toEqual([]);
+    });
+
+    it("are never replaced by a much shorter list", async () => {
+      writeFileSync(file(), lines(20));
+      await saveWalks();
+      const before = stored();
+      writeFileSync(file(), lines(17));
+      const short = await saveWalks();
+      expect(short.code).toBe(1);
+      expect(short.out).toContain("only 17 are left of 20");
+      rmSync(file());
+      expect((await saveWalks()).code).toBe(1);
+      expect(stored()).toEqual(before);
+      writeFileSync(file(), lines(18));
+      expect((await saveWalks()).code).toBe(0);
+    });
+
+    it("are not used when the file is damaged", async () => {
+      writeFileSync(file(), lines(20));
+      await saveWalks();
+      rmSync(file());
+      for (const asset of assets) asset.body = asset.body.subarray(0, 40);
+      const r = await restoreWalks();
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("is damaged");
+      expect(existsSync(file())).toBe(false);
+    });
   });
 });
 

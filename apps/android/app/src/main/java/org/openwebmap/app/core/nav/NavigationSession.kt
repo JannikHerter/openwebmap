@@ -170,6 +170,8 @@ data class Progress(
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
+    /** Along the route since the start of the previous turn, excluding the departure. */
+    val sinceTurnM: Double = Double.POSITIVE_INFINITY,
 ) {
     val onRoute: Boolean get() = snap.distanceM <= OFF_ROUTE_M
 }
@@ -313,7 +315,7 @@ data class NavState(
         }
 }
 
-private fun Route.destinationGapM(destination: Place?): Double? {
+internal fun Route.destinationGapM(destination: Place?): Double? {
     val end = shape.lastOrNull() ?: return null
     return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
 }
@@ -937,6 +939,8 @@ class NavigationSession(
             remainingM = remainingM,
             remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total),
             bearingDeg = bearingDeg(a, b),
+            sinceTurnM = maneuvers.getOrNull(nextIndex - 1)?.takeIf { it.beginShapeIndex > 0 && it.stop == null }
+                ?.let { cum.getOrNull(it.beginShapeIndex) }?.let { snap.alongM - it } ?: Double.POSITIVE_INFINITY,
         )
     }
 
@@ -1238,7 +1242,8 @@ class NavigationSession(
                 // no way round (or the bridge is beside our road): faster by the times, if at all.
                 // Not by the phone's own router's times (the server gave no answer): it knows
                 // no traffic, so its way only looks faster than ours with the jams of now
-                remainingS != null && !candidate.onPhone && !candidate.speedIncomplete -> worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
+                remainingS != null && !candidate.onPhone && !candidate.speedIncomplete && !candidate.trafficIncomplete ->
+                    worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
                 else -> null
             }
             if (saving == null) continue
