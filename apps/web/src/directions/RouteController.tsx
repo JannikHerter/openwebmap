@@ -131,9 +131,9 @@ export function RouteController() {
       RouteOptions,
       TripTime | null,
     ];
+    // what picks the alternatives and prices the connections: with them, not after them
+    loadPlan().catch(() => {});
     if (m === "transit") {
-      // what the connections cost comes from there (transit/fares.ts): together with them, not after
-      loadPlan().catch(() => {});
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
       const load = (plan: TransitPlan, sharing?: "loading") =>
