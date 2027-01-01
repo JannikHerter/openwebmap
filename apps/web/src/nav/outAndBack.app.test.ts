@@ -1,7 +1,18 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { type App, type AppOptions, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import {
+  type App,
+  type AppOptions,
+  button,
+  click,
+  fill,
+  openApp,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { breakRules, driveRoutes } from "../test/drive.ts";
 import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
 
@@ -201,12 +212,12 @@ test("at the stop after all, there is nothing to ask any more", async () => {
 });
 
 /** To the bakery 12 km away and back, where the router has a route from everywhere. */
-async function startAnywhere() {
+async function startAnywhere(routes: AppOptions["routes"] = {}) {
   const dir = [0, 12_000, -10].map((stop) => at(stop).join(",")).join(";");
   const app = await openApp(`/?dir=${dir}&names=Home|Bakery|Home&mode=auto`, {
     now: "2026-11-20T17:40:00Z",
     position: at(0),
-    routes: straightRoutes({}),
+    routes: { ...straightRoutes({}), ...routes },
   });
   await click(await screen.findByRole("button", { name: "Start" }));
   await waitFor(() => expect(app.$(".nav-eta")).not.toBeNull());
@@ -260,6 +271,27 @@ test("the new route goes to the stop already when the driver was not there", asy
 test("a gap too short to have been at the stop asks nothing", async () => {
   await offTheRouteAfter(2);
   asksNothing();
+});
+
+test("a stop added in a gap is not asked about", async () => {
+  const properties = { name: "Cafe Roma", osm_type: "N", osm_id: 1, city: "Cologne" };
+  const cafe = {
+    features: [{ geometry: { type: "Point", coordinates: at(2500) }, properties }],
+  };
+  const app = await startAnywhere({ "/api/search/api": cafe, "/api/search/brand": cafe });
+  for (const m of [20, 1000, 2000]) await app.device.move(at(m), { speed: 0 });
+  await click(button("Search along route"));
+  const search = within(app.$("dialog.drive-search[open]") as HTMLElement);
+  await fill(search.getByRole("searchbox"), "Cafe Roma");
+  await click(search.getByRole("button", { name: "Search along route" }));
+  await tick(70_000);
+  await click(await screen.findByRole("button", { name: "Add stop" }));
+  await waitFor(async () => expect(await stopsAskedLast(app)).toHaveLength(4));
+  for (const m of [2100, 2120, 2140]) await app.device.move(at(m, 100), { speed: 20 });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  // (the new route was asked for from here)
+  expect((await stopsAskedLast(app))[0]?.[1]).toBeCloseTo(at(0, 100)[1], 5);
+  expect(app.speech.said.join()).not.toContain("Were you at");
 });
 
 test("with few positions the car goes on from the stop it was at", async () => {

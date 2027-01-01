@@ -230,7 +230,7 @@ internal fun WaypointList(
                             val to = slot(i, offset)
                             dragging = null
                             offset = 0f
-                            if (to != null) move(i, to)
+                            move(i, to)
                         },
                         onDragCancel = {
                             dragging = null

@@ -138,7 +138,7 @@ export function useOldGuide({
   // the route being asked for is the first one from where the car is, for a trip planned from
   // elsewhere: not a detour ("Recalculating"), the way to the trip ("Route from your location")
   const [toTrip, setToTrip] = useState(false);
-  const [faster, setFaster] = useState<{ savingS: number; until: number }>();
+  const [faster, setFaster] = useState<Guide["faster"]>();
   // the route on which the destination was reached: from then on it stays reached (as on
   // Android), with no more route work, so the walk to the door doesn't bring the turns back
   // (nor take away the question how it was)
@@ -625,7 +625,19 @@ export function useOldGuide({
           // the way just looked up, as it is: asking again could bring another one
           rerouted.current = true;
           dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
-          setFaster({ savingS: saving, until: Date.now() + FASTER_NOTICE_MS });
+          const driven = Number.isFinite(saving) && trip.routes[trip.selectedRoute];
+          const old = driven && {
+            route: driven,
+            waypoints: trip.waypoints,
+            reached: reachedAsked,
+            alongM: p.snap.alongM,
+            instead: candidate.shape,
+          };
+          setFaster({
+            savingS: saving,
+            until: Date.now() + FASTER_NOTICE_MS,
+            old: old || undefined,
+          });
           queueTurnsUntil.current = Date.now() + NOTICE_SPEECH_MS;
           speak(
             Number.isFinite(saving)
@@ -713,12 +725,12 @@ export function useOldGuide({
     held,
     question: arrived ? undefined : (asked ?? undefined),
     answerStop,
-    take: (via, candidate) => {
+    take: (via, candidate, among) => {
       rerouted.current = true;
       // (a stop asked about is ahead again on this route)
       const doubted = waypoints.slice(1, -1).slice(behind, behind + held);
       if (held) setMaybeVisited(doubted.filter((w) => w !== null));
-      dispatch({ type: "takeRoute", waypoints: via, route: candidate });
+      dispatch({ type: "takeRoute", waypoints: via, route: candidate, among });
     },
   };
 }

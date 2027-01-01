@@ -1489,6 +1489,7 @@
   "roadClosedAheadOn": "الطريق مغلق بعد {distance}: {road}.",
   "fasterRoute": "عُثر على مسار أسرع: أسرع بـ {min} د",
   "fasterRouteSpoken": "ازدحام أمامك. يجري اتّباع مسار أسرع بـ {min} دقيقة.",
+  "backToOldRoute": "العودة إلى المسار السابق",
   "labelHome": "المنزل",
   "legendFree": "حركة سلسة",
   "legendClosed": "مغلق",

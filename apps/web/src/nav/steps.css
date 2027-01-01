@@ -60,3 +60,20 @@
   display: block;
   color: var(--ok);
 }
+
+/* The way back to the route before the faster one: a tap while driving, so a big target. */
+.nav-banner .nav-faster {
+  flex-wrap: wrap;
+}
+
+.nav-back {
+  min-block-size: 44px;
+  margin-inline-start: auto;
+  padding: 5px 16px;
+  border: none;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

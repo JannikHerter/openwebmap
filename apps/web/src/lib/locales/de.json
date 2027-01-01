@@ -1373,6 +1373,7 @@
   "roadClosedAheadOn": "In {distance} ist die Straße gesperrt: {road}.",
   "fasterRoute": "Schnellere Route gefunden: {min} Min. schneller",
   "fasterRouteSpoken": "Verkehr voraus. Neue Route, {min} Minuten schneller.",
+  "backToOldRoute": "Zurück zur alten Route",
   "labelHome": "Zuhause",
   "legendFree": "Frei",
   "legendClosed": "Gesperrt",

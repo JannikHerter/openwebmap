@@ -1373,6 +1373,7 @@
   "roadClosedAheadOn": "In {distance} the road is closed: {road}.",
   "fasterRoute": "Faster route found: {min} min quicker",
   "fasterRouteSpoken": "Traffic ahead. Taking a route that is {min} minutes faster.",
+  "backToOldRoute": "Back to the old route",
   "labelHome": "Home",
   "legendFree": "Free-flowing",
   "legendClosed": "Closed",

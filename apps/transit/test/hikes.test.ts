@@ -565,8 +565,10 @@ describe("stagesOfRoute", () => {
   });
 
   it("offers the Stages over the point picked, the one centred on it first", async () => {
-    const { deps } = setup();
+    const { deps } = setup([...ROUTES, line(0, 30, "r2", "Panoramaweg")]);
+    const read = vi.spyOn(deps.hikingRoutes, "at");
     const stages = await stagesOfRoute(deps, "r1", along(15), MIN_S, 6 * 3600);
+    expect(read).not.toHaveBeenCalledWith(1);
     expect(stages?.map((s) => [s.from.name, s.to.name])).toEqual([
       ["S8", "S20"],
       ["S8", "S28"],

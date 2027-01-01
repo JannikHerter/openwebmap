@@ -242,6 +242,8 @@ class NavigationController(
     /** The answer to "Were you at the bakery?" (`NavState.question`). */
     fun answerStop(stop: Place, visited: Boolean) = session.answerStop(stop, visited)
 
+    fun backToOldRoute() = session.backToOldRoute()
+
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {
         location.onPermissionChanged()
