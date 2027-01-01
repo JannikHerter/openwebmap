@@ -2,11 +2,12 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
+import { listsOf, withLists } from "../place/lists.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
 import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
-import { chosenItems, type ImportItem, reviewLists, toSaved } from "./item.ts";
+import { type ImportItem, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
 import "./importDialog.css";
@@ -199,6 +200,24 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       </div>
     </dialog>
   );
+}
+
+/** A row appears in every list it belongs to, or in the group for no list (""). */
+function reviewLists(item: ImportItem): string[] {
+  const lists = listsOf(item.extra);
+  return lists.length ? lists : [""];
+}
+
+/** A ready row needs a checked list. Rough places passed here were ticked individually. */
+function chosenItems(items: ImportItem[], leftOut: ReadonlySet<string>): ImportItem[] {
+  if (!leftOut.size) return items;
+  return items.flatMap((item) => {
+    const lists = reviewLists(item);
+    const kept = lists.filter((list) => !leftOut.has(list));
+    if (!kept.length && !item.approximate) return [];
+    if (kept.length === lists.length) return [item];
+    return [{ ...item, extra: withLists(item.extra, kept) }];
+  });
 }
 
 function addToList(lists: Map<string, ImportItem[]>, name: string, item: ImportItem) {

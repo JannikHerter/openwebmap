@@ -1,5 +1,5 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { cleanName, listsOf, withLists } from "../place/lists.ts";
+import { cleanName, withLists } from "../place/lists.ts";
 import { OVERTURE_ID, overtureRef, overtureTagsFromRef } from "../place/overture.ts";
 import {
   MAX_NOTE,
@@ -188,21 +188,3 @@ const isAt = (p: Place, name: string, at: LngLat) =>
 
 const definedOnly = (p: { [K in keyof SavedPlace]: SavedPlace[K] | undefined }) =>
   Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined)) as unknown as SavedPlace;
-
-/** A row appears in every list it belongs to, or in the group for no list (""). */
-export function reviewLists(item: ImportItem): string[] {
-  const lists = listsOf(item.extra);
-  return lists.length ? lists : [""];
-}
-
-/** A ready row needs a checked list. Rough places passed here were ticked individually. */
-export function chosenItems(items: ImportItem[], leftOut: ReadonlySet<string>): ImportItem[] {
-  if (!leftOut.size) return items;
-  return items.flatMap((item) => {
-    const lists = reviewLists(item);
-    const kept = lists.filter((list) => !leftOut.has(list));
-    if (!kept.length && !item.approximate) return [];
-    if (kept.length === lists.length) return [item];
-    return [{ ...item, extra: withLists(item.extra, kept) }];
-  });
-}
