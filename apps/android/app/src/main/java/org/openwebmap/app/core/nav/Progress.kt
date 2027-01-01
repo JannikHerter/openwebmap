@@ -171,7 +171,9 @@ fun snapAhead(
     var best: Snap? = null
     var bestScore = Double.POSITIVE_INFINITY
     val cum = metres ?: cumulative(shape)
-    val fromM = lastAlongM - SNAP_BACK_M
+    // not back before a stop it has reached (which may lie a little ahead: reached from 40 m before)
+    val reachedM = turnsAlongM.take(reached).lastOrNull { it != null } ?: 0.0
+    val fromM = max(lastAlongM - SNAP_BACK_M, min(reachedM, lastAlongM))
     val toM = min(lastAlongM + SNAP_AHEAD_M, untilM)
     // Skip the route outside the window. Include one extra metre at its start because a
     // duplicate vertex uses a divisor of 1 m below. Ties still go to the first segment.
@@ -201,7 +203,8 @@ fun snapAhead(
         // only the part of the segment inside the window along the route
         val lo = max(0.0, (fromM - along) / div)
         val hi = min(1.0, (toM - along) / div)
-        if (lo <= hi) {
+        // (not one that only ends where the window begins: the next one begins there)
+        if (lo <= hi && (lo < 1 - 1e-9 || segM == 0.0)) {
             val t = if (len2 == 0.0) lo else max(lo, min(hi, -(ax * dx + ay * dy) / len2))
             val px = ax + dx * t
             val py = ay + dy * t
@@ -219,10 +222,11 @@ fun snapAhead(
     if (best == null || best.distanceM > maxDistanceM) {
         // nothing near in the window: the whole line, but near a stop not beyond the next one when
         // the route comes back from it (a car turned round early, after a gap, is off the route
-        // then, not past a stop it never got to)
+        // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+        // route used on the way there, the car is off the route
         val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.let { it.snap.copy(unsure = it.unsure) }
-        if (anywhere == null || best == null || anywhere.alongM <= untilM ||
-            (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))
+        if (anywhere == null || best == null || (anywhere.alongM >= reachedM && (anywhere.alongM <= untilM ||
+                (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))))
         ) best = anywhere
     }
     if (best == null || near || limitM.isFinite()) return best

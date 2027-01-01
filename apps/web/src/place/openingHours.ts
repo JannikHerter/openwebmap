@@ -5,6 +5,7 @@ import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
+import type { Place } from "../search/photon.ts";
 
 /*
  * What an OSM `opening_hours` value means is decided in Rust, for both apps
@@ -233,6 +234,17 @@ export async function evaluateOpeningHours(
       today: d === 0,
     })),
   };
+}
+
+export function placesWithHours(places: Place[]) {
+  const items = [];
+  for (const { id, tags, lngLat, country, state } of places) {
+    const value = tags?.opening_hours;
+    if (!value) continue;
+    const region = { ...(country ? { country } : {}), ...(state ? { state } : {}) };
+    items.push({ id, value, lngLat, region });
+  }
+  return items;
 }
 
 /**

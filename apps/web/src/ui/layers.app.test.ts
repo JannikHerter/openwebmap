@@ -255,12 +255,14 @@ test("3D view with terrain tilts the map onto the relief", async () => {
   await press("Escape");
   await toggle("3D view");
   await waitFor(() => expect(app.map.getStyle().terrain).toMatchObject({ source: "owm-terrain" }));
+  expect(app.map.getTerrain()).toEqual(app.map.getStyle().terrain);
   expect(app.map.getPitch()).toBeGreaterThan(60);
   expect(pressed("3D view")).toBe("true");
   // without terrain the 3D button zooms to street level for the buildings; with it, not
   expect(app.map.getZoom()).toBe(12);
   await toggle("3D view");
   await waitFor(() => expect(app.map.getStyle().terrain).toBeUndefined());
+  expect(app.map.getTerrain()).toBeNull();
   expect(app.map.getPitch()).toBe(0);
   expect(pressed("3D view")).toBe("false");
 

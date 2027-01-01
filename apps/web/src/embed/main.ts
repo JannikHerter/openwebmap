@@ -321,7 +321,7 @@ async function start() {
   // the route is carried over to the new style
   restyle = () => map.setStyle(style(), { transformStyle: carryOverOverlays });
 
-  if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = map;
+  if (import.meta.env.DEV) window.__owmMap = map;
 }
 
 start().catch(() => showProblem(t("mapUnavailable")));
