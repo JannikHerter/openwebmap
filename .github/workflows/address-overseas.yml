@@ -9,8 +9,8 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 2
-  RULES: eb15bbab2a58b57c2d2c04f0469236291d601bdf
+  asked: 3
+  RULES: 76626d3131918d71894aa2d3ed77693f11c9661f
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
