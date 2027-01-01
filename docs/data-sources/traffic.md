@@ -29,7 +29,9 @@ Quirks:
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
   [terms for these remain unclear](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic), so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
-  bad match can't close the main carriageway.
+  bad match can't close the main carriageway. Some slip roads come as plain `CLOSURE`. For every
+  source, a closure matched mostly to ramps is marked `rampOnly` (`mostlyRamps`), so that the apps'
+  voice doesn't call the motorway closed.
 
 **Official alternative:** Autobahn GmbH publishes the same data as DATEX II on
 [Mobilithek](https://mobilithek.info). That needs a (free) registration and, for some offers,

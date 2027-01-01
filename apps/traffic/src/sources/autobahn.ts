@@ -10,7 +10,7 @@ import {
 import { describeError } from "@openwebmap/shared/errors";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
-import { closedRoadsOf, connectedParts, splitFlow } from "../valhalla.ts";
+import { closedRoadsOf, connectedParts, isRamp, mostlyRamps, splitFlow } from "../valhalla.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -295,10 +295,11 @@ async function applyToRouting(
       return;
     }
     const rampOnly = event.title.endsWith("(Anschlussstelle)");
-    const edges = (match?.edges ?? []).filter(
-      (e) => !rampOnly || e.use === "ramp" || e.use === "turn_channel",
-    );
-    if (match && edges.length && event.routable) event.closedRoads = closedRoadsOf(match, edges);
+    const edges = (match?.edges ?? []).filter((e) => !rampOnly || isRamp(e));
+    if (match && edges.length && event.routable) {
+      event.closedRoads = closedRoadsOf(match, edges);
+      if (mostlyRamps(edges)) event.rampOnly = true;
+    }
     if (!applies(event)) return;
     // (ramp-only records whose match contains no ramp edge don't reach the router)
     if (!match || !edges.length) {

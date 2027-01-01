@@ -273,6 +273,18 @@ describe("closureEdges (two-way streets)", () => {
     ]);
   });
 
+  it("says when a closure is mostly one of a slip road, which few feeds do", async () => {
+    const rampOnly = async (...edges: Edge[]) => {
+      const { closure, closureEdges } = await closureFor();
+      await closureEdges(closure, fakeMatcher(edges, undefined));
+      return (closure.event as TrafficEvent).rampOnly;
+    };
+    const short = { ...edge(1, 100), lengthM: 10 };
+    // drawn from the road it leaves; and a closed motorway with a bit of its slip road
+    expect(await rampOnly(short, edge(2, 101, "ramp"))).toBe(true);
+    expect(await rampOnly({ ...short, use: "ramp" }, edge(2, 101))).toBeUndefined();
+  });
+
   it("keeps the other carriageway of a dual carriageway open (different OSM ways)", async () => {
     const { closure, closureEdges } = await closureFor();
     const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], [edge(21, 200)]));
@@ -448,7 +460,8 @@ describe("Autobahn: the road of a closure", () => {
       const now = await poll("2026-11-21T12:00:00Z");
       const closed = now.events.filter((e) => e.blocking && e.geometry.type === "LineString");
       expect(closed.length).toBeGreaterThan(0);
-      expect(closed.every((e) => e.closedRoads?.length === 1)).toBe(true);
+      // (the matcher's only edge is one of a slip road)
+      expect(closed.every((e) => e.closedRoads?.length === 1 && e.rampOnly)).toBe(true);
       expect(now.edgeSpeeds.get(1)?.closed).toBe(true);
 
       const before = await poll("2026-11-19T13:00:00Z");
