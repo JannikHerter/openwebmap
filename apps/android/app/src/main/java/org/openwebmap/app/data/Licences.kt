@@ -1,7 +1,9 @@
 package org.openwebmap.app.data
 
+import android.content.res.Resources
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.openwebmap.app.R
 
 /**
  * The libraries in the APK and their licences (Settings → Open-source licences), from
@@ -32,6 +34,21 @@ private data class Named(val name: String? = null)
 private data class License(val name: String? = null, val content: String? = null)
 
 private val json = Json { ignoreUnknownKeys = true }
+
+/** Native and prebuilt libraries include code with notices of its own, outside the Maven metadata. */
+fun readLicences(resources: Resources): List<LicenceGroup> {
+    val definitions = resources.openRawResource(R.raw.aboutlibraries).bufferedReader().use { it.readText() }
+    return parseLicences(definitions).map { group ->
+        val notices = when (group.id) {
+            "BSD-2-Clause" -> "maplibre-native"
+            "BSD-3-Clause" -> "maplibre-gl"
+            "MIT" -> "valhalla"
+            else -> return@map group
+        }
+        val text = resources.assets.open("notices/$notices.txt").bufferedReader().use { it.readText() }
+        group.copy(text = "${group.text}\n\n$text")
+    }
+}
 
 /** The libraries grouped by licence (most libraries first), each licence's text once. */
 fun parseLicences(text: String): List<LicenceGroup> {
