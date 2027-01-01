@@ -9,10 +9,8 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
-  DATE: 261225
-  RULES: 68520702c7b4a78d973ea9c29e36bf2b84422c51
-  GH_TOKEN: ${{ github.token }}
+  asked: 2
+  RULES: eb15bbab2a58b57c2d2c04f0469236291d601bdf
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
@@ -23,45 +21,35 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - run: sudo apt-get update -q > /dev/null; sudo apt-get install -y --no-install-recommends osmium-tool > /dev/null; free -g
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ env.RULES }}", persist-credentials: false }
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: extracts
-        with: { path: extracts, key: overseas-extracts-261225 }
-      - if: steps.extracts.outputs.cache-hit != 'true'
-        run: |
-          set -eo pipefail; mkdir extracts
-          get() { curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 -o "$2" "https://download.geofabrik.de/$1-$DATE.osm.pbf"; }
-          for f in europe/france/{guadeloupe,martinique,guyane,reunion,mayotte} australia-oceania/{new-caledonia,polynesie-francaise,wallis-et-futuna}; do get "$f" "extracts/fr-${f##*/}.osm.pbf"; done
-          get central-america ca.osm.pbf
-          # Aruba; Curaçao and Bonaire; Sint Maarten, Saba and Sint Eustatius
-          osmium extract -s smart -S types=multipolygon,boundary -b -70.4,12.1,-69.6,12.9 ca.osm.pbf -o extracts/nl-aruba.osm.pbf
-          osmium extract -s smart -S types=multipolygon,boundary -b -69.5,11.8,-67.9,12.7 ca.osm.pbf -o extracts/nl-curacao-bonaire.osm.pbf
-          osmium extract -s smart -S types=multipolygon,boundary -b -63.6,17.2,-62.7,18.3 ca.osm.pbf -o extracts/nl-sint-maarten.osm.pbf
-          rm ca.osm.pbf; ls -l extracts
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: qrank
         with: { path: qrank.csv.gz, key: qrank-2026-12 }
-      - if: steps.qrank.outputs.cache-hit != 'true'
-        run: curl -fsSL -A osm-replication-client --retry 4 --retry-delay 20 -o qrank.csv.gz https://qrank.toolforge.org/download/qrank.csv.gz && gzip -t qrank.csv.gz
-      - name: The records
+      - name: The data script as it is, with Luxembourg for the region
         run: |
-          set -eo pipefail; (cd engine && cargo build --release --locked -p owm-places 2>&1 | tail -1)
-          gzip -dc qrank.csv.gz > qrank.csv; mkdir -p out
-          # of each file only the country it is there for: the box around Sint Maarten has the French half too
-          cat > only.py <<'P'
-          import json, sys
+          set -eo pipefail; df -h /; mkdir -p data/valhalla data/records out
+          [ ! -s qrank.csv.gz ] || { cp qrank.csv.gz data/records/; touch data/records/qrank.csv.gz; }
+          curl -fsSL -A osm-replication-client --retry 4 --retry-delay 30 -o data/valhalla/region.osm.pbf https://download.geofabrik.de/europe/luxembourg-latest.osm.pbf
+          export OWM_COUNTRIES="lu fr nl"
+          time scripts/data/build-search-records.sh 2>&1 | grep -av '^ *[0-9]* .*--:--' | tee out/log.txt | tail -60
+          ls -l data/osm/overseas data/records | tee out/files.txt
+          time scripts/data/download.sh overseas | tee out/again.txt
+      - name: What is in it
+        run: |
+          cat > count.py <<'P'
+          import collections, json, sys
+          n, names = collections.Counter(), {}
           for line in sys.stdin.buffer:
-              row = json.loads(line)
-              if row["type"] == "Place" and (row["content"][0].get("country_code") or "").lower() == sys.argv[1]: sys.stdout.buffer.write(line)
+              r = json.loads(line)
+              if r["type"] != "Place": continue
+              for p in r["content"]:
+                  lon, lat = p["centroid"]; cc = p.get("country_code")
+                  n[cc, round(lon), round(lat), "house" if p.get("housenumber") else "other"] += 1
+                  if p["address_type"] in ("country", "state") and p.get("object_type") == "R": names[p["object_id"]] = (cc, p["name"].get("name"), p.get("bbox"))
+          for k, v in sorted(n.items(), key=str): print(*k, v)
+          for k, v in names.items(): print(k, *v)
           P
-          for f in extracts/*.osm.pbf; do
-            n=$(basename "$f" .osm.pbf); /usr/bin/time -f "%E, %M KB: $n" -a -o out/times.txt engine/target/release/owm-places compute --views qrank.csv "" all.jsonl "$f" 2> /dev/null
-            python3 -I only.py "${n%%-*}" < all.jsonl > "one-$n.jsonl"
-            echo "$n: $(wc -l < all.jsonl) lines, $(wc -l < "one-$n.jsonl") in the country, $(grep -c '"housenumber"' "one-$n.jsonl") with a house number" | tee -a out/counts.txt
-          done
-          cat one-*.jsonl | zstd -q -T0 -o out/overseas.jsonl.zst; ls -l out; cat out/times.txt
-          [ "$(wc -l < one-nl-aruba.jsonl)" -gt 1000 ] && [ "$(wc -l < one-fr-reunion.jsonl)" -gt 50000 ]
+          zstd -dc data/records/region.jsonl.zst | python3 -I count.py > out/counts.txt; wc -l out/counts.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: own-overseas, path: out/, compression-level: 0, retention-days: 30, if-no-files-found: error }
+        if: always()
+        with: { name: overseas-by-script, path: out/, retention-days: 14 }
