@@ -542,6 +542,49 @@ Tests: `routing.lower_bounds_not_too_far` has both rules. `routing.quick_search_
 small, so 60 minutes rarely matter there. Before a change here, run it with `kFurther = 0` and other seeds, too. (Half the limit
 for the search back, a mistake on purpose, was found with 2 of 16 seeds. Without the second rule, only the first test fails.)
 
+### Several threads for one search
+
+`nigiri-threads.patch` and `motis.days.patch`, for the server only. A long search looks at tens of thousands of lines, mostly
+on one processor while the others had nothing to do. Now other threads help with its large steps:
+
+- **The lines of a round** (and the marks, changes and walks before and after it) are split into parts of 64 lines or about 125 stops.
+  Each thread takes the next part until none is left. The answer doesn't depend on who takes which: at each stop the earliest arrival stays.
+- **Helper threads** (`helper_threads.h`) are there once for the whole process, half as many as processors, at most 5 for one step.
+  A step never waits for one, so on a busy server each search does most of its work itself. Steps under 256 lines or 1,000 stops aren't split.
+  `NIGIRI_HELPERS` in MOTIS' environment sets another number, 0 turns them off.
+- **What runs on a day** (`active_days.h`): a bit per line and per trip, made when a day is asked for first (1 MB each, the last 16 days stay).
+  Two of five lines that a search came by don't run on its days. It took two accesses somewhere in the timetable to find out, now it drops 64 lines at once.
+- **Loading ahead:** the search tells the processor which lines and stops come next. Most of its time it waited for memory.
+- **Only what a step touches:** each round and start time began with going through all stops reached so far. Now a block of
+  64 stops catches up when one of them is needed (`prepare()`).
+
+Measured on a 12-thread PC (i5-12400F) with the timetable of 2026-12-28 (1.8 M stops, 650,000 lines), 5 helpers, old and new image in
+turns, best of two, other jobs running (2027-01-01):
+
+| | before | now |
+|---|---|---|
+| first search of 58 trips: sum / p50 / highest | 34.5 s / 339 / 3,949 ms | **17.8 s / 218 / 1,606 ms** |
+| 58 follow-up searches of their plans | 19.0 s / 189 / 1,593 ms | **10.5 s / 136 / 641 ms** |
+| 16 whole plans through the transit service, 70 to 1,500 km | 10.2 s / 376 / 2,992 ms | **6.3 s / 294 / 1,649 ms** |
+| all 231 searches from six clients, two runs each | 19.8, 31.7 s | 18.0, 27.1 s |
+| highest heap | 708 MB | 816 MB |
+
+Without helpers a search alone takes 10 to 15 % less than before. The time of a server with slower memory isn't measured yet.
+
+- **Same answers:** all 231 recorded searches, one at a time and from four clients, and 289 with the saved live data of 288 feeds
+  (few rides had any, on New Year's Day), with 0 and 5 helpers.
+- **A lost mark** was the mistake of a first version: two threads changed the same word, and now and then a plan had two trips less. It
+  showed in one of 15 searches, and only with small parts. So `routing.quick_search_with_helpers` splits even the smallest steps
+  (`split_small_steps`) and compares each way with one thread. **Run it with ThreadSanitizer after a change here.** It names the place at once. Put the
+  mistake back (`station_mark_.set()` in `update_transfers()`), and it reports it. The release compiler in the build image has no ThreadSanitizer, clang-21 there has.
+  Build `nigiri-test` with the preset `linux-sanitizer`, `-fsanitize=thread` instead of its own sanitizers, and run it with `setarch -R`.
+
+Tried and left out:
+
+- **Remembering which vehicle of a line a search was in**, for the next rounds: 11 % fewer look-ups, no time gained.
+- **Better lower bounds**, from the lines that run on the days asked for: on six long trips they were 0 to 27 % higher. Most of what
+  they miss is waiting, which they can't know.
+
 ## Equal arrival and departure times once
 
 `nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
