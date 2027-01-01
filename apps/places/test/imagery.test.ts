@@ -1144,13 +1144,26 @@ describe("tile cache", () => {
   });
 
   it("says busy instead of flooding a publisher", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const slow = (async () => {
-      await new Promise((r) => setTimeout(r, 50));
+      await held;
       return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
     }) as unknown as typeof fetch;
-    const c = cache(slow, { concurrency: 1, ratePerSecond: 1, burst: 1, maxWaitMs: 0 });
-    const results = await Promise.all([c.get(nl, 16, 1, 1), c.get(nl, 16, 2, 2)]);
-    expect(results.map((r) => r.status).sort()).toEqual(["busy", "ok"]);
+    const c = cache(slow, { concurrency: 1, maxWaitMs: 0 });
+    const first = c.get(nl, 16, 1, 1);
+    const second = c.get(nl, 16, 2, 2);
+    try {
+      expect((await Promise.race([first, second])).status).toBe("busy");
+    } finally {
+      release();
+    }
+    expect((await Promise.all([first, second])).map((r) => r.status).sort()).toEqual([
+      "busy",
+      "ok",
+    ]);
   });
 });
 
