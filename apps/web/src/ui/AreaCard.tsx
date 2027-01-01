@@ -312,12 +312,15 @@ function TrafficRow({
   const flow = flowAt(summary, countrycode);
   const level = trafficLevel(flow);
   const reports = reportCounts(summary);
+  const unavailable =
+    summary.reportsUnavailableFor &&
+    (!countrycode || summary.reportsUnavailableFor === countrycode.toLowerCase());
   // measured speeds say how busy it is; without them only what was reported, and that it is
   // only reports (most of Germany and Wallonia have no open speed data)
   // the facts in the headline (phones show only that line), the basis in the detail
   const headline = level
     ? [t(LEVEL_TEXT[level]), reports].filter(Boolean).join(" · ")
-    : reports || t("areaNoReports");
+    : reports || t(unavailable ? "areaReportsUnavailable" : "areaNoReports");
   const detail = t(level ? "areaMeasured" : flow.segments ? "areaFewFlow" : "areaNoFlow");
   return (
     <button

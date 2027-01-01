@@ -219,6 +219,21 @@ test("says how busy it is only from the speeds of the place's own country", asyn
   }
 });
 
+test("the area card and report list distinguish unavailable reports from a quiet view", async () => {
+  const quiet = summary({ jams: 0, closures: 0, roadworks: 0, top: [] });
+  let available = false;
+  const app = await open(at([-21.94, 64.14]), {
+    [REVERSE]: address({ city: "Reykjavík", countrycode: "IS" }),
+    [SUMMARY]: () => (available ? quiet : { ...quiet, reportsUnavailableFor: "is" }),
+  });
+  await shows(app, ".area-traffic .result-name", "Traffic reports unavailable");
+  await click(app.$(".area-traffic"));
+  await shows(app, ".area-reports", "Traffic reports unavailable for Iceland.");
+  available = true;
+  await tick(120_000);
+  await shows(app, ".area-reports", "No jams, accidents or closures reported in view.");
+});
+
 test("asks once per area: panning within a town reuses the name", async () => {
   const slow = slowly(() => warnings);
   const app = await open(at(RIEDLINGEN), { [WARNINGS]: slow.answer });

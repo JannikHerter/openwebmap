@@ -4,6 +4,7 @@ import { formatAgo, formatCount } from "../lib/format.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { countryName } from "../search/photon.ts";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
 import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
@@ -202,6 +203,14 @@ function AreaReports() {
                 </li>
               ))}
             </ul>
+          ) : summary.reportsUnavailableFor ? (
+            <p className="muted">
+              {t("areaReportsUnavailableFor", {
+                country:
+                  countryName(summary.reportsUnavailableFor) ??
+                  summary.reportsUnavailableFor.toUpperCase(),
+              })}
+            </p>
           ) : (
             <p className="muted">{t("areaReportsNone")}</p>
           )}
