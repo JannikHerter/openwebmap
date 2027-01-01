@@ -5,6 +5,8 @@
 #   scripts/data/download.sh osm       only OSM extracts (routing), merged into one file
 #   scripts/data/download.sh merge     only re-merge already downloaded extracts
 #   scripts/data/download.sh boundaries  only the admin boundaries for Valhalla's admins.sqlite
+#   scripts/data/download.sh overseas  the parts of our countries that only the search has (SEARCH_TABLE in
+#                                      regions.sh) → data/osm/overseas, for build-search-records.sh
 #   scripts/data/download.sh photon    only geocoder dumps
 #   scripts/data/download.sh tiles     only the basemap (PMTiles extract)
 #   scripts/data/download.sh tiles-check    whether "tiles" has what it needs, room included; downloads nothing
@@ -120,14 +122,15 @@ download_and_merge() {
       echo "==> OSM extract ${GEOFABRIK_EXTRACTS[i]} (fresh, kept)"
       cached+=("$i")
     else
-      download_extract "$dir" "$i"
+      download_extract "${GEOFABRIK_EXTRACTS[i]}" "$file"
     fi
   done
   merge_osm "$dir" "${cached[@]}"
 }
 
+# download_extract <extract> <file>
 download_extract() {
-  local extract=${GEOFABRIK_EXTRACTS[$2]} file="$1/${OSM_INPUTS[$2]}"
+  local extract=$1 file=$2
   if [[ -n ${OSM_DATE:-} ]]; then download_dated "$extract" "$file"; return; fi
   echo "==> OSM extract $extract"
   # Geofabrik first; the openstreetmap.fr mirror (same layout) if Geofabrik fails
@@ -173,6 +176,37 @@ download_dated() {
   done
   echo "$url: download failed" >&2
   return 1
+}
+
+# The parts of the countries far from the map (SEARCH_TABLE). They don't have to be of the region's day: where both
+# have the same object, the records are made from its newest version.
+download_overseas() {
+  local row extract boxes box file i dir="$DATA/osm/overseas"
+  mkdir -p "$dir"
+  for row in "${SEARCH_EXTRACTS[@]}"; do
+    extract=${row%% *} boxes=${row#* }
+    file="$dir/${extract##*/}"
+    if [[ $boxes == - ]]; then
+      if fresh "$file.osm.pbf"; then echo "==> OSM extract $extract (fresh, kept)"; else download_extract "$extract" "$file.osm.pbf"; fi
+      continue
+    fi
+    IFS=';' read -r -a boxes <<<"$boxes"
+    if fresh "$file-${#boxes[@]}.osm.pbf" && [[ $(cat "$file.boxes" 2>/dev/null) == "${boxes[*]}" ]]; then
+      echo "==> OSM extract $extract (fresh, kept)"
+      continue
+    fi
+    download_extract "$extract" "$file.all"
+    i=0
+    for box in "${boxes[@]}"; do
+      i=$((i + 1))
+      echo "==> $box of $extract"
+      osmium_run -v "$dir:/osm" -- osmium extract -s smart -S types=multipolygon,boundary -b "$box" \
+        "/osm/${file##*/}.all" -F pbf -f pbf -o "/osm/${file##*/}.part" --overwrite
+      mv "$file.part" "$file-$i.osm.pbf"
+    done
+    echo "${boxes[*]}" >"$file.boxes"
+    rm -f "$file.all"
+  done
 }
 
 # Only what the map layers need of the given extracts (LAYER_FILTERS): 47 countries' extracts
@@ -259,7 +293,7 @@ check_snapshots() {
   done
   if ((${#refresh[@]})); then
     echo "==> refreshing ${#refresh[@]} cached OSM extracts older than $newest"
-    for i in "${refresh[@]}"; do download_extract "$dir" "$i"; done
+    for i in "${refresh[@]}"; do download_extract "${GEOFABRIK_EXTRACTS[i]}" "$dir/${OSM_INPUTS[i]}"; done
     check_snapshots "$dir"
   elif [[ -n $newest && $times != *unknown* ]]; then
     # osmium merge drops this header. Only carry it over if all inputs agree.
@@ -634,6 +668,7 @@ case "$what" in
   osm) download_osm ;;
   merge) merge_osm ;;
   boundaries) download_boundaries ;;
+  overseas) download_overseas ;;
   photon) download_photon ;;
   tiles) download_tiles ;;
   assets) download_assets ;;

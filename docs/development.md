@@ -669,7 +669,8 @@ Valhalla image, which is compiled first if anything in it changed (about ten min
 **The search's records from our own computation** instead of the Photon dumps (a trial, not used in production):
 `scripts/data/build-search-records.sh` makes them from `data/valhalla/region.osm.pbf` with our own address rules
 ([engine/tools/owm-places](../engine/tools/owm-places/README.md)) and Wikipedia's page views (QRank, CC0, 126 MB, fetched once a
-month), then
+month). The overseas areas of France and the Netherlands aren't on our map, but the search has always had them: the script
+downloads their extracts too (`SEARCH_TABLE` in `regions.sh`, about 1 GB, kept in `data/osm/overseas`). Then
 `GEOCODER_RECORDS=own scripts/data/import-geocoder.sh` builds the index from them. With `GEOCODER_RECORDS=own`
 `update-region.sh` does both. Leave the variable out to go back to the dumps.
 

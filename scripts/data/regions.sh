@@ -149,6 +149,24 @@ xk 2088990 kosovo                       kosovo                    20.0,41.8,21.8
 # ones (docs/map-style.md#tiles-left-out). What the other countries' box covers stays whole. It does
 # nothing until such a country is served. COARSE_AROUND="" for the whole map everywhere.
 COARSE_AROUND="${COARSE_AROUND-tr ge am}"
+# Parts of the countries far away from the map, in extracts of their own. Only the search has them, as it always had
+# with the Photon dumps, and only when we make its records ourselves (build-search-records.sh):
+#
+#   ISO codes | Geofabrik extract | west,south,east,north;… to cut out of it, - for all of it
+#
+# Aruba to Bonaire, Saba with Sint Eustatius, and the islands of Saint-Martin and Saint-Barthélemy are in one file with
+# all of Central America. Saint-Pierre-et-Miquelon is in none.
+SEARCH_TABLE="
+fr    europe/france/guadeloupe              -
+fr    europe/france/guyane                  -
+fr    europe/france/martinique              -
+fr    europe/france/mayotte                 -
+fr    europe/france/reunion                 -
+fr    australia-oceania/new-caledonia       -
+fr    australia-oceania/polynesie-francaise -
+fr    australia-oceania/wallis-et-futuna    -
+nl,fr central-america                       -70.4,11.7,-67.9,12.9;-63.3,17.4,-62.9,17.7;-63.2,17.8,-62.7,18.15
+"
 # Everything the other scripts read. OWM_COUNTRIES="de fr" (or "all") previews another set
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 # REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
@@ -200,6 +218,18 @@ if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   done
   unset code
 fi
+
+# SEARCH_EXTRACTS: "<extract> <boxes>" of each row with a served country. SEARCH_FILES: what download.sh makes of them.
+SEARCH_EXTRACTS=() SEARCH_FILES=()
+while read -r code name form; do
+  [[ -n $code && " ${COUNTRY_CODES[*]} " =~ \ (${code//,/|})\  ]] || continue
+  SEARCH_EXTRACTS+=("$name $form")
+  name=${name##*/}
+  if [[ $form == - ]]; then SEARCH_FILES+=("$name.osm.pbf"); continue; fi
+  form=${form//[^;]/}
+  for ((line = 1; line <= ${#form} + 1; line++)); do SEARCH_FILES+=("$name-$line.osm.pbf"); done
+done <<<"$SEARCH_TABLE"
+unset code name form line
 
 # <code>: the Geofabrik extract of a served country, nothing for another one
 country_extract() {

@@ -1,6 +1,6 @@
 // scripts/data/build-search-records.sh, the page views it fetches: with the real curl against a server here, and a
 // stub `docker` that writes what the container would.
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -58,18 +58,22 @@ beforeEach(() => {
     "curl",
     `PATH="\${PATH#*:}" exec curl "\${@/#https:\\/\\/qrank.toolforge.org/http:\\/\\/127.0.0.1:${port}}"\n`,
   );
-  stub("docker", `[ "$1" != run ] || echo records >"$OWM_DATA/records/region.jsonl.zst.part"\n`);
+  stub(
+    "docker",
+    `[ "$1" != run ] || printf '%s\\n' "$@" >"$OWM_DATA/asked"; [ "$1" != run ] || echo records >"$OWM_DATA/records/region.jsonl.zst.part"\n`,
+  );
   return () => rmSync(root, { recursive: true });
 });
 
-const run = () =>
+const run = (args = [join(root, "in.osm.pbf")], more = {}) =>
   new Promise<{ code: number; stderr: string }>((done) => {
     const env = {
       ...process.env,
       PATH: `${join(root, "bin")}:${process.env.PATH}`,
       OWM_DATA: join(root, "data"),
+      ...more,
     };
-    execFile("bash", [SCRIPT, join(root, "in.osm.pbf")], { env }, (error, _stdout, stderr) =>
+    execFile("bash", [SCRIPT, ...args], { env }, (error, _stdout, stderr) =>
       done({ code: error ? Number(error.code) : 0, stderr }),
     );
   });
@@ -137,4 +141,33 @@ it("without any page views it stops instead of making records without them", asy
   views.broken = true;
   expect((await run()).code).toBe(1);
   expect(existsSync(file("region.jsonl.zst"))).toBe(false);
+});
+
+it("takes the overseas areas with the region, but not with a file of its own", async () => {
+  const asked = () => readFileSync(join(root, "data/asked"), "utf8").trim().split("\n");
+  const overseas = () => asked().filter((a) => a.startsWith("/overseas/"));
+  await run();
+  expect(overseas()).toEqual([]);
+
+  // (all there already: nothing to download)
+  const dir = join(root, "data/osm/overseas");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, "data/valhalla"));
+  writeFileSync(join(root, "data/valhalla/region.osm.pbf"), "x");
+  const print = `source "$1"; printf '%s\\n' "\${SEARCH_FILES[@]}"; echo "\${SEARCH_EXTRACTS[0]#* }"`;
+  const regions = resolve(import.meta.dirname, "../regions.sh");
+  const env = { ...process.env, OWM_COUNTRIES: "nl" };
+  const out = execFileSync("bash", ["-euc", print, "bash", regions], { encoding: "utf8", env });
+  const files = out.trim().split("\n");
+  const boxes = files.pop() as string;
+  for (const f of files) writeFileSync(join(dir, f), "x");
+  writeFileSync(join(dir, "central-america.boxes"), `${boxes.replaceAll(";", " ")}\n`);
+  expect(await run([], { OWM_COUNTRIES: "nl" })).toMatchObject({ code: 0 });
+  expect(overseas()).toEqual(files.map((f) => `/overseas/${f}`));
+  expect(asked()).toContain(`${dir}:/overseas:ro`);
+
+  await run([], { OWM_COUNTRIES: "nl", RECORDS_OVERSEAS: "none" });
+  expect(overseas()).toEqual([]);
+  await run([], { OWM_COUNTRIES: "de" });
+  expect(overseas()).toEqual([]);
 });

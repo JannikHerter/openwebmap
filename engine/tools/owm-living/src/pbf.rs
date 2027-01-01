@@ -71,6 +71,52 @@ pub fn read(path: &Path, wanted: &[Kind], mut each: impl FnMut(Object)) -> io::R
     }
 }
 
+/// The same for several files as if they were one: an object that more than one of them has comes once, in its newest
+/// version. The sequence is theirs if they all have the same, or else unknown.
+pub fn read_all(files: &[&Path], wanted: &[Kind], each: impl FnMut(Object)) -> io::Result<Header> {
+    match files {
+        [one] => read(one, wanted, each),
+        _ => together(files.len(), |i, each| read(files[i], wanted, each), each),
+    }
+}
+
+/// `read` gives the objects of one of the `n` files, sorted. All are read at the same time, each in a thread of its own.
+fn together(
+    n: usize,
+    read: impl Fn(usize, &mut dyn FnMut(Object)) -> io::Result<Header> + Sync,
+    mut each: impl FnMut(Object),
+) -> io::Result<Header> {
+    std::thread::scope(|threads| {
+        let read = &read;
+        let start = |i| {
+            let (send, objects) = std::sync::mpsc::sync_channel(4);
+            let reader = threads.spawn(move || {
+                let mut some = Vec::new();
+                // (nobody takes them any more only if the other side has panicked)
+                let header = read(i, &mut |o| {
+                    some.push(o);
+                    if some.len() == 1000 {
+                        send.send(std::mem::take(&mut some)).ok();
+                    }
+                })?;
+                send.send(some).ok();
+                Ok(header)
+            });
+            (objects.into_iter().flatten().peekable(), reader)
+        };
+        let (mut files, readers): (Vec<_>, Vec<_>) = (0..n).map(start).unzip();
+        while let Some(id) = files.iter_mut().filter_map(|f| f.peek().map(Object::id)).min() {
+            let same = files.iter_mut().filter_map(|f| f.next_if(|o| o.id() == id));
+            // (between equals the first file's)
+            each(same.reduce(|a, b| if b.version() > a.version() { b } else { a }).unwrap());
+        }
+        // (a file that broke off has only ended early up to here)
+        let headers = readers.into_iter().map(|r| r.join().unwrap()).collect::<io::Result<Vec<_>>>()?;
+        let sequence = headers.first().map_or(0, |h| h.sequence);
+        Ok(Header { sequence: if headers.iter().all(|h| h.sequence == sequence) { sequence } else { 0 } })
+    })
+}
+
 fn read_vec(from: &mut impl Read, size: usize, max: usize) -> io::Result<Vec<u8>> {
     if size > max {
         return Err(broken("a block is too large"));
@@ -302,4 +348,38 @@ fn read_relation(block: &Block, data: &[u8], each: &mut impl FnMut(Object)) {
         members.push(Member { object: ObjId { kind, id: member }, role: block.string(roles.u()) });
     }
     each(Object::Relation(Relation { id, version: v, tags: block.tags(keys, values), members }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn several_files_are_read_as_one() {
+        let node = |id, version| Object::Node(Node { id, version, pos: Pos { lon: version as i32, lat: 0 }, tags: Tags::default() });
+        let way = |id, version| Object::Way(Way { id, version, tags: Tags::default(), nodes: Vec::new() });
+        let all = |files: &[(u64, Vec<Object>)], broken: Option<usize>| {
+            let mut out = Vec::new();
+            let read = |i: usize, each: &mut dyn FnMut(Object)| {
+                files[i].1.iter().cloned().for_each(each);
+                if broken == Some(i) { Err(super::broken("this one")) } else { Ok(Header { sequence: files[i].0 }) }
+            };
+            together(files.len(), read, |o| out.push(o)).map(|header| (header.sequence, out))
+        };
+        // more than waits in between, and way 1 after node 9999
+        let many: Vec<Object> = (0..10_000).map(|id| node(id, 2)).chain([way(1, 1)]).collect();
+        let few = vec![node(5, 1), node(7, 3), node(20_000, 1), way(1, 4), way(2, 1)];
+        let mut expected = many.clone();
+        expected[7] = node(7, 3);
+        expected.splice(10_000.., [node(20_000, 1), way(1, 4), way(2, 1)]);
+        let files = [(8, few), (8, many), (8, Vec::new())];
+        let (sequence, out) = all(&files, None).unwrap();
+        assert!(out == expected);
+        assert_eq!(sequence, 8);
+        for i in 0..3 {
+            assert!(all(&files, Some(i)).is_err());
+        }
+        let [a, b, _] = files;
+        assert_eq!(all(&[a, (9, b.1)], None).unwrap().0, 0);
+    }
 }
