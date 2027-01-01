@@ -216,6 +216,15 @@ pub fn norm_phrase(s: &str) -> String {
     words_folded(&fold(s), false).join(" ")
 }
 
+/// Where a text has a part. The standard library's search is made for long texts, and takes 3 kB in the
+/// search module.
+pub(crate) fn find(text: &str, part: &str) -> Option<usize> {
+    if part.is_empty() {
+        return Some(0);
+    }
+    text.as_bytes().windows(part.len()).position(|w| w == part.as_bytes())
+}
+
 /// Levenshtein distance (with adjacent transpositions) of `a` and `b`, or of `a` and the
 /// closest prefix of `b` when `prefix` is set; None if above `max`.
 pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize> {
@@ -249,6 +258,15 @@ pub fn edit_distance(a: &str, b: &str, max: usize, prefix: bool) -> Option<usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_is_found_as_the_standard_library_does() {
+        for text in ["", " ", "aab", " a b a ", "ü - ö - ", "– - é"] {
+            for part in ["", " ", "a", "ab", "aab", " a ", " - ", "é", "longer than all of them"] {
+                assert_eq!(find(text, part), text.find(part), "{part:?} in {text:?}");
+            }
+        }
+    }
 
     #[test]
     fn folds_diacritics_and_german_spellings() {

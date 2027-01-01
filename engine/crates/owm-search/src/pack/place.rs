@@ -7,7 +7,6 @@
 //! ```
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -15,6 +14,7 @@ use owm_store::Reader;
 
 use super::TEXT;
 use super::houses::IN_SHEET;
+use crate::map::HashMap;
 use crate::model::{self, Doc, Info, Names};
 use crate::sort::sort;
 use crate::text;
@@ -328,7 +328,7 @@ impl Place {
 #[derive(Default)]
 pub struct Parts {
     names: Vec<Names>,
-    numbers: BTreeMap<Names, u32>,
+    numbers: HashMap<Names, u32>,
 }
 
 impl Parts {
@@ -442,11 +442,7 @@ pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Opti
 }
 
 pub(crate) fn names(list: &Keyed, keys: &[String]) -> Option<Names> {
-    let mut out = Names::new();
-    for (k, n) in list {
-        out.insert(keys.get(*k as usize)?.clone(), n.clone());
-    }
-    Some(out)
+    list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.

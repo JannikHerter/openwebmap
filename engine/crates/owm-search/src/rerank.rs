@@ -2,7 +2,7 @@
 //! explain. Returns 0..1 (1 = the localized name is the query). Strings are compared after
 //! `text::norm_phrase`, so "Köln" matches "koeln" and punctuation doesn't matter.
 
-use crate::text::norm_phrase;
+use crate::text::{self, norm_phrase};
 use crate::weights::Weights;
 
 #[derive(Default, Debug)]
@@ -67,7 +67,7 @@ fn take(todo: &mut String, term: &str) -> bool {
         return false;
     }
     let pat = format!(" {term} ");
-    if let Some(i) = todo.find(&pat) {
+    if let Some(i) = text::find(todo, &pat) {
         todo.replace_range(i + 1..i + pat.len(), "");
         true
     } else {
@@ -122,7 +122,7 @@ fn match_housenumber(todo: &mut String, hn: Option<&str>) -> f64 {
     }
     if let Some(sp) = hn.find(' ') {
         let pat = format!(" {} ", &hn[..sp]);
-        if let Some(i) = todo.find(&pat)
+        if let Some(i) = text::find(todo, &pat)
             && i > 0
         {
             todo.replace_range(i + 1..i + 1 + sp, "");

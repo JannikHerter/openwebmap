@@ -33,7 +33,6 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -180,20 +179,13 @@ pub struct Pack {
 fn read_meta(meta: &[u8]) -> Option<Meta> {
     let v = json::read(str::from_utf8(meta).ok()?)?;
     let names = |v: &serde_json::Value| -> Option<Names> {
-        let mut out = Names::new();
-        for (k, v) in v.as_object()? {
-            out.insert(k.clone(), v.as_str()?.to_string());
-        }
-        Some(out)
+        v.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()
     };
-    let mut countries = BTreeMap::new();
-    for (cc, n) in v["countries"].as_object()? {
-        countries.insert(cc.clone(), names(n)?);
-    }
+    let countries = v["countries"].as_object()?.iter().map(|(cc, n)| Some((cc.clone(), names(n)?)));
     Some(Meta {
         languages: texts(&v["languages"]),
         place_languages: texts(&v["place_languages"]),
-        countries,
+        countries: countries.collect::<Option<_>>()?,
         country_codes: texts(&v["country_codes"]),
         kv: texts(&v["kv"]),
         docs: v["docs"].as_u64()?,
@@ -378,7 +370,7 @@ struct Session {
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
-    streets: BTreeMap<u64, u32>,
+    streets: HashMap<u64, u32>,
     /// streets around the map that came with their houses, for a question of this pass
     at_hand: HashSet<u32>,
     /// the areas' points and the sheets (false, true) that this pass has counted
