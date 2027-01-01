@@ -1,21 +1,14 @@
-//! Tables in the order of their keys, which are texts and few: names by language, a country's words. In WASM
-//! (and with the feature `small`, for tests) a sorted list: the standard library's tree is compiled once for
-//! every type of values, 50 kB in the search module. Elsewhere it is that tree.
+//! Tables in the order of their keys, which are texts and mostly few: names by language, a country's words.
+//! In WASM (and with the feature `small`, for tests) a sorted list: the standard library's tree is compiled
+//! once for every type of values, 50 kB in the search module. Elsewhere it is that tree.
+//!
+//! `insert` moves all that comes after the key. What a pack may have many of has to be collected.
 
 #[cfg(not(any(feature = "small", target_arch = "wasm32")))]
 pub type Sorted<V> = std::collections::BTreeMap<String, V>;
 
 #[cfg(any(feature = "small", target_arch = "wasm32"))]
 pub use small::Sorted;
-
-/// `collect`, which would sort the list first, with the standard library's sort.
-pub fn collect<V>(list: impl Iterator<Item = (String, V)>) -> Sorted<V> {
-    let mut out = Sorted::new();
-    for (k, v) in list {
-        out.insert(k, v);
-    }
-    out
-}
 
 #[cfg(any(test, feature = "small", target_arch = "wasm32"))]
 #[cfg_attr(not(any(feature = "small", target_arch = "wasm32")), allow(dead_code))]
@@ -27,6 +20,8 @@ mod small {
 
     use serde::de::{MapAccess, Visitor};
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::sort::sort_by;
 
     /// What is used of `BTreeMap<String, V>`.
     #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -141,8 +136,18 @@ mod small {
 
     impl<V> Extend<(String, V)> for Sorted<V> {
         fn extend<I: IntoIterator<Item = (String, V)>>(&mut self, list: I) {
-            for (k, v) in list {
-                self.insert(k, v);
+            self.0.extend(list);
+            // (mostly they come in order)
+            if !self.0.is_sorted_by(|a, b| a.0 < b.0) {
+                sort_by(&mut self.0, |a, b| a.0.cmp(&b.0));
+                // of several with one key the last one counts
+                self.0.dedup_by(|next, kept| {
+                    let same = next.0 == kept.0;
+                    if same {
+                        std::mem::swap(next, kept);
+                    }
+                    same
+                });
             }
         }
     }
@@ -193,11 +198,11 @@ mod small {
                 }
 
                 fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Sorted<V>, A::Error> {
-                    let mut out = Sorted::new();
-                    while let Some((k, v)) = map.next_entry()? {
-                        out.insert(k, v);
+                    let mut list = Vec::new();
+                    while let Some(e) = map.next_entry()? {
+                        list.push(e);
                     }
-                    Ok(out)
+                    Ok(list.into_iter().collect())
                 }
             }
             d.deserialize_map(Read(PhantomData))
@@ -243,6 +248,17 @@ mod tests {
             assert!(serde_json::from_str::<Sorted<i32>>(&text).unwrap() == a);
             assert!(a.clone().into_values().eq(b.clone().into_values()) && a.into_iter().eq(b));
         }
+    }
+
+    /// In the worst order: each inserted alone would move all before it.
+    #[test]
+    fn many_at_once() {
+        let list = || (0..100_000).rev().map(|i| (format!("{:05}", i / 2), i));
+        let (mut a, mut b): (Sorted<i32>, BTreeMap<String, i32>) = (list().collect(), list().collect());
+        assert!(a.len() == 50_000 && a.iter().eq(b.iter()));
+        a.extend(list().skip(7).map(|(k, v)| (k[1..].to_string(), v)));
+        b.extend(list().skip(7).map(|(k, v)| (k[1..].to_string(), v)));
+        assert!(a.into_iter().eq(b));
     }
 
     #[test]

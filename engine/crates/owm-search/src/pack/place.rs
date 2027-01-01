@@ -14,6 +14,7 @@ use owm_store::Reader;
 
 use super::TEXT;
 use super::houses::IN_SHEET;
+use crate::map::HashMap;
 use crate::model::{self, Doc, Info, Names};
 use crate::sort::sort;
 use crate::text;
@@ -327,8 +328,7 @@ impl Place {
 #[derive(Default)]
 pub struct Parts {
     names: Vec<Names>,
-    /// their numbers, in the order of the names
-    numbers: Vec<u32>,
+    numbers: HashMap<Names, u32>,
 }
 
 impl Parts {
@@ -336,15 +336,13 @@ impl Parts {
         if names.is_empty() {
             return 0;
         }
-        match self.numbers.binary_search_by(|n| self.names[*n as usize - 1].cmp(&names)) {
-            Ok(i) => self.numbers[i],
-            Err(i) => {
-                self.names.push(names);
-                let n = self.names.len() as u32;
-                self.numbers.insert(i, n);
-                n
-            }
+        if let Some(n) = self.numbers.get(&names) {
+            return *n;
         }
+        self.names.push(names.clone());
+        let n = self.names.len() as u32;
+        self.numbers.insert(names, n);
+        n
     }
 
     pub fn get(&self, number: u32) -> Option<&Names> {
@@ -444,11 +442,7 @@ pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Opti
 }
 
 pub(crate) fn names(list: &Keyed, keys: &[String]) -> Option<Names> {
-    let mut out = Names::new();
-    for (k, n) in list {
-        out.insert(keys.get(*k as usize)?.clone(), n.clone());
-    }
-    Some(out)
+    list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
