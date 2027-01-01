@@ -51,6 +51,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
+import { readFollowed } from "./transit/followed.ts";
 import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
@@ -243,17 +244,19 @@ function UrlSync() {
       // can continue past it without reopening an old note as an unsent form.
       if (restored.view === "addPlace" && restored.addPlaceForm?.page !== performance.timeOrigin)
         restored = { ...restored, view: "home" };
-      const before = { ...initialState, ...restored } as AppState;
+      const following = restored.following ? readFollowed() : undefined;
+      const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
       // opened after the card go too: that entry is the one under them. Likewise the list with
-      // shared vehicles.)
+      // shared vehicles, and a followed trip that has ended.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
         (!now.rentals || entry?.under === "directions:rentals") &&
-        (now.atSharing === undefined || before.atSharing !== undefined)
+        (now.atSharing === undefined || before.atSharing !== undefined) &&
+        (!now.following || (following && entry?.under === "directions:following"))
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
@@ -291,6 +294,7 @@ function UrlSync() {
         type: "restore",
         snapshot: restored,
         startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
+        following,
       });
     };
     window.addEventListener("popstate", onPop);
@@ -627,7 +631,7 @@ function Panel({
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
   notice: React.ReactNode;
 }) {
-  const { place, pendingLabel, rentals, atSharing } = useAppState();
+  const { place, pendingLabel, rentals, atSharing, following } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -672,14 +676,14 @@ function Panel({
                 // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
                 const trip = under === "directions" || under === TRIP_CARD;
                 const sharing = atSharing !== undefined;
-                if (rentals || (sharing && trip)) window.history.back();
+                if (rentals || following || (sharing && trip)) window.history.back();
                 else dispatch({ type: sharing ? "leaveSharing" : "home" });
               }}
             >
               <Icon name="back" />
             </button>
-            <h1>{t(rentals ? "directRentals" : "directions")}</h1>
-            <RefreshRoute />
+            <h1>{t(following ? "followTitle" : rentals ? "directRentals" : "directions")}</h1>
+            {following ? null : <RefreshRoute />}
             <button
               type="button"
               className="sheet-toggle"

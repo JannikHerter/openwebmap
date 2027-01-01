@@ -34,6 +34,7 @@ import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { namesPublishers } from "./sharing-credits.ts";
 import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
+import { type Aboard, isSameTrip, staysOn } from "./strategy/underway.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -81,6 +82,16 @@ export interface PlanDeps {
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
+  /** For somebody on their way: what is left of their trip (if they can take its next ride) and whether a later one breaks, the vehicle they sit in, and when they want to be there. */
+  following?: {
+    rest?: MotisItinerary;
+    broken?: boolean;
+    suggested?: boolean;
+    aboard?: Aboard;
+    deadline?: number;
+    /** A ride that is known not to be, which MOTIS doesn't know (any more). */
+    isGone?: (leg: MotisLeg) => boolean;
+  };
 }
 
 export class PlanError extends Error {
@@ -704,7 +715,10 @@ async function planBetween(
   // MOTIS keeps only the faster access to each departure. If the time of a
   // filled leg rules out the bike, ask again with the walks so the bus stays.
   if (!deps.rentalOpen) return withChancesId(deps, result);
-  const open = result.itineraries.filter(deps.rentalOpen);
+  const { rentalOpen, following } = deps;
+  // the trip somebody is on stays, and stays the first (`Following.own`)
+  const theirs = following?.rest;
+  const open = result.itineraries.filter((it) => it === theirs || rentalOpen(it));
   if (open.length === result.itineraries.length) return withChancesId(deps, result);
   const { rental: _rental, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
@@ -720,7 +734,8 @@ async function planBetween(
   const walks = pageOf(walked, params);
   const shorter = rides && walks && (rides.back ? walks.from > rides.from : walks.to < rides.to);
   const page = shorter ? walks : rides;
-  const onPage = (it: MotisItinerary) => !page || isOn(page, timeOn(page, it));
+  // (on their way nobody pages, and to stay in the vehicle is a way that starts now)
+  const onPage = (it: MotisItinerary) => !!following || !page || isOn(page, timeOn(page, it));
   const itineraries = open.filter(onPage);
   const key = (it: MotisItinerary) =>
     JSON.stringify(
@@ -741,6 +756,7 @@ async function planBetween(
   }
   itineraries.sort(
     (a, b) =>
+      Number(b === theirs) - Number(a === theirs) ||
       Date.parse(a.startTime) - Date.parse(b.startTime) ||
       Date.parse(a.endTime) - Date.parse(b.endTime),
   );
@@ -876,6 +892,8 @@ async function planTrips(
     rent && deps.rentalOpen ? rent.direct.filter(deps.rentalOpen) : (rent?.direct ?? []);
   if (rent?.start) startSides.push(shorterRides(rent.start, rides));
   if (parked) startSides.push(parked);
+  const { following } = deps;
+  if (following?.aboard) startSides.push(following.aboard.side);
   if (rent?.dest) destSides.push(shorterRides(rent.dest, rides));
   let direct = [...(walkDirect ? [walkDirect] : []), ...rides].sort(
     (a, b) => a.duration - b.duration,
@@ -889,7 +907,8 @@ async function planTrips(
   // only a walk known to be step-free counts
   const usable = wheelchair ? direct.filter(stepFree) : direct;
   // Nothing that takes as long as walking the whole way (MOTIS' rule for all its direct trips)
-  const fast = fastestDirect(usable, directFactor(params));
+  // (who is stranded sees both: a ride mustn't go when they have got off for it)
+  const fast = fastestDirect(following ? [] : usable, directFactor(params));
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
@@ -953,27 +972,71 @@ async function planTrips(
     signal?.throwIfAborted();
     return itineraries;
   };
-  const askable = (res: MotisPlan): Askable => {
-    if (params.get("chances") !== "true") return res;
-    const deadline = arriveBy ? time.getTime() : undefined;
-    return { ...res, asking: { query: routed, fromOffsets, toOffsets, deadline } };
+  /** The trip somebody is on first, then the other ways, among them to stay where they sit. */
+  const withTheirs = async (
+    found: MotisItinerary[],
+    { rest, aboard, isGone }: NonNullable<PlanDeps["following"]>,
+  ): Promise<MotisItinerary[]> => {
+    const others = isGone ? found.filter((it) => !it.legs.some(isGone)) : found;
+    const end = { name: "END", lat: to.lat, lon: to.lon };
+    const staying = aboard?.staying(toOffsets, end);
+    const stepFree = async (its: MotisItinerary[]) =>
+      wheelchair ? withoutSteps(deps.valhalla, its, signal, undefined) : its;
+    const ways = [
+      ...(staying ? await stepFree([await fillLegs(staying, [], destSides)]) : []),
+      // (MOTIS doesn't know that one changes from a vehicle to the first of its own)
+      ...(aboard
+        ? others.flatMap((it) =>
+            staysOn(it, aboard.numbers) ? [] : [{ ...it, transfers: it.transfers + 1 }],
+          )
+        : others),
+    ];
+    // (in a wheelchair a way with steps is no way on)
+    const open = ways.filter((it) => !it.legs.some((l) => l.steps));
+    return rest ? [rest, ...open.filter((it) => !isSameTrip(it, rest))] : open;
   };
+  const askable = async (found: MotisPlan): Promise<Askable> => {
+    const res = following
+      ? { ...found, itineraries: await withTheirs(found.itineraries, following) }
+      : found;
+    if (params.get("chances") !== "true") return res;
+    const asking = {
+      query: routed,
+      fromOffsets,
+      toOffsets,
+      deadline: arriveBy ? time.getTime() : following?.deadline,
+      ...(following
+        ? {
+            following: {
+              now: time.getTime(),
+              aboard: !!following.aboard,
+              own: !!following.rest,
+              broken: !!following.broken,
+              suggested: !!following.suggested,
+            },
+          }
+        : {}),
+    };
+    return { ...res, asking };
+  };
+  const ask = (q: URLSearchParams, stop = signal) =>
+    deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn, following?.aboard);
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
-    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
+    if (wheelchair) return ask(query);
     const began = Date.now();
-    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
+    const res = await ask(routed);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
       const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
+        if (!slow.until) return ask(q);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
         const deadline = AbortSignal.timeout(leftMs);
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
+        return raceAbort(ask(q, stop), stop);
       });
       repaired.catch(() => {}); // (awaited below)
       if (!slow.until) {
@@ -1002,7 +1065,7 @@ async function planTrips(
   const shown = async (found: MotisPlan) => {
     let res = found;
     // (a walk known already has dropped all that is slower)
-    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+    if (!following && directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
       const deadline = AbortSignal.timeout(COMPARE_MS);
       const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
       const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);

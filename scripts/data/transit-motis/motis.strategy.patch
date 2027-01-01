@@ -1,5 +1,5 @@
 diff --git a/openapi.yaml b/openapi.yaml
-index 1136df2..4ae0f08 100644
+index 1136df2..46e3a69 100644
 --- a/openapi.yaml
 +++ b/openapi.yaml
 @@ -1075,6 +1075,9 @@ paths:
@@ -12,7 +12,7 @@ index 1136df2..4ae0f08 100644
      post:
        tags:
          - routing
-@@ -5695,6 +5698,260 @@ components:
+@@ -5695,6 +5698,265 @@ components:
          id:
            $ref: '#/components/schemas/ItineraryId'
  
@@ -195,6 +195,11 @@ index 1136df2..4ae0f08 100644
 +          description: seconds from the last stop to `toPlace`
 +          type: integer
 +          minimum: 0
++        aboard:
++          description: |
++            One already sits in the vehicle of the first ride. `fromOffsets`
++            should then be the stops it still gets to, for what else one can do.
++          type: boolean
 +
 +    PlanStrategy:
 +      type: object
@@ -273,7 +278,7 @@ index 1136df2..4ae0f08 100644
      PlanOffset:
        description: |
          A client-computed first/last mile option: the given transit stop can
-@@ -5749,6 +6006,14 @@ components:
+@@ -5749,6 +6011,14 @@ components:
          body `{}` is equivalent to the GET endpoint.
        type: object
        properties:
@@ -289,7 +294,7 @@ index 1136df2..4ae0f08 100644
            description: |
              Offsets for the `fromPlace` side: transit stops reachable from
 diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
-index 122bed8..117ccf4 100644
+index 122bed8..a0ceddc 100644
 --- a/src/endpoints/routing.cc
 +++ b/src/endpoints/routing.cc
 @@ -44,6 +44,8 @@
@@ -301,7 +306,7 @@ index 122bed8..117ccf4 100644
  #if defined(NIGIRI_CUDA)
  #include "nigiri/routing/gpu/raptor.h"
  #endif
-@@ -139,6 +141,225 @@ std::vector<n::routing::offset> client_offsets(
+@@ -139,6 +141,226 @@ std::vector<n::routing::offset> client_offsets(
    return ret;
  }
  
@@ -447,7 +452,8 @@ index 122bed8..117ccf4 100644
 +  auto ret = n::routing::strategy_query::trip{
 +      .rides_ = {},
 +      .egress_ = std::chrono::ceil<n::duration_t>(
-+          std::chrono::seconds{t.egress_})};
++          std::chrono::seconds{t.egress_}),
++      .aboard_ = t.aboard_.value_or(false)};
 +  for (auto const& ride : t.rides_) {
 +    auto const r = to_strategy_ride(tt, tags, rtt, ride);
 +    if (!r.has_value()) {
@@ -527,7 +533,7 @@ index 122bed8..117ccf4 100644
  osr::location stop_to_osr_location(routing const& r,
                                     n::location_idx_t const l) {
    return osr::location{.pos_ = r.tt_->locations_.coordinates_[l],
-@@ -1153,6 +1374,21 @@ api::plan_response routing::route(api::plan_params const& query,
+@@ -1153,6 +1375,21 @@ api::plan_response routing::route(api::plan_params const& query,
        q.prf_idx_ = 0U;
      }
  
@@ -551,10 +557,10 @@ index 122bed8..117ccf4 100644
                      {"prepare", UTL_TIMING_MS(query_preparation)},
 diff --git a/test/strategy_test.cc b/test/strategy_test.cc
 new file mode 100644
-index 0000000..b00af55
+index 0000000..c66790d
 --- /dev/null
 +++ b/test/strategy_test.cc
-@@ -0,0 +1,159 @@
+@@ -0,0 +1,177 @@
 +#include "gtest/gtest.h"
 +
 +#include <chrono>
@@ -661,17 +667,19 @@ index 0000000..b00af55
 +  };
 +  auto const ask = [&](std::string_view const dest,
 +                       std::vector<api::PlanStrategyTrip> trips,
-+                       std::string_view const more = "") {
++                       std::string_view const more = "",
++                       std::string_view const from = "A",
++                       std::string_view const now = "05:50") {
 +    return post(
 +        fmt::format("/api/v6/plan?fromPlace=50.0,8.0&toPlace=50.6,8.0"
-+                    "&time=2019-05-01T05:50Z&timetableView=false&directModes={}",
-+                    more),
++                    "&time=2019-05-01T{}Z&timetableView=false&directModes={}",
++                    now, more),
 +        json::value_to<api::PlanPostBody>(json::value_from(api::PlanPostBody{
-+            .strategy_ = api::PlanStrategy{.now_ = time("05:50"),
++            .strategy_ = api::PlanStrategy{.now_ = time(now),
 +                                           .until_ = time("10:00"),
 +                                           .trips_ = std::move(trips),
 +                                           .delays_ = {.minutes_ = {0.}}},
-+            .fromOffsets_ = to("A"),
++            .fromOffsets_ = to(from),
 +            .toOffsets_ = to(dest)})));
 +  };
 +
@@ -706,6 +714,22 @@ index 0000000..b00af55
 +      ask("D", {{.rides_ = {ride("06:00_test_T1", "A", "06:00", "D", "07:10")},
 +                 .egress_ = 60}});
 +  EXPECT_FALSE(other.strategy_->trips_.at(0).arrivals_.empty());
++
++  // In the train already, which left at 6:00.
++  auto const later = [&](std::optional<bool> const aboard) {
++    return ask("E",
++               {{.rides_ = {ride("06:00_test_T1", "A", "06:00", "C", "07:00"),
++                            bus},
++                 .egress_ = 60,
++                 .aboard_ = aboard}},
++               "", "C", "06:20")
++        .strategy_->trips_.at(0);
++  };
++  EXPECT_TRUE(later(std::nullopt).arrivals_.empty());
++  auto const there = later(true);
++  ASSERT_FALSE(there.arrivals_.empty());
++  EXPECT_GE(*there.arrivals_.front().time_, *time("07:31"));
++  EXPECT_GE(*there.arrivals_.back().time_, *time("08:31"));
 +
 +  // What it can't answer.
 +  EXPECT_ANY_THROW(ask("E", {}, "&arriveBy=true"));

@@ -473,6 +473,8 @@ export interface HistorySnapshot {
   reachMinutes?: number;
   transitTime?: TransitTime;
   outing?: AppState["outing"];
+  /** Over the trip somebody is on: which one, the device keeps (transit/followed.ts). */
+  following?: true;
   /** Going Back to a shared or pinned trip or a Tour must keep its options on that trip. */
   beforeTour?: AppState["beforeTour"];
   /** Only the key: a draft is private and a request may finish after we leave this entry. */
@@ -509,6 +511,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
+  if (state.following) snap.following = true;
   if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
@@ -535,6 +538,7 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
+  if (state.view === "directions" && state.following) return "directions:following";
   if (state.view === "directions" && state.atSharing !== undefined) return SHARING_PAGE;
   return state.view;
 }

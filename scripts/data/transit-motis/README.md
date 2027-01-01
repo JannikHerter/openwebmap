@@ -705,6 +705,8 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   neighbour): 0.9 s in the middle, one in ten 1.7 s, 2.3 s at most; the same connections' plans took 0.3, 1.0 and 3.3 s. With a plan at the same time, 40 trips: 0.8, 2.7 and 3.3 s. Anonymous memory
   went from 0.40 GB to 0.71 GB at the peak, with a plan beside it to 0.96 GB (plans alone: 0.46 GB). It gave up on 15 of the 60, all of them where it had to look 18 hours ahead or more. These servers had no memory
   limit; on the server look at it as [hosting.md](../../../docs/hosting.md#a-new-motis) says.
+- **On the way:** `aboard` with a trip says that one already sits in the vehicle of its first ride. Its chances then start in that vehicle, and `fromOffsets` are the stops it still gets to, for what
+  else one can do ([following a trip](../../../docs/data-sources/transit.md#following-a-trip)).
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 
@@ -738,7 +740,7 @@ big stops, without live delays, one core of a busy laptop, so read it as a compa
 
 So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
 nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
-test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split, and somebody who is in the train already.
 
 ## Optional build: compact import
 
