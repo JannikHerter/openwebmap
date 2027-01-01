@@ -6,6 +6,7 @@ import {
   button,
   click,
   fix,
+  later,
   openApp,
   type Routes,
   screen,
@@ -200,4 +201,37 @@ test("the aerial photos of the sharer's area name their publisher", async () => 
   expect(asked("/api/places/v1/imagery/sources").at(-1)?.searchParams.get("bbox")).toMatch(
     /^13\.\d+,52\.\d+,13\.\d+,52\.\d+$/,
   );
+});
+
+test("a still phone keeps sharing until GPS fails, then waits for a new fix", async () => {
+  const pending = later();
+  let puts = 0;
+  const { $, device } = await openApp("/", {
+    now: NOW,
+    routes: {
+      "/api/places/v1/live": {
+        id: ID,
+        token: "t",
+        expiresAt: new Date(NOW + 3_600_000).toISOString(),
+      },
+      [`/api/places/v1/live/${ID}`]: () => (++puts === 2 ? pending.promise : {}),
+    },
+  });
+  await click(button("Settings"));
+  await click(button("Start sharing"));
+  await screen.findByText(/^Last update/);
+  expect(puts).toBe(1);
+
+  // The phone is still. The relay answers its next update only after GPS has failed.
+  await tick(120_000);
+  await waitFor(() => expect(puts).toBe(2));
+  await device.move("timeout");
+  await pending.resolve({});
+  expect($(".live-share .hint")?.textContent).toContain("not available");
+  await tick(120_000);
+  expect(puts).toBe(2);
+
+  await device.move(BERLIN);
+  await screen.findByText(/^Last update/);
+  expect(puts).toBe(3);
 });
