@@ -699,7 +699,7 @@ fn the_closed_road_is_told_from_an_open_one_beside_it_by_its_shape() {
         let route = Line::new(line(route));
         let roads: Vec<_> = roads.iter().map(|road| line(road)).collect();
         let request = [&1_i32.to_le_bytes()[..], &report(0, line(drawn), BLOCKING, &roads)].concat();
-        reports::read(&mut Reader(&request), &route).unwrap()[0].is_along(&route)
+        reports::read(&mut Reader(&request), &route).unwrap().iter().any(|r| r.is_along(&route))
     };
     let straight = [(0.0, 0.0), (7000.0, 0.0)];
     let closed = |roads: &[&[(f64, f64)]]| along(&straight, &lane, roads);
@@ -726,6 +726,43 @@ fn the_closed_road_is_told_from_an_open_one_beside_it_by_its_shape() {
     for roads in [&[&part[..]][..], &[&back(&part)[..]], &[&part[..], &back(&part)[..]]] {
         assert!(along(&there_and_back, &part, roads));
     }
+}
+
+#[test]
+fn a_report_is_where_the_closed_road_is_however_its_line_is_drawn() {
+    let line = |points: &[(f64, f64)]| points.iter().map(|&(e, n)| at(e, n)).collect::<Vec<_>>();
+    let placed = |route: &[(f64, f64)], roads: &[&[(f64, f64)]]| {
+        let roads: Vec<_> = roads.iter().map(|road| line(road)).collect();
+        // 110 m beside the road, and against the drive
+        let drawn = line(&[(6300.0, 110.0), (5600.0, 110.0)]);
+        let request = [&1_i32.to_le_bytes()[..], &report(0, drawn, BLOCKING, &roads)].concat();
+        reports::read(&mut Reader(&request), &Line::new(line(route))).unwrap()
+    };
+    let ahead_m = |reports: &[Report], along_m| -> Vec<f64> {
+        reports::ahead(reports, along_m).iter().map(|a| a.ahead_m).collect()
+    };
+    // (the test's metres are 0.3 per kilometre off the route's)
+    let near = |actual: f64, expected: f64| assert!((actual - expected).abs() < 5.0, "{actual}");
+    let (there, back) = ([(5600.0, 0.0), (6300.0, 0.0)], [(6300.0, 0.0), (5600.0, 0.0)]);
+    let both = placed(&[(0.0, 0.0), (14_000.0, 0.0)], &[&back, &there]);
+    assert_eq!(both.len(), 1);
+    near(ahead_m(&both, 3500.0)[0], 2100.0);
+    // in it, and past it
+    assert_eq!(ahead_m(&both, 5950.0), [0.0]);
+    assert!(ahead_m(&both, 6700.0).is_empty());
+    // there and back on one road: only the way back is closed, or both
+    let round = [(0.0, 0.0), (8400.0, 0.0), (0.0, 0.0)];
+    let way_back = placed(&round, &[&back]);
+    assert_eq!(way_back.len(), 1);
+    near(ahead_m(&way_back, 0.0)[0], 10_500.0);
+    let twice = ahead_m(&placed(&round, &[&back, &there]), 0.0);
+    near(twice[0], 5600.0);
+    near(twice[1], 10_500.0);
+    // pieces of one closure are one
+    let pieces = [[(5600.0, 0.0), (5900.0, 0.0)], [(5930.0, 0.0), (6300.0, 0.0)]];
+    let joined = placed(&[(0.0, 0.0), (14_000.0, 0.0)], &[&pieces[0], &pieces[1]]);
+    assert_eq!(joined.len(), 1);
+    assert_eq!(ahead_m(&joined, 6200.0), [0.0]);
 }
 
 #[test]
