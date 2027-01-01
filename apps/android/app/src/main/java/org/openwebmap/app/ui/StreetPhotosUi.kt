@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
@@ -27,7 +29,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -64,7 +69,7 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     if (picture != null) key(street.server, picture.id, picture.url) {
-                        StreetPhoto(vm, street.server, picture, alt)
+                        StreetPhoto(vm, street.server, picture, alt, showStatus = street.load == Load.DONE)
                     }
                     when {
                         street.load == Load.LOADING && picture == null -> Text(stringResource(R.string.streetLoading))
@@ -114,13 +119,36 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
     }
 }
 
+private sealed interface StreetImage {
+    data object Loading : StreetImage
+    data object Failed : StreetImage
+    data class Ready(val bitmap: ImageBitmap) : StreetImage
+}
+
 @Composable
-private fun StreetPhoto(vm: AppViewModel, server: String, picture: StreetPicture, alt: String) {
+private fun StreetPhoto(vm: AppViewModel, server: String, picture: StreetPicture, alt: String, showStatus: Boolean) {
     val maxPx = if (picture.panorama) 4096 else 1600
-    val image by produceState<ImageBitmap?>(null, maxPx) { value = vm.photo(picture.url, maxPx, server)?.asImageBitmap() }
-    val bitmap = image ?: return
-    if (picture.panorama) Panorama(bitmap, alt)
-    else Image(bitmap, alt, Modifier.fillMaxSize().testTag("streetPhoto"), contentScale = ContentScale.Fit)
+    var image by remember(maxPx) { mutableStateOf<StreetImage>(StreetImage.Loading) }
+    when (val state = image) {
+        StreetImage.Loading -> {
+            LaunchedEffect(maxPx) {
+                val bitmap = vm.photo(picture.url, maxPx, server)
+                image = if (bitmap == null) StreetImage.Failed else StreetImage.Ready(bitmap.asImageBitmap())
+            }
+            if (showStatus) CircularProgressIndicator(color = Color.White)
+        }
+        StreetImage.Failed -> if (showStatus) {
+            // Leave room for the previous and next photo buttons.
+            Column(Modifier.padding(horizontal = 64.dp).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.streetError), textAlign = TextAlign.Center)
+                Button(onClick = { image = StreetImage.Loading }) { Text(stringResource(R.string.tryAgain)) }
+            }
+        }
+        is StreetImage.Ready -> {
+            if (picture.panorama) Panorama(state.bitmap, alt)
+            else Image(state.bitmap, alt, Modifier.fillMaxSize().testTag("streetPhoto"), contentScale = ContentScale.Fit)
+        }
+    }
 }
 
 /** A 360° picture shown flat: as high as the screen, swiped sideways, starting in its middle (the camera's heading). */

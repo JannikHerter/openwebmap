@@ -156,6 +156,8 @@ import org.junit.runner.RunWith
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
+import org.openwebmap.app.core.api.StreetPicture
+import org.openwebmap.app.core.api.StreetPictureRef
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceKind
@@ -5599,6 +5601,29 @@ open class AppFlowTest : AppTest() {
         assertEquals(dom, model.ui.value.place)
         compose.onNodeWithTag("airQuality").assertDoesNotExist()
         assertEquals(3, http.weatherRequests.count { it == "air" })
+    }
+
+    @Test
+    fun retryAStreetPhotoAfterItsDownloadFails() {
+        val http = fakeHttp()
+        http.panoramaAvailable = false
+        launch()
+        val model = vm()
+        val picture = StreetPicture(
+            id = "1", collection = "sequence", lngLat = listOf(6.96, 50.94), panorama = true,
+            url = "/api/places/v1/image/panorama", sourceUrl = "https://api.panoramax.xyz/",
+            author = "Test photographer", license = "CC BY 4.0", next = StreetPictureRef("sequence", "2"),
+        )
+        compose.runOnIdle { model.openViewpoint(picture, app.container.settings.serverUrl) }
+        val error = app.getString(R.string.streetError)
+        waitForText(error)
+        compose.onNodeWithTag("streetCredit").assertTextContains("Test photographer", substring = true)
+        compose.onNodeWithTag("streetNext").assertIsEnabled()
+        http.panoramaAvailable = true
+        tap(hasText(app.getString(R.string.tryAgain)))
+        waitForTag("streetPhoto")
+        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithTag("streetCredit").assertTextContains("Test photographer", substring = true)
     }
 
     @Test
