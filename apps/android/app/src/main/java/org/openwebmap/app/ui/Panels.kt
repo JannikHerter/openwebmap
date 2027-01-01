@@ -983,10 +983,12 @@ private fun PlaceActions(vm: AppViewModel, place: Place, entry: SavedPlace?, des
             )
             Text(stringResource(if (entry != null) R.string.saved else R.string.save), Modifier.padding(start = 8.dp))
         }
+        val shared = if (place.approximate && place.address == null) {
+            place.copy(address = stringResource(R.string.importRoughAddress))
+        } else place
         // an icon: with its word the row didn't fit large fonts and was cut off
         OutlinedIconButton(
             onClick = {
-                val shared = if (place.approximate && place.address == null) place.copy(address = context.getString(R.string.importRoughAddress)) else place
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, placeShareText(serverUrl, shared))
                 context.startActivity(Intent.createChooser(send, null))
             },
