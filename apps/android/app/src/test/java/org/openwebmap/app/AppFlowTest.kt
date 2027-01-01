@@ -76,6 +76,7 @@ import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.text.parseNavigationUri
+import org.openwebmap.app.core.text.toGPX
 import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.clockTime
@@ -3244,6 +3245,38 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithText("Kölner Dom").performClick()
         enterText("placeNote", "Tower closes at 5", replace = true)
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
+    }
+
+    @Test
+    fun aSuccessfulExportClearsAnEarlierFailureButCancellingDoesNot() {
+        val saved = List(4) { i -> SavedPlace(Place("node/$i", "Platz $i", LngLat(6.9 + i * 0.01, 50.9))) }
+        app.container.places.update { it.copy(saved = saved) }
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        fun export(tag: String, file: File?) {
+            tap(tag)
+            scenario!!.onActivity { activity ->
+                val picker = shadowOf(activity).nextStartedActivityForResult.intent
+                assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.action)
+                if (file == null) shadowOf(activity).receiveResult(picker, Activity.RESULT_CANCELED, null)
+                else shadowOf(activity).receiveResult(picker, Activity.RESULT_OK, Intent().setData(Uri.fromFile(file)))
+            }
+        }
+
+        val failure = app.getString(R.string.exportFailed)
+        for ((tag, expected) in listOf("exportGeoJSON" to toGeoJSON(saved), "exportGPX" to toGPX(saved))) {
+            export(tag, app.cacheDir) // a directory cannot be opened for writing as a file
+            waitForText(failure)
+            export(tag, null)
+            compose.onNodeWithText(failure).assertExists()
+            val file = File(app.cacheDir, tag)
+            export(tag, file)
+            compose.waitUntil(20_000) { file.isFile && file.readText() == expected }
+            compose.waitUntil("Successful $tag retry clears the failure", 20_000) {
+                compose.onAllNodesWithText(failure).fetchSemanticsNodes().isEmpty()
+            }
+        }
     }
 
     @Test
