@@ -1,4 +1,13 @@
-/** Helpers for `<input type="datetime-local">`, which knows a clock's time but no zone. */
+/** Transit times in the local time zone of each stop and the journey planner's time field. */
+
+/** A moment on the clock of its place. */
+export type Clock = [at: number, timeZone: string];
+
+/** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
+export function roundedNow(): number {
+  const step = 5 * 60_000;
+  return Math.ceil(Date.now() / step) * step;
+}
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
