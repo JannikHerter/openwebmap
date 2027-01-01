@@ -448,7 +448,7 @@ export function StreetViewer({
       className="street-dialog"
       aria-label={t("streetPhotos")}
       onKeyDown={(e) => {
-        if (sphere) return;
+        if (sphere || e.target instanceof HTMLSelectElement) return;
         if (e.key === "ArrowLeft") step(picture?.prev);
         if (e.key === "ArrowRight") step(picture?.next);
       }}

@@ -136,6 +136,26 @@ test("the nearest picture opens, and one steps through its sequence", async () =
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
+test("the date picker keeps the arrow keys that step through flat photos", async () => {
+  const [prev, here, next] = [link(1, -6), link(2), link(3, 6)];
+  const older = flat(link(4), { takenAt: "2023-04-01T10:00:00Z" });
+  const { inside, asked } = await openViewer([
+    flat(here, { prev, next, related: [older] }),
+    flat(prev),
+    flat(next),
+    older,
+  ]);
+  const date = await inside.findByRole<HTMLSelectElement>("combobox", {
+    name: "Date of the photo",
+  });
+  await press("ArrowLeft", date);
+  await press("ArrowRight", date);
+  expect(asked(at(prev))).toHaveLength(0);
+  expect(asked(at(next))).toHaveLength(0);
+  await change(date, "Apr 2023");
+  expect(asked(at(older))).toHaveLength(1);
+});
+
 test("a place without street photos says so", async () => {
   const { inside } = await openViewer([]);
   await inside.findByText(/No street photos near this place yet\./);
