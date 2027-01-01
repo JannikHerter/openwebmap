@@ -29,6 +29,11 @@
       "tolerance": 0.11,
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
     },
+    "web.core": {
+      "budget": 20800,
+      "unit": "bytes",
+      "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",
@@ -59,7 +64,7 @@
       "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
     },
     "android.apk.debug": {
-      "budget": 87100000,
+      "budget": 88200000,
       "unit": "bytes",
       "what": "The Android app's debug APK (CI's android job): not minified, three processors' native code"
     }
