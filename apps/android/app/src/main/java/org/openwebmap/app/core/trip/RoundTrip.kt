@@ -42,7 +42,7 @@ fun roundTripPoints(start: LngLat, distanceM: Double, bearing: Double, mode: Tra
     return listOf(90.0, 180.0, 270.0).map { step -> offset(radius, bearing + 180 + step, centre) }
 }
 
-/** True for a round trip: back at the start, with stops in between (web: state.tsx `isLoop`). */
+/** True for a round trip: back at the start, with stops in between (web: trip/roundTrip.ts `isLoop`). */
 fun isLoop(stops: List<LngLat?>): Boolean {
     val first = stops.firstOrNull()
     val last = stops.lastOrNull()

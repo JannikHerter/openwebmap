@@ -538,19 +538,6 @@ export function rememberTrack(track: FollowedTrack | undefined): void {
   }
 }
 
-/** True for a round trip: back at the start, with stops in between. */
-export function isLoop(waypoints: Array<Place | null>): boolean {
-  const first = waypoints[0];
-  const last = waypoints[waypoints.length - 1];
-  return (
-    waypoints.length >= 4 &&
-    !!first &&
-    !!last &&
-    first.lngLat[0] === last.lngLat[0] &&
-    first.lngLat[1] === last.lngLat[1]
-  );
-}
-
 /** The track, as long as the trip still runs between its two ends. */
 export function activeTrack(state: AppState): FollowedTrack | undefined {
   const { track, waypoints } = state;

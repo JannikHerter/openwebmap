@@ -7,7 +7,6 @@ import {
   type AppState,
   activeTrack,
   initialState,
-  isLoop,
   reducer,
   rememberTrack,
   restoredTrack,
@@ -17,6 +16,7 @@ import {
 } from "./state.tsx";
 import connections from "./transit/fixtures/plan-koeln-duesseldorf.json";
 import { type MotisPlanResponse, parsePlan } from "./transit/motis.ts";
+import { isLoop } from "./trip/roundTrip.ts";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
