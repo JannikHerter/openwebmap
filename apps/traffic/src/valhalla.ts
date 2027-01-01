@@ -121,7 +121,7 @@ interface LocateEdge {
 const EDGE_ATTRIBUTES = [
   "edge.id",
   "edge.way_id",
-  "edge.length",
+  "edge.length", // Also returns source_percent_along and target_percent_along on partial edges.
   "edge.speed",
   "edge.speed_limit",
   "edge.road_class",
@@ -130,13 +130,7 @@ const EDGE_ATTRIBUTES = [
   "edge.end_shape_index",
   "shape",
 ];
-const TRACED_ATTRIBUTES = [
-  ...EDGE_ATTRIBUTES,
-  "edge.names",
-  "edge.source_percent_along",
-  "edge.target_percent_along",
-  "edge.traversability",
-];
+const TRACED_ATTRIBUTES = [...EDGE_ATTRIBUTES, "edge.names", "edge.traversability"];
 
 export class ValhallaClient {
   readonly baseUrl: string;

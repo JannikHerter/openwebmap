@@ -1,8 +1,8 @@
 // @vitest-environment page
-import type { AirStation, AirStationsResponse } from "@openwebmap/shared";
-import { expect, test } from "vitest";
-import { formatTimeAt } from "../lib/format.ts";
-import { act, button, click, openApp, press, screen, waitFor } from "../test/app.tsx";
+import type { AirQualityResponse, AirStation, AirStationsResponse } from "@openwebmap/shared";
+import { expect, test, vi } from "vitest";
+import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
+import { act, button, click, openApp, press, screen, tick, waitFor } from "../test/app.tsx";
 
 const station = (
   id: string,
@@ -16,6 +16,105 @@ const station = (
   components: [{ code: "NO2", value: 61, unit: "µg/m³" }],
   source: "Umweltbundesamt",
   license: "dl-de/by-2-0",
+});
+
+const airPath = "/api/places/v1/air";
+const dom = "/?place=6.95830,50.94130&name=Kölner+Dom";
+const cologne = {
+  index: 1,
+  measuredAt: "2026-12-29T09:00:00.000Z",
+  station: "Köln Turiner Straße",
+  distanceM: 669,
+  components: [{ code: "NO2", unit: "µg/m³", value: 22 }],
+  source: "Umweltbundesamt",
+  license: "dl-de/by-2-0",
+};
+
+async function openCard(now = "2026-12-29T11:00:15Z", air = cologne) {
+  let reply: AirQualityResponse | Response = { air };
+  const { $, asked } = await openApp(dom, {
+    now,
+    routes: { [airPath]: () => reply },
+  });
+  const summary = () => $(".air-quality:not(.sun-outside) summary");
+  await waitFor(() => expect(summary()?.textContent).toContain("Air quality: Good"));
+  const initial = asked(airPath).length;
+  return {
+    $,
+    summary,
+    refreshes: () => asked(airPath).length - initial,
+    answer: (next: typeof reply) => {
+      reply = next;
+    },
+    layerRequests: () => asked(`${airPath}/stations`),
+  };
+}
+
+test("the open card follows the station without the map layer and stops when closed", async () => {
+  const { $, summary, refreshes, answer, layerRequests } = await openCard();
+  await click(summary());
+  expect($(".air-quality")?.textContent).toContain("NO2 22");
+  answer({
+    air: {
+      ...cologne,
+      index: 2,
+      measuredAt: "2026-12-29T10:00:00Z",
+      components: [{ code: "NO2", value: 49, unit: "µg/m³" }],
+    },
+  });
+  await tick(14 * 60_000);
+  expect(refreshes()).toBe(0);
+  await tick(2 * 60_000);
+  expect(summary()?.textContent).toContain("Air quality: Moderate");
+  expect($(".air-quality[open]")?.textContent).toContain("NO2 49");
+  expect(refreshes()).toBe(1);
+  answer(new Response("", { status: 503 }));
+  await tick(15 * 60_000);
+  expect(summary()?.textContent).toContain("Air quality: Moderate");
+  answer({});
+  await tick(15 * 60_000);
+  expect(summary()).toBeNull();
+  await press("Escape");
+  await tick(16 * 60_000);
+  expect(refreshes()).toBe(3);
+  expect(layerRequests()).toHaveLength(0);
+});
+
+test("returning to the same place after a night away retires yesterday's reading", async () => {
+  const { summary, refreshes, answer } = await openCard();
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!visible);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await show(false);
+  await tick(16 * 60_000);
+  expect(refreshes()).toBe(0);
+  vi.setSystemTime(new Date("2026-12-30T08:30:00Z"));
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await show(true);
+  expect(summary()).toBeNull();
+  expect(refreshes()).toBe(0);
+  answer({ air: { ...cologne, measuredAt: "2026-12-30T07:00:00Z" } });
+  online.mockReturnValue(true);
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  expect(summary()?.textContent).toContain("Air quality: Good");
+  await show(false);
+  await show(true);
+  expect(refreshes()).toBe(1);
+});
+
+test("an hour measured before midnight has a date and expires even while cached", async () => {
+  const air = { ...cologne, measuredAt: "2026-12-29T20:00:00Z" };
+  const { summary, refreshes } = await openCard("2026-12-29T23:57:00Z", air);
+  expect(summary()?.textContent).toContain(formatDateTimeAt(air.measuredAt, "Europe/Berlin"));
+  await tick(4 * 60_000);
+  expect(summary()).toBeNull();
+  expect(refreshes()).toBe(0);
+  await tick(12 * 60_000);
+  expect(refreshes()).toBe(1);
+  expect(summary()).toBeNull();
 });
 
 test("air quality layer: a dot per station, a legend, and what was measured on click", async () => {

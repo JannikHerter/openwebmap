@@ -21,6 +21,24 @@ test("no memory left: an error and a fresh start, and nothing is written", async
   expect(compiled).toHaveBeenCalledTimes(2);
 });
 
+test("a request it doesn't understand leaves no memory behind", async () => {
+  const given: number[] = [];
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const exports = {
+    memory,
+    owm_alloc: () => 64,
+    owm_dealloc: (at: number) => given.push(at),
+    owm_call: () => 0,
+  };
+  vi.spyOn(WebAssembly, "instantiate").mockResolvedValue({
+    instance: { exports },
+  } as unknown as WebAssembly.Instance);
+  vi.resetModules();
+  const core = await (await import("./core.ts")).loadCore();
+  expect(() => core.call("hours", new Uint8Array(3))).toThrow("understand");
+  expect(given).toEqual([64]);
+});
+
 test("a download that never ends is given up, and the next call tries again", async () => {
   vi.resetModules();
   const { loadCore } = await import("./core.ts");

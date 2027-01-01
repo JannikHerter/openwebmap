@@ -1,7 +1,7 @@
 /**
  * Is a build of the web app faster or slower than another one, and where? Counted, not timed:
  * the app runs in a real Chromium on a simulated clock, processor and network (speed/simulate.ts),
- * so the answer is the same on a busy machine and takes one or two rounds.
+ * so a wait for a CPU doesn't count. One to three rounds.
  * docs/development.md#is-my-build-slower
  *
  *   pnpm --filter @openwebmap/web speed [<A> [<B>]] [options]
@@ -17,7 +17,7 @@
  *     --rounds=<n>          always n rounds (1 to 3), otherwise as many as the answer takes
  *     --upstream=<url>      the backend whose answers are recorded (http://localhost:8080)
  *     --record              ask the backend again (a recording is kept for a day)
- *     --fresh               don't use kept results
+ *     --fresh               don't use kept results. With identical builds, check repeatability
  *     --json=<file>         the raw rounds of both builds
  *
  * Exits with 1 when B is slower, 0 when it isn't, 2 when it can't tell or something failed.
@@ -99,8 +99,9 @@ if (fixed !== undefined && !(fixed >= 1 && fixed <= MAX_ROUNDS))
 const a = buildOf(builds[0] ?? mergeBase(), path);
 const b = buildOf(builds[1], path);
 const hashes = [contentHash(a.dist), contentHash(b.dist)] as const;
+const sameBuild = hashes[0] === hashes[1];
 console.log(`A: ${a.name}\nB: ${b.name}`);
-if (hashes[0] === hashes[1] && !options.has("fresh")) {
+if (sameBuild && !options.has("fresh")) {
   console.log("Both builds have the same files: no difference.");
   process.exit(0);
 }
@@ -170,6 +171,8 @@ async function measure(side: 0 | 1, round: number, names: string[], again = 2): 
     if (!(e instanceof NetworkChanged) || !again) throw e;
   });
   if (!session) return measure(side, round, names, again - 1);
+  // Both sides of an A/A check have the same key. Don't make whichever ran last a baseline.
+  if (sameBuild) return session.samples;
   writeFileSync(
     `${file}.${process.pid}`,
     JSON.stringify({ used: recording.used, samples: session.samples }),
@@ -216,13 +219,10 @@ if (options.has("json"))
   );
 if (!process.exitCode) {
   const rows = compare(...rounds, setup);
-  console.log(report(rows, rounds));
+  const { text, exitCode } = report(rows, rounds, sameBuild);
+  console.log(text);
   console.log(
     `\n${rounds[0].length} round(s)${reused ? `, ${reused} result(s) kept from earlier` : ""}`,
   );
-  process.exitCode = rows.some((r) => r.decides && r.verdict === "slower")
-    ? 1
-    : rows.some((r) => r.decides && r.verdict === "unclear")
-      ? 2
-      : 0;
+  process.exitCode = exitCode;
 }

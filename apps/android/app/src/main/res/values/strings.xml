@@ -160,6 +160,9 @@
     <string name="arrivals">Arrivals</string>
     <string name="noArrivals">No arrivals in the next hours.</string>
     <string name="noDepartures">No departures in the next hours.</string>
+    <string name="noTimetableStop">We have no timetable for this stop from %1$s yet. Buses and trains may still run.</string>
+    <string name="noTimetableSome">Some departures may be missing here: from %1$s, we don\'t have all timetables yet.</string>
+    <string name="noTimetableNear">Near your start or destination, we don\'t have all timetables from %1$s yet. More buses and trains may run.</string>
     <string name="departuresError">Departures are not available right now.</string>
     <string name="arrivalsError">Arrivals are not available right now.</string>
     <string name="chooseTime">Choose a time</string>
@@ -413,6 +416,7 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="tripStartPast">The suggested start time has passed.</string>
     <string name="onCallBooking">On-call service · Usually needs advance booking</string>
     <string name="checkBooking">Check with the operator whether advance booking is needed</string>
     <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
@@ -525,6 +529,8 @@
     <string name="transitError">Public transport is not available right now.</string>
     <string name="transitBusy">Many trips are being planned right now. Try again in a moment.</string>
     <string name="transitLater">Later</string>
+    <string name="transitPageError">Couldn’t load more connections. Try again.</string>
+    <string name="transitPageEmpty">No new connections found for this time range.</string>
     <string name="transitNone">No connection found.</string>
     <string name="transitSearching">Finding connections…</string>
     <string name="transitShort">Transit</string>
@@ -653,6 +659,7 @@
     <string name="sacPartT3">T3 or harder</string>
     <string name="hardestPath">Hardest path: %1$s</string>
     <string name="noGradedPaths">No graded mountain paths</string>
+    <string name="modePartWay">Part way</string>
     <string name="routeEndsShort">The route ends %1$s from the destination.</string>
     <string name="routeStartsFar">The route starts %1$s from your start.</string>
     <string name="routeMissesStop">The route passes %1$s from stop %2$d.</string>
@@ -660,6 +667,7 @@
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairNearbyPath">Check the entrance and floor at %1$s. The route uses a nearby path to avoid steps.</string>
     <string name="wheelchairUnchecked">Kerbs, width and slope aren\'t checked: parts of this way may not be passable in a wheelchair.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
     <string name="wheelchairUncheckedShort">Kerbs, width and slope not checked</string>
@@ -715,7 +723,7 @@
     <string name="evChargeMin">≈ %1$s min charging</string>
     <string name="evTotal">About %1$s of charging: %2$s with the stops.</string>
     <string name="evAddStops">Add them to the route</string>
-    <string name="evAssumes">Starts with %1$s and plans for the higher use: even then at least %2$s is left at every charger and at the destination. Check availability before you go.</string>
+    <string name="evAssumes">The plan assumes %1$s at departure and uses the higher energy estimate. Your reserve target is %2$s at each charger and at your destination. Check charger availability before you go.</string>
     <string name="evBasis">The use comes from the speed on each road, %1$s and %2$s. Your range counts as the car maker\'s figure (WLTP). Load, wind and driving style change it too.</string>
     <string name="evClimb">%1$s m uphill</string>
     <string name="evClimbUnknown">no hills (heights not known)</string>
@@ -884,6 +892,8 @@
     <string name="venueCount">Sensor count %1$s</string>
     <string name="venueUsual">Usual count by hour</string>
     <string name="venueSensorNote">Sensors can count people more than once, even outside opening hours.</string>
+    <string name="lastKnownAvailability">Last known availability</string>
+    <string name="lastKnownPrices">Last known prices</string>
     <string name="parkingLive">Free spaces now</string>
     <string name="parkingFreeOneOf">1 of %1$s spaces free</string>
     <string name="parkingFreeOf">%1$s of %2$s spaces free</string>
@@ -1238,6 +1248,7 @@
     <string name="meetingFind">Find a fair place to meet</string>
     <string name="meetingSearching">Searching…</string>
     <string name="meetingNone">No cafés or restaurants found around the middle.</string>
+    <string name="meetingNoRoute">Couldn’t find routes for everyone. Try a different travel mode or starting point.</string>
     <string name="meetingFailed">The meeting point could not be calculated.</string>
     <string name="trackOriginal">Original GPX track</string>
     <string name="trackOriginalHint">The line follows the file exactly. Directions may take a different path.</string>

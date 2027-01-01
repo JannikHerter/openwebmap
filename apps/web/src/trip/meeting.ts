@@ -1,4 +1,5 @@
 import {
+  fetchPlaceDuration,
   MAX_MATRIX_PAIRS,
   type RouteOptions,
   type StreetMode,
@@ -15,6 +16,7 @@ export interface MeetingPlace {
 
 const MEETING_TAGS = ["amenity:cafe", "amenity:restaurant", "amenity:pub"];
 const MAX_CANDIDATES = 12;
+const MAX_DIRECT_ROUTES = 3;
 
 export function meetingCentre(people: LngLat[]): LngLat {
   const lon = people.reduce((sum, p) => sum + p[0], 0) / people.length;
@@ -53,13 +55,53 @@ export function rankMeetingPlaces(
     .map(({ place, timesS }) => ({ place, timesS }));
 }
 
-/** Cafés and restaurants around the middle, best for everyone first. */
+/**
+ * The driving matrix can miss every way out of a street with restricted access, even when
+ * Directions can leave it. Try only a few direct routes, without moving or omitting anyone.
+ * Prefer places needing the fewest checks, breaking ties by the longest known trip.
+ */
+async function checkMissingDrives(
+  people: LngLat[],
+  targets: LngLat[],
+  times: (number | null)[][],
+  options: RouteOptions,
+  signal?: AbortSignal,
+) {
+  const places = targets.map((to, column) => ({
+    to,
+    column,
+    missing: people.flatMap((from, i) => {
+      const row = times[i];
+      return row && row[column] === null ? [{ from, row }] : [];
+    }),
+    longest: Math.max(...times.map((row) => row[column] ?? 0)),
+  }));
+  places.sort((a, b) => a.missing.length - b.missing.length || a.longest - b.longest);
+  // As for detours, time all drives at the matrix's usual motorway speed.
+  const usual = { ...options, speeds: {} };
+  const checks: Promise<void>[] = [];
+  for (const { to, column, missing } of places) {
+    if (checks.length + missing.length > MAX_DIRECT_ROUTES) break;
+    for (const { from, row } of missing) {
+      checks.push(
+        fetchPlaceDuration(from, to, "auto", usual, signal, true)
+          .then((time) => {
+            row[column] = time;
+          })
+          .catch(() => signal?.throwIfAborted()),
+      );
+    }
+  }
+  await Promise.all(checks);
+}
+
+/** Empty if the search found no venues, null if no venue has a route for everyone. */
 export async function findMeetingPlaces(
   people: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
-): Promise<MeetingPlace[]> {
+): Promise<MeetingPlace[] | null> {
   const centre = meetingCentre(people);
   const radiusKm = meetingRadiusKm(people, centre);
   const search = (km: number) =>
@@ -74,5 +116,11 @@ export async function findMeetingPlaces(
     .slice(0, limit);
   const targets = candidates.map((p) => p.lngLat);
   const times = await travelTimes(people, targets, mode, options, true, signal);
-  return rankMeetingPlaces(candidates, times).slice(0, 3);
+  let ranked = rankMeetingPlaces(candidates, times);
+  if (!ranked.length && mode === "auto") {
+    signal?.throwIfAborted();
+    await checkMissingDrives(people, targets, times, options, signal);
+    ranked = rankMeetingPlaces(candidates, times);
+  }
+  return ranked.length ? ranked.slice(0, 3) : null;
 }

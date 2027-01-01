@@ -55,6 +55,14 @@ export function straightTrip(stops: LngLat[], options: Straight = {}) {
 export const stopsOf = (body: { locations: { lon: number; lat: number }[] }) =>
   body.locations.map(({ lon, lat }): LngLat => [lon, lat]);
 
+/** A track matched along the very line the app sent, all in one leg. */
+export const followTrace =
+  (options: Straight = {}) =>
+  async (request: Request) => {
+    const line = stopsOf({ locations: (await bodyOf(request)).shape });
+    return { trip: straightTrip([], { ...options, lines: [line] }) };
+  };
+
 export const noPath = () => Response.json({ error_code: 442 }, { status: 400 });
 
 /** The router for every trip (`answer` for one of its own), and nothing known along the way. */

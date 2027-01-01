@@ -58,6 +58,9 @@ fun groupByList(saved: List<SavedPlace>): List<SavedGroup> {
     return groups.mapNotNull { (list, places) -> if (places.isEmpty()) null else SavedGroup(list, places) }
 }
 
+/** Compare saved names the same on every device. Lowercasing İ leaves an extra dot above i. */
+private fun String.savedNameKey(): String = lowercase().replace("i\u0307", "i")
+
 /**
  * The list a typed or imported name means: the one of `names` with the same words, whatever the
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
@@ -77,7 +80,7 @@ class ListFinder(names: List<String>) {
     private fun add(name: String) {
         if (!known.add(name)) return
         val (emoji, text) = splitEmoji(name)
-        byText.getOrPut(text.lowercase()) { mutableListOf() } += emoji to name
+        byText.getOrPut(text.savedNameKey()) { mutableListOf() } += emoji to name
     }
 
     fun find(typed: String): String? {
@@ -85,7 +88,7 @@ class ListFinder(names: List<String>) {
         if (name.isEmpty()) return null
         if (name in known) return name
         val (emoji, text) = splitEmoji(name)
-        val same = if (text.isEmpty()) null else byText[text.lowercase()]?.firstOrNull { (other) -> emoji == null || other == null || emoji == other }
+        val same = if (text.isEmpty()) null else byText[text.savedNameKey()]?.firstOrNull { (other) -> emoji == null || other == null || emoji == other }
         if (same == null) add(name)
         return same?.second ?: name
     }
@@ -99,11 +102,11 @@ private const val CALLED_MAX = 3
  * its emoji), else some whose own label has it (web: PlaceInput's `ownMatches`).
  */
 fun calledBy(saved: List<SavedPlace>, query: String): List<SavedPlace> {
-    val typed = cleanName(query).lowercase()
+    val typed = cleanName(query).savedNameKey()
     if (typed.isEmpty()) return emptyList()
-    val lists = listNames(saved).filter { it.lowercase() == typed || splitEmoji(it).text.lowercase() == typed }
+    val lists = listNames(saved).filter { it.savedNameKey() == typed || splitEmoji(it).text.savedNameKey() == typed }
     if (lists.isNotEmpty()) return saved.filter { p -> p.lists.any { it in lists } }
-    return saved.filter { it.ownLabel?.lowercase()?.contains(typed) == true }.take(CALLED_MAX)
+    return saved.filter { it.ownLabel?.savedNameKey()?.contains(typed) == true }.take(CALLED_MAX)
 }
 
 /** Puts a saved place on a list, or takes it off. */
@@ -168,8 +171,14 @@ fun withUndone(now: List<SavedPlace>, before: List<SavedPlace>, after: List<Save
     val was = before.associateBy { it.place.id }
     val labels = now.mapNotNull { it.label }.toSet()
     val here = now.mapTo(HashSet()) { it.place.id }
+    // Saved again from a link instead of search ("w1" for "W1"). Only a new id can be
+    // a re-save: if both spellings existed before, Undo must bring back the missing one.
+    val removed = before.filter {
+        it.place.id !in kept && it.place.id !in here && it.place.osmType != null && it.place.osmId != null
+    }.associateByTo(HashMap()) { it.place.osmType to it.place.osmId }
     val places = now.mapTo(ArrayList(now.size)) { p ->
         val old = was[p.place.id]
+            ?: removed.remove(p.place.osmType to p.place.osmId)?.also { here.add(it.place.id) }
         val changed = kept[p.place.id]
         when {
             old == null || changed == old -> p
