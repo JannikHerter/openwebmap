@@ -293,7 +293,7 @@ class NavigationBannerTest {
         assertEquals(0, shown("navGps"))
 
         // a good position beside the route (the start of a trip in a car park): where to go
-        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress!!.snap.copy(distanceM = 80.0)))
+        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress.snap.copy(distanceM = 80.0)))
         compose.waitForIdle()
         assertEquals(1, shown("navToRoute"))
         assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))
