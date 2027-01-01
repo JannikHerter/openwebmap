@@ -342,6 +342,14 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `a simulated drive never parks the car, even when ended near the destination`() = navTest {
+        session.start(route, trip, RouteOptions(), simulation = Simulation())
+        val states = drive(320)
+        assertNull(parkedOnArrival(states.first { it.arrived }, 42))
+        assertNull(parkedOnEnd(states.last { !it.arrived }, 42))
+    }
+
+    @Test
     fun `after the arrival nothing more is said or asked`() = navTest {
         session.start(route, trip, RouteOptions(), simulation = Simulation())
         val states = drive(320)

@@ -1000,11 +1000,11 @@ function Drive({
   // Not only along the route: an off-route fix snaps to the end too (300 m past the
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
-  // arrived by car/motorbike: remember where it is parked (on this device only)
+  // Only a real drive can replace the parked car and its ticket.
+  const canPark = !simulate && motorised && route?.costing !== "truck";
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival
   useEffect(() => {
-    if (!arrived || !fix || !route || !isMotorised(route.costing) || route.costing === "truck")
-      return;
+    if (!arrived || !fix || !canPark) return;
     writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
   }, [arrived]);
 
@@ -1378,13 +1378,11 @@ function Drive({
           onClick={() => {
             // ended near the destination by car: that's where it's parked
             if (
+              canPark &&
               fix &&
-              route &&
               progress &&
               progress.remainingM < PARK_ON_END_M &&
-              fromEndM < PARK_ON_END_M &&
-              isMotorised(route.costing) &&
-              route.costing !== "truck"
+              fromEndM < PARK_ON_END_M
             )
               writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
             dispatch({ type: "stopNavigation" });
