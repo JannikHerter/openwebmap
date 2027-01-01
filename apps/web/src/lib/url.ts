@@ -12,7 +12,7 @@ import {
   truckDimension,
   type Vehicle,
 } from "../directions/valhalla.ts";
-import { anyVehicle } from "../directions/vehicles.ts";
+import { anyVehicle } from "../directions/vehicleDefaults.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";

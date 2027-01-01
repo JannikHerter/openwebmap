@@ -9,7 +9,8 @@ import {
   TRUCK_WEIGHT,
   type Vehicle,
 } from "./valhalla.ts";
-import { anyVehicle, type OwnVehicle, useVehicles, vehicleOptions } from "./vehicles.ts";
+import { anyVehicle } from "./vehicleDefaults.ts";
+import { type OwnVehicle, useVehicles, vehicleOptions } from "./vehicles.ts";
 
 const PLUGS: Array<{ id: EvPlug; label: MessageKey }> = [
   { id: "ccs", label: "plugCcs" },

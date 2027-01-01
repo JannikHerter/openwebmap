@@ -7,7 +7,7 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
-import { withOwnVehicle } from "./directions/vehicles.ts";
+import { withOwnVehicle } from "./directions/vehicleDefaults.ts";
 import type { TripTime, Visit } from "./directions/visits.ts";
 import type { GpxTrack } from "./importer/gpx.ts";
 import type { LngLat } from "./lib/geo.ts";
