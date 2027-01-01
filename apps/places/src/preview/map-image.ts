@@ -157,12 +157,13 @@ export function project(lon: number, lat: number): Point {
 }
 
 interface Placed {
-  layer: string;
   props: Feature["props"];
-  type: number;
   /** In image pixels. */
   parts: Point[][];
 }
+
+/** MVT geometry types used by the drawing passes: lines (2) and polygons (3). */
+type ByGeometry = { 2: Placed[]; 3: Placed[] };
 
 /** The tiles that cover the image, decoded and moved into image pixels. */
 async function loadFeatures(
@@ -170,7 +171,7 @@ async function loadFeatures(
   lon: number,
   lat: number,
   zoom: number,
-): Promise<Placed[]> {
+): Promise<Map<string, ByGeometry>> {
   const tz = Math.max(0, Math.min(source.header.maxZoom, Math.floor(zoom)));
   const scale = 2 ** zoom * RATIO;
   const [cx, cy] = project(lon, lat);
@@ -178,7 +179,7 @@ async function loadFeatures(
   const top = cy * scale - IMAGE_HEIGHT / 2;
   const tilePx = (512 / 2 ** tz) * scale;
   const n = 2 ** tz;
-  const out: Placed[] = [];
+  const out = new Map<string, ByGeometry>();
   const want = new Set(["landuse", "water", "buildings", "roads"]);
   const jobs: Array<Promise<{ tx: number; ty: number; bytes: Uint8Array | undefined }>> = [];
   for (let ty = Math.floor(top / tilePx); ty <= Math.floor((top + IMAGE_HEIGHT) / tilePx); ty++)
@@ -195,12 +196,15 @@ async function loadFeatures(
     const k = tilePx / layer.extent;
     const ox = tx * tilePx - left;
     const oy = ty * tilePx - top;
+    let group = out.get(layer.name);
+    if (!group) {
+      group = { 2: [], 3: [] };
+      out.set(layer.name, group);
+    }
     for (const f of layer.features) {
       if (f.type !== 2 && f.type !== 3) continue;
-      out.push({
-        layer: layer.name,
+      group[f.type].push({
         props: f.props,
-        type: f.type,
         parts: f.geometry.map((line) => line.map(([x, y]) => [ox + x * k, oy + y * k] as Point)),
       });
     }
@@ -358,8 +362,8 @@ export async function drawMap(source: TileSource, o: MapImageOptions): Promise<C
   const features = await loadFeatures(source, o.lon, o.lat, zoom);
   const canvas = new Canvas(IMAGE_WIDTH, IMAGE_HEIGHT, hex(COLORS.earth));
   const px = (cssPx: number) => cssPx * RATIO;
-  const of = (layer: string, type: number, test: (f: Placed) => boolean) =>
-    features.filter((f) => f.layer === layer && f.type === type && test(f));
+  const of = (layer: string, type: keyof ByGeometry, test: (f: Placed) => boolean) =>
+    features.get(layer)?.[type].filter(test) ?? [];
   const kind = (f: Placed) => str(f.props.kind);
   const detail = (f: Placed) => str(f.props.kind_detail);
   const parts = (fs: Placed[]) => fs.flatMap((f) => f.parts);
@@ -374,7 +378,7 @@ export async function drawMap(source: TileSource, o: MapImageOptions): Promise<C
   const pitches = of("landuse", 3, (f) => ["pitch", "playground", "track"].includes(kind(f)));
   if (pitches.length) canvas.stroke(parts(pitches), px(0.5), hex(COLORS.area.pitchOutline));
   // water
-  canvas.fill(parts(of("water", 3, () => true)), hex(COLORS.water));
+  canvas.fill(parts(features.get("water")?.[3] ?? []), hex(COLORS.water));
   const streams = of("water", 2, (f) => ["stream", "ditch", "drain"].includes(kind(f)));
   canvas.stroke(parts(streams), px(interpolate(zoom, [13, 18], [0.5, 3])), hex(COLORS.waterLine));
   const rivers = of("water", 2, (f) => ["river", "canal"].includes(kind(f)));
@@ -499,14 +503,8 @@ export async function drawMap(source: TileSource, o: MapImageOptions): Promise<C
       ].includes(detail(f)),
   );
   for (const f of rail) {
-    const main = ![
-      "tram",
-      "light_rail",
-      "subway",
-      "funicular",
-      "narrow_gauge",
-      "monorail",
-    ].includes(detail(f));
+    const type = detail(f);
+    const main = type === "rail" || type === "";
     canvas.stroke(
       f.parts,
       px(interpolate(zoom, [13, 18], main ? [1.6, 4] : [0.7, 2.5])),

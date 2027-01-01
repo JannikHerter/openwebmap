@@ -13,7 +13,10 @@ export function quantize(image: Rgba, colors = 256): { palette: Uint8Array; indi
     (((data[i] as number) >> 3) << 10) |
     (((data[i + 1] as number) >> 3) << 5) |
     ((data[i + 2] as number) >> 3);
-  for (let i = 0; i < data.length; i += 4) counts[bin(i)] = (counts[bin(i)] as number) + 1;
+  for (let i = 0; i < data.length; i += 4) {
+    const b = bin(i);
+    counts[b] = (counts[b] as number) + 1;
+  }
   const used: number[] = [];
   for (let b = 0; b < counts.length; b++) if (counts[b]) used.push(b);
 
@@ -26,6 +29,10 @@ export function quantize(image: Rgba, colors = 256): { palette: Uint8Array; indi
     let bestChannel = 0;
     boxes.forEach((box, k) => {
       if (box.length < 2) return;
+      // Weigh by the pixels in the box: split where most of the image is.
+      let n = 0;
+      for (const b of box) n += counts[b] as number;
+      const weight = Math.sqrt(n);
       for (let c = 0; c < 3; c++) {
         let lo = 31;
         let hi = 0;
@@ -34,10 +41,7 @@ export function quantize(image: Rgba, colors = 256): { palette: Uint8Array; indi
           if (v < lo) lo = v;
           if (v > hi) hi = v;
         }
-        // weigh by the pixels in the box: split where most of the image is
-        let n = 0;
-        for (const b of box) n += counts[b] as number;
-        const range = (hi - lo) * Math.sqrt(n);
+        const range = (hi - lo) * weight;
         if (range > bestRange) {
           bestRange = range;
           best = k;
