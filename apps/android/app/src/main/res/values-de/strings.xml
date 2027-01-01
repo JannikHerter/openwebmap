@@ -1441,6 +1441,7 @@
     <string name="causeObstruction">Hindernis</string>
     <string name="causeWeather">Wetter</string>
     <string name="arriveAround">Ankunft %1$s</string>
+    <string name="deviceTime">%1$s Gerätezeit</string>
     <string name="localTime">%1$s Ortszeit</string>
     <string name="navLocalTime">%1$s Ortszeit</string>
     <string name="localTimeLabel">Ortszeit</string>

@@ -45,7 +45,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.LayerState
 import org.openwebmap.app.core.model.isOldReading
-import org.openwebmap.app.core.model.newestReading
+import org.openwebmap.app.core.model.latestAirTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.AlertDialog
 import androidx.compose.ui.draw.alpha
@@ -238,9 +238,10 @@ internal fun AirScale(air: AirUi, view: BBox?) {
             }
         }
         val muted = MaterialTheme.colorScheme.onSurfaceVariant
-        val latest = newestReading(visible)?.let(::epochMs)?.let {
-            val zone = if (indexed) null else visible.first().let { s -> zoneAt(LngLat(s.lon, s.lat)) }
-            " · " + stringResource(R.string.airLatest, localDateTime(context, it, DateUtils.FORMAT_SHOW_TIME, zone))
+        val latest = latestAirTime(visible)?.let { (at, zone) ->
+            val time = localDateTime(context, at, DateUtils.FORMAT_SHOW_TIME, zone)
+            val clock = if (zone == null) stringResource(R.string.deviceTime, time) else time
+            " · " + stringResource(R.string.airLatest, clock)
         }.orEmpty()
         Text(stringResource(R.string.airHourlyNote) + latest, style = MaterialTheme.typography.labelSmall, color = muted)
         if (visible.any { isOldReading(it, air.atMs) }) {

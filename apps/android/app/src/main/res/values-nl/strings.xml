@@ -1441,6 +1441,7 @@
     <string name="causeObstruction">Obstakel</string>
     <string name="causeWeather">Weer</string>
     <string name="arriveAround">aankomst %1$s</string>
+    <string name="deviceTime">%1$s op je apparaat</string>
     <string name="localTime">%1$s plaatselijke tijd</string>
     <string name="navLocalTime">%1$s lokaal</string>
     <string name="localTimeLabel">plaatselijke tijd</string>

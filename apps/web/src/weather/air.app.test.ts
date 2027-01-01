@@ -1,7 +1,7 @@
 // @vitest-environment page
 import type { AirQualityResponse, AirStation, AirStationsResponse } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
-import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
+import { formatDateTimeAt, formatTime, formatTimeAt } from "../lib/format.ts";
 import { act, button, click, openApp, press, screen, tick, waitFor } from "../test/app.tsx";
 
 const station = (
@@ -240,6 +240,42 @@ test("a national reading links the publisher and licence, and the map links the 
     "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
   );
 });
+
+test.each([false, true])(
+  "latest visible air reading across the Channel (readings tied: %s)",
+  async (tied) => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    const measuredAt = "2026-12-30T10:00:00.000Z";
+    const london = { ...station("gb", "London Bloomsbury", -0.125, 51.522, 1), measuredAt };
+    const { map, $ } = await openApp("/#map=7/51/0.8", {
+      now: "2026-12-30T11:00:00Z",
+      routes: {
+        "/api/places/v1/air/stations": {
+          stations: [
+            {
+              ...station("fr", "Calais", 1.86, 50.95, 0),
+              measuredAt: tied ? measuredAt : "2026-12-30T09:00:00.000Z",
+            },
+            london,
+            // Newer, but outside the view.
+            { ...station("de", "Köln", 6.96, 50.94, 2), measuredAt: "2026-12-30T11:00:00.000Z" },
+          ],
+        },
+      },
+    });
+    await click(button("Map layers"));
+    await click(button("Air quality"));
+    await waitFor(() => expect(map.data("owm-air")).toHaveLength(3));
+    await press("Escape");
+    map.features = [{ ...map.data("owm-air")[1], layer: { id: "owm-air-stations" } }];
+    await act(async () => map.pointer("click", [london.lon, london.lat]));
+    const at = Date.parse(measuredAt);
+    const clock = formatTimeAt(at, "Europe/London");
+    expect($(".air-popup")?.textContent).toContain(`Measured ${clock}`);
+    const latest = tied ? `${formatTime(at)} your time` : clock;
+    expect($(".air-legend")?.textContent).toContain(`Latest reading ${latest}`);
+  },
+);
 
 test("an indicative PM2.5 sensor has its own key, hourly value and contributor, never an index", async () => {
   const sensor = {
