@@ -27,9 +27,13 @@ fn snap(shape: &[LngLat], p: LngLat, last_m: Option<f64>, heading: Option<f64>, 
     let stops: Vec<_> = stops.iter().copied().map(Some).collect();
     let route = route(shape.to_vec(), vec![]);
     match last_m {
-        Some(m) => route.snap(p, m, 50.0, heading, &stops, 0).unwrap(),
-        None => route.first(p, 50.0, 0.0, heading).unwrap().0,
+        Some(m) => route.snap(&car(p, m, heading), &stops, 0).unwrap().0,
+        None => route.first(p, 50.0, 0.0, heading, 0.0).unwrap().0,
     }
+}
+
+fn car(at: LngLat, last_m: f64, heading: Option<f64>) -> Car {
+    Car { at, accuracy_m: 0.0, heading, last_m, max_m: 50.0 }
 }
 
 /// Where the last of these positions along the road is on the route.
@@ -70,7 +74,7 @@ fn a_position_stays_on_its_part_of_a_route_that_passes_itself() {
 /// 3 km out and back on one road, to a door 10 m short of the start.
 fn first(p: LngLat, accuracy_m: f64, heading: Option<f64>) -> (f64, bool) {
     let route = route(road(&[0.0, 3000.0, -10.0]), vec![]);
-    let (snap, sure) = route.first(p, 50.0, accuracy_m, heading).unwrap();
+    let (snap, sure) = route.first(p, 50.0, accuracy_m, heading, 0.0).unwrap();
     (snap.along_m, sure)
 }
 
@@ -101,7 +105,7 @@ fn the_first_position_is_the_nearest_spot_where_only_one_part_fits_and_off_the_r
     let shape = vec![at(0.0, 0.0), at(3000.0, 0.0), at(3000.0, 40.0), at(0.0, 40.0)];
     let route = route(shape, vec![]);
     for (north_m, accuracy_m) in [(35.0, 8.0), (900.0, 2000.0)] {
-        let (snap, sure) = route.first(at(1000.0, north_m), 50.0, accuracy_m, None).unwrap();
+        let (snap, sure) = route.first(at(1000.0, north_m), 50.0, accuracy_m, None, 0.0).unwrap();
         assert_eq!((snap.index, sure), (2, true));
     }
 }
@@ -176,10 +180,10 @@ fn a_stop_already_reached_does_not_hold_the_position_back() {
     let route = route(road(&[0.0, 1000.0]), vec![]);
     let snap = |reached| {
         let stops = [Some(200.0), Some(223.0)];
-        route.snap(at(260.0, 15.0), 200.0, 50.0, None, &stops, reached).unwrap().along_m
+        route.snap(&car(at(250.0, 15.0), 200.0, None), &stops, reached).unwrap().0.along_m
     };
     near(snap(1), 211.5);
-    near(snap(2), 260.0);
+    near(snap(2), 250.0);
 }
 
 #[test]
@@ -203,7 +207,7 @@ fn starting_a_loop_backwards_does_not_pass_its_stop() {
 fn a_car_that_drives_away_from_its_stop_is_not_matched_beyond_it_on_the_way_back() {
     let snap = |shape: &[LngLat], p, last_m, heading, stop_m, reached| {
         let route = route(shape.to_vec(), vec![]);
-        route.snap(p, last_m, 50.0, heading, &[Some(stop_m)], reached).unwrap()
+        route.snap(&car(p, last_m, heading), &[Some(stop_m)], reached).unwrap().0
     };
     // a new route: 200 m to the stop and back past where it was asked for
     let turn = road(&[0.0, 200.0, -3000.0]);
@@ -219,6 +223,91 @@ fn a_car_that_drives_away_from_its_stop_is_not_matched_beyond_it_on_the_way_back
     near(snap(&divided, at(240.0, 15.0), 250.0, WEST, 400.0, 0).along_m, 240.0);
     // a stop passed in a gap between two positions, on a road straight on
     near(snap(&road(&[0.0, 1000.0]), at(300.0, 0.0), 100.0, EAST, 200.0, 0).along_m, 300.0);
+}
+
+#[test]
+fn after_a_gap_of_kilometres_it_is_not_beyond_a_stop_ahead_unless_the_car_drives_back() {
+    // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+    let shape = vec![at(0.0, 0.0), at(12_000.0, 0.0), at(12_000.0, 3.0), at(0.0, 3.0)];
+    let route = route(shape, vec![]);
+    let after = |p, heading, last_m, stops: &[f64], reached| {
+        let stops: Vec<_> = stops.iter().copied().map(Some).collect();
+        let (snap, sure) =
+            route.snap(&Car { accuracy_m: 8.0, ..car(p, last_m, heading) }, &stops, reached).unwrap();
+        (snap.along_m, sure)
+    };
+    #[track_caller]
+    fn about((along_m, _): (f64, bool), expected: f64) {
+        assert!((along_m - expected).abs() < 5.0, "{along_m} is not {expected}");
+    }
+    let one = [12_000.0];
+    // no position for 3 km; GPS puts the car nearer to the way back
+    about(after(at(10_000.0, 4.0), None, 7000.0, &one, 0), 10_000.0);
+    about(after(at(10_000.0, 4.0), EAST, 7000.0, &one, 0), 10_000.0);
+    // it was at the stop meanwhile
+    about(after(at(10_000.0, -1.0), WEST, 7000.0, &one, 0), 14_003.0);
+    // on the way back from the stop it goes on there, though the way out is nearer
+    about(after(at(6000.0, -1.0), None, 14_003.0, &one, 1), 18_003.0);
+    // turned back before the stop, past where the signal was lost: not beyond the stop
+    assert!(after(at(4000.0, 4.0), WEST, 7000.0, &one, 0).0 < 12_000.0);
+    // the last position was at a stop before that one
+    let both = |p, heading| after(p, heading, 7000.0, &[7000.0, 12_000.0], 1);
+    about(both(at(10_000.0, -1.0), WEST), 14_003.0);
+    // a guess without a direction along the road (a bend), but not where only one part fits
+    assert!(!both(at(10_000.0, 0.0), None).1);
+    assert!(!both(at(10_000.0, 0.0), Some(0.0)).1);
+    assert!(both(at(12_000.0, 0.0), None).1);
+}
+
+#[test]
+fn it_does_not_go_back_to_a_street_the_route_used_before_a_stop_it_has_reached() {
+    // 3 km east, 500 m north and back west to the stop, then on north
+    let shape = [(0.0, 0.0), (3000.0, 0.0), (3000.0, 500.0), (1000.0, 500.0), (1000.0, 4000.0)]
+        .map(|(x, y)| at(x, y));
+    let route = route(shape.to_vec(), vec![]);
+    let stop = route.line.metres[3];
+    let snap =
+        |p, last_m, heading, reached| route.snap(&car(p, last_m, heading), &[Some(stop)], reached).unwrap().0;
+    // a wrong turn after the stop, onto the street of the way there
+    let wrong = |reached| snap(at(700.0, 0.0), stop + 200.0, EAST, reached);
+    // off the route, for a new one to what is still ahead
+    assert!(wrong(1).distance_m > 50.0);
+    assert!(wrong(1).along_m > stop - 100.0);
+    // (without a stop in between it is a way back like any other)
+    near(wrong(0).along_m, 700.0);
+    // nor little by little: turned round after it, and back the way it came
+    let mut last = snap(at(1000.0, 520.0), stop, Some(0.0), 1);
+    for x in (1020..=1200).step_by(20) {
+        last = snap(at(f64::from(x), 500.0), last.along_m, EAST, 1);
+    }
+    near(last.distance_m, 200.0);
+    // (at the stop, but on the way on from it: what comes next isn't the stop)
+    assert_eq!(last.index, 3);
+}
+
+#[test]
+fn a_stop_visited_without_a_position_counts_once_the_car_drives_back() {
+    let bakery = || {
+        let legs = vec![maneuver(0, None), maneuver(1, Some(1)), maneuver(1, None), maneuver(2, None)];
+        trip(&[0.0, 12_000.0, -10.0], legs, &[0.0, 12_000.0, -10.0])
+    };
+    let left = |d: &Drive| d.on.progress.unwrap().left_m;
+    let precise = |d: &mut Drive, metres: &[f64]| -> Vec<Event> {
+        let fix = |&m| Fix { accuracy_m: 8.0, ..fix(at(m, 0.0)) };
+        metres.iter().flat_map(|m| d.moved_to(fix(m), false, FULL)).collect()
+    };
+    let mut d = bakery();
+    assert!(!precise(&mut d, &[0.0, 20.0, 40.0, 9000.0]).contains(&Event::Stop(1)));
+    // it may still be on the way out
+    near(left(&d), 15_010.0);
+    let said = precise(&mut d, &[8980.0, 8960.0]);
+    near(left(&d), 8970.0);
+    assert_eq!(said.iter().filter(|&&e| e == Event::Stop(1)).count(), 1);
+    // with few positions the car goes on from the stop it was at
+    let mut d = bakery();
+    let said = precise(&mut d, &[9800.0, 9820.0, 12_000.0, 11_700.0, 11_680.0]);
+    near(left(&d), 11_690.0);
+    assert_eq!(said.iter().filter(|&&e| e == Event::Stop(1)).count(), 1);
 }
 
 #[test]

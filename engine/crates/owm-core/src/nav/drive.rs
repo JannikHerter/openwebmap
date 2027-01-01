@@ -2,7 +2,7 @@
 
 use super::other::{avoids, can_still_follow, rest, saving_s};
 use super::reports::{self, Report};
-use super::route::{Route, point, reach_m};
+use super::route::{Car, Route, point, reach_m};
 use super::{OFF_ROUTE_M, STOP_REACHED_M};
 use crate::geo::{Line, LngLat, Snap, angle_between, bearing_deg, distance_m};
 use crate::wire::{Reader, Writer};
@@ -268,8 +268,12 @@ impl OnRoute {
         }
         let heading = fix.heading().or(self.moved.and_then(|(_, heading)| heading));
         let (snap, sure) = match self.last_m {
-            None => self.route.first(fix.at, OFF_ROUTE_M, fix.accuracy_m, heading)?,
-            Some(m) => (self.route.snap(fix.at, m, OFF_ROUTE_M, heading, &self.stops, self.reached)?, true),
+            None => self.route.first(fix.at, OFF_ROUTE_M, fix.accuracy_m, heading, 0.0)?,
+            Some(last_m) => {
+                let (at, accuracy_m) = (fix.at, fix.accuracy_m);
+                let car = Car { at, accuracy_m, heading, last_m, max_m: OFF_ROUTE_M };
+                self.route.snap(&car, &self.stops, self.reached)?
+            }
         };
         if snap.distance_m <= OFF_ROUTE_M && precise && sure {
             self.last_m = Some(snap.along_m);

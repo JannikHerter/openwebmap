@@ -38,6 +38,18 @@ pub struct Maneuver {
     pub early: bool,
 }
 
+/// A position, and what is known of the car.
+pub struct Car {
+    pub at: LngLat,
+    pub accuracy_m: f64,
+    /// The way it moves.
+    pub heading: Option<f64>,
+    /// Its last known spot along the route.
+    pub last_m: f64,
+    /// Further from the route it is off it.
+    pub max_m: f64,
+}
+
 pub struct Route {
     pub line: Line,
     pub maneuvers: Vec<Maneuver>,
@@ -79,12 +91,16 @@ impl Route {
     /// error) it is the first one: a route asked from where the car is begins at the car. Beyond the
     /// route's start (a trip opened again on the way back) it is the first one the car drives along,
     /// and unsure as long as there is none (standing, or still turning into the road).
+    ///
+    /// After a gap in the positions (`snap`) the same goes for the parts from `from_m` on, before
+    /// those behind it.
     pub fn first(
         &self,
         p: LngLat,
         max_m: f64,
         accuracy_m: f64,
         heading: Option<f64>,
+        from_m: f64,
     ) -> Option<(Snap, bool)> {
         let nearest = self.line.nearest(p, 0.0, f64::INFINITY)?;
         // off the route (also kilometres, from a cell tower): nothing to choose from
@@ -95,8 +111,9 @@ impl Route {
         let Line { shape, metres, .. } = &self.line;
         let flat = Flat::around(p);
         // the nearest spot of each part that is so close, up to where the route leaves again
-        let mut first: Option<Snap> = None;
-        let mut driven: Option<Snap> = None;
+        // (the first of those from `from_m` on, and of those behind it)
+        let mut first: [Option<Snap>; 2] = [None; 2];
+        let mut driven: [Option<Snap>; 2] = [None; 2];
         let mut parts = 0;
         let mut part: Option<Snap> = None;
         for i in 0..shape.len() - 1 {
@@ -110,13 +127,14 @@ impl Route {
             if let Some(s) = part.filter(|_| leaves) {
                 let way = bearing_deg(shape[s.index], shape[s.index + 1]);
                 let along = heading.is_some_and(|h| angle_between(way, h) <= WITH_DEG);
-                driven = driven.or(along.then_some(s));
-                first = first.or(part);
+                let behind = usize::from(s.along_m < from_m);
+                driven[behind] = driven[behind].or(along.then_some(s));
+                first[behind] = first[behind].or(part);
                 parts += 1;
                 part = None;
             }
         }
-        let first = first.unwrap_or(nearest);
+        let (first, driven) = (first[0].or(first[1]).unwrap_or(nearest), driven[0].or(driven[1]));
         if parts < 2 || first.along_m <= max_m {
             return Some((first, true));
         }
@@ -125,7 +143,9 @@ impl Route {
 
     /// Where a position is on the route, looking only near the last known spot along it, so that a
     /// route that passes near itself (out and back, a loop) doesn't make the position jump to the
-    /// other part. Falls back to the whole route when nothing near fits (after a long gap).
+    /// other part. Falls back to the whole route when nothing near fits (after a long gap): to the
+    /// first part ahead, or the one the car drives along. Says whether it is sure, as `first`: if not,
+    /// ask again from the same last spot with the next position.
     ///
     /// `stops`: where along the route the trip's stops are. Only within a stop's reach (where the
     /// route may turn back, and the stop counts as reached anyway) does the direction count, and
@@ -134,40 +154,30 @@ impl Route {
     /// (and gets a new route to the stop), not on the way back beyond the stop.
     ///
     /// Nor does it jump from before a stop that isn't reached to the way back beyond it (`comes_back`).
-    pub fn snap(
-        &self,
-        p: LngLat,
-        last_m: f64,
-        max_m: f64,
-        heading: Option<f64>,
-        stops: &[Option<f64>],
-        reached: usize,
-    ) -> Option<Snap> {
+    pub fn snap(&self, car: &Car, stops: &[Option<f64>], reached: usize) -> Option<(Snap, bool)> {
+        let last_m = car.last_m;
         let known: Vec<f64> = stops.iter().flatten().copied().collect();
         let behind = stops.iter().take(reached).flatten().count();
+        let reached_m = if behind > 0 { known[behind - 1] } else { 0.0 };
         // of two stops close together, the later one whose reach the car is in
         let at = (0..known.len()).rev().find(|&i| {
             let before = if i > 0 { known[i - 1] } else { 0.0 };
             last_m >= known[i] - reach_m(known[i], before, STOP_REACHED_M)
                 && last_m <= known[i] + STOP_REACHED_M
         });
-        // … and then only up to the next stop ahead: the way back beyond a later stop on the same
-        // road is no turn at this one (that stop would be passed unvisited)
-        let until_m = at
-            .and_then(|i| {
-                let next = known[(i + 1).max(behind)..].iter().find(|&&stop| stop > last_m)?;
-                Some(next - reach_m(*next, known[i], STOP_REACHED_M))
-            })
-            .unwrap_or(f64::INFINITY);
-        if at.is_some() {
-            return self.search(p, last_m, max_m, true, heading, until_m);
+        if let Some(i) = at {
+            // … and then only up to the next stop ahead: the way back beyond a later stop on the
+            // same road is no turn at this one (that stop would be passed unvisited)
+            let next = known[(i + 1).max(behind)..].iter().copied().find(|&stop| stop > last_m);
+            let until_m = next.map(|next| next - reach_m(next, known[i], STOP_REACHED_M));
+            return self.search(car, reached_m, true, until_m.unwrap_or(f64::INFINITY), next);
         }
-        let best = self.search(p, last_m, max_m, false, None, until_m)?;
+        let (best, sure) = self.search(car, reached_m, false, f64::INFINITY, None)?;
         match stops.iter().skip(reached).flatten().find(|&&stop| stop > last_m) {
-            Some(&stop) if self.comes_back(last_m, stop, &best, heading) => {
-                self.search(p, last_m, max_m, false, None, last_m.max(stop - STOP_REACHED_M))
+            Some(&stop) if self.comes_back(last_m, stop, &best, car.heading) => {
+                self.search(car, reached_m, false, last_m.max(stop - STOP_REACHED_M), None)
             }
-            _ => Some(best),
+            _ => Some((best, sure)),
         }
     }
 
@@ -197,22 +207,25 @@ impl Route {
         back.is_some_and(|back| to.along_m >= back.along_m - near_m)
     }
 
-    /// The best spot around the last one and up to `until_m`, or else on the whole line.
+    /// The best spot around the last one and up to `until_m`, or else on the whole line. Not back
+    /// before `reached_m`, a stop the car has reached. `next`: the stop that `until_m` is for.
     fn search(
         &self,
-        p: LngLat,
-        last_m: f64,
-        max_m: f64,
+        car: &Car,
+        reached_m: f64,
         near_stop: bool,
-        heading: Option<f64>,
         until_m: f64,
-    ) -> Option<Snap> {
+        next: Option<f64>,
+    ) -> Option<(Snap, bool)> {
+        let &Car { at: p, last_m, max_m, .. } = car;
+        let heading = car.heading.filter(|_| near_stop);
         // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
         // stop is behind on the way out, not beyond the stop on the way back
         let back_weight = if near_stop { BACK_WEIGHT } else { ALONG_WEIGHT };
 
         let flat = Flat::around(p);
-        let from_m = last_m - SNAP_BACK_M;
+        // (the stop may lie a little ahead: reached from 40 m before it)
+        let from_m = (last_m - SNAP_BACK_M).max(reached_m.min(last_m));
         let to_m = (last_m + SNAP_AHEAD_M).min(until_m);
         let Line { shape, metres, .. } = &self.line;
         let mut best: Option<Snap> = None;
@@ -238,7 +251,8 @@ impl Route {
             // only the part of the stretch inside the window along the route
             let low = ((from_m - along) / whole).max(0.0);
             let high = ((to_m - along) / whole).min(1.0);
-            if low > high {
+            // (nor one that only ends where the window begins: the next one begins there)
+            if low > high || (low >= 1.0 - 1e-9 && length != 0.0) {
                 continue;
             }
             let (t, at, distance_m) = closest((ax, ay), (bx, by), low, high);
@@ -256,13 +270,17 @@ impl Route {
             }
         }
         if best.is_some_and(|b| b.distance_m <= max_m) {
-            return best;
+            return best.map(|best| (best, true));
         }
-        // nothing near in the window: the whole line, but near a stop not beyond the next one's
-        // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-        // never got to)
-        let anywhere = self.line.nearest(p, 0.0, f64::INFINITY)?;
-        Some(if anywhere.along_m > until_m { best.unwrap_or(anywhere) } else { anywhere })
+        // nothing near in the window: the whole line, but near a stop not beyond the next one when
+        // the route comes back from it (a car turned round early, after a gap, is off the route then,
+        // not past a stop it never got to); nor before a stop it has reached: on a street the route
+        // used on the way there, the car is off the route
+        let (anywhere, sure) = self.first(p, max_m, car.accuracy_m, car.heading, from_m)?;
+        let fits = anywhere.along_m >= reached_m
+            && (anywhere.along_m <= until_m
+                || next.is_some_and(|stop| !self.comes_back(last_m, stop, &anywhere, car.heading)));
+        Some(best.filter(|_| !fits).map_or((anywhere, sure), |best| (best, true)))
     }
 
     /// Where along the route each stop on the way is: the end of each leg but the last, if the
