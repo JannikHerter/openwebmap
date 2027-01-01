@@ -175,6 +175,10 @@ pub trait Index {
     /// a house's number as `text::norm_housenumber` writes it
     fn house_number(&self, i: u64) -> Answer<Option<String>>;
 
+    /// whether it can say which documents of an area have a tag, without words to look for
+    fn lists(&self, _: &TagFilter) -> bool {
+        true
+    }
     /// the first `k` documents that fit. An index that only knows the best known ones of a word
     /// may leave out others, and says so (`First::all`).
     fn first_k(&self, ask: &Ask, k: usize) -> Answer<First>;

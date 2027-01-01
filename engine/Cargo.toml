@@ -4,6 +4,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "tools/*"]
+# (search-pack needs the geocoder and its tantivy and has its own lock file, search-module builds a module)
+exclude = ["tools/search-pack", "tools/search-module"]
 
 [workspace.package]
 version = "0.1.0"
