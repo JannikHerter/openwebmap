@@ -43,6 +43,7 @@ const sky: SkyTable = {
   trees: kinds,
   bounds: [5, 50, 10, 53],
   credit: "",
+  credits: [],
 };
 const day = (iso: string) => Date.parse(iso);
 const hours = (o: ReturnType<typeof sunOutside>) =>

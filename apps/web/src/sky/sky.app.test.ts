@@ -27,7 +27,11 @@ const SKY = {
   trees: TWO,
   tiles: "sky-1a2b3c4d.pmtiles",
   bounds: [5.8, 50.3, 9.5, 52.6],
-  credit: "Geobasis NRW (dl-de/zero-2-0)",
+  credit: "Geobasis NRW (dl-de/zero-2-0); Elsewhere (CC BY 4.0)",
+  credits: [
+    { text: "Geobasis NRW (dl-de/zero-2-0)", tiles: ["266/169"] },
+    { text: "Elsewhere (CC BY 4.0)", tiles: ["269/170"] },
+  ],
 };
 const AT = "/#map=16/51.96/7.63";
 const LAYERS = ["owm-sky-middle", "owm-sky-sides"];
@@ -82,6 +86,7 @@ test("sun and shade on the streets, now and later", async () => {
       "For a sky without clouds. Streets without a line: not known.",
     );
     expect(bar.querySelector("a")?.href).toBe("https://www.govdata.de/dl-de/zero-2-0");
+    expect(bar.textContent).not.toContain("Elsewhere");
 
     // eight hours later the sun is down: no colours, and no legend for them
     const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Time for sun and shade" });
@@ -96,8 +101,14 @@ test("sun and shade on the streets, now and later", async () => {
     // away from the data it says so, and further out why there are no lines
     await act(async () => app.map.jumpTo({ center: [13.4, 52.5], zoom: 16 }));
     expect(bar.textContent).toContain("No data for this area yet.");
+    expect(bar.textContent).not.toContain("Heights");
+    // also inside the bounds, where no state has streets
+    await act(async () => app.map.jumpTo({ center: [8.7, 51.95], zoom: 16 }));
+    expect(bar.textContent).toContain("No data for this area yet.");
+    expect(bar.textContent).not.toContain("Heights");
     await act(async () => app.map.jumpTo({ center: [7.6, 52], zoom: 11 }));
     expect(bar.textContent).toContain("Zoom in to see this layer.");
+    expect(bar.textContent).not.toContain("Heights");
 
     await click(button("Sun and shade"));
     await waitFor(() => expect(app.map.getSource("owm-sky")).toBeUndefined());
