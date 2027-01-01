@@ -1770,7 +1770,7 @@ fn a_postcode_with_a_place_around_it() {
         place(cc, id, &format!(r#""osm_key":"place","osm_value":"postcode","categories":["osm.place.postcode"],"address_type":"other","importance":0.0,"name":{{"name":"{name}"}},"address":{{"city":"{city}"}}"#), at)
     };
     let town = |cc, id, name: &str, value: &str, rest: &str| {
-        place(cc, id, &format!(r#""osm_key":"place","osm_value":"{value}","categories":["osm.place.{value}"],"address_type":"city","importance":0.3,"name":{{"name":"{name}"}}"#), rest)
+        place(cc, id, &format!(r#""osm_key":"place","osm_value":"{value}","categories":["osm.place.{value}"],"address_type":"city","importance":0.6,"name":{{"name":"{name}"}}"#), rest)
     };
     let house = |cc, id, hn: &str, street: &str, rest: &str| {
         place(cc, id, &format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}","city":"{street}"}}"#), rest)
@@ -1780,6 +1780,7 @@ fn a_postcode_with_a_place_around_it() {
         vec![
             // a municipality with many postcodes, and one of them in it
             town("dk", 1, "Vejle Kommune", "municipality", r#""centroid":[9.4,55.75],"bbox":[9.1,55.9,9.7,55.6]"#),
+            postcode("at", 9, "7321", "Unterfrauenhaid", r#""centroid":[16.5,47.57]"#),
             postcode("dk", 2, "7321", "Gadbjerg", r#""centroid":[9.3,55.77]"#),
             postcode("dk", 3, "9990", "Skagen", r#""centroid":[10.6,57.7]"#),
             // a village that has the postcode of the next one
@@ -1787,6 +1788,7 @@ fn a_postcode_with_a_place_around_it() {
             postcode("fr", 5, "35750", "Iffendic", r#""centroid":[-2.05,48.12]"#),
             // a house whose number is half of its postcode, which another village has
             house("cz", 6, "11", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.55]"#),
+            house("cz", 8, "1329", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.56]"#),
             postcode("cz", 7, "294 11", "Žďár", r#""centroid":[15.05,50.54]"#),
         ],
     );
@@ -1796,6 +1798,8 @@ fn a_postcode_with_a_place_around_it() {
     assert_eq!(found("35750 Saint-Gonlay")[0], 4);
     assert_eq!(found("294 11 Loukov")[0], 7);
     assert_eq!(found("Loukov 11, 294 11")[0], 6);
+    // (1329 could be a postcode as well)
+    assert_eq!(found("Loukov 1329, 294 11")[0], 8);
 }
 
 /// The street is "St. Lorenzen", its houses say "Sankt Lorenzen": the house typed comes first either way.
@@ -1822,6 +1826,15 @@ fn a_house_before_its_street_in_other_words() {
     assert_eq!(first("St. Lorenzen 71, Lesachtal"), 2);
     assert_eq!(first("Sankt Lorenzen 71, Lesachtal"), 2);
     assert_eq!(first("St. Lorenzen, Lesachtal"), 1);
+}
+
+/// A corridor in a shopping centre with the address of the centre: it is shown as that address, with its street.
+#[test]
+fn a_corridor_is_a_house_number() {
+    let corridor = r#"{"type":"Place","content":[{"object_type":"W","object_id":1,"osm_key":"highway","osm_value":"corridor","categories":["osm.highway.corridor"],"address_type":"house","importance":0.00001,"housenumber":"18","address":{"street":"Pobreška cesta","city":"Maribor"},"postcode":"2000","country_code":"si","centroid":[15.652,46.553]}]}"#;
+    let (_dir, e) = index_of("corridor", vec![corridor.to_string()]);
+    let p = first(&e, "q=Pobreska+cesta+18+Maribor", false);
+    assert_eq!((p["street"].as_str(), p["housenumber"].as_str()), (Some("Pobreška cesta"), Some("18")), "{p}");
 }
 
 /// Houses whose street OSM has no way for become a hidden street, made from the address of

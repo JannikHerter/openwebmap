@@ -755,7 +755,9 @@ impl<'a> Parser<'a> {
         // lookups, like in Photon); plain houses stay house numbers only
         let poi = !named
             && p.housenumber.is_some()
-            && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr");
+            && !matches!(p.key.as_str(), "building" | "place" | "entrance" | "addr")
+            // (a corridor in a building is no place of its own, but may have the building's address)
+            && !(p.key == "highway" && p.value == "corridor");
         let facility = facilities::id(&p.osm, &p.key, &p.value);
         if let Some(fid) = facility {
             self.out.facilities.push((fid, id, facilities::public(&p.value, &p.extra)));
