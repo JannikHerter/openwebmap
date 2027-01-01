@@ -44,6 +44,7 @@ suffix=""
 patches+=(nigiri-starts)
 # (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near)
 patches+=(nigiri-bounds nigiri-near)
+patches+=(nigiri.strategy motis.strategy)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;

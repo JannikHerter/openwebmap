@@ -17,6 +17,7 @@ import {
   withoutSteps,
 } from "../src/plan.ts";
 import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
+import type { ChancesOf } from "../src/strategy/chances.ts";
 import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
@@ -316,7 +317,16 @@ describe("plan", () => {
       fromStop: 700,
       post: 7,
       access: ["WALK", "WALK"],
-      closed: true,
+      closed: { byBike: "open", onFoot: "closed" },
+    },
+    {
+      long: "the suggested bikes closed",
+      toStop: 700,
+      pre: 7,
+      fromStop: 700,
+      post: 7,
+      access: ["WALK", "WALK"],
+      closed: { byBike: "closed", onFoot: "open" },
     },
     { long: "neither", toStop: 700, pre: 7, fromStop: 700, post: 7, access: ["BIKE", "BIKE"] },
     { long: "the first", toStop: 1000, pre: 13, fromStop: 700, post: 7, access: ["WALK", "BIKE"] },
@@ -343,7 +353,7 @@ describe("plan", () => {
           const trips = ["open", "closed"].flatMap((tripId) =>
             itineraries.map((it) => ({
               ...it,
-              recommended: tripId === (a.mode === "BIKE" ? "open" : "closed"),
+              recommended: tripId === (a.mode === "BIKE" ? c.closed.byBike : c.closed.onFoot),
               legs: it.legs.map((l) => (l.mode === "BUS" ? { ...l, tripId } : l)),
             })),
           );
@@ -373,11 +383,13 @@ describe("plan", () => {
         start: side("s1", c.pre),
         dest: side("s2", c.post),
       });
+      const chances = new Map<string, ChancesOf>();
       const res = await plan(
         {
           motis: motis.asMotis(),
           valhalla,
           rental,
+          chances,
           maxPrePostS: 2700,
           maxDirectS: 7200,
           ...(c.closed && {
@@ -394,9 +406,16 @@ describe("plan", () => {
           postTransitModes: "WALK,RENTAL",
           directModes: "WALK,RENTAL",
           numItineraries: "1",
+          chances: "true",
         }),
       );
       if (c.closed) {
+        // the chances go by the order of these trips, not of a plan before the closed rides went
+        const of = chances.get(res.chancesId as string);
+        expect(chances.size).toBe(1);
+        expect(of?.trips.map((t) => t.minutes * 60)).toEqual(
+          res.itineraries.map((i) => i.duration),
+        );
         expect(res.nextPageCursor).toBe(`LATER|${T0 / 1000 + 1800}`);
         expect(res.itineraries.filter((it) => it.recommended)).toHaveLength(1);
         expect(res.itineraries).toHaveLength(2);
