@@ -26,7 +26,7 @@ index 683b687..499138b 100644
          directededge.set_named(names.size() > 0);
  
          // Speed assignment
-+        const uint32_t limit = LearnedSpeeds::Limit(directededge, e_offset.speed_limit());
++        const uint32_t limit = LearnedSpeeds::Limit(directededge, e_offset.speed_limit(), density);
          speed_assigner.UpdateSpeed(directededge, density, infer_turn_channels, end_node_code,
                                     end_node_state_code, e_offset.speed_limit());
 +        LearnedSpeeds::Get().Apply(directededge, e_offset.wayid(), limit);
@@ -38,7 +38,7 @@ new file mode 100644
 index 0000000..423ca50
 --- /dev/null
 +++ b/src/mjolnir/learned_speeds.h
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,92 @@
 +#pragma once
 +
 +#include <algorithm>
@@ -71,12 +71,14 @@ index 0000000..423ca50
 +
 +  /**
 +   * The tagged limit in the edge's direction. To be asked before the speed assigner overwrites it.
-+   * 0 where the road has none ("maxspeed=none"): that hides a limit of one direction.
++   * 0 where the road has none ("maxspeed=none"): that hides a limit of one direction. Also 0 in a town
++   * (the density the speed assigner tells them by) where none is tagged: it is 50 there.
 +   */
-+  static uint32_t Limit(const baldr::DirectedEdge& edge, const uint32_t speed_limit) {
-+    if (speed_limit == baldr::kUnlimitedSpeedLimit)
++  static uint32_t Limit(const baldr::DirectedEdge& edge, const uint32_t speed_limit, const uint32_t density) {
++    const bool tagged = edge.speed_type() == baldr::SpeedType::kTagged;
++    if (speed_limit == baldr::kUnlimitedSpeedLimit || (!tagged && density > 3))
 +      return 0;
-+    return edge.speed_type() == baldr::SpeedType::kTagged ? edge.speed() : baldr::kMaxAssumedSpeed;
++    return tagged ? edge.speed() : baldr::kMaxAssumedSpeed;
 +  }
 +
 +  /**
