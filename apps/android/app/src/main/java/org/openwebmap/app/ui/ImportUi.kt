@@ -130,8 +130,8 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
                 if (review.read.tooBig) item { Missing(stringResource(R.string.importTooBig)) }
                 if (review.read.damaged) item { Missing(stringResource(R.string.importDamaged)) }
                 item { LookupCard(vm, review) }
-                if (review.lists.isNotEmpty()) {
-                    item { Heading(pluralStringResource(R.plurals.importReady, review.lists.values.sumOf { it.size }, review.lists.values.sumOf { it.size })) }
+                if (review.ready.isNotEmpty()) {
+                    item { Heading(pluralStringResource(R.plurals.importReady, review.ready.size, review.ready.size)) }
                 }
                 for ((list, items) in review.lists) {
                     val key = "list:$list"

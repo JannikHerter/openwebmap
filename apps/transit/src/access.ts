@@ -1,3 +1,4 @@
+import { type Exit, type StationExits, throughExit } from "./exits.ts";
 import type { LatLon } from "./geo.ts";
 import type { Motis, MotisStop, PlanOffset } from "./motis.ts";
 import type { ExpansionTree, Reach } from "./tree.ts";
@@ -9,7 +10,10 @@ export interface StopWalk {
   /** Exact seconds; offsets use whole minutes, rounded up like MOTIS. */
   timeS: number;
   distM: number;
+  /** The stop's place among the walks, or that of its `exit`. */
   reach: Reach;
+  /** The station's exit that the walk leads through, where the publisher says how long that takes. */
+  exit?: Exit;
 }
 
 export interface WalkAccess {
@@ -18,6 +22,8 @@ export interface WalkAccess {
   reverse: boolean;
   tree: ExpansionTree;
   stops: Map<string, StopWalk>;
+  /** The exits the walks were made with. */
+  exits?: StationExits;
 }
 
 /** Whole minutes, rounded up: what MOTIS does with its own street routing results. */
@@ -40,6 +46,8 @@ export async function walkAccess(
   signal?: AbortSignal,
   /** "wheelchair": ways without steps (Valhalla's wheelchair pedestrian type). */
   costing: Extract<Costing, "pedestrian" | "wheelchair"> = "pedestrian",
+  /** Not for a wheelchair: the times count stairs. */
+  exits?: StationExits,
 ): Promise<WalkAccess | undefined> {
   // a stop can't be farther away (crow-fly) than one can walk in that time
   const near = motis.stopsNear(point, maxS * valhalla.walkSpeed, signal);
@@ -52,12 +60,24 @@ export async function walkAccess(
   ]);
   if (!tree) return undefined;
   const out = new Map<string, StopWalk>();
+  // (a station's platforms share its exits)
+  const placedExits = new Map<string, Reach | undefined>();
+  const place = ({ lat, lon }: Exit) => {
+    const key = `${lat},${lon}`;
+    if (!placedExits.has(key)) placedExits.set(key, tree.snap(lat, lon));
+    return placedExits.get(key);
+  };
   for (const stop of stops) {
+    const way = throughExit(place, stop, exits?.get(stop.stopId), reverse, valhalla.walkSpeed);
+    if (way !== "unknown") {
+      if (way && way.timeS <= walkS) out.set(stop.stopId, { stop, ...way });
+      continue;
+    }
     const reach = tree.snap(stop.lat, stop.lon);
     if (!reach || reach.timeS > walkS) continue;
     out.set(stop.stopId, { stop, timeS: reach.timeS, distM: reach.distM, reach });
   }
-  return { point, reverse, tree, stops: out };
+  return { point, reverse, tree, stops: out, ...(exits ? { exits } : {}) };
 }
 
 export function walkOffsets(access: WalkAccess | undefined): PlanOffset[] {

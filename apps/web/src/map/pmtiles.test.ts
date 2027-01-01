@@ -533,7 +533,10 @@ describe("preparing a view", () => {
 });
 
 describe("areas saved from different versions", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const HEADER = "bytes=0-16383";
   const DIRECTORY = "bytes=16384-16388";
@@ -573,14 +576,63 @@ describe("areas saved from different versions", () => {
       new AbortController(),
     );
 
-  setSavedTiles(() => import("../offline/savedTiles.ts"));
+  const available = vi.fn(() => true);
+  const used = vi.fn();
+  setSavedTiles({
+    load: () => import("../offline/savedTiles.ts"),
+    available,
+    used,
+  });
 
   it("draws a tile that only the version the worker didn't pick has", async () => {
     const url = "https://x.org/two-versions.pmtiles";
     saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, DIRECTORY, TILE] });
+    // Disconnected during a refresh: no race, but the saved tile still needs replacing.
+    available.mockReturnValueOnce(false);
     expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
+    expect(used).toHaveBeenCalledWith(url);
     // it may lie outside what the picked version covers
     expect((await read(url)).data).toMatchObject({ bounds: undefined });
+  });
+
+  it.each([16384, 16389])(
+    "uses a whole saved tile when the live read at %i stalls",
+    async (offset) => {
+      vi.useFakeTimers();
+      const url = `https://x.org/stalled-${offset}.pmtiles`;
+      saveAreas(
+        url,
+        { a: [HEADER, DIRECTORY], b: [HEADER, DIRECTORY, TILE] },
+        { b: new Uint8Array([99]) },
+      );
+      vi.stubGlobal("navigator", { onLine: true });
+      const { ready, finish } = holdRange(offset);
+      const result = vi.fn();
+      const tile = read(`${url}/1/1/0`).then(({ data }) => result(data));
+      const request = await ready;
+      await vi.advanceTimersByTimeAsync(999);
+      expect(result).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await tile;
+      expect(result).toHaveBeenCalledWith(new Uint8Array([99]));
+      expect(request.signal?.aborted).toBe(true);
+      finish();
+      expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
+    },
+  );
+
+  it("keeps waiting for a slow live tile when no single saved version has all its parts", async () => {
+    vi.useFakeTimers();
+    const url = "https://x.org/stalled-incomplete.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, TILE] }, { b: new Uint8Array([99]) });
+    vi.stubGlobal("navigator", { onLine: true });
+    const { ready, finish } = holdRange(16389);
+    const tile = read(`${url}/1/1/0`);
+    const request = await ready;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(request.signal?.aborted).toBe(false);
+    finish();
+    expect((await tile).data).toEqual(new Uint8Array([42]));
   });
 
   it("takes a whole tile rather than one left out, whichever version it is in", async () => {

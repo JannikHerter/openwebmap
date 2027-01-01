@@ -93,8 +93,8 @@ data class Prefs(
     /** The chosen one of [vehicles]; null: any of a kind. */
     val vehicle: OwnVehicle? get() = vehicles.chosen(routeOptions, carFuel)
 
-    /** The options a route is asked for with (the step-free setting included). */
-    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+    /** The options a route is asked for with, including the two settings stored separately. */
+    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair, regionalOnly = regionalOnly)
 
     val unmutedMode: VoiceMode get() = if (alertsOnly) VoiceMode.ALERTS_ONLY else VoiceMode.FULL
     val voiceMode: VoiceMode get() = if (voiceMuted) VoiceMode.MUTED else unmutedMode

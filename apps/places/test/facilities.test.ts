@@ -190,3 +190,166 @@ test("the register date limits availability even across failed polls, and the OD
     vi.useRealTimers();
   }
 });
+
+const tap = {
+  ID: "1",
+  DESC_CLASIFICACION: "Fuentes de beber",
+  UBICACION: "ZV",
+  USO: "PERSONAS_Y_MASCOTAS",
+  ESTADO: "OPERATIVO",
+  SISTEMA_COORD: "ETRS89",
+  COORD_GIS_X: "440000",
+  COORD_GIS_Y: "4474000",
+  LONGITUD: -3.70719912,
+  LATITUD: 40.41446049,
+  NOM_VIA: "Plaza",
+  DIRECCION_AUX: "Recinto cerrado/vallado",
+  MODELO: "FUENTE_ACCESIBLE",
+};
+const madridWater = source("madrid-drinking_water");
+const madridWc = source("madrid-toilets");
+const edition = "2026-12-28";
+const wcHeader =
+  "\uFEFFCODIGO ASEO;CODIGO J.M.;DISTRITO;VIAL;DIRECCION;NUMERO;ANT/DES/ESQ. ;COORD UTM ETRS89 X;COORD UTM ETRS89 Y;FECHA PUESTA EN SERVICIO;LATITUD;LONGITUD;NOMBRE;;";
+const wcRow =
+  '020001ASW;1;CENTRO;PARQUE;CENTRAL;;"JUNTO A ""A;B""";440000;4474000;16/01/2017;40.41446049;-3.70719912;PARQUE CENTRAL,;;';
+
+test("Madrid requires human use and a known state, retains outages and checks both positions", () => {
+  const rows = [
+    {},
+    { ESTADO: "CERRADA_TEMPORALMENT" },
+    { ESTADO: "FUERA_DE_SERVICIO" },
+    { LATITUD: null, LONGITUD: null, USO: "PERSONAS", UBICACION: "VP", DIRECCION_AUX: null },
+    { ESTADO: "NUEVO" },
+    { USO: "MASCOTAS" },
+    { USO: "" },
+    { UBICACION: "" },
+    { LATITUD: null },
+    { LATITUD: 40.42 },
+    { COORD_GIS_X: "" },
+    { SISTEMA_COORD: "other" },
+    { FECHA_INSTALACION: "2027-01-01T00:00:00.000" },
+    { DESC_CLASIFICACION: "Ornamental" },
+  ].map((p, i) => ({ ...tap, ID: String(i + 1), ...p }));
+  const sites = parseFacilities(madridWater, JSON.stringify(rows), edition);
+  expect(sites.map((s) => s.report)).toEqual(
+    [true, false, false, true].map((working) => ({ date: edition, working })),
+  );
+  expect(sites[0]).toMatchObject({
+    location: "Plaza · Recinto cerrado/vallado",
+    access: "El acceso puede depender del horario del recinto · Personas y mascotas",
+  });
+  expect(sites[1]?.access).toContain("Cierre temporal");
+  expect(sites[3]?.access).toBe("");
+  expect(sites[3]?.lngLat[0]).toBeCloseTo(tap.LONGITUD, 7);
+  expect(sites[3]?.lngLat[1]).toBeCloseTo(tap.LATITUD, 7);
+});
+
+test("Madrid WC commissioning isn't a service report, and disagreeing coordinates never become pins", () => {
+  const csv = [
+    wcHeader,
+    wcRow,
+    wcRow.replace("440000", "440011"),
+    wcRow.replace("2017", "2027"),
+    wcRow.replace("-3.70719912", ""),
+  ].join("\r\n");
+  const sites = parseFacilities(madridWc, csv, edition);
+  expect(sites).toMatchObject([
+    {
+      id: "facility:madrid-toilets:020001ASW",
+      location: 'PARQUE CENTRAL · JUNTO A "A;B"',
+      access:
+        "Gratuito · Uso temporizado · Diseño universal · Cambiador de bebés · El acceso puede depender del horario del recinto",
+    },
+  ]);
+  expect(sites[0]?.report).toBeUndefined();
+  expect(() => parseFacilities(madridWc, csv.replace("LATITUD", "LAT"), edition)).toThrow(
+    /columns/,
+  );
+  expect(() => parseFacilities(madridWc, csv.slice(0, -1), edition)).toThrow(/CSV row/);
+});
+
+const rights = {
+  license_id: "cc-by",
+  license_url: "https://creativecommons.org/licenses/by/4.0/legalcode.es",
+};
+function catalog(register: typeof madridWc, body: string, last_modified: string) {
+  const id = new URL(register.url).searchParams.get("id");
+  const water = register === madridWater;
+  const resource = water ? id : "300103-3-aseos-publicos-operativos-csv";
+  const url = `https://datos.madrid.es/dataset/${id}/resource/${resource}/download/${water ? "today.json" : "nov.csv"}`;
+  const file = {
+    id: resource,
+    ...rights,
+    state: "active",
+    format: water ? "JSON" : "CSV",
+    url,
+    last_modified,
+    size: Buffer.byteLength(body),
+  };
+  const json = (change: object = {}) =>
+    JSON.stringify({
+      success: true,
+      result: { id, ...rights, resources: [{ id: "history" }, { ...file, ...change }] },
+    });
+  return { url, json };
+}
+
+test("Madrid follows only the matching licensed download on the city portal", () => {
+  const { url, json } = catalog(madridWater, "[]", "2026-12-28T07:00:00.123456");
+  for (const change of [
+    { license_id: "other" },
+    { license_url: "other" },
+    { format: "CSV" },
+    { state: "deleted" },
+    { size: 5_000_001 },
+    { last_modified: "2026-02-31T00:00:00" },
+    { url: url.replace("madrid.es", "example.org") },
+    { url: url.replace("today", "../other") },
+    { url: `${url}?q=1` },
+  ])
+    expect(() => madridWater.resource?.(json(change))).toThrow(/Madrid/);
+});
+
+test("Madrid verifies bytes and expires water and toilets on their own publication schedules", async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    vi.setSystemTime(new Date("2026-12-28T12:00Z"));
+    const water = JSON.stringify([{ ...tap, NOM_VIA: "Río" }]),
+      wc = [wcHeader, wcRow].join("\r\n");
+    const a = catalog(madridWater, water, "2026-12-28T06:00:00.123456");
+    const b = catalog(madridWc, wc, "2026-12-16T08:00:00");
+    const replies = new Map([
+      [madridWater.url, a.json()],
+      [a.url, water],
+      [madridWc.url, b.json()],
+      [b.url, wc],
+    ]);
+    const get = async (url: unknown) =>
+      new Response(replies.get(String(url)), { status: replies.has(String(url)) ? 200 : 503 });
+    const store = new FacilityStore();
+    const near = () => store.nearby([tap.LONGITUD, tap.LATITUD], 1);
+    await store.refresh("test", get);
+    expect(near().map((f) => f.credit)).toEqual([
+      expect.stringMatching(/Ayuntamiento de Madrid .*CC BY 4.0.*2026-12-28/),
+      expect.stringMatching(/Ayuntamiento de Madrid .*CC BY 4.0.*2026-12-16/),
+    ]);
+    expect(store.paris()).toEqual([]);
+    vi.advanceTimersByTime(86400000);
+    replies.set(a.url, JSON.stringify([{ ...tap, NOM_VIA: "changed size" }]));
+    await store.refresh("test", get);
+    expect(near()[0]?.location).toContain("Río");
+    vi.setSystemTime(new Date("2026-12-30T06:01Z"));
+    expect(near().map((f) => f.kind)).toEqual(["toilets"]);
+    replies.set(a.url, water);
+    vi.setSystemTime(new Date("2027-03-16T07:59Z"));
+    await store.refresh("test", get);
+    expect(near().map((f) => f.kind)).toEqual(["toilets"]);
+    vi.advanceTimersByTime(60000);
+    expect(near()).toEqual([]);
+  } finally {
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
+});

@@ -7,7 +7,7 @@
   "description": "Photon-compatible geocoder (Rust, tantivy; see docs/decisions/0011-own-geocoder.md). This package holds its evaluation harness; the Rust crate builds with Docker.",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test:rust": "docker run --rm -v \"$PWD\":/src/apps/geocoder -v \"$PWD/../../engine\":/src/engine -w /src/apps/geocoder -v \"owm-geocoder-target-$(printf %s \"$PWD\" | cksum | cut -d' ' -f1)\":/target -v owm-cargo-registry:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-slim-bookworm sh -c 'cargo test --release --locked -j 6 && cargo test --release --locked -j 6 --manifest-path ../../engine/Cargo.toml -p owm-search'",
+    "test:rust": "docker run --rm -v \"$PWD\":/src/apps/geocoder -v \"$PWD/../../engine\":/src/engine -v \"$PWD/../tiles\":/src/apps/tiles -w /src/apps/geocoder -v \"owm-geocoder-target-$(printf %s \"$PWD\" | cksum | cut -d' ' -f1)\":/target -v owm-cargo-registry:/usr/local/cargo/registry -e CARGO_TARGET_DIR=/target rust:1-slim-bookworm sh -c 'cargo test --release --locked -j 6 && cargo test --release --locked -j 6 --manifest-path ../../engine/Cargo.toml -p owm-search'",
     "eval:gen": "node eval/gen.ts",
     "eval": "node eval/run.ts",
     "bench": "node eval/bench.ts"
