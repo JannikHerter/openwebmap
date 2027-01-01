@@ -79,6 +79,7 @@ RT_RELAY_URL="${TRANSIT_RT_RELAY_URL:-http://transit:8096}"
 # (transit-walks.py, docs/data-sources/transit.md#walks-between-stops)
 WALKS="$T/walks.txt"
 WALKS_WANTED="$T/build/walks-wanted.txt"
+STATION_WAYS="$T/build/station-ways.txt"
 what="${1:-all}"
 
 mkdir -p "$T/build" "$T/feeds" "$DATA/logs"
@@ -494,6 +495,7 @@ run_import() { # config file name (in data/transit/build), extra args...
   # shellcheck disable=SC2086 # (options, split on purpose)
   docker run -d --name "$IMPORT_NAME" $limit --label "org.openwebmap.transit-import=$T" -u "$(id -u):$(id -g)" \
     -e NIGIRI_WALKS=/transit/walks.txt -e NIGIRI_WALKS_WANTED=/transit/build/walks-wanted.txt \
+    -e NIGIRI_WAYS=/transit/build/station-ways.txt \
     -v "$T:/transit" "${osm_mount[@]}" -w /transit/build -e NIGIRI_MERGE_KEEP="${TRANSIT_KEEP[*]}" \
     "$MOTIS_IMAGE" /motis import -c "$cfg" -d data "$@" >/dev/null ||
     { echo "the import container didn't start" >&2; exit 1; }
@@ -542,6 +544,24 @@ build_osr() {
   run_import config-osr.yml --filter osr
 }
 
+# The stations' exits and the ways to the platforms, only from the folders used for this import:
+# station-exits.json for the transit service, station-ways.txt for the changes over the street (add_walks.cc).
+station_exits() {
+  local exits="$T/build/station-exits.json" id folder with_ways=()
+  rm -f "$exits"
+  : >"$STATION_WAYS"
+  for id in "${CONFIG_DATASETS[@]}"; do
+    folder="$T/build/feeds/$id"
+    if [[ -f "$folder.from" && -s "$folder/pathways.txt" ]]; then with_ways+=("$id=$folder"); fi
+  done
+  if ((${#with_ways[@]})) &&
+    ! python3 -I "$ROOT/scripts/data/transit-exits.py" --ways "$STATION_WAYS" "${with_ways[@]}" >"$exits"; then
+    echo "    could not read the stations' exits, leaving them out" >&2
+    rm -f "$exits"
+    : >"$STATION_WAYS"
+  fi
+}
+
 build() {
   # a build that fails from here on mustn't be swapped in by `swap` later
   rm -f "$T/build/data/.import-done"
@@ -560,6 +580,7 @@ build() {
     prepare_feeds
     write_config "$T/build/config.yml" 1
     grep -E '^    [a-z0-9-]+:$' "$T/build/config.yml" | tr -d ' :' | xargs echo "    datasets:"
+    station_exits
     rm -f "$T/build/data/logs/tt.txt" "$WALKS_WANTED"
     if run_import config.yml; then break; fi
     if disk_full "$T/build"; then no_room "the import"; fi
@@ -602,18 +623,9 @@ build() {
     echo "    realtime index unavailable" >&2
     rm -f "$calls"
   fi
-  # The stations' exits and the ways to the platforms, only from the folders used for this import.
-  local exits="$T/build/data/station-exits.json" id folder with_ways=()
-  rm -f "$exits"
-  for id in "${CONFIG_DATASETS[@]}"; do
-    folder="$T/build/feeds/$id"
-    if [[ -f "$folder.from" && -s "$folder/pathways.txt" ]]; then with_ways+=("$id=$folder"); fi
-  done
-  if ((${#with_ways[@]})) &&
-    ! python3 -I "$ROOT/scripts/data/transit-exits.py" "${with_ways[@]}" >"$exits"; then
-    echo "    could not read the stations' exits, leaving them out" >&2
-    rm -f "$exits"
-  fi
+  # (for the transit service, which walks to the exits itself)
+  rm -f "$T/build/data/station-exits.json"
+  if [[ -s "$T/build/station-exits.json" ]]; then mv "$T/build/station-exits.json" "$T/build/data/"; fi
   # Optional, like the forecast on a ride. Never carry yesterday's index into a new
   # build or let a missing forecast prevent the timetables from going live.
   local forecasts="$T/build/data/occupancy.sqlite" archive="$T/build/occupancy.zip"
