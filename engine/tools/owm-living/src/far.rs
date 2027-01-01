@@ -187,7 +187,8 @@ fn put_together(store: &mut Store, (number, parts): &(u64, Vec<Vec<u8>>)) -> io:
             encode(&entries)?
         }
     };
-    store.kv.put((Section::Far, *number), data)
+    store.kv.put((Section::Far, *number), data)?;
+    Ok(())
 }
 
 /// After a change: takes the old drawings out and puts the new ones in.
