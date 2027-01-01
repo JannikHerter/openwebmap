@@ -2675,6 +2675,13 @@ and Oslo were compared with the cities' planners:
 - 1: a connection we lose. The planner allows 3 minutes from tram 2 to the U2 at Vienna's Rathaus (207 m), we now need 4, and arrive 6 minutes later.
 
 Of 87 more changes between metro and street in Vienna's planner we now forbid 6, all from tram 6 to the U4 at Margaretengürtel (2 minutes there, 3 with us).
+As if German metros gave no times either, it is 3 of 33: none of 11 in Munich, 10 in Nuremberg and 3 in Vienna, but 3 of 9 in Berlin
+(Hansaplatz and Nollendorfplatz, bus 106 to the metro).
+
+**Not checked:** the later trips of the other cities, Lisbon and Prague first. Their planners need a login, an app or a person (pid.cz has
+a bot check), and EFA-BW doesn't connect Hamburg's buses with its metro. Prague's file has the times of its escalators and the steps of its
+stairs: they alone need 25 seconds more than the straight line (the middle of 58 stations, 7 at Vyšehrad and 75 at Náměstí Míru), without
+detours and gates. So 45 seconds may be a little long at shallow stations, and are too short at deep ones.
 
 ## Walks between stops
 
