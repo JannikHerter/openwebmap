@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -105,6 +106,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -1821,7 +1823,7 @@ internal fun hasDirectionsFooter(ui: UiState, prefs: Prefs): Boolean = ui.panel 
  * height, a side panel, the flat half of a foldable): time, distance and arrival, Start, Steps.
  */
 @Composable
-internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
+internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs, modifier: Modifier) {
     val reloading = keepsRoutesShown(ui.routeLoad, ui.routes.size, prefs.transit)
     val current = ui.route.takeIf { ui.routeLoad == RouteLoad.READY || reloading }
     // the last one while it goes away
@@ -1829,6 +1831,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     if (current != null) shown = current
     AnimatedVisibility(
         visible = current != null,
+        modifier = modifier,
         // Give Start its full hit area immediately. Expanding the footer a frame
         // at a time kept restarting the sheet's spring as its available room changed.
         enter = EnterTransition.None,
@@ -1843,29 +1846,30 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         Surface(color = MaterialTheme.colorScheme.surface) {
             Column {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp).routeDim(dim)) {
+                FooterControls(vm, prefs.simulate, enabled, dim) {
                     // a trip planned ahead arrives after its own departure, not after now
                     val arrival = if (withOuting(ui, prefs)) null else {
                         val departure = route.departAt ?: vm.currentMinute()
                         arrivalClock(context, ui.stopTimes(prefs, departure), departure + (route.timeS * 1000).toLong(), route.endZone)
                     }
-                    // one line, as the web app's: the time first, then how far and when it arrives
-                    Row(Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom) {
+                    // Keep the distance and arrival together below the duration when the panel is narrow.
+                    FlowRow(
+                        Modifier.fillMaxWidth().testTag("routeSummary").semantics(mergeDescendants = true) {},
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        itemVerticalAlignment = Alignment.Bottom,
+                    ) {
                         Text(
                             formatDuration(route.timeS, strings),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = if (route.trafficDelayS != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
                         )
                         Text(
                             if (arrival == null) displayDistance(route.lengthM, locale)
                             else "${displayDistance(route.lengthM, locale)} · ${stringResource(R.string.arriveAround, arrival)}",
-                            Modifier.padding(start = 10.dp, bottom = 2.dp).weight(1f),
+                            Modifier.padding(bottom = 2.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     // a trip planned from elsewhere: Start guides from where the phone is, not from
@@ -1894,21 +1898,42 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     }
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
-                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {
-                            OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
-                            Text(
-                                stringResource(if (prefs.simulate) R.string.startSimulated else R.string.start),
-                                Modifier.padding(start = 8.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        OutlinedButton(onClick = vm::showSteps, Modifier.heightIn(min = 48.dp).testTag("stepsButton"), enabled = enabled) {
-                            Text(stringResource(R.string.steps), maxLines = 1)
-                        }
-                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FooterControls(vm: AppViewModel, simulate: Boolean, enabled: Boolean, dim: State<Float>, details: @Composable () -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp).routeDim(dim)) {
+        // Measure the buttons first. If the details need to scroll, show the warning
+        // next to Start first, even when it arrives after the route.
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), reverseScrolling = true)) { details() }
+        val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = { vm.startNavigation() },
+                Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"),
+                enabled = enabled, contentPadding = padding,
+            ) {
+                OwmIcon(R.drawable.ic_navigation, null, size = 18.dp)
+                Text(
+                    stringResource(if (simulate) R.string.startSimulated else R.string.start),
+                    Modifier.padding(start = 8.dp), textAlign = TextAlign.Center,
+                )
+            }
+            OutlinedButton(
+                onClick = vm::showSteps,
+                Modifier.heightIn(min = 48.dp).testTag("stepsButton"),
+                enabled = enabled, contentPadding = padding,
+            ) {
+                Text(stringResource(R.string.steps))
             }
         }
     }
@@ -1930,12 +1955,12 @@ private fun avoidedClosureText(event: TrafficEvent): String {
 private fun Route.usesMotorwayDespitePreference(options: RouteOptions) =
     mode == TravelMode.CAR && options.avoidHighways && hasHighway
 
-/** One line of the footer: shown short, said in full. */
+/** The footer warning: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
 /**
  * What may decide whether the chosen route can be taken at all, beside Start (the details are in
- * the panel above, at a phone sheet's lower stops out of sight): the most pressing one, one line
+ * the panel above, at a phone sheet's lower stops out of sight): the most pressing one
  * (the order: `pickFooterWarning`).
  */
 @Composable
@@ -2031,7 +2056,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OwmIcon(n.icon, null, size = 16.dp, tint = color)
-            Text(n.text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(n.text, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = color)
         }
     }
 }

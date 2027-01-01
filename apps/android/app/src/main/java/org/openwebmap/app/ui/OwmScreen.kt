@@ -651,8 +651,16 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 }
             }
             // pinned under the panel's content (directions: the chosen route and "Start")
-            val footer: (@Composable () -> Unit)? =
-                if (hasDirectionsFooter(ui, prefs)) ({ DirectionsFooter(vm, ui, prefs) }) else null
+            val footer: (@Composable () -> Unit)? = if (hasDirectionsFooter(ui, prefs)) ({
+                // Leave at least one row of the directions list above the pinned footer.
+                // The draggable sheet manages its own height.
+                val room = when (layout) {
+                    PaneLayout.Sheet -> Dp.Infinity
+                    is PaneLayout.Side -> windowHeight
+                    is PaneLayout.Tabletop -> windowHeight - layout.panelTopDp.dp
+                } - insets.calculateTopPadding() - insets.calculateBottomPadding()
+                DirectionsFooter(vm, ui, prefs, Modifier.heightIn(max = (room - 48.dp).coerceAtLeast(0.dp)))
+            }) else null
             val home = layout == PaneLayout.Sheet && ui.panel == Panel.HOME
             val homeRoom = with(density) { (windowHeightPx - topBarHeightPx - insetBottomPx).toDp() }
             val buttons: @Composable (Modifier, Boolean) -> Unit = { modifier, covered ->
