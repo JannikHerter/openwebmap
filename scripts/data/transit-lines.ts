@@ -277,50 +277,11 @@ export function isPathRole(role: string): boolean {
   );
 }
 
-/** A way with the lines (indices into the line list) of one group that run over it. */
-export interface Way {
-  first: number;
-  last: number;
-  /** lon, lat, lon, lat, … */
-  coords: number[];
-  /** Sorted, distinct. */
-  lines: number[];
-}
-
 /** Adds a value to the list under a key. */
 function push<K, V>(map: Map<K, V[]>, key: K, value: V) {
   const list = map.get(key);
   if (list) list.push(value);
   else map.set(key, [value]);
-}
-
-/** Ways joined end to end that carry the same lines. */
-export interface Chain {
-  from: number;
-  to: number;
-  coords: number[];
-  lines: number[];
-}
-
-/**
- * Joins ways that carry the same lines into chains, through nodes where exactly two such ways
- * end (a branch that leaves with other lines doesn't stop the trunk). Way directions don't
- * matter: a way is turned round where it runs against the chain.
- */
-export function buildChains(ways: Way[]): Chain[] {
-  const byKey = new Map<string, WayEnds[]>();
-  for (const [i, w] of ways.entries()) {
-    push(byKey, w.lines.join(","), { id: i + 1, first: w.first, last: w.last });
-  }
-  const chains: Chain[] = [];
-  for (const members of byKey.values()) {
-    for (const { from, to, path, seed } of planChains(members)) {
-      const first = ways[(path[seed] as number) - 1] as Way;
-      const coords = chainCoords(path, seed, (id) => (ways[id - 1] as Way).coords);
-      chains.push({ from, to, coords, lines: first.lines });
-    }
-  }
-  return chains;
 }
 
 /** One way in a set. The positive id is its position in the input, starting at 1. */
@@ -331,7 +292,8 @@ export interface WayEnds {
 }
 
 /**
- * Join one set of ways in input order without their geometry. A negative id in the resulting
+ * Join one set of ways carrying the same lines through vertices where exactly two meet.
+ * Work in input order without their geometry. A negative id in the resulting
  * path means traverse that way backwards. Keep the position of the original way (seed) so
  * both joins keep its copy of the shared point, even when the coordinates disagree.
  */
@@ -394,39 +356,13 @@ export function chainCoords(
   return coords;
 }
 
-export function reversePoints(coords: number[]): number[] {
-  const out = new Array<number>(coords.length);
-  for (let i = 0; i < coords.length; i += 2) {
-    out[coords.length - 2 - i] = coords[i] as number;
-    out[coords.length - 1 - i] = coords[i + 1] as number;
-  }
-  return out;
-}
-
-function reverseChain(c: Chain) {
-  c.coords = reversePoints(c.coords);
-  [c.from, c.to] = [c.to, c.from];
-}
-
 /**
  * Turns chains so that a line keeps its side: line-offset is to the right of the line's
  * direction, and a chain drawn against its neighbour would swap the bundle's order where they
  * meet. From each chain the direction spreads to the chains that share a line with it: one
  * that touches its end continues out of it, one that touches its start leads into it.
  * Cycles can't all agree; the first direction wins.
- */
-export function orientChains(chains: Chain[]): void {
-  const ends = new Float64Array(2 * chains.length);
-  for (const [i, c] of chains.entries()) {
-    ends[2 * i] = c.from;
-    ends[2 * i + 1] = c.to;
-  }
-  const reverse = chainDirections(ends, (i) => (chains[i] as Chain).lines);
-  for (const [i, c] of chains.entries()) if (reverse[i]) reverseChain(c);
-}
-
-/**
- * Compute the same traversal before loading any coordinates. Sort endpoint indices by their
+ * Compute directions before loading any coordinates. Sort endpoint indices by their
  * OSM node id. Stable sort keeps neighbouring chains in input order (including on cycles).
  * The two ends of a closed chain occur side by side, and it can be visited only once.
  */
