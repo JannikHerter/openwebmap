@@ -5,43 +5,11 @@ env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}", PACK_RUN: "5314
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 60 }
-  # the whole comparison
-  europe:
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { fetch-depth: 0 }
-      - name: The programs, the pack and the server's index, at the same time
-        run: |
-          set -euo pipefail
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          mkdir -p data
-          (cd engine/tools/search-pack && cargo build -q --release --locked && cp target/release/search-pack ../../../sp
-           cd ../../../apps/geocoder && cargo build -q --release --locked && cp target/release/geocoder ../../gc) &
-          for i in 0 1 2 3; do gh run download "$PACK_RUN" -n "europe-$i" -D "p$i" & done
-          (for i in 0 1 2 3 4 5; do curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-search-20261229/search.tar.zst.00$i"; done | zstd -dc --long=31 | tar -x -C data) &
-          wait; test -x sp; test -x gc
-          for i in 0 1 2 3; do cat "p$i/part.$i" >> europe.pack; rm "p$i/part.$i"; done; [ "$(stat -c %s europe.pack)" = 14390271851 ]; df -h . | tail -1
-      - name: All of Europe next to the server
-        run: |
-          index=$(dirname "$(find data -name docs.bin | head -1)")
-          ./gc serve --index "$index" --listen 127.0.0.1:2331 --workers 2 2> server.log &
-          ./sp serve --pack europe.pack --listen 127.0.0.1:2332 --workers 2 2> new.log &
-          for p in 2331 2332; do scripts/dev/wait-http.sh http://127.0.0.1:$p/status --timeout 300 || { tail -n +1 *.log; exit 1; }; done
-          time node trial/europe.mjs http://127.0.0.1:2331 http://127.0.0.1:2332 2500 > europe.md; code=$?
-          head -c 30000 europe.md; kill %1 %2; exit $code
-        shell: bash {0}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with: { name: kinds, path: "europe.*\n!europe.pack\ntyped.jsonl\n*.log" }
+    with: { jobs: 1, minutes: 30 }
   # the lost ones, and what typing costs: this code next to the one below it
   cost:
     needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -51,24 +19,21 @@ jobs:
         run: |
           set -euo pipefail
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          git worktree add -q "$RUNNER_TEMP/old" 0c15e4d99
           (cd engine/tools/search-pack && cargo build -q --release --locked && cp target/release/search-pack ../../../sp) &
-          (cd "$RUNNER_TEMP/old/engine/tools/search-pack" && cargo build -q --release --locked && cp target/release/search-pack "$GITHUB_WORKSPACE/old") &
           for i in 0 1 2 3; do gh run download "$PACK_RUN" -n "europe-$i" -D "p$i" & done
-          wait; test -x sp; test -x old
+          wait; test -x sp
           for i in 0 1 2 3; do cat "p$i/part.$i" >> europe.pack; rm "p$i/part.$i"; done; [ "$(stat -c %s europe.pack)" = 14390271851 ]; df -h . | tail -1
-      - name: The lost ones again
+      - name: What typing costs, as an app asks
         run: |
-          one() { "$@" answer --pack europe.pack < trial/lost.ndjson; }
-          one ./old > a-old & one ./sp > a-new & wait
-          for n in old new; do node trial/score.mjs $n < a-$n; done
-      - name: What typing costs
-        run: |
-          # (times side by side twice, in turns)
-          for f in typed typed-lost; do for turn in 1 2; do
-            for n in old sp; do ./$n typing --pack europe.pack --queries trial/$f.jsonl --every 1 > typing-$f-$n-$turn.txt & done; wait
-          done; done
-          for f in typed typed-lost; do for n in old sp; do echo "== $f $n"; head -34 typing-$f-$n-1.txt; echo "= CPU again"; grep "CPU ms" typing-$f-$n-2.txt; done; done
+          set -euo pipefail
+          node -e 'for (const l of require("fs").readFileSync("trial/typed.jsonl", "utf8").trim().split("\n").map(JSON.parse)) if (l.id.startsWith("address")) console.log(JSON.stringify({ id: l.id, q: l.params.q[0], lang: "en", limit: 8 }))' > ask.ndjson
+          ./sp answer --pack europe.pack < ask.ndjson > at.ndjson; head -c 400 at.ndjson; echo
+          node trial/as-app.mjs at.ndjson < trial/typed.jsonl
+          cost() { ./sp typing --pack europe.pack --queries set-$1.jsonl --every 1 > typing-$1-$2.txt; }
+          for s in names kinds near far; do cost $s all & done; wait
+          export NO_DETAILS=1
+          for s in names kinds near far; do cost $s less & done; wait
+          for s in names kinds near far; do for d in all less; do echo "== $s, details: $d"; head -33 typing-$s-$d.txt; done; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: cost, path: "typing-*.txt\na-*" }
+        with: { name: cost, path: "typing-*.txt\nset-*\nat.ndjson" }

@@ -303,6 +303,9 @@ impl Query {
         if n >= 5 {
             out.push(format!("/api?q={q}&limit=1&lang={lang}&osm_tag=aeroway:aerodrome"));
         }
+        if std::env::var_os("NO_DETAILS").is_some() {
+            out.iter_mut().for_each(|r| r.push_str("&details=0"));
+        }
         out
     }
 }
