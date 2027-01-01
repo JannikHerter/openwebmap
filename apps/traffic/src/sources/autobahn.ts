@@ -8,6 +8,7 @@ import {
   type TrafficEventKind,
 } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
+import { addSpeed } from "../edge-speeds.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
 import { closedRoadsOf, connectedParts, isRamp, mostlyRamps, splitFlow } from "../valhalla.ts";
@@ -315,7 +316,7 @@ async function applyToRouting(
             freeFlowKph: edge.speedLimitKph ?? edge.speedKph,
             origin: event.id,
           };
-      snapshot.edgeSpeeds.set(edge.id, speed);
+      addSpeed(snapshot.edgeSpeeds, edge.id, speed);
     }
     snapshot.matchedCount++;
 

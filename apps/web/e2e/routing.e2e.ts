@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import type { Map as DevMap } from "maplibre-gl";
 import recorded from "../src/directions/fixtures/alternatives-geisingen-reutlingen.json" with {
   type: "json",
 };
@@ -225,7 +226,7 @@ test("a stop halfway along a route leaves the travel time visible", { tag: "@des
   const stop = await routeWithStop(page);
   await mapIdle(page);
   const times = await stop.evaluate((el) => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const map = window.__owmMap as DevMap;
     const { left, top, right, bottom } = el.getBoundingClientRect();
     const layers = ["owm-route-time"];
     return {

@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import type { Map as DevMap } from "maplibre-gl";
 import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
@@ -9,10 +10,8 @@ import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
 test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
-type DevMap = { __owmMap: import("maplibre-gl").Map };
-
 async function mapReady(page: Page) {
-  await page.waitForFunction(() => (window as unknown as Partial<DevMap>).__owmMap?.loaded());
+  await page.waitForFunction(() => window.__owmMap?.loaded());
 }
 
 /** Waits until more than `count` features of a layer are drawn in the view. */
@@ -21,7 +20,7 @@ async function drawn(page: Page, layer: string, count = 0) {
     .poll(
       () =>
         page.evaluate((id) => {
-          const map = (window as unknown as DevMap).__owmMap;
+          const map = window.__owmMap as DevMap;
           return map.getLayer(id) ? map.queryRenderedFeatures({ layers: [id] }).length : 0;
         }, layer),
       { message: `${layer} is drawn`, timeout: 20_000 },
@@ -104,12 +103,12 @@ test("the layers of our own servers are drawn", {
     // longer than any check takes on a busy machine
     // in braces: MapLibre returns the map, which Playwright would serialize (see jumpTo)
     await page.evaluate(() => {
-      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 });
+      (window.__owmMap as DevMap).easeTo({ zoom: 13, duration: 60_000 });
     });
     await expect(scale).toBeVisible();
     await expect(scale).toHaveText(/^\d+\s(mi|ft)$/);
     await page.evaluate(() => {
-      (window as unknown as DevMap).__owmMap.stop();
+      (window.__owmMap as DevMap).stop();
     });
     await expect(scale).toBeHidden();
   });
@@ -138,7 +137,7 @@ test("the layers of our own servers are drawn", {
     await closeLayers(page);
     await page.getByRole("button", { name: "3D view" }).click();
     await page.waitForFunction(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return !map.isMoving() && map.getPitch() > 60 && map.getTerrain()?.source === "owm-terrain";
     });
   });
@@ -186,12 +185,12 @@ test("the light map is drawn coarsely while it moves and sharply at rest", {
   await mapReady(page);
   const canvas = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return map.getCanvas().width / map.getContainer().clientWidth;
     });
   await expect.poll(canvas).toBeGreaterThanOrEqual(1);
   await page.evaluate(async () => {
-    const map = (window as unknown as DevMap).__owmMap;
+    const map = window.__owmMap as DevMap;
     const events: string[] = [];
     Object.assign(window, { __events: events });
     for (const type of ["movestart", "moveend", "resize"] as const)
@@ -220,7 +219,7 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   await mapReady(page);
   const pois = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       const seen = new Map<unknown, { name: string; hidden: boolean }>();
       for (const f of map.queryRenderedFeatures({ layers: ["pois"] }))
         seen.set(f.id, {
@@ -286,7 +285,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await drawn(page, "owm-flow-line");
   const drawnSpeed = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return map.queryRenderedFeatures({ layers: ["owm-flow-line"] })[0]?.properties.speedKph;
     });
   await expect.poll(drawnSpeed).toBe(46);
@@ -301,7 +300,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   // on screen and not under a panel: the middle of the line's width, in whole pixels (the
   // line is drawn a few pixels beside its geometry, line-offset: the side of the road)
   const at = await page.evaluate(() => {
-    const map = (window as unknown as DevMap).__owmMap;
+    const map = window.__owmMap as DevMap;
     const canvas = map.getCanvas();
     const rect = canvas.getBoundingClientRect();
     for (let i = 1; i < 20; i++) {
@@ -341,7 +340,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
     // Pan the point just below where a trip pinned in another tab will appear.
     await page.evaluate(
       ({ x, y }) => {
-        const map = (window as unknown as DevMap).__owmMap;
+        const map = window.__owmMap as DevMap;
         map.panBy([x - 90, y - 215], { animate: false });
       },
       { x, y },
@@ -453,7 +452,7 @@ test("on a phone, popups stay on the screen and above map buttons and legends", 
   ] as const) {
     const icon = await page.evaluate(
       async ([fx, fy]: [number, number]) => {
-        const map = (window as unknown as DevMap).__owmMap;
+        const map = window.__owmMap as DevMap;
         const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
         if (f?.geometry.type !== "Point") return null;
         const { width, height } = map.getCanvas().getBoundingClientRect();

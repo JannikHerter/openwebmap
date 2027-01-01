@@ -19,16 +19,7 @@
 .nav-steps-dialog {
   width: min(460px, calc(100vw - 24px));
   max-height: calc(100dvh - 32px);
-  border: none;
-  border-radius: var(--radius);
   padding: 0;
-  color: var(--fg);
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow);
-}
-
-.nav-steps-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .nav-steps-dialog header {

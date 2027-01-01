@@ -12,11 +12,6 @@
   display: flex;
   gap: 6px;
   padding-block: 4px;
-  cursor: pointer;
-  list-style: none;
-}
-.notice > summary::-webkit-details-marker {
-  display: none;
 }
 .notice > summary > svg {
   flex: none;
