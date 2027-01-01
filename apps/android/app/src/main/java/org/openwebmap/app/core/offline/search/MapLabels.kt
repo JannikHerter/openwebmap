@@ -5,9 +5,13 @@ import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.sinh
 
-internal class MapLabel(val name: String, val kind: String, val at: LngLat) {
-    val words = wordsFolded(fold(name), joined = false)
-}
+internal class MapLabel(
+    val name: String,
+    val kind: String,
+    val at: LngLat,
+    val words: List<String> = wordsFolded(fold(name), joined = false),
+    val localWords: List<String> = words,
+)
 
 /**
  * Read just the named points of one Protomaps layer (vector-tile-spec 2.1). An MVT feature
@@ -46,6 +50,7 @@ internal fun mapLabels(bytes: ByteArray, z: Int, x: Int, y: Int, layer: String):
             var geometry: Proto? = null
             var label: String? = null
             var kind: String? = null
+            val translations = if (layer == "places") mutableListOf<String>() else null
             feature.fields { field, p ->
                 when (field) {
                     18 -> {
@@ -56,6 +61,9 @@ internal fun mapLabels(bytes: ByteArray, z: Int, x: Int, y: Int, layer: String):
                             when (key) {
                                 "name" -> label = value
                                 "kind" -> kind = value
+                                else -> if (translations != null && value != null && key.startsWith("name:")) {
+                                    translations.add(value)
+                                }
                             }
                         }
                     }
@@ -73,7 +81,18 @@ internal fun mapLabels(bytes: ByteArray, z: Int, x: Int, y: Int, layer: String):
             val n = 1 shl z
             val lon = (x + dx.toDouble() / extent) / n * 360 - 180
             val lat = Math.toDegrees(atan(sinh(PI * (1 - 2 * (y + dy.toDouble() / extent) / n))))
-            add(MapLabel(text, kind.orEmpty(), LngLat(lon, lat)))
+            val local = MapLabel(text, kind.orEmpty(), LngLat(lon, lat))
+            add(local)
+            // Each translation can locate the town and remove just its own words from the query.
+            if (local.kind == "locality" && !translations.isNullOrEmpty()) {
+                val seen = mutableSetOf(local.words)
+                for (translation in translations) {
+                    val words = wordsFolded(fold(translation), joined = false)
+                    if (words.isNotEmpty() && seen.add(words)) {
+                        add(MapLabel(text, local.kind, local.at, words, local.words))
+                    }
+                }
+            }
         }
     }
 }

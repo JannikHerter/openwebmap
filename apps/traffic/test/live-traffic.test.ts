@@ -268,6 +268,9 @@ describe("Matcher cache and graph builds", () => {
     expect(matcher.cached(req)).not.toBeNull();
     expect(matcher.setGraphVersion("1000")).toBe(false); // same build: keep
     expect(matcher.cached(req)).not.toBeNull();
+    expect(matcher.setGraphVersion("1000", true)).toBe(true); // replaced with the same timestamp
+    expect(matcher.cached(req)).toBeNull();
+    await matcher.match(req);
     expect(matcher.setGraphVersion("2000")).toBe(true); // rebuilt: cleared
     expect(matcher.cached(req)).toBeNull();
     matcher.close();
@@ -395,13 +398,14 @@ describe("LiveTrafficWriter and shortcuts", () => {
     writer.close();
   });
 
-  it("does not index shortcuts of another graph build than the archive's", () => {
+  it("rejects regular edges and shortcuts when graph and archive disagree", () => {
     writeFileSync(l0TarPath, buildTar([["0/003/106.gph", trafficTile(L0, 7)]]));
     const writer = new LiveTrafficWriter(l0TarPath, tilesPath);
     writer.init();
     expect(writer.status.shortcutIndex).toBeUndefined();
     expect(writer.status.shortcutIndexError).toMatch(/different graph builds/);
     writer.apply(table([[id(3), { speedKph: 0, closed: true, origin: "x" }]]));
+    expect(read(id(3))?.valid).toBe(false);
     expect(read(id(1))?.valid).toBe(false);
     writer.close();
   });

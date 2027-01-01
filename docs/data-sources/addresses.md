@@ -282,8 +282,13 @@ runner downloaded all three files from 23:33 to 23:41. Two other builds and nine
 it too. So the "Region data" workflow asks for the registers in a job
 of its own (`registers`), and for those still missing at its end once more on another runner
 (`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
-"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
-copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
+"Re-run failed jobs" then repeats only it and what waits for it.
+
+**A German state that doesn't answer** has Overture's copy in its place by then. The second runner still
+asks for the state's own file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
+answered three builds from 25 to 26 December 2026 and not the one of 29 December, whose index then lacked 98,653 of
+Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx, except 408, a timeout: we don't go around that), nor for North
+Rhine-Westphalia, which has never answered GitHub (`NO_ANSWER_TO_GITHUB` in `download-addresses.sh`).
 
 **Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
 have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from
@@ -414,8 +419,8 @@ France (Base Adresse Nationale). The others have terms of their own:
   - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
     (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
     geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
-    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
-    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+    We credit LGLN in the legal notice and Android's About screen, away from the search results.
+    No. 7.2 calls for the operator to [notify LGLN of this use](licence-requests.md#lgln-address-notice).
   - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
   - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
     postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).

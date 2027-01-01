@@ -2,7 +2,6 @@ package org.openwebmap.app.ui
 
 import android.content.Intent
 import android.net.Uri
-import android.os.SystemClock
 import android.provider.Settings
 import android.graphics.RectF
 import android.view.inputmethod.InputMethodManager
@@ -102,6 +101,7 @@ import org.openwebmap.app.core.api.CreditLine
 import org.openwebmap.app.core.api.gapsAhead
 import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnGuide
 import org.openwebmap.app.core.api.StreetArea
 import org.openwebmap.app.core.api.streetArea
 import org.openwebmap.app.core.api.radarAroundUrl
@@ -137,7 +137,8 @@ import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.location.declinationAt
 import org.openwebmap.app.map.RadarImage
 import org.openwebmap.app.map.MissedTurn
-import org.openwebmap.app.map.RideView
+import org.openwebmap.app.map.rideTimeMs
+import org.openwebmap.app.map.rideView
 import org.openwebmap.app.map.Sketch
 import org.openwebmap.app.map.WaypointHit
 
@@ -198,6 +199,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val flow by vm.flow.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val imagery by vm.imageryNote.collectAsStateWithLifecycle()
+    val wifi by vm.unmeteredWifi.collectAsStateWithLifecycle()
 
     var controller by remember { mutableStateOf<MapController?>(null) }
     var bearing by remember { mutableStateOf(0.0) }
@@ -232,6 +234,9 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     val forecast by vm.forecast.ui.collectAsStateWithLifecycle()
     val forecastLegend = { view: BBox?, center: LngLat -> forecastCard(forecast, view, center, vm.forecast) }.takeIf { prefs.layers.forecast != null }
     var tappedAir by remember { mutableStateOf<org.openwebmap.app.core.api.AirStation?>(null) }
+    LaunchedEffect(air.atMs) {
+        if (tappedAir?.monitorId != null) tappedAir = air.stations?.firstOrNull { it.id == tappedAir?.id }
+    }
     tappedAir?.let { AirStationDialog(it) { tappedAir = null } }
     var snapshot by remember { mutableStateOf<org.openwebmap.app.core.model.Place?>(null) }
     snapshot?.let { pin ->
@@ -462,7 +467,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         }
         // (only its way: the times change every minute)
         val followedLegs = vm.following.collectAsStateWithLifecycle().value?.trip?.legs
-        MapEffects(controller, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved, followedLegs)
+        val ground = canExplore && !exploring && !picking && wifi != null && tilted &&
+            zoom >= org.openwebmap.app.core.api.GROUND_FROM && prefs.baseLayer == BaseLayer.MAP
+        LaunchedEffect(controller, ground) {
+            controller?.setGroundColours(ground)
+            vm.setGroundColours(ground)
+        }
+        MapEffects(controller, vm, state, mapPrefs, nav, nav3d, shownFix, heading, flow, events, dark, vm.strings.language, radar, air, sketch, sharedList?.list, saved, followedLegs)
         // (a route has its own warnings, and the road should stay clear)
         WarningsOnMap(controller, vm.warnings, mapPrefs.layers.warnings && !ui.offline && !navigating, prefs.serverUrl, vm.strings.language)
         ForecastOnMap(controller, vm.forecast, mapPrefs.layers.forecast.takeIf { !ui.offline && !navigating }, prefs.serverUrl)
@@ -659,7 +670,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
                 val line = creditLine.inView(imagery)
                 if (!previewing) SideEffect { creditLine = line }
                 if (previewing) {
-                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.forecast != null, imagery)
+                    MapCreditsButton(prefs.baseLayer == BaseLayer.SATELLITE || imagery != null, modifier, prefs.radar, prefs.layers.air, prefs.layers.warnings, prefs.layers.forecast != null, imagery)
                 } else MapButtons(
                     modifier = modifier,
                     covered = covered,
@@ -1000,6 +1011,7 @@ private fun freeMap(
 @Composable
 private fun MapEffects(
     controller: MapController?,
+    vm: AppViewModel,
     ui: UiState,
     prefs: Prefs,
     nav: State<NavState?>,
@@ -1085,7 +1097,12 @@ private fun MapEffects(
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }
-    LaunchedEffect(c, sketch) { c.setSketch(sketch.values.flatten()) }
+    val original = remember(ui.gpxPreview) {
+        ui.gpxPreview.orEmpty().flatMap { track ->
+            track.segments.filter { it.size >= 2 }.map { Sketch.Path(it, "gpx", width = 4f) }
+        }
+    }
+    LaunchedEffect(c, sketch, original) { c.setSketch(sketch.values.flatten() + original) }
     // the air quality layer's stations (from the server: not offline)
     LaunchedEffect(c, air, prefs.layers.air, ui.offline) {
         c.setAirStations(if (prefs.layers.air && !ui.offline) air.stations.orEmpty() else null, air.atMs)
@@ -1122,7 +1139,10 @@ private fun MapEffects(
     }?.lngLat
     // the list's places that pass its filters, as the list shows them (web: CategoryPanel.tsx `visible`)
     // (the markers: which places, not their order, so `nearestFirst` and `categoryAt` aren't keys)
-    val categoryShown = remember(ui.categoryPlaces, ui.nearbyHours, ui.chargerFilters, ui.categories, ui.nearbyFilters) { ui.categoryShown }
+    val categoryShown = if (!navigating && (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null))) {
+        val base = ui.rememberCategoryBase(vm)
+        remember(base, ui.nearbyFilters) { ui.categoryFiltered(base) }
+    } else emptyList()
     // a shared list's places: while its panel is open, also under a place opened from it
     val sharedShown = sharedList?.places.orEmpty().takeIf { Panel.SHARED_LIST in ui.stack && (ui.panel == Panel.SHARED_LIST || ui.panel == Panel.PLACE) }.orEmpty()
     LaunchedEffect(c, ui.place, ui.to, ui.from, ui.via, categoryShown, ui.along, ui.meeting, ui.meetingFor, prefs.mode, ui.ev, ui.panel, ui.tripCard, navigating, destination, prefs.transit, ui.liveView?.position, sharedShown, ui.addPlace, parked) {
@@ -1133,9 +1153,7 @@ private fun MapEffects(
             if (navigating) {
                 destination?.let { add(it to "destination") }
             } else {
-                if (ui.panel == Panel.CATEGORY || (ui.panel == Panel.PLACE && ui.category != null)) {
-                    categoryShown.forEach { add(it to "result") }
-                }
+                categoryShown.forEach { add(it to "result") }
                 // (web: SharedListMarkers' purple dots)
                 sharedShown.forEach { add(it.place to "shared") }
                 if (ui.besideCard.panel in ROUTE_PANELS) {
@@ -1190,6 +1208,10 @@ private fun MotionEffects(
 ) {
     val nav = trip.value
     val navigating = nav != null
+    val turns = remember(c) { TurnGuide() }
+    LaunchedEffect(c, nav?.route, nav?.progress, nav?.turnShown, navCamera, nav3d) {
+        c.setTurn(turns.arrow(nav.takeIf { navCamera == NavCamera.FOLLOW && nav3d }))
+    }
     LaunchedEffect(c, nav?.congestion) { c.setCongestion(nav?.congestion ?: emptyList()) }
     // the way driven in another colour than the way ahead, up to where the position is drawn
     LaunchedEffect(c, nav?.route, nav?.progress) {
@@ -1206,31 +1228,17 @@ private fun MotionEffects(
         val ahead = if (snap == null) shape else shape.subList(snap.index + 1, shape.size)
         c.fit(bboxOf(ahead + listOfNotNull(navPosition, nav.destination?.lngLat)), margin)
     }
-    val takenMs = remember(nav?.fix) {
-        val now = SystemClock.elapsedRealtime()
-        SystemClock.uptimeMillis() - (now - (nav?.fix?.elapsedMs ?: now)).coerceAtLeast(0)
-    }
+    val takenMs = remember(nav?.fix) { nav?.fix.rideTimeMs() }
     val missedTurn = remember(nav?.route) { MissedTurn() }
     // (each new position, also from the same place: the vehicle stands now)
-    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp) {
-        val fix = nav?.fix
-        // (a simulated drive is some times faster than it says)
-        val speed = fix?.speedMps?.takeUnless { nav.simulated }
-        // too slow, the device's direction says nothing
-        val course = fix?.bearingDeg?.takeIf { (speed ?: 0.0) >= 3 }
+    LaunchedEffect(c, navPosition, takenMs, nav?.route, navCamera, navigating, nav3d, northUp, nav?.arrived) {
         // (also while the camera is elsewhere: a turn missed then is missed)
-        val snap = nav?.progress?.takeIf { it.onRoute }?.snap?.takeUnless { fix != null && missedTurn.at(fix.lngLat, it, nav.route.shape, course) }
+        val view = nav?.rideView(takenMs, missedTurn, northUp, nav3d)
         if (nav == null || navCamera != NavCamera.FOLLOW || nav.arrived) {
             c.stopFollowing()
             return@LaunchedEffect
         }
-        val at = navPosition ?: return@LaunchedEffect
-        val view = RideView(
-            if (snap == null && fix != null) fix.lngLat else at,
-            course?.takeIf { snap == null } ?: nav.progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-            if ((fix?.speedMps ?: 0.0) > 22) 15.5 else 17.0, if (nav3d) 50.0 else 0.0, snap, takenMs, speed, course,
-        )
-        c.ride(view, nav.route.shape)
+        if (view != null) c.ride(view, nav.route.shape)
     }
     // On leaving a trip, reset the camera before following the device again.
     PositionEffects(c, nav, shownFix, headingState, following)

@@ -1,13 +1,20 @@
 package org.openwebmap.app.core.trip
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.Router
+import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
@@ -15,33 +22,36 @@ import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import org.openwebmap.app.testing.text
-import kotlinx.serialization.json.jsonArray
 
 /** Port of the web app's trip/roundTrip.test.ts, junctions.test.ts and meeting.test.ts, plus the router's requests. */
 class TripToolsTest {
     private val start = LngLat(6.9583, 50.9413)
 
-    private fun loopLength(points: List<LngLat>): Double {
-        val loop = listOf(start) + points + start
-        return loop.zipWithNext { a, b -> distanceM(a, b) }.sum()
-    }
-
     @Test
-    fun `a round trip has three stops and leaves room for winding roads`() {
-        assertEquals(3, roundTripPoints(start, 20_000.0, 45.0).size)
-        val straight = loopLength(roundTripPoints(start, 20_000.0, 45.0))
-        assertTrue(straight in 12_000.0..16_000.0)
+    fun `a round trip leaves more room for driving detours, especially on short loops`() {
+        // Fraction of the requested length covered by straight lines between the pins.
+        fun straight(mode: TravelMode, km: Int): Double {
+            val points = roundTripPoints(start, km * 1000.0, 182.0, mode)
+            assertEquals(3, points.size)
+            return lineLength(listOf(start) + points + start) / (km * 1000.0)
+        }
+
+        assertEquals(0.56, straight(TravelMode.CAR, 50), 0.005)
+        assertEquals(0.64, straight(TravelMode.CAR, 100), 0.005)
+        assertEquals(0.69, straight(TravelMode.BIKE, 50), 0.005)
+        assertEquals(0.69, straight(TravelMode.WALK, 5), 0.005)
     }
 
     @Test
     fun `all stops are equally far from the circle's centre, another bearing another loop`() {
-        val (a, b, c) = roundTripPoints(start, 10_000.0, 0.0)
+        val points = roundTripPoints(start, 10_000.0, 0.0, TravelMode.BIKE)
+        val (a, b, c) = points
         // bearing 0: the middle stop is straight north of the start, across the circle
         assertEquals(start.lon, b.lon, 1e-5)
         assertTrue(b.lat > start.lat)
         assertEquals(distanceM(start, b), distanceM(a, c), 10.0)
-        assertNotEquals(roundTripPoints(start, 10_000.0, 0.0), roundTripPoints(start, 10_000.0, 120.0))
-        assertTrue(isLoop(listOf(start) + roundTripPoints(start, 10_000.0, 0.0) + start))
+        assertNotEquals(points, roundTripPoints(start, 10_000.0, 120.0, TravelMode.BIKE))
+        assertTrue(isLoop(listOf(start) + points + start))
         assertTrue(!isLoop(listOf(start, b, start)))
     }
 
@@ -113,17 +123,121 @@ class TripToolsTest {
     }
 
     @Test
-    fun `follows a track over the roads, thinned for the request`() = runTest {
+    fun `where the matrix misses the way out, check a few drives and keep only places everyone reaches`() = runTest {
+        val museum = LngLat(6.964, 50.9315)
+        val people = listOf(start, museum)
+        val cafes = (0..3).map { Place("$it", "Café $it", LngLat(6.96 + it * 0.001, 50.937)) }
         val http = FakeHttp()
-        http.on("/api/route/trace_route") { ok(fixture("route/koeln-bike.json")) }
-        val track = (0 until 4000).map { LngLat(6.95 + it * 1e-5, 50.94) }
-        val route = Router(http, { "en" }) { "" }.trackRoute(track, TravelMode.BIKE, RouteOptions())
+        val router = Router(http, { "en" }) { "" }
+        http.on("/api/route/sources_to_targets") { r ->
+            // Even the one time from the museum starts at a road over a kilometre away.
+            ok("""{"sources":${r.json["sources"]},"targets":${r.json["targets"]},"sources_to_targets":[
+                [{"time":180},{"time":240},{"time":300},{"time":1200}],
+                [{"time":null},{"time":null},{"time":60,"begin_lon":6.964,"begin_lat":50.95},{"time":null}]]}""")
+        }
+        http.on("/api/route/route") { r ->
+            val to = r.json["locations"]!!.jsonArray.last().jsonObject["lon"].text!!.toDouble()
+            if (to == cafes[2].lngLat.lon) return@on HttpResponse(400, fixture("route/error-442.json"))
+            // One good route and one ending far from the café.
+            val shape = encodePolyline(listOf(museum, if (to == cafes[0].lngLat.lon) cafes[0].lngLat else start), 6)
+            ok("""{"trip":{"summary":{"length":2,"time":420},"legs":[{"shape":"$shape"}]}}""")
+        }
+        suspend fun find() = meetingPlaces(router, people, cafes, TravelMode.CAR, RouteOptions(avoidTolls = true))
+        assertEquals(listOf(MeetingPlace(cafes[0], listOf(180.0, 420.0))), find())
+        val drives = http.to("/api/route/route")
+        assertEquals(3, drives.size)
+        val matrix = http.to("/api/route/sources_to_targets").single().json
+        assertTrue(drives.all { it.json["costing_options"] == matrix["costing_options"] })
+        assertTrue(drives.all { it.json["locations"]!!.jsonArray.first().jsonObject["lat"].text == "50.9315" })
+        http.on("/api/route/route") { HttpResponse(400, fixture("route/error-442.json")) }
+        assertEquals(null, find())
+        assertEquals(emptyList<MeetingPlace>(), meetingPlaces(router, people, emptyList(), TravelMode.CAR, RouteOptions()))
+    }
+
+    private fun piece(line: List<LngLat>, length: Double = 0.07): String {
+        val shape = JsonPrimitive(encodePolyline(line, 6))
+        return """{"legs":[{"shape":$shape,"maneuvers":[{"type":4}]}],"summary":{"length":$length,"time":15}}"""
+    }
+
+    @Test
+    fun `routes a gap in a split trace without adding a stop or losing the destination`() = runTest {
+        val points = (0..3).map { LngLat(7.0 + it / 1000.0, 51.0) }
+        fun trip(i: Int) = piece(points.subList(i, i + 2))
+        val http = FakeHttp()
+        http.on("/api/route/trace_route") { ok("""{"trip":${trip(0)},"alternates":[{"trip":${trip(2)}}]}""") }
+        http.on("/api/route/route") { ok("""{"trip":${trip(1)}}""") }
+        val router = Router(http, { "en" }) { "" }
+        val route = router.trackRoute(points, TravelMode.BIKE, RouteOptions())
+        assertEquals(points, route.shape)
+        assertEquals(210.0, route.lengthM, 0.01)
+        assertEquals(listOf(45.0), route.legTimesS)
+        assertEquals(null, route.maneuvers.single().stop)
+
+        http.on("/api/route/route") { HttpResponse(400, """{"error_code":442}""") }
+        val failure = runCatching { router.trackRoute(points, TravelMode.BIKE, RouteOptions()) }.exceptionOrNull()
+        assertTrue(failure is RoutingException && failure.noRoute)
+    }
+
+    @Test
+    fun `thinning keeps the recorded points on a sparse motorway between two dense stretches`() = runTest {
+        // Taking every third point turned three 1.1 km stretches into a gap over 3 km.
+        fun dense(lon: Double) = (0 until 1500).map { LngLat(lon + it / 10000.0, 51.0) }
+        val sparse = listOf(7.15, 7.166, 7.182, 7.198).map { LngLat(it, 51.0) }
+        val track = dense(7.0) + sparse + dense(7.199)
+        val http = FakeHttp()
+        http.on("/api/route/trace_route") { ok("""{"trip":${piece(track, 25.0)}}""") }
+        val route = Router(http, { "en" }) { "" }.trackRoute(track, TravelMode.CAR, RouteOptions())
         assertEquals("track", route.id)
         val body = http.requests.single().json
         assertEquals("map_snap", body["shape_match"].text)
-        val shape = body["shape"]!!.jsonArray
+        val shape = body["shape"]!!.jsonArray.map { LngLat(it.jsonObject["lon"].text!!.toDouble(), it.jsonObject["lat"].text!!.toDouble()) }
         assertTrue(shape.size <= 1500)
-        // the last point is kept
-        assertEquals(track.last().lon, (shape.last() as kotlinx.serialization.json.JsonObject)["lon"].text!!.toDouble(), 1e-9)
+        assertEquals(track.first(), shape.first())
+        assertEquals(track.last(), shape.last())
+        assertTrue(shape.containsAll(sparse))
+        assertTrue(shape.zipWithNext(::distanceM).all { it < 2000 })
+    }
+
+    @Test
+    fun `rejects a successful match that dropped an isolated start or destination`() = runTest {
+        val http = FakeHttp()
+        val points = listOf(LngLat(7.0, 51.0), LngLat(7.001, 51.0))
+        http.on("/api/route/trace_route") { ok("""{"trip":${piece(points)}}""") }
+        val router = Router(http, { "en" }) { "" }
+        suspend fun follow(track: List<LngLat>) = router.trackRoute(track, TravelMode.CAR, RouteOptions())
+        assertEquals(points, follow(points + LngLat(7.0013, 51.0)).shape)
+        for (far in listOf(LngLat(7.01, 51.0), LngLat(7.3, 51.0))) {
+            for (track in listOf(listOf(far) + points, points + far)) {
+                val failure = runCatching { follow(track) }.exceptionOrNull()
+                assertTrue(failure is RoutingException && failure.noRoute)
+            }
+        }
+    }
+
+    @Test
+    fun `a straight road over 2 km needs a route following the same segment`() = runTest {
+        val line = listOf(7.0, 7.001, 7.034, 7.035).map { LngLat(it, 51.0) }
+        val http = FakeHttp()
+        http.on("/api/route/trace_route") {
+            ok("""{"trip":${piece(line.take(2))},"alternates":[{"trip":${piece(line.takeLast(2))}}]}""")
+        }
+        var link = piece(line.subList(1, 3), 2.32)
+        http.on("/api/route/route") { ok("""{"trip":$link}""") }
+        val router = Router(http, { "en" }) { "" }
+        suspend fun follow(track: List<LngLat> = line) = router.trackRoute(track, TravelMode.CAR, RouteOptions())
+        suspend fun refused(track: List<LngLat> = line) {
+            val failure = runCatching { follow(track) }.exceptionOrNull()
+            assertTrue(failure is RoutingException && failure.noRoute)
+        }
+        assertEquals(line, follow().shape)
+        val rounded = LngLat(7.001001, 51.0)
+        link = piece(listOf(rounded, line[2], line[2]), 2.32)
+        assertEquals(2460.0, follow(listOf(line[0], rounded, line[2], line[3])).lengthM, 0.01)
+        val bend = LngLat(7.02, 51.001)
+        refused(line.take(2) + bend + line.takeLast(2))
+        link = piece(listOf(line[1], bend, line[2]), 2.4)
+        refused()
+        link = piece(listOf(LngLat(7.0011, 51.0), line[2]), 2.31)
+        refused()
     }
 }

@@ -69,11 +69,37 @@ describe("coordinatesInLink", () => {
       4.35, 50.85,
     ]);
     expect(
+      coordinatesInLink("https://maps.apple.com/place?q=Barcelona&ll=41.3826807%2C2.1770239"),
+    ).toEqual([2.1770239, 41.3826807]);
+    expect(
       coordinatesInLink("https://www.openstreetmap.org/?mlat=49.61&mlon=6.13#map=17/49.61/6.13"),
     ).toEqual([6.13, 49.61]);
     expect(coordinatesInLink("https://www.openstreetmap.org/#map=15/51.2194/4.4025")).toEqual([
       4.4025, 51.2194,
     ]);
+  });
+
+  it("opens an Apple Maps place at its explicit coordinate", () => {
+    const pin =
+      "https://maps.apple.com/place?coordinate=50.884838,11.619764&name=Markierter%20Standort&map=explore";
+    expect(parseShared("", pin, "")).toEqual({ lngLat: [11.619764, 50.884838] });
+    const place =
+      "https://maps.apple.com/place?map=hybrid&coordinate=54.671992%2C-1.881722&name=Hamsterley%20Forest";
+    expect(parseShared("Trail ride", "", place)).toEqual({
+      lngLat: [-1.881722, 54.671992],
+      name: "Trail ride",
+    });
+  });
+
+  it("doesn't mistake a view or another site's coordinate for an Apple Maps pin", () => {
+    for (const link of [
+      "https://maps.apple.com/place?coordinate=91.0,4.0&center=50.0,4.0",
+      "https://maps.apple.com/search?query=pizza&center=51.507984,-0.128015",
+      "https://maps.apple.com/look-around?coordinate=51.507984,-0.128015",
+      "https://example.org/place?coordinate=51.507984,-0.128015",
+    ]) {
+      expect(coordinatesInLink(link)).toBeUndefined();
+    }
   });
 
   it("can't read short links", () => {
@@ -117,6 +143,7 @@ describe("parseShared", () => {
 
   it("reads typed coordinates and geo links", () => {
     expect(parseShared("", "52.5163, 13.3777", "")).toEqual({ lngLat: [13.3777, 52.5163] });
+    expect(parseShared("", "Berlin\n52°30′N 13°15′E", "")).toEqual({ lngLat: [13.25, 52.5] });
     expect(parseShared("", "geo:49.61,6.13", "")).toEqual({ lngLat: [6.13, 49.61] });
     expect(parseShared("", "", "")).toBeUndefined();
   });

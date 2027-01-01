@@ -41,6 +41,7 @@ import { validateFeedList } from "./gbfs/poller.ts";
 
 import { feedMessageProblem, field, fields, int32 } from "./gtfs-rt.ts";
 import { checkedCalls, type RtIndex } from "./rt-calls.ts";
+import { foli, foliRoutes } from "./rt-foli.ts";
 import { notices } from "./rt-notices.ts";
 
 export { feedMessageProblem } from "./gtfs-rt.ts";
@@ -58,11 +59,15 @@ const adapters = [
   "entur-alerts",
   "alerts",
   "avl",
+  "foli",
+  "foli-alerts",
   "pid",
 ] as const;
 type Adapter = (typeof adapters)[number];
 export interface RtFeed {
   adapter?: Adapter;
+  /** Joined to the two Föli feeds by the relay, never read from configuration. */
+  foliRoutes?: Map<string, string>;
   id: string;
   url: string;
 }
@@ -356,6 +361,20 @@ function scheduledPlatforms(buf: Uint8Array, version?: string) {
 export function prepareRt(cfg: RtFeed, raw: Uint8Array, now: number, index?: RtIndex) {
   const { adapter, id } = cfg;
   const feed = id.replace(/-\d+$/, "");
+  if (adapter === "foli" || adapter === "foli-alerts") {
+    if (!index || !cfg.foliRoutes) throw new Error("no Föli index");
+    const { body, expires } = foli(
+      raw,
+      adapter === "foli-alerts",
+      Math.floor(now / 1000),
+      index,
+      feed,
+      cfg.foliRoutes,
+    );
+    const { problem, timestamp } = feedMessageProblem(body);
+    if (problem) throw new Error(problem);
+    return { body, timestamp, expires: expires * 1000 };
+  }
   const xml = adapter === "pid" || adapter === "avl";
   if (xml) {
     if (!index) throw new Error("no realtime index");
@@ -398,6 +417,7 @@ export class RtRelay {
   private readonly opts: Required<Omit<RtRelayOptions, "log" | "hostGaps" | "prepare">> &
     Pick<RtRelayOptions, "log" | "hostGaps" | "prepare">;
   private readonly feeds = new Map<string, FeedState>();
+  private routes?: { map: Map<string, string>; until: number };
   private readonly hosts = new Map<string, HostState>();
   private timer: ReturnType<typeof setInterval> | undefined;
   private abort = new AbortController();
@@ -635,10 +655,21 @@ export class RtRelay {
 
   private async save(f: FeedState, raw: Uint8Array) {
     const now = this.opts.now();
+    let cfg = f.cfg;
+    if (cfg.adapter === "foli" || cfg.adapter === "foli-alerts") {
+      // Both feeds share this host queue. Cache the directory for its published half hour.
+      if (!this.routes || this.routes.until <= now) {
+        const { body } = await this.download({
+          cfg: { ...cfg, url: "https://data.foli.fi/gtfs/v0/routes" },
+        });
+        this.routes = { map: foliRoutes(body), until: now + 1800000 };
+      }
+      cfg = { ...cfg, foliRoutes: this.routes.map };
+    }
     const { body, timestamp, expires } =
-      f.cfg.adapter && this.opts.prepare
-        ? await this.opts.prepare(f.cfg, raw, now)
-        : prepareRt(f.cfg, raw, now);
+      cfg.adapter && this.opts.prepare
+        ? await this.opts.prepare(cfg, raw, this.opts.now())
+        : prepareRt(cfg, raw, now);
     const file = this.fileOf(f);
     const level = { [constants.ZSTD_c_compressionLevel]: 1 };
     await writeFile(`${file}.tmp`, await compress(body, { params: level }));
@@ -665,14 +696,18 @@ export class RtRelay {
   }
 
   private async download(
-    f: FeedState,
+    f: Pick<FeedState, "cfg" | "bytes" | "etag" | "lastModified">,
   ): Promise<{ body: Uint8Array; etag?: string; lastModified?: string }> {
     const headers: Record<string, string> = {
       "User-Agent": this.opts.userAgent,
-      Accept: "application/x-protobuf, application/octet-stream",
+      // anything else as a last resort: Brittany's server names its files
+      // application/protocolbuffer and answers 406 without it. The body is checked.
+      Accept: "application/x-protobuf, application/octet-stream, */*;q=0.1",
     };
     if (f.cfg.adapter === "pid" || f.cfg.adapter === "avl")
       headers.Accept = "application/xml, application/rss+xml, text/xml";
+    const json = f.cfg.adapter === "foli" || f.cfg.adapter === "foli-alerts";
+    if (json) headers.Accept = "application/json";
     if (new URL(f.cfg.url).origin === "https://api.entur.io")
       headers["ET-Client-Name"] = this.opts.enturClient;
     // only with a copy to fall back on
@@ -696,8 +731,9 @@ export class RtRelay {
       await res.body?.cancel();
       throw new (res.status === 429 ? TooMany : Error)(`HTTP ${res.status}`);
     }
-    const max =
-      f.cfg.adapter === "pid" || f.cfg.adapter === "avl"
+    const max = json
+      ? Math.min(this.opts.maxBytes, 8 * 1024 * 1024)
+      : f.cfg.adapter === "pid" || f.cfg.adapter === "avl"
         ? Math.min(this.opts.maxBytes, 2 * 1024 * 1024)
         : this.opts.maxBytes;
     if (Number(res.headers.get("content-length") ?? 0) > max) {
