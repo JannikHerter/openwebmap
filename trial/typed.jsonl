@@ -1,60 +1,150 @@
-{"id": "kind-0", "category": "full_name", "params": {"q": ["farmacia"], "lang": ["en"], "limit": ["8"], "lon": ["26.683"], "lat": ["44.339"], "zoom": ["12"]}}
-{"id": "kind-1", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["37.451"], "lat": ["41.095"], "zoom": ["12"]}}
-{"id": "kind-2", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["-6.413"], "lat": ["53.638"], "zoom": ["12"]}}
-{"id": "kind-3", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["-14.964"], "lat": ["65.962"], "zoom": ["12"]}}
-{"id": "kind-4", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["-5.727"], "lat": ["50.102"], "zoom": ["12"]}}
-{"id": "kind-5", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["-17.988"], "lat": ["63.848"], "zoom": ["12"]}}
-{"id": "kind-6", "category": "full_name", "params": {"q": ["farmacia"], "lang": ["en"], "limit": ["8"], "lon": ["11.685"], "lat": ["47.890"], "zoom": ["12"]}}
-{"id": "kind-7", "category": "full_name", "params": {"q": ["bakery"], "lang": ["en"], "limit": ["8"], "lon": ["29.954"], "lat": ["67.718"], "zoom": ["12"]}}
-{"id": "kind-8", "category": "full_name", "params": {"q": ["krankenhaus"], "lang": ["en"], "limit": ["8"], "lon": ["10.646"], "lat": ["57.761"], "zoom": ["12"]}}
-{"id": "kind-9", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["25.976"], "lat": ["58.961"], "zoom": ["12"]}}
-{"id": "kind-10", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["-21.847"], "lat": ["65.627"], "zoom": ["12"]}}
-{"id": "kind-11", "category": "full_name", "params": {"q": ["rathaus"], "lang": ["en"], "limit": ["8"], "lon": ["-8.844"], "lat": ["39.031"], "zoom": ["12"]}}
-{"id": "kind-12", "category": "full_name", "params": {"q": ["strand"], "lang": ["en"], "limit": ["8"], "lon": ["4.764"], "lat": ["50.053"], "zoom": ["12"]}}
-{"id": "kind-13", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["26.556"], "lat": ["55.324"], "zoom": ["12"]}}
-{"id": "kind-14", "category": "full_name", "params": {"q": ["bakery"], "lang": ["en"], "limit": ["8"], "lon": ["9.023"], "lat": ["51.099"], "zoom": ["12"]}}
-{"id": "kind-15", "category": "full_name", "params": {"q": ["church"], "lang": ["en"], "limit": ["8"], "lon": ["15.123"], "lat": ["66.188"], "zoom": ["12"]}}
-{"id": "kind-16", "category": "full_name", "params": {"q": ["kino"], "lang": ["en"], "limit": ["8"], "lon": ["12.153"], "lat": ["42.172"], "zoom": ["12"]}}
-{"id": "kind-17", "category": "full_name", "params": {"q": ["school"], "lang": ["en"], "limit": ["8"], "lon": ["-8.538"], "lat": ["41.993"], "zoom": ["12"]}}
-{"id": "kind-18", "category": "full_name", "params": {"q": ["burg"], "lang": ["en"], "limit": ["8"], "lon": ["-2.574"], "lat": ["51.124"], "zoom": ["12"]}}
-{"id": "kind-19", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["9.286"], "lat": ["40.706"], "zoom": ["12"]}}
-{"id": "kind-20", "category": "full_name", "params": {"q": ["stazione"], "lang": ["en"], "limit": ["8"], "lon": ["17.581"], "lat": ["59.128"], "zoom": ["12"]}}
-{"id": "kind-21", "category": "full_name", "params": {"q": ["zoo"], "lang": ["en"], "limit": ["8"], "lon": ["-15.564"], "lat": ["65.971"], "zoom": ["12"]}}
-{"id": "kind-22", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["13.127"], "lat": ["37.525"], "zoom": ["12"]}}
-{"id": "kind-23", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["16.074"], "lat": ["41.449"], "zoom": ["12"]}}
-{"id": "kind-24", "category": "full_name", "params": {"q": ["rathaus"], "lang": ["en"], "limit": ["8"], "lon": ["6.293"], "lat": ["60.066"], "zoom": ["12"]}}
-{"id": "kind-25", "category": "full_name", "params": {"q": ["school"], "lang": ["en"], "limit": ["8"], "lon": ["19.999"], "lat": ["60.530"], "zoom": ["12"]}}
-{"id": "kind-26", "category": "full_name", "params": {"q": ["parking"], "lang": ["en"], "limit": ["8"], "lon": ["16.333"], "lat": ["63.234"], "zoom": ["12"]}}
-{"id": "kind-27", "category": "full_name", "params": {"q": ["bakery"], "lang": ["en"], "limit": ["8"], "lon": ["12.359"], "lat": ["50.565"], "zoom": ["12"]}}
-{"id": "kind-28", "category": "full_name", "params": {"q": ["parking"], "lang": ["en"], "limit": ["8"], "lon": ["19.533"], "lat": ["48.193"], "zoom": ["12"]}}
-{"id": "kind-29", "category": "full_name", "params": {"q": ["school"], "lang": ["en"], "limit": ["8"], "lon": ["25.562"], "lat": ["57.761"], "zoom": ["12"]}}
-{"id": "kind-30", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["44.082"], "lat": ["39.534"], "zoom": ["12"]}}
-{"id": "kind-31", "category": "full_name", "params": {"q": ["hafen"], "lang": ["en"], "limit": ["8"], "lon": ["11.850"], "lat": ["46.955"], "zoom": ["12"]}}
-{"id": "kind-32", "category": "full_name", "params": {"q": ["church"], "lang": ["en"], "limit": ["8"], "lon": ["11.659"], "lat": ["46.176"], "zoom": ["12"]}}
-{"id": "kind-33", "category": "full_name", "params": {"q": ["church"], "lang": ["en"], "limit": ["8"], "lon": ["1.459"], "lat": ["47.311"], "zoom": ["12"]}}
-{"id": "kind-34", "category": "full_name", "params": {"q": ["station"], "lang": ["en"], "limit": ["8"], "lon": ["0.779"], "lat": ["42.898"], "zoom": ["12"]}}
-{"id": "kind-35", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["13.173"], "lat": ["67.904"], "zoom": ["12"]}}
-{"id": "kind-36", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["23.435"], "lat": ["51.422"], "zoom": ["12"]}}
-{"id": "kind-37", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["23.435"], "lat": ["51.422"], "zoom": ["12"]}}
-{"id": "kind-38", "category": "full_name", "params": {"q": ["strand"], "lang": ["en"], "limit": ["8"], "lon": ["24.651"], "lat": ["55.633"], "zoom": ["12"]}}
-{"id": "kind-39", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["12.123"], "lat": ["63.089"], "zoom": ["12"]}}
-{"id": "kind-40", "category": "full_name", "params": {"q": ["kasteel"], "lang": ["en"], "limit": ["8"], "lon": ["4.352"], "lat": ["48.019"], "zoom": ["12"]}}
-{"id": "kind-41", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["24.207"], "lat": ["55.826"], "zoom": ["12"]}}
-{"id": "kind-42", "category": "full_name", "params": {"q": ["hotel"], "lang": ["en"], "limit": ["8"], "lon": ["-19.846"], "lat": ["64.617"], "zoom": ["12"]}}
-{"id": "kind-43", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["24.235"], "lat": ["59.279"], "zoom": ["12"]}}
-{"id": "kind-44", "category": "full_name", "params": {"q": ["hafen"], "lang": ["en"], "limit": ["8"], "lon": ["43.394"], "lat": ["39.084"], "zoom": ["12"]}}
-{"id": "kind-45", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["33.400"], "lat": ["39.730"], "zoom": ["12"]}}
-{"id": "kind-46", "category": "full_name", "params": {"q": ["strand"], "lang": ["en"], "limit": ["8"], "lon": ["-6.774"], "lat": ["56.978"], "zoom": ["12"]}}
-{"id": "kind-47", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["13.795"], "lat": ["56.332"], "zoom": ["12"]}}
-{"id": "kind-48", "category": "full_name", "params": {"q": ["school"], "lang": ["en"], "limit": ["8"], "lon": ["33.913"], "lat": ["38.039"], "zoom": ["12"]}}
-{"id": "kind-49", "category": "full_name", "params": {"q": ["toilets"], "lang": ["en"], "limit": ["8"], "lon": ["27.321"], "lat": ["58.532"], "zoom": ["12"]}}
-{"id": "kind-50", "category": "full_name", "params": {"q": ["church"], "lang": ["en"], "limit": ["8"], "lon": ["6.782"], "lat": ["53.738"], "zoom": ["12"]}}
-{"id": "kind-51", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["-18.715"], "lat": ["64.333"], "zoom": ["12"]}}
-{"id": "kind-52", "category": "full_name", "params": {"q": ["church"], "lang": ["en"], "limit": ["8"], "lon": ["-1.039"], "lat": ["48.421"], "zoom": ["12"]}}
-{"id": "kind-53", "category": "full_name", "params": {"q": ["hospital"], "lang": ["en"], "limit": ["8"], "lon": ["8.469"], "lat": ["39.154"], "zoom": ["12"]}}
-{"id": "kind-54", "category": "full_name", "params": {"q": ["krankenhaus"], "lang": ["en"], "limit": ["8"], "lon": ["6.345"], "lat": ["58.303"], "zoom": ["12"]}}
-{"id": "kind-55", "category": "full_name", "params": {"q": ["station"], "lang": ["en"], "limit": ["8"], "lon": ["-3.596"], "lat": ["36.814"], "zoom": ["12"]}}
-{"id": "kind-56", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["-17.866"], "lat": ["63.697"], "zoom": ["12"]}}
-{"id": "kind-57", "category": "full_name", "params": {"q": ["supermarkt"], "lang": ["en"], "limit": ["8"], "lon": ["23.461"], "lat": ["51.983"], "zoom": ["12"]}}
-{"id": "kind-58", "category": "full_name", "params": {"q": ["playground"], "lang": ["en"], "limit": ["8"], "lon": ["25.513"], "lat": ["69.848"], "zoom": ["12"]}}
-{"id": "kind-59", "category": "full_name", "params": {"q": ["stazione"], "lang": ["en"], "limit": ["8"], "lon": ["18.647"], "lat": ["43.155"], "zoom": ["12"]}}
+{"id":"name near the map-0","category":"full_name","params":{"q":["Teugner Straße"],"lang":["en"],"limit":["8"],"lon":["12.030"],"lat":["48.926"],"zoom":["12"]}}
+{"id":"name near the map-1","category":"full_name","params":{"q":["Sadik Zeqiri"],"lang":["en"],"limit":["8"],"lon":["21.444"],"lat":["42.871"],"zoom":["12"]}}
+{"id":"name near the map-2","category":"full_name","params":{"q":["La Cabane de Manon"],"lang":["en"],"limit":["8"],"lon":["5.775"],"lat":["50.166"],"zoom":["12"]}}
+{"id":"name near the map-3","category":"full_name","params":{"q":["Свињски поток"],"lang":["en"],"limit":["8"],"lon":["21.727"],"lat":["43.718"],"zoom":["12"]}}
+{"id":"name near the map-4","category":"full_name","params":{"q":["Vf. Ulies"],"lang":["en"],"limit":["8"],"lon":["25.640"],"lat":["46.593"],"zoom":["12"]}}
+{"id":"name near the map-5","category":"full_name","params":{"q":["Dortyol Eczanesi"],"lang":["en"],"limit":["8"],"lon":["39.792"],"lat":["36.939"],"zoom":["12"]}}
+{"id":"name near the map-6","category":"full_name","params":{"q":["Yukarı Akören"],"lang":["en"],"limit":["8"],"lon":["39.036"],"lat":["37.400"],"zoom":["12"]}}
+{"id":"name near the map-7","category":"full_name","params":{"q":["Øvre Grønlitjønna"],"lang":["en"],"limit":["8"],"lon":["12.916"],"lat":["64.986"],"zoom":["12"]}}
+{"id":"name near the map-8","category":"full_name","params":{"q":["Stor-Skarven"],"lang":["en"],"limit":["8"],"lon":["12.407"],"lat":["62.626"],"zoom":["12"]}}
+{"id":"name near the map-9","category":"full_name","params":{"q":["Pístovický hřbitov"],"lang":["en"],"limit":["8"],"lon":["16.933"],"lat":["49.297"],"zoom":["12"]}}
+{"id":"name near the map-10","category":"full_name","params":{"q":["Sklep spożywczy"],"lang":["en"],"limit":["8"],"lon":["19.249"],"lat":["51.004"],"zoom":["12"]}}
+{"id":"name near the map-11","category":"full_name","params":{"q":["Långeskärbåden"],"lang":["en"],"limit":["8"],"lon":["11.151"],"lat":["58.746"],"zoom":["12"]}}
+{"id":"name near the map-12","category":"full_name","params":{"q":["Regato do Cabreiro"],"lang":["en"],"limit":["8"],"lon":["-7.251"],"lat":["41.525"],"zoom":["12"]}}
+{"id":"name near the map-13","category":"full_name","params":{"q":["Salloráššajávrrit"],"lang":["en"],"limit":["8"],"lon":["20.566"],"lat":["69.191"],"zoom":["12"]}}
+{"id":"name near the map-14","category":"full_name","params":{"q":["Wojska Polskiego"],"lang":["en"],"limit":["8"],"lon":["15.002"],"lat":["54.076"],"zoom":["12"]}}
+{"id":"name near the map-15","category":"full_name","params":{"q":["Süt Toplama Merkezi"],"lang":["en"],"limit":["8"],"lon":["27.715"],"lat":["40.229"],"zoom":["12"]}}
+{"id":"name near the map-16","category":"full_name","params":{"q":["Heim-Berg"],"lang":["en"],"limit":["8"],"lon":["8.784"],"lat":["51.265"],"zoom":["12"]}}
+{"id":"name near the map-17","category":"full_name","params":{"q":["Trgovišče"],"lang":["en"],"limit":["8"],"lon":["16.142"],"lat":["46.450"],"zoom":["12"]}}
+{"id":"name near the map-18","category":"full_name","params":{"q":["Route Prat Soutre"],"lang":["en"],"limit":["8"],"lon":["2.833"],"lat":["45.519"],"zoom":["12"]}}
+{"id":"name near the map-19","category":"full_name","params":{"q":["Къща за гости Арима"],"lang":["en"],"limit":["8"],"lon":["26.803"],"lat":["43.104"],"zoom":["12"]}}
+{"id":"name near the map-20","category":"full_name","params":{"q":["Bobolin Wschód"],"lang":["en"],"limit":["8"],"lon":["16.371"],"lat":["54.437"],"zoom":["12"]}}
+{"id":"name near the map-21","category":"full_name","params":{"q":["Rua da Escola"],"lang":["en"],"limit":["8"],"lon":["-7.729"],"lat":["37.644"],"zoom":["12"]}}
+{"id":"name near the map-22","category":"full_name","params":{"q":["Ataugas"],"lang":["en"],"limit":["8"],"lon":["21.215"],"lat":["56.592"],"zoom":["12"]}}
+{"id":"name near the map-23","category":"full_name","params":{"q":["Uhelná Příbram, Pukšice, Samoty"],"lang":["en"],"limit":["8"],"lon":["15.645"],"lat":["49.811"],"zoom":["12"]}}
+{"id":"name near the map-24","category":"full_name","params":{"q":["Strada Statale 87 var Falcionina"],"lang":["en"],"limit":["8"],"lon":["14.913"],"lat":["41.719"],"zoom":["12"]}}
+{"id":"name near the map-25","category":"full_name","params":{"q":["Svampedamvej"],"lang":["en"],"limit":["8"],"lon":["10.639"],"lat":["56.274"],"zoom":["12"]}}
+{"id":"name near the map-26","category":"full_name","params":{"q":["Χανιά - Θέρισο"],"lang":["en"],"limit":["8"],"lon":["24.046"],"lat":["35.474"],"zoom":["12"]}}
+{"id":"name near the map-27","category":"full_name","params":{"q":["Προφήτης Ηλίας"],"lang":["en"],"limit":["8"],"lon":["22.435"],"lat":["41.005"],"zoom":["12"]}}
+{"id":"name near the map-28","category":"full_name","params":{"q":["Στέρνα - Νεοχώρι"],"lang":["en"],"limit":["8"],"lon":["22.589"],"lat":["37.700"],"zoom":["12"]}}
+{"id":"name near the map-29","category":"full_name","params":{"q":["Strada Eugen Doga"],"lang":["en"],"limit":["8"],"lon":["28.333"],"lat":["47.829"],"zoom":["12"]}}
+{"id":"half a name near the map-0","category":"full_name","params":{"q":["Teugner S"],"lang":["en"],"limit":["8"],"lon":["12.030"],"lat":["48.926"],"zoom":["12"]}}
+{"id":"half a name near the map-1","category":"full_name","params":{"q":["Nad Černou"],"lang":["en"],"limit":["8"],"lon":["13.614"],"lat":["49.017"],"zoom":["12"]}}
+{"id":"half a name near the map-2","category":"full_name","params":{"q":["La Carrera"],"lang":["en"],"limit":["8"],"lon":["-4.194"],"lat":["40.956"],"zoom":["12"]}}
+{"id":"half a name near the map-3","category":"full_name","params":{"q":["Милунке "],"lang":["en"],"limit":["8"],"lon":["19.638"],"lat":["44.837"],"zoom":["12"]}}
+{"id":"half a name near the map-4","category":"full_name","params":{"q":["El Rin"],"lang":["en"],"limit":["8"],"lon":["-6.537"],"lat":["37.371"],"zoom":["12"]}}
+{"id":"half a name near the map-5","category":"full_name","params":{"q":["Stonecastle "],"lang":["en"],"limit":["8"],"lon":["0.423"],"lat":["51.221"],"zoom":["12"]}}
+{"id":"half a name near the map-6","category":"full_name","params":{"q":["Eremo di San Michele di"],"lang":["en"],"limit":["8"],"lon":["14.116"],"lat":["41.946"],"zoom":["12"]}}
+{"id":"half a name near the map-7","category":"full_name","params":{"q":["Bolesława Lima"],"lang":["en"],"limit":["8"],"lon":["19.392"],"lat":["53.956"],"zoom":["12"]}}
+{"id":"half a name near the map-8","category":"full_name","params":{"q":["Pļavi"],"lang":["en"],"limit":["8"],"lon":["22.859"],"lat":["56.625"],"zoom":["12"]}}
+{"id":"half a name near the map-9","category":"full_name","params":{"q":["714"],"lang":["en"],"limit":["8"],"lon":["33.400"],"lat":["39.730"],"zoom":["12"]}}
+{"id":"half a name near the map-10","category":"full_name","params":{"q":["Killi"],"lang":["en"],"limit":["8"],"lon":["-9.998"],"lat":["52.274"],"zoom":["12"]}}
+{"id":"half a name near the map-11","category":"full_name","params":{"q":["Sentiero del Buco"],"lang":["en"],"limit":["8"],"lon":["10.594"],"lat":["45.718"],"zoom":["12"]}}
+{"id":"half a name near the map-12","category":"full_name","params":{"q":["Regato do C"],"lang":["en"],"limit":["8"],"lon":["-7.251"],"lat":["41.525"],"zoom":["12"]}}
+{"id":"half a name near the map-13","category":"full_name","params":{"q":["Głogi"],"lang":["en"],"limit":["8"],"lon":["17.354"],"lat":["51.903"],"zoom":["12"]}}
+{"id":"half a name near the map-14","category":"full_name","params":{"q":["Wojska Pol"],"lang":["en"],"limit":["8"],"lon":["15.002"],"lat":["54.076"],"zoom":["12"]}}
+{"id":"half a name near the map-15","category":"full_name","params":{"q":["Cloonr"],"lang":["en"],"limit":["8"],"lon":["-8.389"],"lat":["53.718"],"zoom":["12"]}}
+{"id":"half a name near the map-16","category":"full_name","params":{"q":["Heim-B"],"lang":["en"],"limit":["8"],"lon":["8.784"],"lat":["51.265"],"zoom":["12"]}}
+{"id":"half a name near the map-17","category":"full_name","params":{"q":["Trgovi"],"lang":["en"],"limit":["8"],"lon":["16.142"],"lat":["46.450"],"zoom":["12"]}}
+{"id":"half a name near the map-18","category":"full_name","params":{"q":["Route Prat "],"lang":["en"],"limit":["8"],"lon":["2.833"],"lat":["45.519"],"zoom":["12"]}}
+{"id":"half a name near the map-19","category":"full_name","params":{"q":["Оџали"],"lang":["en"],"limit":["8"],"lon":["22.389"],"lat":["41.789"],"zoom":["12"]}}
+{"id":"half a name near the map-20","category":"full_name","params":{"q":["Bobolin W"],"lang":["en"],"limit":["8"],"lon":["16.371"],"lat":["54.437"],"zoom":["12"]}}
+{"id":"half a name near the map-21","category":"full_name","params":{"q":["San Greg"],"lang":["en"],"limit":["8"],"lon":["-2.412"],"lat":["41.949"],"zoom":["12"]}}
+{"id":"half a name near the map-22","category":"full_name","params":{"q":["Ataug"],"lang":["en"],"limit":["8"],"lon":["21.215"],"lat":["56.592"],"zoom":["12"]}}
+{"id":"half a name near the map-23","category":"full_name","params":{"q":["Isola"],"lang":["en"],"limit":["8"],"lon":["12.393"],"lat":["41.774"],"zoom":["12"]}}
+{"id":"half a name near the map-24","category":"full_name","params":{"q":["Siegårds"],"lang":["en"],"limit":["8"],"lon":["15.042"],"lat":["55.128"],"zoom":["12"]}}
+{"id":"half a name near the map-25","category":"full_name","params":{"q":["Rua do Ca"],"lang":["en"],"limit":["8"],"lon":["-8.293"],"lat":["41.449"],"zoom":["12"]}}
+{"id":"half a name near the map-26","category":"full_name","params":{"q":["Castelh"],"lang":["en"],"limit":["8"],"lon":["-9.197"],"lat":["39.297"],"zoom":["12"]}}
+{"id":"half a name near the map-27","category":"full_name","params":{"q":["Laadjala —"],"lang":["en"],"limit":["8"],"lon":["22.584"],"lat":["58.492"],"zoom":["12"]}}
+{"id":"half a name near the map-28","category":"full_name","params":{"q":["Biserica "],"lang":["en"],"limit":["8"],"lon":["24.991"],"lat":["46.994"],"zoom":["12"]}}
+{"id":"half a name near the map-29","category":"full_name","params":{"q":["Strada Euge"],"lang":["en"],"limit":["8"],"lon":["28.333"],"lat":["47.829"],"zoom":["12"]}}
+{"id":"address-0","category":"full_name","params":{"q":["Oberkager 1, Teugn"],"lang":["en"],"limit":["8"]}}
+{"id":"address-1","category":"full_name","params":{"q":["Måstadveien 300, Båstad"],"lang":["en"],"limit":["8"]}}
+{"id":"address-2","category":"full_name","params":{"q":["Kansikkaantie 498, Kouvola"],"lang":["en"],"limit":["8"]}}
+{"id":"address-3","category":"full_name","params":{"q":["Balvatnet 4, Sulitjelma"],"lang":["en"],"limit":["8"]}}
+{"id":"address-4","category":"full_name","params":{"q":["Stradone Lungo 31, Campagnano di Roma"],"lang":["en"],"limit":["8"]}}
+{"id":"address-5","category":"full_name","params":{"q":["Żytowań 40, Budoradz"],"lang":["en"],"limit":["8"]}}
+{"id":"address-6","category":"full_name","params":{"q":["Horns Väg 1, Ekerö"],"lang":["en"],"limit":["8"]}}
+{"id":"address-7","category":"full_name","params":{"q":["Kuivajoentie 1573, Kuivaniemi"],"lang":["en"],"limit":["8"]}}
+{"id":"address-8","category":"full_name","params":{"q":["Avenue Industrielle 1976, La Chapelle-d'Armentières"],"lang":["en"],"limit":["8"]}}
+{"id":"address-9","category":"full_name","params":{"q":["Lieu Dit La Terrasserie 5, Pezé-le-Robert"],"lang":["en"],"limit":["8"]}}
+{"id":"address-10","category":"full_name","params":{"q":["Ozo g. 18, Vilnius"],"lang":["en"],"limit":["8"]}}
+{"id":"address-11","category":"full_name","params":{"q":["Immosenniementie 11, Ristijärvi"],"lang":["en"],"limit":["8"]}}
+{"id":"address-12","category":"full_name","params":{"q":["L’Ancien Presbytere 4, Saint-Aubin"],"lang":["en"],"limit":["8"]}}
+{"id":"address-13","category":"full_name","params":{"q":["Hjellnesvegen 336, Kvanne"],"lang":["en"],"limit":["8"]}}
+{"id":"address-14","category":"full_name","params":{"q":["Jerlevvej 30, Vejle"],"lang":["en"],"limit":["8"]}}
+{"id":"address-15","category":"full_name","params":{"q":["Podere Poggio Puccino 85, Chianni"],"lang":["en"],"limit":["8"]}}
+{"id":"address-16","category":"full_name","params":{"q":["Queloh 1, Eschede"],"lang":["en"],"limit":["8"]}}
+{"id":"address-17","category":"full_name","params":{"q":["Tuovilantie 20, Ranua"],"lang":["en"],"limit":["8"]}}
+{"id":"address-18","category":"full_name","params":{"q":["Leuvantie 1030, Oulu"],"lang":["en"],"limit":["8"]}}
+{"id":"address-19","category":"full_name","params":{"q":["Strada Comunale Roncella 35B, Galatina"],"lang":["en"],"limit":["8"]}}
+{"id":"address-20","category":"full_name","params":{"q":["Contrada Fiego 2, Laino Castello"],"lang":["en"],"limit":["8"]}}
+{"id":"address-21","category":"full_name","params":{"q":["Carretera a-381 34, Medina Sidonia"],"lang":["en"],"limit":["8"]}}
+{"id":"address-22","category":"full_name","params":{"q":["Via Giuseppe Garibaldi 1, Torre de' Busi"],"lang":["en"],"limit":["8"]}}
+{"id":"address-23","category":"full_name","params":{"q":["Via Colle Ventrano 40, Valmontone"],"lang":["en"],"limit":["8"]}}
+{"id":"address-24","category":"full_name","params":{"q":["Boričevo 1, Novo mesto"],"lang":["en"],"limit":["8"]}}
+{"id":"address-25","category":"full_name","params":{"q":["Rudzicka 28, Wola Podłężna"],"lang":["en"],"limit":["8"]}}
+{"id":"address-26","category":"full_name","params":{"q":["Via Casalserugo 43, Maserà di Padova"],"lang":["en"],"limit":["8"]}}
+{"id":"address-27","category":"full_name","params":{"q":["Jan Baptist Cardijnstraat 33, Sint-Pieters-Leeuw"],"lang":["en"],"limit":["8"]}}
+{"id":"address-28","category":"full_name","params":{"q":["Pálosok tere 1, Márianosztra"],"lang":["en"],"limit":["8"]}}
+{"id":"address-29","category":"full_name","params":{"q":["Pakrantės g. 42, Pociūnai"],"lang":["en"],"limit":["8"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-0","category":"full_name","params":{"q":["schloss"],"lang":["en"],"limit":["8"],"lon":["12.030"],"lat":["48.926"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-1","category":"full_name","params":{"q":["hotel"],"lang":["en"],"limit":["8"],"lon":["22.624"],"lat":["49.598"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-2","category":"full_name","params":{"q":["parking"],"lang":["en"],"limit":["8"],"lon":["13.815"],"lat":["55.809"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-3","category":"full_name","params":{"q":["school"],"lang":["en"],"limit":["8"],"lon":["10.301"],"lat":["48.826"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-4","category":"full_name","params":{"q":["farmacia"],"lang":["en"],"limit":["8"],"lon":["28.020"],"lat":["45.975"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-5","category":"full_name","params":{"q":["castle"],"lang":["en"],"limit":["8"],"lon":["24.407"],"lat":["59.606"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-6","category":"full_name","params":{"q":["supermarkt"],"lang":["en"],"limit":["8"],"lon":["12.993"],"lat":["46.032"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-7","category":"full_name","params":{"q":["farmacia"],"lang":["en"],"limit":["8"],"lon":["-8.644"],"lat":["41.770"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-8","category":"full_name","params":{"q":["burg"],"lang":["en"],"limit":["8"],"lon":["8.832"],"lat":["51.856"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-9","category":"full_name","params":{"q":["parking"],"lang":["en"],"limit":["8"],"lon":["22.134"],"lat":["53.921"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-10","category":"full_name","params":{"q":["airport"],"lang":["en"],"limit":["8"],"lon":["-2.878"],"lat":["52.742"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-11","category":"full_name","params":{"q":["station"],"lang":["en"],"limit":["8"],"lon":["10.686"],"lat":["63.398"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-12","category":"full_name","params":{"q":["playground"],"lang":["en"],"limit":["8"],"lon":["30.427"],"lat":["62.666"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-13","category":"full_name","params":{"q":["rathaus"],"lang":["en"],"limit":["8"],"lon":["14.452"],"lat":["51.901"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-14","category":"full_name","params":{"q":["hotel"],"lang":["en"],"limit":["8"],"lon":["18.973"],"lat":["69.775"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-15","category":"full_name","params":{"q":["bakery"],"lang":["en"],"limit":["8"],"lon":["26.514"],"lat":["44.570"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-16","category":"full_name","params":{"q":["museum"],"lang":["en"],"limit":["8"],"lon":["13.203"],"lat":["46.837"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-17","category":"full_name","params":{"q":["stazione"],"lang":["en"],"limit":["8"],"lon":["18.202"],"lat":["40.186"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-18","category":"full_name","params":{"q":["hotel"],"lang":["en"],"limit":["8"],"lon":["-2.224"],"lat":["38.802"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-19","category":"full_name","params":{"q":["burg"],"lang":["en"],"limit":["8"],"lon":["15.560"],"lat":["47.583"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-20","category":"full_name","params":{"q":["bakery"],"lang":["en"],"limit":["8"],"lon":["7.474"],"lat":["46.138"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-21","category":"full_name","params":{"q":["parking"],"lang":["en"],"limit":["8"],"lon":["-3.134"],"lat":["56.184"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-22","category":"full_name","params":{"q":["church"],"lang":["en"],"limit":["8"],"lon":["14.496"],"lat":["46.682"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-23","category":"full_name","params":{"q":["strand"],"lang":["en"],"limit":["8"],"lon":["-6.057"],"lat":["53.420"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-24","category":"full_name","params":{"q":["school"],"lang":["en"],"limit":["8"],"lon":["42.403"],"lat":["43.136"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-25","category":"full_name","params":{"q":["hotel"],"lang":["en"],"limit":["8"],"lon":["21.238"],"lat":["39.971"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-26","category":"full_name","params":{"q":["bakery"],"lang":["en"],"limit":["8"],"lon":["18.680"],"lat":["43.968"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-27","category":"full_name","params":{"q":["zoo"],"lang":["en"],"limit":["8"],"lon":["5.103"],"lat":["50.109"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-28","category":"full_name","params":{"q":["church"],"lang":["en"],"limit":["8"],"lon":["18.167"],"lat":["45.394"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found within 50 km-29","category":"full_name","params":{"q":["hotel"],"lang":["en"],"limit":["8"],"lon":["17.940"],"lat":["46.288"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-0","category":"full_name","params":{"q":["stazione"],"lang":["en"],"limit":["8"],"lon":["14.230"],"lat":["60.439"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-1","category":"full_name","params":{"q":["stazione"],"lang":["en"],"limit":["8"],"lon":["24.751"],"lat":["45.920"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-2","category":"full_name","params":{"q":["bakery"],"lang":["en"],"limit":["8"],"lon":["17.758"],"lat":["66.214"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-3","category":"full_name","params":{"q":["supermarkt"],"lang":["en"],"limit":["8"],"lon":["25.976"],"lat":["58.961"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-4","category":"full_name","params":{"q":["hospital"],"lang":["en"],"limit":["8"],"lon":["16.333"],"lat":["63.234"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-5","category":"full_name","params":{"q":["playground"],"lang":["en"],"limit":["8"],"lon":["16.375"],"lat":["58.994"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-6","category":"full_name","params":{"q":["kasteel"],"lang":["en"],"limit":["8"],"lon":["22.487"],"lat":["45.294"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-7","category":"full_name","params":{"q":["zoo"],"lang":["en"],"limit":["8"],"lon":["13.937"],"lat":["57.643"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-8","category":"full_name","params":{"q":["station"],"lang":["en"],"limit":["8"],"lon":["15.836"],"lat":["68.040"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-9","category":"full_name","params":{"q":["farmacia"],"lang":["en"],"limit":["8"],"lon":["13.475"],"lat":["53.950"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-10","category":"full_name","params":{"q":["kasteel"],"lang":["en"],"limit":["8"],"lon":["26.739"],"lat":["58.213"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-11","category":"full_name","params":{"q":["parking"],"lang":["en"],"limit":["8"],"lon":["19.521"],"lat":["64.024"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-12","category":"full_name","params":{"q":["krankenhaus"],"lang":["en"],"limit":["8"],"lon":["14.252"],"lat":["49.567"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-13","category":"full_name","params":{"q":["zoo"],"lang":["en"],"limit":["8"],"lon":["2.706"],"lat":["48.275"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-14","category":"full_name","params":{"q":["zoo"],"lang":["en"],"limit":["8"],"lon":["-5.345"],"lat":["37.915"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-15","category":"full_name","params":{"q":["supermarkt"],"lang":["en"],"limit":["8"],"lon":["1.508"],"lat":["47.187"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-16","category":"full_name","params":{"q":["hospital"],"lang":["en"],"limit":["8"],"lon":["13.781"],"lat":["66.168"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-17","category":"full_name","params":{"q":["kasteel"],"lang":["en"],"limit":["8"],"lon":["8.417"],"lat":["55.939"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-18","category":"full_name","params":{"q":["burg"],"lang":["en"],"limit":["8"],"lon":["14.109"],"lat":["67.034"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-19","category":"full_name","params":{"q":["supermarkt"],"lang":["en"],"limit":["8"],"lon":["2.833"],"lat":["45.519"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-20","category":"full_name","params":{"q":["burg"],"lang":["en"],"limit":["8"],"lon":["25.840"],"lat":["58.873"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-21","category":"full_name","params":{"q":["strand"],"lang":["en"],"limit":["8"],"lon":["-8.828"],"lat":["42.745"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-22","category":"full_name","params":{"q":["rathaus"],"lang":["en"],"limit":["8"],"lon":["19.652"],"lat":["54.328"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-23","category":"full_name","params":{"q":["kasteel"],"lang":["en"],"limit":["8"],"lon":["9.791"],"lat":["39.955"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-24","category":"full_name","params":{"q":["schloss"],"lang":["en"],"limit":["8"],"lon":["43.407"],"lat":["41.611"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-25","category":"full_name","params":{"q":["kasteel"],"lang":["en"],"limit":["8"],"lon":["23.461"],"lat":["51.983"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-26","category":"full_name","params":{"q":["farmacia"],"lang":["en"],"limit":["8"],"lon":["-15.633"],"lat":["66.312"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-27","category":"full_name","params":{"q":["zoo"],"lang":["en"],"limit":["8"],"lon":["17.513"],"lat":["45.916"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-28","category":"full_name","params":{"q":["kino"],"lang":["en"],"limit":["8"],"lon":["25.612"],"lat":["44.447"],"zoom":["12"]}}
+{"id":"as the server: word for a kind of place, found far away-29","category":"full_name","params":{"q":["krankenhaus"],"lang":["en"],"limit":["8"],"lon":["-9.050"],"lat":["53.970"],"zoom":["12"]}}

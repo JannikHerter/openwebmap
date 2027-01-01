@@ -381,6 +381,9 @@ struct Session {
     counted: HashSet<(bool, u32)>,
     /// the places that have the words of a question
     asked: HashMap<AskKey, Rc<Found>>,
+    /// … the questions of this pass that something is missing for: asked again, for other cells, they would
+    /// miss the same
+    waiting: HashSet<AskKey>,
     /// … and those that have them with typos
     asked_about: HashMap<TyposKey, Rc<About>>,
     /// how often `route` began
@@ -401,8 +404,8 @@ struct Found {
     counted: Cell<u32>,
 }
 
-/// The words of a question, how they are meant, the ways to write them. The tags only if further areas were
-/// looked into for them (`of_kinds`).
+/// The words of a question, how they are meant, the ways to write them. The filter only if it decides about
+/// further areas (`of_kinds`).
 type AskKey = (
     Vec<(String, u8, Vec<String>)>,
     bool,
@@ -410,7 +413,7 @@ type AskKey = (
     Option<(i32, i32)>,
     Option<String>,
     Option<usize>,
-    Vec<TagFilter>,
+    Option<Filter>,
 );
 
 /// The places that have the words of a question with typos.
@@ -514,6 +517,7 @@ impl<'a> Searcher<'a> {
             session.pass += 1;
             session.at_hand.clear();
             session.counted.clear();
+            session.waiting.clear();
         }
         self.guess.set(None);
         self.center.set(api::center(query));
@@ -917,7 +921,30 @@ impl<'a> Searcher<'a> {
         }
     }
 
-    fn key(&self, ask: &Ask, tags: &[TagFilter]) -> AskKey {
+    /// The answer to a question, found once in a search, and looked for once in a pass.
+    fn once(&self, key: AskKey, find: &dyn Fn() -> Answer<Rc<Found>>) -> Answer<Rc<Found>> {
+        let known = self.session.borrow().asked.get(&key).cloned();
+        if let Some(found) = known {
+            self.used(&found);
+            return Ok(found);
+        }
+        if self.session.borrow().waiting.contains(&key) {
+            return Err(Stop::Miss);
+        }
+        let found = find();
+        let mut session = self.session.borrow_mut();
+        match &found {
+            Ok(found) => _ = session.asked.insert(key, found.clone()),
+            Err(Stop::Miss) => _ = session.waiting.insert(key),
+            Err(Stop::Damaged) => {}
+        }
+        drop(session);
+        let found = found?;
+        self.used(&found);
+        Ok(found)
+    }
+
+    fn key(&self, ask: &Ask, filter: Option<&Filter>) -> AskKey {
         let around = ask.cells.map(|c| self.middle(c));
         (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect(),
@@ -926,7 +953,7 @@ impl<'a> Searcher<'a> {
             around.map(|(lon, lat)| (model::enc_coord(lon), model::enc_coord(lat))),
             ask.country.map(str::to_string),
             tree_kind(ask.filter),
-            tags.to_vec(),
+            filter.cloned(),
         )
     }
 
@@ -936,24 +963,25 @@ impl<'a> Searcher<'a> {
     fn of_kinds(&self, ask: &Ask, at: (f64, f64)) -> Answer<Rc<Found>> {
         // (the same as without the tags: loaded already if the word was typed)
         let found = self.candidates(ask)?;
-        let key = self.key(ask, &ask.filter.tags);
-        let known = self.session.borrow().asked.get(&key).cloned();
-        if let Some(found) = known {
-            self.used(&found);
-            return Ok(found);
-        }
+        self.once(self.key(ask, Some(ask.filter)), &|| self.and_further(ask, at, &found))
+    }
+
+    fn and_further(&self, ask: &Ask, at: (f64, f64), found: &Rc<Found>) -> Answer<Rc<Found>> {
         let forms = forms_of(ask);
         let near = self.areas_here(at, &forms);
-        let is_one = |p: &&Rc<Place>| {
-            let (k, v) = self.kv(&p.doc);
-            tags_pass(&ask.filter.tags, k, v) && self.pack.area_of(p.id).is_some_and(|a| near.contains(&a))
+        // (wherever the cells asked for are: all of them get the same answer)
+        let anywhere = Ask { cells: None, ..ask.clone() };
+        let is_near = |p: &Place| self.pack.area_of(p.id).is_some_and(|a| near.contains(&a));
+        let is_one = |p: &&Rc<Place>| is_near(p) && self.fits(p, &anywhere);
+        let wanted = self.pack.weights.near_wanted;
+        let enough = found.all
+            || forms.iter().all(|(_, word, prefix)| is_short(word, *prefix))
+            || found.places.iter().filter(is_one).take(wanted).count() == wanted;
+        let further = match enough {
+            true => Vec::new(),
+            false => self.pack.around(at.0, at.1, u32::MAX, self.pack.limits.kind_areas),
         };
-        let short = forms.iter().any(|(_, word, prefix)| is_short(word, *prefix));
-        if short || found.all || found.places.iter().filter(is_one).count() >= self.pack.weights.near_wanted {
-            return Ok(found);
-        }
-        let further = self.pack.around(at.0, at.1, u32::MAX, self.pack.limits.kind_areas);
-        let further = further.get(near.len()..).unwrap_or_default();
+        let Some(further @ [_, ..]) = further.get(near.len()..) else { return Ok(found.clone()) };
         let (mut lists, mut at_hand) = (Vec::new(), Vec::new());
         self.around_here(ask, at, further, &forms, &mut lists, &mut at_hand)?;
         let mut places = found.places.clone();
@@ -961,22 +989,17 @@ impl<'a> Searcher<'a> {
         sort_by(&mut places, |a, b| by_importance(a, b));
         places.dedup_by_key(|p| p.id);
         let work = lists.iter().map(|l| l.len()).sum();
-        let out = Rc::new(Found { places, all: false, work, at_hand, counted: Cell::default() });
-        self.used(&out);
-        self.session.borrow_mut().asked.insert(key, out.clone());
-        Ok(out)
+        Ok(Rc::new(Found { places, all: false, work, at_hand, counted: Cell::default() }))
     }
 
     /// The places that may have all the words, and whether those are all there are.
     fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
+        self.once(self.key(ask, None), &|| self.find(ask))
+    }
+
+    fn find(&self, ask: &Ask) -> Answer<Rc<Found>> {
         let kind = tree_kind(ask.filter);
         let around = ask.cells.map(|c| self.middle(c));
-        let key = self.key(ask, &[]);
-        let known = self.session.borrow().asked.get(&key).cloned();
-        if let Some(found) = known {
-            self.used(&found);
-            return Ok(found);
-        }
         let limits = &self.pack.limits;
         let pending = Pending::default();
         let mut lists: Vec<Rc<Places>> = Vec::new();
@@ -1000,9 +1023,7 @@ impl<'a> Searcher<'a> {
             });
             self.takes(0)?;
             if nowhere {
-                let out = Rc::new(Found { all: true, ..Found::default() });
-                self.session.borrow_mut().asked.insert(key, out.clone());
-                return Ok(out);
+                return Ok(Rc::new(Found { all: true, ..Found::default() }));
             }
         }
         // (a question without cells is for the whole index)
@@ -1112,10 +1133,7 @@ impl<'a> Searcher<'a> {
             unsure?;
         }
         let work = lists.iter().map(|l| l.len()).sum();
-        let out = Rc::new(Found { places: out, all, work, at_hand, counted: Cell::default() });
-        self.used(&out);
-        self.session.borrow_mut().asked.insert(key, out.clone());
-        Ok(out)
+        Ok(Rc::new(Found { places: out, all, work, at_hand, counted: Cell::default() }))
     }
 
     /// What a question's cells are around: the map (they reach as far as `search.rs` asks for), or a village
@@ -2132,7 +2150,7 @@ impl Index for Searcher<'_> {
     }
 
     fn country_at(&self, lon: f64, lat: f64) -> Answer<Option<String>> {
-        let Some(&area) = self.pack.around(lon, lat, 1, 1).first() else { return Ok(None) };
+        let Some(&area) = self.around((lon, lat), 1).first() else { return Ok(None) };
         let Area { mut country, border, .. } = self.pack.areas[area];
         if border {
             // the nearest of some well known places tells
