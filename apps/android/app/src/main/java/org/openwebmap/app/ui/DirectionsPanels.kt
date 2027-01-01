@@ -21,8 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInParent
@@ -133,6 +135,7 @@ import org.openwebmap.app.core.api.TripUse
 import org.openwebmap.app.core.api.Use
 import org.openwebmap.app.core.api.Charge
 import org.openwebmap.app.core.api.ChargePlan
+import org.openwebmap.app.core.api.PlannedTime
 import org.openwebmap.app.core.api.chargePlan
 import org.openwebmap.app.core.api.fastestRouteIndex
 import org.openwebmap.app.core.api.shortestRouteIndex
@@ -253,8 +256,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
             )
         }
         if (!prefs.transit && ui.outing == null && ui.activeTrack == null) StopTimes(vm, ui, prefs)
-        val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
-        ModeTabs(prefs, ui.modeTimes, comparing, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
+        ModeTabs(prefs, ui, vm.strings, onMode = vm::setMode, onTransit = vm::setTransit)
         // when to go, the options and the trip tools: pill chips, each opening its card below; they
         // wrap instead of running off the edge of a narrow side panel or with long (German) labels
         // at the phone sheet's middle stop, all down to these chips shows, and the top of the
@@ -337,6 +339,7 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                 } else {
                     TransitIncomplete(vm.transitEndpoints(), locale)
                 }
+                ui.transitSearch?.plan?.noTimetable?.let { NoTimetableNote(R.string.noTimetableNear, it) }
                 if (ui.transitSearch?.preferredModesMissing == true) {
                     Text(
                         stringResource(if (sharing != null) R.string.transitModesUnshared else R.string.transitModesUnavailable),
@@ -360,7 +363,10 @@ internal fun DirectionsPanel(vm: AppViewModel, ui: UiState, settings: Prefs, req
                     if (uncovered != null) stringResource(R.string.transitNotIn, countryName(uncovered, locale))
                     else stringResource(if (prefs.transit) R.string.transitNone else R.string.noRoute),
                 )
-                if (prefs.transit && uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
+                if (prefs.transit) {
+                    ui.transitSearch?.plan?.noTimetable?.let { NoTimetableNote(R.string.noTimetableNear, it) }
+                    if (uncovered == null) TransitIncomplete(vm.transitEndpoints(), locale)
+                }
             }
             ui.routeLoad == RouteLoad.TOO_FAR ->
                 StatusRow(stringResource(R.string.routeTooFar, displayDistance(ui.tooFarM ?: routeLimitM(prefs.mode, prefs.routeOptions), locale)))
@@ -1010,7 +1016,7 @@ private fun TripBasis(trip: TripUse, locale: Locale, modifier: Modifier = Modifi
 
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them (web: EvStops.tsx). */
 @Composable
-private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: RouteOptions, strings: AppStrings, locale: Locale) {
+private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, time: PlannedTime?, options: RouteOptions, strings: AppStrings, locale: Locale) {
     @Composable
     fun note(text: Int, error: Boolean = false, more: String = "") = Text(
         stringResource(text) + more,
@@ -1084,12 +1090,14 @@ private fun EvStops(vm: AppViewModel, plan: EvPlan, via: List<Place>, options: R
             }
             if (unknown) note(R.string.evTimeUnknown, more = if (staysFit) " " + arrival(charges) else "")
             else if (staysFit) {
-                val stays = via.sumOf { it.visit?.stayMin ?: 0 }
-                val total = charges.stoppedMinutes(existing, stays)
-                val driveMin = (plan.route.timeS / 60).roundToInt()
-                val label = if (stays > 0) R.string.evTotalStays else R.string.evTotal
+                val total = charges.stoppedMinutes(via, existing, stops, plan.route, time)
+                val duration = if (total == null) "" else {
+                    val driveMin = (plan.route.timeS / 60).roundToInt()
+                    val label = if (via.any { it.visit != null }) R.string.evTotalStays else R.string.evTotal
+                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " "
+                }
                 Text(
-                    stringResource(label, durations(total), durations(Span(driveMin + total.low, driveMin + total.high))) + " " + arrival(charges),
+                    duration + arrival(charges),
                     Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -1158,9 +1166,17 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
  * each, how long the trip takes that way ("–": no route; web: DirectionsPanel.tsx `modeTimes`).
  */
 @Composable
-private fun ModeTabs(prefs: Prefs, times: Map<String, Double?>, comparing: Boolean, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
+private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (TravelMode) -> Unit, onTransit: () -> Unit) {
     val count = TravelMode.entries.size + 1
-    fun timeOf(key: String): String? = if (key !in times) null else times[key]?.let { formatDuration(it, strings) } ?: "–"
+    val comparing = ui.modeTimesFor != null || ui.routeLoad == RouteLoad.LOCATING
+    val stops = ui.stopsToReach(stringResource(R.string.roundTripPoint))
+    val partWay = stringResource(R.string.modePartWay)
+    fun timeOf(key: String): String? {
+        val time = ui.modeTimes[key] ?: return if (key in ui.modeTimes) "–" else null
+        // Ignore the points used to shape a loop. A GPS start counts even while the route is loading.
+        if (comparing && time.missed.any { it == 0 || stops.getOrNull(it) != null }) return partWay
+        return formatDuration(time.seconds, strings)
+    }
     // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
     val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
@@ -1345,7 +1361,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 val fuel = if (o.vehicle == Vehicle.CAR) prefs.carFuel else CarFuel.PETROL
                 EnergyLine(route, fuel, locale) { used, amount -> cost(fuel.paid, used, amount) }
             }
-            ev?.let { EvStops(vm, it, ui.via, o, strings, locale) }
+            ev?.let { plan ->
+                val time = times?.firstOrNull()?.let { PlannedTime(ui.tripTime ?: it.leave, ui.tripTime != null && ui.arriveBy) }
+                EvStops(vm, plan, ui.via, time, o, strings, locale)
+            }
             if (route.mode == TravelMode.WALK && o.wheelchair && hasSteps(route)) {
                 Text(
                     stringResource(R.string.wheelchairSteps),
@@ -1415,9 +1434,9 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
         }
         AlongName(vm, along)
         val note = when {
-            along?.load != Load.DONE -> null
+            along?.load != Load.DONE || along.places.isEmpty() -> null
             !along.complete -> stringResource(R.string.alongPartial)
-            along.places.isNotEmpty() && along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
+            along.total > along.places.size -> stringResource(R.string.alongSome, along.places.size, along.total)
             else -> null
         }
         note?.let {
@@ -1428,6 +1447,7 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
             along.load == Load.LOADING -> StatusRow(stringResource(R.string.searchingAlong), loading = true)
             along.load == Load.ERROR ->
                 StatusRow(stringResource(if (along.tooManyRequests) R.string.tooManyRequests else R.string.searchError), onRetry = vm::retryAlong)
+            along.places.isEmpty() && !along.complete -> StatusRow(stringResource(R.string.alongPartial), onRetry = vm::retryAlong)
             along.places.isEmpty() -> StatusRow(stringResource(R.string.nothingAlong))
             else -> for (found in along.places) {
                 val full = ui.via.size >= MAX_STOPS
@@ -1453,6 +1473,14 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                     }
                 }
             }
+        }
+        val chargers = along?.places.orEmpty().mapNotNull { it.charging }
+        if (chargers.isNotEmpty()) {
+            val credits = listOf(chargingSourcesLine(chargers.map { it.source })) + chargers.mapNotNull { it.publisher }.distinct()
+            Text(
+                licensed(credits.joinToString("; ")), Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1647,15 +1675,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     val total = profile.distancesM.last()
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
-    // the sample under the finger (the samples are evenly spaced: the nearest index directly)
     val profileKey = IdentityKey(profile)
     val shapeKey = IdentityKey(route.shape)
     var hover by remember(profileKey, shapeKey) { mutableStateOf<Int?>(null) }
     fun hoverAt(x: Float, width: Int) {
         if (width <= 0 || total <= 0) return
-        val d = x / width * total
-        val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
-        hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
+        hover = profile.nearestSample(x / width * total)
     }
     val cum = remember(shapeKey) { cumulative(route.shape) }
     DisposableEffect(hover, shapeKey, profileKey) {
@@ -1680,23 +1705,24 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
                 .pointerInput(profileKey, shapeKey) {
-                    detectTapGestures(onPress = {
-                        hoverAt(it.x, size.width)
-                        // lifted, or the sheet scrolls: gone (a drag sideways shows it again
-                        // from its start)
-                        tryAwaitRelease()
-                        hover = null
-                    })
-                }
-                // sideways only: up and down still scroll the sheet
-                .pointerInput(profileKey, shapeKey) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { hoverAt(it.x, size.width) },
-                        onDragEnd = { hover = null },
-                        onDragCancel = { hover = null },
-                    ) { change, _ ->
-                        change.consume()
-                        hoverAt(change.position.x, size.width)
+                    // Keep the press and drag together so cancelling the press can't erase the
+                    // first sideways move. A vertical scroll cancels the wait for that move.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        hoverAt(down.position.x, size.width)
+                        try {
+                            val start = awaitHorizontalPointerSlopOrCancellation(down.id, down.type) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+                            hoverAt(start.position.x, size.width)
+                            horizontalDrag(start.id) { change ->
+                                change.consume()
+                                hoverAt(change.position.x, size.width)
+                            }
+                        } finally {
+                            hover = null
+                        }
                     }
                 },
         ) {
@@ -1740,7 +1766,10 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
 /** The settings a trip is shown with: a trip opened from a link shows (and is planned with) the link's options. */
 internal fun tripPrefs(ui: UiState, settings: Prefs): Prefs =
     ui.linkOptions?.let {
-        settings.copy(routeOptions = it.copy(wheelchair = false), wheelchair = it.wheelchair, carFuel = ui.linkFuel ?: settings.carFuel)
+        settings.copy(
+            routeOptions = it.copy(wheelchair = false, regionalOnly = false), wheelchair = it.wheelchair,
+            regionalOnly = it.regionalOnly, carFuel = ui.linkFuel ?: settings.carFuel,
+        )
     } ?: settings
 
 /**
@@ -1815,7 +1844,17 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         )
                     }
                     // right below the time it is about (not for a trip that was changed since)
-                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    if (enabled) {
+                        for (i in route.wheelchairEnds) {
+                            val place = if (i == 0) ui.from else ui.to
+                            Text(
+                                stringResource(R.string.wheelchairNearbyPath, place?.name ?: stringResource(R.string.myLocation)),
+                                Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    }
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

@@ -76,6 +76,7 @@ function deferClose(dialog: HTMLDialogElement) {
  * What it draws, only a browser shows (e2e/features.e2e.ts).
  */
 function stubSphere() {
+  const previews: string[] = [];
   const context = new Proxy(
     { getParameter: () => 8192, getShaderParameter: () => true, getProgramParameter: () => true },
     { get: (known: Record<string, unknown>, name: string) => known[name] ?? (() => ({})) },
@@ -97,11 +98,15 @@ function stubSphere() {
       naturalHeight = 1024;
       onload?: () => void;
       set src(url: string) {
-        if (url) setTimeout(() => this.onload?.());
+        if (url) {
+          previews.push(url);
+          setTimeout(() => this.onload?.());
+        }
       }
     },
   );
   vi.stubGlobal("createImageBitmap", async () => ({ close() {} }));
+  return previews;
 }
 
 test("the nearest picture opens, and one steps through its sequence", async () => {
@@ -259,6 +264,46 @@ test("a sharp tile the server is too busy for is asked for once more, and nothin
   // only that one, and not over and over
   expect([...times.values()]).toEqual([2, ...Array(times.size - 1).fill(1)]);
   expect(asked("/photo-2.jpg")).toEqual([]);
+});
+
+test("a panorama dot opens before its side streets and dates, without losing a turn", async () => {
+  const here = pano(link(1), { author: "At the corner", next: link(2, 6) });
+  const details = later();
+  const { map, asked } = await openApp(`/#map=16/${DOM[1]}/${DOM[0]}`, {
+    now: "2026-01-01T12:00:00Z",
+    stored: { "map-layers": { streetPhotos: true } },
+    routes: {
+      [`${STREET}/viewpoints`]: { pictures: [here] },
+      [at(here)]: () => details.promise,
+      [`${at(here)}/tiles/*`]: new Response("png"),
+    },
+  });
+  const previews = stubSphere();
+  await waitFor(() => expect(map.data("owm-street-viewpoints")).toHaveLength(1));
+  map.features = [
+    { ...map.data("owm-street-viewpoints")[0], layer: { id: "owm-street-picture-hit" } },
+  ];
+  await act(async () => map.pointer("click", DOM));
+  const dialog = screen.getByRole("dialog", { name: "Street photos" });
+  const inside = within(dialog);
+  expect(previews).toContain(here.url);
+  expect(dialog.textContent).toContain("© At the corner · CC BY-SA 4.0 · Panoramax");
+  await press("ArrowRight", inside.getByRole("img"));
+  const north = () => inside.getByRole("button", { name: "Walk north, 6 m" }).style.transform;
+  expect(north()).toContain("rotate(-15deg)");
+  await tick(400);
+  expect(asked(at(link(2)))).toEqual([]);
+  const started = previews.length;
+  const older = { ...link(3, 1), takenAt: "2023-04-01T10:00:00Z" };
+  await details.resolve({
+    picture: { ...here, related: [older, link(4, 0, 6)], tiles: { cols: 8, rows: 4 } },
+  });
+  expect(inside.getByRole("combobox").textContent).toContain("Apr 2023");
+  expect(inside.getByRole("button", { name: "Walk east, 6 m" })).toBeDefined();
+  expect(north()).toContain("rotate(-15deg)");
+  await tick(400);
+  expect(asked(`${at(here)}/tiles/*`)).not.toHaveLength(0);
+  expect(previews).toHaveLength(started);
 });
 
 test("each dot on the map opens its own photo, a line the nearest one", async () => {

@@ -17,3 +17,7 @@ serde_json = "1"
 [dev-dependencies]
 # unicode.bin is made from it and compared with it
 unicode-normalization = "0.1"
+
+[features]
+# writing packs (tools/search-pack; not in the apps)
+write = ["owm-store/write"]

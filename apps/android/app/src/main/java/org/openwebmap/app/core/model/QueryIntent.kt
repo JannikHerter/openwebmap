@@ -264,6 +264,7 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
     var nearMe = false
     var nearest = false
     var location: String? = null
+    var outsideLocation = items
     var unknown = false
     var fromTable = false
     val naming = mutableListOf<String>()
@@ -343,14 +344,19 @@ fun parseQuery(query: String, kinds: KindWords? = null): ParsedQuery {
         while (!named(last)) last--
         while (isThing(after.getOrNull(last + 1)?.meaning)) last++
         location = text(after[first].from, after[last].to)
-        for (a in after.subList(last + 1, after.size)) apply(a)
+        val rest = after.subList(last + 1, after.size)
+        for (a in rest) apply(a)
+        // When checking for a name, "Park" in "cinema or theatre near Hyde Park" isn't a third kind.
+        if (fromTable && (first..last).any { after[it].meaning is Meaning.Cat }) {
+            outsideLocation = items.subList(0, k + 1) + rest
+        }
         break
     }
 
     implied()?.let { if (categories.isEmpty()) categories += it }
     // "sushi bar", "pizza bar": a restaurant (bars and pubs are tagged as such, not by cuisine)
     if (cuisine != null && categories == listOf(Category.BAR)) categories[0] = Category.RESTAURANT
-    if (fromTable && isName(items, tokens, categories, cuisine)) unknown = true
+    if (fromTable && isName(outsideLocation, tokens, categories, cuisine)) unknown = true
 
     if (!unknown && categories.isNotEmpty()) {
         val intent = QueryIntent(categories, cuisine, filters, nearMe, nearest, location, notes)
