@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.engine
 
+import org.openwebmap.app.core.geo.LngLat
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -70,6 +71,16 @@ class Writer {
         with(bytes.size).put(bytes)
     }
 
+    fun point(p: LngLat) {
+        f64(p.lon)
+        f64(p.lat)
+    }
+
+    fun <T> list(items: List<T>, write: (T) -> Unit) {
+        i32(items.size)
+        items.forEach(write)
+    }
+
     fun bytes(): ByteArray = buffer.array().copyOf(buffer.position())
 }
 
@@ -80,6 +91,8 @@ class Reader(bytes: ByteArray) {
     fun u8(): Int = buffer.get().toInt() and 0xff
 
     fun i32(): Int = buffer.getInt()
+
+    fun f64(): Double = buffer.getDouble()
 
     fun <T> list(read: () -> T): List<T> = List(i32()) { read() }
 }

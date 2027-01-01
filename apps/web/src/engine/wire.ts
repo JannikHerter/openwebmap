@@ -76,6 +76,16 @@ export class Writer {
     return true;
   }
 
+  point([lon, lat]: [number, number]) {
+    this.f64(lon);
+    this.f64(lat);
+  }
+
+  list<T>(items: T[], write: (item: T) => void) {
+    this.i32(items.length);
+    for (const item of items) write(item);
+  }
+
   /** Nothing more can be written. To be used before the next `Writer` begins: it writes over them. */
   bytes(): Uint8Array {
     if (this.view.byteLength <= KEPT) spare = this.view;
@@ -98,6 +108,11 @@ export class Reader {
   i32(): number {
     this.at += 4;
     return this.view.getInt32(this.at - 4, true);
+  }
+
+  f64(): number {
+    this.at += 8;
+    return this.view.getFloat64(this.at - 8, true);
   }
 
   list<T>(read: () => T): T[] {
