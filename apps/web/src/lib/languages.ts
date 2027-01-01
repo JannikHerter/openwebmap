@@ -21,7 +21,7 @@ export const REQUIRED_LANGUAGES = [
   { id: "nl", name: "Nederlands", locale: "nl-NL" },
   { id: "fr", name: "Français", locale: "fr-FR" },
   { id: "tr", name: "Türkçe", locale: "tr-TR" },
-  // Latin digits: route numbers, Valhalla's text and the map show them (docs/i18n.md#arabic).
+  // Latin digits: route numbers, Valhalla's text and the map show them (docs/i18n.md#right-to-left-arabic).
   // Valhalla has no Arabic instructions: they and the voice stay English (`speechLanguage`).
   { id: "ar", name: "العربية", locale: "ar-u-nu-latn", dir: "rtl", narration: "en" },
 ] as const satisfies readonly LanguageInfo[];
@@ -52,12 +52,7 @@ export const isFollowing = (id: string): id is FollowingLanguageId =>
 
 const PLURAL = /^(.+)_(?:zero|one|two|few|many|other)$/;
 
-/** The English text a key belongs to: its own, or for a plural form the `_other` one. */
-export function englishFor(en: Record<string, string>, key: string): string | undefined {
-  if (en[key] !== undefined) return en[key];
-  const base = PLURAL.exec(key)?.[1];
-  return base && en[`${base}_other`];
-}
+export const isLabel = (key: string) => /^(?:kind|cuisine|attribute|missingKind)\./.test(key);
 
 const placeholders = (text: string) => new Set(text.match(/\{\w+\}/g) ?? []);
 
