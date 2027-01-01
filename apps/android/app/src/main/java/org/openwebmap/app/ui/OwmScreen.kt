@@ -127,7 +127,7 @@ import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.STREET_LEGEND
 import org.openwebmap.app.map.INDOOR_MIN_ZOOM
-import org.openwebmap.app.core.model.IndoorFeature
+import org.openwebmap.app.map.MapController.IndoorTiles
 import kotlinx.coroutines.flow.emptyFlow
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
@@ -244,8 +244,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
     }
     // the indoor maps' levels in view, and the one picked (web: IndoorLevels)
     var indoorLevels by remember { mutableStateOf(emptyList<String>()) }
-    // (the same list until its rooms change: compared by reference, not polygon by polygon)
-    var indoorRooms by remember { mutableStateOf(emptyList<IndoorFeature>(), referentialEqualityPolicy()) }
+    var indoorTiles by remember { mutableStateOf(IndoorTiles()) }
     var chosenLevel by rememberSaveable { mutableStateOf("0") }
     val dark = isDark(prefs.theme)
     val density = LocalDensity.current
@@ -533,13 +532,13 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             val c = controller ?: return@LaunchedEffect
             if (!prefs.layers.indoor || zoom < INDOOR_MIN_ZOOM) {
                 indoorLevels = emptyList()
-                indoorRooms = emptyList()
-                c.forgetIndoorRooms()
+                indoorTiles = IndoorTiles()
+                c.forgetIndoorTiles()
                 return@LaunchedEffect
             }
             while (true) {
                 indoorLevels = c.indoorLevels(freeMap)
-                indoorRooms = c.indoorRooms()
+                indoorTiles = c.indoorTiles()
                 delay(1_500)
             }
         }
@@ -549,7 +548,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
         // the picker is up: several floors in view (one alone is drawn, nothing else changes),
         // not while navigating (no map buttons, so no picker)
         val pickingLevel = prefs.layers.indoor && indoorLevels.size >= 2 && shownLevel != null && !navigating
-        LaunchedEffect(controller, shownLevel, pickingLevel, indoorRooms) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorRooms) }
+        LaunchedEffect(controller, shownLevel, pickingLevel, indoorTiles) { controller?.setIndoorLevel(shownLevel, pickingLevel, indoorTiles) }
         CameraCommands(vm, controller)
 
         // the part of the map the panels leave free: the camera keeps its target in it

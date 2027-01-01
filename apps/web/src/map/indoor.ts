@@ -1,16 +1,39 @@
 import type { ExpressionSpecification } from "maplibre-gl";
 import { withPart } from "./poiFilter.ts";
 
-/** OSM `level` values ("0", "-1;0", "1") → the single levels, lowest first. */
+// Simple Indoor Tagging: -2-1 spans four floors, -2--1 only two. Keep names and
+// implausible ranges literal. Bound expansion even for a malformed tag in a tile.
+const RANGE = /^(-?\d{1,3}(?:\.\d+)?)-(-?\d{1,3}(?:\.\d+)?)$/;
+
+function expandLevel(part: string): string[] {
+  const match = RANGE.exec(part);
+  if (!match) return [part];
+  const [, start = "", end = ""] = match;
+  const from = Number(start);
+  const to = Number(end);
+  if (from >= to || to - from > 250) return [part];
+  // Include explicit landings, without guessing a spacing for intermediate ones.
+  const levels = [start];
+  for (let i = Math.floor(from) + 1; i < to; i++) levels.push(String(i));
+  levels.push(end);
+  return levels;
+}
+
+/** The floors of a single OSM level tag, including lists mixed with ranges. */
+export function levelParts(value: string): string[] {
+  return value.split(";").flatMap((part) => expandLevel(part.trim()));
+}
+
+/** The single levels in view, lowest first. */
 export function levelsOf(values: string[]): string[] {
-  const all = new Set<string>();
-  for (const v of values) for (const part of v.split(";")) if (part.trim()) all.add(part.trim());
+  const all = new Set(values.flatMap(levelParts));
+  all.delete("");
   return [...all].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
 }
 
 /**
- * The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). Levels that
- * aren't a number ("-3-2", "UG") only when there is no other.
+ * The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). Named
+ * levels ("UG") only when there is no other.
  */
 export function nearestGround(levels: string[]): string | undefined {
   let best: string | undefined;
@@ -21,9 +44,15 @@ export function nearestGround(levels: string[]): string | undefined {
   return best ?? levels[0];
 }
 
-/** Whether an OSM `level` value ("0", "-1;0") includes `level`. */
+/** Whether an OSM `level` value includes `level`. */
 export function isOnLevel(value: string, level: string): boolean {
-  return value.split(";").some((part) => part.trim() === level);
+  return levelParts(value).includes(level);
+}
+
+/** Match the original tags in the tile. The same floor can occur in several lists and ranges. */
+export function onLevel(level: string, values: string[]): ExpressionSpecification {
+  const tags = values.filter((v) => v !== level && isOnLevel(v, level)).sort();
+  return ["in", ["to-string", ["get", "level"]], ["literal", [level, ...tags]]];
 }
 
 type Box = [[number, number], [number, number]];
@@ -135,17 +164,4 @@ export function otherFloorPois(
  */
 export function withFloorPois(filter: unknown, hidden: ExpressionSpecification | undefined) {
   return withPart(filter, "indoor-floor", hidden && ["!", hidden]);
-}
-
-type LevelListener = (level: string) => void;
-const levelListeners = new Set<LevelListener>();
-
-/** Shows this level in the indoor layer's floor picker ("At this place" → floor plan). */
-export function requestIndoorLevel(level: string): void {
-  for (const listener of levelListeners) listener(level);
-}
-
-export function onIndoorLevelRequest(listener: LevelListener): () => void {
-  levelListeners.add(listener);
-  return () => levelListeners.delete(listener);
 }

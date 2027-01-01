@@ -14,6 +14,15 @@ describe("levelsOf", () => {
   it("splits level lists and sorts them, lowest first", () => {
     expect(levelsOf(["0", "-1;0", "1", "", "2;3", "1"])).toEqual(["-1", "0", "1", "2", "3"]);
   });
+
+  it("expands signed ranges in lists and keeps only explicit fractional levels", () => {
+    expect(levelsOf(["-2-1", "0"])).toEqual(["-2", "-1", "0", "1"]);
+    expect(levelsOf(["-2--1"])).toEqual(["-2", "-1"]);
+    expect(levelsOf(["-1;0;0.5;1-3"])).toEqual(["-1", "0", "0.5", "1", "2", "3"]);
+    expect(levelsOf(["-1--0.5; -0.5-1.5"])).toEqual(["-1", "-0.5", "0", "1", "1.5"]);
+    for (const tag of ["B-1", "3-1", "0-999", "0-9999999999"])
+      expect(levelsOf([tag])).toEqual([tag]);
+  });
 });
 
 describe("nearestGround", () => {
@@ -22,8 +31,7 @@ describe("nearestGround", () => {
     expect(nearestGround(["-3", "-2", "-1"])).toBe("-1");
     expect(nearestGround(["-2", "1", "2"])).toBe("1");
     expect(nearestGround([])).toBeUndefined();
-    // OSM has ranges and names too: a number first
-    expect(nearestGround(["-3-2", "0", "1"])).toBe("0");
+    expect(nearestGround(["UG", "0", "1"])).toBe("0");
     expect(nearestGround(["UG"])).toBe("UG");
   });
 });
@@ -33,6 +41,9 @@ describe("isOnLevel", () => {
     expect(isOnLevel("-1;0", "0")).toBe(true);
     expect(isOnLevel("-1", "1")).toBe(false);
     expect(isOnLevel("10", "1")).toBe(false);
+    expect(isOnLevel("-2--1", "-1")).toBe(true);
+    expect(isOnLevel("-2-1", "0.5")).toBe(false);
+    expect(isOnLevel("-1;0;0.5;1-8", "7")).toBe(true);
   });
 });
 
@@ -80,6 +91,7 @@ describe("otherFloorPois", () => {
       ["!", ["match", ["get", "name"], "Café", within(2), false]],
     ]);
     expect(otherFloorPois([room("Store", "-1;0")], "0")).toBeUndefined();
+    expect(otherFloorPois([room("Store", "-2-1")], "0")).toBeUndefined();
   });
 
   it("ignores rooms without a floor, corridors and areas", () => {

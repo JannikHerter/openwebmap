@@ -19,7 +19,7 @@ import {
   urlFromState,
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
-import { IndoorLevels } from "./map/IndoorLevels.tsx";
+import { onIndoorLevelRequest } from "./map/indoorPlan.ts";
 import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
@@ -89,6 +89,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks");
+const IndoorLevels = lazyNamed(() => import("./map/IndoorLevels.tsx"), "IndoorLevels");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
@@ -753,6 +754,17 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
+/** Load on first use. Stay mounted to restore the map's POI filters when switched off. */
+function IndoorMap() {
+  const [{ indoor }] = useMapLayers();
+  // A place card can request a floor before the picker has loaded.
+  const [level, setLevel] = useState("0");
+  useEffect(() => onIndoorLevelRequest(setLevel), []);
+  const [used, setUsed] = useState(indoor);
+  if (indoor && !used) setUsed(true);
+  return used ? <IndoorLevels level={level} /> : null;
+}
+
 /** The parked car on the map: its code and style are loaded when there is one. */
 function ParkedOnMap() {
   const [spot] = useParked();
@@ -856,7 +868,9 @@ export function App() {
           <ErrorBoundary>
             {speedSigns && !watchingLive && view !== "navigating" ? <SignChecks /> : null}
           </ErrorBoundary>
-          <IndoorLevels />
+          <ErrorBoundary>
+            <IndoorMap />
+          </ErrorBoundary>
           <ErrorBoundary>
             <StyleLegends />
           </ErrorBoundary>

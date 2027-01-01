@@ -10,24 +10,16 @@ import {
   type IndoorFeature,
   levelsOf,
   nearestGround,
-  onIndoorLevelRequest,
+  onLevel,
   otherFloorPois,
   withFloorPois,
 } from "./indoor.ts";
+import { requestIndoorLevel } from "./indoorPlan.ts";
 import { useMapLayers } from "./layers.ts";
 import { useMap } from "./MapView.tsx";
 import { INDOOR_DIM_LAYER, INDOOR_HIT_LAYER, INDOOR_LAYERS, OVERLAY_SOURCE } from "./style.ts";
 
 const MIN_ZOOM = 17;
-
-/** Features on `level`, including those tagged with a list ("0;1"). */
-function onLevel(level: string): ExpressionSpecification {
-  return [
-    "any",
-    ["==", ["get", "level"], level],
-    ["in", `;${level};`, ["concat", ";", ["to-string", ["get", "level"]], ";"]],
-  ];
-}
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
 
@@ -51,6 +43,8 @@ function covers(): DOMRect[] {
 interface InView {
   /** The levels of the indoor features in view. */
   levels: string[];
+  /** Tags from all loaded tiles so rooms are drawn as soon as they pan into view. */
+  values: string[];
   /**
    * Named rooms of the tiles loaded since a building came into view, in view or not (for
    * the POIs on other floors). Kept while panning: a changed set lays out the basemap's
@@ -58,25 +52,21 @@ interface InView {
    */
   rooms: IndoorFeature[];
 }
-const NOTHING: InView = { levels: [], rooms: [] };
+const NOTHING: InView = { levels: [], values: [], rooms: [] };
 
 /**
  * Floor picker for the indoor layer, shown where indoor data of several floors is in view,
  * zoomed in. Off the ground floor the map underneath is dimmed, and the basemap's POIs of
  * shops mapped as rooms on another floor are hidden (the basemap has no `level`).
  */
-export function IndoorLevels() {
+export function IndoorLevels({ level }: { level: string }) {
   const map = useMap();
   const [layers] = useMapLayers();
   const [inView, setInView] = useState<InView>(NOTHING);
-  const [level, setLevel] = useState("0");
   const seen = useRef(new Map<string, IndoorFeature>());
   // the sheet or sidebar changed size: what is in view with it
   const refresh = useRef(() => {});
   useSheetHeight(useCallback(() => refresh.current(), []));
-
-  // a floor asked for from a place card
-  useEffect(() => onIndoorLevelRequest(setLevel), []);
 
   useEffect(() => {
     seen.current.clear();
@@ -97,7 +87,8 @@ export function IndoorLevels() {
             (box) => map.queryRenderedFeatures(box, { layers: [INDOOR_HIT_LAYER] }),
           )
         : [];
-      const levels = levelsOf(drawn.map((f) => String(f.properties.level ?? "")));
+      const levels = levelsOf([...new Set(drawn.map((f) => String(f.properties.level ?? "")))]);
+      const values = new Set<string>();
       // rooms far away go: the filter would carry every building passed at this zoom
       let added = false;
       const { lng, lat } = map.getCenter();
@@ -108,6 +99,7 @@ export function IndoorLevels() {
         }
       }
       for (const f of indoorFeatures(map)) {
+        values.add(f.level);
         if (f.indoor !== "room" || !f.name || farFrom(f.geometry, lng, lat)) continue;
         const key = `${f.name}|${f.level}|${JSON.stringify(f.geometry)}`;
         if (seen.current.has(key)) continue;
@@ -116,6 +108,7 @@ export function IndoorLevels() {
       }
       setInView((before) => ({
         levels,
+        values: [...values],
         rooms: added || !before.rooms.length ? [...seen.current.values()] : before.rooms,
       }));
     };
@@ -142,15 +135,19 @@ export function IndoorLevels() {
   // the picker is up: several floors in view (one alone is drawn, nothing else changes)
   const picking = layers.indoor && levels.length >= 2 && shown !== undefined;
 
+  // A new range can come into view without changing the picked floor. Keep the filter
+  // stable on idle when only the order of the features changed.
+  const filter = shown === undefined ? "" : JSON.stringify(onLevel(shown, inView.values));
   useEffect(() => {
-    if (!map || !layers.indoor || shown === undefined) return;
+    if (!map || !layers.indoor || !filter) return;
+    const matches = JSON.parse(filter) as ExpressionSpecification;
     const apply = () => {
       for (const id of INDOOR_LAYERS) {
         if (!map.getLayer(id)) continue;
         const base: FilterSpecification =
           id === "owm-indoor-fill"
-            ? ["all", onLevel(shown), ["==", ["geometry-type"], "Polygon"]]
-            : onLevel(shown);
+            ? ["all", matches, ["==", ["geometry-type"], "Polygon"]]
+            : matches;
         map.setFilter(id, base);
       }
       // below or above the street, the street map recedes
@@ -168,7 +165,7 @@ export function IndoorLevels() {
       if (map.getLayer(INDOOR_DIM_LAYER))
         map.setLayoutProperty(INDOOR_DIM_LAYER, "visibility", "none");
     };
-  }, [map, layers.indoor, shown, picking]);
+  }, [map, layers.indoor, shown, picking, filter]);
 
   // a key, not the expression: a new filter makes MapLibre lay out the basemap's tiles again
   const hidden = useMemo(() => {
@@ -206,7 +203,7 @@ export function IndoorLevels() {
           key={l}
           type="button"
           aria-pressed={l === shown}
-          onClick={() => setLevel(l)}
+          onClick={() => requestIndoorLevel(l)}
           title={t("indoorLevelN", { n: l })}
         >
           {l}

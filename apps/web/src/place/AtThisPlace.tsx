@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
-import { requestIndoorLevel } from "../map/indoor.ts";
+import { requestIndoorLevel } from "../map/indoorPlan.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
