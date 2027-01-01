@@ -49,6 +49,26 @@ await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
     add("kind of place, typing", url({ q: q.slice(0, Math.ceil(q.length * 0.6)), lang: "de", ...near }));
     if (i < 12) for (const tag of ["amenity:toilets", "amenity:atm", "amenity:drinking_water", "leisure:playground"]) add("facilities around", `/reverse?lon=${near.lon}&lat=${near.lat}&radius=3&limit=10&osm_tag=${tag}`);
   }
+  // main's rules of 29 and 30 December: the next one of a kind on any map, a sight with its town, a town before its county
+  if (spots.length) for (const [i, q] of words.slice(0, 20).entries()) {
+    const [lon, lat] = spots[i % spots.length];
+    for (const zoom of [3, 6, 9, 16]) add("kind of place, other zooms", url({ q, lang: "en", lon: lon.toFixed(3), lat: lat.toFixed(3), zoom }));
+  }
+  const towns = new Set(), counties = new Set();
+  for (const f of named.values()) {
+    const p = f.properties, [lon, lat] = f.geometry.coordinates, near = { lon: (lon + 0.3).toFixed(3), lat: (lat - 0.2).toFixed(3), zoom: 8 };
+    if (p.city && !towns.has(p.city)) {
+      towns.add(p.city);
+      for (const q of [`castle of ${p.city}`, `${p.city} castle`, `${p.city} tv tower`, `church of ${p.city}`, `museum of ${p.city}`]) add("sight with its town", url({ q, lang: "en", ...near }));
+      add("town", url({ q: p.city, lang: "de" })); add("town", url({ q: p.city, lang: "en", ...near }));
+    }
+    if (p.city && /^(historic|tourism|man_made)$/.test(p.osm_key)) add("sight with its town", url({ q: `${p.name} of ${p.city}`, lang: "en" }));
+    for (const q of [p.county, p.state]) if (q && !counties.has(q)) {
+      counties.add(q);
+      add("county or state", url({ q, lang: "de" })); add("county or state", url({ q, lang: "en", ...near }));
+      if (q.length > 4) add("county or state", url({ q: swap(q), lang: "de", ...near }));
+    }
+  }
   // main's rule of 28 December, night: up to 100 places of a kind around
   for (const [lon, lat] of spots.slice(0, 15)) for (const [tag, radius, limit] of [["shop", 3, 100], ["amenity:restaurant", 5, 101], ["leisure:playground", 5, 100], ["amenity:pharmacy", 10, 51]])
     add("up to 100 around", `/reverse?lon=${lon}&lat=${lat}&radius=${radius}&limit=${limit}&osm_tag=${tag}`);

@@ -5,13 +5,13 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 35 }
+    with: { jobs: 1, minutes: 45 }
   compare:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env: { GH_TOKEN: "${{ github.token }}", OLD: ef57697fb, MOVED: 6645b924f, TYPOS: d98329d34 }
+    timeout-minutes: 75
+    env: { GH_TOKEN: "${{ github.token }}", OLD: 43fe17953, MOVED: 8ddf67366, TYPOS: 91e586587 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
@@ -23,7 +23,7 @@ jobs:
           mkdir -p data bin && df -h . | tail -1
           (set -euo pipefail
            for i in 0 1 2 3 4 5; do
-             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-20261226/search.tar.zst.00$i"
+             curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-search-20261229/search.tar.zst.00$i"
            done | zstd -dc --long=31 | tar -x -C data; echo "unpacked: $(du -sh data)") & load=$!
           for v in OLD MOVED TYPOS; do
             git worktree add -q "src-$v" "${!v}"
