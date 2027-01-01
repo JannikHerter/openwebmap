@@ -27,6 +27,7 @@ import { ReviewKeySettings } from "../place/ReviewKeySettings.tsx";
 import { downloadBackup } from "../place/SavedNotice.tsx";
 import { useSaved } from "../place/savedStore.ts";
 import { Icon } from "./Icon.tsx";
+import { reveal } from "./layout.ts";
 import { QrDialog } from "./QrDialog.tsx";
 
 const ImportDialog = lazyNamed(() => import("../importer/ImportDialog.tsx"), "ImportDialog");
@@ -112,7 +113,7 @@ function DataSettings() {
       {transfer ? <QrDialog url={transfer} onClose={() => setTransfer(undefined)} /> : null}
       {!saved.length ? <p className="muted">{t("noSavedPlaces")}</p> : null}
       {message ? (
-        <p className="status" role="status">
+        <p className="status" role="status" ref={reveal}>
           {message}
         </p>
       ) : null}
