@@ -17,6 +17,8 @@ jobs:
           engine/build.sh wasm "$PWD/out"
           for f in out/*.wasm; do echo "SIZE $f $(stat -c %s "$f") $(brotli -q 11 -c "$f" | wc -c)"; done
           ls ~/.cache/openwebmap/engine > out/hash
+          (cd engine && RUSTFLAGS="-Cllvm-args=-inline-threshold=10" cargo build -q --locked -p owm-ffi --no-default-features --features search --profile wasm --target wasm32-unknown-unknown --config 'profile.wasm.strip="debuginfo"' --target-dir "$RUNNER_TEMP/named")
+          node trial/wasm-size.mjs "$RUNNER_TEMP/named/wasm32-unknown-unknown/wasm/owm_ffi.wasm" 4000 > out/now.txt
         shell: bash -o pipefail {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: modules, path: out }
