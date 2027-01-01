@@ -1246,7 +1246,15 @@ export function withoutPointlessDrives(itineraries: MotisItinerary[]): MotisItin
 const MAX_AVOIDED = 10;
 
 type StepFreeWalk =
-  | { ok: true; replacement?: { timeS: number; distM: number; shape: Array<[number, number]> } }
+  | {
+      ok: true;
+      replacement?: {
+        timeS: number;
+        distM: number;
+        shape: Array<[number, number]>;
+        nearby?: boolean;
+      };
+    }
   /** The walk couldn't be checked (no map match, an error): not known either way. */
   | { ok: true; unchecked: true }
   | { ok: false };
@@ -1278,8 +1286,10 @@ export async function withoutSteps(
       ? minute(endMs) <= minute(window.time.getTime())
       : minute(startMs) >= minute(window.time.getTime()));
   const checks = new Map<string, Promise<StepFreeWalk>>();
+  const pin = (p: MotisPlace) => p.vertexType === "NORMAL" && !p.stopId;
+  const endpoint = (p: MotisPlace) => `${p.lat},${p.lon},${pin(p)}`;
   const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
-    const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
+    const key = `${endpoint(leg.from)}|${endpoint(leg.to)}|${leg.legGeometry.points}`;
     let v = checks.get(key);
     if (!v) {
       // known to have steps: an error on the way round must not clear that
@@ -1289,15 +1299,27 @@ export async function withoutSteps(
         if (!spots) return { ok: true, unchecked: true };
         if (!spots.length) return { ok: true };
         stairs = true;
+        // Only try adjacent paths at user pins on the original walk, never at a platform.
+        const pins = {
+          start: pin(leg.from) ? spots[0]?.start : undefined,
+          end: pin(leg.to) ? spots.at(-1)?.end : undefined,
+          direct: pin(leg.from) && pin(leg.to) ? leg.legGeometry.points : undefined,
+        };
         const avoided: LatLon[] = [];
         for (let round = 0; round < 3 && spots.length; round++) {
           avoided.push(...spots);
           if (avoided.length > MAX_AVOIDED) break;
-          const alt = await valhalla.routeAvoiding(leg.from, leg.to, avoided, signal);
+          const alt = await valhalla.routeAvoiding(
+            leg.from,
+            leg.to,
+            avoided,
+            signal,
+            round === 0 ? pins : undefined,
+          );
           if (!alt) break;
           const found = await valhalla.stepsOn(alt.shape, signal);
           // a way round that can't be checked isn't known to be step-free
-          if (!found) break;
+          if (!found || (alt.nearby && found.length)) break;
           spots = found;
           if (!spots.length)
             return {
@@ -1305,6 +1327,7 @@ export async function withoutSteps(
               replacement: {
                 timeS: alt.timeS,
                 distM: alt.distM,
+                nearby: alt.nearby,
                 shape: [
                   [leg.from.lat, leg.from.lon],
                   ...decodePolyline(alt.shape, 6).map(swapLatLon),
@@ -1357,7 +1380,7 @@ export async function withoutSteps(
           legs[i] = { ...leg, steps: true };
           continue;
         }
-        legs[i] = streetLeg(
+        const replacement = streetLeg(
           "WALK",
           leg.from,
           leg.to,
@@ -1366,6 +1389,10 @@ export async function withoutSteps(
           r.replacement.distM,
           r.replacement.shape,
         );
+        // The short link from the pin to the nearby path may be on another floor.
+        // Keep a warning and don't let this walk rule out public transport.
+        if (r.replacement.nearby) replacement.stepsUnchecked = true;
+        legs[i] = replacement;
       }
       const s0 = legs[0]?.startTime ?? it.startTime;
       const e0 = legs[legs.length - 1]?.endTime ?? it.endTime;
