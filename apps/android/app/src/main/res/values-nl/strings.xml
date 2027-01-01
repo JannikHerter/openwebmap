@@ -402,6 +402,7 @@
     <string name="startSimulated">Start (gesimuleerd)</string>
     <string name="stayOn">Blijf zitten</string>
     <string name="recommendedConnection">Aanbevolen</string>
+    <string name="tripStartPast">De voorgestelde starttijd is voorbij.</string>
     <string name="onCallBooking">Vervoer op afroep · Meestal vooraf reserveren</string>
     <string name="checkBooking">Vraag de vervoerder of je vooraf moet reserveren</string>
     <string name="riskyChange">Krappe overstap in %1$s (%2$s): mis je die, dan kom je %3$s later aan.</string>
@@ -652,6 +653,7 @@
     <string name="routeShortHike">De weg erheen is misschien moeilijker dan je wandelgrens toestaat.</string>
     <string name="hikeDifficultyParts">Moeilijkheid (SAC-schaal)</string>
     <string name="wheelchairSteps">Geen drempelvrije weg gevonden: deze route heeft trappen of een roltrap.</string>
+    <string name="wheelchairNearbyPath">Controleer de ingang en de verdieping bij %1$s. De route volgt een pad vlakbij om trappen te vermijden.</string>
     <string name="wheelchairUnchecked">Stoepranden, breedte en helling zijn niet gecontroleerd: delen van deze weg kunnen met een rolstoel onbegaanbaar zijn.</string>
     <string name="wheelchairStepsShort">Deze route heeft trappen of een roltrap</string>
     <string name="wheelchairUncheckedShort">Stoepranden, breedte, helling ongecontroleerd</string>

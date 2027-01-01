@@ -2558,7 +2558,8 @@ end. Some publishers say in their file (`pathways.txt`) how many seconds each pa
 through one of the station's exits:
 
 - **Import:** `transit-exits.py` finds the quickest way between each platform and each exit, in both directions,
-  and writes it to `station-exits.json`. A way with a part that has no time isn't used. We make up no time.
+  and writes it to `station-exits.json`. A way with a part that has no time isn't used. Only metros without any times get
+  [an estimate](#metros-without-times).
 - **Walks** (`throughExit` in `apps/transit/src/exits.ts`): the walk to the exit plus the publisher's time, over the
   exit where the sum is smallest. Never quicker than the straight line between exit and platform, because Budapest counts only the
   stairs. The line on the map goes to that exit too.
@@ -2623,6 +2624,37 @@ cities):
 - `tt.bin`, the import's memory and the time per search stay the same.
 
 It costs 6.5 MB of memory and up to 25 ms of computing per 30-minute walk in the middle of Paris.
+
+### Metros without times
+
+Most metros give no times for the way inside, Vienna, Stockholm, Prague, Milan, Lisbon and Hamburg among them. **For these we estimate:
+the straight line from a mapped entrance to the platform, and 45 seconds.** The entrances are OSM's `railway=subway_entrance`, from the
+monthly map build (`subway-entrances.json`). `transit-exits.py` gives an entrance to the nearest metro station within 200 m, and to
+platforms at most 50 m farther away than that one. For changes the estimate only counts to and from stops on the street (bus, tram): two
+metros often meet below it, and files without parent stations (Vienna's) make two stations of one. Platforms with a publisher's time keep it, and metros without a mapped entrance stay as they were.
+
+It is an estimate: a very deep station needs longer, one right below the street less. 45 seconds are what the publishers' own times
+leave beyond the straight line (the middle of 36 s in Berlin and 58 to 88 s in seven other German cities; 13 s in Budapest).
+
+**Checked against official planners.** The seconds were chosen in the first two rows. London, Oslo and Stockholm were asked afterwards,
+with the rule unchanged (2026-12-30, walks of 150 to 450 m to random metro stations):
+
+| | Walks | Typical error before | Now | Over 2 min too short | Over 2 min too long |
+|---|---|---|---|---|---|
+| Vienna (Wiener Linien) | 27 | 102 s | 48 s | 11 → 2 | 0 → 1 |
+| Munich, Berlin, Dortmund, Stuttgart (EFA-BW), as if they gave no times | 41 | 126, 119, 132, 57 s | 77, 54, 96, 47 s | 20 → 7 | 2 → 1 |
+| London (TfL) | 54 | 171 s | 154 s | 39 → 30 | 2 → 3 |
+| Oslo (Entur) | 50 | 56 s | 38 s | 8 → 5 | 2 → 1 |
+| Stockholm (SL) | 49 | 144 s | 77 s | 25 → 10 | 5 → 2 |
+
+(The Tube isn't in our timetable, London is only a test of the rule. TfL walks more slowly than we do, which explains much of the rest.)
+
+**OSM's level doesn't help:** 927 platforms with publishers' times have one. With a fixed 45 s the mean error is 32 s, with the best
+number of seconds per level (25) it is 32 s too: level -2 is 38 s in Berlin and 74 s in the Ruhr area.
+
+**Trips** (2027-01-01, door to door): 2,050 platforms get the estimate. Of 95 trips between random places in ten cities 21 arrive later, by 1 to 3
+minutes, two by 4 and 7, and one earlier. In 90 more trips in Vienna, Stockholm and Oslo 50 of 634 suggestions are replaced. The cities' planners
+offer 8 of those 50. Instead of each of these 8 we now show one that leaves within 3 minutes of it and arrives at most a minute later.
 
 ## Walks between stops
 
@@ -2697,10 +2729,18 @@ looked for [longer walks](#longer-walks): with those both columns are higher. Ne
 extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [search by
 time](../../scripts/data/transit-motis/README.md#search-by-time-first-then-back) works with the walks too.
 
-For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
-asks our server for 15 minutes, two at a time, so that takes about four days, and longer with
-more countries (France and Czechia weren't counted). A local
-import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
+For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. With the feeds
+of 2026-12-29 it wants 626,000. The daily run asks our server for 15 minutes, two at a time, which
+answers 21,000 to 25,000 pairs. So from nothing it takes **about four weeks**, from south to north,
+and until then the timetable lacks the walks not asked for yet. A new country's walks take days, too.
+
+The list is kept with the feeds in the draft release `transit-feeds` (`transit-store.py restore-walks`
+and `save-walks`, [hosting.md](../hosting.md#transit-imports-from-github-actions)). Until 2026-12-30 it was
+only in GitHub's Actions cache, which is full: on 2026-12-29 the list with its 395,970 walks was gone
+between two imports, and nothing said so. Now a run without a list, or with one much shorter than the
+last, says so in its summary and fails after the upload.
+
+A local import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
 `TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
 
 Check the import on a tiny feed, offline (a known walk is used, an unknown pair is asked

@@ -2072,6 +2072,28 @@ fn a_town_before_the_province_of_its_name() {
     assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);
 }
 
+#[test]
+fn distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same() {
+    let dir = TempDir::new("nearby-sight");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let search = |q: &str, at: &str| ids(&e, &format!("q={q}&lang=en&location_bias_scale=0.3{at}"));
+    let berlin = "&lon=13.405&lat=52.52&zoom=14";
+    let q = "checkpoint+charly";
+    assert_eq!(search(q, berlin), [10, 11]);
+    assert_eq!(search("Zugspite", "&lon=10.99&lat=47.48&zoom=14"), [12, 13]);
+    // A weak hit nearby (Minister … in the Europaviertel) doesn't answer "mini europa".
+    assert_eq!(search("mini+europa", "&lon=4.352&lat=50.847&zoom=14"), [14, 15, 16]);
+    // The shop is the likely destination from Hamburg, on a wider map or with more words.
+    for at in ["", "&lon=9.99&lat=53.55&zoom=14", "&lon=13.405&lat=52.52&zoom=8"] {
+        assert_eq!(search(q, at), [11], "{at}");
+    }
+    assert_eq!(search("checkpoint+charly+hamburg", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&osm_tag=shop", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&layer=house", berlin), [11]);
+}
+
 /// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
 /// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]
@@ -2093,6 +2115,32 @@ fn a_sight_before_its_stops_in_the_town_typed() {
     assert!(at(2) < at(9), "{found:?}");
     assert_eq!(first("Aldi Berlin", near), 4);
     assert_eq!(first("Hauptstraße Berlin", near), 6);
+}
+
+/// A visitor may name the town even when it is only in the sight's address, or translate the
+/// noun when the map has no such English name. A castle elsewhere in the county still matches
+/// the words as typed, but the castle of the town comes first.
+#[test]
+fn a_sight_named_with_its_town() {
+    let dir = TempDir::new("sight-town");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sight-town.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let find = |q: &str| ids(&e, &format!("q={}&lang=en", q.replace(' ', "+")));
+    for (q, id) in [
+        ("Belfry of Bruges", 1),
+        ("Royal Palace of Brussels", 2),
+        ("Royal Palace of Laeken", 3),
+        ("Berlin TV Tower", 4),
+        ("Vianden Castle", 5),
+        ("Castle of Vianden", 5),
+    ] {
+        assert_eq!(find(q).first(), Some(&id), "{q}");
+    }
+    // Neither the café nor the viewpoint, the namesake outside town or another castle in town.
+    assert_eq!(find("Vianden Castle"), [5, 6]);
+    assert!(!find("Belfry of Brussels").contains(&1));
+    assert!(!find("Belfry of Bruges&bbox=4,50,5,51").contains(&1));
 }
 
 /// A place is found by its abbreviation and its official name, and shown with its name.

@@ -1,5 +1,6 @@
 /** The start page's search box: finds places by name until the app's own is there (handover.ts). */
 import type { PhotonFeature } from "../search/photon.ts";
+import { railStationName } from "../search/railStation.ts";
 import { stationsForListings } from "../search/stationListings.ts";
 import type { Texts } from "./first.ts";
 
@@ -7,6 +8,7 @@ export interface FirstSearch {
   state(): {
     text: string;
     focused: boolean;
+    entered: boolean;
     selection: [number, number];
     /** The button that was pressed: 0 settings, 1 saved places, 2 directions, as in the app's box. */
     pressed?: number;
@@ -58,6 +60,14 @@ export function startSearch(
     const q = input.value.trim();
     const id = ++sent;
     asked = q;
+    // The single lookup can match only "railway station" in a different country.
+    // Leave the city lookup and any Enter to the app.
+    if (railStationName(q)) {
+      shown = id;
+      listed = "";
+      show([]);
+      return;
+    }
     let found: PhotonFeature[] = [];
     if (q.length > 1) {
       const { center, zoom } = view();
@@ -171,11 +181,14 @@ export function startSearch(
     state: () => ({
       text: chosen ? "" : input.value,
       focused: document.activeElement === input,
+      entered,
       selection: [input.selectionStart ?? 0, input.selectionEnd ?? 0],
       ...(pressed === undefined ? {} : { pressed }),
     }),
     whenQuiet(run) {
-      const busy = entered || list.firstChild || performance.now() < typed + QUIET_MS;
+      const busy = entered
+        ? !railStationName(asked)
+        : list.firstChild || performance.now() < typed + QUIET_MS;
       if (busy && document.activeElement === input) setTimeout(() => this.whenQuiet(run), 100);
       else run();
     },

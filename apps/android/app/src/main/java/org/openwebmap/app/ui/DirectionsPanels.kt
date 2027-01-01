@@ -21,8 +21,10 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalPointerSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.positionInParent
@@ -1673,15 +1675,12 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
     val total = profile.distancesM.last()
     val summary = stringResource(R.string.climbAndDescent, profile.ascentM.toString(), profile.descentM.toString())
     val range = stringResource(R.string.elevationRange, Math.round(low).toString(), Math.round(high).toString())
-    // the sample under the finger (the samples are evenly spaced: the nearest index directly)
     val profileKey = IdentityKey(profile)
     val shapeKey = IdentityKey(route.shape)
     var hover by remember(profileKey, shapeKey) { mutableStateOf<Int?>(null) }
     fun hoverAt(x: Float, width: Int) {
         if (width <= 0 || total <= 0) return
-        val d = x / width * total
-        val step = (profile.distancesM.getOrNull(1) ?: 30.0) - profile.distancesM[0]
-        hover = (d / (if (step > 0) step else 30.0)).roundToInt().coerceIn(0, profile.heightsM.lastIndex)
+        hover = profile.nearestSample(x / width * total)
     }
     val cum = remember(shapeKey) { cumulative(route.shape) }
     DisposableEffect(hover, shapeKey, profileKey) {
@@ -1706,23 +1705,24 @@ private fun ElevationChart(vm: AppViewModel, route: Route, profile: ElevationPro
             Modifier.fillMaxWidth().padding(top = 6.dp).height(64.dp).testTag("elevationPlot")
                 .semantics { contentDescription = range }
                 .pointerInput(profileKey, shapeKey) {
-                    detectTapGestures(onPress = {
-                        hoverAt(it.x, size.width)
-                        // lifted, or the sheet scrolls: gone (a drag sideways shows it again
-                        // from its start)
-                        tryAwaitRelease()
-                        hover = null
-                    })
-                }
-                // sideways only: up and down still scroll the sheet
-                .pointerInput(profileKey, shapeKey) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { hoverAt(it.x, size.width) },
-                        onDragEnd = { hover = null },
-                        onDragCancel = { hover = null },
-                    ) { change, _ ->
-                        change.consume()
-                        hoverAt(change.position.x, size.width)
+                    // Keep the press and drag together so cancelling the press can't erase the
+                    // first sideways move. A vertical scroll cancels the wait for that move.
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        hoverAt(down.position.x, size.width)
+                        try {
+                            val start = awaitHorizontalPointerSlopOrCancellation(down.id, down.type) { change, _ ->
+                                change.consume()
+                            } ?: return@awaitEachGesture
+                            hoverAt(start.position.x, size.width)
+                            horizontalDrag(start.id) { change ->
+                                change.consume()
+                                hoverAt(change.position.x, size.width)
+                            }
+                        } finally {
+                            hover = null
+                        }
                     }
                 },
         ) {
@@ -1844,7 +1844,17 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                         )
                     }
                     // right below the time it is about (not for a trip that was changed since)
-                    if (enabled) MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    if (enabled) {
+                        for (i in route.wheelchairEnds) {
+                            val place = if (i == 0) ui.from else ui.to
+                            Text(
+                                stringResource(R.string.wheelchairNearbyPath, place?.name ?: stringResource(R.string.myLocation)),
+                                Modifier.padding(top = 4.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
+                    }
                     FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.startNavigation() }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("startButton"), enabled = enabled) {

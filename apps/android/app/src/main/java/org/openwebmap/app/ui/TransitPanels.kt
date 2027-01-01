@@ -269,13 +269,12 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
 /** One list. [tag]: what its cards are called in tests. */
 @Composable
 private fun Connections(vm: AppViewModel, ui: UiState, plan: TransitPlan, tag: String, pages: Boolean, page: TransitPage?, more: (Boolean) -> Unit) {
-    val strings = vm.strings
     if (pages) PageButton(tag, earlier = true, plan.earlierCursor, page, more)
     val every = remember(plan.itineraries) { frequencies(plan.itineraries) }
-    val locale = Locale.forLanguageTag(strings.locale)
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     plan.groups.forEachIndexed { i, group ->
         val everyMin = group.singleOrNull()?.let { every[it.id] }
-        ItineraryCard(group, ui.arrivalDeadline, "$tag-$i", everyMin, locale, { formatDuration(it, strings) }, { ui.transitSearch?.live(it)?.trip ?: it }, vm::showItinerary)
+        ItineraryCard(vm, ui, group, "$tag-$i", everyMin, locale)
     }
     if (pages) PageButton(tag, earlier = false, plan.laterCursor, page, more)
 }
@@ -472,22 +471,24 @@ internal fun TransitAttribution(sharing: List<TransitItinerary> = emptyList(), t
 
 @Composable
 private fun ItineraryCard(
+    vm: AppViewModel,
+    ui: UiState,
     group: List<TransitItinerary>,
-    deadline: Long?,
     tag: String,
     everyMin: Int?,
     locale: Locale,
-    duration: (Double) -> String,
-    live: (TransitItinerary) -> TransitItinerary,
-    onClick: (TransitItinerary) -> Unit,
 ) {
-    val found = group.preferredTrip(deadline)
-    val itinerary = live(found)
+    val found = group.preferredTrip(ui.arrivalDeadline)
+    val itinerary = ui.transitSearch?.live(found)?.trip ?: found
+    // Keep the whole minute shown for the start of the walk, including any live delay.
+    // The passenger may already be travelling. Only retire the recommendation.
+    val past = itinerary.recommended && ui.tripTime == null && ui.panel != Panel.RENTALS && itinerary.start < vm.openingTime()
+    fun duration(seconds: Double) = formatDuration(seconds, vm.strings)
     val context = LocalContext.current
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
     val fare = remember(itinerary) { itineraryFare(itinerary) }
     Surface(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag).clickable(role = Role.Button) { onClick(found) },
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag(tag).clickable(role = Role.Button) { vm.showItinerary(found) },
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
@@ -500,7 +501,7 @@ private fun ItineraryCard(
                     fontWeight = FontWeight.SemiBold,
                     textDecoration = if (itinerary.cancelled) TextDecoration.LineThrough else null,
                 )
-                if (itinerary.recommended) {
+                if (itinerary.recommended && !past) {
                     Text(
                         stringResource(R.string.recommendedConnection),
                         Modifier.padding(horizontal = 8.dp).testTag("$tag-recommended"),
@@ -558,13 +559,23 @@ private fun ItineraryCard(
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
-            RiskyChange(itinerary, duration)
+            RiskyChange(itinerary, ::duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
             NoticeLine(itinerary.legs.flatMap { it.from.notices + it.to.notices }, Modifier.padding(top = 6.dp))
             if (group.size > 1) {
                 HorizontalDivider(Modifier.padding(top = 8.dp))
-                DeparturePicker(group, found, deadline, onClick)
+                DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary)
             }
+        }
+    }
+    if (past) {
+        Text(
+            stringResource(R.string.tripStartPast),
+            Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        TextButton(onClick = { vm.loadRoutes(keepShown = true, refreshLocation = true) }, Modifier.padding(start = 8.dp)) {
+            Text(stringResource(R.string.tripSearchAgain))
         }
     }
 }

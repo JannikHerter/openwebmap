@@ -354,24 +354,26 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(from()).toMatchObject({ s: { default: "Teststraße" }, src: "de-be" });
   });
 
-  it("names a copy for the next runner, unless the portal refused or never answers GitHub", async () => {
-    const output = join(root, "output");
-    const again = async (http: string, sources: string) => {
-      const env = { ...germany(sources.slice(3).toUpperCase()), GITHUB_OUTPUT: output };
+  // Each response runs the whole conversion. Give it its own fixture and timeout.
+  it.each([
+    ["de-be", "000", "copies=de-be\n"],
+    ["de-be", "503", "copies=de-be\n"],
+    ["de-be", "408", "copies=de-be\n"], // request timeout
+    ["de-be", "403", ""],
+    ["de-nw", "000", ""], // this portal never answers GitHub
+  ])(
+    "checks whether to ask the next runner for %s after curl reports %s",
+    async (source, http, expected) => {
+      const output = join(root, "output");
+      const env = { ...germany(source.slice(3).toUpperCase()), GITHUB_OUTPUT: output };
       writeFileSync(join(root, "bin/curl"), `#!/bin/bash\nprintf '%s' "${http}"\nexit 22\n`);
       writeFileSync(output, "");
-      rmSync(join(root, "addresses/jsonl"), { recursive: true, force: true });
-      const r = await download(env, sources);
+      const r = await download(env, source);
       expect(r.code, r.out).toBe(0);
-      expect(r.out).toContain(`copy of the register is used instead: ${sources}`);
-      return readFileSync(output, "utf8");
-    };
-    expect(await again("000", "de-be")).toBe("copies=de-be\n");
-    expect(await again("503", "de-be")).toBe("copies=de-be\n");
-    expect(await again("408", "de-be")).toBe("copies=de-be\n");
-    expect(await again("403", "de-be")).toBe("");
-    expect(await again("000", "de-nw")).toBe("");
-  });
+      expect(r.out).toContain(`copy of the register is used instead: ${source}`);
+      expect(readFileSync(output, "utf8")).toBe(expected);
+    },
+  );
 
   it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {
     serve("HKO_EPSG25833/addresses.txt", houses(1200));

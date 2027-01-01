@@ -589,9 +589,7 @@ details[open] > summary:not(.plain)::after {
   inset-inline-start: 0;
   inset-inline-end: 0;
   top: calc(100% + 6px);
-  margin: 0;
   padding: 6px 0;
-  list-style: none;
   background: var(--bg-elevated);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -612,8 +610,9 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.place-results > div.active,
-.place-results > div:hover {
+/* The hover tint puts both muted and red status text below 4.5:1 contrast. */
+.place-results > div:hover:not([data-theme="light"] .result-status),
+.place-results > .active {
   background: var(--bg-hover);
 }
 
@@ -2958,6 +2957,17 @@ details[open] > summary:not(.plain)::after {
     background: none;
   }
 
+  /* The background tint disappears. Keep the selected option solid even when hovered. */
+  .place-results > [role="option"]:hover {
+    outline: 2px dashed CanvasText;
+    outline-offset: -4px;
+  }
+
+  .place-results > [role="option"].active {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
+  }
+
   /* the stop dots match the map's markers: keep their colours */
   .waypoint-dot {
     forced-color-adjust: none;
@@ -4177,6 +4187,11 @@ details[open] > summary:not(.plain)::after {
   pointer-events: none;
 }
 
+/* The stack follows the map, so at the same z-index it would cover a popup's actions. */
+.map:has(> .maplibregl-popup:not(.context-menu)) ~ .layer-stack {
+  z-index: 1;
+}
+
 .layer-stack > * {
   pointer-events: auto;
 }
@@ -4256,20 +4271,6 @@ details[open] > summary:not(.plain)::after {
   bottom: 116px;
 }
 
-.legend-band {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72em;
-  color: var(--fg-muted);
-}
-
-.legend-band > :nth-child(2) {
-  flex: 1;
-  height: 6px;
-  border-radius: 3px;
-}
-
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
    squeezing the slider away or running into the legend */
 .radar-time {
@@ -4301,13 +4302,6 @@ details[open] > summary:not(.plain)::after {
     max-width: 420px;
   }
 
-  /* The floor picker's width depends on the language. Without anchors allow for a long label. */
-  .indoor-levels ~ .layer-stack {
-    --legend-inset: 108px;
-    inset-inline-start: calc(anchor(--floors end) + 6px);
-    overflow-wrap: anywhere;
-  }
-
   /* A narrow card must not push Play past the edge of the scroll area. */
   .app:not(.view-navigating) .layer-stack :is(.radar-bar, .warnings-times) {
     flex-wrap: wrap;
@@ -4331,23 +4325,22 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
+  .app {
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+  }
+
   .radar-bar,
   .layer-stack {
     inset-inline-start: 8px;
     inset-inline-end: var(--controls-space);
     width: auto;
     transform: none;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    bottom: var(--legend-bottom);
   }
 
-  .layer-stack {
-    max-height: calc(
-      100dvh -
-      var(--sheet-h, 0px) -
-      var(--attrib-h, 34px) -
-      40px -
-      var(--legend-top, 136px)
-    );
+  .layer-stack,
+  .indoor-levels {
+    max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
   /* Directions puts the search fields in the sheet, leaving the top of the map free. */
@@ -4754,6 +4747,11 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
 }
 
+/* During guidance the stack is display: contents. Keep the legend itself below the report. */
+.view-navigating:has(.traffic-popup) .air-legend {
+  z-index: 1;
+}
+
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
 }
@@ -4839,6 +4837,14 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg);
   box-shadow: var(--shadow);
   font-size: 0.9em;
+}
+
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .live-banner {
+  position: static;
+  transform: none;
+  order: -1;
+  margin-inline: auto;
 }
 
 .live-dot {
@@ -6479,8 +6485,9 @@ details[open] > summary:not(.plain)::after {
   }
 }
 
-/* indoor maps: floor picker on the left, above the scale */
+/* indoor maps: floor picker above the scale */
 .indoor-levels {
+  anchor-name: --floors;
   position: absolute;
   z-index: 2;
   inset-inline-start: 12px;
@@ -6488,20 +6495,19 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   box-shadow: var(--shadow);
   background: var(--bg-elevated);
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    anchor-name: --floors;
     inset-inline-start: calc(var(--panel-width) + 32px);
-    scrollbar-width: thin;
   }
 }
 @media (width < 768px) {
   .indoor-levels {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
+    bottom: var(--legend-bottom);
   }
 }
 .indoor-levels-head {

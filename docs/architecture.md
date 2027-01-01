@@ -154,7 +154,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   `use_hills` 0 changed no test trip. The answers are unnamed alternatives with "via"
   labels, as Google shows them, not "quietest" or "flattest": nothing checks that one is. In a
   wheelchair an answer over steps or an escalator is dropped, and none are asked when the
-  best route keeps steps it couldn't go round. Over 40 km these searches take seconds each:
+  best route keeps steps it couldn't go round or needs a [path beside them](accessibility.md#wheelchair-routes-what-they-check-and-what-they-dont)
+  at the start or destination. Over 40 km these searches take seconds each:
   the app then marks them, like the Bike and Walk tabs' times, as something nobody waits for,
   and the gateway queues them so that other people's routes pass
   ([hosting.md](hosting.md#router-queue)). For driving, the web app, Android and Android
@@ -823,6 +824,16 @@ a number missing there is no reason to answer with a similar street's. One of th
 the street's name ("B 96 Berln" is not every number 96 of Berlin), no longer word of the street typed
 may be missing everywhere ("Rue des Capucins 54" is not Rue des Charretiers 54), and each letter to
 correct costs 0.1.
+
+On a city map (search zoom 13 or closer), a distant shop may have the exact spelling typed for a
+nearby sight ("checkpoint charly" in Berlin). If nothing has a fair name match nearby and the
+first result is a point at least 50 km away with importance below 0.3, keep it and check a three-letter
+name prefix in the surrounding cells. Look at the first 12 matches by importance and add at most one
+point per index within 10 km with importance at least 0.3, at the usual typo penalty. The whole
+displayed or local name must be within one edit of the query (two from 14 letters on). This takes
+at least eight letters, skips numbers, kinds and filtered searches, and never starts the fuzzy
+word search.
+
 Three things keep the typo search affordable on an index of Europe. The words within an edit or two
 are found by walking the word list only where one can still follow; tantivy's own query also reads
 all the places next to it, four times the work. The last words found are kept, as an address asks for
@@ -837,6 +848,11 @@ typed) is searched written apart as well ("Rastatter Straße", as German writes 
 after a place; the two words next to each other in the name, a complete street word as a whole
 word, the last word as a prefix like every last word); those results rank 0.2 below the same
 name as typed.
+A sight can have the town in its address alone. For “Belfry of Bruges”, the name “Belfry”
+and the city “Bruges” suffice. When no name contains all the words, one more bounded lookup
+checks such a phrase, or a town with “castle” or “TV tower” in either order. These nouns can
+also occur in a local language in the name (“Château de Vianden”). A whole name and the exact
+city have to agree (`sight.rs`). A county or a street alone cannot stand in for the city.
 How addresses are written differs by country and is one table,
 `engine/crates/owm-search/src/countries.json`, a row per country: postcode patterns ("999 99", "a99 xxxx", "lv-9999"; their parts are no house numbers),
 abbreviations ("bd" = "boulevard"), the words for each kind of street in the country's

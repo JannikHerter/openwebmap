@@ -11,7 +11,12 @@ import type {
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
-import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
+import type {
+  GeoJSONSource,
+  LngLatBounds,
+  MapLayerMouseEvent,
+  Map as MapLibreMap,
+} from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
@@ -566,11 +571,35 @@ async function knownPosition(): Promise<LngLat | undefined> {
   }
 }
 
+// Back closes the panel but leaves its fit on the map. The canvas centre can be well
+// away from the search point and the fit can zoom out below AREA_MIN_ZOOM. Keep the
+// point until the next camera move, including a pan on Home.
+type SearchArea = { center: LngLat; bounds: LngLatBounds };
+const fittedAreas = new WeakMap<MapLibreMap, SearchArea>();
+
+function rememberFit(map: MapLibreMap, area: SearchArea) {
+  fittedAreas.set(map, area);
+  map.once("movestart", () => {
+    fittedAreas.delete(map);
+    // Opening the keyboard resizes the map. Like a jump, that sends movestart
+    // and moveend while stationary, but with a resize in between.
+    if (map.isMoving()) return;
+    const restore = () => rememberFit(map, area);
+    map.on("resize", restore);
+    map.once("moveend", () => map.off("resize", restore));
+  });
+}
+
 /**
  * Moves the map so the nearest results are in the part not covered by the panel or the
  * bottom sheet (on phones they'd often sit behind it). Leaves the map alone if they already are.
  */
-function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: LngLat }>) {
+function showNearest(
+  map: MapLibreMap,
+  center: LngLat,
+  list: Array<{ lngLat: LngLat }>,
+  source: "category" | "brand",
+) {
   const nearest = list.slice(0, 10).map((p) => p.lngLat);
   if (!nearest.length) return;
   // mirrored around the centre, so the search centre stays in the middle
@@ -586,7 +615,13 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
   });
   if (inView) return;
   const box = bboxOf(pts);
-  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
+  // A wider fit can bring a previously offscreen GPS fix into view.
+  const bounds = fittedAreas.get(map)?.bounds ?? map.getBounds();
+  fitWhenTaller(map, () => {
+    map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 });
+    // A chain can be looked up even from the country overview.
+    if (source === "category") rememberFit(map, { center, bounds });
+  });
 }
 
 /**
@@ -784,6 +819,7 @@ export function CategoryPanel() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: choose a centre on every fresh search
   useEffect(() => {
     const request = locationRequest.current;
+    const fitted = map && !brand ? fittedAreas.get(map) : undefined;
     setMoved(false);
     if (resumeCenter) {
       // The card moved the map. Resume this search around its original centre.
@@ -812,21 +848,24 @@ export function CategoryPanel() {
         setResults([]);
         setStatus("no-location");
       });
-    } else if (map && (brand || map.getZoom() >= AREA_MIN_ZOOM)) {
+    } else if (map && (brand || fitted || map.getZoom() >= AREA_MIN_ZOOM)) {
       // around the user while they are on the map, else around the map's middle (a chain's
       // stores at any zoom: where its suggestions were looked up)
-      const c = map.getCenter();
-      const b = map.getBounds();
-      setCenter(
-        searchPivot(
-          [c.lng, c.lat],
-          [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
-          lastPosition(),
-          Date.now(),
-        ),
+      const bounds = fitted?.bounds ?? map.getBounds();
+      const pivot = searchPivot(
+        fitted?.center ?? map.getCenter().toArray(),
+        [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        lastPosition(),
+        Date.now(),
       );
+      setCenter(pivot);
       // a chain's stores are fitted into view once they're in
-      if (map.getZoom() < 14 && !brand) map.easeTo({ zoom: 15, duration: 500 });
+      if (map.getZoom() < 14 && !brand) {
+        if (fitted) {
+          map.easeTo({ center: pivot, zoom: 15, padding: mapPadding(), duration: 500 });
+          rememberFit(map, { center: pivot, bounds });
+        } else map.easeTo({ zoom: 15, duration: 500 });
+      }
     } else if (map) {
       // the whole country in view: its centre is nowhere in particular (a Sauerland forest)
       knownPosition().then((pos) => {
@@ -908,7 +947,8 @@ export function CategoryPanel() {
         if (controller.signal.aborted) return;
         setResults(list);
         setStatus("ready");
-        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
+        if (map && fit && gestures.current === gesturesBefore)
+          showNearest(map, center, list, "brand");
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
@@ -1193,6 +1233,7 @@ export function CategoryPanel() {
                     statesFirst.get(p.id)?.state === "open",
                 )
               : shown,
+            "category",
           );
       })
       .catch((err: unknown) => {

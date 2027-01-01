@@ -14,7 +14,7 @@ import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
-import { listsOf, splitEmoji } from "../place/lists.ts";
+import { listsOf, splitEmoji, withoutExtraDot } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
@@ -97,9 +97,11 @@ const ownWords = (p: Place): string[] => {
   const { ownLabel } = p as SavedPlace;
   return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
 };
+// Keep the browser's casing for search (in Turkish, I → ı). List identity is device-independent.
+const savedNameKey = (name: string) => withoutExtraDot(name.toLocaleLowerCase());
 /** A list's name or a label as typed: with or without its emoji. */
 const isNamed = (name: string, query: string) =>
-  [name, splitEmoji(name).text].some((n) => n.toLocaleLowerCase() === query);
+  [name, splitEmoji(name).text].some((n) => savedNameKey(n) === query);
 
 /** A nearby search can use an approximate position. A route needs a fresh, usable one. */
 export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
@@ -496,6 +498,7 @@ export function PlaceInput({
   const plusOption = plus && plusSpot ? plusCodePlace(plus.code, plusSpot) : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
+  const ownQuery = withoutExtraDot(query);
   const fresh = resultsFor.current === text.trim();
   // Between keys a request can be idle while the search for the new text is still queued.
   const status =
@@ -503,7 +506,7 @@ export function PlaceInput({
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
-    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, query)));
+    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, ownQuery)));
   const ownMatches = empty
     ? []
     : listMatches.length
@@ -512,7 +515,7 @@ export function PlaceInput({
           .filter(
             (p) =>
               p.name.toLocaleLowerCase().includes(query) ||
-              ownWords(p).some((w) => w.toLocaleLowerCase().includes(query)),
+              ownWords(p).some((w) => savedNameKey(w).includes(ownQuery)),
           )
           .slice(0, 3);
   // An old municipality can still point far outside town. Refresh it in place so
@@ -532,7 +535,7 @@ export function PlaceInput({
     }
   }
   // the user's own word for a place comes before the kind it may also be ("Dentist"), as on Android
-  const calledThat = ownMatches.filter((p) => ownWords(p).some((w) => isNamed(w, query)));
+  const calledThat = ownMatches.filter((p) => ownWords(p).some((w) => isNamed(w, ownQuery)));
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
