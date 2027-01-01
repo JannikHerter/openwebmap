@@ -131,6 +131,8 @@ export function RouteController() {
       RouteOptions,
       TripTime | null,
     ];
+    // what picks the alternatives: with the route, not after it
+    if (m !== "transit") loadPlan().catch(() => {});
     if (m === "transit") {
       // what the connections cost comes from there (transit/fares.ts): together with them, not after
       loadPlan().catch(() => {});
