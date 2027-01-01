@@ -31,6 +31,8 @@ data class Place(
     val kind: String? = null,
     /** ISO country code, lower case ("de"). */
     val country: String? = null,
+    /** The state, as the search names it, where the public holidays depend on it (Germany). */
+    val state: String? = null,
     /** The town it is in, as the search named it (open reviews often name it: "Rijksmuseum Amsterdam"). */
     val city: String? = null,
     /** The geocoder's address in parts (the card puts a better one in its place: core/place/CardAddress.kt). */
@@ -413,6 +415,9 @@ data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngL
 
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
 data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
+
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+data class TunnelEdge(val fromM: Double, val toM: Double, val kph: Int?)
 
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:

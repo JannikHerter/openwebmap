@@ -174,7 +174,6 @@ import org.openwebmap.app.core.text.formatDuration
 import org.openwebmap.app.core.text.humanizeCode
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.placeShareText
-import org.openwebmap.app.core.text.simpleSchedule
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.data.Places
@@ -790,8 +789,9 @@ private fun PlacePanel(
         }
         hours?.let { value ->
             val zone = remember(place.lngLat) { zoneAt(place.lngLat) }
-            // "open now" where the hours are simple enough to work out; the value itself always
-            if (place.facility?.report?.working != false) openState(vm, value, zone)?.let { (open, text) ->
+            val opening = vm.openingHours(place, week = true, zone = zone)
+            // "open now" where that is known; the value itself always
+            if (place.facility?.report?.working != false) openState(vm, opening, zone)?.let { (open, text) ->
                 Text(
                     text,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("openState"),
@@ -799,8 +799,7 @@ private fun PlacePanel(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            // a simple value: its week from today on, opened by a tap (web: the `oh-week` details)
-            val simple = remember(value) { simpleSchedule(value) != null }
+            // the week from today on, opened by a tap (web: the `oh-week` details)
             var showWeek by rememberSaveable(place.id) { mutableStateOf(false) }
             val holidays = stringResource(R.string.publicHolidays)
             val closed = stringResource(R.string.closedNow)
@@ -808,9 +807,9 @@ private fun PlacePanel(
                 R.drawable.ic_clock,
                 stringResource(R.string.openingHours),
                 remember(value, locale, holidays, closed) { displayHours(value, locale, holidays, closed) },
-                onClick = if (simple) ({ showWeek = !showWeek }) else null,
+                onClick = if (opening != null) ({ showWeek = !showWeek }) else null,
             )
-            if (simple && showWeek) WeekHours(vm, value, zone)
+            if (opening != null && showWeek) WeekHours(opening.week, zone)
         }
         reservation?.let { url ->
             val label = stringResource(R.string.reserveTable, url.host)
@@ -1172,7 +1171,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                                 val line = facilityLine(f)
                                 if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) place.tags["opening_hours"]?.let { openState(vm, it, zoneAt(place.lngLat)) }?.let { (open, text) ->
+                            if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) openState(vm, vm.openingHours(place), zoneAt(place.lngLat))?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
                             ui.categoryLive[place.id]?.let { LiveBadge(it) }

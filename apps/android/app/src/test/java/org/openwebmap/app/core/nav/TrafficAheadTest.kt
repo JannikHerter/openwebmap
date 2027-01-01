@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
@@ -74,6 +75,26 @@ class TrafficAheadTest {
     fun `does not count a closure of the other carriageway, drawn the other way`() {
         val opposite = closure.copy(geometry = EventGeometry.Line(listOf(road[102], road[100])))
         assertTrue(avoidsClosures(listOf(opposite), road, road))
+        // unless our direction is closed too
+        val ours = road.subList(100, 103)
+        val both = opposite.copy(closedRoads = listOf(ours, ours.reversed()).map { encodePolyline(it, 6) })
+        assertFalse(avoidsClosures(listOf(both), road, road))
+    }
+
+    @Test
+    fun `measures to the closed road, however far off and whichever way the line is drawn`() {
+        val closed = road.subList(80, 91)
+        val roads = listOf(closed.reversed(), closed).map { encodePolyline(it, 6) }
+        val drawn = listOf(road[90], road[80]).map { LngLat(it.lon, 50.901) }
+        val against = event("two-way", 90, 80).copy(geometry = EventGeometry.Line(drawn), closedRoads = roads)
+        assertEquals(30 * 70.2, eventsAhead(listOf(against), road, along)[0].aheadM, 30.0)
+        // in it, and past it
+        assertEquals(0.0, eventsAhead(listOf(against), road, 85 * 70.2)[0].aheadM, 0.0)
+        assertEquals(emptyList<EventAhead>(), eventsAhead(listOf(against), road, 95 * 70.2))
+        // there and back on one road, and only the way back is closed
+        val thereAndBack = road.subList(0, 121) + road.subList(0, 120).reversed()
+        val back = eventsAhead(listOf(against.copy(closedRoads = roads.take(1))), thereAndBack, 0.0).single()
+        assertEquals(150 * 70.2, back.aheadM, 50.0)
     }
 
     @Test

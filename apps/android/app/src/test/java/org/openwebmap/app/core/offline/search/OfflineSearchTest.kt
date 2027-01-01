@@ -415,6 +415,37 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a postcode in two halves comes before the houses of its numbers`() {
+        // search.rs `a_postcode_in_two_halves_before_the_houses_of_its_numbers`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-halves.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun found(vararg asked: Pair<String, String>): List<JsonObject> {
+            val answer = local.answer("/api", asked.toList())
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        fun first(q: String) = found("q" to q).first().let { it.s("housenumber") ?: it.s("name") }
+        for ((q, wanted) in listOf(
+            "407 11 Děčín" to "407 11",
+            "Decin 407 11" to "407 11",
+            // while the town is being typed
+            "407 11 Děč" to "407 11",
+            // the house with its postcode, and one where the postcode isn't
+            "Zvole 252, 252 45" to "252",
+            "Děčín 11" to "11",
+            "110 00 Zvole" to "110",
+        )) {
+            assertEquals(q, wanted, first(q))
+        }
+        // the same postcode in another town: the one nearer to the map stays the first
+        for ((lat, towns) in listOf("50.15" to listOf("Praha", "Pramanta"), "50.9" to listOf("Pramanta", "Praha"))) {
+            val places = found("q" to "110 00 Pra", "lon" to "14.2", "lat" to lat, "zoom" to "12")
+            assertEquals(lat, towns, places.take(2).map { it.s("city") })
+            assertEquals(lat, listOf("110 00", "110 00", null), places.take(3).map { it.s("name") })
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
