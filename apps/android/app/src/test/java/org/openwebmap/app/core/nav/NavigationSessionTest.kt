@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -219,21 +220,27 @@ class NavigationSessionTest {
         /** A long closure the router only avoids where it can. */
         penalized: Boolean = false,
         endsAt: String? = null,
+        /** Placed on the road and closed both ways, with the line drawn against the route. */
+        against: Boolean = false,
     ): JsonObject {
         val recorded = fixtureJson("traffic/event-autobahn-closure.json")
         val from = cum.indexOfFirst { it >= fromM }
         val to = cum.indexOfFirst { it >= toM }
+        val road = route.shape.subList(from, to + 1)
         val properties = recorded.getValue("properties").jsonObject + mapOf(
             "id" to JsonPrimitive(id),
             "kind" to JsonPrimitive(kind),
             "title" to JsonPrimitive(title),
             "blocking" to JsonPrimitive(blocking),
             "penalized" to JsonPrimitive(penalized),
-        ) + listOfNotNull(endsAt?.let { "endsAt" to JsonPrimitive(it) })
+        ) + listOfNotNull(
+            endsAt?.let { "endsAt" to JsonPrimitive(it) },
+            if (against) "closedRoads" to JsonArray(listOf(road, road.reversed()).map { JsonPrimitive(encodePolyline(it, 6)) }) else null,
+        )
         val geometry = buildJsonObject {
             put("type", "LineString")
             putJsonArray("coordinates") {
-                for (p in route.shape.subList(from, to + 1)) addJsonArray { add(p.lon); add(p.lat) }
+                for (p in if (against) road.reversed() else road) addJsonArray { add(p.lon); add(p.lat) }
             }
         }
         return JsonObject(recorded + mapOf("id" to JsonPrimitive(id), "properties" to JsonObject(properties), "geometry" to geometry))
@@ -2053,6 +2060,31 @@ class NavigationSessionTest {
         assertNull(state.ahead)
         advance(15_000)
         assertNull(state.notice)
+    }
+
+    @Test
+    fun `a road closing ahead is told and gone round when its line runs against the drive`() = navTest {
+        val closedAt = cum.first { it >= 5_000.0 }
+        val at = closedAt - 1_500
+        routerOffers(otherWay(fromM = at, timeS = 1_500.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(at)))
+        driveOn(60_000)
+        assertNull(state.ahead)
+
+        // the reports are looked up every two minutes …
+        reports = listOf(report("closed", "closure", fromM = 5_000.0, toM = 5_300.0, blocking = true, title = "L 100 gesperrt", against = true))
+        driveOn(70_000)
+        assertEquals("closed", state.ahead?.event?.id)
+        assertEquals(1_500.0, state.ahead!!.aheadM, 5.0)
+        assertEquals("Traffic report ahead in 1.5 kilometres: L 100 gesperrt.", voice.said.last().text)
+
+        // … and another way every three
+        driveOn(50_000)
+        assertSameLine(otherWayShape(fromM = at), state.route.shape)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+        assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
     }
 
     @Test
