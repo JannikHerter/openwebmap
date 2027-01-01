@@ -1,5 +1,6 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline } from "@openwebmap/shared/polyline";
+import { loadPlan } from "../engine/core.ts";
 import {
   bearingDeg,
   cumulative,
@@ -2107,6 +2108,9 @@ async function moreAlternatives(
   const wheelchair = mode === "pedestrian" && options.wheelchair;
   // A probe that snaps back to the same steps won't avoid them either.
   if (wheelchair && (hasSteps(best) || best.wheelchairEnds)) return [];
+  // (the shared code, loaded with the first trip; without it there are the router's routes only)
+  const core = await loadPlan().catch(incomplete);
+  if (!core || signal?.aborted) return [];
   // (no second try without the time: such an answer is no alternative now)
   const ask = (exclude: ExcludedSpot[], weights?: Record<string, unknown>) =>
     request(waypoints, mode, options, live, "single", signal, when, exclude, true, false, {
@@ -2121,7 +2125,7 @@ async function moreAlternatives(
       return undefined;
     });
   const answers = await Promise.all([
-    ...exclusionSpots(best, undefined, mode).map((spot) => ask([spot])),
+    ...exclusionSpots(core, best, mode).map((spot) => ask([spot])),
     ...reweighed(mode).map((weights) => ask([], weights)),
   ]);
   const borders = await bordersFor(answers.map((data) => data?.trip));
@@ -2153,7 +2157,7 @@ async function moreAlternatives(
       return [];
     }
   });
-  return pickAlternatives(listed, candidates, mode);
+  return pickAlternatives(core, listed, candidates, mode);
 }
 
 const REF = /^(A|B|E|N|L|K|S|St|R|M) ?\d+[a-z]?$/;
