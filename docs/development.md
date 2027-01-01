@@ -1349,6 +1349,11 @@ change on purpose). Its log and the run's summary list every metric with its val
 budget and the change against main's commit the PR builds on (or the nearest one before it
 that has numbers).
 
+The hashes in file names (`main-fZe_qIwK.js`) change with nearly every build, and a file that names
+others then compresses to another size (the page: up to 300 bytes). So the job gives each file a
+hash made from its name before it compresses (`fixedHashes` in `apps/web/scripts/size-metrics.ts`):
+its sizes are a few hundred bytes off what the gateway sends, but change only with the content.
+
 | metric | what |
 |---|---|
 | `web.initial.page` | the page itself, with the start map in it: its data, its code and both themes' style. Every byte here comes before the first picture |
