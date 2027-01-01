@@ -4,7 +4,7 @@ permissions: { contents: read, actions: read }
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 1, minutes: 25 }
+    with: { jobs: 1, minutes: 15 }
   size:
     needs: slots
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
@@ -13,12 +13,7 @@ jobs:
     env: { CARGO_TERM_COLOR: never }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          (cd engine && cargo --version && rustup target list --installed)
-          bash trial/variants.sh
-          cd engine
-          cargo clippy --locked -p owm-search -p owm-store --no-deps --all-targets --all-features -- -D warnings 2>&1 | tail -30 || bad=1
-          cargo test --locked -p owm-store -p owm-search --all-features 2>&1 | grep -E "test result|error|panicked|FAILED" || bad=1
-          (cd tools/search-pack && cargo test --locked --release 2>&1 | grep -E "test result|error|panicked|FAILED") || bad=1
-          [ -z "$bad" ]
-        shell: bash -o pipefail {0}
+        with: { fetch-depth: 0 }
+      - run: bash trial/sizes.sh $(cat trial/commits)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sizes, path: out }
