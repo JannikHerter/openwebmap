@@ -24,6 +24,12 @@ const PAST_TURN_M: f64 = 100.0;
 const SHARED_STEP_M: f64 = 5.0;
 /// More than `SAME_ROAD_M`, in degrees.
 const PAD: f64 = 1e-4;
+/// A report this close ahead is announced, once …
+const ANNOUNCE_M: f64 = 2_000.0;
+/// … not when it is upon us already.
+const ANNOUNCE_MIN_M: f64 = 100.0;
+/// Two reports that start this close to each other are records of the same closure.
+const SAME_CLOSURE_M: f64 = 100.0;
 
 #[derive(Clone)]
 pub struct Report {
@@ -36,6 +42,11 @@ pub struct Report {
     pub closed: bool,
     /// An open bridge and the like: one spot, not a stretch.
     pub is_point: bool,
+    is_closure: bool,
+    /// Not the whole road, now and for everyone: a closed slip road, a ferry that isn't running, advice.
+    in_part: bool,
+    /// When it is over, where that is known (ms).
+    ends_ms: Option<f64>,
     pub points: Vec<LngLat>,
     /// The road it closes, each directed stretch in the road network's own shape, where the traffic
     /// service says so. `points` is the publisher's line, often as near to an open road beside it.
@@ -56,9 +67,10 @@ pub struct Ahead {
 pub fn read(request: &mut Reader, line: &Line) -> Option<Vec<Report>> {
     let mut index = 0;
     let all = request.list(|r| {
-        let (id, flags, points) = (r.text()?.to_string(), r.u8()?, r.list(point)?);
+        let (id, flags, ends_ms) = (r.text()?.to_string(), r.u8()?, r.maybe()?);
+        let points = r.list(point)?;
         let closed_roads = r.list(|r| r.list(point))?;
-        let [blocking, closed, is_point] = [1, 2, 4].map(|bit| flags & bit != 0);
+        let [blocking, closed, is_point, is_closure, in_part] = [1, 2, 4, 8, 16].map(|bit| flags & bit != 0);
         index += 1;
         let report = Report {
             index: index - 1,
@@ -66,6 +78,9 @@ pub fn read(request: &mut Reader, line: &Line) -> Option<Vec<Report>> {
             blocking,
             closed,
             is_point,
+            is_closure,
+            in_part,
+            ends_ms,
             points,
             closed_roads,
             start_m: 0.0,
@@ -99,6 +114,13 @@ impl Report {
     fn surely_on(&self, line: &Line) -> bool {
         let near = || self.points.iter().any(|&p| line.near(p, POINT_SHOWN_M).is_some());
         !(self.is_point && self.blocking) || near()
+    }
+
+    /// Whether the voice may say that the road is closed: the whole carriageway, now, for everyone, and
+    /// the service named the road, so that `placed` has checked that the route drives along it. An open
+    /// bridge and the like keep their title.
+    pub fn closes_road(&self) -> bool {
+        self.blocking && !self.closed_roads.is_empty() && !self.in_part
     }
 
     /// Whether it lies on a line and holds for its direction. Where the traffic service names the closed
@@ -219,4 +241,43 @@ pub fn ahead(reports: &[Report], along_m: f64) -> Vec<Ahead> {
         }
     }
     out
+}
+
+/// Whether the driver knows of closure `a` from `told`. Nobody gets to what lies behind a closed road,
+/// so another report there (a second record, the next section) is news only once the first is passed. A
+/// lesser closure (a slip road) covers only its own second record.
+fn covers((told, told_m): (&Report, f64), (a, ahead_m): (&Report, f64)) -> bool {
+    let behind_m = ahead_m - told_m;
+    told.is_closure
+        && a.is_closure
+        && behind_m >= -SAME_CLOSURE_M
+        && (told.closes_road() || (!a.closes_road() && behind_m <= SAME_CLOSURE_M))
+}
+
+/// The report to announce next, and how far ahead it is: close enough, still in force, and news.
+/// `announced`: the ids, to which go its own and those of its other records, which a later answer may
+/// have without it.
+pub fn announce<'a>(
+    reports: &'a [Report],
+    along_m: f64,
+    now_ms: f64,
+    announced: &mut Vec<String>,
+) -> Option<(&'a Report, f64)> {
+    let mut shown: Vec<(&Report, f64)> =
+        ahead(reports, along_m).iter().map(|a| (&reports[a.report], a.ahead_m)).collect();
+    shown.retain(|(report, _)| report.sure);
+    // (reports are up to two minutes old, or more without a connection)
+    let in_force = |r: &Report| r.ends_ms.is_none_or(|ends| ends > now_ms);
+    let told = |r: &Report| announced.contains(&r.id);
+    let known = |a| shown.iter().any(|&t| in_force(t.0) && told(t.0) && covers(t, a));
+    let next = *shown.iter().find(|&&(report, ahead_m)| {
+        (ANNOUNCE_MIN_M..=ANNOUNCE_M).contains(&ahead_m)
+            && in_force(report)
+            && !told(report)
+            && !known((report, ahead_m))
+    })?;
+    announced.push(next.0.id.clone());
+    let records = shown.iter().filter(|&&a| covers(next, a) && (a.1 - next.1).abs() <= SAME_CLOSURE_M);
+    announced.extend(records.map(|(report, _)| report.id.clone()));
+    Some(next)
 }

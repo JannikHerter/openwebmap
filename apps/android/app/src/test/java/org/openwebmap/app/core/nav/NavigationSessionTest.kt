@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonArray
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonArray
@@ -225,6 +226,10 @@ open class NavigationSessionTest {
         endsAt: String? = null,
         /** Placed on the road and closed both ways, with the line drawn against the route. */
         against: Boolean = false,
+        /** The traffic service placed it on the route's road (`closedRoads`). */
+        placed: Boolean = false,
+        rampOnly: Boolean = false,
+        roadNumber: String = "A57",
     ): JsonObject {
         val recorded = fixtureJson("traffic/event-autobahn-closure.json")
         val from = cum.indexOfFirst { it >= fromM }
@@ -236,9 +241,15 @@ open class NavigationSessionTest {
             "title" to JsonPrimitive(title),
             "blocking" to JsonPrimitive(blocking),
             "penalized" to JsonPrimitive(penalized),
+            "rampOnly" to JsonPrimitive(rampOnly),
+            "road" to JsonPrimitive(roadNumber),
         ) + listOfNotNull(
             endsAt?.let { "endsAt" to JsonPrimitive(it) },
-            if (against) "closedRoads" to JsonArray(listOf(road, road.reversed()).map { JsonPrimitive(encodePolyline(it, 6)) }) else null,
+            when {
+                against -> "closedRoads" to JsonArray(listOf(road, road.reversed()).map { JsonPrimitive(encodePolyline(it, 6)) })
+                placed -> "closedRoads" to JsonArray(listOf(JsonPrimitive(encodePolyline(road, 6))))
+                else -> null
+            },
         )
         val geometry = buildJsonObject {
             put("type", "LineString")
@@ -1334,6 +1345,35 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `a closed road with two records is called closed, once`() = navTest {
+        val title = "A57 | Köln-Longerich - Worringen"
+        fun closure(id: String, toM: Double) =
+            report(id, "closure", fromM = 5_000.0, toM = toM, blocking = true, title = title, placed = true)
+        reports = listOf(closure("first", 5_600.0), closure("second", 5_500.0))
+        val closedAt = cum.first { it >= 5_000.0 }
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
+        settle()
+        for (m in listOf(1_500, 1_000, 500)) session.onFix(fix(onRoute(closedAt - m)))
+        assertEquals(listOf("In 1.5 kilometres the road is closed: A57."), voice.texts)
+    }
+
+    @Test
+    fun `a closed road without a number is called closed, a slip road keeps its title`() = navTest {
+        val closedAt = cum.first { it >= 5_000.0 }
+        for ((rampOnly, sentence) in listOf(
+            false to "In 1.5 kilometres the road is closed.",
+            true to "Traffic report ahead in 1.5 kilometres: A57 – Stau.",
+        )) {
+            reports = listOf(report("a", "closure", 5_000.0, 5_600.0, blocking = true, placed = true, rampOnly = rampOnly, roadNumber = ""))
+            session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
+            settle()
+            session.onFix(fix(onRoute(closedAt - 1_500)))
+            assertEquals(sentence, voice.texts.last())
+        }
+        assertEquals(2, voice.texts.size)
+    }
+
+    @Test
     fun `roadworks notices and reports that are over are not shown as ahead`() = navTest {
         val over = report("over", "jam", fromM = 5_000.0, toM = 5_600.0).let {
             JsonObject(it + ("properties" to JsonObject(it.getValue("properties").jsonObject + ("active" to JsonPrimitive(false)))))
@@ -1576,6 +1616,8 @@ open class NavigationSessionTest {
         session.onTrafficKnownChanged()
         driveOn(180_000)
         assertEquals(NavNotice.ClosedAhead, state.notice)
+        // (not closed for certain: not called a closed road)
+        assertEquals("Closure ahead. Taking another route.", voice.texts.last())
     }
 
     @Test
@@ -2058,7 +2100,7 @@ open class NavigationSessionTest {
 
     @Test
     fun `a closure ahead is gone round, whatever the times say`() = navTest {
-        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt"))
+        reports = listOf(report("closed", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, title = "L 100 gesperrt", placed = true))
         // the way through the centre takes longer than the rest of the route would
         // Even while traffic reloads, this way avoids the closure we know about.
         http.on("/api/route/route") { HttpResponse(200, otherWay(timeS = 1_500.0), missingTraffic = "*") }
@@ -2095,13 +2137,33 @@ open class NavigationSessionTest {
         driveOn(70_000)
         assertEquals("closed", state.ahead?.event?.id)
         assertEquals(1_500.0, state.ahead!!.aheadM, 5.0)
-        assertEquals("Traffic report ahead in 1.5 kilometres: L 100 gesperrt.", voice.said.last().text)
+        assertEquals("In 1.5 kilometres the road is closed: A57.", voice.said.last().text)
 
         // … and another way every three
         driveOn(50_000)
         assertSameLine(otherWayShape(fromM = at), state.route.shape)
         assertEquals(NavNotice.ClosedAhead, state.notice)
         assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
+    }
+
+    @Test
+    fun `a closed road that was announced is not announced again once the way round it is taken`() = navTest {
+        reports = listOf(
+            report("first", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, placed = true),
+            report("second", "closure", fromM = 4_000.0, toM = 4_300.0, blocking = true, placed = true),
+        )
+        routerOffers(otherWay(fromM = 2_500.0, timeS = 1_500.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions(), voiceMode = VoiceMode.ALERTS_ONLY)
+        settle()
+        session.onFix(fix(onRoute(2_500.0)))
+        driveOn(180_000)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+        // on along the new route, with its own reports
+        settle()
+        session.onFix(fix(onRoute(2_800.0)))
+        assertEquals(2, voice.texts.size)
+        assertTrue(voice.texts[0], Regex("In 1\\.\\d kilometres the road is closed: A57\\.").matches(voice.texts[0]))
+        assertEquals("The road ahead is closed. Taking another route.", voice.texts[1])
     }
 
     @Test

@@ -450,7 +450,7 @@ fn stops_are_reached_in_order_on_the_route_or_close_to_them() {
 
 // ---- a drive ----
 
-const FULL: Speech = Speech { voice: Voice::Full, speaking: false };
+const FULL: Speech = Speech { voice: Voice::Full, speaking: false, now_ms: 0.0 };
 
 /// Turns at 2 and 3 km of a 5 km road.
 fn drive() -> Drive {
@@ -473,6 +473,7 @@ fn kinds(events: &[Event]) -> Vec<Event> {
         Event::Early(n, _) => Event::Early(n, 0.0),
         Event::Turn(n, _) => Event::Turn(n, 0.0),
         Event::Report(n, _) => Event::Report(n, 0.0),
+        Event::RoadClosed(n, _) => Event::RoadClosed(n, 0.0),
         other => other,
     };
     events.iter().map(none).collect()
@@ -493,7 +494,7 @@ fn each_turn_is_said_ahead_of_it_and_at_it_once_and_the_arrival() {
 #[test]
 fn a_turn_waits_for_a_voice_and_is_not_said_from_a_vague_position() {
     let mut d = drive();
-    let silent = Speech { voice: Voice::Silent, speaking: false };
+    let silent = Speech { voice: Voice::Silent, ..FULL };
     assert_eq!(d.moved_to(fix(at(1950.0, 0.0)), false, silent), []);
     assert_eq!(kinds(&d.due(FULL)), [Event::Turn(1, 0.0)]);
     assert_eq!(d.due(FULL), []);
@@ -637,6 +638,7 @@ fn report(index: usize, points: Vec<LngLat>, flags: u8, closed_roads: &[Vec<LngL
     w.count(id.len());
     w.0.extend(id.as_bytes());
     w.u8(flags);
+    w.f64(f64::NAN);
     write_line(&mut w, &points);
     w.count(closed_roads.len());
     for road in closed_roads {
@@ -789,7 +791,7 @@ fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
     let line = Line::new(d.on.route.line.shape.clone());
     d.on.reports = on(&line, &[(jam, 0), (bridge, BLOCKING | POINT)]);
     let speaking = Speech { speaking: true, ..FULL };
-    let muted = Speech { voice: Voice::Muted, speaking: false };
+    let muted = Speech { voice: Voice::Muted, ..FULL };
     assert_eq!(d.moved_to(fix(at(500.0, 0.0)), false, speaking), []);
     assert_eq!(d.moved_to(fix(at(510.0, 0.0)), false, muted), []);
     assert_eq!(kinds(&go(&mut d, every(10, 520, 1000), 0.0)), [Event::Report(0, 0.0)]);
@@ -800,8 +802,116 @@ fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
     d.announced.clear();
     d.on.reports = on(&line, &[(&[(1950.0, 0.0), (1990.0, 0.0)], 0)]);
     assert_eq!(kinds(&go(&mut d, [1700.0], 0.0)), [Event::Early(1, 0.0)]);
-    let alerts = Speech { voice: Voice::AlertsOnly, speaking: false };
+    let alerts = Speech { voice: Voice::AlertsOnly, ..FULL };
     assert_eq!(kinds(&d.due(alerts)), [Event::Report(0, 0.0)]);
+}
+
+const CLOSURE: u8 = 8;
+const IN_PART: u8 = 16;
+
+/// A closure the traffic service placed on the road.
+#[derive(Clone, Copy)]
+struct Closed {
+    id: &'static str,
+    from_m: f64,
+    to_m: f64,
+    flags: u8,
+    ends_ms: f64,
+}
+
+fn closed(id: &'static str, from_m: f64, to_m: f64) -> Closed {
+    Closed { id, from_m, to_m, flags: BLOCKING | CLOSURE, ends_ms: f64::NAN }
+}
+
+fn placed(all: &[Closed]) -> Vec<Report> {
+    let mut w = Writer::default();
+    w.count(all.len());
+    for c in all {
+        let on_road = [at(c.from_m, 0.0), at(c.to_m, 0.0)];
+        w.text(c.id);
+        w.u8(c.flags);
+        w.f64(c.ends_ms);
+        write_line(&mut w, &on_road);
+        // (a jam names no closed road)
+        w.count((c.flags & CLOSURE != 0) as usize);
+        if c.flags & CLOSURE != 0 {
+            write_line(&mut w, &on_road);
+        }
+    }
+    reports::read(&mut Reader(&w.0), &Line::new(long_road())).unwrap()
+}
+
+#[test]
+fn only_a_whole_closed_carriageway_is_called_a_closed_road() {
+    let called = |flags| placed(&[Closed { flags, ..closed("a", 4200.0, 4900.0) }])[0].closes_road();
+    assert!(called(BLOCKING | CLOSURE));
+    assert!(!called(BLOCKING | CLOSURE | IN_PART));
+    // avoided where possible, or lanes only: the router doesn't close the road
+    assert!(!called(CLOSURE));
+    // an open bridge, or a line nobody could place: maybe the road beside ours
+    let line = Line::new(long_road());
+    assert!(!on(&line, &[(&[(4200.0, 0.0), (4900.0, 0.0)], BLOCKING | CLOSURE)])[0].closes_road());
+}
+
+#[test]
+fn a_closure_is_news_once_however_many_records_it_has() {
+    const NOW: f64 = 1_000.0;
+    // the ids said one after the other, standing at a point of the road
+    let said = |all: &[Closed], along_m: f64, announced: &mut Vec<String>| {
+        let reports = placed(all);
+        let next = || reports::announce(&reports, along_m, NOW, announced).map(|(r, _)| r.id.clone());
+        std::iter::from_fn(next).collect::<Vec<_>>()
+    };
+    let first = |all: &[Closed]| said(all, 3500.0, &mut Vec::new());
+    let (a, b) = (closed("a", 4200.0, 4900.0), closed("b", 4270.0, 4830.0));
+    let mut announced = Vec::new();
+    assert_eq!(said(&[a, b], 3500.0, &mut announced), ["a"]);
+    // a later answer has only the other record
+    assert!(said(&[b], 3570.0, &mut announced).is_empty());
+    // the second record comes with a later answer, and begins 70 m before the first
+    let before = closed("b", 4130.0, 4830.0);
+    assert!(said(&[a, before], 3500.0, &mut vec!["a".into()]).is_empty());
+    // the same for two records of a slip road, but the closed road after it is still said
+    let ramp = |c: Closed| Closed { flags: c.flags | IN_PART, ..c };
+    assert_eq!(first(&[ramp(a), ramp(b)]), ["a"]);
+    assert_eq!(first(&[ramp(a), b]), ["a", "b"]);
+    // a jam before a closure is news of its own
+    let jam = Closed { flags: 0, ..closed("jam", 3850.0, 4200.0) };
+    assert_eq!(first(&[jam, a]), ["jam", "a"]);
+
+    // the next closure is said once the first is passed
+    let (near, next) = (closed("near", 4200.0, 4550.0), closed("next", 4900.0, 5250.0));
+    let mut announced = Vec::new();
+    assert_eq!(said(&[near, next], 3500.0, &mut announced), ["near"]);
+    assert!(said(&[near, next], 4340.0, &mut announced).is_empty());
+    assert_eq!(said(&[near, next], 4620.0, &mut announced), ["next"]);
+
+    // one whose time is over is not said, and holds nothing back
+    let until = |c: Closed, ends_ms| Closed { ends_ms, ..c };
+    assert!(first(&[until(a, NOW)]).is_empty());
+    assert_eq!(first(&[until(a, NOW + 1.0)]), ["a"]);
+    assert_eq!(said(&[until(near, NOW), next], 3500.0, &mut vec!["near".into()]), ["next"]);
+}
+
+#[test]
+fn a_closed_road_is_told_from_another_closure_when_announced_and_when_gone_round() {
+    let fresh = Line::new(around().shape[43..].to_vec());
+    let a = closed("a", 7000.0, 7140.0);
+    for (flags, event, verdict) in [
+        (a.flags, Event::RoadClosed(0, 0.0), Verdict::RoundClosedRoad),
+        (a.flags | IN_PART, Event::Report(0, 0.0), Verdict::RoundClosure),
+    ] {
+        let shape = long_road();
+        let ends = vec![shape.first().copied(), shape.last().copied()];
+        let mut d = Drive::new(OnRoute::new(route(shape, vec![]), ends), false);
+        d.on.reports = placed(&[Closed { flags, ..a }]);
+        go(&mut d, [3010.0], 0.0);
+        assert_eq!(d.ask_for_other(false), 2);
+        assert_eq!(d.judge(&fresh, None, 0.0, true, true), verdict);
+        // (with alerts only: this route has no turns, which full guidance takes for one right here)
+        let alerts = Speech { voice: Voice::AlertsOnly, ..FULL };
+        assert_eq!(kinds(&d.moved_to(fix(at(5500.0, 0.0)), false, alerts)), [event]);
+    }
 }
 
 #[test]

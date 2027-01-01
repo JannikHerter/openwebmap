@@ -27,7 +27,12 @@ export interface DriveFix {
 
 export interface DriveReport {
   id: string;
+  kind: string;
   blocking: boolean;
+  rampOnly?: boolean;
+  ferry?: boolean;
+  advisory?: boolean;
+  endsAt?: string;
   geometry: { type: "Point"; coordinates: LngLat } | { type: "LineString"; coordinates: LngLat[] };
   /** The closed roads themselves, where they are known (encoded). */
   closedRoads?: string[];
@@ -38,11 +43,13 @@ export interface Speech {
   mode: "full" | "alerts" | "muted";
   ready: boolean;
   speaking: boolean;
+  /** The time (ms). */
+  now: number;
 }
 
 /** What to do now. `index`: the maneuver, the report in the list, the stop (1: the first). */
 export type DriveEvent =
-  | { kind: "early" | "turn" | "report"; index: number; metres: number }
+  | { kind: "early" | "turn" | "report" | "road-closed"; index: number; metres: number }
   | { kind: "stop"; index: number }
   | { kind: "lost"; why: "off-route" | "wrong-way" | "to-trip" }
   | { kind: "arrived" | "back" };
@@ -68,7 +75,7 @@ export interface DriveAnswer {
 }
 
 export type Verdict =
-  | { kind: "keep" | "ask-soon" | "round-closure" }
+  | { kind: "keep" | "ask-soon" | "round-closure" | "round-closed-road" }
   | { kind: "faster"; savingS: number };
 
 const voices = { full: 1, alerts: 2, muted: 3 };
@@ -101,7 +108,10 @@ export class Drive {
   private ask(op: number, speech: Speech | undefined, write: (w: Writer) => void): Reader {
     const w = new Writer();
     w.u8(op);
-    if (speech) w.u8((speech.ready ? voices[speech.mode] : 0) + (speech.speaking ? 4 : 0));
+    if (speech) {
+      w.u8((speech.ready ? voices[speech.mode] : 0) + (speech.speaking ? 4 : 0));
+      w.f64(speech.now);
+    }
     write(w);
     return this.kept.ask(w.bytes());
   }
@@ -126,9 +136,17 @@ export class Drive {
   reports(reports: DriveReport[], speech: Speech): DriveAnswer {
     return answer(
       this.ask(2, speech, (w) =>
-        w.list(reports, ({ id, blocking, geometry, closedRoads }) => {
+        w.list(reports, (report) => {
+          const { id, geometry, closedRoads } = report;
           w.text(id);
-          w.u8((blocking ? 1 : 0) + (geometry.type === "Point" ? 4 : 0));
+          const inPart = report.rampOnly || report.ferry || report.advisory;
+          w.u8(
+            (report.blocking ? 1 : 0) +
+              (geometry.type === "Point" ? 4 : 0) +
+              (report.kind === "closure" ? 8 : 0) +
+              (inPart ? 16 : 0),
+          );
+          w.f64(report.endsAt ? Date.parse(report.endsAt) : Number.NaN);
           w.list(geometry.type === "Point" ? [geometry.coordinates] : geometry.coordinates, (p) =>
             w.point(p),
           );
@@ -181,7 +199,8 @@ export class Drive {
       w.u8(found.usable ? 1 : 0);
       w.list(found.shape, (p) => w.point(p));
     });
-    const kind = (["keep", "ask-soon", "round-closure", "faster"] as const)[r.u8()] ?? "keep";
+    const kinds = ["keep", "ask-soon", "round-closure", "faster", "round-closed-road"] as const;
+    const kind = kinds[r.u8()] ?? "keep";
     return kind === "faster" ? { kind, savingS: r.f64() } : { kind };
   }
 
@@ -236,8 +255,17 @@ function progressOf(r: Reader): NonNullable<DriveAnswer["progress"]> {
 }
 
 function event(r: Reader): DriveEvent {
-  const kind =
-    (["early", "turn", "report", "stop", "arrived", "lost", "back"] as const)[r.u8()] ?? "back";
+  const kinds = [
+    "early",
+    "turn",
+    "report",
+    "stop",
+    "arrived",
+    "lost",
+    "back",
+    "road-closed",
+  ] as const;
+  const kind = kinds[r.u8()] ?? "back";
   const [index, metres] = [r.i32(), r.f64()];
   if (kind === "lost") return { kind, why: lost[index] ?? "off-route" };
   if (kind === "stop") return { kind, index };

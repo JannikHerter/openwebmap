@@ -46,35 +46,8 @@ export interface Address {
 
 /** ETRS89 / UTM (EPSG:258xx) → longitude, latitude (GRS80; Krüger series, error < 1 mm). */
 export function utmToWgs84(east: number, north: number, zone: number): [number, number] {
-  const a = 6378137;
-  const f = 1 / 298.257222101;
-  const k0 = 0.9996;
-  const n = f / (2 - f);
-  const A = (a / (1 + n)) * (1 + (n * n) / 4 + n ** 4 / 64);
-  const beta = [
-    n / 2 - (2 / 3) * n * n + (37 / 96) * n ** 3,
-    (1 / 48) * n * n + (1 / 15) * n ** 3,
-    (17 / 480) * n ** 3,
-  ];
-  const delta = [
-    2 * n - (2 / 3) * n * n - 2 * n ** 3,
-    (7 / 3) * n * n - (8 / 5) * n ** 3,
-    (56 / 15) * n ** 3,
-  ];
-  const xi = north / (k0 * A);
-  const eta = (east - 500000) / (k0 * A);
-  let xi1 = xi;
-  let eta1 = eta;
-  for (let j = 1; j <= 3; j++) {
-    const b = beta[j - 1] ?? 0;
-    xi1 -= b * Math.sin(2 * j * xi) * Math.cosh(2 * j * eta);
-    eta1 -= b * Math.cos(2 * j * xi) * Math.sinh(2 * j * eta);
-  }
-  const chi = Math.asin(Math.sin(xi1) / Math.cosh(eta1));
-  let lat = chi;
-  for (let j = 1; j <= 3; j++) lat += (delta[j - 1] ?? 0) * Math.sin(2 * j * chi);
-  const lon0 = ((zone - 1) * 6 - 180 + 3) * (Math.PI / 180);
-  const lon = lon0 + Math.atan(Math.sinh(eta1) / Math.cos(xi1));
+  const lon0 = (zone - 1) * 6 - 180 + 3;
+  const [lon, lat] = tmInverse(east - 500000, north, lon0, 6378137, 1 / 298.257222101, 0.9996);
   return [round7((lon * 180) / Math.PI), round7((lat * 180) / Math.PI)];
 }
 
@@ -107,21 +80,22 @@ export function mgiGkToWgs84(
   if (lon0 === undefined) return undefined;
   const [lon, lat] = tmInverse(east, north + 5_000_000, lon0, 6377397.155, 1 / 299.1528128);
   return helmertToWgs84(
-    lon,
-    lat,
+    lon / DEG,
+    lat / DEG,
     6377397.155,
     1 / 299.1528128,
     [577.326, 90.129, 463.919, 5.137, 1.474, 5.297, 2.4232],
   );
 }
 
-/** Transverse Mercator (scale 1, false easting 0) inverse by Krüger's series, in degrees. */
+/** Transverse Mercator inverse by Krüger's series. Central meridian in degrees, result in radians. */
 function tmInverse(
   east: number,
   north: number,
   lon0: number,
   a: number,
   f: number,
+  scale = 1,
 ): [number, number] {
   const n = f / (2 - f);
   const A = (a / (1 + n)) * (1 + (n * n) / 4 + n ** 4 / 64);
@@ -135,8 +109,8 @@ function tmInverse(
     (7 / 3) * n * n - (8 / 5) * n ** 3,
     (56 / 15) * n ** 3,
   ];
-  const xi = north / A;
-  const eta = east / A;
+  const xi = north / (scale * A);
+  const eta = east / (scale * A);
   let xi1 = xi;
   let eta1 = eta;
   for (let j = 1; j <= 3; j++) {
@@ -148,7 +122,7 @@ function tmInverse(
   let lat = chi;
   for (let j = 1; j <= 3; j++) lat += (delta[j - 1] ?? 0) * Math.sin(2 * j * chi);
   const lon = lon0 * DEG + Math.atan(Math.sinh(eta1) / Math.cos(xi1));
-  return [lon / DEG, lat / DEG];
+  return [lon, lat];
 }
 
 /**
@@ -292,6 +266,23 @@ export interface Parser {
   line(line: string): Address | undefined;
 }
 
+function withHeader(
+  separator: ";" | ",",
+  address: (get: (key: string) => string) => Address | undefined,
+): Parser {
+  let col: Record<string, number> | undefined;
+  return {
+    line(line) {
+      const f = splitCsv(separator === ";" ? line.replace(/^\uFEFF/, "") : line, separator);
+      if (!col) {
+        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
+        return undefined;
+      }
+      return address((k) => f[col?.[k] ?? -1]?.trim() ?? "");
+    },
+  };
+}
+
 /**
  * HK-DE "Hauskoordinaten Deutschland" text files of the German states (AdV format, `;`
  * separated, with or without a header line): nba;oid;qua;landschl;land;regbezschl;regbez;
@@ -347,36 +338,27 @@ export function hkDeParser(
  * lat_wgs84;lon_wgs84;…;commune;lau2
  */
 export function luParser(src = "lu"): Parser {
-  let col: Record<string, number> | undefined;
-  return {
-    line(line) {
-      const f = splitCsv(line.replace(/^﻿/, ""), ";");
-      if (!col) {
-        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
-        return undefined;
-      }
-      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
-      const street = get("rue");
-      const number = get("numero");
-      const lat = Number(get("lat_wgs84"));
-      const lon = Number(get("lon_wgs84"));
-      if (!street || !number || !inRegion(lon, lat)) return undefined;
-      const a: Address = {
-        c: "lu",
-        s: { default: street },
-        n: houseNumber(number),
-        city: { default: get("localite") },
-        lon: round7(lon),
-        lat: round7(lat),
-        src,
-      };
-      const pc = get("code_postal");
-      if (/^\d{4}$/.test(pc)) a.pc = pc;
-      const commune = get("commune");
-      if (commune && commune !== a.city.default) a.loc = commune;
-      return a;
-    },
-  };
+  return withHeader(";", (get) => {
+    const street = get("rue");
+    const number = get("numero");
+    const lat = Number(get("lat_wgs84"));
+    const lon = Number(get("lon_wgs84"));
+    if (!street || !number || !inRegion(lon, lat)) return undefined;
+    const a: Address = {
+      c: "lu",
+      s: { default: street },
+      n: houseNumber(number),
+      city: { default: get("localite") },
+      lon: round7(lon),
+      lat: round7(lat),
+      src,
+    };
+    const pc = get("code_postal");
+    if (/^\d{4}$/.test(pc)) a.pc = pc;
+    const commune = get("commune");
+    if (commune && commune !== a.city.default) a.loc = commune;
+    return a;
+  });
 }
 
 /**
@@ -387,45 +369,36 @@ export function luParser(src = "lu"): Parser {
  * street and number (convert.ts keeps the first). Only `current` addresses.
  */
 export function bestParser(src: string): Parser {
-  let col: Record<string, number> | undefined;
-  return {
-    line(line) {
-      const f = splitCsv(line);
-      if (!col) {
-        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
-        return undefined;
-      }
-      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
-      if (get("status") !== "current") return undefined;
-      const region = get("region_code");
-      const lat = Number(get("EPSG:4326_lat"));
-      const lon = Number(get("EPSG:4326_lon"));
-      const number = get("house_number");
-      if (!number || !inRegion(lon, lat)) return undefined;
-      const s = localNames(
-        region,
-        stripQualifier(get("streetname_nl")),
-        stripQualifier(get("streetname_fr")),
-        stripQualifier(get("streetname_de")),
-      );
-      const city = localNames(
-        region,
-        get("municipality_name_nl"),
-        get("municipality_name_fr"),
-        get("municipality_name_de"),
-      );
-      if (!s || !city) return undefined;
-      const a: Address = { c: "be", s, n: houseNumber(number), city, lon, lat, src };
-      const pc = get("postcode");
-      if (/^\d{4}$/.test(pc)) a.pc = pc;
-      // the postal name, if it is another place than the municipality (a merged village)
-      const post =
-        (region === "BE-VLG" ? get("postname_nl") : get("postname_fr")) || get("postname_nl");
-      const loc = post.split("/").pop()?.trim();
-      if (loc && norm(loc) !== norm(city.default)) a.loc = titleCase(loc);
-      return a;
-    },
-  };
+  return withHeader(",", (get) => {
+    if (get("status") !== "current") return undefined;
+    const region = get("region_code");
+    const lat = Number(get("EPSG:4326_lat"));
+    const lon = Number(get("EPSG:4326_lon"));
+    const number = get("house_number");
+    if (!number || !inRegion(lon, lat)) return undefined;
+    const s = localNames(
+      region,
+      stripQualifier(get("streetname_nl")),
+      stripQualifier(get("streetname_fr")),
+      stripQualifier(get("streetname_de")),
+    );
+    const city = localNames(
+      region,
+      get("municipality_name_nl"),
+      get("municipality_name_fr"),
+      get("municipality_name_de"),
+    );
+    if (!s || !city) return undefined;
+    const a: Address = { c: "be", s, n: houseNumber(number), city, lon, lat, src };
+    const pc = get("postcode");
+    if (/^\d{4}$/.test(pc)) a.pc = pc;
+    // the postal name, if it is another place than the municipality (a merged village)
+    const post =
+      (region === "BE-VLG" ? get("postname_nl") : get("postname_fr")) || get("postname_nl");
+    const loc = post.split("/").pop()?.trim();
+    if (loc && norm(loc) !== norm(city.default)) a.loc = titleCase(loc);
+    return a;
+  });
 }
 
 /**
@@ -437,46 +410,37 @@ export function bestParser(src: string): Parser {
  * what people write, and what OSM's addr:city holds; street names are in the local language.
  */
 export function swissParser(src: string, country: "ch" | "li" = "ch"): Parser {
-  let col: Record<string, number> | undefined;
-  return {
-    line(line) {
-      const f = splitCsv(line.replace(/^\uFEFF/, ""), ";");
-      if (!col) {
-        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
-        return undefined;
-      }
-      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
-      if (get("ADR_STATUS") !== "real") return undefined;
-      const street = get("STN_LABEL");
-      const number = get("ADR_NUMBER");
-      // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
-      // 720,000). The houses among them (3,600) are left out too: the search splits "14.1"
-      // into two words (online and offline), so they couldn't be found by their number.
-      // The same for every other number with a dot ("14.1a", "9.A1", "28."). Numbers that
-      // don't start with a digit ("r1", "n/a") or are two ("4,6") are left out too (as BEV's)
-      if (number.includes(".") || number.includes(",") || !/^\d/.test(number)) return undefined;
-      const e = Number(get("ADR_EASTING"));
-      const n = Number(get("ADR_NORTHING"));
-      if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;
-      const [lon, lat] = lv95ToWgs84(e, n);
-      if (!inRegion(lon, lat)) return undefined;
-      const zip = /^(\d{4})\s+(.+)$/.exec(get("ZIP_LABEL"));
-      // without the post office's number: "1004 Lausanne 4" is Lausanne, "7031 Laax GR 2" Laax GR
-      const town = zip?.[2]?.replace(/\s+\d+$/, "") || get("COM_NAME");
-      if (!town) return undefined;
-      const a: Address = {
-        c: country,
-        s: swissStreet(street),
-        n: houseNumber(number),
-        city: { default: town },
-        lon,
-        lat,
-        src,
-      };
-      if (zip?.[1]) a.pc = zip[1];
-      return a;
-    },
-  };
+  return withHeader(";", (get) => {
+    if (get("ADR_STATUS") !== "real") return undefined;
+    const street = get("STN_LABEL");
+    const number = get("ADR_NUMBER");
+    // "14.1": a further building on the plot, nine in ten a shed or garage (650,000 of
+    // 720,000). The houses among them (3,600) are left out too: the search splits "14.1"
+    // into two words (online and offline), so they couldn't be found by their number.
+    // The same for every other number with a dot ("14.1a", "9.A1", "28."). Numbers that
+    // don't start with a digit ("r1", "n/a") or are two ("4,6") are left out too (as BEV's)
+    if (number.includes(".") || number.includes(",") || !/^\d/.test(number)) return undefined;
+    const e = Number(get("ADR_EASTING"));
+    const n = Number(get("ADR_NORTHING"));
+    if (!street || !number || !(e > 2e6) || !(n > 1e6)) return undefined;
+    const [lon, lat] = lv95ToWgs84(e, n);
+    if (!inRegion(lon, lat)) return undefined;
+    const zip = /^(\d{4})\s+(.+)$/.exec(get("ZIP_LABEL"));
+    // without the post office's number: "1004 Lausanne 4" is Lausanne, "7031 Laax GR 2" Laax GR
+    const town = zip?.[2]?.replace(/\s+\d+$/, "") || get("COM_NAME");
+    if (!town) return undefined;
+    const a: Address = {
+      c: country,
+      s: swissStreet(street),
+      n: houseNumber(number),
+      city: { default: town },
+      lon,
+      lat,
+      src,
+    };
+    if (zip?.[1]) a.pc = zip[1];
+    return a;
+  });
 }
 
 /** Lookup tables of Austria's address register (the small files of the zip), by key. */
@@ -527,56 +491,47 @@ export function bevTable(
  * street of the locality's name (21 % of the addresses), as their address lines write it.
  */
 export function bevParser(src: string, tables: BevTables): Parser {
-  let col: Record<string, number> | undefined;
-  return {
-    line(line) {
-      const f = splitCsv(line.replace(/^\uFEFF/, ""), ";");
-      if (!col) {
-        col = Object.fromEntries(f.map((name, i) => [name.trim(), i]));
-        return undefined;
-      }
-      const get = (k: string) => f[col?.[k] ?? -1]?.trim() ?? "";
-      if (get("GNRADRESSE") === "1") return undefined;
-      const number = get("HNR_ADR_ZUSAMMEN");
-      if (!number || !/^\d/.test(number)) return undefined;
-      const gkz = get("GKZ");
-      const municipality = tables.municipalities.get(gkz);
-      const locality = tables.localities.get(`${gkz}:${get("OKZ")}`);
-      const skz = get("SKZ");
-      const named = bevStreet(
-        (skz && tables.streets.get(skz)) || locality || "",
-        locality,
-        municipality,
-      );
-      const street = bevExpand(named.street);
-      if (!street || !municipality) return undefined;
-      const pos = mgiGkToWgs84(Number(get("RW")), Number(get("HW")), Number(get("EPSG")));
-      if (!pos || !inRegion(pos[0], pos[1])) return undefined;
-      const a: Address = {
-        c: "at",
-        s: { default: street },
-        n: number.replace(/\s+/g, "").toLowerCase(),
-        city: { default: municipality },
-        lon: pos[0],
-        lat: pos[1],
-        src,
-      };
-      const pc = get("PLZ");
-      if (/^\d{4}$/.test(pc)) a.pc = pc;
-      // the place, unless the address line has it already (as the town or the street)
-      const loc = (p: string | undefined) => !!p && p !== municipality && p !== street;
-      const place = named.place ?? (locality && bevLocality(locality, municipality));
-      if (loc(place)) a.loc = place;
-      // the qualifier tells same-named streets of one municipality apart ("Berndorf I"; the
-      // municipality's name before it is left out, and "Katastralgemeinde")
-      const raw = skz ? tables.qualifiers?.get(skz) : undefined;
-      const q = (raw?.startsWith(`${municipality}-`) ? raw.slice(municipality.length + 1) : raw)
-        ?.replace(/^Katastralgemeinde\s+/u, "")
-        .trim();
-      if (loc(q)) a.loc = q;
-      return a;
-    },
-  };
+  return withHeader(";", (get) => {
+    if (get("GNRADRESSE") === "1") return undefined;
+    const number = get("HNR_ADR_ZUSAMMEN");
+    if (!number || !/^\d/.test(number)) return undefined;
+    const gkz = get("GKZ");
+    const municipality = tables.municipalities.get(gkz);
+    const locality = tables.localities.get(`${gkz}:${get("OKZ")}`);
+    const skz = get("SKZ");
+    const named = bevStreet(
+      (skz && tables.streets.get(skz)) || locality || "",
+      locality,
+      municipality,
+    );
+    const street = bevExpand(named.street);
+    if (!street || !municipality) return undefined;
+    const pos = mgiGkToWgs84(Number(get("RW")), Number(get("HW")), Number(get("EPSG")));
+    if (!pos || !inRegion(pos[0], pos[1])) return undefined;
+    const a: Address = {
+      c: "at",
+      s: { default: street },
+      n: number.replace(/\s+/g, "").toLowerCase(),
+      city: { default: municipality },
+      lon: pos[0],
+      lat: pos[1],
+      src,
+    };
+    const pc = get("PLZ");
+    if (/^\d{4}$/.test(pc)) a.pc = pc;
+    // the place, unless the address line has it already (as the town or the street)
+    const loc = (p: string | undefined) => !!p && p !== municipality && p !== street;
+    const place = named.place ?? (locality && bevLocality(locality, municipality));
+    if (loc(place)) a.loc = place;
+    // the qualifier tells same-named streets of one municipality apart ("Berndorf I"; the
+    // municipality's name before it is left out, and "Katastralgemeinde")
+    const raw = skz ? tables.qualifiers?.get(skz) : undefined;
+    const q = (raw?.startsWith(`${municipality}-`) ? raw.slice(municipality.length + 1) : raw)
+      ?.replace(/^Katastralgemeinde\s+/u, "")
+      .trim();
+    if (loc(q)) a.loc = q;
+    return a;
+  });
 }
 
 /** The start of a French street name ("Route de …", "Chemin du …"). */

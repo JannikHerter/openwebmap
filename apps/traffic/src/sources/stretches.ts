@@ -3,7 +3,7 @@ import type { Datex3Record } from "../datex3.ts";
 import type { Matcher } from "../matcher.ts";
 import type { Stretch } from "../stretch.ts";
 import type { TpegStretch } from "../tpeg.ts";
-import { closedRoadsOf, type MatchResult } from "../valhalla.ts";
+import { closedRoadsOf, type MatchResult, mostlyRamps } from "../valhalla.ts";
 import { PENALTY_SPEED_KPH } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
@@ -169,8 +169,10 @@ export async function applyStretches(
       if (item.closure === "soft") event.penalized = true;
       if (first && item.closure !== "soft") event.routable = true;
       // (one direction without the other would tell the apps that the other is open)
-      if (first && matches.length === directions.length)
+      if (first && matches.length === directions.length) {
         event.closedRoads = matches.flatMap((m) => closedRoadsOf(m, m.edges));
+        if (mostlyRamps(matches.flatMap((m) => m.edges))) event.rampOnly = true;
+      }
     }
     const closes = item.closure && !spared;
     if (!closes && item.jamKph === undefined) return event;

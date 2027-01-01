@@ -401,13 +401,12 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         val mode = speech.mode
         // A report still ahead when sound comes back hasn't been announced yet.
         if (mode == VoiceMode.MUTED) return
-        val next = shown.firstOrNull { it.event.id !in announced && it.aheadM >= 100 && it.aheadM <= ANNOUNCE_M }
-            ?: return
+        val next = reportToSay(shown, announced, speech.nowMs) ?: return
         // Leave room for a spoken turn. In alerts only, waiting for the turn could mean
         // passing the hazard without hearing about it.
         if (mode == VoiceMode.FULL && (progress.distanceToNextM < 400 || events.isNotEmpty()) || speech.speaking) return
-        announced += next.event.id
-        events += DriveEvent.Report(next.event, next.aheadM)
+        announced += recordsOf(next, shown)
+        events += DriveEvent.Report(next.event, next.aheadM, isClosedRoad(next.event))
     }
 
     override fun wantsOther(onPhone: Boolean): OtherWay {
@@ -440,7 +439,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         if (!canStillFollow(found.shape, route.shape, at, earlyPromptM(speed))) return soon
         if (!found.usable) return Verdict.Keep
         if (asked.closures.isNotEmpty() && avoidsClosures(asked.closures, found.shape, asked.remaining, !found.choseAlternative)) {
-            return Verdict.RoundClosure
+            return Verdict.RoundClosure(asked.closures.any(::isClosedRoad))
         }
         // no way round (or the bridge is beside our road): faster by the times, if at all
         if (found.timeS == null || found.remainingS == null) return Verdict.Keep
