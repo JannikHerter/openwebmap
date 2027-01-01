@@ -30,9 +30,14 @@ export function itineraryFare(
 ): Fare | undefined {
   // a shared bike or scooter costs money of its own: no "free"
   if (it.legs.some((l) => l.kind === "rental")) return undefined;
-  // Dutch ids don't say the country: no use in asking without it
+  const found = new Map<TransitStop, string | undefined>();
+  const countryOf = (stop: TransitStop) => {
+    if (!found.has(stop)) found.set(stop, countryAt?.(stop.lngLat));
+    return found.get(stop);
+  };
+  // the ids of most Dutch stops don't say the country: no use in asking without it
   for (const look of it.legs[0]?.to.stopId?.startsWith("nl_") ? LOOKS.slice(1) : LOOKS) {
-    const fare = ask(core, it, countryAt, look);
+    const fare = ask(core, it, countryOf, look);
     if (fare !== "more") return fare;
   }
   return undefined;
@@ -47,13 +52,13 @@ const LOOKS = ["ids", "places", "lengths"] as const;
 function ask(
   core: Core,
   it: TransitItinerary,
-  countryAt: CountryAt | undefined,
+  countryOf: (stop: TransitStop) => string | undefined,
   look: (typeof LOOKS)[number],
 ): Fare | "more" | undefined {
   const w = new Writer();
-  const stop = ({ stopId, lngLat }: TransitStop) => {
-    w.text(stopId ?? "");
-    w.text(look === "ids" ? "?" : (countryAt?.(lngLat) ?? ""));
+  const stop = (stop: TransitStop) => {
+    w.text(stop.stopId ?? "");
+    w.text(look === "ids" ? "?" : (countryOf(stop) ?? ""));
   };
   w.list(
     it.legs.filter((l) => l.kind === "transit"),

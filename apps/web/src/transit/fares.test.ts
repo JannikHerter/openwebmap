@@ -129,7 +129,7 @@ describe("itineraryFare", () => {
     expect(look).not.toHaveBeenCalled();
     // (OpenOV's don't)
     expect(ask(ride("REGIONAL_RAIL", schiphol, amsterdam))).toMatchObject({ kind: "estimate" });
-    expect(look).toHaveBeenCalled();
+    expect(look).toHaveBeenCalledTimes(2); // (once for each stop)
   });
 
   it("a shared bike in it, or no ride at all: nothing", () => {
