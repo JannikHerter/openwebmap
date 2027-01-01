@@ -90,9 +90,13 @@ class ParkingTest {
     }
 
     @Test
-    fun `a failing service is no car parks, not an error`() = runTest {
+    fun `only the card distinguishes no answer from no car parks`() = runTest {
+        val box = BBox(6.9, 50.9, 7.0, 51.0)
         http.on("/api/places/v1/parking") { throw ApiException("no connection") }
-        assertEquals(emptyList<ParkingSite>(), api.inBox(BBox(6.9, 50.9, 7.0, 51.0)))
+        assertEquals(emptyList<ParkingSite>(), api.inBox(box))
+        assertNull(api.inBoxOrNull(box))
+        http.on("/api/places/v1/parking") { ok("""{"sites":[]}""") }
+        assertEquals(emptyList<ParkingSite>(), api.inBoxOrNull(box))
     }
 
     // ---- how full it usually is (web: parking.test.ts "usual occupancy") ----
