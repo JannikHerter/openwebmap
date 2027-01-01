@@ -138,6 +138,7 @@
     <string name="journeyTimes">Trajet complet · %1$s</string>
     <string name="tripStops">Voir les arrêts</string>
     <string name="tripStopsUnavailable">Les arrêts de ce trajet ne sont pas disponibles.</string>
+    <string name="internationalTrainStops">Pour les trains internationaux, certains arrêts peuvent manquer dans cette liste. Consultez les horaires de la compagnie ferroviaire.</string>
     <string name="showPreviousStops">Afficher les arrêts précédents</string>
     <string name="hidePreviousStops">Masquer les arrêts précédents</string>
     <string name="boardingStop">Arrêt de départ</string>

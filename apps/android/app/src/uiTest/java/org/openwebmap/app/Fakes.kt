@@ -136,6 +136,9 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var localBoard: String? = null
 
+    @Volatile
+    var boardTrip: String? = null
+
     /** The publishers of the aerial photos in a view, by its west edge; null: the request fails. */
     @Volatile
     var imagery: (Double) -> List<String>? = { null }
@@ -304,7 +307,7 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/transit/v6/trip" -> {
                 val id = query.toMap()["tripId"].orEmpty()
                 runsAsked += id
-                run(id) ?: return HttpResponse(503, "")
+                boardTrip ?: run(id) ?: return HttpResponse(503, "")
             }
             // hikes by public transport: a Stage of 3.5 km between two stops, and one the service
             // had no heights for (no ascentM/descentM: the climb is unknown, not 0 m)

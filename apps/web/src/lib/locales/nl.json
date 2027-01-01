@@ -1336,6 +1336,7 @@
   "arrivalStop": "Aankomsthalte",
   "tripStopsUnavailable": "Voor deze rit zijn geen haltes beschikbaar.",
   "tripStopsStale": "De haltes konden niet worden bijgewerkt. Tijden kunnen gewijzigd zijn.",
+  "internationalTrainStops": "Bij internationale treinen kunnen er haltes in deze lijst ontbreken. Controleer de dienstregeling van de vervoerder.",
   "showPreviousStops": "Eerdere haltes tonen",
   "hidePreviousStops": "Eerdere haltes verbergen",
   "boardingStop": "Instaphalte",

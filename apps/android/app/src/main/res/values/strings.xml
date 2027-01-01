@@ -152,6 +152,7 @@
     <string name="journeyTimes">Full journey · %1$s</string>
     <string name="tripStops">View stops</string>
     <string name="tripStopsUnavailable">Stops are unavailable for this departure.</string>
+    <string name="internationalTrainStops">For international trains, some stops may be missing from this list. Check the operator’s timetable.</string>
     <string name="showPreviousStops">Show previous stops</string>
     <string name="hidePreviousStops">Hide previous stops</string>
     <string name="boardingStop">Boarding stop</string>

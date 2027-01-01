@@ -138,6 +138,7 @@
     <string name="journeyTimes">Hele reis · %1$s</string>
     <string name="tripStops">Haltes bekijken</string>
     <string name="tripStopsUnavailable">Voor deze rit zijn geen haltes beschikbaar.</string>
+    <string name="internationalTrainStops">Bij internationale treinen kunnen er haltes in deze lijst ontbreken. Controleer de dienstregeling van de vervoerder.</string>
     <string name="showPreviousStops">Eerdere haltes tonen</string>
     <string name="hidePreviousStops">Eerdere haltes verbergen</string>
     <string name="boardingStop">Instaphalte</string>
