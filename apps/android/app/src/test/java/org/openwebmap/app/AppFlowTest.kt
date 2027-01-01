@@ -2822,11 +2822,21 @@ open class AppFlowTest : AppTest() {
     @Test
     fun withoutAPositionAWatchedLiveShareGetsNoNearbyList() {
         launchWithoutLocation()
+        waitForMapCenter()
         val vm = vm()
+        val start = checkNotNull(vm.viewCenter)
         restaurantsWhileWatchingBerlin(vm)
         waitForText(app.getString(R.string.locationUnavailable))
         assertTrue(fakeHttp().nearbyAsked.isEmpty())
         assertTrue(vm.ui.value.categories.isEmpty())
+
+        // Returning from the sharer to the opening map still leaves no chosen area.
+        lookAt(LngLat(13.405, 52.52))
+        compose.onNodeWithTag("liveClose").performClick()
+        compose.waitUntil(20_000) { vm.viewCenter?.let { distanceM(it, start) < 1 } == true }
+        tapShortcut(hasText(app.getString(R.string.restaurant)))
+        waitForText(app.getString(R.string.nearbyZoomIn))
+        assertTrue(fakeHttp().nearbyAsked.isEmpty())
     }
 
     /** Where the map came to rest, each time it does (after the app's own listeners have heard of it). */

@@ -120,7 +120,6 @@ import org.openwebmap.app.core.api.searchAlongRoute
 import org.openwebmap.app.core.api.namedStopsAhead
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.OutsideRegion
-import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.outsideRegion
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PIVOT_POSITION_MAX_AGE_MS
@@ -919,7 +918,8 @@ sealed interface CameraCommand {
     data class FlyTo(val at: LngLat, val zoom: Double?) : CameraCommand
     /** There at once: no views on the way (leaving a watched sharer's area). */
     data class JumpTo(val at: LngLat, val zoom: Double) : CameraCommand
-    data class Fit(val box: BBox, val animate: Boolean = true) : CameraCommand
+    data class Fit(val box: BBox) : CameraCommand
+    data object Overview : CameraCommand
     data object ResetNorth : CameraCommand
     data class ZoomBy(val delta: Double) : CameraCommand
     /** Into the part of the map the panels leave free, if it isn't (a place tapped on the map). */
@@ -1672,9 +1672,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // a link that started the app comes before the map's first view: it opens (about) where
         // OwmScreen puts it, the saved camera or all the countries
         if (_ui.value.liveView == null) {
-            beforeLive = viewCenter?.let { CameraCommand.JumpTo(it, viewZoom) }
-                ?: prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
-                ?: CameraCommand.Fit(servedRegion.value.bounds, animate = false)
+            beforeLive = prefs.value.camera?.let { (lon, lat, zoom) -> CameraCommand.JumpTo(LngLat(lon, lat), zoom) }
+                ?: CameraCommand.Overview
         }
         _ui.update { it.copy(liveView = LiveViewUi(link, if (link == null) LiveViewStatus.OTHER_SERVER else LiveViewStatus.LOADING)) }
         syncTraffic()
@@ -4558,10 +4557,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val timelineResumes: Boolean get() = c.timeline.hasBackgroundAccess()
 
     /** The view before the timeline showed a day: back there when it closes (not saved meanwhile). */
-    private var beforeTimeline: Pair<LngLat, Double>? = null
+    private var beforeTimeline: CameraCommand? = null
 
     fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
-        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let { it to viewZoom }
+        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let {
+            if (prefs.value.camera == null && _ui.value.liveView == null) CameraCommand.Overview else CameraCommand.FlyTo(it, viewZoom)
+        }
         _ui.update { it.copy(timeline = TimelineDay(day)) }
         push(Panel.TIMELINE)
         loadTimeline(fit = true)
@@ -4571,7 +4572,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun leaveTimeline() {
         timelineJob?.cancel()
         setSketch("timeline", emptyList())
-        beforeTimeline?.let { (at, zoom) -> _camera.trySend(CameraCommand.FlyTo(at, zoom)) }
+        beforeTimeline?.let { _camera.trySend(it) }
         beforeTimeline = null
     }
 

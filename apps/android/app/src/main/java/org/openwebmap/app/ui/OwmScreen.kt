@@ -332,7 +332,7 @@ fun OwmScreen(vm: AppViewModel, fold: Fold?, requestLocation: () -> Unit) {
             override fun onReady(controller: MapController) {
                 val start = vm.prefs.value.camera
                 if (start != null) controller.jumpTo(LngLat(start.first, start.second), start.third)
-                else controller.fit(servedRegion.value.bounds, 0, animate = false, overview = true)
+                else controller.fitOverview()
                 mapReady(controller)
             }
 
@@ -1265,6 +1265,8 @@ private fun PositionEffects(c: MapController, nav: NavState?, shownFix: State<Fi
     }
 }
 
+private fun MapController.fitOverview() = fit(servedRegion.value.bounds, 0, animate = false, overview = true)
+
 /** Runs the view model's one-off camera moves on the map. */
 @Composable
 private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
@@ -1276,9 +1278,10 @@ private fun CameraCommands(vm: AppViewModel, controller: MapController?) {
             when (command) {
                 is CameraCommand.FlyTo -> c.flyTo(command.at, command.zoom)
                 is CameraCommand.JumpTo -> c.jumpTo(command.at, command.zoom)
+                CameraCommand.Overview -> c.fitOverview()
                 is CameraCommand.Fit -> {
                     val ui = vm.ui.value
-                    c.fit(command.box, margin, command.animate, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
+                    c.fit(command.box, margin, routePreview = ui.panel == Panel.DIRECTIONS && ui.routes.isNotEmpty())
                 }
                 CameraCommand.ResetNorth -> c.resetNorth()
                 is CameraCommand.ZoomBy -> c.zoomBy(command.delta)

@@ -2330,6 +2330,8 @@ class MapController(
             val inside = p.x >= l + margin && p.x <= w - r - margin && p.y >= t + margin && p.y <= h - b - margin
             if (!inside && w > 0 && h > 0) move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)), 350)
         }
+        // Making room for a tapped pin doesn't choose a search area.
+        if (showingOverview) overviewFit = go
         intent = go
         go(true)
     }
