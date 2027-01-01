@@ -463,6 +463,46 @@ describe("Autobahn: the road of a closure", () => {
   });
 });
 
+describe("Autobahn: a closed slip road that comes as a plain closure", () => {
+  it("leaves the motorway open that its line also runs along", async () => {
+    const { vi } = await import("vitest");
+    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
+    const sample = JSON.parse(readFileSync(fixture("autobahn-sample.json"), "utf8"));
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(
+        url.endsWith("/autobahn/")
+          ? { roads: ["A1"] }
+          : { items: url.includes("/closure") ? sample.closure : [] },
+      ),
+    );
+    // every line runs along a ramp, then the road: edges "<longitude> ramp" and "<longitude> road"
+    const match = async ({ coords }: MatchRequest) => ({
+      edges: ["ramp", "road"].map((use, i) => ({
+        ...{ id: `${coords[0]?.[0]} ${use}`, wayId: 1, lengthM: 50, speedKph: 50, use },
+        ...{ beginShapeIndex: i, endShapeIndex: i + 1 },
+      })),
+      shape: coords,
+      lengthM: 100,
+    });
+    try {
+      const { edgeSpeeds } = await createAutobahnSource().poll({
+        userAgent: "test",
+        matcher: { match },
+        log: () => {},
+        now: () => Date.parse("2026-11-21T12:00:00Z"),
+      } as never);
+      // 7.6: a closed carriageway, 7.4: "Von Auffahrt auf die A1: … nach A1: …"
+      expect([...edgeSpeeds.keys()].map(String).sort()).toEqual([
+        "7.4 ramp",
+        "7.6 ramp",
+        "7.6 road",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("Autobahn: a road whose request fails", () => {
   it("keeps the road's last closures instead of opening it", async () => {
     const { vi } = await import("vitest");

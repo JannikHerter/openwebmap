@@ -863,13 +863,24 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
         : undefined;
     // (the direction decides only near a stop, where the route may turn back, and after a gap)
-    const snap =
+    const ahead =
       last === undefined
-        ? first?.snap
-        : snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, stops, cum, done);
+        ? undefined
+        : snapAhead(
+            route.shape,
+            fix.lngLat,
+            last,
+            OFF_ROUTE_M,
+            deg,
+            stops,
+            cum,
+            done,
+            fix.accuracyM,
+          );
+    const snap = first?.snap ?? ahead;
+    const unsure = first?.unsure ?? ahead?.unsure;
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure)
-      lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !unsure) lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
