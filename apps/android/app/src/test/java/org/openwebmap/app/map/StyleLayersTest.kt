@@ -114,6 +114,13 @@ class StyleLayersTest {
         val out = styleWithLayers(asset("light"), MapLayers(transit = true))
         assertTrue("owm-pt" in sources(out))
         assertTrue(listOf("owm-pt-dim", "owm-pt-urban", "owm-pt-urban-labels", "owm-pt-stop-labels").all { it in ids(out) })
+        // Every transit line can be tapped, even one without a label, like a ferry.
+        val lines = Json.parseToJsonElement(out).jsonObject.getValue("layers").jsonArray.mapNotNull {
+            val layer = it.jsonObject
+            if (layer["source"]?.jsonPrimitive?.content != "owm-pt" || layer["type"]?.jsonPrimitive?.content != "line") return@mapNotNull null
+            layer.getValue("id").jsonPrimitive.content.takeUnless { id -> id.endsWith("-casing") }
+        }
+        assertEquals(lines.toSet(), TRANSIT_LINE_LAYERS.toSet())
         val below17 = """[">=",["zoom"],17]"""
         assertFalse(poiFilter(plain).contains(below17))
         assertTrue(poiFilter(out).contains(poiFilter(plain)) && poiFilter(out).contains(below17))

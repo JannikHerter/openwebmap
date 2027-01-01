@@ -1,6 +1,6 @@
 import type { ForecastHour, ForecastSky } from "@openwebmap/shared";
 
-const HOUR_MS = 3_600_000;
+export const HOUR_MS = 3_600_000;
 
 /** An hour as people read "15:00": the weather from three to four. */
 export interface HourAhead {
@@ -26,10 +26,12 @@ export const isWet = (h: HourAhead) => (h.precipMm ?? 0) >= MIN_HOUR_MM;
  * temperature from the one at its beginning. The hour that has begun already has no such value
  * any more: it takes both from its end, as the forecast's headline does.
  */
-export function hoursAhead(hours: ForecastHour[]): HourAhead[] {
-  return hours.map((end, i) => {
+export function hoursAhead(hours: ForecastHour[], now: number): HourAhead[] {
+  // Drop elapsed hours before pairing so the first hour agrees with the headline.
+  const ahead = hours.filter((hour) => Date.parse(hour.time) > now);
+  return ahead.map((end, i) => {
     const start = Date.parse(end.time) - HOUR_MS;
-    const before = hours[i - 1];
+    const before = ahead[i - 1];
     const { tempC, windKph } = before && Date.parse(before.time) === start ? before : end;
     return {
       start,

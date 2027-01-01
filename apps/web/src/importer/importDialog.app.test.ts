@@ -1,6 +1,8 @@
 // @vitest-environment page
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
+import { toGeoJSON } from "../lib/exchange.ts";
+import type { SavedPlace } from "../place/saved.ts";
 import {
   type AppOptions,
   act,
@@ -12,7 +14,8 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
-import { bodyOf, driveRoutes, recorded } from "../test/drive.ts";
+import { bodyOf, driveRoutes } from "../test/drive.ts";
+import { followTrace } from "../test/router.ts";
 
 const fixture = (name: string) =>
   new File([readFileSync(`${import.meta.dirname}/fixtures/${name}`)], name);
@@ -67,6 +70,13 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   ]);
   expect(dialog.textContent).toContain("Google is not asked");
   expect(app.asked("/api/search/*")).toEqual([]);
+  expect(dialog.querySelector("details li, details input")).toBeNull();
+  await click(within(dialog).getByText("2 places"));
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual(["Miradouro Inventado", "Short link"]);
 
   await click(within(dialog).getByRole("button", { name: "Look up positions" }));
   await waitFor(() => expect(heading(dialog)[0]).toBe("2 places ready"));
@@ -84,6 +94,65 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   ]);
 });
 
+test("a place appears on each list but counts once and keeps only the checked lists", async () => {
+  const cathedral: SavedPlace = {
+    id: "w4532022",
+    osm: { type: "way", id: 4532022 },
+    name: "Kölner Dom",
+    lngLat: [6.9583, 50.9413],
+    list: "Sightseeing",
+    note: "Meet at 11",
+    ownLabel: "Meeting point",
+  };
+  const backup = toGeoJSON([
+    { ...cathedral, moreLists: ["Weekend"] },
+    {
+      id: "n7",
+      osm: { type: "node", id: 7 },
+      name: "Café",
+      lngLat: [6.96, 50.94],
+      list: "Weekend",
+    },
+  ]);
+  await pick([new File([backup], "places.geojson")]);
+  const dialog = await review();
+  const tick = (name: string) => click(within(dialog).getByRole("checkbox", { name }));
+  expect(heading(dialog)).toEqual(["2 places ready"]);
+  await click(within(dialog).getByText("2 places"));
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual(["Kölner Dom", "Café"]);
+  expect(button("Import 2 places")).toBeTruthy();
+  await tick("Sightseeing");
+  expect(button("Import 2 places")).toBeTruthy();
+  await tick("Weekend");
+  expect(button("Import 0 places").hasAttribute("disabled")).toBe(true);
+  await tick("Sightseeing");
+  await click(button("Import 1 place"));
+  await screen.findByText("1 place imported.");
+  expect(saved()).toEqual([cathedral]);
+});
+
+test("a list that is never first can be imported without replacing local lists or notes", async () => {
+  const prior = {
+    id: "N123",
+    osm: { type: "node", id: 123 },
+    name: "Café",
+    lngLat: [6.5, 50.5],
+    list: "Food",
+    note: "My note",
+  };
+  await pick([fixture("openwebmap.gpx")], { stored: { saved: [prior] } });
+  const dialog = await review();
+  for (const name of ["🏖️ Holiday", "Food", "Not on a list"])
+    await click(within(dialog).getByRole("checkbox", { name }));
+  await click(button("Import 1 place"));
+  await screen.findByText("1 place imported.");
+  expect(saved()).toEqual([{ ...prior, moreLists: ["Friends"] }]);
+});
+
 test("rough places are imported only if ticked, and lists can be left out", async () => {
   await pick([fixture("Lisbon trip.csv"), fixture("my-maps.kml")]);
   const dialog = await review();
@@ -92,13 +161,18 @@ test("rough places are imported only if ticked, and lists can be left out", asyn
   expect(button("Import 3 places")).not.toBeNull();
   await tick("Lisbon trip");
   await tick("Road trip");
+  const rough = within(dialog).getByText("1 place only roughly known").closest("section");
+  await click(rough?.querySelector("summary"));
   await tick("Café Beispiel, West");
+  await click(rough?.querySelector("summary"));
+  expect(rough?.querySelector("details input")).toBeNull();
   await click(button("Import 2 places"));
   await screen.findByText("2 places imported.");
   expect(saved()).toMatchObject([
     { name: "Bistro Muster", list: "Food & drink" },
     { name: "Café Beispiel, West", address: "Approximate position" },
   ]);
+  expect(saved()[1]).not.toHaveProperty("list");
 });
 
 test("cancelling saves nothing, and a file without places says so", async () => {
@@ -110,10 +184,10 @@ test("cancelling saves nothing, and a file without places says so", async () => 
   await screen.findByText("No new places found in this file.");
 });
 
-test("says when the search can't be reached, and imports what there is", async () => {
+test("when lookup fails, Select all includes rough places beyond the first page", async () => {
   const file = "Title,Note,URL\n".concat(
     ...Array.from(
-      { length: 5 },
+      { length: 60 },
       (_, i) =>
         `P${i},,https://www.google.com/maps/place/P${i}/data=!1s0xd19000000000001:0x${i + 1}\n`,
     ),
@@ -125,7 +199,20 @@ test("says when the search can't be reached, and imports what there is", async (
   await click(within(dialog).getByRole("button", { name: "Look up positions" }));
   await screen.findByText("The search can’t be reached at the moment.");
   await click(within(dialog).getByRole("checkbox", { name: "Select all" }));
-  expect(button("Import 5 places")).not.toBeNull();
+  expect(button("Import 60 places")).not.toBeNull();
+  expect(dialog.querySelector("details input")).toBeNull();
+  await click(within(dialog).getByText("60 places"));
+  expect(dialog.querySelectorAll("details input")).toHaveLength(50);
+  await click(button("Show more (10)"));
+  const next = within(dialog).getByRole<HTMLInputElement>("checkbox", { name: "P50" });
+  expect(document.activeElement).toBe(next);
+  expect(next.checked).toBe(true);
+  await click(next);
+  await click(button("Import 59 places"));
+  await screen.findByText("59 places imported.");
+  const names = saved().map((place) => place.name);
+  expect(names).toHaveLength(59);
+  expect(names).not.toContain("P50");
 });
 
 test("an imported place becomes the one of the index when its card opens", async () => {
@@ -151,10 +238,13 @@ test("an imported place becomes the one of the index when its card opens", async
 test("a GPX without places offers its tracks and routes only the one chosen", async () => {
   const trace = "/api/route/trace_route";
   const { asked, requests, $ } = await pick([sharedFile("two-tracks.gpx")], {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  expect(asked(trace)).toEqual([]);
+  await click(within(preview).getByRole("button", { name: "Directions" }));
   const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
-  expect(dialog.textContent).toContain("no places to save");
+  expect(dialog.textContent).toContain("The route may differ from the original GPX.");
   expect(button(/South/)).toBeTruthy();
   expect(asked(trace)).toEqual([]);
   await change(within(dialog).getByRole("combobox", { name: "Travel mode" }), "Walk");
@@ -170,14 +260,30 @@ test("a GPX without places offers its tracks and routes only the one chosen", as
   expect(saved()).toEqual([]);
 });
 
-test("cancelling the GPX offer keeps Settings open without requesting a route", async () => {
-  const gpx =
-    '<gpx><trk><trkseg><trkpt lat="48" lon="9"/><trkpt lat="48.01" lon="9"/></trkseg></trk></gpx>';
-  const { asked } = await pick([new File([gpx], "walk.gpx")]);
+test("the original GPX keeps every segment, including backwards sections, without routing", async () => {
+  const lines = [
+    [48, 48.5, 49.1],
+    [48, 47.99],
+    [47, 47.99],
+  ];
+  const segment = (line: number[]) =>
+    `<trkseg>${line.map((lat) => `<trkpt lat="${lat}" lon="9"/>`).join("")}</trkseg>`;
+  const gpx = `<gpx><trk>${segment(lines[0] ?? [])}</trk><trk>${lines.slice(1).map(segment).join("")}</trk></gpx>`;
+  const { asked, map } = await pick([new File([gpx], "walk.gpx")]);
+  const preview = await screen.findByRole("region", { name: "Original GPX track" });
+  await waitFor(() =>
+    expect(map.data("owm-routes").map((f) => f.geometry.coordinates)).toEqual(
+      lines.map((line) => line.map((lat) => [9, lat])),
+    ),
+  );
+  expect(asked("/api/route/*")).toEqual([]);
+  await click(within(preview).getByRole("button", { name: "Directions" }));
   const dialog = await screen.findByRole("dialog", { name: "Choose a track to follow" });
   await click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(screen.getByLabelText("Import places")).toBeTruthy();
+  expect(map.data("owm-routes")).toHaveLength(3);
+  await click(within(preview).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(map.data("owm-routes")).toEqual([]));
   expect(asked("/api/route/*")).toEqual([]);
 });
 
@@ -222,7 +328,7 @@ test("Takeout preview, cancel, storage failure and retry preserve earlier places
 test("Trip tools lets the user choose the first GPX track without joining it to the second", async () => {
   const trace = "/api/route/trace_route";
   const { $, requests, asked } = await openApp("/?dir=;&mode=bicycle", {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
   await click(button("Trip tools"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;

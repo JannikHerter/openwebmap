@@ -282,8 +282,13 @@ runner downloaded all three files from 23:33 to 23:41. Two other builds and nine
 it too. So the "Region data" workflow asks for the registers in a job
 of its own (`registers`), and for those still missing at its end once more on another runner
 (`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
-"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
-copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
+"Re-run failed jobs" then repeats only it and what waits for it.
+
+**A German state that doesn't answer** has Overture's copy in its place by then. The second runner still
+asks for the state's own file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
+answered three builds from 25 to 26 December 2026 and not the one of 29 December, whose index then lacked 98,653 of
+Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx, except 408, a timeout: we don't go around that), nor for North
+Rhine-Westphalia, which has never answered GitHub (`NO_ANSWER_TO_GITHUB` in `download-addresses.sh`).
 
 **Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
 have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from

@@ -53,6 +53,14 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   to a flat map centred on the position. The vehicle still points along the road.
   Moving the map pauses following. Recentring resumes it with the saved orientation.
   3D in the Layers menu changes the phone's tilt for the rest of the trip.
+  On the tilted vector map, the phone and Android Auto look closer as a motorised
+  vehicle approaches a turn. A white arrow follows the bend. The ribbon stops before
+  the next instruction, including where the turn lane begins far ahead of the junction.
+  `core/nav/Drive3d.kt` samples the local stretch once per turn and retains it through
+  the exit. A missing fix, rerouting and leaving the route remove it. Buildings and
+  trees near the vehicle fade in the shader. The banner names the street, so duplicate
+  street labels, shields and POI icons disappear until the driver looks around again.
+  The POI tiles stay available for spoken landmarks.
 - **The vehicle is shown where it is now** (`map/RidePath.kt`). Positions come about once a second,
   and each is already a little old. From the last one the vehicle goes on along the route as fast as it was, getting
   faster or slower as before, and turns with the road. If the next position says otherwise, the difference
@@ -65,8 +73,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   The camera is set at every refresh of the screen (`MapController.lead`): MapLibre's own moves
   can't be joined without a jerk. The vehicle stands still on the screen, as a view over the map
   (`map/VehicleView.kt`): drawn on the map it would have to be laid out anew for every frame.
-  When the camera no longer follows, it is a symbol on the map again, from the next position on at the latest one, as
-  always on Android Auto and for a walk with the compass beam.
+  The phone and Android Auto use the same path and vehicle view. Panning returns the
+  vehicle to a map symbol, as on a walk with the compass beam. Recentring resumes the ride.
 - **The locked phone** shows the trip, as Google Maps does: until the arrival the navigation
   screen shows over the lock screen (`setShowWhenLocked` in `MainActivity`; while it does the
   app shows nothing but the navigation, and ending the trip brings the lock back), and the
@@ -299,9 +307,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
   “Leave now” uses available live traffic. Later routes may differ and use typical speeds
   without congestion forecasts or current or planned closure feeds. If the router cannot
-  find a route at that time, the row says so. This is for
-  online directions without a fixed track, a closure or time restriction warning, a custom
-  motorway speed or planned closure avoidance. The last two would require extra lookups.
+  find a route at that time, the row says so. If a request fails, tap “Try again” or reopen
+  the comparison. Steps repeats only the failed requests at their original departure times.
+  Steps hides the comparison if the selected drive has a warning about a closure, a time
+  restriction or incomplete live traffic.
+  The comparison also requires online directions without a fixed track, a custom motorway
+  speed or planned closure avoidance. The last two would require extra lookups.
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
@@ -453,11 +464,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   (`core/geo/ServedRegion.kt`), with as much room around it as in the web app on a phone.
   Switch between the map and satellite imagery, pinch to zoom, rotate or tilt with two fingers.
   Close or Back returns to the native map at the last viewpoint. Search, route pins, live overlays and navigation stay
-  on the native map. Tilting that map by gesture still just raises buildings.
+  on the native map. Tilting that map by gesture shows the [native scene](#3d-buildings).
   MapLibre Native 13.8 supports hillshade but cannot raise the ground
   ([upstream work](https://github.com/maplibre/maplibre-native/pull/4190)). For this view
   Gradle packs the web app's MapLibre GL JS version and its worker from Maven Central into
-  the APK. `ui/TerrainViewer.kt` runs them in a WebView with network and file access turned
+  the APK. The style export also writes `app/terrain.json`, the edits to those two modules
+  that add the web map's models, lighting and building-part matching. Gradle checks both
+  inputs and both results by SHA-256. After changing the web renderer or its MapLibre
+  version, run `pnpm --filter @openwebmap/web export-native-style` and check both terrain
+  styles. `ui/TerrainViewer.kt` runs the result in a WebView with network and file access turned
   off. `map/TerrainClient.kt` serves the app's styles, sprites and fonts and answers tile
   requests via the app's map HTTP client and PMTiles reader. Hillshade and elevation
   can request the same tile, as can successive zoom levels. `map/TerrainTiles.kt` shares
@@ -561,11 +576,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   `DirectionsPanel.tsx`, `transit/coverage.ts`, `lib/region.ts`): under a car route the delay,
   or "No delays known" only where a working traffic feed covers every country the route
   crosses (else "No live traffic data for part of this route"); a public transport trip that
-  starts or ends in a country without timetables here says so. The mode tabs say
-  how long the trip takes each way ("–": no route; the quickest connection of the next half
-  hour for public transport; web: `useModeDurations`, `fetchModeDuration`), and a route
-  leaving now says when it arrives. With "avoid
-  motorways" a route that still takes one says so (Valhalla's avoid is a preference). A traffic
+  starts or ends in a country without timetables here says so. The mode tabs say how long the
+  trip takes each way. A tab says "Part way" if the route misses the start, a stop or the
+  destination by at least 200 m, and "–" if there is no route. Public transport shows the
+  quickest connection of the next half hour (web `useModeDurations`, `fetchModeDuration`).
+  A route leaving now says when it arrives. With "avoid motorways" a route that still takes
+  one says so (Valhalla's avoid is a preference). A traffic
   report's card has the web popup's facts: in force now or scheduled, average and maximum
   speed, delay, cause, advisory, whether routing avoids or hasn't placed it, its times and
   when it was updated (web: `TrafficLayer.tsx` `eventPopup`, `traffic/labels.ts`).
@@ -630,8 +646,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Importing places** (`core/importer`, `ui/ImportUi.kt`; the web app's `src/importer`, whose
   fixtures its tests read; docs/architecture.md "Importing places" has the rules): Google
   Takeout, KML/KMZ, GPX, GeoJSON and CSV files, with a review before anything is saved.
-  A single GPX with tracks or routes and no places opens the same track picker as Trip tools
-  and lets the user choose a travel mode. A ZIP is read as a stream, from the start to the
+  For a single GPX with tracks or routes and no places, the map shows all the original
+  segments locally, as in Trip tools. If the user asks for directions, they choose a mode
+  and, for independent tracks, a section (see docs/architecture.md, “Trip tools”).
+  A ZIP is read as a stream, from the start to the
   end, since a file from the picker may have no other access. Reading one with many photos
   takes a while and can be cancelled. If the ZIP reader throws on an entry, the review
   warns that places may be missing. Android tries to reopen the ZIP, read the central
@@ -658,8 +676,30 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 
 ### 3D buildings
 
-The tiles don't say which outlines have `building:part`s, so the app looks them up in the tiles
-MapLibre has loaded: an outline has parts if the middle of one lies inside it. The web app
+The phone, tablet and Android Auto use the same native renderer. Above 20° of tilt
+the vector map switches from flat fills to shaded walls, roofs, trees and railways.
+The Vulkan patch `0025` works from the basemap tiles on the tile worker. It keeps
+MapLibre's original geometry for courtyards, irregular footprints and tile cuts.
+Inside a tile it can add a ridge, church spire or station canopy. Heights from the
+map take priority. Addresses, nearby buildings, the shape of the footprint and
+POIs help choose a fallback for a house, outbuilding or shop. These are estimates.
+A church marked only in the overlay tiles can appear after the map settles.
+Keep at most 128 such hints and update the worker only for new sites.
+
+Trees use two triangles each. A grid of 72 × 72 cells per tile bounds the work
+in a forest. Leave holes for roads, water and buildings. The day and night shaders
+use the same buffers as the solid extrusions. Fields, water, street markings,
+windows and rails use procedural shading. There is no model download.
+Only while browsing online on unmetered Wi-Fi from zoom 16.5 can aerial
+[ground colours](data-sources/imagery.md#ground-colours-in-3d) show beneath
+the vector map. The publishers appear with the map credits. Navigation, Auto
+and offline maps skip this layer. Satellite imagery keeps its simple buildings.
+
+The tiles don't say which outlines have `building:part`s. Check each part's centre
+against the outline and count a repeated tile copy just once. Replace the outline
+only if a part starts at ground level and the parts together account for at least
+half its area. A solitary porch or roof should leave the main building standing.
+The web app
 compares all parts with all outlines (`map/buildings3d.ts`). MapLibre Native answers questions
 about its tiles on the main thread only, and copies every feature of an answer into Java
 objects there, so the app asks for less (`map/BuildingParts3d.kt`, the logic without a map in
@@ -898,10 +938,14 @@ places service (or any server on the app's address) offer a later version of the
 ### Links
 
 The web app's links open in the app: places (`/?place=…`), trips (`/?dir=…&mode=…`, with
-their route options and time; the options are the trip's, not stored as the phone's, as in
-the web app), live locations (`/?live=…#k=…`), saved places from another device
+their route options and time), live locations (`/?live=…#k=…`), saved places from another device
 (`/#import=…`) and shared lists (`/#list=…`). The directions panel shares its trip as such a link and saves the route as a
 GPX file (`core/text/Share.kt` `directionsLink`, the web app's `RouteActions`).
+
+The link's route options belong to that trip. If you turn on **Avoid tolls** on a shared
+truck route, the phone remembers that choice and keeps your own car for the next trip.
+Editing another vehicle's range, engine or dimensions leaves your named vehicle alone.
+You can still choose or edit one of your own vehicles.
 
 On supported launchers, **Add route to home screen** asks Android to pin the trip. The
 launcher gets the destination label, mode icon and a random ID. The trip link stays in private
@@ -909,6 +953,10 @@ preferences excluded from backup. OpenWebMap plans the trip again with the saved
 stops, leaving now. “Your location” as the start stays empty in the link, so the phone uses its
 location when the shortcut opens. A track's exact path and “Your location” as the destination
 can't be represented by a trip link, so those trips have no shortcut.
+
+For public transport, `reg=1` in a link or shortcut means local and regional transport only.
+Without it, even an older link allows long-distance services for that trip. The phone's
+excluded modes still apply, and opening the link leaves its “Regional only” setting unchanged.
 
 Links from other apps arrive in two ways:
 
@@ -1040,6 +1088,7 @@ The app's MapLibre is MapLibre Native's release 13.8.1 with a few patches (ADR 0
 | `0022-no-frames-without-a-change` | the map stops drawing when nothing moves: a moving location dot or a turning compass takes one frame, not up to 300 ms of them |
 | `0023-android-even-frame-limit` | a frame limit (`setMaximumFps`) moves the map in even steps (maplibre/maplibre-native#4617): on a warm phone it draws every second refresh of a 120 Hz screen during navigation |
 | `0024-symbols-names-keep-their-direction` | in navigation names of roads that run straight up the screen, such as the one being driven on, no longer turn over and back: a name keeps its direction until it reads more than 20° past the vertical or the zoom level changes (part of maplibre/maplibre-native#4904). The web app has the same rule: map-style.md#names-keep-their-direction |
+| `0025-vulkan-detailed-tilted-map` | [Tilted vector map](#3d-buildings) on the phone and Android Auto, with the view ahead of the vehicle kept clear during guidance |
 
 `0004` to `0006` are about navigation, where the map is drawn at zoom 17 from tiles made for zoom 15. On a
 Galaxy A52s (120 Hz), simulated drives out of the middle of Stuttgart went from 50–64 to 83–98 frames per

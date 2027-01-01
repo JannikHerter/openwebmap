@@ -1,6 +1,6 @@
-import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
+import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl, setSavedTiles } from "../map/pmtiles.ts";
+import { pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
@@ -110,8 +110,30 @@ async function replace(archive: string) {
 }
 const replacing = new Set<string>();
 
-const cacheIds = () => readAreas().map((area) => area.cacheId ?? area.id);
-let known = cacheIds();
+let known = readAreas();
+const cacheIds = () => known.map((area) => area.cacheId ?? area.id);
+
+/** A street at a closer zoom can need a font range that neither the download nor the
+ * overview used. Only limit the wait where a saved map can draw without the server. */
+export function glyphRequest(url: string, type?: string, preview = false) {
+  if (type !== "Glyphs") return;
+  if (!preview) {
+    if (!known.length || !map) return;
+    const bounds = map.getBounds();
+    if (!known.some((area) => bounds.intersects(area.bbox))) return;
+  }
+  return { url: `owm-glyph://${url}` };
+}
+
+/** MapLibre waits for every glyph before drawing the whole tile. On a failed request it
+ * uses local fonts. Keep the URL the service worker knows and time out the body too. */
+export const readGlyph: AddProtocolAction = async ({ url }, { signal }) => {
+  const response = await fetch(url.slice("owm-glyph://".length), {
+    signal: withTimeout(signal, STALL_MS),
+  });
+  if (!response.ok) throw new Error(`map font: HTTP ${response.status}`);
+  return { data: await response.arrayBuffer() };
+};
 
 /**
  * The list of areas changed, here or in another tab. A new download, also an update's
@@ -120,9 +142,9 @@ let known = cacheIds();
  * any more, it moves to the new one, or nothing saved would fit it without a connection.
  */
 async function areasChanged() {
-  const before = known;
-  known = cacheIds();
-  const added = known.find((id) => !before.includes(id));
+  const before = cacheIds();
+  known = readAreas();
+  const added = cacheIds().find((id) => !before.includes(id));
   if (!map || !added) return; // renamed or deleted
   for (const path of archives) {
     const versionIn = async (id: string) =>
@@ -138,7 +160,8 @@ async function areasChanged() {
         headers: { range: HEADER },
         signal: withTimeout(),
       }).catch(() => {});
-    } else if (!(await Promise.all(known.map(versionIn))).includes(etag)) await replace(archive);
+    } else if (!(await Promise.all(cacheIds().map(versionIn))).includes(etag))
+      await replace(archive);
   }
 }
 
