@@ -1,4 +1,5 @@
 import type { TrafficEvent } from "@openwebmap/shared";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
 import {
@@ -69,6 +70,26 @@ describe("eventsAhead", () => {
     expect(report?.aheadM).toBeCloseTo(50 * 70.2, -2);
     expect(eventsAhead(positioned, 55 * 70.2)).toEqual([]);
   });
+
+  it("measures to the closed road, however far off and whichever way the line is drawn", () => {
+    const closed = road.slice(80, 91);
+    const closedRoads = [closed.toReversed(), closed].map((r) => encodePolyline(r, 6));
+    const drawn = [road[90], road[80]].map((p) => [p?.[0], 50.901] as LngLat);
+    const geometry = { type: "LineString" as const, coordinates: drawn };
+    const report = { ...event("two-way", 90, 80), geometry, closedRoads };
+    const positioned = positionEvents([report], road);
+    expect(eventsAhead(positioned, 50 * 70.2)[0]?.aheadM).toBeCloseTo(30 * 70.2, -2);
+    // in it, and past it
+    expect(eventsAhead(positioned, 85 * 70.2)[0]?.aheadM).toBe(0);
+    expect(eventsAhead(positioned, 95 * 70.2)).toEqual([]);
+    // there and back on one road, and only the way back is closed
+    const back = positionEvents(
+      [{ ...report, closedRoads: closedRoads.slice(0, 1) }],
+      [...road.slice(0, 121), ...road.slice(0, 120).toReversed()],
+    );
+    expect(back).toHaveLength(1);
+    expect(eventsAhead(back, 0)[0]?.aheadM).toBeCloseTo(150 * 70.2, -2);
+  });
 });
 
 describe("avoidsClosures", () => {
@@ -95,6 +116,10 @@ describe("avoidsClosures", () => {
       },
     };
     expect(avoidsClosures([opposite], road, road)).toBe(true);
+    // unless our direction is closed too
+    const both = [road.slice(100, 103), road.slice(100, 103).toReversed()];
+    const closedRoads = both.map((r) => encodePolyline(r, 6));
+    expect(avoidsClosures([{ ...opposite, closedRoads }], road, road)).toBe(false);
   });
 
   it("lets the router tell an open bridge on our road from one beside it", () => {

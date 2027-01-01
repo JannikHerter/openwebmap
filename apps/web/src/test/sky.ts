@@ -13,7 +13,11 @@ export const SKY = {
   solid: HOUSES,
   trees: TREES,
   bounds: [5.8, 50.3, 9.5, 52.6],
-  credit: "Geobasis NRW (dl-de/zero-2-0)",
+  credit: "Geobasis NRW (dl-de/zero-2-0); Elsewhere (CC BY 4.0)",
+  credits: [
+    { text: "Geobasis NRW (dl-de/zero-2-0)", tiles: ["266/169"] },
+    { text: "Elsewhere (CC BY 4.0)", tiles: ["275/167"] },
+  ],
 };
 
 /** Serves the archive SKY names, with these streets (in one tile). */

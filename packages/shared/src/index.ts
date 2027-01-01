@@ -127,6 +127,7 @@ export interface TrafficEvent {
    * (or penalizes), in driving direction, as an encoded polyline (precision 6) of the road
    * network's own shape. `geometry` is the publisher's line, metres off that road and often as
    * near to an open one beside it (a parallel carriageway, the motorway beside a closed ramp).
+   * A road closed both ways has a stretch for each, `geometry` runs in only one of them.
    * Only in full answers, and missing where the closure isn't placed.
    */
   closedRoads?: string[];
