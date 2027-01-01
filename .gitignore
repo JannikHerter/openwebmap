@@ -19,3 +19,6 @@ __pycache__/
 .claude/worktrees/
 .claude/settings.local.json
 apps/web/scripts/build-shield-tiles.bundle.mjs
+# The Rust code's builds (engine/build.sh)
+engine/target/
+apps/web/src/engine/core.wasm

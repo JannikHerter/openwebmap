@@ -13,7 +13,7 @@ import {
   sunOutside,
   tileOf,
 } from "./outside.ts";
-import { covers } from "./sky.ts";
+import { covers, creditAt } from "./sky.ts";
 import { useSky } from "./table.ts";
 
 const STEP_MS = 5 * 60_000;
@@ -80,7 +80,7 @@ export function SunOutside({ place }: { place: Place }) {
       </summary>
       <p className="muted">
         {times && outside.trees ? `${t("sunOutsideTrees")} ` : ""}
-        {t("sunOutsideNote")} <LicensedText text={table.credit} />
+        {t("sunOutsideNote")} <LicensedText text={creditAt(table, [[lon, lat]])} />
       </p>
     </details>
   );

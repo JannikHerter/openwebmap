@@ -71,13 +71,13 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
   }
 });
 
-test("a planned trip isn't led round a closure of the road beside it", async () => {
+test("a planned trip is led round its closed road, drawn against it, and not one beside it", async () => {
   const driven = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).slice(200, 205);
   // 20 m off: another road, as near as a publisher's line may be
   const beside = driven.map(([lon, lat]): [number, number] => [lon + 0.0002, lat + 0.00013]);
-  const report = (title: string, coordinates: [number, number][]) => ({
+  const report = (title: string, road: [number, number][]) => ({
     type: "Feature",
-    geometry: { type: "LineString", coordinates },
+    geometry: { type: "LineString", coordinates: beside.toReversed() },
     properties: {
       id: title,
       source: "ndw-closures",
@@ -87,7 +87,7 @@ test("a planned trip isn't led round a closure of the road beside it", async () 
       active: false,
       blocking: false,
       routable: true,
-      closedRoads: [encodePolyline(coordinates, 6)],
+      closedRoads: [road, road.toReversed()].map((r) => encodePolyline(r, 6)),
       startsAt: "2026-12-01T06:00:00.000Z",
       endsAt: "2026-12-01T12:00:00.000Z",
       updatedAt: "2026-11-21T06:00:00.000Z",
@@ -111,7 +111,11 @@ test("a planned trip isn't led round a closure of the road beside it", async () 
   const bodies = await Promise.all(
     requests.filter((r) => r.url.endsWith("/api/route/route")).map(bodyOf),
   );
+  // the spots are on the closed road, in the direction it is driven
   expect(bodies.map((body) => body.exclude_locations)).toContainEqual(
-    closureSpots({ geometry: { type: "LineString", coordinates: driven } }),
+    closureSpots({
+      geometry: { type: "LineString", coordinates: beside },
+      closedRoads: [encodePolyline(driven, 6)],
+    }),
   );
 });

@@ -519,6 +519,49 @@ describe("routes around planned closures", () => {
     },
   );
 
+  it("keeps a detour from coming back onto the closure from its other end", async () => {
+    // the stop is on the closed road, the way round reaches it from the east
+    const stops: [number, number][] = [
+      [7, 51],
+      [7.05, 51],
+    ];
+    const round: [number, number][] = [
+      [7, 51],
+      [7, 51.01],
+      [7.09, 51.01],
+      [7.09, 51],
+      [7.05, 51],
+    ];
+    const closed: [number, number][] = [
+      [7.02, 51],
+      [7.08, 51],
+    ];
+    const headings: number[][] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes("/events/along?")) {
+        const properties = {
+          id: "both",
+          kind: "closure",
+          active: true,
+          routable: true,
+          closedRoads: [closed, closed.toReversed()].map((r) => encodePolyline(r, 6)),
+        };
+        const geometry = { type: "LineString", coordinates: closed };
+        return Response.json({ features: [{ properties, geometry }] });
+      }
+      if (!url.endsWith("/route")) return Response.json({});
+      const spots = JSON.parse(String(init.body)).exclude_locations ?? [];
+      headings.push(spots.map(({ heading }: { heading: number }) => heading));
+      if (spots.length > 3) return Response.json({ error_code: 442 }, { status: 400 });
+      const summary = { length: 7, time: 600 };
+      const shape = encodePolyline(spots.length ? round : stops, 6);
+      return Response.json({ trip: { legs: [{ summary, shape, maneuvers: [] }], summary } });
+    });
+    const [found] = await fetchRoutes(stops, "auto", options, undefined, when);
+    expect(headings.slice(0, 3)).toEqual([[], [90, 90, 90], [90, 90, 90, 270, 270, 270]]);
+    expect(found?.plannedAvoided).toBe("impossible");
+  });
+
   // Each number is the new closures along that pass. The detours take one minute
   // longer per spot, so the timetable lookup must move with the departure.
   function answer(closures: number[], failure?: "lookup" | "untimed" | "speed" | "no path") {
