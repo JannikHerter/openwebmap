@@ -87,6 +87,7 @@ export function webMetrics(dist: string): Metrics {
   const cache = new Map<string, number>();
   const sum = (files: string[]) => files.reduce((n, f) => n + sentBytes(dist, f, cache), 0);
   const initial = pageFiles(dist, "index.html");
+  const assets = readdirSync(join(dist, "assets")).map((f) => `assets/${f}`);
   return {
     "web.initial.page": sentBytes(dist, "index.html", cache),
     "web.initial.js": sum(initial.filter((f) => !f.endsWith(".css"))),
@@ -94,12 +95,9 @@ export function webMetrics(dist: string): Metrics {
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
     "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
-    // (off for everyone: the service worker doesn't keep it)
-    "web.routes": sum(
-      readdirSync(join(dist, "assets"))
-        .filter((f) => /^route-.*\.wasm$/.test(f))
-        .map((f) => `assets/${f}`),
-    ),
+    // (off for everyone: the service worker doesn't keep them)
+    "web.routes": sum(assets.filter((f) => /^assets\/route-.*\.wasm$/.test(f))),
+    "web.search": sum(assets.filter((f) => /^assets\/search-.*\.wasm$/.test(f))),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }

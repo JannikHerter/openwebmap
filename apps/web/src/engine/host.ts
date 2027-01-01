@@ -4,6 +4,9 @@
  * says which ranges it misses; this host loads them all at once, hands them over and asks again.
  */
 
+import { abortable } from "../lib/http.ts";
+import { type ByteRange, without } from "./ranges.ts";
+
 /** A file of the engine's data, as the manifest describes it. */
 export interface PackFile {
   url: string;
@@ -20,7 +23,7 @@ export type ReadRange = (
   signal: AbortSignal,
 ) => Promise<Uint8Array>;
 
-/** What a question cost. */
+/** What a question loaded itself: not what was on its way already, for another one. */
 export interface Cost {
   roundTrips: number;
   requests: number;
@@ -54,6 +57,10 @@ interface Exports {
   owm_close(engine: number, job: number): void;
 }
 
+interface PackRange extends ByteRange {
+  pack: number;
+}
+
 const LOAD = 0;
 const DONE = 1;
 
@@ -62,8 +69,8 @@ const BUDGET = 64 << 20;
 
 export class EngineHost {
   private readonly urls: string[] = [];
-  /** ranges on their way, for every question that needs them */
-  private readonly loading = new Map<string, Promise<void>>();
+  /** what is on its way, for every question that needs some of it */
+  private readonly loading = new Set<PackRange & { done: Promise<void> }>();
   /** room for the {pointer, length} the engine answers with */
   private readonly out: number;
 
@@ -122,6 +129,9 @@ export class EngineHost {
     const asked = new Set<string>();
     try {
       for (;;) {
+        // each step in a task of its own: what was cancelled meanwhile doesn't compute any more
+        await nextTask();
+        signal?.throwIfAborted();
         const state = this.wasm.owm_step(this.engine, job);
         if (state === DONE) {
           this.wasm.owm_output(this.engine, job, this.out);
@@ -133,31 +143,42 @@ export class EngineHost {
         if (ranges.every((r) => asked.has(r.key))) throw new Error("The engine got no further");
         for (const r of ranges) asked.add(r.key);
         cost.roundTrips++;
-        cost.requests += ranges.length;
-        cost.bytes += ranges.reduce((sum, r) => sum + r.length, 0);
-        await abortable(Promise.all(ranges.map((r) => this.fetch(r))), signal);
+        const loaded = Promise.all(ranges.map((r) => this.fetch(r, cost)));
+        await (signal ? abortable(loaded, signal) : loaded);
       }
     } finally {
       this.wasm.owm_close(this.engine, job);
     }
   }
 
-  private fetch(r: { key: string; pack: number; offset: number; length: number }): Promise<void> {
-    const running = this.loading.get(r.key);
-    if (running) return running;
-    const url = this.urls[r.pack];
-    const load = async () => {
-      if (url === undefined) throw new Error("The engine wants a file nobody opened");
-      const bytes = await this.read(url, r.offset, r.length, AbortSignal.timeout(20_000));
-      if (bytes.length !== r.length)
-        throw new Error(`${url}: ${bytes.length} instead of ${r.length} bytes`);
-      this.with(bytes, (at, length) =>
-        this.wasm.owm_provide(this.engine, r.pack, BigInt(r.offset), at, length),
-      );
-    };
-    const promise = load().finally(() => this.loading.delete(r.key));
-    this.loading.set(r.key, promise);
-    return promise;
+  /**
+   * Loads what of a range isn't on its way yet, and waits for all of it. (The engine's ranges start and
+   * end where blocks do, so the parts have whole blocks again.)
+   */
+  private fetch(range: PackRange, cost: Cost): Promise<unknown> {
+    const { pack, offset, length } = range;
+    const running = [...this.loading].filter(
+      (l) => l.pack === pack && l.offset < offset + length && offset < l.offset + l.length,
+    );
+    const parts = without(range, running).map((part) => {
+      cost.requests++;
+      cost.bytes += part.length;
+      const load = { pack, ...part, done: this.load({ pack, ...part }) };
+      this.loading.add(load);
+      return load.done.finally(() => this.loading.delete(load));
+    });
+    return Promise.all([...running.map((l) => l.done), ...parts]);
+  }
+
+  private async load({ pack, offset, length }: PackRange): Promise<void> {
+    const url = this.urls[pack];
+    if (url === undefined) throw new Error("The engine wants a file nobody opened");
+    const bytes = await this.read(url, offset, length, AbortSignal.timeout(20_000));
+    if (bytes.length !== length)
+      throw new Error(`${url}: ${bytes.length} instead of ${length} bytes`);
+    this.with(bytes, (at, length) =>
+      this.wasm.owm_provide(this.engine, pack, BigInt(offset), at, length),
+    );
   }
 
   private wants() {
@@ -192,12 +213,13 @@ export class EngineHost {
 
 const utf8 = new TextEncoder();
 
-function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!signal) return work;
-  return new Promise((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener("abort", stop, { once: true });
-    if (signal.aborted) stop();
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+const tasks = new MessageChannel();
+const steps: (() => void)[] = [];
+tasks.port1.onmessage = () => steps.shift()?.();
+
+function nextTask(): Promise<void> {
+  return new Promise((go) => {
+    steps.push(go);
+    tasks.port2.postMessage(null);
   });
 }

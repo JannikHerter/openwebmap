@@ -15,6 +15,9 @@ The folder is data/tiles/.engine, where the gateway looks (infra/caddy/Caddyfile
                                   a dataset is a stack of packs, the newest first (one so far)
   packs/<dataset>-<id>.pack       releases share the packs that didn't change
 
+Damage that a pack brings along is found in its root and in all blocks whose place the root says. In a search file
+some blocks (Linked) are only checked by the app that loads one, so compare such a file with its build first.
+
 Order: check every pack as a whole, link them in, write the release, switch current.json by a rename. Whoever reads
 sees the old release or the new one, and after a cut the same call works again. Then what is older goes: a release
 stays while it is the one in service or the one before that, and for KEEP_HOURS (24) after it left service (the time
@@ -23,6 +26,7 @@ of its file), because an app goes on with the release it began with. A pack stay
 
 import datetime
 import fcntl
+import hashlib
 import json
 import mmap
 import os
@@ -36,6 +40,8 @@ FORMAT = 1
 MAGIC = b"OWMPACK2"
 TRAILER = 32
 PAGE = 128  # blocks of a directory page
+SHEET = 4096  # bytes of a sheet
+DENSE, KEYED, LINKED, SHEETS = range(4)
 DATASET = re.compile(r"[a-z][a-z0-9]*(\.[a-z0-9]+)*")
 REGION = re.compile(r"[a-z][a-z0-9-]*")
 RELEASE = re.compile(r"[0-9]{8}-[0-9]{6}")
@@ -92,7 +98,12 @@ def fnv128(data):
 
 
 class Pack:
-    """What engine/crates/owm-store/src/pack.rs reads. `whole`: also every block's checksum."""
+    """What engine/crates/owm-store/src/pack.rs reads. `whole`: also every block's checksum, except of linked blocks.
+
+    Where those begin and end only other blocks say, and what these mean only their reader knows (it checks each
+    one it loads). Nothing in the root changes with them or with sheets, so the name of such a pack comes from
+    all of its bytes.
+    """
 
     def __init__(self, path, whole=False):
         try:
@@ -118,15 +129,23 @@ class Pack:
         if zlib.crc32(view[self.root : -4]) != self.crc:
             raise Refused("its root is damaged")
         table = bytes(view[table:-TRAILER])
-        self.id = f"{fnv128(table):032x}"
         self.meta = {}
+        kinds = set()
         r = Reader(table)
         for _ in range(r.varint()):
             name = r.take(r.varint()).decode()
             r.take(3)  # version, codec
-            keyed = r.take(1)[0] == 1
+            kind = r.take(1)[0]
+            kinds.add(kind)
+            keyed = kind == KEYED
             count, at = r.varint(), r.varint()
             self.meta[name] = r.take(r.varint())
+            if kind not in (DENSE, KEYED):
+                if kind not in (LINKED, SHEETS):
+                    raise Refused(f"section {name} is of a kind this script doesn't know")
+                if whole and kind == SHEETS:
+                    self.check_sheets(view, name, count, at)
+                continue
             pages = [(r.varint(), r.number("<I")) for _ in range(-(-count // PAGE))]
             if keyed and pages:
                 r.take(8)
@@ -135,6 +154,19 @@ class Pack:
                 self.check(view, name, keyed, count, at, pages)
         if r.at != len(table):
             raise Refused("its section table is damaged")
+        if kinds <= {DENSE, KEYED}:
+            self.id = f"{fnv128(table):032x}"
+        else:
+            self.id = hashlib.sha256(view).hexdigest()[:32]
+
+    def check_sheets(self, view, name, count, at):
+        if at + count * SHEET > self.root:
+            raise Refused(f"section {name} is longer than the file")
+        for place in range(at, at + count * SHEET, SHEET):
+            # (`own_crc` in crc.rs: mixed with the block's place)
+            crc = zlib.crc32(view[place + 4 : place + SHEET]) ^ (place * 0x9E3779B97F4A7C15 >> 32 & 0xFFFFFFFF)
+            if struct.unpack("<I", view[place : place + 4])[0] != crc:
+                raise Refused(f"section {name}: a sheet is damaged")
 
     def check(self, view, name, keyed, count, at, pages):
         for number, (length, crc) in enumerate(pages):
@@ -365,7 +397,7 @@ def back(folder):
     for stack in read_json(folder.path(before))["datasets"].values():
         for entry in stack:
             pack = Pack(folder.path(entry["file"]))
-            if (pack.id, pack.len) != (entry["id"], entry["len"]):
+            if (pack.id, pack.len, pack.root) != (entry["id"], entry["len"], entry["root"]):
                 raise Refused(f"{entry['file']} isn't the pack that {before} names")
     folder.switch(before, current)
     log(f"{before} is in service again, instead of {current}")

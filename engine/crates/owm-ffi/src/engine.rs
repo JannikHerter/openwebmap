@@ -28,6 +28,8 @@ pub const FAILED: i32 = 2;
 type AnyJob = Box<dyn Job<Out = Vec<u8>>>;
 
 struct Running {
+    /// the host's name for it
+    name: u32,
     job: AnyJob,
     /// from `Store::begin`
     id: u64,
@@ -37,7 +39,8 @@ struct Running {
 pub struct Engine {
     store: Store,
     data: BTreeMap<String, Dataset>,
-    jobs: BTreeMap<u32, Running>,
+    /// (a list: a handful at a time, and 6 kB less code than a map)
+    jobs: Vec<Running>,
     last: u32,
     /// what `owm_wants` returned last
     wants: Vec<u8>,
@@ -46,6 +49,26 @@ pub struct Engine {
     /// Closed roads and measured speeds, as they came last.
     #[cfg(feature = "route")]
     live: Option<std::rc::Rc<owm_route::live::Frame>>,
+    #[cfg(feature = "search")]
+    search: Option<owm_search::pack::request::SearchPack>,
+}
+
+/// A search as the geocoder gets it ("/api?q=…", "/reverse?…"). The answer is its HTTP status as
+/// a u16, then the body.
+#[cfg(feature = "search")]
+struct Search(owm_search::pack::request::Request);
+
+#[cfg(feature = "search")]
+impl Job for Search {
+    type Out = Vec<u8>;
+
+    fn step(&mut self, store: &Store) -> Step<Vec<u8>> {
+        match self.0.step(store) {
+            Step::Load => Step::Load,
+            Step::Failed => Step::Failed,
+            Step::Done((status, body)) => Step::Done([&status.to_le_bytes(), body.as_bytes()].concat()),
+        }
+    }
 }
 
 impl Engine {
@@ -53,13 +76,15 @@ impl Engine {
         Engine {
             store: Store::new(budget),
             data: BTreeMap::new(),
-            jobs: BTreeMap::new(),
+            jobs: Vec::new(),
             last: 0,
             wants: Vec::new(),
             #[cfg(feature = "route")]
             route: BTreeMap::new(),
             #[cfg(feature = "route")]
             live: None,
+            #[cfg(feature = "search")]
+            search: None,
         }
     }
 
@@ -69,6 +94,12 @@ impl Engine {
 
     /// The packs of a dataset, the newest first.
     pub fn dataset(&mut self, name: &str, packs: Vec<PackId>) {
+        #[cfg(feature = "search")]
+        if name == "search" {
+            // (its places have no patches yet: one pack)
+            self.search =
+                packs.first().map(|p| owm_search::pack::request::SearchPack::new(*p, Default::default()));
+        }
         self.data.insert(name.into(), Dataset(packs));
         #[cfg(feature = "route")]
         {
@@ -87,7 +118,7 @@ impl Engine {
     pub fn start(&mut self, kind: &str, request: &[u8]) -> u32 {
         let Some(job) = self.job(kind, request) else { return 0 };
         self.last += 1;
-        self.jobs.insert(self.last, Running { job, id: self.store.begin(), out: Vec::new() });
+        self.jobs.push(Running { name: self.last, job, id: self.store.begin(), out: Vec::new() });
         self.last
     }
 
@@ -118,12 +149,18 @@ impl Engine {
                 let at = self.live.as_ref().map(|f| f.at.to_string()).unwrap_or_default();
                 Some(Box::new(retry(move |_: &Store| Ok(at.clone().into_bytes()))))
             }
+            #[cfg(feature = "search")]
+            "search" => {
+                let request = str::from_utf8(request).ok()?;
+                let (path, query) = request.split_once('?').unwrap_or((request, ""));
+                Some(Box::new(Search(self.search.as_ref()?.request(path, query))))
+            }
             _ => None,
         }
     }
 
     pub fn step(&mut self, job: u32) -> i32 {
-        let Some(r) = self.jobs.get_mut(&job) else { return FAILED };
+        let Some(r) = self.jobs.iter_mut().find(|r| r.name == job) else { return FAILED };
         match r.job.step(&self.store) {
             Step::Load => LOAD,
             Step::Failed => FAILED,
@@ -135,7 +172,7 @@ impl Engine {
     }
 
     pub fn output(&self, job: u32) -> &[u8] {
-        self.jobs.get(&job).map(|r| &r.out[..]).unwrap_or_default()
+        self.jobs.iter().find(|r| r.name == job).map(|r| &r.out[..]).unwrap_or_default()
     }
 
     /// The ranges to load, 16 bytes each: u32 pack, u32 length, u64 offset.
@@ -154,7 +191,8 @@ impl Engine {
     }
 
     pub fn close(&mut self, job: u32) {
-        if let Some(r) = self.jobs.remove(&job) {
+        if let Some(i) = self.jobs.iter().position(|r| r.name == job) {
+            let r = self.jobs.swap_remove(i);
             self.store.end(r.id);
         }
     }
