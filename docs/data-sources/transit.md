@@ -2653,7 +2653,7 @@ number of seconds per level (25) it is 32 s too: level -2 is 38 s in Berlin and 
 
 **Trips** (2027-01-01, door to door): 2,050 platforms get the estimate. Of 95 trips between random places in ten cities 21 arrive later, by 1 to 3
 minutes, two by 4 and 7, and one earlier. In 90 more trips in Vienna, Stockholm and Oslo 50 of 634 suggestions are replaced. The cities' planners
-offer 8 of those 50. For each of these 8 we now show another trip that arrives at most a minute later or leaves later and arrives earlier.
+offer 8 of those 50. Instead of each of these 8 we now show one that leaves within 3 minutes of it and arrives at most a minute later.
 
 ## Walks between stops
 
