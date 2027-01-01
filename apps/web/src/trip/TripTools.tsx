@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
-import { parseTrack } from "../lib/exchange.ts";
 import { formatDuration } from "../lib/format.ts";
 import { type LngLat, lineLength } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
@@ -18,23 +18,13 @@ import {
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
 import { roundTripPoints } from "./roundTrip.ts";
+import { pin, TrackDialog, useFollowTrack } from "./TrackDialog.tsx";
 
 const LOOP_KM: Record<StreetMode, number[]> = {
   auto: [25, 50, 100, 200],
   bicycle: [10, 25, 50, 100],
   pedestrian: [3, 5, 10, 20],
 };
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-const MAX_TRACK_M = 195_000;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
-
-const pin = (lngLat: LngLat, name: string): Place => ({
-  id: `pin:${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`,
-  name,
-  lngLat,
-  isPin: true,
-});
-
 function RoundTrip({ mode }: { mode: StreetMode }) {
   const { formatDistance } = useDistances();
   const { waypoints } = useAppState();
@@ -51,7 +41,7 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
   const plan = () => {
     if (!start) return;
     bearing.current = (bearing.current + 137) % 360; // a new direction on every click
-    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current);
+    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current, mode);
     dispatch({
       type: "setWaypoints",
       waypoints: [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start],
@@ -118,7 +108,7 @@ function MeetingPoint({
   const { waypoints } = state;
   const following = activeTrack(state) !== undefined;
   const dispatch = useDispatch();
-  const [status, setStatus] = useState<"idle" | "busy" | "none" | "failed">("idle");
+  const [status, setStatus] = useState<"idle" | "busy" | "none" | "noRoute" | "failed">("idle");
   const people = waypoints.filter((w): w is Place => !!w);
   const key = JSON.stringify([people.map((p) => p.lngLat), mode]);
   const [results, setResults] = useState<MeetingPlace[]>(() => meetingResults.get(key) ?? []);
@@ -147,9 +137,10 @@ function MeetingPoint({
       controller.signal,
     )
       .then((found) => {
-        meetingResults.set(key, found);
-        setResults(found);
-        setStatus(found.length ? "idle" : "none");
+        if (controller.signal.aborted) return;
+        meetingResults.set(key, found ?? NO_PLACES);
+        setResults(found ?? NO_PLACES);
+        setStatus(!found ? "noRoute" : found.length ? "idle" : "none");
       })
       .catch((err: Error) => {
         if (err.name !== "AbortError") setStatus("failed");
@@ -164,6 +155,7 @@ function MeetingPoint({
         <span>{status === "busy" ? t("meetingSearching") : t("meetingFind")}</span>
       </button>
       {status === "none" ? <p className="hint">{t("meetingNone")}</p> : null}
+      {status === "noRoute" ? <p className="hint">{t("meetingNoRoute")}</p> : null}
       {status === "failed" ? <p className="status error">{t("meetingFailed")}</p> : null}
       {results.length ? (
         <ul className="meeting-list">
@@ -195,27 +187,29 @@ function MeetingPoint({
 }
 
 function FollowTrack() {
-  const { formatDistance } = useDistances();
   const state = useAppState();
   const dispatch = useDispatch();
   const input = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState<string>();
+  const preview = useRef(false);
+  const [choices, setChoices] = useState<GpxTrack[]>();
   const following = activeTrack(state);
 
-  const load = async (file: File) => {
-    setError(undefined);
-    if (file.size > MAX_FILE_BYTES) return setError(t("trackInvalid"));
-    const track = parseTrack(await file.text());
-    const first = track[0];
-    const last = track[track.length - 1];
-    if (!first || !last || track.length < 2) return setError(t("trackInvalid"));
-    if (lineLength(track) > MAX_TRACK_M)
-      return setError(t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) }));
-    dispatch({
-      type: "setTrack",
-      track,
-      waypoints: [pin(first, t("trackStart")), pin(last, t("trackEnd"))],
-    });
+  const follow = useFollowTrack();
+
+  const load = async (file: File, original: boolean) => {
+    let tracks: GpxTrack[];
+    try {
+      tracks = file.size > MAX_TRACK_FILE_BYTES ? [] : parseTracks(await file.text());
+    } catch {
+      tracks = [];
+    }
+    if (original && tracks.length) {
+      dispatch({ type: "previewGpx", tracks });
+      return;
+    }
+    const [only] = tracks;
+    if (tracks.length === 1 && only && only.distanceM <= MAX_TRACK_M) follow(only);
+    else setChoices(tracks);
   };
 
   return (
@@ -235,10 +229,29 @@ function FollowTrack() {
           </button>
         </div>
       ) : (
-        <button type="button" className="action" onClick={() => input.current?.click()}>
-          <Icon name="download" size={16} />
-          <span>{t("trackChoose")}</span>
-        </button>
+        <div className="trip-row">
+          <button
+            type="button"
+            className="action"
+            onClick={() => {
+              preview.current = true;
+              input.current?.click();
+            }}
+          >
+            <Icon name="download" size={16} />
+            <span>{t("trackOriginal")}</span>
+          </button>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              preview.current = false;
+              input.current?.click();
+            }}
+          >
+            {t("trackChoose")}
+          </button>
+        </div>
       )}
       <input
         ref={input}
@@ -249,10 +262,10 @@ function FollowTrack() {
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (file) void load(file);
+          if (file) void load(file, preview.current);
         }}
       />
-      {error ? <p className="status error">{error}</p> : null}
+      {choices ? <TrackDialog tracks={choices} onClose={() => setChoices(undefined)} /> : null}
     </div>
   );
 }

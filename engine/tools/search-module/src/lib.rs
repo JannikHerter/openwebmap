@@ -14,6 +14,11 @@ struct Module {
     store: Store,
     pack: Option<(PackId, SearchPack)>,
     request: Option<Request>,
+<<<<<<< HEAD
+=======
+    /// the request's number for the store, which keeps what it uses until it is done
+    job: u64,
+>>>>>>> t3/search-small-tables
     wants: Vec<Range>,
     out: String,
 }
@@ -24,6 +29,10 @@ thread_local! {
         store: Store::new(64 << 20),
         pack: None,
         request: None,
+<<<<<<< HEAD
+=======
+        job: 0,
+>>>>>>> t3/search-small-tables
         wants: Vec::new(),
         out: String::new(),
     });
@@ -52,6 +61,11 @@ pub extern "C" fn ask() {
         let url = String::from_utf8_lossy(&std::mem::take(&mut m.input)).into_owned();
         let (path, query) = url.split_once('?').unwrap_or((&url, ""));
         m.request = m.pack.as_ref().map(|p| p.1.request(path, query));
+<<<<<<< HEAD
+=======
+        m.store.end(m.job);
+        m.job = m.store.begin();
+>>>>>>> t3/search-small-tables
     });
 }
 
@@ -62,6 +76,10 @@ pub extern "C" fn step() -> u32 {
         Some(Step::Done((_, body))) => {
             m.out = body;
             m.request = None;
+<<<<<<< HEAD
+=======
+            m.store.end(m.job);
+>>>>>>> t3/search-small-tables
             1
         }
         Some(Step::Load) => {

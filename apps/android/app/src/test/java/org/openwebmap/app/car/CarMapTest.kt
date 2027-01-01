@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
+import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.map.NavigationIcon
 import org.openwebmap.app.map.navigationPuck
 import org.openwebmap.app.car.RecordingRenderer.Camera
@@ -125,6 +126,37 @@ class CarMapTest : CarTest() {
     }
 
     @Test
+    fun `the rest of the way is dotted where no road leads to the place`() {
+        renderer.ready()
+        map.onFix(Fix(COLOGNE))
+        val routes = routes()
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+
+        val hut = RUDOLFPLATZ.copy(id = "hut", lngLat = LngLat(6.92, 50.93))
+        map.showPreview(routes, 0, hut)
+        assertEquals(listOf(listOf(routes[0].shape.last(), hut.lngLat)), renderer.routeGaps)
+        // the car stands far from the road the route begins on
+        val field = LngLat(6.99, 50.95)
+        map.showPreview(routes, 0, RUDOLFPLATZ, from = field)
+        assertEquals(listOf(listOf(routes[0].shape.first(), field)), renderer.routeGaps)
+        map.clearPreview()
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+
+        // the trip's own are back after a preview, also while no new route is found
+        startTrip()
+        val trip = container.navigation.state.value!!.let { it.copy(waypoints = it.waypoints.dropLast(1) + hut) }
+        map.onNav(trip)
+        val gap = listOf(listOf(trip.route.shape.last(), hut.lngLat))
+        assertEquals(gap, renderer.routeGaps)
+        map.onNav(trip.copy(status = RouteStatus.FAILED))
+        map.showPreview(routes, 0, RUDOLFPLATZ)
+        assertEquals(emptyList<List<LngLat>>(), renderer.routeGaps)
+        map.clearPreview()
+        assertEquals(gap, renderer.routeGaps)
+    }
+
+    @Test
     fun `a preview opened during a trip shows its own routes, and the trip again when it closes`() {
         renderer.ready()
         startTrip()
@@ -187,6 +219,53 @@ class CarMapTest : CarTest() {
         map.recenter()
         assertEquals(Camera.Follow(next.position!!, 0.0, 15.5, 0.0, animate = true), follow)
         assertEquals(next.progress!!.bearingDeg, renderer.me!!.bearing!!, 1e-9)
+    }
+
+    @Test
+    fun `the next turn is on the car map only while following the trip`() {
+        renderer.ready(800, 480, Rect(300, 0, 800, 400))
+        startTrip()
+        val state = container.navigation.state.value!!
+        val progress = checkNotNull(state.progress)
+        val next = state.maneuvers.first().copy(type = 15, beginShapeIndex = 1, endShapeIndex = 10)
+        map.onNav(state.copy(progress = progress.copy(next = next, after = null, distanceToNextM = 30.0)))
+        val arrow = renderer.turnArrow
+        assertTrue(arrow.isNotEmpty())
+        assertEquals(arrow.first(), arrow.last())
+        map.onMovedByUser()
+        assertTrue(renderer.turnArrow.isEmpty())
+        map.recenter()
+        assertEquals(arrow, renderer.turnArrow)
+        assertTrue(renderer.camera is Camera.Follow)
+        map.onNav(state.copy(arrived = true))
+        assertTrue(renderer.turnArrow.isEmpty())
+        assertNull(renderer.camera)
+    }
+
+    @Test
+    fun `the camera rides the route, including a stop reported at the same spot`() {
+        renderer.ready()
+        startTrip()
+        val trip = checkNotNull(container.navigation.state.value)
+        val moving = trip.copy(fix = checkNotNull(trip.fix).copy(speedMps = 12.0))
+        map.onNav(moving)
+        assertTrue(renderer.rideShape === trip.route.shape)
+        assertEquals(trip.progress!!.snap, renderer.rideView?.snap)
+        assertEquals(12.0, renderer.rideView?.speedMps)
+        val moves = renderer.cameraMoves
+        map.onNav(moving.copy())
+        assertEquals(moves, renderer.cameraMoves)
+        val stopped = moving.copy(fix = moving.fix!!.copy(speedMps = 0.0))
+        map.onNav(stopped)
+        assertEquals(0.0, renderer.rideView?.speedMps)
+        map.onMovedByUser()
+        assertNull(renderer.rideView)
+        map.onNav(moving)
+        assertNull(renderer.rideView)
+        map.recenter()
+        assertEquals(12.0, renderer.rideView?.speedMps)
+        map.onNav(moving.copy(arrived = true))
+        assertNull(renderer.rideView)
     }
 
     @Test

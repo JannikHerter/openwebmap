@@ -5,12 +5,15 @@
 #
 #   scripts/data/convert-tiles.sh slim <in.pmtiles> <out.pmtiles>   # the basemap without what no app
 #                                             # reads, by apps/tiles/keep.json (docs/map-style.md#slim-tiles)
-#   scripts/data/convert-tiles.sh slim <url> <out.pmtiles> <west,south,east,north>
+#   scripts/data/convert-tiles.sh slim <url> <out.pmtiles> <west,south,east,north>[;…]
 #                                             # the same, read from a server while it is rewritten
-#   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles>   # coarser height steps at z12
-#                                             # (docs/data-sources/terrain.md#coarser-height-steps)
+#   scripts/data/convert-tiles.sh terrain <in.pmtiles> <out.pmtiles> [<boxes>]   # coarser height steps at z12
+#                                             # (docs/data-sources/terrain.md#coarser-height-steps); with
+#                                             # the boxes it was cut to, when they are several: noted in it
 #   scripts/data/convert-tiles.sh --check   # only whether a converter is there (builds or pulls it)
 #
+# COARSE_OUTSIDE=<zoom>:<west,south,east,north>[;…]: tiles deeper than <zoom> that touch none of these
+# areas are left out (regions.sh says which, docs/map-style.md#tiles-left-out).
 # In a checkout the image is built from it. Without one (the serve host gets the scripts only)
 # it is CI's image of the version that runs there (infra/.env next to data/).
 # TILES_IMAGE: another image. TILES_THREADS: default the cores less two, at most 8.
@@ -48,8 +51,13 @@ else
 fi
 if [[ $command == slim ]]; then
   mounts+=(-v "$ROOT/apps/tiles/keep.json:/keep.json:ro") options=(/keep.json "${@:4}")
+else
+  options=("${@:4}")
 fi
+# (an argument, not the environment: a converter that doesn't know it stops)
+coarse=()
+[[ -z ${COARSE_OUTSIDE:-} ]] || coarse=("--coarse-outside=$COARSE_OUTSIDE")
 trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
 docker run --rm --name "$container" --cpu-shares 128 --memory "${TILES_MEMORY:-1g}" \
   --user "$(id -u):$(id -g)" -v "$(dirname "$out"):/out" "${mounts[@]}" \
-  "$image" "$command" "$in" "/out/$(basename "$out")" "$threads" "${options[@]}"
+  "$image" "${coarse[@]}" "$command" "$in" "/out/$(basename "$out")" "$threads" "${options[@]}"

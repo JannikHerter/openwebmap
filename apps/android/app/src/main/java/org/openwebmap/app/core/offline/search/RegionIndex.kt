@@ -52,6 +52,7 @@ const val F_STREET = 1
 const val F_HIDDEN = 2
 const val F_POSTCODE = 4
 const val F_HAS_HN = 8
+const val F_NO_NEARBY = 16
 
 @Serializable
 internal class DocJson(
@@ -60,6 +61,7 @@ internal class DocJson(
     val hn: String? = null,
     val s: Map<String, String>? = null,
     val a: List<Int> = emptyList(),
+    val m: List<String> = emptyList(),
     val pc: String? = null,
     val cc: String = "",
     val x: Map<String, String> = emptyMap(),
@@ -87,11 +89,30 @@ class DocInfo(
     val housenumbers: Int,
     /** centroids of the other ways merged into this street: lon, lat pairs */
     val points: DoubleArray,
+    /** folded names of the towns its address has besides `parts`: a village's municipality (none in older files) */
+    val around: List<String> = emptyList(),
 ) {
     /** Without an airport's codes, for a query they don't count for (`airportCodesCount`). */
     fun withoutCodes(): DocInfo =
-        if ("iata" !in names && "icao" !in names) this
-        else DocInfo(osm, names - "iata" - "icao", housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points)
+        if ("iata" !in names && "icao" !in names) this else with(names - "iata" - "icao")
+
+    /**
+     * For a typo search, which corrects words to those of a place's names, but not to its
+     * abbreviations and official names, which nobody sees: "hhu düseldorf" is the university, but
+     * "Verdun" not the town Verden (Aller), "Verden" for short (search.rs `only_typed_right`).
+     */
+    fun onlyTypedRight(words: Collection<String>): DocInfo {
+        if ("short" !in names && "official" !in names) return this
+        val left = names.toMutableMap()
+        for (k in listOf("short", "official")) {
+            val typed = names[k]?.split(';')?.filter { n -> normPhrase(n).split(' ').all { it in words } }.orEmpty()
+            if (typed.isEmpty()) left -= k else left[k] = typed.joinToString(";")
+        }
+        return with(left)
+    }
+
+    private fun with(names: Map<String, String>) =
+        DocInfo(osm, names, housenumber, street, parts, postcode, countryCode, extra, extent, housenumbers, points, around)
 }
 
 @Serializable
@@ -437,6 +458,7 @@ class RegionIndex(private val db: IndexDb) {
         extent = d.e?.takeIf { it.size == 4 }?.map { it / 1e6 }?.toDoubleArray(),
         housenumbers = d.h,
         points = DoubleArray(d.pts.size * 2) { i -> d.pts[i / 2].getOrElse(i % 2) { 0 } / 1e6 },
+        around = d.m,
     )
 
     /** The house numbers of a street (sorted by normalized number), empty if it has none. */

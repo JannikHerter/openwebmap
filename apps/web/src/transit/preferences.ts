@@ -1,5 +1,5 @@
 import { readStored } from "../lib/storage.ts";
-import type { TransitTime } from "../state.tsx";
+import type { AppState } from "../state.tsx";
 import type { TransitItinerary, VehicleKind } from "./motis.ts";
 
 export const MODE_KEY = "preferred-transit-modes";
@@ -15,20 +15,25 @@ export function storedModes(): VehicleKind[] {
   return MODES.map(([mode]) => mode).filter((mode) => Array.isArray(saved) && saved.includes(mode));
 }
 
-/**
- * A usable trip with any of the preferred modes. "Later" can go beyond an arrival deadline;
- * MOTIS works in whole minutes. A transitModes filter in the request would lose mixed trips
- * and alternatives. Android: TransitSearch in core/api/Transit.kt.
- */
-export function usesPreferredMode(
+/** Pages can cross the original search time. MOTIS includes the whole requested minute. */
+export function withinTransitTime(
   trip: TransitItinerary,
-  { preferredModes, transitTime }: { preferredModes: VehicleKind[]; transitTime: TransitTime },
+  { transitTime, transitRequestedAt }: AppState,
 ) {
-  const { arriveBy, time } = transitTime;
   const minute = (ms: number) => Math.floor(ms / 60_000);
+  const at = minute(transitTime.time ?? transitRequestedAt);
+  return transitTime.arriveBy ? minute(trip.end) <= at : minute(trip.start) >= at;
+}
+
+/** A transitModes filter in the request would lose mixed trips and alternatives.
+ * Android: TransitSearch in core/api/Transit.kt. */
+export function usesPreferredMode(trip: TransitItinerary, state: AppState) {
   return (
     !trip.cancelled &&
-    (!arriveBy || time === undefined || minute(trip.end) <= minute(time)) &&
-    trip.legs.some((leg) => leg.vehicle && preferredModes.includes(leg.vehicle))
+    withinTransitTime(trip, state) &&
+    trip.legs.some((leg) => leg.vehicle && state.preferredModes.includes(leg.vehicle))
   );
 }
+
+/** With a shared vehicle on the way. */
+export const usesSharing = (it: TransitItinerary) => it.legs.some((l) => l.kind === "rental");

@@ -76,14 +76,30 @@ test.describe(() => {
       source: "Umweltbundesamt",
       license: "dl-de/by-2-0",
     };
-    await page.route("**/api/places/v1/air/stations", (route) =>
-      route.fulfill({ json: { stations: [station] } }),
+    const stations = [station, { ...station, id: "e2e:2", name: "West", lon: 4.888, lat: 52.3715 }];
+    await page.route("**/api/places/v1/air/stations?eea=1&national=1&sensors=1", (route) =>
+      route.fulfill({ json: { stations } }),
+    );
+    // No area card: a live weather warning can make it cover the first dot.
+    await page.route("**/api/search/reverse?*", (route) =>
+      route.fulfill({ json: { features: [] } }),
     );
     await page.goto("/#map=15/52.373/4.893");
     await layerThere(page, "owm-imagery");
     expect(await pixelsOf(page, /^owm-imagery$/)).toBeGreaterThan(100_000);
     await layerThere(page, "owm-air-stations"); // the app's dots are all circle layers
     expect(await pixelsOf(page, /^owm-air-stations$/)).toBeGreaterThan(100);
+
+    // A click on a second dot closes the first popup and opens the second in the same event.
+    await mapIdle(page);
+    for (const s of stations) {
+      const { x, y } = await page.evaluate(({ lon, lat }) => {
+        const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+        return map.project([lon, lat]);
+      }, s);
+      await page.mouse.click(x, y);
+      await expect(page.locator(".air-popup")).toContainText(s.name);
+    }
   });
 
   test("the relief shows its shading and contour lines", {
@@ -107,12 +123,16 @@ test.describe(() => {
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
   });
 
-  test("the 3D view shows the buildings' walls and roofs", {
+  test("the 3D view draws buildings, trees, water and railways", {
     tag: ["@desktop", "@draws"],
   }, async ({ page }) => {
-    await page.goto("/#map=16.5/50.9413/6.9583/0/60");
+    // The railway viaduct crosses the canal by Berlin Zoo.
+    await page.goto("/#map=17.57/52.5108/13.3351/22/55");
     await layerThere(page, "owm-buildings-3d");
     expect(await pixelsOf(page, /^owm-buildings-3d$/)).toBeGreaterThan(10_000);
+    expect(await pixelsOf(page, /^owm-canopy$/)).toBeGreaterThan(5_000);
+    expect(await pixelsOf(page, /^owm-transport-3d$/)).toBeGreaterThan(1_000);
+    expect(await pixelsOf(page, /^water$/)).toBeGreaterThan(1_000);
   });
 
   test("the globe shows land and sea", { tag: ["@desktop", "@draws"] }, async ({ page }) => {
@@ -261,9 +281,18 @@ async function pixelsOf(page: Page, layers: RegExp): Promise<number> {
 function openWater(page: Page) {
   return page.evaluate(() => {
     const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
-    for (let y = 10; y < innerHeight; y += 10)
+    // Shadows let clicks through to the canvas. Leave room for the controls'
+    // 16 px blur and 4 px offset, including at the corners.
+    const canvas = map.getCanvas();
+    const offsets = [0, -24, 24];
+    const clear = (x: number, y: number) =>
+      offsets.every((dx) =>
+        offsets.every((dy) => document.elementFromPoint(x + dx, y + dy) === canvas),
+      );
+    // Start below the phone's area card, which can still grow after map idle.
+    for (let y = Math.floor(innerHeight / 2); y < innerHeight; y += 10)
       for (let x = 10; x < innerWidth; x += 10) {
-        if (document.elementFromPoint(x, y) !== map.getCanvas()) continue;
+        if (!clear(x, y)) continue;
         const near = map.queryRenderedFeatures([
           [x - 5, y - 5],
           [x + 5, y + 5],

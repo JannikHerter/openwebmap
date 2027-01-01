@@ -1,4 +1,5 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import type { Matcher } from "../matcher.ts";
 import { lineAround } from "../road-point.ts";
 import type { LocatedEdge, MatchedEdge } from "../valhalla.ts";
@@ -281,7 +282,7 @@ export function createDigitrafficTmsSource(): TrafficSource {
         } catch (err) {
           // yesterday's stations are still there: try again with the next poll
           if (!stations) throw err;
-          ctx.log(`digitraffic-tms: keeping the known stations: ${(err as Error).message}`);
+          ctx.log(`digitraffic-tms: keeping the known stations: ${describeError(err)}`);
         }
       }
       const directions = stationDirections(

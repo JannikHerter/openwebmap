@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "./fixtures.ts";
 
 test("map updates replace a saved view in place, independently of the current view", async ({
@@ -50,6 +51,21 @@ test("map updates replace a saved view in place, independently of the current vi
     },
   ]);
   expect(saved[0].bytes).toBeGreaterThan(42);
+  // Both clients use the same Protomaps glyphs. The gateway must serve the complete
+  // notice, and the saved map must keep it at the address the settings link to.
+  const notice = await page
+    .getByRole("link", { name: "Map font licence (Noto)" })
+    .evaluate(
+      async (link: HTMLAnchorElement, id: string) =>
+        (await caches.match(link.href, { cacheName: `owm-area-${id}` }))?.text(),
+      saved[0].cacheId,
+    );
+  expect(notice).toBe(
+    readFileSync(
+      new URL("../../android/app/src/main/assets/offline/fonts/OFL.txt", import.meta.url),
+      "utf8",
+    ),
+  );
   await page.reload();
   await page.getByRole("button", { name: "Settings" }).click();
   await expect(toggle).toBeChecked();

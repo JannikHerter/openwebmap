@@ -40,6 +40,10 @@ fn limits(args: &[String]) -> Limits {
         short_places: number(args, "--short-places", d.short_places),
         near_places: number(args, "--near-places", d.near_places),
         near_areas: number(args, "--near-areas", d.near_areas),
+<<<<<<< HEAD
+=======
+        village_places: number(args, "--village-places", d.village_places),
+>>>>>>> t3/search-small-tables
         buckets: number(args, "--buckets", d.buckets),
         like: number(args, "--like", d.like),
         alone: number(args, "--alone", d.alone),
@@ -54,12 +58,22 @@ fn limits(args: &[String]) -> Limits {
         parts: number(args, "--parts", d.parts),
         typing_areas: number(args, "--typing-areas", d.typing_areas),
         named_areas: number(args, "--named-areas", d.named_areas),
+<<<<<<< HEAD
+=======
+        towns: number(args, "--towns", d.towns),
+>>>>>>> t3/search-small-tables
         small_town: number(args, "--small-town", d.small_town),
         streets: number(args, "--streets", d.streets),
         near_sheets: number(args, "--near-sheets", d.near_sheets),
         nearest: number(args, "--nearest", d.nearest),
         nearest_of: number(args, "--nearest-of", d.nearest_of),
         work: number(args, "--work", d.work),
+<<<<<<< HEAD
+=======
+        tagged: number(args, "--tagged", d.tagged),
+        memory: number(args, "--memory", d.memory),
+        shelf: number(args, "--shelf", d.shelf),
+>>>>>>> t3/search-small-tables
     }
 }
 
@@ -90,10 +104,18 @@ fn main() -> std::io::Result<()> {
                 page: number(&args, "--page", d.page),
                 kind: number(&args, "--kind", d.kind),
                 letters: number(&args, "--letters", d.letters),
+<<<<<<< HEAD
+=======
+                kinds: number(&args, "--kinds", d.kinds),
+>>>>>>> t3/search-small-tables
             };
             let index = PathBuf::from(arg(&args, "--index").expect("--index DIR"));
             let out = PathBuf::from(arg(&args, "--out").expect("--out FILE"));
             let report = build::build(&index, &out, &o)?;
+<<<<<<< HEAD
+=======
+            println!("id {:032x}", report.id);
+>>>>>>> t3/search-small-tables
             println!("{:<24} {:>12} {:>12}", "section", "unpacked", "stored");
             for (name, raw, stored) in report.sections {
                 println!("{name:<24} {raw:>12} {stored:>12}");

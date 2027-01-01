@@ -32,7 +32,8 @@ class AlongRouteScreenTest : CarTest() {
         assertTrue(screens.top is AlongRouteScreen)
         val kinds = show(AlongRouteScreen(env))
         val kindRows = (kinds.onGetTemplate() as ListTemplate).rows()
-        assertEquals(listOf("Gas stations", "Charging", "Restaurants", "Cafés", "Parking"), kindRows.map { it.title.toString() })
+        // as many as the car shows (often six): what a driver needs most comes first
+        assertEquals(listOf("Gas stations", "Charging", "Restaurants", "Cafés", "Parking"), kindRows.take(5).map { it.title.toString() })
         kindRows[0].click()
         idle()
         assertTrue(screens.top is AlongPlacesScreen)
@@ -79,6 +80,20 @@ class AlongRouteScreenTest : CarTest() {
         val along = show(AlongPlacesScreen(env, Category.CHARGING))
         idle(500)
         assertEquals(listOf("Shared"), (along.onGetTemplate() as ListTemplate).rows().map { it.title.toString() })
+    }
+
+    @Test
+    fun `a charging station missing from the index has a row and a credit in the car`() {
+        show(MainScreen(env))
+        startTrip()
+        http.nearbyAnswer = """{"features":[]}"""
+        http.chargersAlong = true
+        val places = show(AlongPlacesScreen(env, Category.CHARGING))
+        idle(500)
+        val row = (places.onGetTemplate() as ListTemplate).rows().single()
+        assertTrue(row.title.toString().startsWith("Charger "))
+        assertTrue(row.texts[1].toString().contains("Bundesnetzagentur"))
+        assertEquals(1, http.requests.count { it.startsWith("GET /api/places/v1/charging/along") })
     }
 
     @Test

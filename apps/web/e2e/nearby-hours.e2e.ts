@@ -7,9 +7,9 @@ import { expect, type Page, test } from "./fixtures.ts";
 async function supermarkets(page: Page) {
   await page.clock.setFixedTime(new Date("2026-12-21T11:59:59Z"));
   const hours = [
-    "Mo-Fr 09:00-13:00",
+    "Mo-Fr 09:00-13:00,16:00-18:00",
     "Mo-Fr 13:00-17:00",
-    "Mo-Fr 09:00-13:00; PH off",
+    "Mo-Fr 09:00-13:00,16:00-18:00; PH off",
     "Mo-Fr 09:00-17:00; Dec-Feb Mo-Fr 14:00-17:00",
   ];
   const features = Array.from({ length: 20 }, (_, i) => ({
@@ -65,9 +65,15 @@ test("nearby keeps the rows still when the hours arrive", { tag: "@desktop" }, a
     release();
   }
   await expect(lines).toHaveText([
+<<<<<<< HEAD
     "Open now · closes 1:00 PM",
     "Closed · opens 1:00 PM",
     "Open now · closes 1:00 PM",
+=======
+    "Closed · opens 4:00 PM",
+    "Open now · closes 5:00 PM",
+    "Closed · opens 4:00 PM",
+>>>>>>> t3/search-small-tables
     "Closed · opens 2:00 PM", // its winter hours
   ]);
   expect(await positions()).toEqual(before);

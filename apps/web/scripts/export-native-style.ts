@@ -22,11 +22,19 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import { desktopCameraBounds } from "../src/config.ts";
+import { buildingShadow, waterLayers } from "../src/map/basemap/layers.ts";
+import { DARK, WARM_LIGHT } from "../src/map/basemap/palette.ts";
 import { POI_LAYERS } from "../src/map/basemap/pois.ts";
+import { LEGEND_LAYERS } from "../src/map/legend.ts";
 import {
   BASEMAP_SOURCE,
+  BUILDINGS_3D_LAYER,
   buildStyle,
+  groundLayer,
   HILLSHADE_LAYER,
+  IMAGERY_SOURCE,
+  imagerySource,
+  modelLayers,
   regionPolygon,
   type StyleOptions,
 } from "../src/map/style.ts";
@@ -84,17 +92,64 @@ function withOptionalLayers(options: StyleOptions): StyleSpecification {
   };
 }
 
-function forNative(style: StyleSpecification): StyleSpecification {
+function forNative(style: StyleSpecification, options: StyleOptions): StyleSpecification {
+  const inputs =
+    options.base === "satellite"
+      ? style.sources
+      : { ...style.sources, [IMAGERY_SOURCE]: imagerySource(ORIGIN, false) };
   const sources = Object.fromEntries(
-    Object.entries(style.sources).map(([id, source]) => {
+    Object.entries(inputs).map(([id, source]) => {
       const { attribution: _attribution, ...rest } = source as { attribution?: string };
       return [id, rest];
     }),
   ) as StyleSpecification["sources"];
-  const layers = style.layers.map((layer) =>
+  // Tilted, draw each narrow stream under the wider area between mapped
+  // banks. Keep the original order when flat without rebuilding the style.
+  const channels = waterLayers({
+    source: BASEMAP_SOURCE,
+    dark: options.dark,
+    palette: options.dark ? DARK : WARM_LIGHT,
+    detailed3d: true,
+  })
+    .filter((l) => l.type === "line")
+    .map((l) => ({
+      ...l,
+      id: l.id === "owm-shore" ? l.id : `owm-${l.id}`,
+      layout: { ...l.layout, visibility: "none" as const },
+    }));
+  const layers = style.layers.flatMap((layer): LayerSpecification[] => {
+    if (layer.id === "water" && options.base !== "satellite") {
+      return [
+        ...channels.filter((l) => l.id !== "owm-shore"),
+        layer,
+        ...channels.filter((l) => l.id === "owm-shore"),
+      ];
+    }
+    if (layer.id === "landuse_parking" && options.base !== "satellite") {
+      return [layer, { ...groundLayer(options.dark), layout: { visibility: "none" } }];
+    }
+    if (layer.id === "buildings" && layer.type === "fill" && options.base !== "satellite") {
+      return [
+        layer,
+        {
+          ...layer,
+          id: "owm-shadow",
+          minzoom: 14,
+          layout: { visibility: "none" },
+          paint: buildingShadow(options.dark),
+        },
+      ];
+    }
     // The app marks the outlines with building parts itself (BuildingParts3d.kt).
-    layer.type === "fill-extrusion" ? layer : withoutFeatureState(layer),
-  );
+    if (layer.id !== BUILDINGS_3D_LAYER) return [withoutFeatureState(layer)];
+    if (options.base === "satellite") return [layer];
+    // Only the vector map has a scene. MapController switches the three
+    // layers together on tilt. Ground colour is opt-in and separate.
+    return modelLayers(options, false).map((scene) => ({
+      ...scene,
+      layout: { visibility: "none" },
+    }));
+  });
   // The app ships every glyph range of these fonts for offline use. The same files also
   // let the map place its labels without a network round trip when online.
   return {
@@ -138,7 +193,7 @@ const base: StyleOptions = {
   dark: false,
   base: "map",
   terrain: false,
-  terrain3d: false,
+  tilted: false,
   origin: ORIGIN,
   lang: LANG,
 };
@@ -160,7 +215,7 @@ function withoutRegion(value: unknown): string {
 }
 
 export function nativeStyle(options: StyleOptions): string {
-  return withoutRegion(forNative(withOptionalLayers(options)));
+  return withoutRegion(forNative(withOptionalLayers(options), options));
 }
 
 /**
@@ -175,6 +230,15 @@ export function nativeAssets(): Record<string, string> {
   );
   const template = shieldTemplate(BASEMAP_SOURCE, listsAsMatch);
   return { ...assets, "local-shields": `${JSON.stringify(template)}\n` };
+}
+
+/** The map layers' legends (map/legend.ts) in each look, for the app's (core/model/Legends.kt). */
+export function legendAsset(): string {
+  const legends = Object.entries(LEGEND_LAYERS).map(([id, { key, ...layer }]) => [
+    id,
+    { ...layer, key: { light: key("light"), dark: key("dark"), satellite: key("satellite") } },
+  ]);
+  return `${JSON.stringify(Object.fromEntries(legends))}\n`;
 }
 
 /**
@@ -195,9 +259,11 @@ function checkLanguageSwap(): void {
 if (import.meta.main) {
   const check = process.argv.includes("--check");
   checkLanguageSwap();
+  const { exportTerrain } = await import("./export-terrain.ts");
+  await exportTerrain(check);
   if (!check) mkdirSync(outDir, { recursive: true });
   let stale = false;
-  for (const [name, json] of Object.entries(nativeAssets())) {
+  for (const [name, json] of Object.entries({ ...nativeAssets(), legend: legendAsset() })) {
     const file = new URL(`${name}.json`, outDir);
     if (check) {
       let current = "";

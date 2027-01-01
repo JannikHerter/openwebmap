@@ -13,7 +13,9 @@
   --route: #3b82f6;
   /* text links and hints: --route is for lines, too light for text on white */
   --link: #1d4ed8;
+  /* Keep the solid red dark enough for white labels on buttons and the GPS notice. */
   --danger: #dc2626;
+  --danger-text: var(--danger);
   --warn: #b45309;
   --star: #a16207;
   --ok: #15803d;
@@ -45,6 +47,7 @@
   --accent-fg: #052e14;
   --accent-soft: #14361f;
   --link: #60a5fa;
+  --danger-text: #f87171;
   --warn: #f59e0b;
   --star: #fbbf24;
   --ok: #22c55e;
@@ -202,7 +205,7 @@ summary {
 }
 
 .status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .hint {
@@ -240,6 +243,7 @@ summary {
   input[type="time"],
   input[type="datetime-local"],
   select,
+  .wrapped-select,
   textarea
 ) {
   font: inherit;
@@ -256,7 +260,7 @@ summary {
     background-color 0.15s;
 }
 
-:where(input:not([type="checkbox"], [type="radio"]), select, textarea):hover {
+:where(input:not([type="checkbox"], [type="radio"]), select, .wrapped-select, textarea):hover {
   border-color: var(--fg-muted);
 }
 
@@ -264,7 +268,8 @@ summary {
   border-color: var(--fg);
 }
 
-:where(input, select, textarea):focus-visible {
+:where(input, select, textarea):focus-visible,
+.wrapped-select:has(:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
@@ -274,7 +279,7 @@ summary {
   opacity: 1;
 }
 
-:where(select) {
+:where(select, .wrapped-select) {
   appearance: none;
   padding-inline-end: 32px;
   background-image: var(--chevron);
@@ -282,6 +287,21 @@ summary {
   background-position: right 10px center;
   background-size: 16px;
   cursor: pointer;
+}
+
+/* A native select can only show one line. The selected hiking grade sets the field's
+   height, with the native picker covering the whole field for touch and keyboard. */
+.wrapped-select {
+  position: relative;
+  overflow-wrap: anywhere;
+}
+
+.wrapped-select select {
+  position: absolute;
+  inset: 0;
+  block-size: 100%;
+  min-block-size: 0;
+  opacity: 0;
 }
 
 :where(textarea) {
@@ -523,6 +543,14 @@ details[open] > summary:not(.plain)::after {
   text-overflow: ellipsis;
 }
 
+.nearby-wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 10px 6px;
+}
+
 .leg-duration {
   color: var(--accent);
   font-size: 0.8rem;
@@ -552,14 +580,16 @@ details[open] > summary:not(.plain)::after {
 }
 
 .place-results {
+  /* Keep Chromium from painting the scrolled list background over the map below it.
+     Leave the shadow inside the clip. */
+  clip-path: inset(-28px round 12px);
+  overflow-wrap: anywhere;
   position: absolute;
   z-index: 10;
   inset-inline-start: 0;
   inset-inline-end: 0;
   top: calc(100% + 6px);
-  margin: 0;
   padding: 6px 0;
-  list-style: none;
   background: var(--bg-elevated);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -580,8 +610,9 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.place-results > div.active,
-.place-results > div:hover {
+/* The hover tint puts both muted and red status text below 4.5:1 contrast. */
+.place-results > div:hover:not([data-theme="light"] .result-status),
+.place-results > .active {
   background: var(--bg-hover);
 }
 
@@ -606,24 +637,26 @@ details[open] > summary:not(.plain)::after {
 }
 
 .place-results .result-status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
-/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
-.place-results > div.result-add-place {
+.place-results > :is(.result-add-place, .result-add-number) {
   align-items: center;
-  border-block-start: 1px solid var(--border);
   color: var(--accent);
 }
 
-.place-results > div.result-add-place .icon {
+.place-results > :is(.result-add-place, .result-add-number) .icon {
   margin-block-start: 0;
   color: var(--accent);
 }
 
+/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-add-place {
+  border-block-start: 1px solid var(--border);
+}
+
 /* "Add street number" under a street: a pill below its name (search/streetNumber.ts) */
 .place-results > div.result-add-number {
-  align-items: center;
   gap: 6px;
   width: fit-content;
   min-height: 32px;
@@ -634,12 +667,6 @@ details[open] > summary:not(.plain)::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 0.87em;
-  color: var(--accent);
-}
-
-.place-results > div.result-add-number .icon {
-  margin-block-start: 0;
-  color: var(--accent);
 }
 
 @media (pointer: coarse) {
@@ -657,6 +684,15 @@ details[open] > summary:not(.plain)::after {
   display: block;
   font-size: 0.87em;
   color: var(--fg-muted);
+}
+
+/* The usual muted and green text fall below 4.5:1 on the light selection background. */
+[data-theme="light"] .place-results > :is(.active, :hover) .result-address {
+  color: #4b5563;
+}
+
+[data-theme="light"] :is(.result-add-place, .result-add-number):is(.active, :hover) {
+  color: #166534;
 }
 
 /* --- home -------------------------------------------------------------------- */
@@ -695,7 +731,6 @@ details[open] > summary:not(.plain)::after {
     display: grid;
     place-items: center;
     position: absolute;
-    inset-inline-end: 0;
     top: 2px;
     width: 32px;
     height: 32px;
@@ -706,6 +741,14 @@ details[open] > summary:not(.plain)::after {
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
     cursor: pointer;
     pointer-events: auto;
+  }
+
+  .chips-more.start {
+    inset-inline-start: 0;
+  }
+
+  .chips-more.end {
+    inset-inline-end: 0;
   }
 
   .chips-more:hover {
@@ -725,29 +768,36 @@ details[open] > summary:not(.plain)::after {
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
   --fade: 36px;
+  --edge: 0px;
+  --toward-end: to right;
+}
+
+[dir="rtl"] .chips {
+  --toward-end: to left;
 }
 
 .chips:hover {
   scrollbar-color: var(--border) transparent;
 }
 
-/* fade out only where more chips are hidden (set from JS) */
-.chips.fade-right {
-  mask-image: linear-gradient(to right, #000 calc(100% - var(--fade)), transparent);
+/* Keep text clear of the mouse arrows without moving chips as an arrow appears. */
+@media (hover: hover) and (pointer: fine) {
+  .chips {
+    --edge: 32px;
+    --fade: 48px;
+  }
 }
 
-.chips.fade-left {
-  mask-image: linear-gradient(to left, #000 calc(100% - var(--fade)), transparent);
+.chips.fade-start {
+  --start: transparent var(--edge), #000 var(--fade);
 }
 
-.chips.fade-left.fade-right {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 var(--fade),
-    #000 calc(100% - var(--fade)),
-    transparent
-  );
+.chips.fade-end {
+  --end: #000 calc(100% - var(--fade)), transparent calc(100% - var(--edge));
+}
+
+.chips:is(.fade-start, .fade-end) {
+  mask-image: linear-gradient(var(--toward-end), var(--start, #000), var(--end, #000));
 }
 
 .chip-button {
@@ -796,7 +846,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .result-open.closed {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .search-area {
@@ -828,10 +878,36 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.list-emoji {
+  flex: none;
+  line-height: 1.1;
+  text-align: center;
+}
+
 .place-list {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+.list-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.list-title:hover {
+  color: var(--fg);
 }
 
 .home .place-list {
@@ -1098,6 +1174,30 @@ details[open] > summary:not(.plain)::after {
   overflow-x: auto;
 }
 
+/* a place opened beside the directions (place/TripCard.tsx), on big screens: at the bottom of the
+   map, above the cards of its layers (.layer-stack) */
+.trip-card {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+}
+
+.trip-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.trip-card h2 {
+  font-size: 1.15em;
+}
+
+.trip-card .place-actions {
+  margin: 12px 0 0;
+}
+
 .chips-wrap:has(> .place-actions) .chips-more {
   top: 3px;
 }
@@ -1195,7 +1295,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .oh-state.closed {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -1615,6 +1715,23 @@ details[open] > summary:not(.plain)::after {
   width: 100%;
 }
 
+.own-vehicle-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 8px;
+}
+
+.own-vehicle-plugs legend {
+  padding: 0;
+}
+
+.own-vehicle-plugs {
+  border: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
 .route-list {
   list-style: none;
   margin: 14px 0 0;
@@ -1657,6 +1774,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .route-distance {
+  white-space: nowrap;
   color: var(--fg-muted);
 }
 
@@ -1943,7 +2061,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .outing-timeline > li.outing-total {
@@ -1993,7 +2111,7 @@ details[open] > summary:not(.plain)::after {
 
 .fact.bad,
 .fact.bad > .icon {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .fact.info > .icon {
@@ -2246,6 +2364,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 .sources {
+  /* A source error can include an entire request URL. */
+  overflow-wrap: anywhere;
   list-style: none;
   margin: 8px 0 0;
   padding: 0;
@@ -2527,11 +2647,59 @@ details[open] > summary:not(.plain)::after {
   display: none;
 }
 
-/* the scale sits beside the side panel and above the attribution, which can get wide */
+/* Keep the credits beside the map buttons even when the buttons wrap into two columns.
+   If there is too little space below the sidebar, stay beside it too (ui/layout.ts). */
 @media (min-width: 768px) {
+  .app:not(.view-navigating) {
+    /* Keep room for the categories, a row of controls and MapLibre's padding and margin. */
+    --credit-room: calc(100dvh - 80px - 50px - 14px);
+    /* A 22px scale or the aerial photo publishers, with a gap on each side. */
+    --scale-row: max(30px, var(--imagery-h, 0px) + 8px);
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-end: var(--controls-space);
+  }
+
+  .credits-beside-panel .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-start: calc(var(--panel-width) + 32px);
+    --below-panel: 100dvh;
+  }
+
+  /* Only the text scrolls, never the (i) button. */
+  .app:not(.view-navigating) .maplibregl-ctrl-attrib-inner {
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    max-height: max(
+      32px,
+      min(var(--credit-room) - var(--scale-row), var(--below-panel, 100dvh) - 20px)
+    );
+    overflow-y: auto;
+  }
+
   .maplibregl-ctrl-bottom-left {
     left: calc(var(--panel-width) + 12px);
     bottom: 26px;
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-left {
+    /* Clear the home panel's scrollbar. The scale itself has 10px margins. */
+    margin-inline-start: 10px;
+    bottom: calc(var(--attrib-h, 34px) - 8px);
+  }
+
+  .app:not(.view-navigating) .imagery-credit {
+    inset-inline-end: var(--controls-space);
+    /* The scale starts 32px past the panel and can be up to 100px wide. */
+    max-width: calc(100vw - var(--panel-width) - var(--controls-space) - 136px);
+    /* A border can have several publishers. Leave two lines of credits and both gaps. */
+    max-height: max(32px, var(--credit-room) - 32px - 8px);
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+
+  .app:not(.view-navigating) .imagery-credit.scrollable {
+    pointer-events: auto;
   }
 }
 
@@ -2541,7 +2709,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 1;
   inset-inline-end: 64px;
-  bottom: 36px;
+  bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
   max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
   border-radius: 6px;
@@ -2594,10 +2762,14 @@ details[open] > summary:not(.plain)::after {
   overflow-wrap: anywhere;
 }
 
-.location-dialog > .primary {
+.location-dialog > .action {
   width: 100%;
   justify-content: center;
   white-space: normal;
+}
+
+.location-dialog > .action + .action {
+  margin-block-start: 8px;
 }
 
 .marker {
@@ -2610,6 +2782,11 @@ details[open] > summary:not(.plain)::after {
   background:
     no-repeat center / contain
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 40'%3E%3Cpath d='M15 39C15 39 2 23 2 14a13 13 0 0 1 26 0c0 9-13 25-13 25z' fill='%23dc2626' stroke='%23fff' stroke-width='2'/%3E%3Ccircle cx='15' cy='14' r='5' fill='%23fff'/%3E%3C/svg%3E");
+}
+
+/* a spot looked at while a trip is planned: blue, the red pin is the destination */
+.marker.pin.over-trip {
+  filter: hue-rotate(220deg);
 }
 
 .marker.start {
@@ -2711,7 +2888,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .traffic-popup .blocking {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -2780,6 +2957,17 @@ details[open] > summary:not(.plain)::after {
     background: none;
   }
 
+  /* The background tint disappears. Keep the selected option solid even when hovered. */
+  .place-results > [role="option"]:hover {
+    outline: 2px dashed CanvasText;
+    outline-offset: -4px;
+  }
+
+  .place-results > [role="option"].active {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
+  }
+
   /* the stop dots match the map's markers: keep their colours */
   .waypoint-dot {
     forced-color-adjust: none;
@@ -2826,18 +3014,6 @@ details[open] > summary:not(.plain)::after {
   justify-content: space-between;
 }
 
-.nav-no-voice {
-  margin-block-start: 4px;
-  font-size: 0.85em;
-  color: #fde68a;
-}
-
-.nav-status {
-  padding: 4px 12px;
-  font-size: 0.85em;
-  color: var(--fg-muted);
-}
-
 .nav-banner,
 .nav-footer {
   pointer-events: auto;
@@ -2880,45 +3056,6 @@ details[open] > summary:not(.plain)::after {
   font-weight: 500;
 }
 
-.nav-traffic {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: #b45309;
-  color: #fff;
-  font-size: 0.92em;
-}
-
-/* a long title gives way, the delay stays visible; the distance sits at the end */
-.nav-traffic-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.nav-traffic-delay {
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.nav-traffic strong {
-  margin-inline-start: auto;
-  white-space: nowrap;
-}
-
-.nav-banner .nav-faster {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin-top: 8px;
-  color: #fff;
-  font-weight: 600;
-}
-
 .nav-then {
   display: flex;
   gap: 6px;
@@ -2927,37 +3064,6 @@ details[open] > summary:not(.plain)::after {
   padding-top: 8px;
   border-top: 1px solid rgb(255 255 255 / 0.25);
   font-size: 0.92em;
-}
-
-.nav-sign {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-  font-size: 0.9em;
-}
-
-.nav-sign .exit-number {
-  background: #fff;
-  color: #166534;
-  font-weight: 700;
-  border-radius: 4px;
-  padding: 1px 6px;
-}
-
-/* German/Dutch motorway shields are blue, other road numbers yellow-ish; one neutral style */
-.nav-sign .road-shield {
-  background: #1d4ed8;
-  color: #fff;
-  font-weight: 700;
-  border-radius: 4px;
-  padding: 1px 6px;
-  border: 1px solid rgb(255 255 255 / 0.6);
-}
-
-.nav-sign .toward {
-  opacity: 0.95;
 }
 
 .nav-lanes {
@@ -3133,7 +3239,8 @@ details[open] > summary:not(.plain)::after {
   margin-block: 12px;
 }
 
-.drive-search input {
+.drive-search input,
+.along-search input {
   flex: 1;
   min-inline-size: 0;
   border: 1px solid var(--border);
@@ -3219,8 +3326,8 @@ details[open] > summary:not(.plain)::after {
     margin: 0;
   }
 
-  /* while typing, the results take that space */
-  .panel:not(.home-panel):has(.search-bar:focus-within) .search-chips {
+  /* The search results or the pending location take that space. */
+  .panel:not(.home-panel):has(.search-bar:focus-within, .nearby-wait) .search-chips {
     display: none;
   }
 
@@ -3427,7 +3534,6 @@ details[open] > summary:not(.plain)::after {
   .imagery-credit {
     inset-inline-start: 8px;
     inset-inline-end: 64px;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
     max-width: none;
     white-space: normal;
   }
@@ -3598,10 +3704,11 @@ details[open] > summary:not(.plain)::after {
   margin: 0 0 8px;
 }
 
-.along-chips {
+.along-search {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 .along-list {
@@ -3804,6 +3911,11 @@ details[open] > summary:not(.plain)::after {
   margin: 0;
 }
 
+.trip-tool .action {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .trip-tool > .action {
   justify-self: start;
 }
@@ -3861,21 +3973,32 @@ details[open] > summary:not(.plain)::after {
   border: 0;
 }
 
-/* the nearby list's filters, made from the results' tags: one row that scrolls sideways */
-.nearby-filters {
-  display: flex;
-  /* a fieldset is as wide as its content by default: the row, not the panel, scrolls */
-  min-inline-size: 0;
-  gap: 6px;
-  margin: 8px -16px 0;
-  padding: 0 16px 2px;
-  border: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+/* A selected category can be scrolled out of view, even on first opening the list. */
+.category-title {
+  padding-block: 8px 10px;
+  overflow-wrap: anywhere;
 }
 
-.nearby-filters .chip-button {
-  flex: none;
+.category-title h2 {
+  display: inline;
+  margin-inline-end: 12px;
+  padding: 0;
+}
+
+.category-title strong {
+  color: var(--accent);
+}
+
+.nearby-filters {
+  min-inline-size: 0;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.filter-chips {
+  gap: 6px;
+  padding-block-end: 2px;
 }
 
 .list-item-text {
@@ -3999,6 +4122,37 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.9em;
 }
 
+/* a place that couldn't be saved, or that the browser may delete */
+.saved-notice {
+  position: absolute;
+  z-index: 31;
+  inset-block-start: 72px;
+  inset-inline: 16px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  width: fit-content;
+  max-width: 520px;
+  margin-inline: auto;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  font-size: 0.9em;
+}
+
+.saved-notice p {
+  margin: 0;
+}
+
+/* on the map, beside the panel */
+@media (min-width: 768px) {
+  .saved-notice {
+    inset-inline-start: calc(var(--panel-width) + 28px);
+  }
+}
+
 .radar-bar {
   position: absolute;
   z-index: 2;
@@ -4017,53 +4171,104 @@ details[open] > summary:not(.plain)::after {
   box-shadow: var(--shadow);
 }
 
+/* The cards of the map's layers (ui/LayerLegend.tsx) stand above each other, the radar's at the
+   bottom. While navigating each has its own place instead (.view-navigating .radar-bar …). */
+.layer-stack {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  /* The map stays draggable between the cards. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  pointer-events: none;
+}
+
+/* The stack follows the map, so at the same z-index it would cover a popup's actions. */
+.map:has(> .maplibregl-popup:not(.context-menu)) ~ .layer-stack {
+  z-index: 1;
+}
+
+.layer-stack > * {
+  pointer-events: auto;
+}
+
+.stack-alerts {
+  display: contents;
+}
+
+.app:not(.view-navigating) .layer-stack .radar-bar {
+  position: static;
+  order: 1;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  width: auto;
+  transform: none;
+  box-shadow: none;
+  border: 1px solid var(--border);
+}
+
+.view-navigating > .layer-stack {
+  display: contents;
+}
+
+.app:not(.view-navigating) .layer-stack .layer-legend:not(.radar-state) {
+  order: 0;
+}
+
+.app:not(.view-navigating) .layer-stack .layer-legend {
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding-inline: 12px 6px;
+  font-size: 0.85em;
+}
+
+.app:not(.view-navigating) .layer-legend > [role="status"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 24px;
+  align-content: center;
+}
+
+.layer-legend > .icon {
+  flex: none;
+  color: var(--fg-muted);
+}
+
+.app:not(.view-navigating) .legend-body :is(.air-scale, .air-note) {
+  font-size: 0.85em;
+}
+
+.app:not(.view-navigating) .legend-body {
+  flex: 1 0 100%;
+  padding-block: 2px 4px;
+  padding-inline-end: 6px;
+}
+
+/* a folded legend: its layer's icon, a tap opens it */
+.legend-folded {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.legend-folded.failed {
+  color: var(--danger-text);
+}
+
 /* above the radar's time bar when both are shown */
 .radar-bar.street-alert,
 .radar-bar.traffic-alert {
   bottom: 116px;
-}
-
-.radar-scale {
-  display: flex;
-  flex: 1;
-  min-width: 80px;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.radar-scale input[type="range"] {
-  width: 100%;
-  margin: 0;
-}
-
-.radar-legend {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72em;
-  color: var(--fg-muted);
-}
-
-/* DWD's rain colours, light to heavy */
-.radar-gradient {
-  flex: 1;
-  height: 6px;
-  border-radius: 3px;
-  background: linear-gradient(
-    90deg,
-    #b4f0fa,
-    #5ac8fa,
-    #2878d2,
-    #32b432,
-    #f0e628,
-    #f08c14,
-    #e61e1e,
-    #b414c8
-  );
-}
-
-.radar-loading {
-  color: var(--fg-muted);
 }
 
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
@@ -4080,16 +4285,28 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-/* where the forecast is: on a line of its own, so that the slider keeps its width */
-.radar-area {
-  display: block;
-  font-size: 0.85em;
-  line-height: 1.2;
-}
-
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
+  .app:not(.view-navigating) :is(.layer-stack, .indoor-levels) {
+    /* Between the scale and the category chips, clear of the home panel's scrollbar. */
+    --legend-bottom: calc(var(--attrib-h, 34px) + var(--scale-row));
+    bottom: var(--legend-bottom);
+    max-height: calc(100dvh - var(--legend-bottom) - 80px);
+    overflow-y: auto;
+  }
+
+  .layer-stack {
+    inset-inline: calc(var(--panel-width) + var(--legend-inset, 32px)) var(--controls-space);
+    margin-inline: auto;
+    max-width: 420px;
+  }
+
+  /* A narrow card must not push Play past the edge of the scroll area. */
+  .app:not(.view-navigating) .layer-stack :is(.radar-bar, .warnings-times) {
+    flex-wrap: wrap;
+  }
+
   .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - var(--controls-space)) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - var(--controls-space) - 32px));
@@ -4097,6 +4314,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (min-width: 1220px) {
+  .layer-stack {
+    inset-inline-end: 376px;
+  }
+
   .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
@@ -4104,12 +4325,28 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
-  .radar-bar {
+  .app {
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+  }
+
+  .radar-bar,
+  .layer-stack {
     inset-inline-start: 8px;
     inset-inline-end: var(--controls-space);
     width: auto;
     transform: none;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    bottom: var(--legend-bottom);
+  }
+
+  .layer-stack,
+  .indoor-levels {
+    max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
+  }
+
+  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
+  .view-directions .layer-stack {
+    --legend-top: max(8px, env(safe-area-inset-top));
+    scrollbar-width: thin;
   }
 
   .view-navigating:has(.nav-speed) {
@@ -4125,12 +4362,16 @@ details[open] > summary:not(.plain)::after {
   }
 
   /* Map notices can fill the space beside the button. Keep the accuracy under its icon. */
-  .app:has(> .radar-bar) > .map-controls .locate:has(.location-accuracy) {
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
+    > .map-controls
+    .locate:has(.location-accuracy) {
     padding: 2px 0;
     grid-template-columns: 100%;
   }
 
-  .app:has(> .radar-bar) > .map-controls .location-accuracy {
+  .app:has(> .radar-bar, .layer-stack :is(.radar-bar, .legend-folded))
+    > .map-controls
+    .location-accuracy {
     position: static;
     padding: 0;
     box-shadow: none;
@@ -4164,6 +4405,28 @@ details[open] > summary:not(.plain)::after {
   gap: 1px;
   vertical-align: -0.15em;
   color: var(--star);
+}
+
+.review-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+
+.review-photos img {
+  display: block;
+  width: 88px;
+  height: 88px;
+  border-radius: 8px;
+  background: var(--bg-muted);
+  object-fit: cover;
+}
+
+.review-own {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
 }
 
 .review-source {
@@ -4339,7 +4602,7 @@ details[open] > summary:not(.plain)::after {
   color: #fff;
 }
 
-.nav-banner .arrival-rating .star-button:focus-visible {
+.nav-banner :focus-visible {
   outline-color: #fff;
 }
 
@@ -4385,8 +4648,10 @@ details[open] > summary:not(.plain)::after {
 }
 
 .forecast-hours {
+  /* (holds the visually hidden words: without it they would widen the page, not the row) */
+  position: relative;
   display: flex;
-  gap: 4px;
+  gap: 8px;
   list-style: none;
   margin: 8px 0 4px;
   padding: 0;
@@ -4401,6 +4666,12 @@ details[open] > summary:not(.plain)::after {
   min-width: 44px;
   /* "11:00 م" on one line; the row scrolls */
   white-space: nowrap;
+}
+
+.forecast-value {
+  /* a dry hour keeps the line, so that the wind stays in its row */
+  min-block-size: 1lh;
+  font-size: 0.9em;
 }
 
 .forecast-days {
@@ -4439,6 +4710,11 @@ details[open] > summary:not(.plain)::after {
   margin-inline: 18px 0;
 }
 
+/* one long text: it wraps between the icon and the arrow */
+.sun-outside summary {
+  flex-wrap: nowrap;
+}
+
 .air-dot {
   width: 10px;
   height: 10px;
@@ -4463,12 +4739,17 @@ details[open] > summary:not(.plain)::after {
   background: #960032;
 }
 
-/* air quality layer: the legend sits where the radar's bar does, above it when both are on */
-.radar-bar.air-legend {
+/* while navigating, above the radar's bar when both are on */
+.view-navigating .air-legend {
   flex-direction: column;
   align-items: stretch;
   gap: 4px;
   padding: 8px 12px;
+}
+
+/* During guidance the stack is display: contents. Keep the legend itself below the report. */
+.view-navigating:has(.traffic-popup) .air-legend {
+  z-index: 1;
 }
 
 .radar-bar.air-legend.above-radar {
@@ -4504,44 +4785,6 @@ details[open] > summary:not(.plain)::after {
 .air-note {
   margin: 0;
   font-size: 0.72em;
-  color: var(--fg-muted);
-}
-
-.air-old-note {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.air-old-note .air-swatch {
-  flex: 0 0 auto;
-  width: 8px;
-  height: 8px;
-}
-
-/* as the map's dots of an old reading (AirQualityLayer: circle-opacity) */
-.air-swatch.air-old {
-  opacity: 0.4;
-}
-
-.air-popup {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 0.92em;
-}
-
-.air-popup-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  /* clear of the popup's close button */
-  padding-inline-end: 18px;
-}
-
-.air-popup .source {
-  margin-top: 4px;
-  font-size: 0.85em;
   color: var(--fg-muted);
 }
 
@@ -4594,6 +4837,14 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg);
   box-shadow: var(--shadow);
   font-size: 0.9em;
+}
+
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .live-banner {
+  position: static;
+  transform: none;
+  order: -1;
+  margin-inline: auto;
 }
 
 .live-dot {
@@ -4728,6 +4979,7 @@ details[open] > summary:not(.plain)::after {
     --accent-fg: #ffffff;
     --accent-soft: #dcfce7;
     --link: #1d4ed8;
+    --danger-text: var(--danger);
     --warn: #b45309;
     --star: #a16207;
     --ok: #15803d;
@@ -4735,6 +4987,7 @@ details[open] > summary:not(.plain)::after {
 
   .map,
   .map-controls,
+  .imagery-credit,
   .search-bar,
   .search-chips,
   .sheet-handle,
@@ -4809,12 +5062,26 @@ details[open] > summary:not(.plain)::after {
     display: none;
   }
 
+  /* the picture and its credits stay on one page */
+  .print-figure {
+    margin: 8px 0;
+    break-inside: avoid;
+  }
+
   .print-map {
     width: 100%;
     max-height: 60vh;
     object-fit: contain;
-    margin: 8px 0;
     border: 1px solid #ccc;
+  }
+
+  .print-figure figcaption {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .print-figure a {
+    color: inherit;
   }
 
   .maneuvers li {
@@ -4953,7 +5220,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-info .busy {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -5073,7 +5340,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-badge.busy {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* --- report a problem (OSM note) -------------------------------------------------------- */
@@ -5205,8 +5472,8 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* MeteoAlarm's texts are lists, one point per line */
-.weather-warning .meteoalarm,
-.area-warning .meteoalarm {
+.weather-warning :is(.meteoalarm, .dhmz),
+.area-warning :is(.meteoalarm, .dhmz) {
   white-space: pre-line;
 }
 
@@ -5569,7 +5836,7 @@ details[open] > summary:not(.plain)::after {
 .rt-time.late,
 .departure-time.late,
 .delay {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .track {
   margin-inline-start: 6px;
@@ -5582,7 +5849,7 @@ details[open] > summary:not(.plain)::after {
 }
 .track.changed {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .leg-stops .cancelled {
   text-decoration: line-through;
@@ -5737,8 +6004,16 @@ details[open] > summary:not(.plain)::after {
 .departures {
   margin: 4px 0 16px;
 }
-.departures h3 {
-  margin: 0 0 6px;
+.departures .route-toolbar {
+  margin-block-end: 6px;
+}
+.departures .route-toolbar .chip-button {
+  padding: 5px 10px;
+}
+/* the rows from here on are of another day */
+.departure-list h4 {
+  margin: 10px 0 2px;
+  font-size: 0.85em;
 }
 .departure-list {
   list-style: none;
@@ -5949,20 +6224,20 @@ details[open] > summary:not(.plain)::after {
 
   /* Street photos can fail alongside live traffic. Use a separate row below
      navigation on wide screens and above it on narrow ones. */
-  .view-navigating:has(> .street-alert) {
+  .view-navigating:has(.street-alert) {
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
   }
-  .view-navigating:has(> .street-alert) .navigation {
+  .view-navigating:has(.street-alert) .navigation {
     grid-row: 1 / 2;
     row-gap: 4px;
     padding-block: 4px;
     font-size: 13px;
   }
-  .view-navigating:has(> .street-alert) .nav-banner {
+  .view-navigating:has(.street-alert) .nav-banner {
     line-height: 1.15;
   }
-  .view-navigating:has(> .street-alert) :is(.nav-distance, .nav-main) {
+  .view-navigating:has(.street-alert) :is(.nav-distance, .nav-main) {
     display: inline;
     margin-inline-end: 6px;
   }
@@ -6010,7 +6285,7 @@ details[open] > summary:not(.plain)::after {
     overflow-wrap: normal;
   }
 
-  .view-navigating :where(.traffic-alert) ~ .radar-bar.air-legend {
+  .view-navigating :where(.layer-stack:has(.traffic-alert)) > .radar-bar.air-legend {
     --notice-top: 112px;
     inset-block-start: calc(anchor(--traffic-warning bottom) + 8px);
   }
@@ -6052,7 +6327,7 @@ details[open] > summary:not(.plain)::after {
      above both the turn and map buttons, sized to the translated text. Their
      height comes out of the turn's: two lines for live traffic at most, one
      for street photos, whatever the language or font. */
-  .view-navigating:has(> .traffic-alert, > .street-alert) {
+  .view-navigating:has(.traffic-alert, .street-alert) {
     display: grid;
     grid-template-rows: auto auto minmax(0, 1fr);
   }
@@ -6084,7 +6359,7 @@ details[open] > summary:not(.plain)::after {
     font-size: 12px;
     white-space: nowrap;
   }
-  .view-navigating .traffic-alert ~ .radar-bar.street-alert {
+  .view-navigating > .layer-stack:has(.traffic-alert) > .street-alert {
     margin-top: 2px;
   }
   .view-navigating .street-alert > span {
@@ -6092,32 +6367,32 @@ details[open] > summary:not(.plain)::after {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .navigation {
+  .view-navigating:has(.traffic-alert, .street-alert) .navigation {
     grid-row: 3 / 4;
     padding-block-start: 2px;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .map-controls {
+  .view-navigating:has(.traffic-alert, .street-alert) .map-controls {
     grid-row: 3 / 4;
     bottom: 100px;
     max-height: calc(100% - 104px);
   }
   /* Two rows of map buttons still fit above the trip bar with both warnings. */
-  .view-navigating:has(> .traffic-alert ~ .street-alert) .map-controls {
+  .view-navigating:has(.traffic-alert):has(.street-alert) .map-controls {
     bottom: 84px;
     max-height: calc(100% - 88px);
   }
-  .view-navigating:has(> .street-alert) .navigation {
+  .view-navigating:has(.street-alert) .navigation {
     grid-template-rows: minmax(0, 1fr) minmax(64px, max-content);
   }
-  .view-navigating:has(> .street-alert) .nav-eta {
+  .view-navigating:has(.street-alert) .nav-eta {
     flex-basis: 100%;
     line-height: 1.15;
   }
-  .view-navigating:has(> .traffic-alert, > .street-alert) .nav-banner {
+  .view-navigating:has(.traffic-alert, .street-alert) .nav-banner {
     padding-block: 3px;
     font-size: 13px;
   }
-  .view-navigating:has(> .traffic-alert) :is(.nav-distance, .nav-main) {
+  .view-navigating:has(.traffic-alert) :is(.nav-distance, .nav-main) {
     display: inline;
     margin-inline-end: 6px;
   }
@@ -6173,9 +6448,6 @@ details[open] > summary:not(.plain)::after {
     width: 26px;
     height: 26px;
   }
-  .nav-sign {
-    margin-top: 2px;
-  }
   .nav-then {
     white-space: nowrap;
     margin-top: 2px;
@@ -6213,8 +6485,9 @@ details[open] > summary:not(.plain)::after {
   }
 }
 
-/* indoor maps: floor picker on the left, above the scale */
+/* indoor maps: floor picker above the scale */
 .indoor-levels {
+  anchor-name: --floors;
   position: absolute;
   z-index: 2;
   inset-inline-start: 12px;
@@ -6222,18 +6495,19 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   box-shadow: var(--shadow);
   background: var(--bg-elevated);
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    inset-inline-start: calc(var(--panel-width) + 24px);
+    inset-inline-start: calc(var(--panel-width) + 32px);
   }
 }
 @media (width < 768px) {
   .indoor-levels {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
+    bottom: var(--legend-bottom);
   }
 }
 .indoor-levels-head {
@@ -6313,22 +6587,6 @@ fieldset.indoor-levels {
   margin: 4px 0;
 }
 
-/* no position in navigation: say why, above the instruction */
-.nav-gps {
-  margin: 0 0 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--danger);
-  color: #fff;
-  font-size: 0.9em;
-}
-
-.nav-gps .link-button {
-  color: #fff;
-  text-decoration: underline;
-  padding: 0;
-}
-
 /* Layers panel: the year picker for historic aerial photos */
 .layers-year {
   margin: 8px 0 4px;
@@ -6344,18 +6602,6 @@ fieldset.indoor-levels {
 
 .map-button.compass .icon {
   color: #dc2626;
-}
-
-/* above the radar bar when both are on */
-.radar-bar.street-hint {
-  bottom: 112px;
-}
-
-/* on phones above the sheet and the attribution too, like the traffic alert */
-@media (width < 768px) {
-  .radar-bar.street-hint {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 92px);
-  }
 }
 
 /* ---- The map by keyboard (MapKeyboard.tsx, docs/accessibility.md) ---- */
@@ -6587,7 +6833,7 @@ fieldset.indoor-levels {
 }
 
 /* the chevron of a select at its end, where the padding is */
-[dir="rtl"] :where(select) {
+[dir="rtl"] :where(select, .wrapped-select) {
   background-position: left 10px center;
 }
 

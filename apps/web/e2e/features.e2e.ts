@@ -8,14 +8,17 @@ test("short landscape screens keep both turns, speed and position in view", {
   tag: "@phone",
 }, async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("owm:language", '"de"'));
-  // with both warnings, the traffic and the street photos: the least room
+  // with both warnings, the traffic and the street photos, and a legend: the least room
   await page.route(/\/api\/traffic\/v1\/(events\?|flow\/)/, (route) =>
     route.fulfill({ status: 503 }),
   );
   await page.addInitScript(() =>
-    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true })),
+    localStorage.setItem("owm:map-layers", JSON.stringify({ streetPhotos: true, air: true })),
   );
   await page.route("**/api/places/v1/street/tiles/**", (route) => route.fulfill({ status: 503 }));
+  await page.route("**/api/places/v1/air/stations?eea=1&national=1&sensors=1", (r) =>
+    r.fulfill({ json: { stations: [] } }),
+  );
   // Keep the exit within 600 m so its sign and the following turn show together.
   const shape = encodePolyline(
     [
@@ -121,7 +124,15 @@ test("short landscape screens keep both turns, speed and position in view", {
     await expect(alert).toBeInViewport({ ratio: 1 });
     await alert.locator("span").click({ trial: true });
     await alert.getByRole("button").click({ trial: true });
-    await page.getByText("Straßenfotos können gerade nicht geladen werden.").click({ trial: true });
+    await page.locator(".street-alert > span").click({ trial: true });
+    // The legend keeps its place below the turn and the warning.
+    const legend = await page.locator(".air-legend").boundingBox();
+    const traffic = await alert.boundingBox();
+    if (!legend || !traffic) throw new Error("Missing legend or warning");
+    for (const over of [banner, traffic]) {
+      const beside = legend.x >= over.x + over.width || legend.x + legend.width <= over.x;
+      expect(beside || legend.y >= over.y + over.height, "the legend is covered").toBe(true);
+    }
   }
   await overviewFits();
 });
@@ -277,12 +288,23 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await expect(total).not.toHaveText("0 m");
   const first = (await total.textContent()) ?? "";
   if (touch) await finger("touchMove", -120);
-  else await page.mouse.move(x, y - 120, { steps: 6 });
+  else {
+    // Let go over the panel. The drag must end without another mouse move or a click on Add.
+    const end = await add.boundingBox();
+    if (!end) throw new Error("no Add point button");
+    await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 6 });
+  }
   await expect(total).not.toHaveText(first);
   if (touch) {
     await finger("touchEnd");
     await touch.detach();
-  } else await page.mouse.up();
+  } else {
+    await page.mouse.up();
+    const dragging = await page.evaluate(() =>
+      (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.dragPan.isActive(),
+    );
+    expect(dragging).toBe(false);
+  }
   await mapIdle(page);
   const covered = await page
     .locator(".measure-aim circle")
@@ -386,6 +408,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
     route.fulfill({ json: { picture: inTile } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
+  await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
   const dialog = page.getByRole("dialog", { name: "Street photos" });
   for (const [{ lngLat, author }, layer] of [
     [searched, "owm-street-pictures"],
@@ -652,10 +675,9 @@ async function checkMapButtons(page: Page, count: number) {
   }
 }
 
-test("short windows keep the map buttons clear of the categories", { tag: "@desktop" }, async ({
-  page,
-  devBuild,
-}) => {
+test("short windows keep the map buttons clear of the categories, legends and credits", {
+  tag: "@desktop",
+}, async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.setViewportSize({ width: 1024, height: 300 });
   await page.goto("/");
@@ -663,8 +685,20 @@ test("short windows keep the map buttons clear of the categories", { tag: "@desk
   await page.setViewportSize({ width: 854, height: 240 });
   await page.getByRole("button", { name: "Map layers" }).click();
   await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await page.getByRole("button", { name: "Weather warnings", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".air-legend")).toBeVisible();
+  // Both layers add credits even when there are no readings or warnings in view.
+  const credits = page.locator(".maplibregl-ctrl-attrib");
+  await expect(credits).toContainText("MeteoAlarm");
+  await credits.getByRole("link", { name: "sources" }).click({ trial: true });
+  await page.getByRole("button", { name: "Hide the legend: Air quality" }).click({ trial: true });
+  const scale = await page.locator(".maplibregl-ctrl-scale").boundingBox();
+  const legends = await page.locator(".layer-stack").boundingBox();
+  const attribution = await credits.boundingBox();
+  if (!scale || !legends || !attribution) throw new Error("Missing map scale, legends or credits");
+  expect(legends.y + legends.height).toBeLessThanOrEqual(scale.y);
+  expect(scale.y + scale.height).toBeLessThanOrEqual(attribution.y);
   await checkMapButtons(page, 6);
   // Below the sidebar breakpoint the phone layout keeps Layers and Locate.
   await page.setViewportSize({ width: 767, height: 300 });

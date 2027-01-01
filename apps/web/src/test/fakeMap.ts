@@ -186,10 +186,11 @@ export class FakeMap extends Evented {
     super();
     this.container = options.container;
     // as large as the map, or the app takes every pin for hidden and centres on it
-    Object.defineProperties(this.container, {
-      clientWidth: { configurable: true, get: () => this.width },
-      clientHeight: { configurable: true, get: () => this.height },
-    });
+    for (const el of [this.container, this.canvas])
+      Object.defineProperties(el, {
+        clientWidth: { configurable: true, get: () => this.width },
+        clientHeight: { configurable: true, get: () => this.height },
+      });
     const start = options.bounds
       ? this.cameraForBounds(options.bounds, options.fitBoundsOptions)
       : options;
@@ -283,6 +284,8 @@ export class FakeMap extends Evented {
   areTilesLoaded = () => true;
   isSourceLoaded = () => true;
   private source(id: string, spec: Any) {
+    // (the source loads again, whole)
+    const started = () => this.fire("sourcedataloading", { sourceId: id });
     const changed = () => queueMicrotask(() => this.fire("sourcedata", { sourceId: id }));
     const source = {
       ...spec,
@@ -314,10 +317,12 @@ export class FakeMap extends Evented {
       },
       setTiles(tiles: string[]) {
         source.tiles = tiles;
+        started();
         return source;
       },
       setUrl(url: string) {
         source.url = url;
+        started();
         return source;
       },
       async getClusterExpansionZoom() {
@@ -389,6 +394,11 @@ export class FakeMap extends Evented {
     if (filter) this.checkLayer(layer);
     return this;
   }
+  setLayerZoomRange(id: string, minzoom: number, maxzoom: number) {
+    const layer = this.getLayer(id);
+    if (layer) Object.assign(layer, { minzoom, maxzoom });
+    return this;
+  }
   getFilter = (id: string) => this.getLayer(id)?.filter;
   hasImage = (id: string) => this.images.has(id);
   addImage(id: string, image: Any) {
@@ -455,7 +465,10 @@ export class FakeMap extends Evented {
     return this;
   }
   private arrive(options: Any, data?: Any) {
-    if (options.center) this.center = LngLat.convert(options.center);
+    // MapLibre skips easing altogether for an instant move (including reduced motion).
+    if (this.animates && options.duration) options.easing?.(1);
+    if (options.center)
+      this.center = this.cameraUpdate?.().center ?? LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     const pitched = options.pitch !== undefined && options.pitch !== this.pitch;
@@ -510,6 +523,16 @@ export class FakeMap extends Evented {
   getBearing = () => this.bearing;
   getPitch = () => this.pitch;
   getPadding = () => this.padding;
+  private cameraUpdate: (() => { center?: LngLat }) | null = null;
+  setTransformCameraUpdate(update: typeof this.cameraUpdate) {
+    this.cameraUpdate = update;
+  }
+  /** Draw an intermediate frame of a move whose path the app supplies. */
+  cameraFrame(t: number) {
+    this.moves.at(-1)?.options.easing?.(t);
+    this.center = this.cameraUpdate?.().center ?? this.center;
+    this.fire("move");
+  }
   setPadding(padding: Any) {
     this.padding = padding;
     return this;
@@ -565,7 +588,7 @@ export class FakeMap extends Evented {
   _resizeInternal() {}
   resize() {
     const still = !this.isMoving();
-    if (still) this.fire("movestart");
+    if (still) this.fire("movestart").fire("move");
     this.fire("resize");
     if (still) this.fire("moveend");
     return this;

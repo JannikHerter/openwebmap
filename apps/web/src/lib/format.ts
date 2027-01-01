@@ -8,6 +8,13 @@ export function formatDecimal(n: number): string {
   return numberFmt.format(n);
 }
 
+const percentFmt = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 0 });
+
+/** 20 → "20%" / "20 %" depending on the language. */
+export function formatPercent(n: number): string {
+  return percentFmt.format(n / 100);
+}
+
 const priceFmt = new Intl.NumberFormat(locale, { style: "currency", currency: "EUR" });
 
 /** 1160 (cents) → "€11.60" / "11,60 €" depending on the language. */
@@ -102,6 +109,7 @@ export function formatDuration(seconds: number): string {
 }
 
 const TIME = { hour: HOUR, minute: "2-digit" } as const;
+const WEEKDAY = { weekday: "short" } as const;
 const DAY_TIME = { weekday: "short", day: "numeric", month: "short", ...TIME } as const;
 const DATE = { dateStyle: "short" } as const;
 const LONG_DATE = { weekday: "long", day: "numeric", month: "long" } as const;
@@ -125,6 +133,10 @@ function dateFormat(options: Intl.DateTimeFormatOptions, timeZone?: string): Int
 /** The time on the device's clock, or on the clock of a zone (`zoneAt`). */
 export function formatTime(date: Date | number, timeZone?: string): string {
   return dateFormat(TIME, timeZone).format(date);
+}
+
+export function formatWeekday(date: Date | number): string {
+  return dateFormat(WEEKDAY).format(date);
 }
 
 /** "Monday, November 12" / "Montag, 12. November", on the device's calendar or a zone's. */

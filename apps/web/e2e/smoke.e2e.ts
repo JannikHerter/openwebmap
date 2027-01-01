@@ -14,11 +14,9 @@ test.describe("homepage without JavaScript", () => {
   });
 });
 
-test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
-  page,
-  devBuild,
-  isMobile,
-}) => {
+test("the map downloads alongside the app and slow map code doesn't hold up search", {
+  tag: "@production",
+}, async ({ page, devBuild, isMobile }) => {
   test.skip(devBuild, "the production build splits the app and map into bundles");
   let releaseApp = () => {};
   const app = new Promise<void>((resolve) => {
@@ -34,7 +32,7 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   let cardRequested = false;
   let overviewRequested = false;
   page.on("request", (request) => {
-    if (/\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(request.url())) overviewRequested = true;
+    if (/\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(request.url())) overviewRequested = true;
     if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
     if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
   });
@@ -51,7 +49,8 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
   releaseApp();
   const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
-  await search.focus();
+  // Not `focus()`: on a desktop the box has the focus already, and waits for a click or a key.
+  await search.click();
   await expect.poll(() => cardRequested).toBe(true);
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
@@ -88,14 +87,16 @@ test("the first map still draws when the browser ends its startup worker", {
       page.evaluate(() =>
         performance
           .getEntriesByType("resource")
-          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(name)),
+          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(name)),
       ),
     )
     .toBe(true);
   if (devBuild) await mapIdle(page);
 });
 
-test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
+test("a shared place looks up its details while the card downloads", {
+  tag: "@production",
+}, async ({ page, devBuild }) => {
   test.skip(devBuild, "the dev build loads all views up front");
   let release = () => {};
   const card = new Promise<void>((resolve) => {
@@ -145,6 +146,13 @@ test("search finds a town and outlines it on the map until its card closes", {
     expect(await missing()).toEqual([]);
   }
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
+  // A contrast theme removes the background tint. The pointer can be over another option.
+  await page.emulateMedia({ forcedColors: "active" });
+  const other = page.getByRole("option", { selected: false }).first();
+  await other.hover();
+  await expect(other).toHaveCSS("outline-style", "dashed");
+  await expect(page.getByRole("option", { selected: true })).toHaveCSS("outline-style", "solid");
+  await page.emulateMedia({ forcedColors: "none" });
   await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();
   const card = page.getByRole("article", { name: /Gundremmingen/ });
   await expect(card).toBeVisible();
@@ -224,7 +232,12 @@ test("a nearby category lists places, also under a failed search", {
   await page.route("**/api/search/api?*", (route) => route.fulfill({ status: 502, body: "down" }));
   await page.goto("/#map=14/50.9375/6.9603");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Dom");
-  await expect(page.getByText("Search is not available right now.")).toBeVisible();
+  const error = page.getByText("Search is not available right now.");
+  await expect(error).toBeVisible();
+  // The light theme's red needs the list background even under the pointer.
+  const background = await error.evaluate((row) => getComputedStyle(row).backgroundColor);
+  await error.hover();
+  await expect(error).toHaveCSS("background-color", background);
   // must be clickable while the error is shown (no overlay on top of the chips)
   await page.getByRole("button", { name: "Restaurants" }).click({ timeout: 5_000 });
   await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 15_000 });
@@ -314,7 +327,7 @@ test("mobile: the place sheet lets the map finish zooming to the search result",
     .toBe(true);
 });
 
-test("mobile: a long route and the traffic toggle stay above the bottom sheet", {
+test("mobile: a long route, the traffic toggle and the map menu stay in reach with Directions open", {
   tag: "@phone",
 }, async ({ page, devBuild }) => {
   // the map starts in Berlin: the markers are only on the screen once it has fitted the route
@@ -353,6 +366,11 @@ test("mobile: a long route and the traffic toggle stay above the bottom sheet", 
     expect(await positions()).toEqual(all);
   }
   await toggle.click({ timeout: 5_000 });
+
+  // The last action can be inside the viewport but behind Directions.
+  await page.mouse.click(width / 2, (await sheetTop()) / 2, { button: "right" });
+  await page.getByRole("button", { name: "Report a map problem here" }).tap();
+  await expect(page.getByRole("dialog", { name: "Report a problem" })).toBeVisible();
 });
 
 test("mobile: search results cover the sheet below them (settings)", { tag: "@phone" }, async ({

@@ -83,6 +83,9 @@ struct PlaceJson<'a> {
     bbox: Option<[f64; 4]>,
     #[serde(borrow)]
     extra: Option<Extra<'a>>,
+    /// only in our own records (engine/tools/owm-places): a house along a line, see `on_line`
+    #[serde(default)]
+    on_line: bool,
     #[allow(dead_code)]
     geometry: Option<IgnoredAny>,
 }
@@ -309,10 +312,16 @@ pub struct Place {
     pub importance: f64,
     pub names: Names,
     pub housenumber: Option<String>,
+    /// a house that OSM has only as a number on a line: `osm` is the line, and all its houses have it
+    pub on_line: bool,
     /// street, locality, district, city, county, state (index = PARTS)
     pub parts: [Option<Names>; 6],
     /// further address names ("other", municipality, village …): searchable, not shown
     pub context: Vec<String>,
+    /// those of them that may name an area: a municipality typed counts in the ranking too ([`areas`])
+    pub areas: Vec<String>,
+    /// a boundary's `admin_level`
+    pub level: Option<u8>,
     pub postcode: Option<String>,
     /// lower case
     pub country: String,
@@ -333,8 +342,8 @@ pub enum Item {
 pub struct Config {
     /// languages of the names of every place (and of a country's own: `countries::languages`)
     pub languages: Vec<String>,
-    /// more languages for the names of towns, regions, countries and well-known places
-    /// ("Kopenhaga", "Viyana"): what people look up in another country
+    /// more languages for the names of towns, villages, regions, countries and well-known
+    /// places ("Kopenhaga", "Viyana"): what people look up in another country
     pub place_languages: Vec<String>,
     pub extra_tags: HashSet<String>,
 }
@@ -418,7 +427,35 @@ fn make_names<'a>(src: &Texts, languages: impl Iterator<Item = &'a String>) -> N
     names
 }
 
-/// Adds the Latin spelling of a name in Greek, Cyrillic or Georgian letters, as `latn`: a name
+/// Adds a place's `short_name` ("KaDeWe") and `official_name` ("Freistaat Bayern") as names of
+/// their own kind, `short` and `official`: it is found by them, but never shown with them
+/// (`search::localized`). Photon's dumps have these tags in `extra`, not beside the names. Each
+/// is a `;` list of all values, also in the given languages, without what is another name of the
+/// place already (or an airport's code, which has rules of its own).
+fn add_short_and_official(names: &mut Names, src: Option<&Texts>, extra: &Extra, languages: &[&String]) {
+    // (nothing to show it by)
+    if names.is_empty() {
+        return;
+    }
+    for (field, tag) in [("short", "short_name"), ("official", "official_name")] {
+        let text = |key: &str| extra.text(key).or_else(|| src?.get(key));
+        let translated = languages.iter().filter_map(|l| text(&format!("{tag}:{l}")));
+        let mut values = text(tag).into_iter().chain(translated).flat_map(|v| v.split(';')).peekable();
+        // (most places have neither)
+        if values.peek().is_none() {
+            continue;
+        }
+        let mut seen: HashSet<String> =
+            names.values().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
+        seen.insert(String::new());
+        let new: Vec<&str> = values.map(str::trim).filter(|v| seen.insert(text::norm_phrase(v))).collect();
+        if !new.is_empty() {
+            names.insert(field.into(), new.join(";"));
+        }
+    }
+}
+
+/// Adds the Latin spelling of a name in Greek, Cyrillic, Georgian or Armenian letters, as `latn`: a name
 /// to find the place by (never shown: no language of its own, `search::localized`).
 fn add_latin(names: &mut Names, own: Option<&str>, cc: &str) {
     let Some(latin) = names.get("default").and_then(|n| translit::latin(n, cc)) else { return };
@@ -442,11 +479,24 @@ fn line_type(line: &str) -> &str {
     }
 }
 
+/// The records of a line of the dump are one object's. A building with three numbers has them all in one place; if they
+/// are apart, it is a line of house numbers (`addr:interpolation`). Our own records say so. In Photon's dumps a line with
+/// a single house can't be told from a building, so that house keeps the line's id.
+fn on_line(records: &[PlaceJson]) -> bool {
+    records.iter().any(|r| r.on_line)
+        || records.iter().all(|r| r.housenumber.is_some()) && records.iter().any(|r| r.centroid != records[0].centroid)
+}
+
 pub fn parse_line(line: &str, cfg: &Config) -> Result<Vec<Item>, serde_json::Error> {
     match line_type(line) {
         "Place" => {
             let l: PlaceLine = serde_json::from_str(line)?;
-            Ok(l.content.0.into_iter().map(|d| Item::Place(Box::new(convert(d, cfg)))).collect())
+            let on_line = on_line(&l.content.0);
+            Ok(l.content
+                .0
+                .into_iter()
+                .map(|d| Item::Place(Box::new(Place { on_line, ..convert(d, cfg) })))
+                .collect())
         }
         "CountryInfo" => {
             let l: CountryLine = serde_json::from_str(line)?;
@@ -553,6 +603,23 @@ fn translations_of_another_street(street: &str, translations: &[String], other: 
     })
 }
 
+/// The names of an address's context that may be areas its locality, district and city don't say: the
+/// municipality "Seraing" of a house whose city is its village Ougrée. (A county or state may be
+/// called like the municipality: Antwerpen.) There are regions' codes ("BE-WAL") and other streets'
+/// names among them too (`translations_of_another_street`): the build keeps a municipality's.
+fn areas(others: &[String], parts: &[Names; 6]) -> Vec<String> {
+    let said: HashSet<String> =
+        parts[1..4].iter().flat_map(|p| p.values()).map(|n| text::norm_phrase(n)).collect();
+    let mut out: Vec<String> = others
+        .iter()
+        .filter(|n| n.chars().any(char::is_alphabetic) && !said.contains(&text::norm_phrase(n)))
+        .cloned()
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// What a building is when it is more than a building: its `historic` or `healthcare` tag, or
 /// `tourism=attraction`. Nominatim counts these and `building` as equal "fallback" main tags
 /// (presets.lua), and the dump keeps one class per object, which is often the building's: of
@@ -580,7 +647,12 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
     let kind = object_kind(d.address_type.as_deref(), d.rank_address);
     let country = d.country_code.map(|c| c.to_lowercase()).unwrap_or_default();
     let own = countries::languages(&country);
-    let known = importance >= KNOWN_IMPORTANCE || matches!(kind, "city" | "county" | "state" | "country");
+    // (a village that belongs to a town is a "district", as are the quarters of a city, which stay out)
+    let settlement = d.osm_key.as_ref().is_some_and(|k| k.0 == "place")
+        && d.osm_value.as_ref().is_some_and(|v| matches!(&*v.0, "city" | "town" | "village"));
+    let known = importance >= KNOWN_IMPORTANCE
+        || settlement
+        || matches!(kind, "city" | "county" | "state" | "country");
     let more: &[String] = if known { &cfg.place_languages } else { &[] };
     let mut p = Place {
         osm: match (&d.object_type, d.object_id) {
@@ -676,6 +748,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 // ContextMap.addNameFromPrefix: default and configured languages only
                 if lang.is_none_or(|l| cfg.languages.iter().chain(own).any(|x| x == l)) {
                     p.context.push(value.to_string());
+                    if base == "other" {
+                        p.areas.push(value.to_string());
+                    }
                 }
             }
         }
@@ -695,9 +770,16 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         }
         let latin: Vec<String> = p.context.iter().filter_map(|n| translit::latin(n, &p.country)).collect();
         p.context.extend(latin);
-        for (i, mut names) in parts.into_iter().enumerate() {
+        for names in &mut parts {
+            add_latin(names, None, &p.country);
+        }
+        // (not kept where the build wouldn't know a municipality)
+        p.areas = match countries::municipality(&p.country) {
+            Some(_) => areas(&p.areas, &parts),
+            None => Vec::new(),
+        };
+        for (i, names) in parts.into_iter().enumerate() {
             if !names.is_empty() {
-                add_latin(&mut names, None, &p.country);
                 p.parts[i] = Some(names);
             }
         }
@@ -705,6 +787,9 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
         p.context.dedup();
     }
     if let Some(extra) = d.extra {
+        if p.osm.starts_with('R') && matches!(p.key.as_str(), "boundary" | "place") {
+            p.level = extra.text("admin_level").and_then(|l| l.trim().parse().ok());
+        }
         // (an unnamed one stays a house number of its address; a station building stays what
         // the apps group a station's stops and venues by)
         if p.key == "building"
@@ -734,8 +819,11 @@ fn convert(d: PlaceJson, cfg: &Config) -> Place {
                 }
             }
         }
+        let languages: Vec<&String> = cfg.languages.iter().chain(own).collect();
+        add_short_and_official(&mut p.names, d.name.as_ref(), &extra, &languages);
+        let facility = crate::facilities::id(&p.osm, &p.key, &p.value).is_some();
         for (k, v) in extra.0 {
-            if cfg.extra_tags.contains(&*k) {
+            if cfg.extra_tags.contains(&*k) || (facility && crate::facilities::access_tag(&k)) {
                 let s = match v {
                     ExtraValue::Text(s) => s.into_owned(),
                     ExtraValue::Other(Value::Null) => continue,
@@ -761,6 +849,32 @@ mod tests {
     }
 
     #[test]
+    fn short_and_official_names() {
+        let names = |name: &str, key: &str, extra: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"W","object_id":1,"osm_key":"{key}","osm_value":"aerodrome","name":{{{name}}},"country_code":"it","centroid":[1,1],"extra":{{{extra}}}}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!() };
+            (p.names.get("short").cloned(), p.names.get("official").cloned())
+        };
+        let some = |s: &str| Some(s.to_string());
+        // Photon's dumps have them beside the other tags
+        let kdw = r#""name":"Kaufhaus des Westens""#;
+        assert_eq!(names(kdw, "shop", r#""short_name":"KaDeWe""#), (some("KaDeWe"), None));
+        // … beside the names they count as well
+        let both = r#""name":"Bayern","short_name":"BY","official_name":"Freistaat Bayern""#;
+        assert_eq!(names(both, "place", ""), (some("BY"), some("Freistaat Bayern")));
+        // lists and languages (the index's, the country's others), each name once and none the place has
+        let extra = r#""short_name":"A; b;","short_name:fr":"B","short_name:sl":"C","short_name:hsb":"D","official_name":"kaufhaus des westens""#;
+        assert_eq!(names(kdw, "shop", extra), (some("A;b;C"), None));
+        // no names to be shown by: no name
+        assert_eq!(names("", "shop", r#""short_name":"KaDeWe""#), (None, None));
+        // an airport's code stays only that
+        let codes = r#""iata":"FCO","short_name":"FCO""#;
+        assert_eq!(names(r#""name":"Fiumicino""#, "aeroway", codes), (None, None));
+    }
+
+    #[test]
     fn parses_a_place() {
         let line = r#"{"type":"Place","content":[{"place_id":1,"object_type":"N","object_id":42,"osm_key":"amenity","osm_value":"cafe","categories":["osm.amenity.cafe"],"address_type":"other","importance":0.1,"name":{"name":"Café Krone","name:de":"Café Krone","name:ru":"Кафе","alt_name":"Krone"},"housenumber":"5a","address":{"street":"Hauptstraße","city":"Köln","city:fr":"Cologne","city:ru":"Кёльн","other":["DE-NW","Innenstadt"],"suburb":"Altstadt-Nord"},"postcode":"50667","country_code":"de","centroid":[6.95,50.94],"bbox":[6.95,50.94,6.95,50.94],"extra":{"wikidata":"Q1","opening_hours":"Mo-Fr 08:00-18:00","fixme":"x"},"geometry":{"type":"Point","coordinates":[6.95,50.94]}}]}"#;
         let items = parse_line(line, &cfg()).unwrap();
@@ -780,6 +894,37 @@ mod tests {
         assert_eq!(p.extra.len(), 2);
         assert!(p.extent.is_none());
         assert_eq!(p.country, "de");
+    }
+
+    #[test]
+    fn the_areas_an_address_names_besides_its_parts() {
+        let areas = |cc: &str, address: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"building","osm_value":"yes","categories":[],"address_type":"house","housenumber":"84","address":{{{address}}},"country_code":"{cc}","centroid":[5.6,50.4]}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
+            p.areas
+        };
+        // not what the city says already, nor a number
+        assert_eq!(areas("be", r#""city":"Ougrée","other":["Seraing","Ougrée","5"]"#), ["Seraing"]);
+        // the county may have the municipality's name
+        assert_eq!(areas("be", r#""city":"Borgerhout","county":"Antwerpen","other":["Antwerpen"]"#), ["Antwerpen"]);
+        // a country whose municipalities countries.json doesn't know
+        assert!(areas("gr", r#""city":"Βαρνάβας","other":["Μαραθώνας"]"#).is_empty());
+    }
+
+    #[test]
+    fn a_village_of_a_town_keeps_its_names_in_more_languages() {
+        let polish = |key: &str, value: &str, kind: &str| {
+            let line = format!(
+                r#"{{"type":"Place","content":[{{"object_type":"N","object_id":1,"osm_key":"{key}","osm_value":"{value}","categories":[],"address_type":"{kind}","name":{{"name":"Harzé","name:pl":"Harze"}},"country_code":"be","centroid":[5.6,50.4]}}]}}"#
+            );
+            let Item::Place(p) = parse_line(&line, &cfg()).unwrap().remove(0) else { panic!("no place") };
+            p.names.contains_key("pl")
+        };
+        assert!(polish("place", "village", "district") && polish("place", "town", "district"));
+        assert!(!polish("place", "suburb", "district"));
+        assert!(!polish("place", "hamlet", "locality") && !polish("shop", "bakery", "house"));
     }
 
     /// The street names of an address line of the dump, and whether its context has `name`.

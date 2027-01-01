@@ -10,7 +10,8 @@
 //! Everything from the root on is one read; the manifest says where it starts, a program with
 //! the whole file finds it through the trailer. The root holds the CRC of every directory page
 //! and those hold the CRC of every block: a pack is checked as it is read, and two packs with
-//! the same root are the same.
+//! the same root are the same. (Blocks without a directory hold their own, see below: only
+//! `Built::id` covers them too, so a file must never change under its name.)
 //!
 //! A section's blocks are numbered 0..n (`Kind::Dense`) or have u64 keys in ascending order
 //! (`Kind::Keyed`, map cells for example). A directory is a row of pages of [`PAGE`] entries, the
@@ -24,9 +25,17 @@
 //! ```
 //!
 //! Two kinds have no directory, which saves the round trip that loads its page:
+<<<<<<< HEAD
 //! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
 //! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
 //!   the CRC of the rest, exclusive-or their number.
+=======
+//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length)
+//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number
+//!
+//! Their blocks start with the CRC of the rest, mixed with their place in the file. It isn't in the
+//! links: a reader loads many of them for each one it follows, and a CRC doesn't get smaller.
+>>>>>>> t3/search-small-tables
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
@@ -56,6 +65,9 @@ pub(crate) const MAX_BLOCK: usize = 64 << 20;
 pub enum Codec {
     Raw = 0,
     Deflate = 1,
+    /// Only in packs on top of others: whole blocks, or patches against the block with the same section and key
+    /// in the lowest pack (`patch.rs`). Never against another patch, so a reader needs one old block at most.
+    Patch = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,8 +222,13 @@ impl Section {
 pub struct Link {
     /// from the section's first block
     pub at: u64,
+<<<<<<< HEAD
     pub len: u32,
     pub crc: u32,
+=======
+    /// stored bytes, with the CRC they start with
+    pub len: u32,
+>>>>>>> t3/search-small-tables
 }
 
 /// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the
@@ -298,6 +315,7 @@ impl Root {
             let codec = match r.u8()? {
                 0 => Codec::Raw,
                 1 => Codec::Deflate,
+                2 => Codec::Patch,
                 _ => return None,
             };
             let kind = match r.u8()? {
@@ -307,6 +325,10 @@ impl Root {
                 3 => Kind::Sheets,
                 _ => return None,
             };
+            // (a patch is found by the key it shares with the old block)
+            if codec == Codec::Patch && kind.entry() == 0 {
+                return None;
+            }
             let count = r.count()?;
             let start = r.varint()?;
             let mut offset = start;

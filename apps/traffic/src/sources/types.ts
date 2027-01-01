@@ -49,10 +49,14 @@ export interface SourceSnapshot {
   matchedCount: number;
   /** Ids of routing-relevant items that could not be matched (see SourceStatus). */
   unmatched: string[];
+  /** The newest time in the data (epoch ms), if the publisher keeps it up to date. */
+  dataAt?: number;
 }
 
 export interface SourceContext {
   userAgent: string;
+  /** Omit for an in-memory replay. */
+  stateDir?: string;
   matcher: Matcher;
   log: (msg: string) => void;
   now: () => number;
@@ -70,6 +74,8 @@ export type SourceInfo = Omit<
 >;
 
 export interface TrafficSource {
+  /** Display only. Every notice has one explicit time window, even between daily polls. */
+  timedNotices?: true;
   /** Only polled when `TRAFFIC_SOURCES` names it (its licence isn't confirmed), see `enabled.ts`. */
   optIn?: true;
   info: SourceInfo;

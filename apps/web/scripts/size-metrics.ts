@@ -88,6 +88,7 @@ export function webMetrics(dist: string): Metrics {
   const sum = (files: string[]) => files.reduce((n, f) => n + sentBytes(dist, f, cache), 0);
   const initial = pageFiles(dist, "index.html");
   return {
+    "web.initial.page": sentBytes(dist, "index.html", cache),
     "web.initial.js": sum(initial.filter((f) => !f.endsWith(".css"))),
     "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
     "web.initial.files": initial.length,
@@ -102,7 +103,7 @@ export function styleMetrics(): Metrics {
     dark: false,
     base: "map",
     terrain: false,
-    terrain3d: false,
+    tilted: false,
     origin: "https://owm.test",
     // not the machine's language
     lang: "en",

@@ -60,7 +60,8 @@ class AreaSearch(
             }
         }
         if (hits.isEmpty()) return regional
-        val indexed = if (regional.ok) lenientJson.decodeFromString<PhotonResponse>(regional.body).features else emptyList()
+        val found = if (regional.ok) lenientJson.decodeFromString<PhotonResponse>(regional.body) else null
+        val indexed = found?.features.orEmpty()
         val labels = hits.sortedWith(
             compareByDescending<MapLabel> { it.words == words }
                 // A station before a hotel whose longer name includes the station.
@@ -68,10 +69,11 @@ class AreaSearch(
                 .thenBy { it.kind in STOP_PARTS }
                 .thenByDescending { it.kind == "pedestrian" }
                 .thenBy { it.distance(near) },
-        ).distinctBy { it.words }.filterNot { hit ->
+        ).distinctBy { it.localWords }.filterNot { hit ->
             indexed.any { f ->
                 val (x, y) = f.geometry.coordinates
-                hit.name.equals(f.properties.name, ignoreCase = true) && hit.distance(LngLat(x, y)) < 500
+                (hit.name.equals(f.properties.name, ignoreCase = true) ||
+                    hit.name.equals(f.properties.local_name, ignoreCase = true)) && hit.distance(LngLat(x, y)) < 500
             }
         }
         if (labels.isEmpty()) return regional
@@ -96,7 +98,8 @@ class AreaSearch(
             }
             local + points.first() + far + points.drop(1)
         } else indexed + points
-        return HttpResponse(200, lenientJson.encodeToString(PhotonResponse(features.take(limit))), local = true)
+        val answer = PhotonResponse(features.take(limit), kind_word = found?.kind_word)
+        return HttpResponse(200, lenientJson.encodeToString(answer), local = true)
     }
 
     private suspend fun find(area: OfflineRegion, map: PmTilesReader, words: List<String>, near: LngLat?): List<MapLabel> {

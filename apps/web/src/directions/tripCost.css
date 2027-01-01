@@ -1,0 +1,5 @@
+/* the padding makes it easier to hit, not the line higher */
+.trip-cost.link-button {
+  margin-block: -6px;
+  text-align: start;
+}

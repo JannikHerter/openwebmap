@@ -12,7 +12,11 @@
 //! stored next to the blocks. No IO: the host brings the bytes of a block.
 
 /// Of the bytes in all sections, as a pack notes it per section: a reader that knows another one can't read them.
+<<<<<<< HEAD
 pub const VERSION: u16 = 2;
+=======
+pub const VERSION: u16 = 3;
+>>>>>>> t3/search-small-tables
 
 pub mod angles;
 pub mod block;

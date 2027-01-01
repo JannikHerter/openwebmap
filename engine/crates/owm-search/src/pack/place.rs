@@ -13,8 +13,15 @@ use std::sync::{Arc, OnceLock};
 
 use owm_store::Reader;
 
+<<<<<<< HEAD
 use super::houses::IN_SHEET;
 use crate::model::{self, Doc, Info, Names};
+=======
+use super::TEXT;
+use super::houses::IN_SHEET;
+use crate::model::{self, Doc, Info, Names};
+use crate::sort::sort;
+>>>>>>> t3/search-small-tables
 use crate::text;
 
 /// Coordinates are stored in steps of 1e-6° (11 cm), the ranking counts in 1e-7°.
@@ -31,6 +38,11 @@ pub(crate) const HAS_POINTS: u8 = 16;
 pub(crate) const HAS_HOUSES: u8 = 32;
 /// Stands in an area under its rarest word: the copy that is found by its id.
 pub(crate) const PRIMARY: u8 = 64;
+<<<<<<< HEAD
+=======
+/// Has more tags than stand here: in its area's `details`.
+pub(crate) const HAS_DETAILS: u8 = 128;
+>>>>>>> t3/search-small-tables
 
 /// The addresses that the places of a block or an area share. A search loads thousands and shows
 /// ten, so words and lists of names are made when somebody asks.
@@ -52,13 +64,26 @@ const ASKED: usize = 16;
 #[derive(Debug, Default)]
 struct PartOf {
     names: Keyed,
+<<<<<<< HEAD
+=======
+    /// further words of addresses, folded by the writer (a second time could change them: "Zoeendaal",
+    /// "zoendaal", "zondaal")
+    folded: bool,
+>>>>>>> t3/search-small-tables
     /// as `text::words` makes them
     words: OnceCell<Vec<String>>,
 }
 
 impl PartOf {
     fn words(&self) -> &[String] {
+<<<<<<< HEAD
         self.words.get_or_init(|| words_of(&self.names))
+=======
+        self.words.get_or_init(|| match self.folded {
+            true => self.names.iter().flat_map(|(_, n)| text::words_folded(n, true)).collect(),
+            false => words_of(&self.names),
+        })
+>>>>>>> t3/search-small-tables
     }
 }
 
@@ -74,9 +99,42 @@ struct Address {
 }
 
 /// Names by the number of their key in `Shared`.
+<<<<<<< HEAD
 type Keyed = Vec<(u32, String)>;
 
 impl Addresses {
+=======
+pub(crate) type Keyed = Vec<(u32, String)>;
+
+/// Bytes that names take in memory, about, with their words when somebody asks for those: each has a
+/// string, and most are longer than the space that is left for one letter here.
+pub(crate) fn names_memory(names: &Keyed) -> usize {
+    names.iter().map(|(_, n)| size_of::<(u32, String)>() + 8 * n.len()).sum()
+}
+
+/// The same of a list of words, or other texts.
+pub fn texts_memory(list: &[String]) -> usize {
+    list.iter().map(|t| size_of::<String>() + t.len()).sum()
+}
+
+/// … of the places of a block, with their two lists and the table by id, without their addresses.
+pub fn places_memory(places: &[Rc<Place>]) -> usize {
+    places.iter().map(|p| 64 + p.memory()).sum()
+}
+
+/// … and their addresses, if no other block has these.
+pub fn addresses_memory(places: &[Rc<Place>]) -> usize {
+    places.first().map_or(0, |p| p.table.memory())
+}
+
+impl Addresses {
+    /// Bytes it takes in memory, about, also for the words asked for.
+    pub fn memory(&self) -> usize {
+        let parts = self.parts.iter().map(|p| size_of::<PartOf>() + names_memory(&p.names));
+        parts.chain(self.list.iter().map(|a| size_of::<Address>() + ASKED + 8 * a.postcode.len())).sum()
+    }
+
+>>>>>>> t3/search-small-tables
     fn part(&self, i: u32) -> Option<&PartOf> {
         self.parts.get((i as usize).checked_sub(1)?)
     }
@@ -164,6 +222,11 @@ pub struct Place {
     pub doc: Doc,
     /// `Info.h`: its first house and how many
     pub houses: Option<(u64, u32)>,
+<<<<<<< HEAD
+=======
+    /// it has tags that don't stand here (`details.rs`)
+    pub has_details: bool,
+>>>>>>> t3/search-small-tables
     names: Keyed,
     street: Option<Keyed>,
     number: Option<String>,
@@ -183,6 +246,26 @@ struct Words {
 }
 
 impl Place {
+<<<<<<< HEAD
+=======
+    /// Bytes it takes in memory, about, without its addresses.
+    pub fn memory(&self) -> usize {
+        size_of::<Place>()
+            + names_memory(&self.names)
+            + self.number.as_ref().map_or(0, String::len)
+            + self.street.as_ref().map_or(0, names_memory)
+            // (nobody asks for the words of these)
+            + self.extra.iter().map(|(_, v)| size_of::<(u32, String)>() + v.len()).sum::<usize>()
+            + self.points.len() * size_of::<[f32; 2]>()
+    }
+
+    /// Its address is in this table.
+    #[cfg(feature = "write")]
+    pub(super) fn is_with(&self, table: &Rc<Addresses>) -> bool {
+        Rc::ptr_eq(&self.table, table)
+    }
+
+>>>>>>> t3/search-small-tables
     fn words(&self) -> &Words {
         self.words.get_or_init(|| Words {
             name: words_of(&self.names),
@@ -206,22 +289,44 @@ impl Place {
 
     /// The word is within `max` edits a word of its address.
     pub fn addressed_about(&self, word: &str, max: u8) -> bool {
+<<<<<<< HEAD
+=======
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
+>>>>>>> t3/search-small-tables
         let fits = |w: &String| about(word, w, max, false).is_some();
         self.words().street.iter().any(fits) || self.table.has(self.address, &fits)
     }
 
+<<<<<<< HEAD
     /// A word of its address is this one, or starts with it.
     pub fn addressed(&self, word: &str, prefix: bool) -> bool {
+=======
+    /// A word of its address is this one, or starts with it. (One without a name and a number is shown
+    /// with its address, but no word finds it.)
+    pub fn addressed(&self, word: &str, prefix: bool) -> bool {
+        if self.doc.flags & model::F_CATEGORY_ONLY != 0 {
+            return false;
+        }
+>>>>>>> t3/search-small-tables
         let fits = |w: &String| w == word || prefix && w.starts_with(word);
         self.words().street.iter().any(fits) || self.table.is_in(self.address, word, prefix)
     }
 
+<<<<<<< HEAD
     /// Everything about it, as the server's index has it. `None` if the pack is damaged.
     pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
         let (k, v) = shared.kv(self.doc.kv)?;
         let names = |list: &Keyed, keys: &[String]| -> Option<Names> {
             list.iter().map(|(k, n)| Some((keys.get(*k as usize)?.clone(), n.clone()))).collect()
         };
+=======
+    /// Everything about it, as the server's index has it, but for the tags that stand elsewhere
+    /// (`has_details`). `None` if the pack is damaged.
+    pub fn info(&self, shared: &Shared, parts: &mut Parts) -> Option<Info> {
+        let (k, v) = shared.kv(self.doc.kv)?;
+>>>>>>> t3/search-small-tables
         let address = self.table.list.get(self.address as usize)?;
         let mut a = [0; 5];
         let mut terms = shared.country_terms.get(address.country as usize)?.clone();
@@ -231,6 +336,14 @@ impl Place {
                 terms.extend(p.names.iter().map(|(_, n)| text::norm_phrase(n)));
             }
         }
+<<<<<<< HEAD
+=======
+        // (as in the server's `terms.bin`)
+        sort(&mut terms);
+        terms.dedup();
+        let further = self.table.part(address.parts[5]).and_then(|p| p.names.first());
+        terms.extend(further.iter().flat_map(|(_, n)| n.split('\n').skip(1)).map(str::to_string));
+>>>>>>> t3/search-small-tables
         let postcode = Some(address.postcode.clone()).filter(|p| !p.is_empty());
         Some(Info {
             n: names(&self.names, &shared.name_keys)?,
@@ -294,6 +407,11 @@ pub struct Shared {
     pub name_keys: Vec<String>,
     /// the keys of `Info.x`, as short
     pub extra_keys: Vec<String>,
+<<<<<<< HEAD
+=======
+    /// so many of them, the first ones, stand with the place, the others in `details.rs`
+    pub own_keys: usize,
+>>>>>>> t3/search-small-tables
     /// "key=value", those that many places have
     pub kv: Vec<String>,
     pub rare: Rare,
@@ -354,7 +472,11 @@ pub(crate) fn string(r: &mut Reader) -> Option<String> {
 
 /// Memory that the strings of one block may take which repeat another one or its beginning: a
 /// damaged block could do that with a long one for a byte or two each time. (A good one's take about
+<<<<<<< HEAD
 /// ten times its bytes. The shelf counts bytes, so all that it keeps has a limit too.)
+=======
+/// ten times its bytes. What it takes in the end is counted: `memory`.)
+>>>>>>> t3/search-small-tables
 pub(crate) fn room(bytes: usize) -> usize {
     bytes.saturating_mul(64).min(16 << 20)
 }
@@ -373,17 +495,28 @@ pub(crate) fn string_after(r: &mut Reader, last: &str, room: &mut usize) -> Opti
     Some(s)
 }
 
+<<<<<<< HEAD
 pub(crate) fn names(r: &mut Reader, keys: &[String]) -> Option<Names> {
     let mut out = Names::new();
     for _ in 0..r.count()? {
         let k = keys.get(r.count()?)?.clone();
         out.insert(k, string(r)?);
+=======
+pub(crate) fn names(list: &Keyed, keys: &[String]) -> Option<Names> {
+    let mut out = Names::new();
+    for (k, n) in list {
+        out.insert(keys.get(*k as usize)?.clone(), n.clone());
+>>>>>>> t3/search-small-tables
     }
     Some(out)
 }
 
 /// Names with their keys' numbers; `keys`: how many there are.
+<<<<<<< HEAD
 fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+=======
+pub(crate) fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
+>>>>>>> t3/search-small-tables
     let mut out = Vec::new();
     for _ in 0..r.count()? {
         let k = r.count()?;
@@ -399,7 +532,11 @@ fn keyed(r: &mut Reader, keys: usize) -> Option<Keyed> {
 pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
     let mut out = Addresses { country_words: shared.country_words.clone(), ..Addresses::default() };
     for _ in 0..r.count()? {
+<<<<<<< HEAD
         out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, words: OnceCell::new() });
+=======
+        out.parts.push(PartOf { names: keyed(r, shared.name_keys.len())?, ..PartOf::default() });
+>>>>>>> t3/search-small-tables
     }
     for _ in 0..r.count()? {
         let country = r.count()?.try_into().ok()?;
@@ -410,6 +547,12 @@ pub fn addresses(r: &mut Reader, shared: &Shared) -> Option<Rc<Addresses>> {
                 return None;
             }
         }
+<<<<<<< HEAD
+=======
+        if let Some(further) = (parts[5] as usize).checked_sub(1) {
+            out.parts[further].folded = true;
+        }
+>>>>>>> t3/search-small-tables
         out.list.push(Address { parts, postcode: string(r)?, country, ..Address::default() });
     }
     Some(Rc::new(out))
@@ -440,6 +583,10 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     let has = r.take(n)?;
     let kinds = r.take(n)?;
+<<<<<<< HEAD
+=======
+    let marks = r.take(n)?;
+>>>>>>> t3/search-small-tables
     let mut columns = |n: usize| -> Option<Vec<u32>> {
         (0..n).map(|_| r.varint().and_then(|v| v.try_into().ok())).collect()
     };
@@ -463,7 +610,11 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
             kv: kv[i],
             country,
             kind: kinds[i] & 15,
+<<<<<<< HEAD
             flags: kinds[i] >> 4,
+=======
+            flags: kinds[i] >> 4 | marks[i] << 4,
+>>>>>>> t3/search-small-tables
         };
         let id = first_id.checked_add(ids[i])?;
         let primary = has[i] & PRIMARY != 0;
@@ -472,6 +623,10 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
             primary,
             doc,
             houses: None,
+<<<<<<< HEAD
+=======
+            has_details: has[i] & HAS_DETAILS != 0,
+>>>>>>> t3/search-small-tables
             names: Vec::new(),
             street: None,
             number: None,
@@ -486,7 +641,13 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
     }
     // (the number after the last one says that it stands here)
     for p in out.iter_mut().filter(|p| p.doc.kv as usize == shared.kv.len()) {
+<<<<<<< HEAD
         p.doc.kv += shared.rare.number(&string(r)?)?;
+=======
+        // (they stay as long as the pack is open: a search that ends doesn't free them)
+        let kv = string(r).filter(|kv| kv.len() <= TEXT)?;
+        p.doc.kv += shared.rare.number(&kv)?;
+>>>>>>> t3/search-small-tables
     }
     for p in &mut out {
         p.names = keyed(r, shared.name_keys.len())?;
@@ -504,7 +665,11 @@ pub fn places(r: &mut Reader, shared: &Shared, first_id: u32, table: &Rc<Address
         }
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTRA != 0) {
+<<<<<<< HEAD
         p.extra = keyed(r, shared.extra_keys.len())?;
+=======
+        p.extra = keyed(r, shared.own_keys)?;
+>>>>>>> t3/search-small-tables
     }
     for (p, _) in out.iter_mut().zip(has).filter(|(_, h)| *h & HAS_EXTENT != 0) {
         let mut e = [0.0; 4];
@@ -553,6 +718,24 @@ pub mod write {
         /// further words that the place is found by and that no answer shows, with spaces
         /// between them
         pub more: String,
+<<<<<<< HEAD
+=======
+        /// the towns it names besides its parts (a village's municipality): folded, in the order in which
+        /// the ranking takes them out of the query. No answer shows them either.
+        pub around: Vec<String>,
+    }
+
+    impl FullAddress {
+        /// `more` and `around` as they stand in the table of parts: a line each.
+        pub fn further(&self) -> String {
+            let mut out = self.more.clone();
+            for town in &self.around {
+                out.push('\n');
+                out.push_str(town);
+            }
+            out
+        }
+>>>>>>> t3/search-small-tables
     }
 
     /// A string without what it begins with like `last`.
@@ -578,6 +761,26 @@ pub mod write {
         }
     }
 
+<<<<<<< HEAD
+=======
+    /// Those of a place's tags whose keys have one of these numbers in `Shared::extra_keys`.
+    pub fn put_tags(out: &mut Vec<u8>, tags: &Names, shared: &Shared, own: bool) {
+        let numbered = |(k, v)| Some((shared.extra_keys.iter().position(|x| x == k)?, v));
+        let some = || tags.iter().filter_map(numbered).filter(|(i, _)| (*i < shared.own_keys) == own);
+        put_varint(out, some().count() as u64);
+        for (i, v) in some() {
+            put_varint(out, i as u64);
+            put_string(out, v);
+        }
+    }
+
+    /// Whether a place has tags that stand with it, or (`own`: false) in its area's details.
+    pub fn has_tags(p: &Source, shared: &Shared, own: bool) -> bool {
+        let (first, others) = shared.extra_keys.split_at(shared.own_keys);
+        (if own { first } else { others }).iter().any(|k| p.info.x.contains_key(k))
+    }
+
+>>>>>>> t3/search-small-tables
     /// Collects the addresses of a block or an area.
     #[derive(Default)]
     pub struct Table {
@@ -594,7 +797,12 @@ pub mod write {
             }
             let mut parts = [0; 6];
             // (any key does: `info` leaves these out)
+<<<<<<< HEAD
             let more = Names::from_iter((!a.more.is_empty()).then(|| ("default".into(), a.more.clone())));
+=======
+            let more = Some(a.further()).filter(|s| !s.is_empty());
+            let more = Names::from_iter(more.map(|s| ("default".into(), s)));
+>>>>>>> t3/search-small-tables
             for (i, p) in a.parts.iter().chain([&more]).enumerate().filter(|(_, p)| !p.is_empty()) {
                 parts[i] = *self.part_ids.entry(p.clone()).or_insert_with(|| {
                     self.parts.push(p.clone());
@@ -628,13 +836,23 @@ pub mod write {
     }
 
     /// Writes places: (id after `first_id`, primary, the place). `address` gives the number of
+<<<<<<< HEAD
     /// an address in the table the reader will have.
+=======
+    /// an address in the table the reader will have. Says where columns of another kind begin, for
+    /// `PackWriter::packed_columns`.
+>>>>>>> t3/search-small-tables
     pub fn put_places(
         out: &mut Vec<u8>,
         shared: &Shared,
         places: &[(u32, bool, &Source)],
         mut address: impl FnMut(&FullAddress) -> usize,
+<<<<<<< HEAD
     ) {
+=======
+    ) -> Vec<usize> {
+        let mut borders = Vec::new();
+>>>>>>> t3/search-small-tables
         let all = || places.iter().map(|p| p.2);
         put_varint(out, places.len() as u64);
         for (_, primary, p) in places {
@@ -642,7 +860,12 @@ pub mod write {
             for (bit, there) in [
                 (HAS_STREET, p.info.s.is_some()),
                 (HAS_NUMBER, p.info.hn.is_some()),
+<<<<<<< HEAD
                 (HAS_EXTRA, !p.info.x.is_empty()),
+=======
+                (HAS_EXTRA, has_tags(p, shared, true)),
+                (HAS_DETAILS, has_tags(p, shared, false)),
+>>>>>>> t3/search-small-tables
                 (HAS_EXTENT, p.info.e.is_some()),
                 (HAS_POINTS, !p.info.pts.is_empty()),
                 (HAS_HOUSES, p.info.h.is_some()),
@@ -653,7 +876,14 @@ pub mod write {
             }
             out.push(has);
         }
+<<<<<<< HEAD
         out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+=======
+        // (four of the flags stand with the kind, the rarer ones apart: that column packs to nothing)
+        out.extend(all().map(|p| p.doc.kind | p.doc.flags << 4));
+        out.extend(all().map(|p| p.doc.flags >> 4));
+        borders.push(out.len());
+>>>>>>> t3/search-small-tables
         for (id, ..) in places {
             put_varint(out, *id as u64);
         }
@@ -669,6 +899,10 @@ pub mod write {
         let step = |v: i32| (v as f64 / STEP as f64).round() as i64;
         let lon0 = all().map(|p| step(p.doc.lon)).min().unwrap_or(0);
         let lat0 = all().map(|p| step(p.doc.lat)).min().unwrap_or(0);
+<<<<<<< HEAD
+=======
+        borders.push(out.len());
+>>>>>>> t3/search-small-tables
         put_varint(out, zigzag(lon0));
         put_varint(out, zigzag(lat0));
         for p in all() {
@@ -677,6 +911,10 @@ pub mod write {
         for p in all() {
             put_varint(out, (step(p.doc.lat) - lat0) as u64);
         }
+<<<<<<< HEAD
+=======
+        borders.push(out.len());
+>>>>>>> t3/search-small-tables
         for p in all().filter(|p| p.doc.kv as usize == shared.kv.len()) {
             put_string(out, &format!("{}={}", p.info.k, p.info.v));
         }
@@ -689,15 +927,27 @@ pub mod write {
         for n in all().filter_map(|p| p.info.hn.as_ref()) {
             put_string(out, n);
         }
+<<<<<<< HEAD
+=======
+        borders.push(out.len());
+>>>>>>> t3/search-small-tables
         for p in all() {
             let o = &p.info.o;
             let kind = o.get(..1).and_then(|t| ["N", "W", "R"].iter().position(|x| *x == t));
             let id = o.get(1..).and_then(|n| n.parse::<u64>().ok());
             put_varint(out, kind.zip(id).map_or(0, |(k, n)| n << 2 | k as u64));
         }
+<<<<<<< HEAD
         for p in all().filter(|p| !p.info.x.is_empty()) {
             put_names(out, &p.info.x, &shared.extra_keys);
         }
+=======
+        borders.push(out.len());
+        for p in all().filter(|p| has_tags(p, shared, true)) {
+            put_tags(out, &p.info.x, shared, true);
+        }
+        borders.push(out.len());
+>>>>>>> t3/search-small-tables
         // from the place's own point as the reader has it
         let own = |p: &Source, i: usize| step(if i.is_multiple_of(2) { p.doc.lon } else { p.doc.lat });
         for (p, e) in all().filter_map(|p| Some((p, p.info.e?))) {
@@ -715,6 +965,10 @@ pub mod write {
             put_varint(out, first);
             put_varint(out, count as u64);
         }
+<<<<<<< HEAD
+=======
+        borders
+>>>>>>> t3/search-small-tables
     }
 }
 
@@ -724,7 +978,11 @@ mod tests {
 
     #[test]
     fn addresses_know_their_words_however_many_are_asked_for() {
+<<<<<<< HEAD
         let part = |n: String| PartOf { names: vec![(0, n)], words: OnceCell::new() };
+=======
+        let part = |n: String| PartOf { names: vec![(0, n)], ..PartOf::default() };
+>>>>>>> t3/search-small-tables
         let address =
             |i: u32| Address { parts: [i, 0, 0, 0, 0, 0], postcode: format!("10{i}"), ..Address::default() };
         let table = Addresses {

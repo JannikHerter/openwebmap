@@ -12,6 +12,7 @@ const swap = (w) => { const c = [...w], k = Math.floor(c.length / 2); [c[k - 1],
 const km = (a, b) => Math.hypot((a[0] - b[0]) * 111.3 * Math.cos((a[1] * Math.PI) / 180), (a[1] - b[1]) * 111.3);
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
 
+const WORDS = ["burg", "schloss", "castle", "kasteel", "strand", "zoo", "museum", "krankenhaus", "hospital", "kino", "bakery", "supermarkt", "hafen", "rathaus", "station", "stazione", "airport", "farmacia", "hotel", "school", "parking", "church", "playground", "toilets"];
 const per = {}, questions = [], seen = new Set(), most = Math.ceil(+spots / 48) * 3;
 await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).toFixed(4), (S + rnd() * (N - S)).toFixed(4)]), async ([lon, lat]) => {
   const near = (await get(server, url({ lon, lat, radius: 5, limit: 40 }, "/reverse"))) ?? [];
@@ -31,6 +32,12 @@ await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).to
     add("address", `${p.street} ${p.housenumber}, ${p.city}`, want); add("number first", `${p.housenumber} ${p.street} ${p.city}`, want); add("address, typo", `${swap(p.street)} ${p.housenumber} ${p.city}`, want);
   }
   const town = near.find((f) => f.properties.city)?.properties.city;
+  // main's rules of 29 and 30 December. What the server has first counts as right: only the pack is measured here
+  const as = async (kind, q, o) => { const path = url({ q, lang: "en", limit: 8, ...o }), [f] = (await get(server, path)) ?? []; if (f) questions.push({ cc, kind, q, path, want: { id: f.properties.osm_type + f.properties.osm_id, name: f.properties.name, at: f.geometry.coordinates } }); };
+  for (const q of [WORDS[Math.floor(rnd() * WORDS.length)], WORDS[Math.floor(rnd() * WORDS.length)]]) await as("as the server: word for a kind of place", q, about);
+  if (town && !seen.has(`${cc} ${town}`)) { await as("as the server: sight with its town", `castle of ${town}`, about); await as("as the server: sight with its town", `${town} tv tower`, about); }
+  const county = near.find((f) => f.properties.county)?.properties.county;
+  if (county && !seen.has(`${cc} county ${county}`)) { seen.add(`${cc} county ${county}`); await as("as the server: county", county, about); }
   if (town && !seen.has(`${cc} ${town}`)) { seen.add(`${cc} ${town}`); add("a town from far away", town, { town, at: [+lon, +lat] }, { lon: 10, lat: 50, zoom: 5 }); }
 });
 const right = (f, w) => (w.id ? `${f.properties.osm_type}${f.properties.osm_id}` === w.id || (f.properties.name === w.name && km(f.geometry.coordinates, w.at) < 1) : w.house ? `${f.properties.housenumber}`.toLowerCase() === w.house.toLowerCase() && km(f.geometry.coordinates, w.at) < 0.3 : f.properties.name && km(f.geometry.coordinates, w.at) < 25);

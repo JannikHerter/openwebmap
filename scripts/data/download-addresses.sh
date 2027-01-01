@@ -23,7 +23,8 @@
 # a download that doesn't convert, fails the script (exit 1): the index would be built without its house numbers, and the
 # import can't tell (on 2026-12-11 production's index lost Berlin's that way, after the
 # publisher had moved the file into a folder of the zip). ADDRESSES_ALLOW_MISSING=1 goes on
-# without such a source; on GitHub Actions the step's output "missing" names them.
+# without such a source; on GitHub Actions the step's output "missing" names them, and "copies"
+# the states whose copy stands in although another runner may get an answer.
 #
 # Env: ADDRESSES_DIR (default data/addresses), ADDRESSES_MAX_AGE_DAYS, FORCE=1 (download
 #      everything again), ADDRESSES_ALLOW_MISSING=1 (exit 0 although a source has no
@@ -75,6 +76,10 @@ SOURCES=(
   "li|https://data.geo.admin.ch/ch.swisstopo.amtliches-gebaeudeadressverzeichnis/amtliches-gebaeudeadressverzeichnis_li/amtliches-gebaeudeadressverzeichnis_li_2056.csv.zip|*.csv|swiss --country li"
 )
 
+# GitHub's runners have never got an answer from these: no use asking on another one, the copy is it
+# (docs/data-sources/addresses.md#a-portal-that-doesnt-answer)
+NO_ANSWER_TO_GITHUB=" de-nw "
+
 log() { echo "==> $(date +%H:%M:%S) $*"; }
 # Read the record date field. The product title also contains "Stichtagsdaten".
 # Require one distinct value before passing it to grep (newlines separate grep patterns).
@@ -121,7 +126,12 @@ source_one() { # id url member args
     [[ $id == lu ]] && { url="$(lu_url)" || { echo "$id: dataset lookup failed" >&2; return 1; }; }
     log "$id: downloading $url"
     unreachable[$id]=1
-    "${CURL[@]}" -o "$file.part" "$url" || { rm -f "$file.part"; return 1; }
+    local http
+    http="$("${CURL[@]}" -w '%{http_code}' -o "$file.part" "$url")" || {
+      [[ $http != 4?? || $http == 408 ]] || refused[$id]=1 # (408: a timeout)
+      rm -f "$file.part"
+      return 1
+    }
     unset "unreachable[$id]"
     mv "$file.part" "$file" || return 1
   fi
@@ -252,8 +262,9 @@ convert_source() { # one line of SOURCES
 overture_copy() { [[ $(head -n 1 "$DIR/jsonl/$1.jsonl" 2>/dev/null) == *'"src":"ov-'* ]]; }
 
 asked=0 failed=() missing=() copies=()
-# sources whose last download failed, and those that sent a file that doesn't convert
-declare -A unreachable=() changed=()
+# sources whose last download failed, those that sent a file that doesn't convert, and those that
+# answered with a refusal or "not found" (HTTP 4xx but 408)
+declare -A unreachable=() changed=() refused=()
 # the registers we read ourselves, then Overture's countries of the region (those asked for by
 # name also outside it)
 overture="$(node "$CONVERT" overture --countries)"
@@ -300,13 +311,22 @@ done
 missing=("${left[@]}")
 missing=("${missing[@]%%|*}")
 failed+=("${missing[@]}")
-((asked > 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+((asked > 0 || $# == 0)) || { echo "ERROR: no such source: $*" >&2; exit 1; }
+# (a region of countries without a register, like Türkiye alone: OSM's house numbers only)
+((asked > 0)) || log "no address register for: ${COUNTRY_CODES[*]}"
 ((${#failed[@]} == 0)) || echo "WARNING: failed: ${failed[*]}" >&2
 if ((${#copies[@]} > 0)); then
   # (::warning:: shows it on the run's page of GitHub Actions. On stdout: it has to start a line,
   # and the progress of another download may stand on stderr)
   echo "${GITHUB_ACTIONS:+::warning::}WARNING: can't be downloaded, Overture's copy of the register" \
     "is used instead: ${copies[*]}"
+  # for the next job too: a portal that gave no answer here often gives one to another runner. Not one
+  # that refused: we don't go around that
+  others=()
+  for id in "${copies[@]}"; do
+    [[ -n ${refused[$id]:-} || $NO_ANSWER_TO_GITHUB == *" $id "* ]] || others+=("$id")
+  done
+  [[ -z ${GITHUB_OUTPUT:-} || ${#others[@]} == 0 ]] || echo "copies=${others[*]}" >>"$GITHUB_OUTPUT"
 fi
 # Rheinland-Pfalz's source note names the year of the download (docs/data-sources/addresses.md)
 rp="$DIR/raw/de-rp/HAUSKOORDINATEN_RP.zip"

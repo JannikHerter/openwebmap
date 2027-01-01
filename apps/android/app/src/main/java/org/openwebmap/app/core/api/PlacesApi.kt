@@ -133,7 +133,14 @@ fun rowMediaOf(media: PlaceMedia): RowMedia {
 data class ForecastStation(val name: String = "", val distanceKm: Double = 0.0)
 
 @Serializable
-data class ForecastHour(val time: String = "", val tempC: Double = 0.0, val sky: String = "cloudy")
+data class ForecastHour(
+    /** The temperature and the wind are at this time, [sky] and [precipMm] of the hour before it (`hoursAhead`). */
+    val time: String = "",
+    val tempC: Double = 0.0,
+    val sky: String = "cloudy",
+    val precipMm: Double? = null,
+    val windKph: Double? = null,
+)
 
 @Serializable
 data class ForecastDay(
@@ -159,6 +166,9 @@ data class Forecast(
     val hours: List<ForecastHour> = emptyList(),
     val days: List<ForecastDay> = emptyList(),
 )
+
+/** An ES256 signature, base64url. */
+private val REVIEW_ID = Regex("[A-Za-z0-9_-]{86}")
 
 /** Photo paths are only ever ones of the places service's image proxy. */
 fun isProxiedImage(path: String): Boolean {
@@ -200,7 +210,7 @@ data class WarningText(val headline: String = "", val description: String? = nul
  * The warning publishers this app credits (ui/Weather.kt `warningSourceRes`): the service
  * sends only theirs, so a publisher added later never shows under another one's credit.
  */
-val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm")
+val WARNING_SOURCES = listOf("dwd", "knmi", "geosphere", "meteolux", "meteoalarm", "dhmz", "aemet", "fmi", "anm")
 
 /**
  * An official weather warning (Deutscher Wetterdienst, KNMI, GeoSphere Austria, MeteoLux; elsewhere MeteoAlarm):
@@ -218,11 +228,15 @@ data class WeatherWarning(
     val instruction: String? = null,
     val onset: String? = null,
     val expires: String? = null,
-    /** dwd, knmi, geosphere, meteolux or meteoalarm. */
+    /** One of [WARNING_SOURCES]. */
     val source: String = "dwd",
     /** MeteoAlarm: the national service and the time of issue, which its terms ask to show. */
     val issuer: String? = null,
     val issued: String? = null,
+    /** MeteoAlarm: the area in the service's own words, when its outline is an administrative boundary from OSM ("" without a name). */
+    val osmArea: String? = null,
+    /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+    val areasMissing: Boolean = false,
     /** The language of the texts ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux). */
     val lang: String? = null,
     val translations: Map<String, WarningText> = emptyMap(),
@@ -235,12 +249,16 @@ data class WeatherWarning(
     fun textIn(language: String): WarningText? {
         val own = lang ?: "de"
         fun text(l: String) = (if (l == own) WarningText(headline, description, instruction) else translations[l])?.takeIf { it.headline.isNotEmpty() }
-        return text(language) ?: if (source == "meteoalarm") text("en") ?: text(own) else null
+        return text(language) ?: if (source in listOf("meteoalarm", "dhmz", "aemet", "fmi", "anm")) text("en") ?: text(own) else null
     }
 }
 
 @Serializable
-private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+data class WarningsResponse(
+    val warnings: List<WeatherWarning>,
+    /** One per point. Older servers omit it, so an empty answer cannot confirm coverage. */
+    val coverage: List<String> = emptyList(),
+)
 
 @Serializable
 data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
@@ -255,10 +273,14 @@ data class AirQuality(
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
     val license: String = "",
-)
+    val provisional: Boolean = false,
+) {
+    /** First millisecond past the service's four-hour limit (places/air/hourly.ts). */
+    val expiresAt: Long get() = parseTime(measuredAt)?.plus(4 * 3_600_000L + 1) ?: 0L
+}
 
 @Serializable
-private data class AirQualityResponse(val air: AirQuality? = null)
+data class AirQualityResponse(val air: AirQuality? = null)
 
 /** A measuring station's latest reading, for the air quality layer (packages/shared AirStation). */
 @Serializable
@@ -267,15 +289,21 @@ data class AirStation(
     val name: String = "",
     val lon: Double,
     val lat: Double,
-    val index: Int,
+    val index: Int? = null,
+    val monitorId: Long? = null,
+    val contributor: String? = null,
     val measuredAt: String = "",
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
     val license: String = "",
+    val provisional: Boolean = false,
 )
 
 @Serializable
-private data class AirStationsResponse(val stations: List<AirStation> = emptyList())
+private data class AirStationsResponse(
+    val stations: List<AirStation> = emptyList(),
+    val sensors: List<AirStation> = emptyList(),
+)
 
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
@@ -292,7 +320,7 @@ fun radarImageUrl(serverUrl: String, frame: RadarFrame): String =
 
 /** The rest of Europe's rain around that image; the same grey around every forecast frame: nobody forecasts there. */
 fun radarAroundUrl(serverUrl: String, frame: RadarFrame): String =
-    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera"
+    "$serverUrl/api/places/v1/radar/${if (frame.forecast) "forecast" else frame.id}/around?sources=opera${if (frame.forecast) "" else ",dpc"}"
 
 /** Where the image around DWD's is: `[west, south, east, north]`. */
 @Serializable
@@ -473,24 +501,44 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
      * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
-     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
+     * this app can credit ([WARNING_SOURCES]). Null on failure, distinct from an older
+     * server reporting an empty list without coverage.
      */
-    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
-        if (points.isEmpty()) return emptyList()
+    suspend fun warnings(points: List<LngLat>): WarningsResponse? {
+        if (points.isEmpty()) return WarningsResponse(emptyList())
         val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
-        return get<WarningsResponse>(
+        val answer = get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
-        )?.warnings.orEmpty()
+        ) ?: return null
+        return if (answer.coverage.size == points.size) answer else answer.copy(coverage = emptyList())
     }
 
-    /** The air quality at the nearest measuring station (Germany, Belgium); null without one. */
-    suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS)))?.air
+    /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
+    suspend fun warningsMap(): WarningsMapAnswer? =
+        get<WarningsMapAnswer>("/api/places/v1/warnings/map", listOf("sources" to WARNING_SOURCES.joinToString(","), "coast" to "1"))
 
-    /** The stations with a recent reading (Germany, Belgium); null when the service has no answer. */
+    /** The hours of the wind and temperature map; null when the service has no answer (an older one never has). */
+    suspend fun forecastMap(): ForecastMapAnswer? =
+        get<ForecastMapAnswer>("/api/places/v1/weather-map", emptyList())?.takeIf { it.area != null && it.hours.isNotEmpty() }
+
+    /** An hour's picture (core/model/ForecastMap.kt); `field`: "temperature", "wind" or "direction". */
+    suspend fun forecastPicture(id: String, field: String, server: String): ByteArray? =
+        http.getBytes("/api/places/v1/weather-map/$id/$field", server = server)
+
+    /** These warnings (at most 50) with their texts and their areas as published; null when the service has no answer. */
+    suspend fun warningAreas(ids: List<String>): WarningAreas? =
+        get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
+
+    /** An empty answer means no station nearby. Only a failed request returns null. */
+    suspend fun air(at: LngLat): AirQualityResponse? =
+        get("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1", "national" to "1"))
+
+    /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", emptyList())?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1", "sensors" to "1"))?.let { body ->
+            body.stations + body.sensors.filter { it.index == null && (it.monitorId ?: 0) > 0 }
+        }
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =
@@ -544,8 +592,14 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
             place.tags["wikipedia"]?.let { add("wikipedia" to it) }
             place.city?.let { add("city" to it) }
         }
+        // only images of our own proxy
         return get<ReviewsResponse>("/api/places/v1/reviews", query)
+            ?.let { r -> r.copy(reviews = r.reviews.map { it.copy(photos = it.photos.filter { p -> isProxiedImage(p.url) }) }) }
     }
+
+    /** The review as it was signed, to edit it: the card's text has lost its line breaks. */
+    suspend fun reviewOriginal(id: String): ReviewOriginal? =
+        if (REVIEW_ID.matches(id)) get<ReviewOriginal>("/api/places/v1/reviews/original/$id", emptyList()) else null
 
     /** Summaries already had, by place id: a list shown again doesn't ask again. */
     private val reviewsByPlace = ServerCache(http) { java.util.concurrent.ConcurrentHashMap<String, Optional<ReviewSummary>>() }
@@ -575,7 +629,12 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
         return places.mapNotNull { p -> summaries[p.id]?.orElse(null)?.let { p.id to it } }.toMap()
     }
 
-    /** Publishes a signed review; false when the service says no (or isn't reached). */
+    /** After a review of the place was written, edited or deleted here: the next list asks again. */
+    fun forgetSummary(place: Place) {
+        reviewsByPlace.current().values.remove(place.id)
+    }
+
+    /** Publishes a signed review, edit or deletion; false when the service says no (or isn't reached). */
     suspend fun publishReview(jwt: String): Boolean = try {
         http.postJson("/api/places/v1/reviews", reviewBody(jwt)).ok
     } catch (_: ApiException) {

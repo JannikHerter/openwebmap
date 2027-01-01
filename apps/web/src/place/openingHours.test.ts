@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+<<<<<<< HEAD
 import { evaluateOpeningHours, evaluateOpenStates, placeHours } from "./openingHours.ts";
+=======
+import {
+  evaluateOpeningHours,
+  evaluateOpenStates,
+  type OpenState,
+  placeHours,
+  withoutHolidays,
+} from "./openingHours.ts";
+>>>>>>> t3/search-small-tables
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -27,6 +37,7 @@ it("says when the answers have to wait for a download", async () => {
     { id: "season", value: "Mo-Su 09:00-18:00; Apr-Oct Mo-Su 09:00-20:00", lngLat: cologne },
     { id: "christmas", value: "Mo-Su 09:00-18:00; Dec 24 off", lngLat: cologne },
   ];
+<<<<<<< HEAD
   const complete = await evaluate(items, at, pending);
   expect(pending).toHaveBeenCalledTimes(1);
   // it is there now
@@ -38,6 +49,33 @@ it("says when the answers have to wait for a download", async () => {
   expect(complete.get("winter")?.state).toBe("closed");
   expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
 });
+=======
+  const pending = evaluate(items, at, (known) => snapshots.push(known));
+  expect(snapshots.map((s) => [...s.keys()])).toEqual([["cafe", "closed"]]);
+  const complete = await pending;
+  const local = new Date(2027, 3, 27, 17, 59, 59);
+  // the parser is there now: straight to the complete answer
+  expect(await evaluate(items, at, (known) => snapshots.push(known))).toEqual(complete);
+  expect(snapshots).toEqual([
+    new Map([
+      ["cafe", complete.get("cafe")],
+      ["closed", { state: "closed", at: local }],
+    ]),
+  ]);
+  expect(complete.get("cafe")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 18),
+  });
+  expect(complete.get("shop")).toEqual(complete.get("cafe"));
+  expect(complete.get("winter")?.state).toBe("closed");
+  expect(complete.get("season")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 20),
+  });
+}, 60_000);
+>>>>>>> t3/search-small-tables
 
 describe("opening hours on public holidays", () => {
   it("uses the holidays of the country the place is in", async () => {
@@ -73,13 +111,12 @@ describe("opening hours on the place's clock", () => {
         [{ id: "zoo", value, lngLat: berlin }],
         new Date(`${at}+01:00`),
       );
-      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+      expect(states.get("zoo")).toEqual({ state, at: new Date(at), nextChange: new Date(next) });
     }
   });
 
   it("is open at 13:00 in Cologne also for someone in Los Angeles", async () => {
-    const tz = process.env.TZ;
-    process.env.TZ = "America/Los_Angeles";
+    vi.stubEnv("TZ", "America/Los_Angeles");
     try {
       // Wednesday 12:00 UTC = 13:00 in Cologne, 04:00 in Los Angeles
       const at = new Date("2026-11-25T12:00:00Z");
@@ -91,7 +128,63 @@ describe("opening hours on the place's clock", () => {
       // shown as the place's own time
       expect(states.get("cafe")?.nextChange?.getHours()).toBe(17);
     } finally {
-      process.env.TZ = tz;
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe("nights past midnight", () => {
+  const bar = "Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00";
+  const tuesdayOff = "Mo-Su 18:00-02:00; Tu off";
+
+  it("belong to the day they begin on, in lists", async () => {
+    for (const [value, at, state, next] of [
+      [bar, "2027-01-07T19:00", "open", "2027-01-08T01:00"],
+      [bar, "2027-01-08T00:30", "open", "2027-01-08T01:00"],
+      [bar, "2027-01-08T01:00", "closed", "2027-01-08T18:00"],
+      [tuesdayOff, "2027-01-04T19:00", "open", "2027-01-05T02:00"],
+      [tuesdayOff, "2027-01-06T00:30", "closed", "2027-01-06T18:00"],
+      [
+        "Mo-Fr 09:00-18:00; Sa 09:00-14:00; PH off",
+        "2027-01-08T19:00",
+        "closed",
+        "2027-01-09T09:00",
+      ],
+      // Christmas Day, by its name only until midnight
+      ["Mo-Fr 17:00-23:00; Sa,Su,PH 12:00-02:00", "2026-12-25T19:00", "open", "2026-12-26T02:00"],
+      // nothing in the next eight days
+      ["Jan 1 18:00-02:00; Jan 2 off", "2027-01-02T01:00", "open", "2027-01-02T02:00"],
+      ["Jan 1 18:00-02:00; Jan 2 off", "2027-01-02T03:00", "closed", undefined],
+    ] as const) {
+      const states = await evaluateOpenStates(
+        [{ id: "bar", value, lngLat: cologne }],
+        new Date(`${at}+01:00`),
+      );
+      expect(states.get("bar"), `${value} ${at}`).toEqual({
+        state,
+        at: new Date(at),
+        ...(next ? { nextChange: new Date(next) } : {}),
+      });
+    }
+  });
+
+  it("belong to the day they begin on, on the card", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-01-08T00:30+01:00"));
+      const info = await evaluateOpeningHours(bar, cologne);
+      expect(info).toMatchObject({ state: "open", nextChange: new Date("2027-01-08T01:00") });
+      // Friday: the end of Thursday's night, and its own until midnight
+      expect(info?.week.map((d) => d.ranges.split(", ").length)).toEqual([2, 2, 1, 1, 1, 2, 2]);
+      expect(info?.week[0]?.ranges).toMatch(/^12:00 AM–1:00 AM, 6:00 PM–24:00$/);
+      expect(info?.week[3]?.ranges).toBe("–");
+      // Wednesday, after the Tuesday off
+      vi.setSystemTime(new Date("2027-01-06T00:30+01:00"));
+      const closed = await evaluateOpeningHours(`${tuesdayOff} "Ruhetag"`, cologne);
+      expect(closed).toMatchObject({ state: "closed", nextChange: new Date("2027-01-06T18:00") });
+      expect(closed?.comment).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });
@@ -125,8 +218,12 @@ describe("the week the clocks change", () => {
   });
 
   it("lists seven different days", async () => {
+<<<<<<< HEAD
     const tz = process.env.TZ;
     process.env.TZ = "Europe/Berlin";
+=======
+    vi.stubEnv("TZ", "Europe/Berlin");
+>>>>>>> t3/search-small-tables
     vi.useFakeTimers({ toFake: ["Date"] });
     // Friday before the end of summer time (Sunday 25 October 2026)
     vi.setSystemTime(new Date("2026-10-23T10:00:00+02:00"));
@@ -137,7 +234,7 @@ describe("the week the clocks change", () => {
       expect(info?.week.every((d) => d.ranges !== "–" || d.label)).toBe(true);
     } finally {
       vi.useRealTimers();
-      process.env.TZ = tz;
+      vi.unstubAllEnvs();
     }
   });
 

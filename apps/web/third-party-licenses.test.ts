@@ -45,6 +45,8 @@ describe("third-party licences", () => {
     expect(olc?.license).toBe("Apache-2.0");
     expect(olc?.texts.join()).toContain("Copyright 2014 Google Inc.");
     expect(olc?.texts.join()).toContain("Apache License");
+    const names = join(import.meta.dirname, "../../packages/shared/src/place-kinds.json");
+    expect(collectLicenses([names])[0]?.texts.join()).toContain("Copyright (c) iD Contributors");
     expect(collectLicenses([join(import.meta.dirname, "src/main.tsx")])).toEqual([]);
   });
 
@@ -65,6 +67,7 @@ describe("third-party licences", () => {
     expect(readmeLicense("# lib\n\nno licence here")).toBeUndefined();
   });
 
+  // Reading the licences of opening_hours and its dependencies can also take over 5 s.
   it("adds a notice that is only in a source comment", () => {
     const oh = fileOf("opening_hours", "build/opening_hours.esm.mjs");
     const texts = collectLicenses([oh])
@@ -72,5 +75,5 @@ describe("third-party licences", () => {
       ?.texts.join();
     expect(texts).toContain("GNU LESSER GENERAL PUBLIC LICENSE");
     expect(texts).toContain("© 2012 Dmitry Marakasov");
-  });
+  }, 60_000);
 });

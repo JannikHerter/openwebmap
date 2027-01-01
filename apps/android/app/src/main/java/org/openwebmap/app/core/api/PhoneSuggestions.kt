@@ -19,7 +19,8 @@ internal fun stillMatching(places: List<Place>, text: String): List<Place> {
     val wanted = words(expandAbbreviations(text))
     if (wanted.isEmpty()) return emptyList()
     return places.filter { place ->
-        val have = words(listOfNotNull(place.name, place.address, place.tags["name"]).joinToString(" "))
+        val expanded = if (place.category in STATION) expandAbbreviations(place.name) else null
+        val have = words(listOfNotNull(place.name, expanded, place.address, place.tags["name"]).joinToString(" "))
         wanted.all { w -> have.any { it.startsWith(w) } }
     }
 }
@@ -68,7 +69,7 @@ internal class PhoneSuggestions(
         allowPreview: Boolean,
         find: suspend (SuggestionKey) -> Found,
         done: (Found) -> Unit,
-        failed: () -> Unit,
+        failed: (Exception) -> Unit,
     ) {
         // A postcode like 50667 would match "Domkloster 5" even at house 4.
         // Leave numbers to the exact search, which understands addresses.
@@ -124,8 +125,8 @@ internal class PhoneSuggestions(
                 find(request)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                if (isActive) failed()
+            } catch (e: Exception) {
+                if (isActive) failed(e)
                 return@launch
             }
             if (!isActive) return@launch

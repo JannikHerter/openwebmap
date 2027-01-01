@@ -9,6 +9,7 @@
       "legs": [
         {
           "mode": "WALK",
+          "stepsUnchecked": true,
           "from": {
             "name": "START",
             "lat": 50.943,
@@ -39,9 +40,13 @@
           }
         },
         {
+          "notices": [
+            { "title": "Ferienfahrplan", "from": "2026-11-01T00:00:00Z", "general": true }
+          ],
           "mode": "REGIONAL_RAIL",
           "secondClassDepartureForecast": "fewSeatsAvailable",
           "from": {
+            "notices": [{ "title": "RB 48 hält hier nicht.", "text": "Ursache: Stromausfall" }],
             "name": "Köln Hbf",
             "stopId": "de_de:05315:11201",
             "lat": 50.94303,

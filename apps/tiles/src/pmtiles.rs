@@ -91,6 +91,24 @@ pub fn zxy(id: u64) -> (u8, u32, u32) {
     (z, x as u32, y as u32)
 }
 
+/// The other way round. `x` and `y` are inside the zoom.
+pub fn tile_id(z: u8, x: u32, y: u32) -> u64 {
+    let (mut x, mut y, mut id) = (u64::from(x), u64::from(y), 0);
+    for i in (0..z).rev() {
+        let s = 1u64 << i;
+        let (rx, ry) = (x >> i & 1, y >> i & 1);
+        id = id << 2 | (3 * rx) ^ ry;
+        (x, y) = (x & (s - 1), y & (s - 1));
+        if ry == 0 {
+            if rx == 1 {
+                (x, y) = (s - 1 - x, s - 1 - y);
+            }
+            (x, y) = (y, x);
+        }
+    }
+    zoom_start(z) + id
+}
+
 /// A box of tiles: west, south, east, north in degrees.
 pub type Area = [f64; 4];
 
@@ -126,21 +144,23 @@ impl Reader {
 
     /// The tiles of an area of an archive on a server: as `pmtiles extract` followed by `open`,
     /// but without the extract on the disk.
-    pub fn open_remote(url: &str, area: Area) -> Result<Reader> {
+    pub fn open_remote(url: &str, areas: &[Area]) -> Result<Reader> {
         let (remote, head) = Remote::open(url, ROOT_END)?;
         let h = head.first_chunk().ok_or("too short")?;
         let mut header = Header::check(*h).map_err(|e| format!("{url}: {e}"))?;
         if header.0[96] != 1 {
             return Err(format!("{url}: its tiles aren't in order").into());
         }
-        let wanted = area_ids(area, header.0[100], header.0[101]);
+        let wanted = areas_ids(areas, header.0[100], header.0[101]);
         // what the extract says of itself
         let e7 = |v: f64| ((v * 1e7) as i32).to_le_bytes();
-        let [w, s, e, n] = area;
+        let [w, s, e, n] = areas.iter().fold([180., 90., -180., -90.], |[w, s, e, n]: Area, a| {
+            [w.min(a[0]), s.min(a[1]), e.max(a[2]), n.max(a[3])]
+        });
         for (at, v) in [(102, w), (106, s), (110, e), (114, n), (119, (w + e) / 2.), (123, (s + n) / 2.)] {
             header.0[at..at + 4].copy_from_slice(&e7(v));
         }
-        let identity = format!("{url} {} {area:?}", remote.etag());
+        let identity = format!("{url} {} {areas:?}", remote.etag());
         let (at, len) = header.root();
         let (at, end) = (at as usize, (at + len) as usize);
         let root = head.get(at..end).ok_or_else(|| format!("{url}: a root directory out of place"))?;
@@ -280,6 +300,32 @@ impl Iterator for Entries<'_> {
 
 fn any_wanted(wanted: &[Range<u64>], ids: Range<u64>) -> bool {
     wanted.get(wanted.partition_point(|w| w.end <= ids.start)).is_some_and(|w| w.start < ids.end)
+}
+
+/// `<west,south,east,north>[;<west,south,east,north>…]`
+pub fn parse_areas(text: &str) -> Result<Vec<Area>> {
+    let area = |text: &str| -> Result<Area> {
+        let sides: Vec<f64> = text.split(',').map(str::parse).collect::<std::result::Result<_, _>>()?;
+        match sides[..] {
+            [w, s, e, n] if w < e && s < n => Ok([w, s, e, n]),
+            _ => Err(format!("not <west,south,east,north>: {text}").into()),
+        }
+    };
+    text.split(';').map(area).collect()
+}
+
+/// The ids of the tiles that touch any of the areas, in order.
+pub fn areas_ids(areas: &[Area], min: u8, max: u8) -> Vec<Range<u64>> {
+    let mut ids: Vec<_> = areas.iter().flat_map(|a| area_ids(*a, min, max)).collect();
+    ids.sort_by_key(|r| r.start);
+    let mut out: Vec<Range<u64>> = Vec::new();
+    for r in ids {
+        match out.last_mut() {
+            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
+            _ => out.push(r),
+        }
+    }
+    out
 }
 
 /// The ids of the tiles that touch an area, zoom by zoom.

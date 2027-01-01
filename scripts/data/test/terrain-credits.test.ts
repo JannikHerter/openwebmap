@@ -46,9 +46,10 @@ describe("terrain-credits.ts", () => {
     expect(licence({ source: "derlp", license: "DL-DE->BY-2.0" }).url).toBe(
       "https://www.govdata.de/dl-de/by-2-0",
     );
-    // one we have no page for: Mapterhorn's copy
-    expect(licence({ source: "ro", license: "OGL-ROU-1.0" })).toEqual({
-      name: "OGL-ROU-1.0",
+    // one under a name we have no page for: Mapterhorn's copy
+    const romania = "Romanian Open Government License v1.0 (OGL-ROU-1.0)";
+    expect(licence({ source: "ro", license: romania })).toEqual({
+      name: romania,
       url: "https://github.com/mapterhorn/mapterhorn/blob/main/source-catalog/ro/LICENSE.pdf",
     });
   });

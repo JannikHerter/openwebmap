@@ -11,6 +11,7 @@
 //!   maplibre-contour and its Kotlin port count a height exactly on a line as below it.
 
 use crate::convert::{self, Job, Result};
+use crate::leave_out::{self, Rule};
 use crate::pmtiles::Reader;
 use libwebp_sys as webp;
 use std::path::Path;
@@ -18,12 +19,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The zoom Mapterhorn stores in half-metre steps. Those above it have coarser ones already.
 const ZOOM: u8 = 12;
-const WEBP: u8 = 4;
+/// In the header: tiles of this type.
+pub const WEBP: u8 = 4;
 /// libwebp's lossless effort: the next step takes three times as long for 1-2 % (docs/data-sources/terrain.md).
 const QUALITY: f32 = 50.0;
 const METHOD: i32 = 4;
 /// Heights are in units of 1/256 m. Terrarium stores them in R, G and B, from -32768 m up.
-const METRE: i32 = 256;
+pub const METRE: i32 = 256;
 const HALF: i32 = METRE / 2;
 const ZERO: i32 = 32768 * METRE;
 /// Pixels a side of the blocks that are flat or not. (WebP also adapts to blocks.)
@@ -34,17 +36,26 @@ const FLAT_RISE: i32 = METRE;
 const FLAT_STEPS: [i32; 10] =
     [0, HALF, 3 * HALF, 3 * HALF, 5 * HALF, 5 * HALF, 5 * HALF, 7 * HALF, 7 * HALF, 9 * HALF];
 /// In the metadata of a converted archive (download-terrain.sh looks for it).
-const MARK: &str = r#""owm:height_steps":"coarse""#;
+pub const MARK: &str = r#""owm:height_steps":"coarse""#;
+/// Also there: the boxes the archive was cut to. The header only has the one around all of them.
+const BOXES: &str = "owm:boxes";
 
-pub fn run(input: &Path, output: &Path, threads: usize) -> Result<()> {
+pub fn run(
+    input: &Path,
+    output: &Path,
+    threads: usize,
+    leave_out: Option<&Rule>,
+    boxes: Option<&str>,
+) -> Result<()> {
     let reader = Reader::open(input)?;
     if reader.header().0[99] != WEBP {
         return Err(format!("{}: not WebP tiles", input.display()).into());
     }
     let recipe = format!("terrain 1: z{ZOOM}, webp q{QUALITY} m{METHOD}");
-    let metadata = mark(&reader.metadata()?)?;
+    let metadata = mark(&reader.metadata()?, leave_out, boxes)?;
     let kept = AtomicU64::new(0);
-    convert::run(&Job { output, metadata, recipe: &recipe, threads }, &reader, |z, _, _, bytes| {
+    let job = Job { output, metadata, recipe: &recipe, threads, leave_out };
+    convert::run(&job, &reader, |z, _, _, bytes| {
         if z != ZOOM {
             return Ok(bytes.to_vec());
         }
@@ -61,36 +72,49 @@ pub fn run(input: &Path, output: &Path, threads: usize) -> Result<()> {
 }
 
 /// The metadata object with our mark in front of its other fields.
-fn mark(json: &[u8]) -> Result<Vec<u8>> {
+fn mark(json: &[u8], leave_out: Option<&Rule>, boxes: Option<&str>) -> Result<Vec<u8>> {
     let text = std::str::from_utf8(json)?.trim_start();
     let rest = text.strip_prefix('{').ok_or("the metadata isn't a JSON object")?;
     if text.contains(MARK) {
         return Err("the archive is converted already".into());
     }
     let comma = if rest.trim_start().starts_with('}') { "" } else { "," };
-    Ok(format!("{{{MARK}{comma}{rest}").into_bytes())
+    let areas = leave_out.map(|r| format!(r#","{}":"{}""#, leave_out::KEY, r.text)).unwrap_or_default();
+    let boxes = boxes.map(|b| format!(r#","{BOXES}":"{b}""#)).unwrap_or_default();
+    Ok(format!("{{{MARK}{areas}{boxes}{comma}{rest}").into_bytes())
 }
 
 /// The tile in coarser steps, or None if its heights aren't multiples of half a metre.
 fn coarser(bytes: &[u8]) -> Result<Option<Vec<u8>>> {
-    let (mut rgb, width, height) = decode(bytes)?;
-    let old: Vec<i32> = rgb
-        .chunks_exact(3)
-        .map(|p| (i32::from(p[0]) << 16 | i32::from(p[1]) << 8 | i32::from(p[2])) - ZERO)
-        .collect();
-    // (-32768 m has nothing below it to merge with)
-    if old.iter().any(|h| h % HALF != 0 || *h == -ZERO) {
-        return Ok(None);
+    let (old, width) = heights(bytes)?;
+    coarser_heights(&old, width).map(|new| tile(&new, width)).transpose()
+}
+
+/// A tile's heights in units of 1/256 m, and how many are in a row.
+pub fn heights(tile: &[u8]) -> Result<(Vec<i32>, usize)> {
+    let (rgb, width, _) = decode(tile)?;
+    let height = |p: &[u8]| (i32::from(p[0]) << 16 | i32::from(p[1]) << 8 | i32::from(p[2])) - ZERO;
+    Ok((rgb.chunks_exact(3).map(height).collect(), width as usize))
+}
+
+/// The tile with these heights.
+pub fn tile(heights: &[i32], width: usize) -> Result<Vec<u8>> {
+    if heights.iter().any(|h| !(-ZERO..ZERO).contains(h)) {
+        return Err("a height that no tile can hold".into());
     }
-    let new = merge(&old, width as usize, height as usize);
-    for (p, h) in rgb.chunks_exact_mut(3).zip(new) {
-        p.copy_from_slice(&(h + ZERO).to_be_bytes()[1..]);
-    }
-    let out = encode(&rgb, width, height)?;
+    let rgb: Vec<u8> = heights.iter().flat_map(|h| (h + ZERO).to_be_bytes().into_iter().skip(1)).collect();
+    let out = encode(&rgb, width as i32, (heights.len() / width) as i32)?;
     if decode(&out)?.0 != rgb {
         return Err("the new tile doesn't decode to its heights".into());
     }
-    Ok(Some(out))
+    Ok(out)
+}
+
+/// A tile's heights in the steps of our archive, or None if they aren't multiples of half a metre.
+pub fn coarser_heights(old: &[i32], width: usize) -> Option<Vec<i32>> {
+    // (-32768 m has nothing below it to merge with)
+    let fits = old.iter().all(|h| h % HALF == 0 && *h != -ZERO);
+    fits.then(|| merge(old, width, old.len() / width))
 }
 
 fn merge(old: &[i32], width: usize, height: usize) -> Vec<i32> {
@@ -226,9 +250,13 @@ mod tests {
 
     #[test]
     fn marks_the_metadata() {
-        assert_eq!(mark(b"{}").unwrap(), br#"{"owm:height_steps":"coarse"}"#);
-        let marked = mark(br#"{"a":1}"#).unwrap();
+        assert_eq!(mark(b"{}", None, None).unwrap(), br#"{"owm:height_steps":"coarse"}"#);
+        assert_eq!(
+            mark(b"{}", None, Some("1,2,3,4;5,6,7,8")).unwrap(),
+            br#"{"owm:height_steps":"coarse","owm:boxes":"1,2,3,4;5,6,7,8"}"#
+        );
+        let marked = mark(br#"{"a":1}"#, None, None).unwrap();
         assert_eq!(marked, br#"{"owm:height_steps":"coarse","a":1}"#);
-        assert!(mark(&marked).is_err());
+        assert!(mark(&marked, None, None).is_err());
     }
 }

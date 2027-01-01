@@ -26,6 +26,7 @@ import {
   percentile,
   type Query,
   queryString,
+  selectQueries,
 } from "./common.ts";
 import { type Score, score } from "./rules.ts";
 
@@ -75,6 +76,9 @@ const VARIANT_ROWS = new Set<Category>([
   "popular_far",
   "common_near",
   "landmark",
+  "abbreviation",
+  "missing_number",
+  "district_house",
 ]);
 
 /** Where the expected answer is, for the distances in the report. */
@@ -306,22 +310,11 @@ async function main(): Promise<void> {
     report = JSON.parse(readFileSync(reportFile, "utf8")) as Report;
   } else {
     const file = resolve(one("queries") ?? "data/geocoder-eval/queries.jsonl");
-    let queries = readFileSync(file, "utf8")
+    const all = readFileSync(file, "utf8")
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l) as Query);
-    const cats = one("category")?.split(",");
-    if (cats) queries = queries.filter((q) => cats.includes(q.category));
-    const max = one("max-queries");
-    if (max) {
-      // an even spread over the set (it is ordered by category)
-      const n = Number(max);
-      const step = queries.length / n;
-      queries = Array.from(
-        { length: Math.min(n, queries.length) },
-        (_, i) => queries[Math.floor(i * step)] as Query,
-      );
-    }
+    const queries = selectQueries(all, one("category"), one("max-queries"));
     const engines = (args.get("engine") ?? ["photon=http://localhost:2322"]).map((s) => {
       const eq = s.indexOf("=");
       return eq > 0 ? { name: s.slice(0, eq), url: s.slice(eq + 1) } : { name: s, url: s };

@@ -100,12 +100,25 @@ open class HttpResponse(
     val local: Boolean = false,
     /** The phone only found a way after dropping its known closure exclusions. */
     val retriedWithoutClosures: Boolean = false,
+    /** Countries with feeds still missing in the router, or "*" if the writer is unavailable. */
+    val missingTraffic: String? = null,
 ) {
     val ok: Boolean get() = status in 200..299
 }
 
 /** A request that got no usable answer (no connection, timeout, an error status). */
-class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class ApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** The server has had more than its share of requests from this connection (429, ADR 0030). */
+class TooManyRequestsException : ApiException("too many requests")
+
+/** Whether a failed request is that, however it is wrapped (`RoutingException`, `TransitException`). */
+val Throwable.tooManyRequests: Boolean get() = generateSequence(this) { it.cause }.any { it is TooManyRequestsException }
+
+/** For every answer of routing and search, before it is read (web: http.ts `checkShare`). */
+fun HttpResponse.checkShare() {
+    if (status == 429) throw TooManyRequestsException()
+}
 
 /**
  * In the context of a route request for a far ride or walk somebody waits for (Router.kt

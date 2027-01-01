@@ -14,6 +14,9 @@ import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip, gunzipSync } from "node:zlib";
 import type { ChargeLocation, ChargingResponse } from "@openwebmap/shared";
+import { type Feed as FeedState, feedOf, type PlacesFeedId } from "../feeds.ts";
+import type { CityStates } from "./city-states.ts";
+import { inTurn } from "./in-turn.ts";
 import { sameOperator } from "./ocpdb.ts";
 import { cellId, cellX, cellY, PackedLocations } from "./packed.ts";
 import {
@@ -31,7 +34,7 @@ import {
  */
 
 interface FeedFile {
-  source: ChargeLocation["source"];
+  source: ChargeLocation["source"] & PlacesFeedId;
   url: string;
   /** The current file's address, when it changes with each release (read from `url`). */
   resolve?: (page: string) => string | undefined;
@@ -99,6 +102,8 @@ export class ChargingStore {
   private bySource = new Map<ChargeLocation["source"], PackedLocations>();
   private fetched: ChargingResponse["fetched"] = {};
   private etags = new Map<string, string>();
+  /** The feeds this store polls itself (`start`), by source. */
+  private readonly polled = new Map<string, FeedState>();
 
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
@@ -109,6 +114,23 @@ export class ChargingStore {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.cacheDir = cacheDir;
+  }
+
+  feeds(): FeedState[] {
+    return [...this.polled.values()];
+  }
+
+  private statusOf({ source }: Feed): FeedState {
+    const known = this.polled.get(source);
+    if (known) return known;
+    const status = feedOf(source);
+    this.polled.set(source, status);
+    return status;
+  }
+
+  private noteNews(feed: Feed, at = Date.now()): void {
+    const packed = this.bySource.get(feed.source);
+    this.statusOf(feed).ok(packed?.added ?? 0, { at, dataAt: packed?.newest || undefined });
   }
 
   private cacheFile(feed: Feed): string | undefined {
@@ -135,6 +157,7 @@ export class ChargingStore {
       if (!locations.added) return false;
       locations.seal();
       this.set(feed.source, locations, mtime);
+      this.noteNews(feed, mtime.getTime());
       this.loadEtag(file);
       return true;
     } catch {
@@ -225,9 +248,44 @@ export class ChargingStore {
     }
   }
 
+  private readonly cities = new Map<string, CityStates>();
+
+  setCity(states: CityStates, at: Date): void {
+    this.cities.set(states.source, states);
+    this.fetched[states.source] = at.toISOString();
+  }
+
+  /** Forgets a source: its country is no longer on our map. */
+  drop(source: ChargeLocation["source"]): void {
+    this.cities.delete(source);
+    this.bySource.delete(source);
+    delete this.fetched[source];
+  }
+
   /** A source's data changed in place (live states): now is its fetch time. */
   touch(source: ChargeLocation["source"], at = new Date()): void {
     this.fetched[source] = at.toISOString();
+  }
+
+  /** Only hide an INDIGO site if Eco-Movement has all its points nearby.
+   * Keep the two inventories independent when either is requested alone. */
+  private alsoInEcoMovement(sites: PackedLocations, row: number): boolean {
+    const eco = this.bySource.get("ecomovement");
+    if (!eco) return false;
+    const lon = sites.lon(row);
+    const lat = sites.lat(row);
+    const kx = 111_320 * Math.cos((lat * Math.PI) / 180);
+    const ky = 110_540;
+    const missing = new Set(sites.evseIdsOf(row));
+    if (!missing.size) return false;
+    for (let x = cellX(lon - 100 / kx); x <= cellX(lon + 100 / kx); x++)
+      for (let y = cellY(lat - 100 / ky); y <= cellY(lat + 100 / ky); y++)
+        for (const i of eco.inCell(cellId(x, y))) {
+          if (Math.hypot((eco.lon(i) - lon) * kx, (eco.lat(i) - lat) * ky) > 100) continue;
+          for (const id of eco.evseIdsOf(i) ?? []) missing.delete(id);
+          if (!missing.size) return true;
+        }
+    return false;
   }
 
   /** Visits the locations in a cell from the publishers wanted (all when undefined). */
@@ -240,14 +298,34 @@ export class ChargingStore {
     const cell = cellId(x, y);
     for (const [source, locations] of this.bySource) {
       if (sources && !sources.has(source)) continue;
-      for (const row of locations.inCell(cell))
-        if (source !== "bnetza" || !this.hidden[row]) visit(locations, row);
+      for (const row of locations.inCell(cell)) {
+        if (source === "bnetza" && this.hidden[row]) continue;
+        if (
+          source === "indigo" &&
+          (!sources || sources.has("ecomovement")) &&
+          this.alsoInEcoMovement(locations, row)
+        )
+          continue;
+        visit(locations, row);
+      }
     }
   }
 
   /** The answer as JSON: the locations are kept as JSON, so none is parsed for it. */
-  private answer(found: Found[]): string {
-    const locations = found.map((f) => f.locations.json(f.row)).join(",");
+  private answer(found: Found[], sources?: ReadonlySet<string>): string {
+    // Older clients and queries for a national source alone keep that source unchanged.
+    const extra = new Map<PackedLocations, CityStates>();
+    for (const city of this.cities.values()) {
+      if (sources && !sources.has(city.source)) continue;
+      const sites = this.bySource.get(city.source === "hamburg" ? "bnetza" : "irve");
+      if (sites) extra.set(sites, city);
+    }
+    const locations = found
+      .map(({ locations, row }) => {
+        const text = locations.json(row);
+        return extra.get(locations)?.supplement(locations, row, text) ?? text;
+      })
+      .join(",");
     return `{"locations":[${locations}],"fetched":${JSON.stringify(this.fetched)}}`;
   }
 
@@ -284,7 +362,7 @@ export class ChargingStore {
           found.push({ locations, row, d: ((lon - cx) * kx) ** 2 + (lat - cy) ** 2 });
         });
     if (found.length > limit) found.sort((a, b) => a.d - b.d);
-    return this.answer(found.slice(0, limit));
+    return this.answer(found.slice(0, limit), sources);
   }
 
   /**
@@ -358,7 +436,7 @@ export class ChargingStore {
         if (f.d <= withinM) found.push(f);
       }
     found.sort((a, b) => a.d - b.d);
-    return this.answer(found.slice(0, limit));
+    return this.answer(found.slice(0, limit), sources);
   }
 
   async refresh(feed: Feed): Promise<void> {
@@ -377,6 +455,7 @@ export class ChargingStore {
     const res = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(240_000) });
     if (res.status === 304) {
       this.fetched[feed.source] = new Date().toISOString();
+      this.noteNews(feed);
       return;
     }
     if (!res.ok) throw new Error(`${feed.source}: HTTP ${res.status}`);
@@ -420,6 +499,7 @@ export class ChargingStore {
       part?.write(body);
       saved = part?.commit() ?? false;
     }
+    this.noteNews(feed);
     const newTag = res.headers.get("etag");
     if (newTag) this.etags.set(url, newTag);
     if (file && saved) this.saveEtag(file, url, newTag);
@@ -430,7 +510,8 @@ export class ChargingStore {
    * two big files parsed at once add up at the start of the service, when all are due.
    */
   start(feeds = FEEDS): void {
-    let last = Promise.resolve();
+    // all of them at once: one missing from /v1/sources counts as switched off
+    for (const feed of feeds) this.statusOf(feed);
     for (const feed of feeds) {
       const log = (msg: string) =>
         console.log(`${new Date().toISOString()} charging ${feed.source}: ${msg}`);
@@ -441,8 +522,7 @@ export class ChargingStore {
         // a slow server holds up the others: no second turn in the queue meanwhile
         if (waiting) return;
         waiting = true;
-        last = last
-          .then(() => this.refresh(feed))
+        void inTurn(() => this.statusOf(feed).watch(() => this.refresh(feed)))
           .then(() => log(`${count()} locations`))
           .catch((err: unknown) =>
             console.warn(

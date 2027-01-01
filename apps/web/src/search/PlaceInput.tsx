@@ -8,11 +8,13 @@ import {
   useState,
 } from "react";
 import type { LngLat } from "../lib/geo.ts";
+import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
 import { routePosition } from "../nav/gps.ts";
+import { listsOf, splitEmoji, withoutExtraDot } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
@@ -22,19 +24,25 @@ import { Icon } from "../ui/Icon.tsx";
 import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
 import { parseCoordinates } from "./coords.ts";
 import { placeList } from "./floatingList.ts";
+<<<<<<< HEAD
 import { searchesHere } from "./geocoder.ts";
 import { parseQuery, type QueryIntent } from "./intent.ts";
+=======
+import { normalize, parseQuery, type QueryIntent } from "./intent.ts";
+>>>>>>> t3/search-small-tables
 import { intentDetails, intentTitle } from "./intentLabels.ts";
 import { withOwnMatches } from "./order.ts";
 import {
   type BrandMatch,
   firstSettlement,
   hasCachedSearch,
+  isSettlement,
   type Place,
   search,
   searchPlaces,
 } from "./photon.ts";
 import { lastPosition, PIVOT_POSITION_MAX_AGE_MS, searchPivot } from "./pivot.ts";
+import { awaitPlaceKinds, usePlaceKinds } from "./placeKinds.ts";
 import { findPlusCode, plusCodeSpot } from "./plusCode.ts";
 import { withoutNumber } from "./streetNumber.ts";
 
@@ -44,6 +52,8 @@ interface Props {
   choiceKey: string | number;
   placeholder: string;
   onChange: (place: Place | null) => void;
+  /** Typing or choosing a result, even before a place is committed. */
+  onEdit?: () => void;
   /** Shown above the results when the input is empty and focused. */
   suggestions?: Place[];
   allowMyLocation?: boolean;
@@ -82,9 +92,21 @@ const BRAND_PREFIX = "brand:";
 const INTENT_ID = "intent:nearby";
 /** The "Add street number" row under a street: this and the street's id. */
 const NUMBER_PREFIX = "number:";
+/** The "Show more" row under a long list (hundreds of saved places). */
+const MORE_ID = "more";
+/** So many options at first, and more with each "Show more". */
+const PAGE = 100;
 
-/** The user's list a saved place is on (saved places come in as suggestions). */
-const listOf = (p: Place): string | undefined => (p as SavedPlace).list;
+/** What the user calls a saved place: their label for it, and its lists (saved places come in as suggestions). */
+const ownWords = (p: Place): string[] => {
+  const { ownLabel } = p as SavedPlace;
+  return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
+};
+// Keep the browser's casing for search (in Turkish, I → ı). List identity is device-independent.
+const savedNameKey = (name: string) => withoutExtraDot(name.toLocaleLowerCase());
+/** A list's name or a label as typed: with or without its emoji. */
+const isNamed = (name: string, query: string) =>
+  [name, splitEmoji(name).text].some((n) => savedNameKey(n) === query);
 
 /** A nearby search can use an approximate position. A route needs a fresh, usable one. */
 export async function myLocationPlace(use: "route" | "nearby" = "route"): Promise<Place> {
@@ -137,6 +159,28 @@ function startSearch(
   return { controller, answer };
 }
 
+/** Whether the `location` of "Köln Apotheke" is a town, and the whole no place's name. */
+function isTownOf(
+  place: Place | undefined,
+  { location }: { location: string },
+  query: string,
+  found: Place[],
+): boolean {
+  const key = (name = "") =>
+    normalize(name)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+  const same = (a: string[], b: string[]) => a.toSorted().join(" ") === b.toSorted().join(" ");
+  const names = (p: Place) => [p.name, p.localName].map((name) => key(name));
+  return (
+    !!place &&
+    isSettlement(place) &&
+    names(place).some((name) => same(name, key(location))) &&
+    // "Zoo Berlin" is the zoo's name, whichever way round
+    !found.some((p) => names(p).some((name) => same(name, key(query))))
+  );
+}
+
 type Searches = Map<string, ReturnType<typeof startSearch>>;
 
 function cancelAll(searches: Searches, except = 0) {
@@ -165,6 +209,7 @@ export function PlaceInput({
   choiceKey,
   placeholder,
   onChange,
+  onEdit,
   suggestions = [],
   allowMyLocation,
   autoFocus,
@@ -188,13 +233,17 @@ export function PlaceInput({
   const [stores, setStores] = useState<Place[]>([]);
   /** `brand` as of the last answer, for a choice made before the next render (Enter early). */
   const brandRef = useRef<BrandMatch | undefined>(undefined);
-  const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  const [requestStatus, setStatus] = useState<"idle" | "loading" | Failure>("idle");
   const [focused, setFocused] = useState(false);
   /** Still as `quietFocus` left it: the suggestions stay closed. */
   const [quiet, setQuiet] = useState(quietFocus);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [active, setActive] = useState(-1);
-  const [location, setLocation] = useState<"waiting" | "error">();
+  /** How many options "Show more" opened, for the text they are of. */
+  const [more, setMore] = useState({ text: "", limit: PAGE });
+  // Keep a pending "near me" query visible even after blur restores the field's old value.
+  const [location, setLocation] = useState<"waiting" | "error" | { query: string }>();
+  const nearbyQuery = typeof location === "object" ? location.query : undefined;
   /** The place an intent's "in Köln" names, and the query it was looked up for. */
   const [located, setLocated] = useState<{ query: string; place: Place } | undefined>();
   const listId = useId();
@@ -239,6 +288,12 @@ export function PlaceInput({
     if (quietFocus) inputRef.current?.focus({ preventScroll: true });
   }, []);
 
+  function openSuggestions() {
+    // Show which suggestion Enter will choose before the user types anything.
+    if (quiet && options.length) setActive(0);
+    endQuiet();
+  }
+
   function endQuiet() {
     if (!quiet) return;
     setQuiet(false);
@@ -256,8 +311,14 @@ export function PlaceInput({
   }, [text]);
 
   const wantsIntent = !!onCategory;
-  const parsed = useMemo(() => parseQuery(text), [text]);
+  // "Spielplatz", "apteka": the words of the kinds without a category, while someone searches
+  const kinds = usePlaceKinds(focused && wantsIntent)?.words;
+  const parsed = useMemo(
+    () => parseQuery(text, wantsIntent ? kinds : undefined),
+    [text, kinds, wantsIntent],
+  );
   const matchesValue = text.trim() === value?.name;
+  const searchable = text.trim().length >= 2 && !matchesValue;
   const detail = matchesValue ? description : undefined;
 
   /** When the last search went out and whether we're batching a burst of keys. */
@@ -288,7 +349,7 @@ export function PlaceInput({
     // a short plus code with a town ("9V5P+X3 Amsterdam"): look for the town, the code is
     // found near it; other plus codes need no search (see `plusOption`)
     const town = plus && !plus.full && plus.near ? plus.near : undefined;
-    if (!focused || query.length < 2 || matchesValue || (plus && !town)) {
+    if (!focused || !searchable || (plus && !town)) {
       cancelAll(pending.current);
       lastSent.current = undefined;
       batching.current = false;
@@ -303,7 +364,8 @@ export function PlaceInput({
     }
     // "pizza near me" → places named pizza, "Ikea in der Nähe" → Ikea. A query naming a
     // place ("Café am Markt", "pizza in Köln") as typed: it may be a name.
-    const where = town ? undefined : parsed.intent?.location;
+    const guess = town ? undefined : parsed.guess;
+    const where = town ? undefined : (parsed.intent?.location ?? guess?.location);
     const words = town ?? (where ? query : parsed.searchText);
     const delay = searchDelay(performance.now(), lastSent.current, batching.current);
     batching.current = delay > 0;
@@ -334,10 +396,16 @@ export function PlaceInput({
         const id = ++sent.current;
         setStatus("loading");
         try {
-          const [{ places: found, brand, stores: chainStores }, place] = await request.answer;
+          const [{ places: found, brand, stores: chainStores }, there] = await request.answer;
+          // The kind of place comes before the results: they wait for its table, or the list
+          // would jump. With the table this effect runs again, for what is typed then.
+          if (wantsIntent && !kinds && (await awaitPlaceKinds())) return;
           // a later search's results are on screen already
           if (request.controller.signal.aborted || id < shown.current) return;
           shown.current = id;
+          // "Köln Apotheke": Köln is the town and no place has that name
+          const place =
+            guess && (brand || !isTownOf(there, guess, query, found)) ? undefined : there;
           setLocated(place ? { query, place } : undefined);
           const first = town ? firstSettlement(found) : undefined;
           const spot = plus && first ? plusCodeSpot(plus.code, first.lngLat) : undefined;
@@ -355,17 +423,21 @@ export function PlaceInput({
           picked.current = false;
           if (id === sent.current) setStatus("idle");
           // Enter was pressed while these were on their way: it meant the first option, the
-          // nearby list around the place it names when that was found ("pizza in Köln"), else
-          // the chain's "All locations" row when there is one, else the first place
+          // nearby list if it asks for one (known only now when the table of kinds was late), also
+          // around the place it names when that was found ("pizza in Köln"), else the chain's
+          // "All locations" row when there is one, else the first place
           if (enterPending.current && id === sent.current && query === textRef.current.trim()) {
             enterPending.current = false;
             const row = brand && !town ? brandRow(brand, query) : undefined;
             const first = row ?? places[0];
-            if (place) void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
+            const nearby = wantsIntent && parsed.intent && !parsed.intent.location;
+            if (place || nearby)
+              void chooseRef.current({ id: INTENT_ID, name: "", lngLat: [0, 0] }, place);
             else if (first) void chooseRef.current(first);
           }
         } catch (err) {
-          if ((err as Error).name !== "AbortError" && id === sent.current) setStatus("error");
+          if ((err as Error).name !== "AbortError" && id === sent.current)
+            setStatus(failureOf(err));
         } finally {
           if (searches.get(key) === request) searches.delete(key);
         }
@@ -374,14 +446,16 @@ export function PlaceInput({
     );
     sendNow.current = scheduled.sendNow;
     return scheduled.cancel;
-  }, [text, focused, matchesValue, wantsIntent, parsed]);
+  }, [text, focused, searchable, wantsIntent, parsed]);
 
   const empty = text.trim().length === 0;
   const myLocationOption: Place | undefined = allowMyLocation
     ? { id: "my-location", name: t("myLocation"), lngLat: [0, 0], isMyLocation: true }
     : undefined;
-  const intent = onCategory && !empty ? parsed.intent : undefined;
-  const intentIcon = CATEGORIES.find((c) => c.id === intent?.categories[0])?.icon ?? "search";
+  const guessed = located?.query === text.trim() ? parsed.guess : undefined;
+  const intent = onCategory && !empty ? (parsed.intent ?? guessed) : undefined;
+  const asks = intent?.categories[0];
+  const intentIcon = CATEGORIES.find((c) => c.id === asks)?.icon ?? categoryIcon(asks, "search");
   // "in Köln": offered once Köln is found
   const anchorPlace =
     intent?.location && located?.query === text.trim() ? located.place : undefined;
@@ -400,6 +474,7 @@ export function PlaceInput({
   /**
    * A chain's "All locations" row: all its stores, nearest first. Only where the list can open
    * (`onBrand`), and not when the query asks for a nearby list ("Apotheke", "pizza near me").
+   * The table's words don't count: "Casino" is a chain too, and both rows are offered.
    */
   function brandRow(b: BrandMatch, typed: string): Place | undefined {
     if (!onBrand || (onCategory && parseQuery(typed).intent)) return undefined;
@@ -434,11 +509,15 @@ export function PlaceInput({
   const plusOption = plus && plusSpot ? plusCodePlace(plus.code, plusSpot) : undefined;
   // typed text that matches a saved or recent place puts it first
   const query = text.trim().toLocaleLowerCase();
+  const ownQuery = withoutExtraDot(query);
   const fresh = resultsFor.current === text.trim();
+  // Between keys a request can be idle while the search for the new text is still queued.
+  const status =
+    requestStatus === "idle" && searchable && !fresh && !plusOption ? "loading" : requestStatus;
   // the name of one of the user's lists: all of its places (phones show lists only here)
   const listMatches = empty
     ? []
-    : suggestions.filter((p) => listOf(p)?.toLocaleLowerCase() === query);
+    : suggestions.filter((p) => listsOf(p as SavedPlace).some((l) => isNamed(l, ownQuery)));
   const ownMatches = empty
     ? []
     : listMatches.length
@@ -447,7 +526,7 @@ export function PlaceInput({
           .filter(
             (p) =>
               p.name.toLocaleLowerCase().includes(query) ||
-              listOf(p)?.toLocaleLowerCase().includes(query),
+              ownWords(p).some((w) => savedNameKey(w).includes(ownQuery)),
           )
           .slice(0, 3);
   // An old municipality can still point far outside town. Refresh it in place so
@@ -456,21 +535,28 @@ export function PlaceInput({
     for (const [i, p] of ownMatches.entries()) {
       if (p.isPin || p.kind !== "city" || p.category !== "boundary=administrative") continue;
       if (fresh) ownMatches[i] = results.find((r) => r.id === p.id) ?? p;
-      else if (!matchesValue && status !== "error" && p.name.toLocaleLowerCase() === query) {
+      else if (
+        !matchesValue &&
+        (status === "idle" || status === "loading") &&
+        p.name.toLocaleLowerCase() === query
+      ) {
         ownMatches.length = i;
         break;
       }
     }
   }
+  // the user's own word for a place comes before the kind it may also be ("Dentist"), as on Android
+  const calledThat = ownMatches.filter((p) => ownWords(p).some((w) => isNamed(w, ownQuery)));
   // what is typed now, or of an earlier query what still fits it (asYouType.ts)
   const shownResults = fresh ? results : stillMatching(results, resultsFor.current, text.trim());
   const shownStores = fresh ? stores : stillMatching(stores, resultsFor.current, text.trim());
-  const options: Place[] = dedupe(
+  const allOptions: Place[] = dedupe(
     empty
       ? [...(myLocationOption ? [myLocationOption] : []), ...suggestions]
       : [
           ...(coordsOption ? [coordsOption] : []),
           ...(plusOption ? [plusOption] : []),
+          ...calledThat,
           ...(intentOption ? [intentOption] : []),
           ...(brandOption ? [brandOption] : []),
           // a chain's nearest stores before a store the user went to elsewhere
@@ -481,9 +567,21 @@ export function PlaceInput({
       ? [p, { id: `${NUMBER_PREFIX}${p.id}`, name: t("addStreetNumber"), lngLat: p.lngLat }]
       : [p],
   );
+  const limit = more.text === text ? more.limit : PAGE;
+  const options =
+    allOptions.length > limit
+      ? [
+          ...allOptions.slice(0, limit),
+          {
+            id: MORE_ID,
+            name: t("showMorePlaces", { n: allOptions.length - limit }),
+            lngLat: [0, 0] satisfies LngLat,
+          },
+        ]
+      : allOptions;
   // "Can't find it?": the last option, after the results of a finished search
   const addMissing =
-    onAddMissing && status === "idle" && text.trim().length >= 3 && text !== value?.name
+    onAddMissing && status === "idle" && text.trim().length >= 3 && !matchesValue
       ? () => {
           // a kind of place ("Bäckerei", "pizza near me") is no name for it
           onAddMissing(intent ? "" : text.trim());
@@ -491,10 +589,7 @@ export function PlaceInput({
         }
       : undefined;
   const lastIndex = addMissing ? options.length : options.length - 1;
-  const open =
-    focused &&
-    !quiet &&
-    (options.length > 0 || (!empty && status !== "idle") || (!empty && text !== value?.name));
+  const open = focused && !quiet && (options.length > 0 || searchable);
 
   // a floating list follows its field: placed before it is painted, again when the panel
   // scrolls, the window or the sheet changes size, or the list gets more results
@@ -549,9 +644,19 @@ export function PlaceInput({
     };
   }, [choiceKey, value?.id]);
 
+  function cancelLocation() {
+    choice.current++;
+    setLocation(undefined);
+  }
+
   /** `anchor`: the place a nearby list is around, when it was found after this render. */
   async function choose(place: Place, anchor = anchorPlace) {
+    if (place.id === MORE_ID) {
+      setMore({ text, limit: limit + 2 * PAGE });
+      return;
+    }
     const id = ++choice.current;
+    onEdit?.();
     if (place.id.startsWith(NUMBER_PREFIX)) {
       const street = options.find((p) => place.id === `${NUMBER_PREFIX}${p.id}`);
       const next = street && withoutNumber(street, text);
@@ -567,21 +672,28 @@ export function PlaceInput({
     setFocused(false);
     setLocation(undefined);
     onFocusChange?.(false);
-    if (place.id === INTENT_ID && onCategory && intent) {
+    const asked = intent ?? (anchor ? parsed.guess : undefined);
+    if (place.id === INTENT_ID && onCategory && asked) {
       setText("");
-      // "near me": around the user if they let us know where they are, else as usual; a recent
-      // position at once (asking for one can take seconds, with nothing to see meanwhile)
-      const fix = lastPosition();
-      const recent: Place | undefined =
-        fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS
-          ? { id: "my-location", name: t("myLocation"), lngLat: fix.lngLat, isMyLocation: true }
-          : undefined;
-      const around =
-        anchor ??
-        (intent.nearMe
-          ? (recent ?? (await myLocationPlace("nearby").catch(() => undefined)))
-          : undefined);
-      if (id === choice.current) onCategory(intent, around);
+      let around = anchor;
+      if (!around && asked.nearMe) {
+        const fix = lastPosition();
+        if (fix && Date.now() - fix.at < PIVOT_POSITION_MAX_AGE_MS) {
+          around = {
+            id: "my-location",
+            name: t("myLocation"),
+            lngLat: fix.lngLat,
+            isMyLocation: true,
+          };
+        } else {
+          setLocation({ query: text });
+          around = await myLocationPlace("nearby").catch(() => undefined);
+          if (id !== choice.current) return;
+          setLocation(undefined);
+        }
+      }
+      // Without a fix the list still opens around the map or the selected place.
+      onCategory(asked, around);
       return;
     }
     if (place.id.startsWith(BRAND_PREFIX)) {
@@ -625,14 +737,17 @@ export function PlaceInput({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
+          aria-activedescendant={
+            open && active >= 0 && active <= lastIndex ? `${listId}-${active}` : undefined
+          }
           placeholder={placeholder}
-          value={text}
+          value={nearbyQuery ?? text}
           // biome-ignore lint/a11y/noAutofocus: focusing the search field is the expected behaviour
           autoFocus={autoFocus}
-          onClick={endQuiet}
+          onClick={openSuggestions}
           onChange={(e) => {
-            choice.current++;
+            cancelLocation();
+            onEdit?.();
             endQuiet();
             // Handle a pasted link before the typeahead can send it to the geocoder.
             if (/https?:\/\//i.test(e.target.value)) {
@@ -672,7 +787,6 @@ export function PlaceInput({
               lastSent.current = undefined;
             setText(e.target.value);
             setActive(-1);
-            setLocation(undefined);
             enterPending.current = false;
             picked.current = false;
             if (!e.target.value) onChange(null);
@@ -681,6 +795,10 @@ export function PlaceInput({
             // Moving straight back to this field mustn't erase what we type next.
             // A quick GPS denial or the next waypoint can bring focus back before blur ran.
             clearTimeout(blurTimer.current);
+            if (nearbyQuery) {
+              cancelLocation();
+              setText(nearbyQuery);
+            }
             setFocused(true);
             if (!quiet) onFocusChange?.(true);
             e.target.select();
@@ -701,7 +819,7 @@ export function PlaceInput({
             if (quiet && ["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
               // Open the suggestions first: Enter mustn't choose one nobody has seen.
               e.preventDefault();
-              endQuiet();
+              openSuggestions();
               return;
             }
             if (e.key === "ArrowDown") {
@@ -725,7 +843,11 @@ export function PlaceInput({
               if (stale) {
                 enterPending.current = true;
                 sendNow.current?.();
-              } else if (option) void choose(option);
+              } else if (option) {
+                // Otherwise this Enter can also click Cancel as it takes focus.
+                e.preventDefault();
+                void choose(option);
+              }
             } else if (e.key === "Escape") {
               // A search input can clear itself after blur, removing an unchanged waypoint.
               if (text === value?.name) e.preventDefault();
@@ -740,6 +862,28 @@ export function PlaceInput({
         ) : null}
         {trailing}
       </div>
+      {nearbyQuery ? (
+        <div className="nearby-wait">
+          <span role="status" id={`${listId}-waiting`}>
+            {t("liveWaiting")}
+          </span>
+          <button
+            type="button"
+            className="link-button"
+            aria-describedby={`${listId}-waiting`}
+            // biome-ignore lint/a11y/noAutofocus: keep keyboard control after dismissing the search keyboard
+            autoFocus
+            onClick={cancelLocation}
+            onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.preventDefault();
+              cancelLocation();
+            }}
+          >
+            {t("cancel")}
+          </button>
+        </div>
+      ) : null}
       {location === "waiting" ? (
         <p className="status" role="status">
           {t("gpsWaiting")}
@@ -783,20 +927,20 @@ export function PlaceInput({
                     ? "locate"
                     : place.id === INTENT_ID
                       ? intentIcon
-                      : place.id.startsWith(NUMBER_PREFIX)
+                      : place.id.startsWith(NUMBER_PREFIX) || place.id === MORE_ID
                         ? "plus"
                         : categoryIcon(place.category)
                 }
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {listOf(place) || place.address || kindLabel(place.category) ? (
+                {ownWords(place).length || place.address || kindLabel(place.category) ? (
                   <div className="result-address">
                     {[
-                      listOf(place),
+                      ...ownWords(place),
                       place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
                       place.address ? (
-                        <AddressText key="address" text={place.address} />
+                        <AddressText key="address" text={place.address} country={place.country} />
                       ) : undefined,
                     ]
                       .filter(Boolean)
@@ -806,19 +950,23 @@ export function PlaceInput({
               </div>
             </div>
           ))}
-          {!empty && status === "loading" && options.length === 0 ? (
+          {status === "loading" && options.length === 0 ? (
             <div className="result-status" role="status">
               {t("searching")}
             </div>
           ) : null}
-          {!empty && status === "idle" && options.length === 0 && text !== value?.name ? (
+          {status === "idle" && options.length === 0 ? (
             <div className="result-status" role="status">
               {t("noResults")}
             </div>
           ) : null}
-          {status === "error" ? (
+          {status === "error" || status === "too-many" ? (
             <div className="result-status error" role="alert">
-              {navigator.onLine ? t("searchError") : t("searchOffline")}
+              {status === "too-many"
+                ? t("tooManyRequests")
+                : navigator.onLine
+                  ? t("searchError")
+                  : t("searchOffline")}
             </div>
           ) : null}
           {/* also below results: the one searched for may not be among them */}

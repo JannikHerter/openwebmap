@@ -11,16 +11,29 @@
 //!
 //! | section  | what | loaded |
 //! |---|---|---|
+<<<<<<< HEAD
 //! | `search` | its `meta`: names of countries, key=value table, areas, first words of the pages | with the root |
 //! | `pages`  | the entries of the tree (`tree.rs`) and the words of addresses (`words.rs`) | per word |
 //! | `tree`   | places by word, the best known first | per letter |
 //! | `areas`  | places by area and word (`area.rs`) | around the map, and in a town the query names |
+=======
+//! | `search` | its `meta`: names of countries, key=value table, areas, what the pages begin with | with the root |
+//! | `pages`  | the entries of the tree (`tree.rs`) and the words of addresses (`words.rs`) | per word |
+//! |          | the words for a kind of place ("kino", `kinds.rs`), which the ranking asks for | one page per search |
+//! | `tree`   | places by word, the best known first | per letter |
+//! | `areas`  | places by area and word (`area.rs`) | around the map, and in a town the query names |
+//! |          | their websites, phone numbers and the like (`details.rs`) | for the places shown |
+>>>>>>> t3/search-small-tables
 //! | `houses` | house numbers by street (`houses.rs`) | for the streets found |
 //!
 //! It isn't the server's index in another form: of a word that very many places have it knows
 //! the best known ones, those around the map, and those in the towns the query names.
 
 pub mod area;
+<<<<<<< HEAD
+=======
+pub mod details;
+>>>>>>> t3/search-small-tables
 pub mod houses;
 pub mod place;
 pub mod request;
@@ -30,16 +43,26 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
+<<<<<<< HEAD
 use std::collections::{BTreeMap, HashMap, HashSet};
+=======
+use std::collections::BTreeMap;
+use std::ops::Range;
+>>>>>>> t3/search-small-tables
 use std::rc::Rc;
 use std::sync::Arc;
 
 use owm_store::{Codec, Link, PackId, Reader, Stop, Store, unpack};
 
+<<<<<<< HEAD
+=======
+use crate::angle;
+>>>>>>> t3/search-small-tables
 use crate::api;
 use crate::countries::{Rules, country_words, indexed_names, texts};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Point, Typo, Typos};
 use crate::json;
+<<<<<<< HEAD
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
@@ -47,6 +70,17 @@ use crate::text;
 use crate::weights::Weights;
 
 use area::{Area, Bucket, Header, Starts};
+=======
+use crate::map::{HashMap, HashSet};
+use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
+use crate::search::{MAX_QUERY_CHARS, MAX_RADIUS_KM, TagFilter, TagKind, Target, dist_km, tags_pass};
+use crate::sort::{sort, sort_by};
+use crate::text;
+use crate::translit;
+use crate::weights::Weights;
+
+use area::{Area, Bucket, Header, PlacePoints, Starts};
+>>>>>>> t3/search-small-tables
 use houses::{IN_SHEET, Sheet};
 use place::{Parts, Place, Rare, Shared};
 use shelf::Shelf;
@@ -54,7 +88,11 @@ use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
+<<<<<<< HEAD
 pub const VERSION: u16 = 4;
+=======
+pub const VERSION: u16 = 8;
+>>>>>>> t3/search-small-tables
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
@@ -64,6 +102,11 @@ pub struct Limits {
     pub short_places: u32,
     pub near_places: u32,
     pub near_areas: usize,
+<<<<<<< HEAD
+=======
+    /// places in the areas around a village that the query names
+    pub village_places: u32,
+>>>>>>> t3/search-small-tables
     /// blocks per area for a word that has just begun
     pub buckets: usize,
     /// … and for one with a typo
@@ -78,6 +121,11 @@ pub struct Limits {
     /// areas of a town the query names, while its last word is being typed, and after
     pub typing_areas: usize,
     pub named_areas: usize,
+<<<<<<< HEAD
+=======
+    /// so many words are tried as the town, one after the other
+    pub towns: usize,
+>>>>>>> t3/search-small-tables
     /// a town in at most so many areas is looked for as a name there too
     pub small_town: usize,
     /// … and when its words may have typos
@@ -103,6 +151,17 @@ pub struct Limits {
     /// places and points a search looks at before it leaves out what is optional. A count and
     /// no clock: the same question has the same answer on every device.
     pub work: u64,
+<<<<<<< HEAD
+=======
+    /// stored bytes of the areas' headers and lists of places that a search for a kind of place takes, the
+    /// nearest areas' first. (Up to twice as many are loaded: the headers come first.)
+    pub tagged: usize,
+    /// bytes of memory that a search may take, about. None on a sound pack comes near it: a damaged one
+    /// may have any number of places in small blocks, and is refused then.
+    pub memory: usize,
+    /// … and what stays of searches for the next ones, counted the same way
+    pub shelf: usize,
+>>>>>>> t3/search-small-tables
 }
 
 impl Default for Limits {
@@ -111,14 +170,26 @@ impl Default for Limits {
             short_places: 24_000,
             near_places: 36_000,
             near_areas: 9,
+<<<<<<< HEAD
+=======
+            village_places: 12_000,
+>>>>>>> t3/search-small-tables
             buckets: 3,
             like: 3,
             alone: 32 << 10,
             together: 24 << 10,
+<<<<<<< HEAD
             anywhere: 96 << 10,
             parts: 2,
             typing_areas: 6,
             named_areas: 16,
+=======
+            anywhere: 256 << 10,
+            parts: 2,
+            typing_areas: 6,
+            named_areas: 16,
+            towns: 2,
+>>>>>>> t3/search-small-tables
             small_town: 3,
             typo_areas: 2,
             typo_places: 48_000,
@@ -126,11 +197,21 @@ impl Default for Limits {
             rare: 8,
             meant_bytes: 240 << 10,
             meant_areas: 8,
+<<<<<<< HEAD
             streets: 16,
+=======
+            streets: 32,
+>>>>>>> t3/search-small-tables
             near_sheets: 12,
             nearest: 16_384,
             nearest_of: 96_000,
             work: 400_000,
+<<<<<<< HEAD
+=======
+            tagged: 4 << 20,
+            memory: 256 << 20,
+            shelf: 32 << 20,
+>>>>>>> t3/search-small-tables
         }
     }
 }
@@ -147,6 +228,11 @@ pub struct Pack {
     top: Rc<Vec<Entry>>,
     pages: Pages,
     words: Pages,
+<<<<<<< HEAD
+=======
+    /// the words for a kind of place with its tags (`kinds.rs`): "kino", a tab, "amenity=cinema"
+    kinds: Pages,
+>>>>>>> t3/search-small-tables
     pub limits: Limits,
 }
 
@@ -154,6 +240,7 @@ pub struct Pack {
 fn read_meta(meta: &[u8]) -> Option<Meta> {
     let v = json::read(str::from_utf8(meta).ok()?)?;
     let names = |v: &serde_json::Value| -> Option<Names> {
+<<<<<<< HEAD
         v.as_object()?.iter().map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()
     };
     Some(Meta {
@@ -164,6 +251,22 @@ fn read_meta(meta: &[u8]) -> Option<Meta> {
             .iter()
             .map(|(cc, n)| Some((cc.clone(), names(n)?)))
             .collect::<Option<_>>()?,
+=======
+        let mut out = Names::new();
+        for (k, v) in v.as_object()? {
+            out.insert(k.clone(), v.as_str()?.to_string());
+        }
+        Some(out)
+    };
+    let mut countries = BTreeMap::new();
+    for (cc, n) in v["countries"].as_object()? {
+        countries.insert(cc.clone(), names(n)?);
+    }
+    Some(Meta {
+        languages: texts(&v["languages"]),
+        place_languages: texts(&v["place_languages"]),
+        countries,
+>>>>>>> t3/search-small-tables
         country_codes: texts(&v["country_codes"]),
         kv: texts(&v["kv"]),
         docs: v["docs"].as_u64()?,
@@ -198,6 +301,10 @@ impl Pack {
             }
         }
         let [name_keys, extra_keys] = lists;
+<<<<<<< HEAD
+=======
+        let own_keys = r.count().filter(|n| *n <= extra_keys.len())?;
+>>>>>>> t3/search-small-tables
         let countries = meta.country_codes.clone();
         // (each has a copy of its names)
         let mut codes = HashSet::new();
@@ -216,6 +323,10 @@ impl Pack {
         let shared = Shared {
             name_keys,
             extra_keys,
+<<<<<<< HEAD
+=======
+            own_keys,
+>>>>>>> t3/search-small-tables
             kv: meta.kv.clone(),
             rare: Rare::default(),
             country_terms: countries
@@ -232,6 +343,7 @@ impl Pack {
         let before = r.varint()?;
         let top = Rc::new(tree::read_entries(&mut r, before)?);
         let pages = Pages::parse(&mut r)?;
+<<<<<<< HEAD
         let mut words = Pages::parse(&mut r)?;
         // (they follow the tree's pages in the same section)
         let after = pages.0.last().map_or(0, |(_, l)| l.at + l.len as u64);
@@ -240,6 +352,19 @@ impl Pack {
         }
         let (weights, limits) = (Weights::default(), Limits::default());
         Some(Pack { id, meta, shared, rules, weights, areas, top, pages, words, limits })
+=======
+        let (mut words, mut kinds) = (Pages::parse(&mut r)?, Pages::parse(&mut r)?);
+        // (they follow the tree's pages in the same section)
+        let mut end = pages.end();
+        for list in [&mut words, &mut kinds] {
+            for (_, l) in &mut list.0 {
+                l.at = l.at.checked_add(end)?;
+            }
+            end = end.max(list.end());
+        }
+        let (weights, limits) = (Weights::default(), Limits::default());
+        Some(Pack { id, meta, shared, rules, weights, areas, top, pages, words, kinds, limits })
+>>>>>>> t3/search-small-tables
     }
 
     fn area_of(&self, id: u32) -> Option<usize> {
@@ -275,6 +400,22 @@ fn only_known(w: &Word) -> bool {
     w.cut && w.places < FEW
 }
 
+<<<<<<< HEAD
+=======
+/// By their number, each once with the sum of its counts.
+fn added_up(mut list: Vec<(u32, u32)>) -> Vec<(u32, u32)> {
+    sort(&mut list);
+    list.dedup_by(|next, last| {
+        let same = next.0 == last.0;
+        if same {
+            last.1 = last.1.saturating_add(next.1);
+        }
+        same
+    });
+    list
+}
+
+>>>>>>> t3/search-small-tables
 /// Areas further away are not "around the map".
 const MAX_KM: f64 = 60.0;
 
@@ -307,13 +448,22 @@ enum Typed {
 /// Places of one word of the query, or of all of them.
 type Places = Vec<Rc<Place>>;
 
+<<<<<<< HEAD
 /// Ids of places with their coordinates (1e-7°).
 type PlacePoints = Vec<(u32, i32, i32)>;
+=======
+/// `Session::held` has these besides the sections' names: blocks of places of which each stands in
+/// `Session::by_id`, too.
+const KNOWN_BUCKETS: &str = "buckets";
+const KNOWN_BLOCKS: &str = "blocks";
+const KNOWN_SHEETS: &str = "sheets";
+>>>>>>> t3/search-small-tables
 
 /// What one search has unpacked so far.
 #[derive(Default)]
 struct Session {
     parts: Parts,
+<<<<<<< HEAD
     headers: HashMap<usize, Rc<Header>>,
     /// by where the block is
     blocks: HashMap<u64, Rc<Places>>,
@@ -331,13 +481,29 @@ struct Session {
     /// what a word with a slip may mean
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
     sheets: HashMap<u32, Rc<Sheet>>,
+=======
+    /// the blocks taken apart that it uses: the shelf may drop them when another search begins
+    held: Shelf,
+    /// … and the bytes they take in memory, about (`Limits::memory`)
+    memory: usize,
+    /// the tags of the kind of place that a phrase is the word for
+    kind: Option<(String, Option<String>)>,
+    /// whether an address of an area has a word (or one that starts like it); for `usize::MAX`: whether
+    /// no place at all has it
+    in_address: HashMap<(usize, String, bool), bool>,
+    /// what a word with a slip may mean
+    meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
+>>>>>>> t3/search-small-tables
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
     streets: BTreeMap<u64, u32>,
     /// streets around the map that came with their houses, for a question of this pass
     at_hand: HashSet<u32>,
+<<<<<<< HEAD
     /// where an area's places are
     points: HashMap<usize, Rc<PlacePoints>>,
+=======
+>>>>>>> t3/search-small-tables
     /// the areas' points and the sheets (false, true) that this pass has counted
     counted: HashSet<(bool, u32)>,
     /// the places that have the words of a question
@@ -363,7 +529,12 @@ struct Found {
 }
 
 /// The words of a question, how they are meant, the ways to write them.
+<<<<<<< HEAD
 type AskKey = (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, bool, Option<String>, Option<usize>);
+=======
+type AskKey =
+    (Vec<(String, u8, Vec<String>)>, bool, Option<u8>, Option<(i32, i32)>, Option<String>, Option<usize>);
+>>>>>>> t3/search-small-tables
 
 /// The places that have the words of a question with typos.
 struct About {
@@ -390,6 +561,33 @@ pub struct Searcher<'a> {
     guess: Cell<Option<u16>>,
     /// places and points looked at since `route` began, also those a pass before this one did
     work: Cell<u64>,
+<<<<<<< HEAD
+=======
+    /// `details=0`: the answer may lack what isn't with the places
+    without_details: Cell<bool>,
+    /// the query's words as names have them: "saint", "aubin" and "saintaubin"
+    typed: RefCell<Vec<String>>,
+    /// those after its last comma, or the last one: often the town
+    ending: RefCell<Vec<String>>,
+}
+
+/// A town that a query may name.
+struct Town {
+    /// the caller's number of its word
+    word: usize,
+    /// it is in more areas than the pack lists
+    big: bool,
+    /// the likeliest first
+    areas: Vec<usize>,
+}
+
+/// Neighbours in a question that names have in one word too.
+struct Joined {
+    words: Range<usize>,
+    word: String,
+    /// it may go on
+    prefix: bool,
+>>>>>>> t3/search-small-tables
 }
 
 /// Goes on after a miss, so that everything is asked for at once.
@@ -423,11 +621,24 @@ impl<'a> Searcher<'a> {
             center: Cell::new(None),
             guess: Cell::new(None),
             work: Cell::new(0),
+<<<<<<< HEAD
+=======
+            without_details: Cell::new(false),
+            typed: RefCell::default(),
+            ending: RefCell::default(),
+>>>>>>> t3/search-small-tables
         }
     }
 
     /// Answers a request as `api::route` does. Each pass begins anew, so the answer doesn't
     /// depend on how often something was missing.
+<<<<<<< HEAD
+=======
+    ///
+    /// With `details=0` the answer lacks the tags that don't stand with the places (websites, phone
+    /// numbers, …): two round trips less, three for places of areas whose headers aren't loaded. The
+    /// same question without it has them. A place without an OSM id has a `pack_id` then.
+>>>>>>> t3/search-small-tables
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
         {
@@ -438,9 +649,46 @@ impl<'a> Searcher<'a> {
         }
         self.guess.set(None);
         self.center.set(api::center(query));
+<<<<<<< HEAD
         api::route(self, path, query)
     }
 
+=======
+        let params = api::Params::new(query);
+        self.without_details.set(params.get("details") == Some("0"));
+        let q: String = params.get("q").unwrap_or_default().chars().take(MAX_QUERY_CHARS).collect();
+        let q = q.trim_end_matches([',', ' ']);
+        // (Cyrillic is looked for in Latin letters too)
+        let latin = translit::latin(q, "");
+        let both = || [Some(q), latin.as_deref()].into_iter().flatten();
+        let end = |q: &str| q.rfind(',').or_else(|| q.rfind(' ')).unwrap_or(0);
+        self.typed.replace(both().flat_map(text::words).collect());
+        self.ending.replace(both().flat_map(|q| text::words(&q[end(q)..])).collect());
+        api::route(self, path, query)
+    }
+
+    /// The neighbours in a question that names have in one word too.
+    fn joined(&self, ask: &Ask) -> Vec<Joined> {
+        let mut out = Vec::new();
+        let typed = self.typed.borrow();
+        for (end, word) in typed.iter().enumerate() {
+            // (it follows its parts. "17-3" is a house number)
+            for n in 2..=end.min(if word.bytes().all(|b| b.is_ascii_digit()) { 0 } else { 6 }) {
+                let parts = &typed[end - n..end];
+                let is_there = |w: &[Need]| w.iter().map(|n| n.word).eq(parts);
+                if parts.concat() == *word
+                    && out.iter().all(|j: &Joined| j.word != *word)
+                    && let Some(at) = ask.words.windows(n).position(is_there)
+                {
+                    let prefix = ask.words[at + n - 1].part != Part::NameWord;
+                    out.push(Joined { words: at..at + n, word: word.clone(), prefix });
+                }
+            }
+        }
+        out
+    }
+
+>>>>>>> t3/search-small-tables
     fn worked(&self, n: usize) {
         self.work.set(self.work.get() + n as u64);
     }
@@ -452,12 +700,60 @@ impl<'a> Searcher<'a> {
         }
     }
 
+<<<<<<< HEAD
     /// A block taken apart, by this search or one before it.
+=======
+    /// What this search or one before it made of a block.
+    fn kept<T: 'static>(&self, section: &'static str, at: u64) -> Answer<Option<Rc<T>>> {
+        let own = self.session.borrow().held.get(section, at);
+        if own.is_some() {
+            return Ok(own);
+        }
+        let Some((t, memory)) = self.shelf.with_size(section, at) else { return Ok(None) };
+        self.hold(section, at, t, memory).map(Some)
+    }
+
+    /// For the rest of the search.
+    fn hold<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, memory: usize) -> Answer<Rc<T>> {
+        self.takes(memory)?;
+        self.session.borrow().held.put(section, at, what.clone(), 0);
+        Ok(what)
+    }
+
+    /// Counts memory that the search takes until its end.
+    fn takes(&self, memory: usize) -> Answer<()> {
+        let mut session = self.session.borrow_mut();
+        session.memory = session.memory.saturating_add(memory);
+        if session.memory > self.pack.limits.memory { Err(Stop::Damaged) } else { Ok(()) }
+    }
+
+    /// What is asked for because it may be needed next: it may be missing now. If it is damaged, that is for
+    /// what needs it to say, but too much memory ends the search here too.
+    fn ahead<T>(&self, _: Answer<T>) -> Answer<()> {
+        self.takes(0)
+    }
+
+    /// … and for the next search. (What is too much for this one doesn't stay either.)
+    fn keep<T: 'static>(&self, section: &'static str, at: u64, what: Rc<T>, memory: usize) -> Answer<Rc<T>> {
+        let what = self.hold(section, at, what, memory)?;
+        self.shelf.put(section, at, what.clone(), memory);
+        Ok(what)
+    }
+
+    /// Whether this search or one before it has made something of a block: its bytes aren't needed.
+    fn is_apart<T: 'static>(&self, section: &'static str, at: u64) -> bool {
+        self.session.borrow().held.has::<T>(section, at) || self.shelf.has::<T>(section, at)
+    }
+
+    /// A block taken apart, by this search or one before it. `memory`: the bytes that this takes, all of
+    /// them (a damaged block may take many times its own length).
+>>>>>>> t3/search-small-tables
     fn unpacked<T: 'static>(
         &self,
         section: &'static str,
         link: Link,
         parse: impl FnOnce(&[u8]) -> Option<T>,
+<<<<<<< HEAD
     ) -> Answer<Rc<T>> {
         if let Some(t) = self.shelf.get(section, link.at) {
             return Ok(t);
@@ -476,20 +772,41 @@ impl<'a> Searcher<'a> {
         let h = self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared))?;
         self.session.borrow_mut().headers.insert(area, h.clone());
         Ok(h)
+=======
+        memory: impl FnOnce(&T) -> usize,
+    ) -> Answer<Rc<T>> {
+        if let Some(t) = self.kept(section, link.at)? {
+            return Ok(t);
+        }
+        let bytes = self.store.linked(self.pack.id, section, link)?;
+        let t = parse(&bytes).ok_or(Stop::Damaged)?;
+        let memory = memory(&t);
+        self.keep(section, link.at, Rc::new(t), memory)
+    }
+
+    fn header(&self, area: usize) -> Answer<Rc<Header>> {
+        let a = &self.pack.areas[area];
+        self.unpacked("areas", a.header, |b| Header::parse(b, a, &self.pack.shared), Header::memory)
+>>>>>>> t3/search-small-tables
     }
 
     /// All words of an area.
     fn vocabulary(&self, h: &Header) -> Answer<Rc<Vec<String>>> {
+<<<<<<< HEAD
         if let Some(w) = self.session.borrow().vocabularies.get(&h.words.at) {
             return Ok(w.clone());
         }
         let words = self.unpacked("areas", h.words, area::vocabulary)?;
         self.session.borrow_mut().vocabularies.insert(h.words.at, words.clone());
         Ok(words)
+=======
+        self.unpacked("areas", h.words, area::vocabulary, |words| place::texts_memory(words))
+>>>>>>> t3/search-small-tables
     }
 
     /// Where an area's places are.
     fn points_of(&self, area: usize, h: &Header) -> Answer<Rc<PlacePoints>> {
+<<<<<<< HEAD
         let known = self.session.borrow().points.get(&area).cloned();
         let points = match known {
             Some(p) => p,
@@ -500,11 +817,17 @@ impl<'a> Searcher<'a> {
             }
         };
         self.worked_once((false, area as u32), points.len());
+=======
+        let parse = |b: &[u8]| PlacePoints::parse(b, &self.pack.areas[area]);
+        let points = self.unpacked("areas", h.points, parse, PlacePoints::memory)?;
+        self.worked_once((false, area as u32), points.all.len());
+>>>>>>> t3/search-small-tables
         Ok(points)
     }
 
     /// How the streets in an area's sheets begin.
     fn starts(&self, h: &Header) -> Answer<Rc<Starts>> {
+<<<<<<< HEAD
         if let Some(s) = self.session.borrow().starts.get(&h.starts.at) {
             return Ok(s.clone());
         }
@@ -522,18 +845,55 @@ impl<'a> Searcher<'a> {
         let places = self.known(&places);
         self.session.borrow_mut().buckets.insert(link.at, places.clone());
         Ok(places)
+=======
+        self.unpacked("areas", h.starts, |b| Starts::parse(b, h.sheets.len()), Starts::memory)
+    }
+
+    /// The places of a block of an area.
+    fn bucket(&self, h: &Rc<Header>, link: Link) -> Answer<Rc<Places>> {
+        if let Some(p) = self.session.borrow().held.get(KNOWN_BUCKETS, link.at) {
+            return Ok(p);
+        }
+        // (their addresses are the header's and count with it: on the shelf they stand next to that one only.
+        // It may have dropped it since this search began, and another search may have made a new one)
+        let beside = match self.shelf.get::<Header>("areas", h.at) {
+            Some(there) => Rc::ptr_eq(&there, h),
+            None => {
+                self.shelf.put("areas", h.at, h.clone(), h.memory());
+                true
+            }
+        };
+        let parse = |b: &[u8]| h.places(b, &self.pack.shared).map(place::counted);
+        let places = if beside {
+            self.unpacked("areas", link, parse, |p| place::places_memory(p))?
+        } else {
+            let bytes = self.store.linked(self.pack.id, "areas", link)?;
+            let places = parse(&bytes).ok_or(Stop::Damaged)?;
+            self.takes(place::places_memory(&places))?;
+            Rc::new(places)
+        };
+        Ok(self.known(&places, KNOWN_BUCKETS, link.at))
+>>>>>>> t3/search-small-tables
     }
 
     /// The places of a block of the tree.
     fn block(&self, link: Link) -> Answer<Rc<Places>> {
+<<<<<<< HEAD
         if let Some(p) = self.session.borrow().blocks.get(&link.at) {
             return Ok(p.clone());
         }
         let places = self.unpacked("tree", link, |b| {
+=======
+        if let Some(p) = self.session.borrow().held.get(KNOWN_BLOCKS, link.at) {
+            return Ok(p);
+        }
+        let parse = |b: &[u8]| {
+>>>>>>> t3/search-small-tables
             let mut r = Reader(tree::split(b)?.1);
             let shared = &self.pack.shared;
             let table = place::addresses(&mut r, shared)?;
             place::places(&mut r, shared, 0, &table).map(place::counted)
+<<<<<<< HEAD
         })?;
         let places = self.known(&places);
         self.session.borrow_mut().blocks.insert(link.at, places.clone());
@@ -542,6 +902,17 @@ impl<'a> Searcher<'a> {
 
     /// Notes places by their id; one that is known already stays the same.
     fn known(&self, places: &[Rc<Place>]) -> Rc<Places> {
+=======
+        };
+        let memory = |p: &Places| place::places_memory(p) + place::addresses_memory(p);
+        let places = self.unpacked("tree", link, parse, memory)?;
+        Ok(self.known(&places, KNOWN_BLOCKS, link.at))
+    }
+
+    /// Notes a block's places by their id, and holds the list as `kind`; a place that is known already
+    /// stays the same.
+    fn known(&self, places: &[Rc<Place>], kind: &'static str, at: u64) -> Rc<Places> {
+>>>>>>> t3/search-small-tables
         let mut session = self.session.borrow_mut();
         let mut out = Vec::with_capacity(places.len());
         for p in places {
@@ -550,7 +921,13 @@ impl<'a> Searcher<'a> {
             }
             out.push(session.by_id.entry(p.id).or_insert_with(|| p.clone()).clone());
         }
+<<<<<<< HEAD
         Rc::new(out)
+=======
+        let out = Rc::new(out);
+        session.held.put(kind, at, out.clone(), 0);
+        out
+>>>>>>> t3/search-small-tables
     }
 
     fn place(&self, id: u32) -> Answer<Option<Rc<Place>>> {
@@ -559,19 +936,43 @@ impl<'a> Searcher<'a> {
         }
         let Some(area) = self.pack.area_of(id) else { return Ok(None) };
         let h = self.header(area)?;
+<<<<<<< HEAD
         let Some(b) = h.with_id(id) else { return Ok(None) };
         self.bucket(&h, b.link)?;
         Ok(self.session.borrow().by_id.get(&id).cloned())
+=======
+        // (every place of an area is in the block that is looked up by its id)
+        self.bucket(&h, h.with_id(id).ok_or(Stop::Damaged)?.link)?;
+        self.session.borrow().by_id.get(&id).cloned().map(Some).ok_or(Stop::Damaged)
+    }
+
+    /// The tags of a place that don't stand with it.
+    fn further_tags(&self, id: u32) -> Answer<Names> {
+        let Some(place) = self.place(id)?.filter(|p| p.has_details) else { return Ok(Names::new()) };
+        let area = self.pack.area_of(place.id).ok_or(Stop::Damaged)?;
+        let number = place.id - self.pack.areas[area].first_id;
+        let h = self.header(area)?;
+        let list = self.store.linked(self.pack.id, "areas", h.details)?;
+        let link = details::link(&list, h.details, number, self.pack.areas[area].end).ok_or(Stop::Damaged)?;
+        let block = self.store.linked(self.pack.id, "areas", link)?;
+        // (for a filter this may be read for thousands of places)
+        self.worked((list.len() + block.len()) / 64);
+        details::tags(&block, number, &self.pack.shared).ok_or(Stop::Damaged)
+>>>>>>> t3/search-small-tables
     }
 
     fn page(&self, i: usize) -> Answer<Rc<Page>> {
         let link = self.pack.pages.0[i].1;
+<<<<<<< HEAD
         if let Some(p) = self.session.borrow().pages.get(&link.at) {
             return Ok(p.clone());
         }
         let page = self.unpacked("pages", link, Page::parse)?;
         self.session.borrow_mut().pages.insert(link.at, page.clone());
         Ok(page)
+=======
+        self.unpacked("pages", link, Page::parse, Page::memory)
+>>>>>>> t3/search-small-tables
     }
 
     /// Where the tree has a word's places. The nodes above say it if they are loaded, else the
@@ -624,6 +1025,7 @@ impl<'a> Searcher<'a> {
 
     /// What stands below a node, if its block is loaded.
     fn below(&self, node: &Entry) -> Answer<Option<Rc<Vec<Entry>>>> {
+<<<<<<< HEAD
         if let Some(b) = self.session.borrow().below.get(&node.link.at) {
             return Ok(Some(b.clone()));
         }
@@ -640,6 +1042,17 @@ impl<'a> Searcher<'a> {
         };
         self.session.borrow_mut().below.insert(node.link.at, list.clone());
         Ok(Some(list))
+=======
+        let known = self.kept("tree", node.link.at)?;
+        if known.is_some() {
+            return Ok(known);
+        }
+        let Some(bytes) = self.store.loaded(self.pack.id, "tree", node.link) else { return Ok(None) };
+        let (b, _) = tree::split(&bytes).ok_or(Stop::Damaged)?;
+        let list = tree::below(node, b).ok_or(Stop::Damaged)?;
+        let memory = tree::memory(&list);
+        self.keep("tree", node.link.at, Rc::new(list), memory).map(Some)
+>>>>>>> t3/search-small-tables
     }
 
     /// The words of addresses that are this word, or start with it.
@@ -649,6 +1062,15 @@ impl<'a> Searcher<'a> {
         Ok(words)
     }
 
+<<<<<<< HEAD
+=======
+    /// A page of the addresses' words.
+    fn words_at(&self, link: Link) -> Answer<Rc<Vec<Rc<Word>>>> {
+        let parse = |b: &[u8]| Some(words::parse(b)?.into_iter().map(Rc::new).collect());
+        self.unpacked("pages", link, parse, |list: &Vec<Rc<Word>>| list.iter().map(|w| w.memory()).sum())
+    }
+
+>>>>>>> t3/search-small-tables
     /// … also those of which it is only known that there are some.
     fn all_address_words(&self, word: &str, prefix: bool) -> Answer<Vec<Rc<Word>>> {
         let pages = &self.pack.words;
@@ -660,6 +1082,7 @@ impl<'a> Searcher<'a> {
             if i > first && !(prefix && key.starts_with(word)) {
                 break;
             }
+<<<<<<< HEAD
             let known = self.session.borrow().words.get(&link.at).cloned();
             let list = match known {
                 Some(l) => l,
@@ -671,6 +1094,9 @@ impl<'a> Searcher<'a> {
                     l
                 }
             };
+=======
+            let Some(list) = pending.now(self.words_at(*link))? else { continue };
+>>>>>>> t3/search-small-tables
             let from = list.partition_point(|w| w.word.as_str() < word);
             let fits = |w: &&Rc<Word>| w.word == word || prefix && w.word.starts_with(word);
             out.extend(list[from..].iter().take_while(fits).cloned());
@@ -731,8 +1157,13 @@ impl<'a> Searcher<'a> {
         if of_countries.any(|w| w == word || prefix && w.starts_with(word)) {
             return Ok(false);
         }
+<<<<<<< HEAD
         let key = (word.to_string(), prefix);
         if let Some(n) = self.session.borrow().nowhere.get(&key) {
+=======
+        let key = (usize::MAX, word.to_string(), prefix);
+        if let Some(n) = self.session.borrow().in_address.get(&key) {
+>>>>>>> t3/search-small-tables
             return Ok(*n);
         }
         let nowhere = (|| {
@@ -752,7 +1183,11 @@ impl<'a> Searcher<'a> {
             }
             Ok(true)
         })()?;
+<<<<<<< HEAD
         self.session.borrow_mut().nowhere.insert(key, nowhere);
+=======
+        self.session.borrow_mut().in_address.insert(key, nowhere);
+>>>>>>> t3/search-small-tables
         Ok(nowhere)
     }
 
@@ -768,11 +1203,19 @@ impl<'a> Searcher<'a> {
     /// The places that may have all the words, and whether those are all there are.
     fn candidates(&self, ask: &Ask) -> Answer<Rc<Found>> {
         let kind = tree_kind(ask.filter);
+<<<<<<< HEAD
+=======
+        let around = ask.cells.map(|c| self.middle(c));
+>>>>>>> t3/search-small-tables
         let key = (
             ask.words.iter().map(|n| (n.word.to_string(), n.part as u8, n.same.to_vec())).collect::<Vec<_>>(),
             ask.one_in_name,
             ask.streets.then(|| area::height(ask.number)),
+<<<<<<< HEAD
             ask.cells.is_some(),
+=======
+            around.map(|(lon, lat)| (model::enc_coord(lon), model::enc_coord(lat))),
+>>>>>>> t3/search-small-tables
             ask.country.map(str::to_string),
             kind,
         );
@@ -790,12 +1233,18 @@ impl<'a> Searcher<'a> {
             .iter()
             .enumerate()
             .flat_map(|(i, n)| {
+<<<<<<< HEAD
                 let own = (i, text::prefix_term(n.word), n.part != Part::NameWord);
+=======
+                let prefix = n.part != Part::NameWord;
+                let own = (i, if prefix { text::prefix_term(n.word) } else { n.word }, prefix);
+>>>>>>> t3/search-small-tables
                 std::iter::once(own).chain(n.same.iter().map(move |s| (i, s.as_str(), false)))
             })
             .collect();
         // what the ranking will ask for next, with the first load
         for (_, word, _) in &forms {
+<<<<<<< HEAD
             let _ = self.address_words(word, true);
             if let (Some(c), None) = (self.guess.get(), kind) {
                 let _ = self.branch(&tree::country_word(c, word), true);
@@ -808,6 +1257,24 @@ impl<'a> Searcher<'a> {
             let nowhere = own.try_fold(true, |all, (_, word, prefix)| {
                 Ok(all && unsure.now(self.is_nowhere(word, *prefix))?.unwrap_or(false))
             })?;
+=======
+            self.ahead(self.address_words(word, true))?;
+            if let (Some(c), None) = (self.guess.get(), kind) {
+                self.ahead(self.branch(&tree::country_word(c, word), true))?;
+            }
+        }
+        // a word that no place has: nothing else has to be loaded to know that none fits
+        // (one such word is enough, also if what tells it of another one is missing or damaged)
+        let mut unsure = Ok(());
+        for i in 0..ask.words.len() {
+            let nowhere = forms.iter().filter(|f| f.0 == i).all(|(_, word, prefix)| {
+                self.is_nowhere(word, *prefix).unwrap_or_else(|stop| {
+                    unsure = Err(stop);
+                    false
+                })
+            });
+            self.takes(0)?;
+>>>>>>> t3/search-small-tables
             if nowhere {
                 let out = Rc::new(Found { all: true, ..Found::default() });
                 self.session.borrow_mut().asked.insert(key, out.clone());
@@ -816,8 +1283,14 @@ impl<'a> Searcher<'a> {
         }
         // (a question without cells is for the whole index)
         let mut at_hand = Vec::new();
+<<<<<<< HEAD
         if ask.cells.is_some() {
             pending.now(self.around_here(ask, &forms, &mut lists, &mut at_hand))?;
+=======
+        let on_map = around.is_some() && around == self.center.get();
+        if let Some(at) = around.filter(|_| on_map) {
+            pending.now(self.around_here(ask, at, &forms, &mut lists, &mut at_hand))?;
+>>>>>>> t3/search-small-tables
         }
         // the words whose places are all known; of the others only the best known places are
         let mut whole = vec![true; ask.words.len()];
@@ -830,10 +1303,18 @@ impl<'a> Searcher<'a> {
         let mut spent = 0;
         let in_tree = |word: &str| kind.map_or(word.to_string(), |k| tree::kind_word(k, word));
         let mut branches = Vec::new();
+<<<<<<< HEAD
         for (i, word, prefix) in &forms {
             match pending.now(self.branch(&in_tree(word), *prefix))? {
                 Some(b) => branches.push((*i, b)),
                 None => whole[*i] = false,
+=======
+        let mut known = true;
+        for (i, word, prefix) in &forms {
+            match pending.now(self.branch(&in_tree(word), *prefix))? {
+                Some(b) => branches.push((*i, b)),
+                None => (whole[*i], known) = (false, false),
+>>>>>>> t3/search-small-tables
             }
         }
         // all words in one name: the places of one of them are enough, if they are all known
@@ -861,6 +1342,30 @@ impl<'a> Searcher<'a> {
             whole[*i] &= all;
             spent += if all { b.bytes } else { 0 };
         }
+<<<<<<< HEAD
+=======
+        // (all places of a word are known: with `one_in_name` it may be another word that the name has)
+        let all = match ask.one_in_name {
+            true => whole.iter().all(|w| *w),
+            false => whole.contains(&true),
+        };
+        // (around a village only if the words are too common to know all their places: most streets'
+        // names aren't)
+        if let Some(at) = around.filter(|_| !on_map && !all && !pending.0.get()) {
+            pending.now(self.around_here(ask, at, &forms, &mut lists, &mut at_hand))?;
+        }
+        // "Sa-220": few names have "sa220", but too many have "sa" or "220" to load them all
+        let joined = self.joined(ask);
+        for j in &joined {
+            let word = in_tree(text::prefix_term(&j.word));
+            let Some(b) = pending.now(self.branch(&word, j.prefix))? else { continue };
+            if known && !all && b.complete && b.bytes <= below {
+                for link in self.blocks_of(&b, below).0 {
+                    lists.extend(pending.now(self.block(link))?);
+                }
+            }
+        }
+>>>>>>> t3/search-small-tables
         if let Some(cc) = ask.country
             && let Some(c) = self.pack.meta.country_codes.iter().position(|x| x == cc)
         {
@@ -874,6 +1379,7 @@ impl<'a> Searcher<'a> {
         }
         // a town in the query: its areas have the places of the words that are too common
         let anywhere = ask.words.iter().any(|n| n.part == Part::Anywhere);
+<<<<<<< HEAD
         if ask.words.len() > 1 && anywhere && whole.iter().any(|w| !w) && kind.is_none() {
             pending.now(self.in_named_town(ask, &whole, &mut lists))?;
         }
@@ -882,18 +1388,38 @@ impl<'a> Searcher<'a> {
         for p in lists.iter().flat_map(|l| l.iter()) {
             if has_words(p, ask) {
                 out.push(p.clone());
+=======
+        let town = ask.words.len() > 1 && anywhere && !all && kind.is_none();
+        let mut out: Places = Vec::new();
+        let mut looked_at = 0;
+        for round in 0.. {
+            let more = town
+                && pending.now(self.in_named_town(ask, &whole, &joined, round, &mut lists))? == Some(true);
+            pending.check()?;
+            let new = lists[looked_at..].iter().flat_map(|l| l.iter());
+            out.extend(new.filter(|p| has_words(p, ask)).cloned());
+            looked_at = lists.len();
+            // ("London, Baker Street 221": the station of that name is none of the streets)
+            if !more || out.iter().any(|p| self.is_asked_for(p, ask)) {
+                break;
+>>>>>>> t3/search-small-tables
             }
         }
         sort_by(&mut out, |a, b| by_importance(a, b));
         out.dedup_by_key(|p| p.id);
         if out.is_empty() {
             // (because of a word that no place has? The answer may not depend on what is loaded)
+<<<<<<< HEAD
             unsure.check()?;
         }
         let all = match ask.one_in_name {
             true => whole.iter().all(|w| *w),
             false => whole.iter().any(|w| *w),
         };
+=======
+            unsure?;
+        }
+>>>>>>> t3/search-small-tables
         let work = lists.iter().map(|l| l.len()).sum();
         let out = Rc::new(Found { places: out, all, work, at_hand, counted: Cell::default() });
         self.used(&out);
@@ -901,7 +1427,25 @@ impl<'a> Searcher<'a> {
         Ok(out)
     }
 
+<<<<<<< HEAD
     /// The places around the map that may have all the words.
+=======
+    /// What a question's cells are around: the map (they reach as far as `search.rs` asks for), or a village
+    /// that the query names.
+    fn middle(&self, cells: Cells) -> (f64, f64) {
+        if let Some((lon, lat)) = self.center.get()
+            && [1, 2, 4].iter().any(|r| Cells::around(lon, lat, cells.z, *r) == cells)
+        {
+            return (lon, lat);
+        }
+        let n = (1u64 << cells.z) as f64;
+        let middle = |(a, b): (u32, u32)| (a as f64 + b as f64 + 1.0) / 2.0 / n;
+        let north = std::f64::consts::PI * (1.0 - 2.0 * middle(cells.y));
+        (middle(cells.x) * 360.0 - 180.0, angle::latitude(north).to_degrees())
+    }
+
+    /// The places around the map, or around a village, that may have all the words.
+>>>>>>> t3/search-small-tables
     ///
     /// A place has them all, so one list is enough: that of a word which can only be in its
     /// name, because no address in the area has it. If every word is in some address ("Rue de
@@ -911,6 +1455,10 @@ impl<'a> Searcher<'a> {
     fn around_here(
         &self,
         ask: &Ask,
+<<<<<<< HEAD
+=======
+        at: (f64, f64),
+>>>>>>> t3/search-small-tables
         forms: &[Form],
         lists: &mut Vec<Rc<Places>>,
         at_hand: &mut Vec<u32>,
@@ -929,11 +1477,24 @@ impl<'a> Searcher<'a> {
         // (such a block has the best places of its area: more areas say little more)
         let limits = &self.pack.limits;
         let mut crowded = Vec::new();
+<<<<<<< HEAD
         for area in self.near(if short { limits.short_places } else { limits.near_places }) {
             if short {
                 let top = self.pack.areas[area].top;
                 if self.shelf.get::<Places>("areas", top.at).is_none() {
                     let _ = self.store.linked(self.pack.id, "areas", top);
+=======
+        let places = match short {
+            _ if self.center.get() != Some(at) => limits.village_places,
+            true => limits.short_places,
+            false => limits.near_places,
+        };
+        for area in self.pack.around(at.0, at.1, places) {
+            if short {
+                let top = self.pack.areas[area].top;
+                if !self.is_apart::<Places>("areas", top.at) {
+                    self.ahead(self.store.linked(self.pack.id, "areas", top))?;
+>>>>>>> t3/search-small-tables
                 }
             }
             let Some(h) = pending.now(self.header(area))? else { continue };
@@ -960,7 +1521,11 @@ impl<'a> Searcher<'a> {
             }
         }
         if ask.streets {
+<<<<<<< HEAD
             pending.now(self.nearest_streets(ask, forms, &crowded, lists, at_hand))?;
+=======
+            pending.now(self.nearest_streets(ask, at, forms, &crowded, lists, at_hand))?;
+>>>>>>> t3/search-small-tables
         }
         pending.check()
     }
@@ -970,12 +1535,19 @@ impl<'a> Searcher<'a> {
     fn nearest_streets(
         &self,
         ask: &Ask,
+<<<<<<< HEAD
+=======
+        (lon, lat): (f64, f64),
+>>>>>>> t3/search-small-tables
         forms: &[Form],
         areas: &[(usize, Rc<Header>)],
         lists: &mut Vec<Rc<Places>>,
         at_hand: &mut Vec<u32>,
     ) -> Answer<()> {
+<<<<<<< HEAD
         let Some((lon, lat)) = self.center.get() else { return Ok(()) };
+=======
+>>>>>>> t3/search-small-tables
         let km = |b: &[i32; 4]| {
             let [w, s, e, n] = b.map(model::dec_coord);
             dist_km(lon, lat, lon.max(w).min(e), lat.max(s).min(n))
@@ -1020,7 +1592,11 @@ impl<'a> Searcher<'a> {
     fn address_words_about(&self, word: &str, max: u8) -> Answer<Vec<Rc<Word>>> {
         self.address_words(word, false)?;
         let Some(page) = self.pack.words.page_of(word) else { return Ok(Vec::new()) };
+<<<<<<< HEAD
         let list = self.session.borrow().words.get(&self.pack.words.0[page].1.at).cloned();
+=======
+        let list: Option<Rc<Vec<Rc<Word>>>> = self.kept("pages", self.pack.words.0[page].1.at)?;
+>>>>>>> t3/search-small-tables
         let about = |w: &&Rc<Word>| !only_known(w) && place::about(word, &w.word, max, false).is_some();
         Ok(list.iter().flat_map(|l| l.iter()).filter(about).cloned().collect())
     }
@@ -1061,7 +1637,11 @@ impl<'a> Searcher<'a> {
         ask: &Typos,
         known: &[Typed],
         meant: &[Rc<Vec<(usize, Meant)>>],
+<<<<<<< HEAD
         towns: &[(usize, Vec<usize>)],
+=======
+        towns: &[Town],
+>>>>>>> t3/search-small-tables
         areas: &[usize],
         lists: &mut Vec<Rc<Places>>,
     ) -> Answer<()> {
@@ -1089,7 +1669,11 @@ impl<'a> Searcher<'a> {
             if others == 0 {
                 break;
             }
+<<<<<<< HEAD
             others -= usize::from(towns.iter().all(|t| t.0 != i));
+=======
+            others -= usize::from(towns.iter().all(|t| t.word != i));
+>>>>>>> t3/search-small-tables
             let own = (known[i] != Typed::Unknown).then_some(ask.words[i].word);
             let others = meant[i].iter().map(|m| &m.1).filter(|m| m.names > 0).take(limits.meant);
             let words: Vec<&str> = own.into_iter().chain(others.map(|m| m.word.as_str())).collect();
@@ -1111,9 +1695,15 @@ impl<'a> Searcher<'a> {
                 }
             }
             left = left.saturating_sub(spent);
+<<<<<<< HEAD
             let there = towns.iter().filter(|t| t.0 != i && !whole);
             let new = |a: &&usize| !areas.contains(a);
             for area in there.flat_map(|t| t.1.iter().filter(new).take(limits.meant_areas)) {
+=======
+            let there = towns.iter().filter(|t| t.word != i && !whole);
+            let new = |a: &&usize| !areas.contains(a);
+            for area in there.flat_map(|t| t.areas.iter().filter(new).take(limits.meant_areas)) {
+>>>>>>> t3/search-small-tables
                 for word in words.iter().take(limits.like) {
                     pending.now(self.in_area(*area, (word, false), true, lists))?;
                 }
@@ -1196,6 +1786,7 @@ impl<'a> Searcher<'a> {
                         .map(move |m| (i, m.1.word.as_str(), 0))
                 });
                 // (where the words are that are right: Lipmach may be Limpach, Lippach or Lipbach)
+<<<<<<< HEAD
                 let mut there: BTreeMap<u32, u32> = BTreeMap::new();
                 for (_, t) in typed(true) {
                     let words = pending.now(self.address_words(t.word, false))?.unwrap_or_default();
@@ -1214,13 +1805,39 @@ impl<'a> Searcher<'a> {
                 towns.extend(pending.now(right)?.flatten());
                 right_towns = towns.len();
                 towns.extend(pending.now(slipped)?.unwrap_or_default());
+=======
+                let mut there = Vec::new();
+                for (_, t) in typed(true) {
+                    let words = pending.now(self.address_words(t.word, false))?.unwrap_or_default();
+                    there.extend(words.iter().flat_map(|w| &w.areas).map(|a| (a.0, 1)));
+                }
+                let there = added_up(there);
+                let slipped = match closest {
+                    Some(_) => self.named_towns(&mut others, &there, self.pack.limits.like),
+                    None => {
+                        let mut words = typed(false).map(|(i, t)| (i, t.word, t.max));
+                        self.named_towns(&mut words, &there, 1)
+                    }
+                };
+                let mut right = typed(true).map(|(i, t)| (i, t.word, 0));
+                towns = pending.now(self.named_towns(&mut right, &[], 1))?.unwrap_or_default();
+                right_towns = towns.len();
+                towns.extend(pending.now(slipped)?.unwrap_or_default());
+                towns.iter_mut().for_each(|t| t.areas.truncate(self.pack.limits.named_areas));
+>>>>>>> t3/search-small-tables
             }
             let limits = &self.pack.limits;
             let most = if ask.streets { limits.typing_areas } else { limits.typo_areas };
             // (where the town is right, what the others mean is best seen there)
+<<<<<<< HEAD
             for (_, town) in &towns[..if clear { right_towns } else { towns.len() }] {
                 let new: Vec<usize> =
                     town.iter().copied().filter(|a| !areas.contains(a)).take(most).collect();
+=======
+            for town in &towns[..if clear { right_towns } else { towns.len() }] {
+                let new: Vec<usize> =
+                    town.areas.iter().copied().filter(|a| !areas.contains(a)).take(most).collect();
+>>>>>>> t3/search-small-tables
                 areas.extend(new);
             }
             if some && !pending.0.get() {
@@ -1270,6 +1887,7 @@ impl<'a> Searcher<'a> {
         Ok(About { places: found, clear: clear && known.contains(&Typed::Unknown), work })
     }
 
+<<<<<<< HEAD
     /// A town that the query names, and the areas where it is: the word that many addresses in few
     /// areas have. (Not the one in the fewest areas: "Partners" is in two addresses somewhere. Nor
     /// the one that the most addresses of an area have: "Duc" is in all of the Grand Duché.)
@@ -1304,6 +1922,29 @@ impl<'a> Searcher<'a> {
                 *places = places.saturating_add(1 << n);
             }
             areas.into_iter().collect()
+=======
+    /// The `most` towns that the query may name, the likeliest first, and the areas where each is:
+    /// the word that many addresses in few areas have. (Not the one in the fewest areas: "Partners"
+    /// is in two addresses somewhere. Nor the one that the most addresses of an area have: "Duc" is
+    /// in all of the Grand Duché.) Big ones follow the others: "Côte" is a part of many towns' names. In
+    /// an area of the first ones are the most of the query's other words (`there`: how many of them
+    /// each area has).
+    /// `words`: those that may be it, by a number of the caller, and how many typos they may have. A
+    /// word that some address has may have some too: "Münchn" is in 167.
+    fn named_towns(
+        &self,
+        words: &mut dyn Iterator<Item = (usize, &str, u8)>,
+        there: &[(u32, u32)],
+        most: usize,
+    ) -> Answer<Vec<Town>> {
+        let pending = Pending::default();
+        let others = |a: u32| there.binary_search_by_key(&a, |t| t.0).map_or(0, |i| there[i].1);
+        // (area, about how many places there)
+        type Areas = Vec<(u32, u32)>;
+        let mut best: Vec<(u32, bool, f64, usize, Areas, Areas)> = Vec::new();
+        let areas = |words: &[Rc<Word>]| -> Areas {
+            added_up(words.iter().flat_map(|w| &w.areas).map(|(a, n)| (*a, 1 << n)).collect())
+>>>>>>> t3/search-small-tables
         };
         for (i, word, max) in words {
             let Some(found) = pending.now(self.address_words(word, true))? else { continue };
@@ -1312,6 +1953,7 @@ impl<'a> Searcher<'a> {
             if max > 0 {
                 let mut about = pending.now(self.address_words_about(word, max))?.unwrap_or_default();
                 if !about.is_empty() {
+<<<<<<< HEAD
                     about.retain(|w| !w.cut);
                     (own, longer) = (about, Vec::new());
                 }
@@ -1337,6 +1979,35 @@ impl<'a> Searcher<'a> {
             .into_iter()
             .map(|(_, _, i, own, longer)| (i, self.town(own, longer, i + 1 == count, others)))
             .collect())
+=======
+                    about.retain(|w| !w.areas.is_empty());
+                    (own, longer) = (about, Vec::new());
+                }
+            }
+            let begun = own.is_empty();
+            if begun {
+                own = std::mem::take(&mut longer);
+            }
+            if own.is_empty() || own.iter().any(|w| w.areas.is_empty() || w.cut && begun) {
+                continue;
+            }
+            longer.retain(|w| !w.cut);
+            // (of one in more areas than these: as if all were as full)
+            let all: u64 = own.iter().filter(|w| w.cut).map(|w| w.places as u64).sum();
+            let (own, longer) = (areas(&own), areas(&longer));
+            let places: f64 = own.iter().map(|a| a.1 as f64).sum();
+            let part = if all > 0 { (places / all as f64).min(1.0) } else { 1.0 };
+            let dense = places / (own.len().max(1) as f64).powi(2) * part;
+            let with = own.iter().map(|a| others(a.0)).max().unwrap_or(0);
+            best.push((with, all > 0, dense, i, own, longer));
+        }
+        pending.check()?;
+        // (of equal ones the first)
+        sort_by(&mut best, |a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(b.2.total_cmp(&a.2)));
+        best.truncate(most);
+        let town = |(_, big, _, word, own, longer)| Town { word, big, areas: self.town(own, longer, others) };
+        Ok(best.into_iter().map(town).collect())
+>>>>>>> t3/search-small-tables
     }
 
     /// The areas of a town, the likeliest first: those of its own name and of the longer ones.
@@ -1344,17 +2015,26 @@ impl<'a> Searcher<'a> {
         &self,
         mut areas: Vec<(u32, u32)>,
         mut longer: Vec<(u32, u32)>,
+<<<<<<< HEAD
         typing: bool,
         others: impl Fn(u32) -> u32,
     ) -> Vec<usize> {
         let limits = &self.pack.limits;
         let most = if typing { limits.typing_areas } else { limits.named_areas };
+=======
+        others: impl Fn(u32) -> u32,
+    ) -> Vec<usize> {
+>>>>>>> t3/search-small-tables
         // where most places have the word, and the nearer ones first
         let km = |a: u32| match (self.center.get(), self.pack.areas.get(a as usize)) {
             (Some((lon, lat)), Some(a)) => a.distance(lon, lat),
             _ => 0.0,
         };
+<<<<<<< HEAD
         let weight = |a: &(u32, u32)| (a.1 as f64).ln_1p() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
+=======
+        let weight = |a: &(u32, u32)| (1.0 + a.1 as f64).ln() - 0.7 * (1.0 + km(a.0) / 50.0).ln();
+>>>>>>> t3/search-small-tables
         for list in [&mut areas, &mut longer] {
             sort_by(list, |a, b| {
                 others(b.0).cmp(&others(a.0)).then(weight(b).total_cmp(&weight(a))).then(a.0.cmp(&b.0))
@@ -1363,12 +2043,16 @@ impl<'a> Searcher<'a> {
         // … and a few of the longer words: Bilzen is a part of "Bilzen-Hoeselt" now
         longer.retain(|a| !areas.iter().any(|b| a.0 == b.0));
         areas.extend(longer.into_iter().take(LONGER));
+<<<<<<< HEAD
         areas.truncate(most);
+=======
+>>>>>>> t3/search-small-tables
         areas.into_iter().map(|a| a.0 as usize).filter(|a| *a < self.pack.areas.len()).collect()
     }
 
     /// The query's words in the town that it names. Also the town's own if it is in a few areas
     /// only: there it may be a street's too ("Rue de l'Alzette, Esch-sur-Alzette").
+<<<<<<< HEAD
     fn in_named_town(&self, ask: &Ask, whole: &[bool], lists: &mut Vec<Rc<Places>>) -> Answer<()> {
         let pending = Pending::default();
         let letters = |n: &Need| n.word.chars().count();
@@ -1383,6 +2067,53 @@ impl<'a> Searcher<'a> {
         for &area in &areas {
             for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| !whole[*j]) {
                 if letters(n) < 2 || j == town && areas.len() > self.pack.limits.small_town {
+=======
+    ///
+    /// `round`: 0 for the likeliest town, 1 for the next one. Whether there are more.
+    fn in_named_town(
+        &self,
+        ask: &Ask,
+        whole: &[bool],
+        joined: &[Joined],
+        round: usize,
+        lists: &mut Vec<Rc<Places>>,
+    ) -> Answer<bool> {
+        let pending = Pending::default();
+        let limits = &self.pack.limits;
+        let letters = |w: &str| w.chars().count();
+        let single = ask.words.iter().enumerate().map(|(i, n)| (i..i + 1, n.word));
+        let towns: Vec<(Range<usize>, &str)> = single
+            .chain(joined.iter().map(|j| (j.words.clone(), j.word.as_str())))
+            .filter(|(of, word)| {
+                // (what would be loaded there)
+                let mut others = ask.words.iter().zip(whole).enumerate();
+                ask.words[of.start].part == Part::Anywhere
+                    && letters(word) >= SHORT
+                    && (others.any(|(j, (o, w))| !of.contains(&j) && !w && letters(o.word) > 1)
+                        || joined.iter().any(|j| j.words.end <= of.start || of.end <= j.words.start))
+            })
+            .collect();
+        let mut words = towns.iter().enumerate().map(|(i, t)| (i, t.1, 0));
+        let found = self.named_towns(&mut words, &[], usize::MAX)?;
+        // ("Tankstelle, Budoradz": the address of a Tankstelle somewhere has that word too. "London,
+        // Baker Street": Baker is a small town)
+        let ending = self.ending.borrow();
+        let last = found.iter().find(|t| ending.iter().any(|w| w == towns[t.word].1));
+        let mut tried: Vec<&Town> = Vec::new();
+        for town in found.first().into_iter().chain(last).chain(found.iter().find(|t| t.big)) {
+            // ("Rue de Luxembourg, Luxembourg")
+            let is_new = tried.iter().all(|t| towns[t.word].1 != towns[town.word].1);
+            if is_new && tried.len() < limits.towns {
+                tried.push(town);
+            }
+        }
+        let Some(Town { word, areas, .. }) = tried.get(round) else { return Ok(false) };
+        let of = &towns[*word].0;
+        let most = if of.end == ask.words.len() { limits.typing_areas } else { limits.named_areas };
+        for &area in areas.iter().take(most) {
+            for (j, n) in ask.words.iter().enumerate().filter(|(j, _)| !whole[*j]) {
+                if letters(n.word) < 2 || of.contains(&j) && areas.len() > limits.small_town {
+>>>>>>> t3/search-small-tables
                     continue;
                 }
                 pending.now(self.in_area(area, (text::prefix_term(n.word), true), true, lists))?;
@@ -1390,8 +2121,17 @@ impl<'a> Searcher<'a> {
                     pending.now(self.in_area(area, (s, false), true, lists))?;
                 }
             }
+<<<<<<< HEAD
         }
         pending.check()
+=======
+            for j in joined.iter().filter(|j| j.words != *of) {
+                pending.now(self.in_area(area, (text::prefix_term(&j.word), j.prefix), true, lists))?;
+            }
+        }
+        pending.check()?;
+        Ok(round + 1 < tried.len())
+>>>>>>> t3/search-small-tables
     }
 
     /// The places of some areas that are nearest to the map's middle, as many as may be looked at:
@@ -1406,14 +2146,23 @@ impl<'a> Searcher<'a> {
         let pending = Pending::default();
         let (mut near, mut places, mut within) = (Vec::new(), 0u32, f64::INFINITY);
         for (far, i) in areas {
+<<<<<<< HEAD
             if places >= limits.nearest_of {
+=======
+            // (a damaged pack may have many more points than places)
+            if places >= limits.nearest_of || self.out_of_time() {
+>>>>>>> t3/search-small-tables
                 within = far;
                 break;
             }
             places = places.saturating_add(self.pack.areas[i].places);
             let Some(h) = pending.now(self.header(i))? else { continue };
             let Some(points) = pending.now(self.points_of(i, &h))? else { continue };
+<<<<<<< HEAD
             let here = points.iter().filter(|p| {
+=======
+            let here = points.all.iter().filter(|p| {
+>>>>>>> t3/search-small-tables
                 let (x, y) = tile(model::dec_coord(p.1), model::dec_coord(p.2), cells.z);
                 (cells.x.0..=cells.x.1).contains(&x) && (cells.y.0..=cells.y.1).contains(&y)
             });
@@ -1442,6 +2191,7 @@ impl<'a> Searcher<'a> {
     fn tagged(&self, tags: &[TagFilter], cells: Cells) -> Answer<Places> {
         let n = (1u64 << cells.z) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
+<<<<<<< HEAD
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
         let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
         let there = |a: &Area| {
@@ -1451,22 +2201,86 @@ impl<'a> Searcher<'a> {
         let areas: Vec<usize> = (0..self.pack.areas.len()).filter(|i| there(&self.pack.areas[*i])).collect();
         let pending = Pending::default();
         let mut lists = Vec::new();
+=======
+        let lat = |y: u32| angle::latitude(std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).to_degrees();
+        let (w, e, north, s) = (lon(cells.x.0), lon(cells.x.1 + 1), lat(cells.y.0), lat(cells.y.1 + 1));
+        let there = |a: &Area| {
+            let b = a.bounds.map(model::dec_coord);
+            // (a place may be right on the line where a cell begins, and its area ends there)
+            b[0] <= e && b[2] >= w && b[1] <= north && b[3] >= s
+        };
+        let areas = self.pack.areas.iter().enumerate().filter(|a| there(a.1));
+        // (the cells reach much further than anybody asks. A bit more: the distance to a box is not exact)
+        let km = |a: &Area| self.center.get().map_or(0.0, |(lon, lat)| a.distance(lon, lat));
+        let mut areas: Vec<(f64, usize)> =
+            areas.map(|(i, a)| (km(a), i)).filter(|a| a.0 < MAX_RADIUS_KM + 1.0).collect();
+        sort_by(&mut areas, |a, b| a.0.total_cmp(&b.0));
+        let areas: Vec<usize> = areas.into_iter().map(|a| a.1).collect();
+        let pending = Pending::default();
+        let mut lists = Vec::new();
+        // the blocks taken, each once (many areas of a damaged pack may name the same), and their bytes
+        let (mut taken, mut bytes) = (HashSet::new(), 0);
+>>>>>>> t3/search-small-tables
         let wanted: Vec<&TagFilter> = tags.iter().filter(|t| t.kind != TagKind::Exclude).collect();
         if wanted.is_empty() {
             lists.push(Rc::new(self.nearest(&areas, cells)?));
         }
+<<<<<<< HEAD
         for i in areas {
+=======
+        let mut nearer = true;
+        // (whole areas only, so that nothing is left out that is nearer than the next one. The nearest counts
+        // whatever it takes)
+        for &i in &areas {
+            let header = self.pack.areas[i].header;
+            bytes += header.len as usize;
+            let too_much = |bytes: usize| bytes > self.pack.limits.tagged && i != areas[0];
+            if too_much(bytes) || wanted.is_empty() {
+                break;
+            }
+            // (while a nearer one is missing, a farther one is only asked for: once the nearer ones are
+            // there, it may be too much, and what this pass made of it would count all the same)
+            let h = if nearer {
+                pending.now(self.header(i))?
+            } else {
+                if !self.is_apart::<Header>("areas", header.at) {
+                    self.ahead(self.store.linked(self.pack.id, "areas", header))?;
+                }
+                None
+            };
+            let Some(h) = h else {
+                nearer = false;
+                continue;
+            };
+            let mut links = Vec::new();
+>>>>>>> t3/search-small-tables
             for t in &wanted {
                 let (word, prefix) = match (&t.key, &t.value, t.kind) {
                     (Some(k), Some(v), TagKind::Include) => (area::tag_word(&format!("{k}={v}")), false),
                     (Some(k), _, _) => (area::tag_word(&format!("{k}=")), true),
                     (None, ..) => (area::tag_word(""), true),
                 };
+<<<<<<< HEAD
                 let Some(h) = pending.now(self.header(i))? else { continue };
                 for b in h.with_word(&word, prefix) {
                     lists.extend(pending.now(self.bucket(&h, b.link))?);
                 }
             }
+=======
+                for b in h.with_word(&word, prefix) {
+                    if taken.insert(b.link.at) {
+                        bytes += b.link.len as usize;
+                        links.push(b.link);
+                    }
+                }
+            }
+            if too_much(bytes) {
+                break;
+            }
+            for link in links {
+                lists.extend(pending.now(self.bucket(&h, link))?);
+            }
+>>>>>>> t3/search-small-tables
         }
         pending.check()?;
         let mut out: Places = lists.iter().flat_map(|l| l.iter().cloned()).collect();
@@ -1476,6 +2290,7 @@ impl<'a> Searcher<'a> {
         Ok(out)
     }
 
+<<<<<<< HEAD
     fn fits(&self, p: &Place, ask: &Ask) -> bool {
         let (d, f) = (&p.doc, ask.filter);
         let hidden = d.flags & model::F_HIDDEN != 0;
@@ -1485,6 +2300,21 @@ impl<'a> Searcher<'a> {
         let country = self.country(d);
         if ask.country.is_some_and(|cc| cc != country)
             || f.country.as_ref().is_some_and(|cc| cc != country)
+=======
+    /// It is of the kind and in the country of the question. (What `asked` tells apart, no more.)
+    fn is_asked_for(&self, p: &Place, ask: &Ask) -> bool {
+        let flag = if ask.streets { model::F_HAS_HN } else { model::F_HIDDEN };
+        (p.doc.flags & flag != 0) == ask.streets && ask.country.is_none_or(|cc| cc == self.country(&p.doc))
+    }
+
+    fn fits(&self, p: &Place, ask: &Ask) -> bool {
+        if !self.is_asked_for(p, ask) {
+            return false;
+        }
+        let (d, f) = (&p.doc, ask.filter);
+        let country = self.country(d);
+        if f.country.as_ref().is_some_and(|cc| cc != country)
+>>>>>>> t3/search-small-tables
             || !f.countries.is_empty() && !f.countries.iter().any(|cc| cc == country)
             || !f.layers.is_empty() && !f.layers.iter().any(|l| l == model::kind_name(d.kind))
         {
@@ -1503,6 +2333,7 @@ impl<'a> Searcher<'a> {
     }
 
     fn sheet(&self, number: u32) -> Answer<Rc<Sheet>> {
+<<<<<<< HEAD
         if let Some(s) = self.session.borrow().sheets.get(&number) {
             return Ok(s.clone());
         }
@@ -1510,10 +2341,23 @@ impl<'a> Searcher<'a> {
         type Both = (Rc<Sheet>, Places);
         let both: Rc<Both> = match self.shelf.get("houses", number as u64) {
             Some(b) => b,
+=======
+        if let Some(s) = self.session.borrow().held.get(KNOWN_SHEETS, number as u64) {
+            return Ok(s);
+        }
+        // (the sheet, and the places that its streets are)
+        type Both = (Rc<Sheet>, Places);
+        let both: Rc<Both> = match self.shelf.with_size("houses", number as u64) {
+            Some((both, memory)) => {
+                self.takes(memory)?;
+                both
+            }
+>>>>>>> t3/search-small-tables
             None => {
                 let bytes = self.store.sheet(self.pack.id, "houses", number)?.ok_or(Stop::Damaged)?;
                 let (sheet, streets) =
                     Sheet::parse(&bytes, number, &self.pack.shared).ok_or(Stop::Damaged)?;
+<<<<<<< HEAD
                 let b = Rc::new((Rc::new(sheet), place::counted(streets)));
                 self.shelf.put("houses", number as u64, b.clone(), bytes.len());
                 b
@@ -1521,6 +2365,19 @@ impl<'a> Searcher<'a> {
         };
         self.known(&both.1);
         self.session.borrow_mut().sheets.insert(number, both.0.clone());
+=======
+                let streets = place::counted(streets);
+                let places = place::places_memory(&streets) + place::addresses_memory(&streets);
+                let memory = sheet.memory() + places;
+                self.takes(memory)?;
+                let b = Rc::new((Rc::new(sheet), streets));
+                self.shelf.put("houses", number as u64, b.clone(), memory);
+                b
+            }
+        };
+        self.known(&both.1, KNOWN_SHEETS, number as u64);
+        self.session.borrow().held.put(KNOWN_SHEETS, number as u64, both.0.clone(), 0);
+>>>>>>> t3/search-small-tables
         Ok(both.0.clone())
     }
 
@@ -1591,6 +2448,14 @@ impl Index for Searcher<'_> {
         &self.pack.rules
     }
 
+<<<<<<< HEAD
+=======
+    fn lists(&self, tag: &TagFilter) -> bool {
+        let value = tag.value.as_deref().filter(|_| tag.kind == TagKind::Include);
+        tag.key.as_deref().is_some_and(|k| area::listed(k, value))
+    }
+
+>>>>>>> t3/search-small-tables
     fn country_names(&self, code: &str) -> Option<&Names> {
         self.pack.meta.countries.get(code)
     }
@@ -1620,6 +2485,22 @@ impl Index for Searcher<'_> {
         p.info(&self.pack.shared, &mut self.session.borrow_mut().parts).map(Some).ok_or(Stop::Damaged)
     }
 
+<<<<<<< HEAD
+=======
+    fn is_apart(&self, key: &str) -> bool {
+        let shared = &self.pack.shared;
+        shared.extra_keys.iter().skip(shared.own_keys).any(|k| k == key)
+    }
+
+    fn details(&self, id: u32) -> Answer<Names> {
+        self.further_tags(id)
+    }
+
+    fn shows_details(&self) -> bool {
+        !self.without_details.get()
+    }
+
+>>>>>>> t3/search-small-tables
     fn part(&self, id: u32) -> Answer<Option<Names>> {
         Ok(self.session.borrow().parts.get(id).cloned())
     }
@@ -1629,7 +2510,11 @@ impl Index for Searcher<'_> {
     }
 
     fn house_parts(&self, i: u64) -> Answer<(Option<Names>, Option<Names>)> {
+<<<<<<< HEAD
         Ok(self.house_at(i)?.map(|(s, at)| s.parts(at)).unwrap_or_default())
+=======
+        Ok(self.house_at(i)?.map(|(s, at)| s.parts(at, &self.pack.shared)).unwrap_or_default())
+>>>>>>> t3/search-small-tables
     }
 
     fn house_number(&self, i: u64) -> Answer<Option<String>> {
@@ -1696,6 +2581,24 @@ impl Index for Searcher<'_> {
         Ok(out)
     }
 
+<<<<<<< HEAD
+=======
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>> {
+        let kinds = &self.pack.kinds;
+        let Some(page) = kinds.page_of(norm) else { return Ok(None) };
+        if let Some((_, tags)) = self.session.borrow().kind.as_ref().filter(|k| k.0 == norm) {
+            return Ok(tags.clone());
+        }
+        let link = kinds.0[page].1;
+        let list = self.unpacked("pages", link, area::vocabulary, |lines| place::texts_memory(lines))?;
+        let at = list.partition_point(|line| line.split('\t').next() < Some(norm));
+        let line = list.get(at).and_then(|line| line.split_once('\t'));
+        let tags = line.filter(|(word, _)| *word == norm).map(|(_, tags)| tags.to_string());
+        self.session.borrow_mut().kind = Some((norm.to_string(), tags.clone()));
+        Ok(tags)
+    }
+
+>>>>>>> t3/search-small-tables
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
         let prefix = matches!(field, Field::NamePrefix | Field::AddressPrefix);
         let word = if prefix { text::prefix_term(word) } else { word };
@@ -1722,27 +2625,49 @@ impl Index for Searcher<'_> {
     fn points(&self, x: u32, y0: u32, y1: u32, out: &mut Vec<Point>) -> Answer<()> {
         let n = (1u64 << REV_ZOOM) as f64;
         let lon = |x: u32| x as f64 / n * 360.0 - 180.0;
+<<<<<<< HEAD
         let lat = |y: u32| (std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).sinh().atan().to_degrees();
+=======
+        let lat = |y: u32| angle::latitude(std::f64::consts::PI * (1.0 - 2.0 * y as f64 / n)).to_degrees();
+>>>>>>> t3/search-small-tables
         let (w, s, e, north) = (lon(x), lat(y1 + 1), lon(x + 1), lat(y0));
         let pending = Pending::default();
         let inside = |lon: i32, lat: i32| {
             let (px, py) = tile(model::dec_coord(lon), model::dec_coord(lat), REV_ZOOM);
             px == x && (y0..=y1).contains(&py)
         };
+<<<<<<< HEAD
+=======
+        // (many areas of a damaged pack may name the same sheet)
+        let mut taken = HashSet::new();
+>>>>>>> t3/search-small-tables
         for (i, a) in self.pack.areas.iter().enumerate() {
             // (a street is in the area of its middle, with all its houses)
             let [aw, as_, ae, an] = a.outer().map(model::dec_coord);
             if aw > e || ae < w || as_ > north || an < s {
                 continue;
             }
+<<<<<<< HEAD
             let Some(h) = pending.now(self.header(i))? else { continue };
             if let Some(points) = pending.now(self.points_of(i, &h))? {
                 let here = points.iter().filter(|p| inside(p.1, p.2));
+=======
+            if self.out_of_time() {
+                break;
+            }
+            let Some(h) = pending.now(self.header(i))? else { continue };
+            if let Some(points) = pending.now(self.points_of(i, &h))? {
+                let here = points.shown().iter().filter(|p| inside(p.1, p.2));
+>>>>>>> t3/search-small-tables
                 out.extend(here.map(|&(id, lon, lat)| Point { lon, lat, target: Target::Doc(id) }));
             }
             for (number, b) in &h.sheets {
                 let b = b.map(model::dec_coord);
+<<<<<<< HEAD
                 if b[0] > e || b[2] < w || b[1] > north || b[3] < s {
+=======
+                if b[0] > e || b[2] < w || b[1] > north || b[3] < s || !taken.insert(*number) {
+>>>>>>> t3/search-small-tables
                     continue;
                 }
                 let Some(sheet) = pending.now(self.sheet(*number))? else { continue };

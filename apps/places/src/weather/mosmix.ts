@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
 import type { ForecastDay, ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { weekHour } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
-import { inBounds, regionWithMargin } from "../region.ts";
+import { type Feed, feedOf, type OnDemand } from "../feeds.ts";
+import { inRegion, region } from "../region.ts";
+import { unzipFirst } from "../zip.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 import type { MetnoForecasts } from "./metno.ts";
 
@@ -30,7 +31,6 @@ const FAILED_TTL_MS = 15 * 60_000;
 const RECENT_FAILURE = new Error("MOSMIX station failed recently");
 /** About 2.5 kB each (hours.ts). */
 const MAX_CACHED = 1500;
-const MAX_KML_BYTES = 8 * 1024 * 1024;
 
 type Station = [id: string, name: string, lon: number, lat: number, elevationM: number];
 let stations: Station[] | undefined;
@@ -132,31 +132,6 @@ export function valhallaHeight(baseUrl: string, fetchImpl: typeof fetch = fetch)
       return undefined;
     }
   };
-}
-
-/** The first file of a ZIP archive (a KMZ holds one KML). */
-export function unzipFirst(zip: Buffer, maxBytes = MAX_KML_BYTES): Buffer {
-  // end of central directory: at least 22 bytes from the end (more with a comment)
-  let eocd = -1;
-  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--)
-    if (zip.readUInt32LE(i) === 0x06054b50) {
-      eocd = i;
-      break;
-    }
-  if (eocd < 0) throw new Error("not a zip file");
-  const central = zip.readUInt32LE(eocd + 16);
-  if (zip.readUInt32LE(central) !== 0x02014b50) throw new Error("bad zip directory");
-  const method = zip.readUInt16LE(central + 10);
-  const size = zip.readUInt32LE(central + 20);
-  const unpacked = zip.readUInt32LE(central + 24);
-  const local = zip.readUInt32LE(central + 42);
-  if (unpacked > maxBytes) throw new Error("zip entry too large");
-  if (zip.readUInt32LE(local) !== 0x04034b50) throw new Error("bad zip entry");
-  const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-  const data = zip.subarray(start, start + size);
-  if (method === 0) return Buffer.from(data);
-  if (method !== 8) throw new Error(`zip method ${method}`);
-  return inflateRawSync(data, { maxOutputLength: maxBytes });
 }
 
 /** Values of one MOSMIX element, one per time step (undefined where DWD has "-"). */
@@ -263,14 +238,18 @@ export function daysOf(hours: ForecastHour[], timeZone: string, maxDays = 7): Fo
   return days;
 }
 
+/** MET Norway's forecasts, as far as the service uses them. */
+type Metno = Pick<MetnoForecasts, "at"> & Partial<Pick<MetnoForecasts, "feed">>;
+
 export class ForecastService {
+  private readonly feed = feedOf("forecast-dwd");
   private readonly cache = new Map<string, { at: number; forecast: PackedForecast }>();
   private readonly inflight = new Map<string, Promise<ParsedForecast>>();
   private readonly failed = new Map<string, number>();
   private readonly userAgent: string;
   private readonly fetchImpl: typeof fetch;
   private readonly heightAt: HeightAt | undefined;
-  private readonly metno: Pick<MetnoForecasts, "at"> | undefined;
+  private readonly metno: Metno | undefined;
 
   /**
    * `heightAt`: the place's ground height, to prefer a station at about the same height.
@@ -280,12 +259,33 @@ export class ForecastService {
     userAgent: string,
     fetchImpl: typeof fetch = globalThis.fetch,
     heightAt?: HeightAt,
-    metno?: Pick<MetnoForecasts, "at">,
+    metno?: Metno,
   ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
     this.heightAt = heightAt;
     this.metno = metno;
+  }
+
+  feeds(): Feed[] {
+    return this.onDemand().map((f) => f.feed);
+  }
+
+  /** How to ask each source once (feeds.ts `askIdle`): any of the region's stations, its middle. */
+  onDemand(): OnDemand[] {
+    const ask = async () => {
+      const inside = allStations().filter(([, , lon, lat]) => inRegion(lat, lon));
+      const any = inside[Math.floor(Math.random() * inside.length)];
+      if (any) await this.station(any[0]);
+    };
+    const { metno } = this;
+    const { west, south, east, north } = region();
+    return [
+      { feed: this.feed, ask },
+      ...(metno?.feed
+        ? [{ feed: metno.feed, ask: () => metno.at((west + east) / 2, (south + north) / 2) }]
+        : []),
+    ];
   }
 
   private station(id: string): Promise<ParsedForecast> {
@@ -307,6 +307,7 @@ export class ForecastService {
         if (!forecast.hours.length) throw new Error(`MOSMIX ${id}: no values`);
         this.cache.delete(id);
         this.cache.set(id, { at: Date.now(), forecast: packForecast(forecast) });
+        this.feed.ok(1, { dataAt: Date.parse(forecast.issued) });
         // the oldest out (insertion order)
         while (this.cache.size > MAX_CACHED) {
           const oldest = this.cache.keys().next().value;
@@ -324,6 +325,7 @@ export class ForecastService {
         (err: unknown) => {
           done();
           // logged here, once for all requests waiting on it, not again while it counts as failed
+          this.feed.fail(err);
           console.warn(`${new Date().toISOString()} ${(err as Error).message}`);
           this.failed.set(id, Date.now());
           // bounded like the cache: a stale entry only means one more try
@@ -345,7 +347,7 @@ export class ForecastService {
     lat: number,
     { credit = ["dwd"], now = Date.now() }: { credit?: string[]; now?: number } = {},
   ): Promise<ForecastResponse | undefined> {
-    if (!inBounds(regionWithMargin(MARGIN), lat, lon)) return undefined;
+    if (!inRegion(lat, lon, MARGIN)) return undefined;
     const placeM = await this.heightAt?.(lon, lat);
     const timeZone = zoneAt([lon, lat]);
     const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);

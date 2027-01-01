@@ -10,7 +10,11 @@
 //! in parts ([`Kind::Part`]): one with the best known ones, the others cut by where they are,
 //! because of the five hundred streets called "Feuerbachstraße" the ones near the map are meant.
 //!
+<<<<<<< HEAD
 //! A node's block begins with the entries (key, place, length, CRC) of the blocks right below it,
+=======
+//! A node's block begins with the entries (key, place, length) of the blocks right below it,
+>>>>>>> t3/search-small-tables
 //! and of all blocks below a child that has few ([`LISTED`]). So whoever has loaded "hau" knows
 //! everything about "haup": one more letter is one round trip. The best known one-letter nodes
 //! come with the root. For a word that is pasted there are pages: they list all blocks in the
@@ -87,7 +91,11 @@ impl Entry {
         let gap = r.varint()?;
         let len: u32 = r.varint()?.try_into().ok()?;
         let at = before.checked_sub(gap)?.checked_sub(len as u64)?;
+<<<<<<< HEAD
         let link = Link { at, len, crc: r.u32()? };
+=======
+        let link = Link { at, len };
+>>>>>>> t3/search-small-tables
         let kind = match kind {
             0 | 1 => Kind::Node {
                 pairs: r.varint()?.try_into().ok()?,
@@ -124,7 +132,10 @@ impl Entry {
         });
         put_varint(out, before - self.link.at - self.link.len as u64);
         put_varint(out, self.link.len as u64);
+<<<<<<< HEAD
         out.extend_from_slice(&self.link.crc.to_le_bytes());
+=======
+>>>>>>> t3/search-small-tables
         match &self.kind {
             Kind::Node { pairs, exact, bytes, .. } => {
                 put_varint(out, *pairs as u64);
@@ -189,6 +200,18 @@ pub fn read_entries(r: &mut Reader, mut before: u64) -> Option<Vec<Entry>> {
     Some(out)
 }
 
+<<<<<<< HEAD
+=======
+/// Bytes that they take in memory, about.
+pub fn memory(list: &[Entry]) -> usize {
+    let texts = |e: &Entry| match &e.kind {
+        Kind::Leaf { to, .. } => e.key.len() + to.len(),
+        _ => e.key.len(),
+    };
+    list.iter().map(|e| size_of::<Entry>() + texts(e)).sum()
+}
+
+>>>>>>> t3/search-small-tables
 #[cfg(feature = "write")]
 pub fn write_entries(out: &mut Vec<u8>, list: &[Entry], mut before: u64) {
     owm_store::put_varint(out, list.len() as u64);
@@ -246,6 +269,14 @@ impl Page {
         Some(Page { above: list()?, entries: list()? })
     }
 
+<<<<<<< HEAD
+=======
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        memory(&self.above) + memory(&self.entries)
+    }
+
+>>>>>>> t3/search-small-tables
     #[cfg(feature = "write")]
     pub fn write(&self) -> Vec<u8> {
         let mut out = Vec::new();
@@ -258,13 +289,19 @@ impl Page {
     }
 }
 
+<<<<<<< HEAD
 /// The first key of every page, and where it is.
+=======
+/// The key every page begins with, cut to what tells it from the page before, and where it is: first
+/// all keys, then the lengths.
+>>>>>>> t3/search-small-tables
 #[derive(Clone, Debug, Default)]
 pub struct Pages(pub Vec<(String, Link)>);
 
 impl Pages {
     pub fn parse(r: &mut Reader) -> Option<Pages> {
         let mut out: Vec<(String, Link)> = Vec::new();
+<<<<<<< HEAD
         let mut at = 0u64;
         let mut room = room(r.0.len());
         for _ in 0..r.count()? {
@@ -272,10 +309,22 @@ impl Pages {
             let len = r.varint()?.try_into().ok()?;
             out.push((key, Link { at, len, crc: r.u32()? }));
             at = at.checked_add(len as u64)?;
+=======
+        let mut room = room(r.0.len());
+        for _ in 0..r.count()? {
+            let key = string_after(r, out.last().map_or("", |p| &p.0), &mut room)?;
+            out.push((key, Link::default()));
+        }
+        let mut at = 0u64;
+        for (_, link) in &mut out {
+            *link = Link { at, len: r.varint()?.try_into().ok()? };
+            at = at.checked_add(link.len as u64)?;
+>>>>>>> t3/search-small-tables
         }
         Some(Pages(out))
     }
 
+<<<<<<< HEAD
     #[cfg(feature = "write")]
     pub fn write(&self, out: &mut Vec<u8>) {
         owm_store::put_varint(out, self.0.len() as u64);
@@ -286,6 +335,25 @@ impl Pages {
             out.extend_from_slice(&link.crc.to_le_bytes());
             last = key;
         }
+=======
+    /// Returns where the lengths begin.
+    #[cfg(feature = "write")]
+    pub fn write(&self, out: &mut Vec<u8>) -> usize {
+        owm_store::put_varint(out, self.0.len() as u64);
+        let mut last = "";
+        for (key, _) in &self.0 {
+            super::place::write::put_after(out, last, key);
+            last = key;
+        }
+        let lengths = out.len();
+        self.0.iter().for_each(|(_, link)| owm_store::put_varint(out, link.len as u64));
+        lengths
+    }
+
+    /// Where the last page ends.
+    pub fn end(&self) -> u64 {
+        self.0.last().map_or(0, |(_, l)| l.at + l.len as u64)
+>>>>>>> t3/search-small-tables
     }
 
     /// The page a key is on, if there is one that may have it.
@@ -649,8 +717,14 @@ pub mod write {
             }
             let size = self.shape.part;
             if pairs.len() > size {
+<<<<<<< HEAD
                 let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2).to_radians().cos();
                 let wide = (b[2] as f64 - b[0] as f64) * middle > b[3] as f64 - b[1] as f64;
+=======
+                let middle = crate::model::dec_coord(b[1] / 2 + b[3] / 2);
+                let across = (b[2] as f64 - b[0] as f64) * crate::angle::cos(middle.to_radians());
+                let wide = across > b[3] as f64 - b[1] as f64;
+>>>>>>> t3/search-small-tables
                 pairs.sort_unstable_by_key(|p| {
                     let (lon, lat) = (self.at)(p.1);
                     (if wide { lon } else { lat }, *p)
@@ -667,6 +741,16 @@ pub mod write {
         }
     }
 
+<<<<<<< HEAD
+=======
+    /// The shortest beginning of `first` that comes after `last`: enough to find the page that begins
+    /// with it. Nothing for the first page: whatever comes before its first word is looked for there.
+    pub fn after(last: &str, first: &str) -> String {
+        let mut cuts = first.char_indices().map(|(i, _)| &first[..i]);
+        cuts.find(|k| last.is_empty() || *k > last).unwrap_or(first).to_string()
+    }
+
+>>>>>>> t3/search-small-tables
     /// Cuts the entries into pages of about `size` bytes.
     pub fn pages(entries: &[Entry], size: usize) -> Vec<(String, Page)> {
         let mut out: Vec<(String, Page)> = Vec::new();
@@ -680,7 +764,16 @@ pub mod write {
             let last = out.last().and_then(|p| p.1.entries.last());
             let same = !matches!(e.kind, Kind::Node { .. }) && last.is_some_and(|l| l.word() == e.word());
             if bytes >= size && !same || out.is_empty() {
+<<<<<<< HEAD
                 out.push((e.key.clone(), Page { above: above.clone(), entries: Vec::new() }));
+=======
+                // (whoever looks for a word looks for its first leaf or part)
+                let last = last.map_or(String::new(), |l| match &l.kind {
+                    Kind::Leaf { to, .. } => format!("{to}{END}\u{1}"),
+                    _ => l.key.clone(),
+                });
+                out.push((after(&last, &e.key), Page { above: above.clone(), entries: Vec::new() }));
+>>>>>>> t3/search-small-tables
                 bytes = above.len() * 14;
             }
             bytes += 14;

@@ -164,7 +164,20 @@ pub trait Index {
     fn importance(&self, d: &Doc) -> f64;
 
     fn doc(&self, id: u32) -> Answer<Option<Doc>>;
+    /// everything about a document, but for the tags that `details` has
     fn info(&self, id: u32) -> Answer<Option<Info>>;
+    /// whether `info` lacks the extra tags with this key, and `details` has them
+    fn is_apart(&self, _key: &str) -> bool {
+        false
+    }
+    /// the extra tags that stand apart from a document: only answers and filters need them
+    fn details(&self, _id: u32) -> Answer<Names> {
+        Ok(Names::new())
+    }
+    /// whether the answer shall have those too
+    fn shows_details(&self) -> bool {
+        true
+    }
     /// the names of a part of an address (`Info.a`)
     fn part(&self, id: u32) -> Answer<Option<Names>>;
 
@@ -175,6 +188,10 @@ pub trait Index {
     /// a house's number as `text::norm_housenumber` writes it
     fn house_number(&self, i: u64) -> Answer<Option<String>>;
 
+    /// whether it can say which documents of an area have a tag, without words to look for
+    fn lists(&self, _: &TagFilter) -> bool {
+        true
+    }
     /// the first `k` documents that fit. An index that only knows the best known ones of a word
     /// may leave out others, and says so (`First::all`).
     fn first_k(&self, ask: &Ask, k: usize) -> Answer<First>;
@@ -182,6 +199,9 @@ pub trait Index {
     fn postcodes(&self, words: &[String], country: Option<&str>, k: usize) -> Answer<Vec<u32>>;
     /// the documents of all pools
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>>;
+    /// the tags of the kind of place that this phrase (`text::norm_phrase`) is the word for, if it is
+    /// one (`kinds::of`)
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>>;
     /// in how many documents a word (or prefix) is
     fn frequency(&self, field: Field, word: &str) -> Answer<f64>;
 

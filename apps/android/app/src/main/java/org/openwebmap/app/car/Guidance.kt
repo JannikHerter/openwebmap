@@ -26,10 +26,12 @@ import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.TurnShown
 import org.openwebmap.app.core.text.oneLanguage
 import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.spokenNames
 import org.openwebmap.app.core.text.tidyInstruction
 import org.openwebmap.app.core.text.withOneLanguage
 import org.openwebmap.app.ui.laneIcon
 import org.openwebmap.app.ui.maneuverIcon
+import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.max
@@ -169,10 +171,12 @@ fun carStep(carContext: CarContext, maneuver: Maneuver, language: String, lanes:
     return step.build()
 }
 
-/** How far and how long to somewhere, with the time of arrival: on the clock there (`at`), else on the car's. */
-fun travelEstimate(meters: Double, seconds: Double, units: DistanceUnits, tripText: String? = null, tripIcon: CarIcon? = null, at: LngLat? = null): TravelEstimate {
+/** How far and how long to somewhere, with the time of arrival: on the clock there (`at`), else on the car's; `arrivesAt`: later than the driving alone, with stays at stops. */
+fun travelEstimate(meters: Double, seconds: Double, units: DistanceUnits, tripText: String? = null, tripIcon: CarIcon? = null, at: LngLat? = null, arrivesAt: Long? = null): TravelEstimate {
     val s = max(0.0, seconds).roundToLong()
-    val estimate = TravelEstimate.Builder(carDistance(meters, units), DateTimeWithZone.create(ZonedDateTime.now(at?.let(::zoneAt) ?: ZoneId.systemDefault()).plusSeconds(s)))
+    val zone = at?.let(::zoneAt) ?: ZoneId.systemDefault()
+    val arrival = if (arrivesAt == null) ZonedDateTime.now(zone).plusSeconds(s) else Instant.ofEpochMilli(arrivesAt).atZone(zone)
+    val estimate = TravelEstimate.Builder(carDistance(meters, units), DateTimeWithZone.create(arrival))
         .setRemainingTimeSeconds(s)
     tripText?.let { estimate.setTripText(CarText.create(it)) }
     tripIcon?.let { estimate.setTripIcon(it) }
@@ -207,10 +211,10 @@ fun carTrip(carContext: CarContext, state: NavState, language: String, units: Di
     val destination = state.destination
     if (destination != null) {
         val place = Destination.Builder().setName(destination.name.forCar().ifEmpty { "?" })
-        destination.address?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
+        destination.address?.let { spokenNames(it, emptyList(), destination.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { place.setAddress(it) }
         val estimate = when {
             state.arrived -> travelEstimate(0.0, 0.0, units)
-            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units, at = destination.lngLat)
+            else -> travelEstimate(progress?.remainingM ?: state.route.lengthM, state.remainingS, units, at = destination.lngLat, arrivesAt = state.arrivesAt(System.currentTimeMillis()))
         }
         trip.addDestination(place.build(), estimate)
     }

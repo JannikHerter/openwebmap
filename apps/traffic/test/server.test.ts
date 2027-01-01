@@ -58,6 +58,29 @@ describe("plannedAt", () => {
   });
 });
 
+describe("the news of a source of speeds", () => {
+  it("is as new as its measurements, and none when it has no current ones", () => {
+    const state = new TrafficState();
+    state.register({
+      info: { id: "ndw-speed", pollIntervalS: 60, provides: ["flow"] },
+      poll: async () => emptySnapshot(),
+    } as unknown as TrafficSource);
+    const at = Date.parse("2026-12-24T12:00:00Z");
+    const flow = [
+      { measuredAt: "2026-12-24T10:58:00Z", geometry: { coordinates: [] } },
+      { measuredAt: "2026-12-24T11:59:00+01:00", geometry: { coordinates: [] } },
+    ].map((f) => compactFlow(f as unknown as FlowSegment));
+    state.update("ndw-speed", { ...emptySnapshot(), flow }, at);
+    const known = {
+      lastSuccessAt: "2026-12-24T12:00:00.000Z",
+      dataAt: "2026-12-24T10:59:00.000Z",
+    };
+    expect(state.statuses()[0]).toMatchObject(known);
+    state.update("ndw-speed", emptySnapshot(), at + 60_000);
+    expect(state.statuses()[0]).toMatchObject({ ...known, lastError: "no current speeds" });
+  });
+});
+
 describe("flow shapes and speeds", () => {
   const state = new TrafficState();
   state.register({
@@ -398,6 +421,19 @@ describe("bad input", () => {
     expect(body.memory.usage.heapUsed).toBeGreaterThan(0);
     expect(body.memory.heap.heap_size_limit).toBeGreaterThan(body.memory.usage.heapUsed);
   });
+});
+
+it("says why a feed can't be fetched", async () => {
+  const state = new TrafficState();
+  state.register({
+    info: { id: "sct", pollIntervalS: 300 },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const cause = Object.assign(new Error("Connect Timeout Error"), {
+    code: "UND_ERR_CONNECT_TIMEOUT",
+  });
+  state.markError("sct", new TypeError("fetch failed", { cause }));
+  expect(state.statuses()[0]?.lastError).toBe("fetch failed (UND_ERR_CONNECT_TIMEOUT)");
 });
 
 describe("rate limits", () => {

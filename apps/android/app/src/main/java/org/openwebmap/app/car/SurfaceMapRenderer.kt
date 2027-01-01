@@ -14,7 +14,6 @@ import androidx.car.app.SurfaceContainer
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.map.startMapLibre
-import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -27,6 +26,8 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.RideView
+import org.openwebmap.app.map.VehicleView
 import kotlin.math.ln
 import kotlin.math.roundToInt
 
@@ -92,11 +93,14 @@ class SurfaceMapRenderer(
             val window = Presentation(carContext, created.display)
             presentation = window
             startMapLibre(carContext, (carContext.applicationContext as OwmApp).container.mapHttp)
-            // a TextureView is drawn as part of the presentation's own window; the default
-            // SurfaceView would be a second layer for the system to put on the virtual display
-            val view = MapView(window.context, MapLibreMapOptions.createFromAttributes(window.context).textureMode(true))
+            // Let the virtual display compose the map and vehicle. A TextureView
+            // needs the UI thread to release its next buffer while that thread
+            // can be waiting for the renderer to move the camera.
+            val view = MapView(window.context)
             mapView = view
             view.onCreate(null)
+            val vehicle = VehicleView(window.context)
+            view.addView(vehicle)
             notice = OfflineMapNotice(view)
             window.setContentView(view)
             window.show()
@@ -105,7 +109,7 @@ class SurfaceMapRenderer(
             view.getMapAsync { map ->
                 // the surface was replaced before the map was there
                 if (mapView !== view) return@getMapAsync
-                val created = MapController(window.context, map, (carContext.applicationContext as OwmApp).container.archiveVersions)
+                val created = MapController(window.context, map, (carContext.applicationContext as OwmApp).container.archiveVersions, vehicle)
                 controller = created
                 (carContext.applicationContext as OwmApp).container.mapPois.add(created)
                 // no touches arrive here: the host sends scrolls and pinches, see below
@@ -114,7 +118,7 @@ class SurfaceMapRenderer(
                 // download need not change the file: it can still be the nearest one.
                 map.addOnCameraMoveListener { if (controller === created) updateNotice() }
                 map.addOnCameraIdleListener {
-                    if (controller === created) {
+                    if (controller === created && created.rested) {
                         updateNotice()
                         listener?.onViewChanged(created.visibleBounds, created.zoom)
                     }
@@ -200,8 +204,16 @@ class SurfaceMapRenderer(
         controller?.setRoutes(routes, selected)
     }
 
+    override fun setRouteGaps(gaps: List<List<LngLat>>) {
+        controller?.setRouteGaps(gaps)
+    }
+
     override fun setCongestion(spans: List<CongestionSpan>) {
         controller?.setCongestion(spans)
+    }
+
+    override fun setTurn(points: List<LngLat>) {
+        controller?.setTurn(points)
     }
 
     override fun setTraveled(shape: List<LngLat>?, snap: Snap?) {
@@ -227,6 +239,14 @@ class SurfaceMapRenderer(
 
     override fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean) {
         controller?.follow(at, bearing, zoom, tilt, durationMs = if (animate) 900 else 0)
+    }
+
+    override fun ride(view: RideView, shape: List<LngLat>, animate: Boolean) {
+        controller?.ride(view, shape, animate)
+    }
+
+    override fun stopFollowing() {
+        controller?.stopFollowing()
     }
 
     override fun fit(box: BBox, animate: Boolean) {

@@ -9,6 +9,8 @@ publish.workspace = true
 [features]
 # writing packs (the builders; not in the apps)
 write = []
+# the hash tables of the WASM build elsewhere too (its tests)
+small = []
 
 [dependencies]
 miniz_oxide.workspace = true

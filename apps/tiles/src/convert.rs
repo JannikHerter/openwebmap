@@ -7,6 +7,7 @@
 //! the records that point into it, so whatever the journal says is there. The directories are
 //! built from the journal at the end, then `<out>.part` is renamed to `<out>`.
 
+use crate::leave_out::{self, LeaveOut, Piece, Rule};
 use crate::pmtiles::{self, Entry, HEADER_BYTES, Header, ROOT_END, Reader, directory, gzip, pad_gzip};
 use crate::remote::Stream;
 use std::collections::{BTreeMap, HashMap, HashSet, hash_map::DefaultHasher};
@@ -34,6 +35,8 @@ pub struct Job<'a> {
     /// Names what `f` does, with its version and settings: another recipe starts afresh.
     pub recipe: &'a str,
     pub threads: usize,
+    /// Tiles that only get a mark (leave_out.rs).
+    pub leave_out: Option<&'a Rule>,
 }
 
 /// Rewrites the archive. `f` gets a tile's zoom, x, y and stored bytes (still packed) and returns
@@ -43,13 +46,24 @@ where
     F: Fn(u8, u32, u32, &[u8]) -> Result<Vec<u8>> + Sync,
 {
     let started = Instant::now();
+    let rule = job.leave_out.map(|r| LeaveOut::new(r, reader)).transpose()?;
+    let recipe = match job.leave_out {
+        Some(r) => format!("{}, whole to {}", job.recipe, r.text),
+        None => job.recipe.to_owned(),
+    };
+    let pieces = || leave_out::pieces(split_zooms(reader), rule.as_ref());
     let mut total = 0u64;
+    let mut left_out = 0u64;
     // the bytes used more than once, usually sea: only their results have to be remembered
     let mut shared = HashSet::new();
     let (mut end, mut size) = (0, 0);
-    for e in split_zooms(reader) {
-        let e = e?;
+    for p in pieces() {
+        let Piece { entry: e, left_out: leave } = p?;
         total += 1;
+        if leave {
+            left_out += u64::from(e.run_length);
+            continue;
+        }
         if e.offset < end {
             shared.insert(e.offset);
         } else {
@@ -57,16 +71,17 @@ where
         }
         end = end.max(e.offset + u64::from(e.length));
     }
-    let mut out = Writer::open(job, &reader.identity, total)?;
+    let mut out = Writer::open(job, &recipe, &reader.identity, total)?;
     let mut done = HashMap::new();
-    let mut entries = split_zooms(reader);
+    let mut entries = pieces();
     for i in 0..out.count {
-        let e = entries.next().ok_or("the journal has more tiles than the archive")??;
+        let next = entries.next().ok_or("the journal has more tiles than the archive")??;
+        let Piece { entry: e, left_out: leave } = next;
         let r = out.record(i)?;
         if r.entry.tile_id != e.tile_id {
             return Err("the journal belongs to another archive: delete it".into());
         }
-        if shared.contains(&e.offset) {
+        if !leave && shared.contains(&e.offset) {
             done.insert((e.offset, pmtiles::zoom_of(e.tile_id)), i);
         }
     }
@@ -84,12 +99,15 @@ where
         stop: bool,
     }
     let first = out.count;
-    // (without the tiles nobody will take: the workers skip bytes this zoom has already)
+    // (without the tiles nobody will take: those left out, and bytes this zoom has already)
     let mut have: HashSet<_> = done.keys().copied().collect();
-    let stream = reader.stream(split_zooms(reader).skip(first as usize).filter(|e| {
-        !e.as_ref().is_ok_and(|e| {
-            shared.contains(&e.offset) && !have.insert((e.offset, pmtiles::zoom_of(e.tile_id)))
-        })
+    let stream = reader.stream(pieces().skip(first as usize).filter_map(|p| match p {
+        Err(e) => Some(Err(e)),
+        Ok(p) if p.left_out => None,
+        Ok(Piece { entry: e, .. }) => {
+            let again = shared.contains(&e.offset) && !have.insert((e.offset, pmtiles::zoom_of(e.tile_id)));
+            (!again).then_some(Ok(e))
+        }
     }))?;
     let queue = Mutex::new(Queue { entries, stream, next: first, written: first, stop: false });
     let room = Condvar::new();
@@ -97,11 +115,13 @@ where
         Tile(Vec<u8>),
         /// Same input bytes as an earlier tile of this zoom.
         Again,
+        LeftOut,
     }
     // (offset, zoom) of shared bytes a worker has taken on
     let taken = Mutex::new(done.keys().copied().collect::<HashSet<_>>());
     let (send, receive) = mpsc::channel::<(u64, Result<(Entry, Item)>)>();
     let (queue, room, taken, shared, f) = (&queue, &room, &taken, &shared, &f);
+    let mark = rule.as_ref().map_or(&[][..], |r| &r.mark);
     std::thread::scope(|scope| -> Result<()> {
         for _ in 0..job.threads.max(1) {
             let send = send.clone();
@@ -114,16 +134,19 @@ where
                     if q.stop {
                         return;
                     }
-                    let Some(e) = q.entries.next() else { return };
+                    let Some(p) = q.entries.next() else { return };
                     let i = q.next;
                     q.next += 1;
                     // still under the lock: the first in order converts shared bytes
-                    let again = e.as_ref().is_ok_and(|e| {
-                        shared.contains(&e.offset)
-                            && !taken.lock().unwrap().insert((e.offset, pmtiles::zoom_of(e.tile_id)))
-                    });
+                    let leave = p.as_ref().is_ok_and(|p| p.left_out);
+                    let e = p.map(|p| p.entry);
+                    let again = !leave
+                        && e.as_ref().is_ok_and(|e| {
+                            shared.contains(&e.offset)
+                                && !taken.lock().unwrap().insert((e.offset, pmtiles::zoom_of(e.tile_id)))
+                        });
                     let bytes = match (&mut q.stream, &e) {
-                        (Some(stream), Ok(e)) if !again => Some(stream.take(reader.place(e))),
+                        (Some(stream), Ok(e)) if !again && !leave => Some(stream.take(reader.place(e))),
                         _ => None,
                     };
                     // the others would only find the stream broken off, not why
@@ -132,6 +155,9 @@ where
                     // a panic in `f` must end the run, not leave the writer waiting
                     let work = std::panic::AssertUnwindSafe(|| -> Result<(Entry, Item)> {
                         let e = e?;
+                        if leave {
+                            return Ok((e, Item::LeftOut));
+                        }
                         if again {
                             return Ok((e, Item::Again));
                         }
@@ -162,6 +188,7 @@ where
                 };
                 let key = (e.offset, pmtiles::zoom_of(e.tile_id));
                 match item {
+                    Item::LeftOut => out.tile(&e, mark)?,
                     Item::Tile(bytes) => {
                         out.tile(&e, &bytes)?;
                         if shared.contains(&e.offset) {
@@ -195,6 +222,9 @@ where
     let bytes = out.finish(job, reader.header())?;
     let seconds = started.elapsed().as_secs();
     eprintln!("{}: {total} tiles, {} -> {} MB in {seconds} s", job.output.display(), size >> 20, bytes >> 20);
+    if job.leave_out.is_some() {
+        eprintln!("{left_out} tiles left out: the apps enlarge the coarser one there");
+    }
     if let Some((requests, bytes)) = reader.traffic() {
         eprintln!("received {} MB with {requests} requests", bytes >> 20);
     }
@@ -269,14 +299,14 @@ struct Writer {
 }
 
 impl Writer {
-    fn open(job: &Job, input: &str, total: u64) -> Result<Writer> {
+    fn open(job: &Job, recipe: &str, input: &str, total: u64) -> Result<Writer> {
         let with = |ext: &str| {
             let mut p = job.output.as_os_str().to_owned();
             p.push(ext);
             PathBuf::from(p)
         };
         let (part, journal_path) = (with(".part"), with(".journal"));
-        let head = format!("owm-tiles 1\ninput {input}\nrecipe {}\n", job.recipe);
+        let head = format!("owm-tiles 1\ninput {input}\nrecipe {recipe}\n");
         let mut open = OpenOptions::new();
         open.read(true).write(true).create(true).truncate(false);
         let (data, journal) = (open.open(&part)?, open.open(&journal_path)?);
@@ -563,8 +593,9 @@ impl Write for OffsetWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pmtiles::{zoom_of, zoom_start, zxy};
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::pmtiles::{tile_id, zoom_of, zoom_start, zxy};
+    use crate::remote::Remote;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     struct Dir(PathBuf);
     impl Dir {
@@ -627,7 +658,7 @@ mod tests {
     }
 
     fn job<'a>(output: &'a Path, recipe: &'a str) -> Job<'a> {
-        Job { output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3 }
+        Job { output, metadata: br#"{"a":1}"#.to_vec(), recipe, threads: 3, leave_out: None }
     }
 
     #[test]
@@ -642,6 +673,10 @@ mod tests {
             (19078479, (12, 3423, 1763)),
         ] {
             assert_eq!(zxy(id), want);
+        }
+        for id in (0..zoom_start(6)).chain((zoom_start(6)..zoom_start(16)).step_by(999_983)) {
+            let (z, x, y) = zxy(id);
+            assert_eq!(tile_id(z, x, y), id);
         }
         assert_eq!(zoom_of(zoom_start(12) - 1), 11);
     }
@@ -728,6 +763,56 @@ mod tests {
     }
 
     #[test]
+    fn leaves_deep_tiles_out_and_goes_on_after_a_failure() {
+        let d = Dir::new("left-out");
+        let (input, output) = (d.0.join("in"), d.0.join("out"));
+        // zooms 0 to 5, each tile its own bytes but every fifth, and none at 3/0/0 and below it
+        let gone = |id: u64| {
+            let (z, x, y) = zxy(id);
+            z >= 3 && x >> (z - 3) == 0 && y >> (z - 3) == 0 && !(z == 5 && (x, y) == (1, 1))
+        };
+        let all: Vec<_> = (0..zoom_start(6))
+            .filter(|id| !gone(*id))
+            .map(|id| (id, 1, if id % 5 == 0 { b"same".to_vec() } else { format!("tile {id}").into_bytes() }))
+            .collect();
+        archive(&input, &all, 100);
+        let mut bytes = std::fs::read(&input).unwrap();
+        bytes[101] = 5; // the deepest zoom
+        std::fs::write(&input, bytes).unwrap();
+        let reader = Reader::open(&input).unwrap();
+        // whole to zoom 3, below that only the east
+        let rule = Rule::parse("3:0.1,-85,179.9,85").unwrap();
+        let read = AtomicU64::new(0);
+        let once = |stop: u64| {
+            let job = Job { leave_out: Some(&rule), ..job(&output, "x") };
+            run(&job, &reader, |z, x, y, b| {
+                read.fetch_add(1, Ordering::Relaxed);
+                let left_out = z > 3 && x < 1 << (z - 1) && (z, x, y) != (5, 1, 1);
+                assert!(!left_out, "{z}/{x}/{y} was read");
+                if (z, x, y) == zxy(stop) { Err("stop".into()) } else { Ok(b.to_vec()) }
+            })
+        };
+        assert!(once(zoom_start(5) + 900).is_err());
+        once(u64::MAX / 8).unwrap();
+        let mut found = 0;
+        for (first, run, bytes) in tiles(&output) {
+            for id in first..first + u64::from(run) {
+                let (z, x, y) = zxy(id);
+                let old = &all.iter().find(|t| t.0 == id).expect("no new tiles").2;
+                // (5/1/1 has nothing above it to enlarge)
+                let left_out = z > 3 && x < 1 << (z - 1) && (z, x, y) != (5, 1, 1);
+                assert_eq!(&bytes, if left_out { &b"owm:coarser"[..] } else { old }, "{z}/{x}/{y}");
+                found += 1;
+            }
+        }
+        assert_eq!(found, all.len());
+        // the same rule over a plain copy: nothing of the first run is taken for another rule's
+        run(&job(&output, "x"), &reader, |_, _, _, b| Ok(b.to_vec())).unwrap();
+        assert_eq!(tiles(&output).iter().map(|t| u64::from(t.1)).sum::<u64>(), all.len() as u64);
+        assert!(tiles(&output).iter().all(|t| t.2 != b"owm:coarser"));
+    }
+
+    #[test]
     fn writes_leaf_directories_when_the_root_is_too_small() {
         let d = Dir::new("leaves");
         let (input, output) = (d.0.join("in"), d.0.join("out"));
@@ -754,11 +839,14 @@ mod tests {
     struct Server {
         url: String,
         file: Mutex<(String, Vec<u8>)>,
+        /// Replaces the file before closing the next cut connection.
+        after_cut: Mutex<Option<(String, Vec<u8>)>>,
+        ignore_if_match: AtomicBool,
         /// Bytes after which every answer is cut.
         cut: AtomicU64,
         /// Every how many requests one gets no answer.
         silent: AtomicU64,
-        asked: Mutex<Vec<std::ops::Range<usize>>>,
+        asked: Mutex<Vec<(std::ops::Range<usize>, Option<String>)>>,
     }
     impl Server {
         fn new(etag: &str, file: Vec<u8>) -> std::sync::Arc<Server> {
@@ -766,6 +854,8 @@ mod tests {
             let server = std::sync::Arc::new(Server {
                 url: format!("http://{}/a.pmtiles", listener.local_addr().unwrap()),
                 file: Mutex::new((etag.into(), file)),
+                after_cut: Mutex::default(),
+                ignore_if_match: false.into(),
                 cut: u64::MAX.into(),
                 silent: u64::MAX.into(),
                 asked: Mutex::default(),
@@ -790,29 +880,29 @@ mod tests {
                 let field = |name: &str| request.lines().find_map(|l| l.strip_prefix(name));
                 let (from, to) = field("range: bytes=")?.split_once('-')?;
                 let range = from.parse().ok()?..to.parse::<usize>().ok()? + 1;
+                let expected = field("if-match: ");
                 let nth = {
                     let mut asked = self.asked.lock().unwrap();
-                    asked.push(range.clone());
+                    asked.push((range.clone(), expected.map(str::to_owned)));
                     asked.len()
                 };
                 if nth as u64 % self.silent.load(Ordering::Relaxed) == 0 {
                     continue;
                 }
                 let (etag, file) = self.file.lock().unwrap().clone();
-                if field("if-match: ").is_some_and(|e| e != etag) {
+                if !self.ignore_if_match.load(Ordering::Relaxed) && expected.is_some_and(|e| e != etag) {
                     write!(client, "HTTP/1.1 412 Changed\r\ncontent-length: 0\r\n\r\n").ok()?;
                     continue;
                 }
-                write!(
-                    client,
-                    "HTTP/1.1 206 Part\r\netag: {etag}\r\ncontent-length: {}\r\n\r\n",
-                    range.len()
-                )
-                .ok()?;
+                let tag = if etag.is_empty() { String::new() } else { format!("etag: {etag}\r\n") };
+                write!(client, "HTTP/1.1 206 Part\r\n{tag}content-length: {}\r\n\r\n", range.len()).ok()?;
                 let part = &file[range];
                 let cut = self.cut.load(Ordering::Relaxed).min(part.len() as u64) as usize;
                 client.write_all(&part[..cut]).ok()?;
                 if cut < part.len() {
+                    if let Some(next) = self.after_cut.lock().unwrap().take() {
+                        *self.file.lock().unwrap() = next;
+                    }
                     return client.shutdown(std::net::Shutdown::Both).ok();
                 }
             }
@@ -820,7 +910,47 @@ mod tests {
         /// Requests and bytes asked for since the last call.
         fn asked(&self) -> (usize, usize) {
             let asked = std::mem::take(&mut *self.asked.lock().unwrap());
-            (asked.len(), asked.iter().map(|r| r.len()).sum())
+            (asked.len(), asked.iter().map(|(r, _)| r.len()).sum())
+        }
+    }
+
+    fn changes_after_four_bytes(first: &str, next: &str) -> std::sync::Arc<Server> {
+        let server = Server::new(first, b"abcdefgh".to_vec());
+        server.cut.store(4, Ordering::Relaxed);
+        *server.after_cut.lock().unwrap() = Some((next.into(), b"ABCDEFGH".to_vec()));
+        server
+    }
+
+    #[test]
+    fn a_cut_open_never_joins_two_versions() {
+        // A 412, or a 206 with a different ETag from a server that ignores If-Match.
+        for ignore in [false, true] {
+            let server = changes_after_four_bytes("\"one\"", "\"two\"");
+            server.ignore_if_match.store(ignore, Ordering::Relaxed);
+            match Remote::open(&server.url, 8) {
+                Ok((remote, head)) => {
+                    panic!("opened {:?} as {}", String::from_utf8_lossy(&head), remote.etag())
+                }
+                Err(e) => assert!(e.to_string().contains("has changed meanwhile"), "{e}"),
+            }
+            assert_eq!(*server.asked.lock().unwrap(), [(0..8, None), (4..8, Some("\"one\"".into()))]);
+
+            // Opening again still needs two requests, both for the new version.
+            let (remote, head) = Remote::open(&server.url, 8).unwrap();
+            assert_eq!(head, b"ABCDEFGH");
+            assert_eq!(remote.etag(), "\"two\"");
+            assert_eq!(remote.traffic(), (2, 8));
+        }
+    }
+
+    #[test]
+    fn a_cut_open_needs_a_strong_etag_on_each_part() {
+        for (first, next, requests) in [("", "\"two\"", 1), ("W/\"one\"", "\"two\"", 1), ("\"one\"", "", 2)] {
+            let server = changes_after_four_bytes(first, next);
+            server.ignore_if_match.store(true, Ordering::Relaxed);
+            let e = Remote::open(&server.url, 8).err().expect("unvalidated bytes");
+            assert!(e.to_string().contains("ETag"), "{e}");
+            assert_eq!(server.asked().0, requests);
         }
     }
 
@@ -873,29 +1003,53 @@ mod tests {
         let (whole, want) = both_ways(&d, "tile");
         let (size, output) = (whole.len(), d.0.join("direct"));
         let server = Server::new("\"one\"", whole);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         let (requests, bytes) = server.asked();
         assert!(requests < 40 && bytes < size / 2, "{requests} requests, {bytes} of {size} bytes");
 
         // answers that break off: goes on from the byte reached
         server.cut.store(2000, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
 
         // that never come, also on a connection that brought one before: asks again
         server.cut.store(u64::MAX, Ordering::Relaxed);
         server.silent.store(8, Ordering::Relaxed);
-        run(&job(&output, "a"), &Reader::open_remote(&server.url, AREA).unwrap(), mark).unwrap();
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &[AREA]).unwrap(), mark).unwrap();
         assert!(std::fs::read(&output).unwrap() == want);
         assert!(server.asked().0 > requests);
         server.silent.store(u64::MAX, Ordering::Relaxed);
 
         // that bring nothing at all: gives up
         server.cut.store(0, Ordering::Relaxed);
-        assert!(Reader::open_remote(&server.url, AREA).is_err());
+        assert!(Reader::open_remote(&server.url, &[AREA]).is_err());
         assert_eq!(server.asked().0, 7);
+    }
+
+    #[test]
+    fn several_areas_are_one_archive_without_what_lies_between() {
+        let d = Dir::new("areas");
+        let (whole, _) = both_ways(&d, "tile");
+        let server = Server::new("\"one\"", whole);
+        // (an island far out, and one inside the first area)
+        let areas = [AREA, [-170., -50., -160., -45.], [0., 50., 5., 55.]];
+        let output = d.0.join("direct");
+        run(&job(&output, "a"), &Reader::open_remote(&server.url, &areas).unwrap(), mark).unwrap();
+        let ids = |areas: &[pmtiles::Area]| -> std::collections::BTreeSet<u64> {
+            areas.iter().flat_map(|a| pmtiles::areas_ids(&[*a], 0, 6)).flatten().collect()
+        };
+        let made = Reader::open(&output).unwrap();
+        let has: std::collections::BTreeSet<u64> = made
+            .entries()
+            .map(|e| e.unwrap())
+            .flat_map(|e| e.tile_id..e.tile_id + u64::from(e.run_length))
+            .collect();
+        assert!(has == ids(&areas));
+        assert!(has.len() > ids(&[AREA]).len() && has.len() < 1000, "{}", has.len());
+        let side = |at: usize| i32::from_le_bytes(made.header().0[at..at + 4].try_into().unwrap());
+        assert_eq!([102, 106, 110, 114].map(side), [-1_700_000_000, -500_000_000, 200_000_000, 600_000_000]);
     }
 
     #[test]
@@ -907,7 +1061,7 @@ mod tests {
         let server = Server::new("\"one\"", whole);
         let last = world("")[1].last().unwrap().0;
         let once = |stop: u64| {
-            let reader = Reader::open_remote(&server.url, AREA).unwrap();
+            let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
             // (one thread before a cut: then all tiles before it are in the journal)
             let threads = if stop == last { 1 } else { 3 };
             run(&Job { threads, ..job(&output, "a") }, &reader, |z, x, y, b| {
@@ -931,7 +1085,7 @@ mod tests {
 
         // changed while it is read
         assert!(once(last).is_err());
-        let reader = Reader::open_remote(&server.url, AREA).unwrap();
+        let reader = Reader::open_remote(&server.url, &[AREA]).unwrap();
         *server.file.lock().unwrap() = ("\"two\"".into(), whole2);
         let e = run(&job(&output, "a"), &reader, mark).unwrap_err().to_string();
         assert!(e.contains("has changed meanwhile"), "{e}");

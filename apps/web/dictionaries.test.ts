@@ -6,11 +6,29 @@ import { isFollowing } from "./src/lib/languages.ts";
 const dir = new URL("./src/lib/locales/", import.meta.url);
 type Texts = Record<string, string>;
 const read = (file: string) => JSON.parse(readFileSync(new URL(file, dir), "utf8")) as Texts;
-const built = (en: Texts, texts: Texts, lang: string) => {
-  const code = dictionaryModule(en, texts, "./en.json", lang)
+/** The module's exports. Every third English text is one that loads later. */
+const module = (en: Texts, texts: Texts, lang: string) => {
+  const part = (later: boolean) =>
+    Object.fromEntries(Object.entries(en).filter((_, i) => (i % 3 === 2) === later));
+  const split = { first: part(false), later: part(true) };
+  const code = dictionaryModule(split, texts, "./en.json", lang)
     .replace(/^import .*$/m, "")
-    .replace("export default", "return");
-  return new Function("en", code)(en);
+    .replace("export default texts;", "")
+    .replace("export const later =", "const later =");
+  const built = new Function("en", `${code}\nreturn { texts, later };`)(split.first) as {
+    texts: Texts;
+    later: Array<string | 0>;
+  };
+  return { ...built, laterKeys: Object.keys(split.later) };
+};
+/** All its texts, as i18n.ts has them once those that load later are there. */
+const built = (en: Texts, texts: Texts, lang: string) => {
+  const m = module(en, texts, lang);
+  m.laterKeys.forEach((key, i) => {
+    const text = m.later[i];
+    if (text) m.texts[key] = text;
+  });
+  return m.texts;
 };
 
 test.each(readdirSync(dir).filter((f) => f !== "en.json"))("%s is complete when built", (file) => {

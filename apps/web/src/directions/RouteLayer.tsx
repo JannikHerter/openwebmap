@@ -4,14 +4,17 @@ import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
 import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
-import { ROUTE_ALTERNATIVES, trafficReportAt } from "../map/MapInteractions.tsx";
+import { dotAt, ROUTE_ALTERNATIVES } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
 import { addPill } from "../map/pill.ts";
 import { LABELS_START_LAYER } from "../map/style.ts";
 import type { TraveledLine } from "../nav/progress.ts";
-import { useAppState, useDispatch } from "../state.tsx";
-import { fitTrip, useSheetHeight } from "../ui/layout.ts";
+import { isMovingParked } from "../parking/parked.ts";
+import { tripShown, useAppState, useDispatch } from "../state.tsx";
+import { fitTrip, useTripRefit } from "../ui/layout.ts";
+import { usePanelView } from "../ui/tripCard.ts";
+import { missedStops, stopsToReach } from "./missedStops.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
 import { isMotorised, type Route } from "./valhalla.ts";
 
@@ -35,18 +38,20 @@ const LABELS = "owm-route-labels";
 /** While navigating, the part of the route already driven: over the route and its traffic. */
 const TRAVELED_SOURCE = "owm-route-traveled";
 const TRAVELED_PREFIX = "owm-route-traveled-prefix";
+/** Dots from where the route ends to the place itself, where no way of the trip leads there. */
+const GAP_SOURCE = "owm-route-gap";
 const EMPTY: FeatureCollection = { type: "FeatureCollection", features: [] };
 const NO_CONGESTION: CongestionSpan[] = [];
 
-function drawPart(map: maplibregl.Map, source: string, line: LngLat[] | undefined) {
-  updateOverlay(
-    map,
-    source,
-    [`${source}-casing`, source],
-    line
-      ? { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } }
-      : EMPTY,
-  );
+function drawPart(map: maplibregl.Map, source: string, lines: LngLat[][] | undefined) {
+  updateOverlay(map, source, [`${source}-casing`, source], {
+    type: "FeatureCollection",
+    features: (lines ?? []).map((coordinates) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates },
+    })),
+  });
 }
 
 export function showTraveled(map: maplibregl.Map, line?: TraveledLine, previous?: TraveledLine) {
@@ -101,6 +106,27 @@ function ensureLayers(map: maplibregl.Map) {
   if (map.getSource(SOURCE)) return;
   map.addSource(SOURCE, { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   const meta = { "owm:below-labels": true };
+  // Smaller and further apart than the dots of a walking route: nobody planned this part.
+  // Below the routes, so it seems to go on from where they end.
+  map.addSource(GAP_SOURCE, { type: "geojson", data: EMPTY });
+  for (const casing of [true, false]) {
+    map.addLayer(
+      {
+        id: casing ? `${GAP_SOURCE}-casing` : GAP_SOURCE,
+        type: "line",
+        source: GAP_SOURCE,
+        metadata: meta,
+        layout: { visibility: "none", "line-cap": "round" },
+        paint: {
+          "line-color": casing ? "#ffffff" : "#475569",
+          "line-width": casing ? 7 : 4,
+          // the same distance between the dots, in widths of each line
+          "line-dasharray": [0, casing ? 12 / 7 : 3],
+        },
+      },
+      before,
+    );
+  }
   map.addLayer(
     {
       id: "owm-route-alt",
@@ -277,18 +303,21 @@ function useRouteTraffic(route: Route | undefined, refreshMs?: number): Congesti
 /** Draws the routes and fits the map to them when new routes arrive. */
 export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   const map = useMap();
-  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = useAppState();
+  const state = useAppState();
+  const { routes, selectedRoute, view, routeStatus, waypoints, rentals } = state;
+  // (beside a small card the trip can be changed: the new route is fitted then too)
+  const inDirections = usePanelView() === "directions";
   const dispatch = useDispatch();
-  const fittedFor = useRef<string | undefined>(undefined);
-  const visible = (view === "directions" && !rentals) || view === "navigating";
-  const active = visible && routes.length > 0;
+  const fittedFor = useRef<string | typeof state.gpxPreview>(undefined);
+  const visible = (tripShown(state) && !rentals) || view === "navigating";
+  const preview = visible ? state.gpxPreview : undefined;
+  const active = visible && (routes.length > 0 || !!preview);
   const congestion = useRouteTraffic(
     visible ? routes[selectedRoute] : undefined,
     view === "navigating" ? TRAFFIC_REFRESH_MS : undefined,
   );
   const fittedBounds = useRef<[number, number, number, number] | undefined>(undefined);
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const noRoute = routeStatus === "no-route" || routeStatus === "too-far";
 
   /** Fits the map to the current routes, keeping them clear of the panel / bottom sheet. */
   const fit = useCallback(
@@ -296,27 +325,33 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       const b = fittedBounds.current;
       // Sheet resizes and late alternatives must leave the camera on the previewed turn.
       if (!map || !b || document.querySelector(".turn-preview")) return;
-      fitTrip(map, b, { duration });
+      fitTrip(map, b, noRoute ? { margin: 60, duration, maxZoom: 14 } : { duration });
     },
-    [map],
+    [map, noRoute],
   );
 
-  // no route: still show where the trip goes, so the user sees what was asked for
+  // With no route, keep just the requested endpoints in view as the sheet and satellite
+  // note settle. Drop them when the user changes the trip.
   const ends = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
   const endsKey = JSON.stringify(ends);
   useEffect(() => {
-    if (!map || (routeStatus !== "no-route" && routeStatus !== "too-far")) return;
+    if (!map || !noRoute) return;
+    fittedFor.current = undefined;
     const pts = JSON.parse(endsKey) as LngLat[];
-    if (pts.length < 2) return;
-    fitTrip(map, bboxOf(pts), { margin: 60, duration: 600, maxZoom: 14 });
-  }, [map, routeStatus, endsKey]);
+    fittedBounds.current = pts.length >= 2 ? bboxOf(pts) : undefined;
+    fit(600);
+    return () => {
+      fittedBounds.current = undefined;
+    };
+  }, [map, noRoute, endsKey, fit]);
 
   useEffect(() => {
     if (!map || !active) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return; // the report on it opens instead
+      if (dotAt(map, e.point)) return; // the dot on it opens instead
+      if (isMovingParked()) return; // the car goes there (MapInteractions)
       const index = e.features?.[0]?.properties?.index;
       if (typeof index === "number") dispatch({ type: "selectRoute", index });
     };
@@ -341,6 +376,25 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
         : [],
     });
   }, [map, congestion, visible]);
+
+  useEffect(() => {
+    if (!map) return;
+    const route = active ? routes[selectedRoute] : undefined;
+    // the line still on the map belongs to the trip before the change
+    if (route && routeStatus !== "ready") return;
+    const missed = route ? missedStops(route, stopsToReach(waypoints)) : [];
+    updateOverlay(map, GAP_SOURCE, [`${GAP_SOURCE}-casing`, GAP_SOURCE], {
+      type: "FeatureCollection",
+      features: missed
+        // on the way, what was left of the way to the start is behind
+        .filter((m) => m.index > 0 || view !== "navigating")
+        .map((m) => ({
+          type: "Feature" as const,
+          properties: {},
+          geometry: { type: "LineString" as const, coordinates: m.line },
+        })),
+    });
+  }, [map, active, routes, selectedRoute, routeStatus, waypoints, view]);
 
   // Only numbered stops need space. A fresh GPS fix can move the start of the trip
   // while the same route is still on screen.
@@ -371,7 +425,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       })
     )
       return;
-    drawn.current = active ? { map, routes, selectedRoute, stopsKey } : undefined;
+    drawn.current = active && !preview ? { map, routes, selectedRoute, stopsKey } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -386,6 +440,17 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
           }))
         : [],
     };
+    if (preview) {
+      for (const track of preview)
+        for (const coordinates of track.segments) {
+          if (coordinates.length >= 2)
+            data.features.push({
+              type: "Feature",
+              properties: { index: 0, selected: true, walk: false },
+              geometry: { type: "LineString", coordinates },
+            });
+        }
+    }
     // selected route last so it is drawn on top
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
     updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
@@ -414,7 +479,7 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       }
     }
     updateOverlay(map, LABELS, ["owm-route-stops", "owm-route-time"], labels);
-  }, [map, routes, selectedRoute, visible, active, stopsKey]);
+  }, [map, routes, selectedRoute, visible, active, stopsKey, preview]);
 
   // A new route can also make the layers visible again via updateOverlay.
   // biome-ignore lint/correctness/useExhaustiveDependencies: after each redraw above
@@ -467,8 +532,15 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
 
   useEffect(() => {
     if (!map) return;
+    if (preview && inDirections) {
+      if (fittedFor.current === preview) return;
+      fittedFor.current = preview;
+      fittedBounds.current = bboxOf(preview.flatMap((t) => t.segments.flat()));
+      fit(600);
+      return;
+    }
     const first = routes[0];
-    if (visible && first && view !== "navigating") {
+    if (visible && first && inDirections) {
       const key = endsKey + routes.map((r) => r.id + r.lengthM).join("|");
       if (fittedFor.current !== key) {
         fittedFor.current = key;
@@ -493,17 +565,9 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
       fittedFor.current = undefined;
       fittedBounds.current = undefined;
     }
-  }, [map, routes, view, visible, fit, endsKey]);
+  }, [map, routes, inDirections, visible, fit, endsKey, preview]);
 
-  // Refit when the sidebar/bottom sheet changes size (e.g. route list appears, sheet collapsed)
-  const refitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const onSheetChange = useCallback(() => {
-    clearTimeout(refitTimer.current);
-    refitTimer.current = setTimeout(() => {
-      if (viewRef.current === "directions") fit(300);
-    }, 150);
-  }, [fit]);
-  useSheetHeight(onSheetChange);
+  useTripRefit(map, view, fittedBounds, fit);
 
   return null;
 }

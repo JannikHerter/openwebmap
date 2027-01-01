@@ -1,4 +1,5 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { parsePosList } from "../datex3.ts";
 import { PreparedMatch } from "../matcher.ts";
 import { CoordPool, lineLengthM } from "../polyline.ts";
@@ -242,7 +243,7 @@ function siteTable<S extends { id: string }>(
       ctx.log(`ndw: ${sites.size} sites loaded from ${file}`);
     } catch (err) {
       if (!known) throw err;
-      ctx.log(`ndw: keeping the known sites: ${(err as Error).message}`);
+      ctx.log(`ndw: keeping the known sites: ${describeError(err)}`);
     }
     return known.sites;
   };

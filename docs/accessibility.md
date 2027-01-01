@@ -15,7 +15,7 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
   keys for their reading cursor, not for the map. Google Maps uses the same role for the same
   reason. Only the canvas is an application; panels stay normal documents.
 - **Numbered things in view.** While the canvas has keyboard focus (`:focus-visible`, or after
-  a key press), the traffic reports, POIs and (when zoomed out, without POIs) towns drawn in
+  a key press), the traffic reports, saved places, POIs and (when zoomed out, without POIs) towns drawn in
   view get numbered badges 1–9. They are nearest to the visible centre first, with reports
   ahead of places at about the same distance. Only what a sighted user can see counts: symbols
   MapLibre actually placed (`queryRenderedFeatures`) that no panel or control covers
@@ -109,6 +109,14 @@ out, and widths aren't used. So the option isn't called "accessible", and the ro
 that kerbs, width and slope aren't checked. **Don't drop that line or soften it** until a route
 really checks them: someone who trusts it and meets a 12 cm kerb is stranded. An unknown value
 must never look like a good one.
+
+Sometimes the nearest path to the start or destination is itself a staircase or an escalator.
+If excluding it leaves no route, both apps try once more at the same pin, allowing a path
+within 5 m and dropping the extra penalty for lifts. They check the returned line against both
+the pin and the old endpoint (at most 5 m from each), keep all other stops where they were and
+reject directions that still use steps or escalators. Paths that close can be on different
+floors, so both apps name the affected stop and ask to check the entrance and floor beside Start
+and during guidance. A reroute can need this path too.
 
 ## Android (TalkBack)
 

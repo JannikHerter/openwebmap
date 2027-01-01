@@ -14,21 +14,25 @@ import { createPortal } from "react-dom";
 import { RouteZones } from "../lez/RouteZones.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
+  formatDate,
   formatDateTimeAt,
   formatDecimal,
   formatDuration,
   formatSpan,
   formatTimeAt,
+  sameDay,
 } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
-import { inCountries, unservedCountry, useCountryAt } from "../lib/region.ts";
+import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
+import { bothScripts } from "../lib/latin.ts";
+import { inCountries, unservedCountry, useCountryAt, useInClosedArea } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { withOneLanguage } from "../nav/wording.ts";
 import { OutingCard } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
+import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
   activeTrack,
   routeRequestKey,
@@ -40,7 +44,11 @@ import {
 import { fetchSources } from "../traffic/api.ts";
 import { causeLabel, eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
-import { outsideTransitCoverage, partialTransitCoverage } from "../transit/coverage.ts";
+import {
+  outsideTransitCoverage,
+  partialTransitCoverage,
+  TRANSIT_GAP_TEXTS,
+} from "../transit/coverage.ts";
 import { optionsQuery, planTransit, withWalk } from "../transit/motis.ts";
 import {
   RentalResults,
@@ -50,6 +58,7 @@ import {
   TransitResults,
   TransitWhen,
 } from "../transit/TransitPanel.tsx";
+import { TrackPreview } from "../trip/TrackDialog.tsx";
 import { TripTools } from "../trip/TripTools.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -58,28 +67,35 @@ import { AlongRoute } from "./AlongRoute.tsx";
 import { routeChoices } from "./alternatives.ts";
 import { DepartureComparison } from "./DepartureComparison.tsx";
 import { ElevationChart } from "./ElevationChart.tsx";
-import { EnergyLine, EvStops } from "./EvStops.tsx";
-import { EV_USABLE } from "./ev.ts";
+import { ChargeFields, chargingVisits, EnergyLine, EvStops } from "./EvStops.tsx";
+import { batteryOf, needsCharging } from "./ev.ts";
 import { SAC_LEVELS, type WalkType } from "./hiking.ts";
-import { isArrival, maneuverIcon } from "./maneuvers.ts";
+import { maneuverIcon } from "./maneuvers.ts";
+import { type MissedStop, missedStops, stopsToReach } from "./missedStops.ts";
+import { VehicleField } from "./OwnVehicles.tsx";
 import { PinRoute } from "./PinnedRoutes.tsx";
 import { useRefreshRoute } from "./RefreshRoute.tsx";
 import { RoadBreakdownChart, sacLabel } from "./RoadBreakdown.tsx";
 import { RouteActions } from "./RouteActions.tsx";
-import { missedStop } from "./routeDetails.ts";
 import { routeEnergy } from "./routeEnergy.ts";
+import { StopTimes } from "./StopTimes.tsx";
 import { TurnPreview } from "./TurnPreview.tsx";
+import { useTripUse } from "./useTripUse.ts";
 import {
   type BikeType,
   costingOptions,
   fetchModeDuration,
   hasSteps,
   invalidTruck,
+  isArrival,
+  isMotorised,
+  type ModeTime,
   optimizeStopOrder,
   type Route,
   type RouteOptions,
   routeLimitM,
   routeSpeed,
+  routeTimes,
   SPEED_RANGE,
   type StreetMode,
   speedApplies,
@@ -90,11 +106,16 @@ import {
   truckDimension,
   type Vehicle,
 } from "./valhalla.ts";
+import { chosenVehicle, useVehicles } from "./vehicles.ts";
+import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
+import "./mapLegends.css";
+import "./mapMenu.css";
+import "./refreshRoute.css";
 
 /** The quickest of a list of connections (seconds), if any. */
-const shortest = (list: Array<{ durationS: number }>) =>
-  list.length ? Math.min(...list.map((i) => i.durationS)) : undefined;
+const shortest = (list: Array<{ durationS: number }>): ModeTime | undefined =>
+  list.length ? { seconds: Math.min(...list.map((i) => i.durationS)) } : undefined;
 
 /** `short`: the name on the mode tab (the full one is in the vehicle select). */
 const VEHICLES: Array<{ id: Vehicle; label: MessageKey; short: MessageKey }> = [
@@ -281,24 +302,17 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
   const dispatch = useDispatch();
   const set = (o: Partial<RouteOptions>) => dispatch({ type: "setOptions", options: o });
   const avoid = avoidKeys(mode, options);
+  const own = chosenVehicle(useVehicles()[0], options);
   return (
     <div className="route-options">
-      {mode === "auto" ? (
-        <label className="select-row">
-          {t("vehicle")}
-          <select
-            value={options.vehicle}
-            onChange={(e) => set({ vehicle: e.target.value as Vehicle })}
-          >
-            {VEHICLES.map((v) => (
-              <option key={v.id} value={v.id}>
-                {t(v.label)}
-              </option>
-            ))}
-          </select>
-        </label>
+      {mode === "auto" ? <VehicleField options={options} own={own} kinds={VEHICLES} /> : null}
+      {/* an own vehicle knows its engine, range and size */}
+      {mode === "auto" && options.vehicle === "car" && !own ? (
+        <CarEngineField options={options} />
       ) : null}
-      {mode === "auto" && options.vehicle === "car" ? <CarEngineField options={options} /> : null}
+      {mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0 ? (
+        <ChargeFields options={options} />
+      ) : null}
       {mode === "auto" && supportsEco(options.vehicle) ? (
         <label className="check-row">
           <input
@@ -309,7 +323,7 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
           {t("ecoRoute")}
         </label>
       ) : null}
-      {mode === "auto" && options.vehicle === "truck" ? (
+      {mode === "auto" && options.vehicle === "truck" && !own ? (
         <div className="truck-dimensions">
           <TruckField
             label={t("truckHeight")}
@@ -353,19 +367,23 @@ function RouteOptionsFields({ mode, options }: { mode: StreetMode; options: Rout
         </label>
       ) : null}
       {mode === "pedestrian" && !options.wheelchair && options.walkType === "hike" ? (
-        <label className="select-row">
-          {t("hikeDifficulty")}
-          <select
-            value={options.hikeDifficulty}
-            onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
-          >
-            {SAC_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {sacLabel(level)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="select-row">
+          <label htmlFor="hike-difficulty">{t("hikeDifficulty")}</label>
+          <span className="wrapped-select">
+            <span aria-hidden="true">{sacLabel(options.hikeDifficulty)}</span>
+            <select
+              id="hike-difficulty"
+              value={options.hikeDifficulty}
+              onChange={(e) => set({ hikeDifficulty: Number(e.target.value) })}
+            >
+              {SAC_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {sacLabel(level)}
+                </option>
+              ))}
+            </select>
+          </span>
+        </div>
       ) : null}
       {/* a wheelchair route (from public transport's options or a link) is never a hike */}
       {mode === "pedestrian" && (options.wheelchair || options.walkType !== "hike") ? (
@@ -421,38 +439,36 @@ function activeOptions(mode: TravelMode, options: RouteOptions, fewerTransfers: 
 
 /**
  * The router took the nearest way the trip may use, which can be far from a stop: a hike
- * limited to T1 that "arrives" 2 km below the Zugspitzplatt. Say so; on a hike below the
- * highest grade, its limit may be why.
+ * limited to T1 that "arrives" 2 km below the Zugspitzplatt, a drive to a hut in the woods.
+ * Say so, and that the time is without the rest (RouteLayer dots it on the map); on a hike
+ * below the highest grade, its limit may be why.
  */
-function MissedStop({
+function MissedStopNote({
   route,
-  waypoints,
+  missed,
+  lastIndex,
   hike,
 }: {
   route: Route;
-  waypoints: Place[];
+  missed: MissedStop;
+  lastIndex: number;
   hike: boolean;
 }) {
   const { formatDistance } = useDistances();
-  // a round trip's stops are points on a circle: any path near them will do
-  const roundTripPoint = t("roundTripPoint");
-  const missed = missedStop(
-    route,
-    waypoints.map((w) => (w.isPin && w.name === roundTripPoint ? null : w.lngLat)),
-  );
-  if (!missed) return null;
   const distance = formatDistance(missed.meters);
   const text =
     missed.index === 0
       ? t("routeStartsFar", { distance })
-      : missed.index === waypoints.length - 1
+      : missed.index === lastIndex
         ? t("routeEndsShort", { distance })
         : t("routeMissesStop", { distance, n: missed.index });
+  // a car park some way from the door is nothing unusual, a walk that doesn't get there is
+  const tone = isMotorised(route.costing) ? "info" : "bad";
   return (
-    <p className="fact bad route-ends-short">
+    <p className={`fact ${tone} small route-ends-short`}>
       <Icon name="pin" size={16} />
       <span>
-        {text}
+        {text} {t("routeGapNotInTime")}
         {hike ? ` ${t("routeShortHike")}` : null}
       </span>
     </p>
@@ -673,7 +689,9 @@ function OptimizeStops() {
     mode === "transit" ||
     invalidTruck(mode, options) ||
     waypoints.length < 4 ||
-    !waypoints.every(Boolean)
+    !waypoints.every(Boolean) ||
+    // the shortest order knows nothing of the times to be somewhere
+    waypoints.slice(1, -1).some((w) => isFixed(w?.visit))
   )
     return null;
   const places = waypoints as Place[];
@@ -755,6 +773,13 @@ function AvoidedClosure({ event }: { event: TrafficEvent }) {
 
 function TrafficSummary({ route, detour }: { route: Route; detour: boolean }) {
   const covered = useTrafficCountries();
+  if (route.trafficIncomplete)
+    return (
+      <p className="fact warn">
+        <Icon name="warning" size={16} />
+        <span>{t("routeTrafficIncomplete")}</span>
+      </p>
+    );
   const uncovered = covered && route.countries?.some((c) => !covered.has(c));
   if (route.baselineTimeS === undefined) return null;
   const delayMin = Math.round((route.timeS - route.baselineTimeS) / 60);
@@ -791,7 +816,7 @@ interface Trip {
   options: RouteOptions;
   when: TransitTime;
   mode: TravelMode;
-  currentS?: number;
+  current?: ModeTime;
   attempt: number;
 }
 
@@ -800,9 +825,9 @@ interface Trip {
  * "avoid tolls" replans the drive but doesn't need another train, bike or walking route.
  * Switching tabs uses the selected mode's full result, even if a preview was still loading.
  */
-function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, attempt }: Trip) {
+function useModeTime(tab: TravelMode, { points, options, when, mode, current, attempt }: Trip) {
   const selected = tab === mode;
-  const own = selected ? currentS : undefined;
+  const own = selected ? current : undefined;
   const from = points?.[0];
   const to = points?.at(-1);
   const transit =
@@ -825,11 +850,11 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
             tab === "auto" && when.time !== undefined ? [when, options.avoidPlanned] : null,
           ],
     );
-  const [answer, setAnswer] = useState<{ key: string; seconds: number | null; attempt: number }>();
+  const [answer, setAnswer] = useState<{ key: string; time: ModeTime | null; attempt: number }>();
   // Refresh retries missing times too, without discarding successful previews.
   const cached =
-    answer && answer.key === key && (answer.seconds !== null || answer.attempt === attempt)
-      ? answer.seconds
+    answer && answer.key === key && (answer.time !== null || answer.attempt === attempt)
+      ? answer.time
       : undefined;
   // biome-ignore lint/correctness/useExhaustiveDependencies: key represents the request for this tab
   useEffect(() => {
@@ -838,7 +863,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
       return;
     }
     if (own !== undefined) {
-      if (own !== cached) setAnswer({ key, seconds: own, attempt });
+      if (own !== cached) setAnswer({ key, time: own, attempt });
       return;
     }
     if (cached !== undefined) return;
@@ -847,7 +872,7 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
 
     const controller = new AbortController();
     const { signal } = controller;
-    let time: Promise<number | null>;
+    let time: Promise<ModeTime | null>;
     if (tab === "transit") {
       if (!transit) return;
       time = planTransit(transit, signal).then((plan) => shortest(withWalk(plan)) ?? null);
@@ -858,8 +883,8 @@ function useModeTime(tab: TravelMode, { points, options, when, mode, currentS, a
     }
     time
       .catch(() => null)
-      .then((seconds) => {
-        if (!signal.aborted) setAnswer({ key, seconds, attempt });
+      .then((result) => {
+        if (!signal.aborted) setAnswer({ key, time: result, attempt });
       });
     return () => controller.abort();
   }, [key, selected, own, cached, attempt]);
@@ -871,14 +896,14 @@ function useModeDurations(
   options: RouteOptions,
   when: TransitTime,
   mode: TravelMode,
-  currentS: number | undefined,
+  current: ModeTime | undefined,
   attempt = 0,
 ) {
   const points =
     waypoints && waypoints.length >= 2 && waypoints.every(Boolean)
       ? waypoints.map((w) => (w as Place).lngLat)
       : undefined;
-  const trip = { points, options, when, mode, currentS, attempt };
+  const trip = { points, options, when, mode, current, attempt };
   return {
     auto: useModeTime("auto", trip),
     bicycle: useModeTime("bicycle", trip),
@@ -1012,8 +1037,12 @@ export function DirectionsPanel() {
   const dispatch = useDispatch();
   const { refresh } = useRefreshRoute();
   const route = routes[selectedRoute];
+  const sunAlong = useRouteSun(
+    routes,
+    routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") && !state.outing,
+  );
   const choices = mode === "auto" && routes.length > 1 ? routeChoices(routes) : undefined;
-  const fastest = choices?.fastest ?? fastestIndex(routes);
+  const fastest = choices ? choices.fastest : fastestIndex(routes);
   const times = route?.legTimesS;
   const legs = useMemo<LegLabel[]>(() => {
     if (routeStatus !== "ready" || waypoints.length < 3 || times?.length !== waypoints.length - 1)
@@ -1035,18 +1064,29 @@ export function DirectionsPanel() {
   const { itineraries } = state;
   const shape = route?.shape;
   const warningPoints = useMemo(() => (shape ? samplesAlong(shape) : []), [shape]);
+  const stops = useMemo(() => stopsToReach(waypoints), [waypoints]);
+  // The summary shows the largest gap. The last step needs the destination's own gap.
+  const gaps = route ? missedStops(route, stops) : [];
+  const endGap = gaps.find((gap) => gap.index === stops.length - 1);
+  // A refresh can give "Your location" a new position while the old route is still shown.
+  const endNote =
+    routeStatus === "loading" && waypoints.at(-1)?.isMyLocation
+      ? t("routeEnd")
+      : endGap && t("routeEndsShort", { distance: formatDistance(endGap.meters) });
+  const compared = routes[choices?.fastest ?? 0];
+  const current = useMemo((): ModeTime | undefined => {
+    // During a refresh the old route can still start at the previous GPS position.
+    if (routeStatus !== "ready") return;
+    if (mode === "transit") return shortest(itineraries);
+    if (!compared) return;
+    return { seconds: compared.timeS, missed: missedStops(compared, stops).map((m) => m.index) };
+  }, [routeStatus, mode, itineraries, compared, stops]);
   const durations = useModeDurations(
     following ? undefined : waypoints,
     options,
     transitTime,
     mode,
-    // the quickest connection listed, not the next one (it may wait or go round)
-    // During a refresh the old route can still start at the previous GPS position.
-    routeStatus !== "ready"
-      ? undefined
-      : mode === "transit"
-        ? shortest(itineraries)
-        : routes[choices?.fastest ?? 0]?.timeS,
+    current,
     state.routeAttempt,
   );
   // MOTIS ignores any intermediate stops left over from driving (RouteController).
@@ -1054,6 +1094,7 @@ export function DirectionsPanel() {
   const noRoute = routeStatus === "no-route" || (routeStatus === "too-far" && mode !== "transit");
   const countryAt = useCountryAt(mode === "transit" || noRoute);
   const stopsAt = tripStops.flatMap((w) => (w ? [w.lngLat] : []));
+  const closedArea = useInClosedArea(noRoute, stopsAt);
   const uncovered =
     mode === "transit" && countryAt ? outsideTransitCoverage(stopsAt, countryAt) : undefined;
   const partly =
@@ -1064,35 +1105,57 @@ export function DirectionsPanel() {
   const unserved = noRoute ? unservedCountry(stopsAt, countryAt) : undefined;
   const outside = unserved
     ? t("outsideRegion", { country: nameOf(unserved) })
-    : noRoute && stopsAt.some((p) => !inCountries(p))
+    : noRoute && (closedArea || stopsAt.some((p) => !inCountries(p)))
       ? t("outsideRoutingArea")
       : undefined;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
-  const modeTimes: Partial<Record<TravelMode, number | null>> = following
+  const modeTimes: Partial<Record<TravelMode, ModeTime | null>> = following
     ? routes[0]
-      ? { [mode]: routes[0].timeS }
+      ? { [mode]: { seconds: routes[0].timeS } }
       : {}
     : { ...durations, ...(failed ? { [mode]: null } : {}) };
+  function timeOf(tab: TravelMode) {
+    const time = modeTimes[tab];
+    if (time === undefined) return "\u00a0";
+    if (time === null) return "–";
+    // A round trip's generated points only shape the loop.
+    return time.missed?.some((i) => stops[i]) ? t("modePartWay") : formatDuration(time.seconds);
+  }
   const electric = mode === "auto" && options.vehicle === "car" && options.evRangeKm > 0;
+  const { trip, onHeights } = useTripUse(electric ? route : undefined);
   const energy = useMemo(
     () =>
       mode === "auto" && routeStatus === "ready"
-        ? routeEnergy(routes, selectedRoute, options)
+        ? routeEnergy(routes, selectedRoute, options, trip?.use)
         : undefined,
-    [mode, routeStatus, routes, selectedRoute, options],
+    [mode, routeStatus, routes, selectedRoute, options, trip],
   );
   const saving = energy?.saving;
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
+  // (a walk or ride leaves now, whatever time was chosen for the car)
+  const visits = waypoints.map((w) => w?.visit ?? null);
+  const when = { ...(mode === "auto" ? transitTime : { arriveBy: false }), visits };
+  const timed =
+    route && routeStatus === "ready" && !outingRoute && times?.length === waypoints.length - 1;
+  const stopTimes = timed ? routeTimes(route, when, Date.now()) : undefined;
+  const stayS = waitedS(stopTimes ?? []);
   const arrival =
-    route && !outingRoute ? (route.departAt ?? Date.now()) + route.timeS * 1000 : undefined;
+    route && !outingRoute
+      ? (stopTimes?.at(-1)?.arrive ?? (route.departAt ?? Date.now()) + route.timeS * 1000)
+      : undefined;
   // each end on its own clock: Germany to Finland arrives on Finnish time
   const zoneAt = useZoneAt();
   const [startZone, endZone] = [shape?.[0], shape?.at(-1)].map((p) =>
     p ? zoneAt(p) : REGION_TIME_ZONE,
   ) as [string, string];
+  /** The day too when a stay moves the arrival to another one. */
+  const arrivalTime = (at: number) =>
+    stayS && !sameDay([route?.departAt ?? Date.now(), startZone], [at, endZone])
+      ? formatDateTimeAt(at, endZone)
+      : formatTimeAt(at, endZone);
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
@@ -1101,6 +1164,7 @@ export function DirectionsPanel() {
   };
 
   // after every hook: the panel stays mounted while the rentals are shown
+  if (state.gpxPreview) return <TrackPreview tracks={state.gpxPreview} />;
   if (state.rentals) {
     return (
       <>
@@ -1121,7 +1185,8 @@ export function DirectionsPanel() {
           const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!step) return;
           const index = MODES.findIndex((m) => m.mode === mode);
-          const next = MODES[(index + step + MODES.length) % MODES.length];
+          const next =
+            MODES[(index + (direction === "rtl" ? -step : step) + MODES.length) % MODES.length];
           if (!next) return;
           e.preventDefault();
           dispatch({ type: "setMode", mode: next.mode });
@@ -1144,18 +1209,15 @@ export function DirectionsPanel() {
           >
             <Icon name={m.icon} />
             <span>{modeLabel(m.mode, m.label)}</span>
-            <span className="mode-time">
-              {typeof modeTimes[m.mode] === "number"
-                ? formatDuration(modeTimes[m.mode] as number)
-                : modeTimes[m.mode] === null
-                  ? "–"
-                  : "\u00a0"}
-            </span>
+            <span className="mode-time">{timeOf(m.mode)}</span>
           </button>
         ))}
       </div>
 
       <Waypoints optimize={<OptimizeStops />} legs={legs} />
+      {mode !== "transit" && !state.outing && !following ? (
+        <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? Date.now()} />
+      ) : null}
 
       <RouteToolbar mode={mode} options={options} />
       {/* a running share can always be stopped here; with a route it sits with the route's
@@ -1186,9 +1248,11 @@ export function DirectionsPanel() {
         <p className="status error" role="alert">
           {!navigator.onLine
             ? t("routeOffline")
-            : mode === "transit"
-              ? t("transitError")
-              : t("routeError")}{" "}
+            : state.tooManyRequests
+              ? t("tooManyRequests")
+              : mode === "transit"
+                ? t(state.transitBusy ? "transitBusy" : "transitError")
+                : t("routeError")}{" "}
           <button type="button" className="link-button" onClick={refresh}>
             {t("tryAgain")}
           </button>
@@ -1203,10 +1267,22 @@ export function DirectionsPanel() {
           <span>{t("transitPartlyIn", { country: nameOf(uncovered) })}</span>
         </p>
       ) : null}
+      {mode === "transit" &&
+      state.noTimetable &&
+      (routeStatus === "ready" || routeStatus === "no-route") ? (
+        <p className="fact info" role="status">
+          <Icon name="info" size={16} />
+          <span>
+            {t("noTimetableNear", {
+              date: formatDate(Date.parse(state.noTimetable.from), "UTC"),
+            })}
+          </span>
+        </p>
+      ) : null}
       {partly && (routeStatus === "ready" || routeStatus === "no-route") ? (
         <p className="fact info">
           <Icon name="info" size={16} />
-          <span>{t("transitIncomplete", { country: nameOf(partly) })}</span>
+          <span>{t(TRANSIT_GAP_TEXTS[partly.gap], { country: nameOf(partly.country) })}</span>
         </p>
       ) : null}
       {mode === "transit" ? (
@@ -1241,8 +1317,11 @@ export function DirectionsPanel() {
                         })
                       : null}
                     {energy?.tenths[i] && r.via.length ? " · " : null}
-                    {r.via.length ? t("viaRoads", { roads: r.via.join(", ") }) : null}
+                    {r.via.length ? t("viaRoads", { roads: viaNames(r) }) : null}
                   </span>
+                ) : null}
+                {sunAlong.sun[i] ? (
+                  <span className="route-via">{sunText(sunAlong.sun[i])}</span>
                 ) : null}
                 {saving?.index === i ? (
                   <span className="route-via fact ok">
@@ -1289,9 +1368,12 @@ export function DirectionsPanel() {
               {arrival ? (
                 <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
                   <span>
-                    {route.departAt !== undefined
-                      ? formatSpan([route.departAt, startZone], [arrival, endZone], "–")
-                      : t("arriveAround", { time: formatTimeAt(arrival, endZone) })}
+                    {route.departAt === undefined
+                      ? t("arriveAround", { time: arrivalTime(arrival) })
+                      : stayS
+                        ? `${formatTimeAt(route.departAt, startZone)} – ${arrivalTime(arrival)}`
+                        : formatSpan([route.departAt, startZone], [arrival, endZone], "–")}
+                    {stayS >= 60 ? ` · ${t("atStops", { duration: formatDuration(stayS) })}` : null}
                   </span>
                   {/* several routes, the list scrolled away: which one Start is for. Drawn
                       before the time, left out where both don't fit on the line (the bar
@@ -1303,13 +1385,16 @@ export function DirectionsPanel() {
                   ) : null}
                 </span>
               ) : null}
-              {electric && route.lengthM > options.evRangeKm * 1000 * EV_USABLE ? (
+              {trip && needsCharging(trip.use, batteryOf(options)) ? (
                 <span className="muted small">{t("evDrivingOnly")}</span>
               ) : null}
               {routes.length === 1 && route.via.length ? (
                 <span className="muted route-summary-via">
-                  {t("viaRoads", { roads: route.via.join(", ") })}
+                  {t("viaRoads", { roads: viaNames(route) })}
                 </span>
+              ) : null}
+              {routes.length === 1 && sunAlong.sun[0] ? (
+                <span className="muted route-summary-via">{sunText(sunAlong.sun[0])}</span>
               ) : null}
               {detour ? (
                 <span className="route-detour">
@@ -1322,6 +1407,31 @@ export function DirectionsPanel() {
                 <span className="muted start-from-here">
                   {t("startsFromHere", { from: waypoints[0].name })}
                 </span>
+              ) : null}
+              {routeStatus === "ready" && mode === "pedestrian" && options.wheelchair
+                ? route.wheelchairEnds?.map((i) => (
+                    <p key={i} className="fact info small">
+                      <Icon name="wheelchair" size={16} />
+                      <span>
+                        {t("wheelchairNearbyPath", { name: waypoints[i]?.name ?? t("myLocation") })}
+                      </span>
+                    </p>
+                  ))
+                : null}
+              {/* beside the time it is about. On refresh the new GPS fix can arrive while the old
+                  route is still shown. */}
+              {routeStatus === "ready" && gaps[0] ? (
+                <MissedStopNote
+                  route={route}
+                  missed={gaps[0]}
+                  lastIndex={stops.length - 1}
+                  hike={
+                    mode === "pedestrian" &&
+                    !options.wheelchair &&
+                    options.walkType === "hike" &&
+                    options.hikeDifficulty < 6
+                  }
+                />
               ) : null}
               {route.crossesBorder ? <BorderNotice /> : null}
               {routes.length === 1 && (route.hasToll || route.hasFerry) ? (
@@ -1338,7 +1448,12 @@ export function DirectionsPanel() {
             <button
               type="button"
               className="action primary start-button"
-              onClick={() => dispatch({ type: "startNavigation" })}
+              onClick={() =>
+                dispatch({
+                  type: "startNavigation",
+                  charging: trip && chargingVisits(waypoints, route, options, trip),
+                })
+              }
             >
               <Icon name="navigation" />
               <span>{t("start")}</span>
@@ -1365,6 +1480,7 @@ export function DirectionsPanel() {
               alternative={selectedRoute !== (choices?.fastest ?? 0)}
               waypoints={waypoints.filter((w): w is Place => !!w)}
             />
+            {sunAlong.credit ? <SunNote credit={sunAlong.credit} /> : null}
             <div className="route-facts">
               <TrafficSummary route={route} detour={!!detour} />
               {mode === "auto" &&
@@ -1372,7 +1488,9 @@ export function DirectionsPanel() {
               !following &&
               !route.timeRestricted &&
               !route.passesClosure &&
+              !route.trafficIncomplete &&
               !options.avoidPlanned &&
+              !visits.slice(1, -1).some(isFixed) &&
               routeSpeed(mode, options) === undefined ? (
                 <DepartureComparison
                   key={`${routeRequestKey(state)}:${route.departAt ?? "now"}`}
@@ -1380,24 +1498,14 @@ export function DirectionsPanel() {
                 />
               ) : null}
               {mode === "auto" && options.vehicle !== "truck" ? (
-                <EnergyLine
-                  route={route}
-                  electric={electric}
-                  fuel={options.vehicle === "car" ? options.carFuel : "petrol"}
-                />
+                <EnergyLine route={route} options={options} trip={trip} />
               ) : null}
-              {electric ? <EvStops route={route} rangeKm={options.evRangeKm} /> : null}
-              {/* On refresh the new GPS fix can arrive while the old route is still shown. */}
-              {routeStatus === "ready" && (mode === "pedestrian" || mode === "bicycle") ? (
-                <MissedStop
+              {trip ? (
+                <EvStops
                   route={route}
-                  waypoints={waypoints.filter((w): w is Place => !!w)}
-                  hike={
-                    mode === "pedestrian" &&
-                    !options.wheelchair &&
-                    options.walkType === "hike" &&
-                    options.hikeDifficulty < 6
-                  }
+                  options={options}
+                  trip={trip}
+                  departure={stopTimes?.[0]?.leave}
                 />
               ) : null}
               {mode === "pedestrian" && options.wheelchair && hasSteps(route) ? (
@@ -1475,6 +1583,7 @@ export function DirectionsPanel() {
             <ElevationChart route={route} />
             <RoadBreakdownChart
               route={route}
+              onHeights={onHeights}
               hikeDifficulty={
                 mode === "pedestrian" && !options.wheelchair && options.walkType === "hike"
                   ? options.hikeDifficulty
@@ -1482,7 +1591,12 @@ export function DirectionsPanel() {
               }
             />
             <AlongRoute route={route} />
-            <Maneuvers maneuvers={route.maneuvers} shape={route.shape} legs={legs} />
+            <Maneuvers
+              maneuvers={route.maneuvers}
+              shape={route.shape}
+              legs={legs}
+              endNote={endNote}
+            />
           </div>
         </>
       ) : null}
@@ -1508,14 +1622,23 @@ function Arrival({ leg }: { leg: LegLabel | undefined }) {
   );
 }
 
+/** "A2, Ерменски пат (Ermenski pat)" */
+function viaNames({ via, countries, roadCountries }: Route) {
+  const country = countries?.length === 1 ? countries[0] : undefined;
+  return via.map((name) => bothScripts(name, roadCountries?.[name] ?? country)).join(", ");
+}
+
 // Road labels, traffic and mode times update separately. The instructions stay the same.
 const Maneuvers = memo(function Maneuvers({
   maneuvers,
   shape,
   legs,
-}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[] }) {
+  endNote,
+}: Pick<Route, "maneuvers" | "shape"> & { legs: LegLabel[]; endNote?: string }) {
   const { formatManeuverDistance } = useDistances();
   const map = useMap();
+  const last = maneuvers.at(-1);
+  const shortEnd = last && isArrival(last.type) ? endNote : undefined;
   const [preview, setPreview] = useState<{
     index: number;
     button: HTMLButtonElement;
@@ -1542,9 +1665,13 @@ const Maneuvers = memo(function Maneuvers({
               <Icon name={maneuverIcon(m)} />
               <span>
                 {/* Valhalla's language, English in an Arabic UI: its own direction */}
-                <bdi lang={speechLanguage}>
-                  {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
-                </bdi>
+                {shortEnd && index === maneuvers.length - 1 ? (
+                  <bdi>{shortEnd}</bdi>
+                ) : (
+                  <bdi lang={speechLanguage}>
+                    {withOneLanguage(m.instruction, m.streetNames, speechLanguage)}
+                  </bdi>
+                )}
                 {isArrival(m.type) ? <Arrival leg={legs[(m.stop ?? legs.length) - 1]} /> : null}
                 {m.sign?.exitNumber || m.sign?.branch.length ? (
                   <span className="maneuver-sign">
@@ -1576,6 +1703,7 @@ const Maneuvers = memo(function Maneuvers({
             map={map}
             shape={shape}
             maneuvers={maneuvers}
+            endNote={shortEnd}
             initial={preview.index}
             onClose={() => {
               setPreview(undefined);

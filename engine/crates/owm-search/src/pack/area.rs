@@ -4,9 +4,15 @@
 //!
 //! An area's places stand in blocks by the words of their names, each block with the words of
 //! one range: three letters typed need one or two of them, and the letters after that none.
+<<<<<<< HEAD
 //! A place is in one block per word, with all of its details. A word that very many of the
 //! area's places have ("strasse") only lists the best known ones: a query always has a better
 //! one, or that is all it has.
+=======
+//! A place is in one block per word, with all but its longest tags (`details.rs`). A word that
+//! very many of the area's places have ("strasse") only lists the best known ones: a query always
+//! has a better one, or that is all it has.
+>>>>>>> t3/search-small-tables
 //!
 //! What a place is, is a word too ([`tag_word`]): "the restaurants around here".
 
@@ -14,15 +20,56 @@ use std::rc::Rc;
 
 use owm_store::{Link, Reader};
 
+<<<<<<< HEAD
 use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after};
+=======
+use super::place::{Addresses, Place, Shared, addresses, places, room, string, string_after, texts_memory};
+>>>>>>> t3/search-small-tables
 
 /// A key and value ("amenity=restaurant") among the words.
 pub fn tag_word(kv: &str) -> String {
     format!("\u{1}{kv}")
 }
 
+<<<<<<< HEAD
 /// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
 const STEP: i64 = 1000;
+=======
+/// The keys whose places an area lists, for "what is around here": those of the kinds that the apps
+/// ask for (packages/shared/src/place-kinds.json; a test of the search-pack tool compares them).
+const LISTED: [&str; 17] = [
+    "aeroway",
+    "amenity",
+    "craft",
+    "emergency",
+    "healthcare",
+    "highway",
+    "historic",
+    "landuse",
+    "leisure",
+    "man_made",
+    "natural",
+    "office",
+    "public_transport",
+    "railway",
+    "shop",
+    "tourism",
+    "waterway",
+];
+/// `highway` is mostly streets: of it only these.
+const STOPS: [&str; 2] = ["bus_stop", "rest_area"];
+
+/// Whether an area lists the places with this key and value (None: with any value).
+pub fn listed(key: &str, value: Option<&str>) -> bool {
+    LISTED.contains(&key) && (key != "highway" || value.is_some_and(|v| STOPS.contains(&v)))
+}
+
+/// Steps of a sheet's box and of the lines between areas, in 1e-7° (the ranking's unit).
+const STEP: i64 = 1000;
+/// What the list of areas has of each: its places, country and `border`, the bytes of its header, of
+/// its best known places and of its other blocks, `reach`.
+const COLUMNS: usize = 9;
+>>>>>>> t3/search-small-tables
 /// Steps of `Area::reach`: 0.001°, some 100 m.
 pub const REACH: i32 = 10_000;
 
@@ -42,6 +89,11 @@ pub struct Area {
     /// its header, then the best known places (for one or two letters); the other blocks follow
     pub header: Link,
     pub top: Link,
+<<<<<<< HEAD
+=======
+    /// where the last of them ends
+    pub end: u64,
+>>>>>>> t3/search-small-tables
 }
 
 impl Area {
@@ -64,15 +116,25 @@ impl Area {
     }
 }
 
+<<<<<<< HEAD
 /// The areas in the order of their ids. They stand as the tree of lines that cut the map into
 /// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts.
+=======
+/// The areas in the order of their ids. First stands the tree of lines that cut the map into
+/// them: 0 for an area, else the line's axis and its distance to the middle of what it cuts. Then
+/// each of [`COLUMNS`] for all areas: numbers of one kind next to each other pack better.
+>>>>>>> t3/search-small-tables
 pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
     let mut all = [0; 4];
     for v in &mut all {
         *v = i32::try_from(r.signed()?.checked_mul(STEP)?).ok()?;
     }
+<<<<<<< HEAD
     let (mut id, mut at) = (0u32, 0u64);
     let mut out = Vec::new();
+=======
+    let mut boxes = Vec::new();
+>>>>>>> t3/search-small-tables
     let mut open = if r.count()? == 0 { Vec::new() } else { vec![all] };
     while let Some(bounds) = open.pop() {
         let cut = r.varint()?;
@@ -89,6 +151,7 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
             }
             open.push(b);
             open.push(a);
+<<<<<<< HEAD
             continue;
         }
         let places = r.varint()?.try_into().ok()?;
@@ -104,6 +167,26 @@ pub fn areas(r: &mut Reader) -> Option<Vec<Area>> {
         out.push(Area { bounds, first_id: id, places, country, border, reach, header, top });
         id = id.checked_add(places)?;
         at = at.checked_add(r.varint()?)?;
+=======
+        } else {
+            boxes.push(bounds);
+        }
+    }
+    let n = boxes.len();
+    let columns: Vec<u32> = (0..n * COLUMNS).map(|_| r.varint()?.try_into().ok()).collect::<Option<_>>()?;
+    let (mut id, mut at) = (0u32, 0u64);
+    let mut out = Vec::new();
+    for (i, bounds) in boxes.into_iter().enumerate() {
+        let column = |c: usize| columns[c * n + i];
+        let [places, country, header, top, more] = [0, 1, 2, 3, 4].map(column);
+        let header = Link { at, len: header };
+        let top = Link { at: at.checked_add(header.len as u64)?, len: top };
+        let (country, border) = ((country >> 1).try_into().ok()?, country & 1 != 0);
+        let reach = [5, 6, 7, 8].map(column);
+        at = top.at.checked_add(top.len as u64)?.checked_add(more as u64)?;
+        out.push(Area { bounds, first_id: id, places, country, border, reach, header, top, end: at });
+        id = id.checked_add(places)?;
+>>>>>>> t3/search-small-tables
     }
     Some(out)
 }
@@ -114,13 +197,25 @@ pub struct Bucket {
     /// its first word
     pub from: String,
     pub link: Link,
+<<<<<<< HEAD
     /// the id of the first place that has its details looked up here (`Place::primary`)
+=======
+    /// the id of the first place that is looked up here (`Place::primary`)
+>>>>>>> t3/search-small-tables
     pub first_id: u32,
 }
 
 #[derive(Debug)]
 pub struct Header {
+<<<<<<< HEAD
     pub first_id: u32,
+=======
+    /// where its block is
+    pub at: u64,
+    pub first_id: u32,
+    /// how many places the area has
+    count: u32,
+>>>>>>> t3/search-small-tables
     pub addresses: Rc<Addresses>,
     pub buckets: Vec<Bucket>,
     /// where every place is, by id
@@ -129,6 +224,11 @@ pub struct Header {
     pub words: Link,
     /// what the streets in the sheets begin with ([`Starts`])
     pub starts: Link,
+<<<<<<< HEAD
+=======
+    /// where the places' further tags are (`details::link`)
+    pub details: Link,
+>>>>>>> t3/search-small-tables
     /// the sheets with the area's houses, and the box of each
     pub sheets: Vec<(u32, [i32; 4])>,
     /// words that too many places have: only the best known of them are listed
@@ -143,7 +243,11 @@ impl Header {
         // the blocks follow the best known places
         let mut at = area.top.at.checked_add(area.top.len as u64)?;
         let mut link = |r: &mut Reader| -> Option<Link> {
+<<<<<<< HEAD
             let l = Link { at, len: r.varint()?.try_into().ok()?, crc: r.u32()? };
+=======
+            let l = Link { at, len: r.varint()?.try_into().ok()? };
+>>>>>>> t3/search-small-tables
             at = at.checked_add(l.len as u64)?;
             Some(l)
         };
@@ -159,6 +263,10 @@ impl Header {
             buckets.push(Bucket { from, link, first_id });
             first_id = first_id.checked_add(r.varint()?.try_into().ok()?)?;
         }
+<<<<<<< HEAD
+=======
+        let details = link(&mut r)?;
+>>>>>>> t3/search-small-tables
         let mut sheets = Vec::new();
         let first_sheet: u32 = r.varint()?.try_into().ok()?;
         let from_corner = |r: &mut Reader, k: usize| -> Option<i32> {
@@ -178,20 +286,49 @@ impl Header {
             let country = r.varint()?.try_into().ok()?;
             countries.push((country, from_corner(&mut r, 0)?, from_corner(&mut r, 1)?));
         }
+<<<<<<< HEAD
         let addresses = addresses(&mut r, shared)?;
         Some(Header {
             first_id: area.first_id,
+=======
+        // (a block of another area would bring that one's places, and addresses that nobody counts)
+        if details.at.checked_add(details.len as u64)? > area.end {
+            return None;
+        }
+        let addresses = addresses(&mut r, shared)?;
+        Some(Header {
+            at: area.header.at,
+            first_id: area.first_id,
+            count: area.places,
+>>>>>>> t3/search-small-tables
             addresses,
             buckets,
             points,
             words,
             starts,
+<<<<<<< HEAD
+=======
+            details,
+>>>>>>> t3/search-small-tables
             sheets,
             common,
             countries,
         })
     }
 
+<<<<<<< HEAD
+=======
+    /// Bytes it takes in memory, about, with the addresses.
+    pub fn memory(&self) -> usize {
+        let buckets = self.buckets.iter().map(|b| size_of::<Bucket>() + b.from.len());
+        buckets.sum::<usize>()
+            + self.sheets.len() * size_of::<(u32, [i32; 4])>()
+            + self.countries.len() * size_of::<(u16, i32, i32)>()
+            + texts_memory(&self.common)
+            + self.addresses.memory()
+    }
+
+>>>>>>> t3/search-small-tables
     /// The blocks that have the word, or with `prefix` words that start with it.
     pub fn with_word(&self, word: &str, prefix: bool) -> &[Bucket] {
         // (a word that is a block's first one isn't in the block before)
@@ -211,13 +348,23 @@ impl Header {
         self.common.iter().any(|c| c == word) || prefix && self.with_word(word, true).len() > most
     }
 
+<<<<<<< HEAD
     /// The block that has a place's details by its id.
+=======
+    /// The block that has a place by its id.
+>>>>>>> t3/search-small-tables
     pub fn with_id(&self, id: u32) -> Option<&Bucket> {
         self.buckets.get(self.buckets.partition_point(|b| b.first_id <= id).checked_sub(1)?)
     }
 
     pub fn places(&self, bytes: &[u8], shared: &Shared) -> Option<Vec<Place>> {
+<<<<<<< HEAD
         places(&mut Reader(bytes), shared, self.first_id, &self.addresses)
+=======
+        // (an id after the area's last one would stand for a place of the next area)
+        places(&mut Reader(bytes), shared, self.first_id, &self.addresses)
+            .filter(|list| list.iter().all(|p| p.id - self.first_id < self.count))
+>>>>>>> t3/search-small-tables
     }
 }
 
@@ -267,6 +414,15 @@ impl Starts {
         Some(out)
     }
 
+<<<<<<< HEAD
+=======
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        let streets = self.streets.len() * size_of::<(u32, u8, std::ops::Range<usize>)>();
+        texts_memory(&self.list) + streets + self.of.len() * size_of::<u32>()
+    }
+
+>>>>>>> t3/search-small-tables
     /// Per sheet whether a street in it may have all the words (each in one of its forms) and so
     /// high a number: `Some(true)`, or `Some(false)` if it needs a word of `other` to be elsewhere.
     pub fn sheets(&self, forms: &[super::Form], height: u8, other: u32) -> Vec<Option<bool>> {
@@ -305,6 +461,7 @@ pub fn vocabulary(bytes: &[u8]) -> Option<Vec<String>> {
     Some(out)
 }
 
+<<<<<<< HEAD
 /// Where the places of an area are (1e-7°), by id. A street of several ways has several points.
 pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
     let mut r = Reader(bytes);
@@ -318,6 +475,54 @@ pub fn points(bytes: &[u8], area: &Area) -> Option<Vec<(u32, i32, i32)>> {
         out.push((id, v(lon)?, v(lat)?));
     }
     Some(out)
+=======
+/// Where the places of an area are.
+#[derive(Debug, Default, PartialEq)]
+pub struct PlacePoints {
+    /// id, lon and lat (1e-7°), by id. A street of several ways has several points. After the first
+    /// `shown` those of places without a name and an address (`F_CATEGORY_ONLY`), by id again: "what
+    /// is here" doesn't show them.
+    pub all: Vec<(u32, i32, i32)>,
+    shown: usize,
+}
+
+impl PlacePoints {
+    pub fn parse(bytes: &[u8], area: &Area) -> Option<PlacePoints> {
+        let mut r = Reader(bytes);
+        let mut out = PlacePoints::default();
+        for category_only in [false, true] {
+            if category_only {
+                out.shown = out.all.len();
+            }
+            let (mut id, mut lon, mut lat) = (area.first_id, 0i64, 0i64);
+            let count = r.count()?;
+            // (each of these places has one point)
+            if category_only && count > area.places as usize {
+                return None;
+            }
+            for _ in 0..count {
+                id = id.checked_add(r.varint()?.try_into().ok()?)?;
+                if id - area.first_id >= area.places {
+                    return None;
+                }
+                lon = lon.checked_add(r.signed()?)?;
+                lat = lat.checked_add(r.signed()?)?;
+                let v = |v: i64| i32::try_from(v.checked_mul(100)?).ok();
+                out.all.push((id, v(lon)?, v(lat)?));
+            }
+        }
+        Some(out)
+    }
+
+    /// Bytes it takes in memory, about.
+    pub fn memory(&self) -> usize {
+        self.all.len() * size_of::<(u32, i32, i32)>()
+    }
+
+    pub fn shown(&self) -> &[(u32, i32, i32)] {
+        &self.all[..self.shown]
+    }
+>>>>>>> t3/search-small-tables
 }
 
 #[cfg(feature = "write")]
@@ -327,12 +532,39 @@ pub mod write {
     use super::super::place::write::{Table, put_after, put_string};
     use super::*;
 
+<<<<<<< HEAD
     /// The box of all areas, and whether there are any.
     pub fn put_all(out: &mut Vec<u8>, bounds: [i32; 4], any: bool) {
         for v in bounds {
             put_varint(out, zigzag(v as i64 / STEP));
         }
         put_varint(out, any as u64);
+=======
+    /// The box of all areas, then of each the lines before it ([`put_line`]), itself, and the bytes of
+    /// all its blocks. Also returns where the columns begin.
+    pub fn areas(all: [i32; 4], list: &[(&[u8], Area, u64)]) -> (Vec<u8>, Vec<usize>) {
+        let mut out = Vec::new();
+        for v in all {
+            put_varint(&mut out, zigzag(v as i64 / STEP));
+        }
+        put_varint(&mut out, !list.is_empty() as u64);
+        for (lines, ..) in list {
+            out.extend_from_slice(lines);
+            out.push(0);
+        }
+        let columns = |(_, a, bytes): &(&[u8], Area, u64)| -> [u64; COLUMNS] {
+            let [w, s, e, n] = a.reach.map(u64::from);
+            let (header, top) = (a.header.len as u64, a.top.len as u64);
+            let country = (a.country as u64) << 1 | a.border as u64;
+            [a.places as u64, country, header, top, bytes - header - top, w, s, e, n]
+        };
+        let mut borders = Vec::new();
+        for c in 0..COLUMNS {
+            borders.push(out.len());
+            list.iter().for_each(|a| put_varint(&mut out, columns(a)[c]));
+        }
+        (out, borders)
+>>>>>>> t3/search-small-tables
     }
 
     /// The nearest line there can be to a point's coordinate, at it or after it.
@@ -346,6 +578,7 @@ pub mod write {
         put_varint(out, (zigzag(line as i64 / STEP - middle) << 1 | axis as u64) + 1);
     }
 
+<<<<<<< HEAD
     pub fn put_area(out: &mut Vec<u8>, a: &Area, bytes: u64) {
         out.push(0);
         let [w, s, e, n] = a.reach;
@@ -358,6 +591,8 @@ pub mod write {
         put_varint(out, bytes);
     }
 
+=======
+>>>>>>> t3/search-small-tables
     /// A header's content; the links' places follow from their lengths.
     pub struct Parts<'a> {
         pub points: Link,
@@ -365,6 +600,11 @@ pub mod write {
         pub starts: Link,
         /// first word, block, primary places
         pub buckets: &'a [(String, Link, u32)],
+<<<<<<< HEAD
+=======
+        /// after the last of these blocks
+        pub details: Link,
+>>>>>>> t3/search-small-tables
         pub first_sheet: u32,
         /// west, south, east, north
         pub sheets: &'a [[i32; 4]],
@@ -376,10 +616,14 @@ pub mod write {
 
     pub fn header(area: &Area, p: &Parts, shared: &Shared) -> Vec<u8> {
         let mut out = Vec::new();
+<<<<<<< HEAD
         let link = |out: &mut Vec<u8>, l: &Link| {
             put_varint(out, l.len as u64);
             out.extend_from_slice(&l.crc.to_le_bytes());
         };
+=======
+        let link = |out: &mut Vec<u8>, l: &Link| put_varint(out, l.len as u64);
+>>>>>>> t3/search-small-tables
         link(&mut out, &p.points);
         link(&mut out, &p.words);
         link(&mut out, &p.starts);
@@ -391,6 +635,10 @@ pub mod write {
             put_varint(&mut out, *primary as u64);
             last = from;
         }
+<<<<<<< HEAD
+=======
+        link(&mut out, &p.details);
+>>>>>>> t3/search-small-tables
         put_varint(&mut out, p.first_sheet as u64);
         put_varint(&mut out, p.sheets.len() as u64);
         let from_corner = |v: i32, k: usize| v as i64 - area.bounds[k % 2] as i64;
@@ -417,6 +665,14 @@ pub mod write {
     }
 
     /// The streets of each sheet: the words of its names, its highest number ([`Starts`]).
+<<<<<<< HEAD
+=======
+    /// [`height`] of a house's highest number: "12-16" is also the house at 14, and "1234/12" has two.
+    pub fn highest(number: &str) -> u8 {
+        number.split(|c: char| !c.is_ascii_digit()).map(height).max().unwrap_or(0)
+    }
+
+>>>>>>> t3/search-small-tables
     pub fn starts(sheets: &[Vec<(Vec<String>, u8)>]) -> Vec<u8> {
         let begin = |w: &String| w.chars().take(START).collect::<String>();
         let mut counts: std::collections::BTreeMap<String, u32> = Default::default();
@@ -461,6 +717,7 @@ pub mod write {
         out
     }
 
+<<<<<<< HEAD
     /// (id after the area's first, lon, lat in 1e-7°), ascending by id.
     pub fn points(list: &[(u32, i32, i32)]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -474,5 +731,18 @@ pub mod write {
             (id, lon, lat) = (p.0, at(p.1), at(p.2));
         }
         out
+=======
+    /// (id after the area's first, lon, lat in 1e-7°), ascending by id. Two such lists: `PlacePoints`.
+    pub fn points(out: &mut Vec<u8>, list: &[(u32, i32, i32)]) {
+        put_varint(out, list.len() as u64);
+        let (mut id, mut lon, mut lat) = (0, 0i64, 0i64);
+        for p in list {
+            let at = |v: i32| (v as f64 / 100.0).round() as i64;
+            put_varint(out, (p.0 - id) as u64);
+            put_varint(out, zigzag(at(p.1) - lon));
+            put_varint(out, zigzag(at(p.2) - lat));
+            (id, lon, lat) = (p.0, at(p.1), at(p.2));
+        }
+>>>>>>> t3/search-small-tables
     }
 }

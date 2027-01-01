@@ -1,9 +1,9 @@
-import type { FuelMaxPrices, FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
+import type { FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
+import { useState } from "react";
 import { formatAgo } from "../lib/format.ts";
-import { locale, t } from "../lib/i18n.ts";
-import { loadCountryAt } from "../lib/region.ts";
-import { cardFeed } from "../place/nearbyFeed.ts";
+import { t } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
+import { useCardFeed } from "../place/nearbyFeed.ts";
 import { countryName, type Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -12,35 +12,17 @@ import {
   assignStations,
   FUEL_KINDS,
   fetchFuel,
+  formatDay,
   formatFuelPrice,
   fuelLabel,
   isFeedStation,
+  MAX_SOURCES,
   maxPricesAt,
   reportedAt,
 } from "./fuel.ts";
 
-/** Who publishes the maximum prices, named as their licences ask. */
-export const MAX_SOURCES: Record<FuelMaxPrices["source"], { name: string; url: string }> = {
-  statbel: {
-    name: "FPS Economy / Statbel (CC BY 4.0)",
-    url: "https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum",
-  },
-  statec: {
-    name: "STATEC (CC0)",
-    url: "https://lustat.statec.lu/vis?df[ds]=ds-release&df[id]=DSD_PRIX_ESSENCE@DF_E5301&df[ag]=LU1",
-  },
-};
-
 /** The name § 7 MTSKraftV asks us to mark the German stations' prices with. */
 export const MTSK_SOURCE = "Markttransparenzstelle für Kraftstoffe (MTS-K)";
-
-const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
-
-/** "2026-12-05" → "5 Dec" / "5. Dez." */
-export function formatDay(day: string): string {
-  const [y, m, d] = day.split("-").map(Number);
-  return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
-}
 
 /** `station` and `source`: an open feed's, each price with its time. */
 function PriceRows({
@@ -59,10 +41,10 @@ function PriceRows({
           <span>
             {fuelLabel(kind, station, source)}
             {station && source ? (
-              <span className="muted small"> {reportedAt(station, kind)}</span>
+              <span className="muted small"> {reportedAt(station, kind, source)}</span>
             ) : null}
           </span>
-          <strong>{formatFuelPrice(prices[kind] as number)}</strong>
+          <strong>{formatFuelPrice(prices[kind] as number, station?.currency)}</strong>
         </li>
       ))}
     </ul>
@@ -70,49 +52,25 @@ function PriceRows({
 }
 
 /**
- * A fuel station's prices (FR, IT, PT; DE: MTS-K, once approved) or, in Belgium and
+ * A fuel station's prices or, in Belgium and
  * Luxembourg, the official maximum prices. Refreshed every 2 minutes while the card is open.
  */
 export function FuelInfo({ place }: { place: Place }) {
-  const [{ station, source }, setStation] = useState<{
-    station?: FuelStation;
-    /** Its publisher; none for MTS-K's. */
-    source?: FuelSource;
-  }>({});
-  const [max, setMax] = useState<FuelMaxPrices>();
   const [reporting, setReporting] = useState(false);
-  useEffect(() => {
-    setStation({});
-    setMax(undefined);
-    const controller = new AbortController();
-    const load = () =>
-      cardFeed(place.lngLat, fetchFuel, 200, controller.signal)
-        .then(async (res) => {
-          const found = isFeedStation(place.id)
-            ? res.stations.find((s) => s.id === place.id)
-            : assignStations([place], res.stations).get(place.id);
-          setStation(found ? { station: found, source: res.sources?.[found.source] } : {});
-          // the search index's country comes first: most stations of a fuel-tourism strip stand
-          // right at a border (Martelange, Rodange)
-          const country =
-            place.country ?? (res.max.length && (await loadCountryAt())?.(place.lngLat));
-          if (!controller.signal.aborted)
-            setMax(country ? maxPricesAt({ country }, res.max) : undefined);
-        })
-        .catch(() => {});
-    void load();
-    const timer = setInterval(() => !document.hidden && load(), 120_000);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
-    };
-  }, [place]);
-
+  const feed = useCardFeed(place.lngLat, fetchFuel, 200, 120_000);
+  const countryAt = useCountryAt(!place.country && !!feed?.answer.max.length);
+  if (!feed) return null;
+  const { stations, sources } = feed.answer;
+  const station = isFeedStation(place.id)
+    ? stations.find((s) => s.id === place.id)
+    : assignStations([place], stations).get(place.id);
   if (station && Object.keys(station.prices).length) {
+    const source = sources?.[station.source];
+    const title = t(feed.stale ? "lastKnownPrices" : "fuelPrices");
     return (
-      <section className="charging-info fuel-info" aria-label={t("fuelPrices")}>
+      <section className="charging-info fuel-info" aria-label={title}>
         <h3>
-          <Icon name="fuel" size={16} /> {t("fuelPrices")}
+          <Icon name="fuel" size={16} /> {title}
         </h3>
         {station.source === "example" ? <p className="fuel-example">{t("fuelExample")}</p> : null}
         <PriceRows prices={station.prices} station={station} source={source} />
@@ -142,6 +100,9 @@ export function FuelInfo({ place }: { place: Place }) {
       </section>
     );
   }
+  // The search index's country comes first: stations often stand right at a border.
+  const country = place.country ?? countryAt?.(place.lngLat);
+  const max = country && maxPricesAt({ country }, feed.answer.max);
   if (max) {
     const source = MAX_SOURCES[max.source];
     return (

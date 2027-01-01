@@ -273,5 +273,5 @@ const realDeps: DesignDeps = {
   plan: (q, signal) => planOnce(q, signal),
   drive: (from, to, signal) => fetchLiveRoute([from, to], "auto", DEFAULT_ROUTE_OPTIONS, signal),
   hike: (points, options, signal) =>
-    fetchLiveRoute(points, "pedestrian", options, signal, undefined, true),
+    fetchLiveRoute(points, "pedestrian", options, signal, undefined, { elevation: true }),
 };
