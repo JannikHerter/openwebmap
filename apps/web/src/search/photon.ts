@@ -174,7 +174,10 @@ export function placeFromPhoton(f: PhotonFeature): Place {
   if (p.street_names?.length) place.streetNames = p.street_names;
   if (p.other_names?.length) place.otherNames = p.other_names;
   if (category) place.category = category;
-  if (p.type) place.kind = p.type;
+  // Photon has no type for the municipality of many cities, most of Poland's: Łódź is "other", and a
+  // village called so a "city"
+  if (p.type)
+    place.kind = p.type === "other" && category === "boundary=administrative" ? "city" : p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
   if (p.city && p.city !== name) place.city = p.city;
@@ -536,33 +539,38 @@ const hasName = (p: Place) =>
       p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
 
 const TOWNS = new Set(["place=city", "place=town"]);
-const TOWN_NODES = new Set([...TOWNS, "place=village"]);
+const TOWN_PLACES = new Set([...TOWNS, "place=village"]);
+
+/**
+ * People search for it by name from far away. (The node of a city whose municipality is called
+ * otherwise is a "district" to Photon: Konya, in the province of that name.)
+ */
+const isMajor = (p: Place) => MAJOR_KINDS.has(p.kind ?? "") || TOWNS.has(p.category ?? "");
 
 /**
  * A municipality's representative point can be kilometres from town (Oberstdorf).
  * Keep its card and outline, but use the settlement for directions. The node can be
  * a "district" and only appear in one of the queries, or in several under the same id.
+ * Without a node it can be the town's own area (Toruń is a municipality and a place=city).
  */
 function townCenters(places: Place[], candidates = places): Place[] {
-  const nodes = candidates.filter(
-    (p) => p.osm?.type === "node" && TOWN_NODES.has(p.category ?? ""),
-  );
-  if (!nodes.length) return places;
+  const towns = candidates.filter((p) => TOWN_PLACES.has(p.category ?? ""));
+  if (!towns.length) return places;
   const centers = new Map<string, Place>();
   for (const p of places) {
     if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
       continue;
     const [w, s, e, n] = p.bbox;
-    const matches = new Map<string, Place>();
-    for (const node of nodes) {
-      const [lon, lat] = node.lngLat;
-      if (lon < w || lon > e || lat < s || lat > n) continue;
+    const inside = towns.filter((town) => {
+      const [lon, lat] = town.lngLat;
+      if (lon < w || lon > e || lat < s || lat > n) return false;
       // placeFromPhoton keeps city only when it names a different municipality.
-      if (node.country !== p.country || node.name !== p.name || node.city) continue;
-      matches.set(node.id, node);
-    }
-    const [town] = matches.values();
-    if (!town || matches.size !== 1) continue;
+      return town.country === p.country && town.name === p.name && !town.city;
+    });
+    const nodes = inside.filter((town) => town.osm?.type === "node");
+    const found = new Map((nodes.length ? nodes : inside).map((town) => [town.id, town]));
+    const [town] = found.values();
+    if (!town || found.size !== 1) continue;
     const centered = { ...p, lngLat: town.lngLat };
     centers.set(p.id, centered);
     centers.set(town.id, centered);
@@ -619,16 +627,27 @@ export function mergeResults(
   // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
   // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
   const outside = (p: Place) => kind && calledSo(p) && !near(p);
+  // a county the geocoder has before a village of its name in it (a "city" to Photon): Doubs is the
+  // département
+  const beforeItsVillage = (p: Place) => {
+    if (p.kind !== "county" || !p.bbox || normalize(p.name) !== q) return false;
+    const [w, s, e, n] = p.bbox;
+    return global.some((o) => {
+      const [lon, lat] = o.lngLat;
+      const inside = lon >= w && lon <= e && lat >= s && lat <= n;
+      return inside && isMajor(o) && o.category === "place=village" && normalize(o.name) === q;
+    });
+  };
   const town = global
     .slice(0, 1)
     .find((p) => outside(p) && (!home || !p.country || p.country === home));
-  const lead = global.slice(0, 1).filter((p) => MAJOR_KINDS.has(p.kind ?? "") && mayLead(p));
+  const lead = global.slice(0, 1).filter((p) => (isMajor(p) || beforeItsVillage(p)) && mayLead(p));
   // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
   const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
     .filter(
       (p) =>
-        MAJOR_KINDS.has(p.kind ?? "") &&
+        isMajor(p) &&
         normalize(p.name) === q &&
         mayLead(p) &&
         (accents(p.name) || !accents(query.trim())),
@@ -1136,8 +1155,7 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   // no chain when a city of that name is what the search found first ("Essen" the city,
   // whatever a chain is called): its stores would push the city's other places out
   const city = global[0];
-  const cityNamed =
-    !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
+  const cityNamed = !!city && isMajor(city) && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
   const limit = opts.limit ?? 8;

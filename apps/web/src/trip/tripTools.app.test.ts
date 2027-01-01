@@ -1,7 +1,8 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
 import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
-import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
+import { bodyOf, DRIVE, driveRoutes } from "../test/drive.ts";
+import { followTrace, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
 
@@ -43,11 +44,16 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
         type: "FeatureCollection",
         features: [cafe(1, "Café Near Geisingen", 9.307), cafe(2, "Café Between", 9.308)],
       },
-      "/api/route/sources_to_targets": {
-        sources_to_targets: [
-          [{ time: 600 }, { time: 1200 }],
-          [{ time: 2400 }, { time: 1260 }],
-        ],
+      "/api/route/sources_to_targets": async (request) => {
+        const { sources, targets } = await bodyOf(request);
+        return {
+          sources,
+          targets,
+          sources_to_targets: [
+            [{ time: 600 }, { time: 1200 }],
+            [{ time: 2400 }, { time: 1260 }],
+          ],
+        };
       },
     },
   });
@@ -60,7 +66,7 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
     ]),
   );
   const body = await bodyOf(requests.find((r) => r.url.endsWith("/sources_to_targets")) as Request);
-  expect(body.sources).toEqual([
+  expect(body.sources).toMatchObject([
     { lon: 9.402225, lat: 48.234986 },
     { lon: 9.211414, lat: 48.491951 },
   ]);
@@ -86,7 +92,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
       .join("")}</trkseg></trk>`;
   const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
   const TRACE = "/api/route/trace_route";
-  const routes = { ...driveRoutes, [TRACE]: { trip: recorded.trip } };
+  const routes = { ...driveRoutes, [TRACE]: followTrace() };
   const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
   await openTools();
   await click(button("Calculate a route from GPX"));
@@ -173,4 +179,63 @@ test("Trip tools can display an original GPX beyond the routing distance limit",
   await goBack();
   await screen.findByRole("region", { name: "Original GPX track" });
   expect(map.getZoom()).toBe(16);
+});
+
+test("when the matrix misses the way out, check a few drives and keep only places everyone reaches", async () => {
+  const cafes = [6.96, 6.961, 6.962, 6.963].map((lon, i) => ({
+    geometry: { type: "Point", coordinates: [lon, 50.937] },
+    properties: {
+      osm_type: "N",
+      osm_id: i + 1,
+      osm_key: "amenity",
+      osm_value: "cafe",
+      name: `Café ${i}`,
+    },
+  }));
+  const drives: number[] = [];
+  let closed = false;
+  const app = await openApp("/?dir=6.958,50.9425;6.964,50.9315&names=Station|Museum&mode=auto", {
+    routes: {
+      ...straightRoutes((body) => {
+        const stops = stopsOf(body);
+        const to = stops[1];
+        if (to?.[1] !== 50.937)
+          return body.exclude_locations ? noPath() : { trip: straightTrip(stops) };
+        drives.push(to[0]);
+        if (closed || to[0] === 6.962) return noPath();
+        // A time is no use if the end of the drive misses the café.
+        if (to[0] === 6.961) stops[1] = [6.961, 50.94];
+        return { trip: straightTrip(stops, { summary: { time: 420 } }) };
+      }),
+      "/api/search/reverse": { features: cafes },
+      "/api/route/sources_to_targets": async (request) => {
+        const { sources, targets } = await bodyOf(request);
+        return {
+          sources,
+          targets,
+          sources_to_targets: [
+            targets.map(({ lon }: { lon: number }) => ({ time: lon === 6.963 ? 1200 : 180 })),
+            targets.map(({ lon }: { lon: number }) =>
+              lon === 6.962 ? { time: 60, begin_lon: 6.964, begin_lat: 50.95 } : { time: null },
+            ),
+          ],
+        };
+      },
+    },
+  });
+  await openTools();
+  await click(button("Find a fair place to meet"));
+  await waitFor(() =>
+    expect(app.$$(".meeting-list li").map((el) => el.textContent)).toEqual([
+      expect.stringMatching(/Café 0.*Station: 3 min.*Museum: 7 min/),
+    ]),
+  );
+  expect(drives.sort()).toEqual([6.96, 6.961, 6.962]);
+
+  closed = true;
+  await click(button("Find a fair place to meet"));
+  await screen.findByText(/Couldn’t find routes for everyone/);
+  expect(app.$$(".meeting-marker")).toEqual([]);
+  expect(app.$$(".meeting-list li")).toEqual([]);
+  expect(screen.queryByText(/No cafés/)).toBeNull();
 });

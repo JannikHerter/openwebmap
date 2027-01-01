@@ -641,21 +641,23 @@ details[open] > summary:not(.plain)::after {
   color: var(--danger-text);
 }
 
-/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
-.place-results > div.result-add-place {
+.place-results > :is(.result-add-place, .result-add-number) {
   align-items: center;
-  border-block-start: 1px solid var(--border);
   color: var(--accent);
 }
 
-.place-results > div.result-add-place .icon {
+.place-results > :is(.result-add-place, .result-add-number) .icon {
   margin-block-start: 0;
   color: var(--accent);
 }
 
+/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-add-place {
+  border-block-start: 1px solid var(--border);
+}
+
 /* "Add street number" under a street: a pill below its name (search/streetNumber.ts) */
 .place-results > div.result-add-number {
-  align-items: center;
   gap: 6px;
   width: fit-content;
   min-height: 32px;
@@ -666,12 +668,6 @@ details[open] > summary:not(.plain)::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 0.87em;
-  color: var(--accent);
-}
-
-.place-results > div.result-add-number .icon {
-  margin-block-start: 0;
-  color: var(--accent);
 }
 
 @media (pointer: coarse) {
@@ -689,6 +685,15 @@ details[open] > summary:not(.plain)::after {
   display: block;
   font-size: 0.87em;
   color: var(--fg-muted);
+}
+
+/* The usual muted and green text fall below 4.5:1 on the light selection background. */
+[data-theme="light"] .place-results > :is(.active, :hover) .result-address {
+  color: #4b5563;
+}
+
+[data-theme="light"] :is(.result-add-place, .result-add-number):is(.active, :hover) {
+  color: #166534;
 }
 
 /* --- home -------------------------------------------------------------------- */

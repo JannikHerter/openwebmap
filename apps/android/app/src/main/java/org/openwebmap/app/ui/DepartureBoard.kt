@@ -1,6 +1,7 @@
 package org.openwebmap.app.ui
 
 import android.text.format.DateFormat
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +57,7 @@ import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.DEPARTURES_REFRESH_MS
 import org.openwebmap.app.core.api.Departure
 import org.openwebmap.app.core.api.FIRST_ROWS
+import org.openwebmap.app.core.api.NoTimetable
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.boardRows
 import org.openwebmap.app.core.api.isTrainStation
@@ -127,7 +129,7 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
     // the selected ride stays open, also when its row has left the board
     selected?.let { TripStopsDialog(vm, it, zone, server) { selected = null } }
     // no error on the card of a stop that never had a board
-    if (lines.isEmpty() && answers.values.all { it.rows.isEmpty() }) return
+    if (lines.isEmpty() && answers.values.all { it.rows.isEmpty() && it.noTimetable == null }) return
 
     val answer = answers[query]
     // of all kinds, until the one with more of this kind is there
@@ -143,8 +145,11 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         filter = it
         limit = FIRST_ROWS
     }
+    val ended = answer?.noTimetable
+    val noTimetable = if (ended?.partly == true) R.string.noTimetableSome else R.string.noTimetableStop
     when {
         rows.isNotEmpty() -> {
+            ended?.let { NoTimetableNote(noTimetable, it) }
             if (failed == query) {
                 Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -170,8 +175,22 @@ internal fun DepartureBoard(vm: AppViewModel, place: Place, server: String) {
         }
         failed == query -> StatusRow(stringResource(if (arrivals) R.string.arrivalsError else R.string.departuresError), onRetry = retry)
         answer == null || answer.asked < asked -> StatusRow(stringResource(R.string.loading), loading = true)
+        ended != null -> NoTimetableNote(noTimetable, ended)
         else -> StatusRow(stringResource(if (arrivals) R.string.noArrivals else R.string.noDepartures))
     }
+}
+
+/** Says from which day on we don't know what runs. */
+@Composable
+internal fun NoTimetableNote(@StringRes text: Int, ended: NoTimetable) {
+    val zone = ZoneId.systemDefault()
+    val day = mediumDate(LocalContext.current, ended.from.atStartOfDay(zone).toInstant().toEpochMilli(), zone)
+    Text(
+        stringResource(text, day),
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("noTimetable"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable

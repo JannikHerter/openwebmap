@@ -25,7 +25,7 @@ private val STATIONS = setOf("railway=station", "building=train_station", "ameni
 internal fun isTrainStation(place: Place) = place.category in STATIONS && place.name.isNotBlank()
 
 /** Show more and line filters must reach the platforms that supplied the choices. */
-class BoardAnswer(val rows: List<Departure>, val asked: Int, val wider: Boolean = false)
+data class BoardAnswer(val rows: List<Departure>, val asked: Int, val wider: Boolean = false, val noTimetable: NoTimetable? = null)
 
 /** Keep the stops around the pin. Further out, even another station can be close. */
 internal fun BoardAnswer.withTrains(place: Place, further: List<Departure>): BoardAnswer {
@@ -41,7 +41,8 @@ internal fun BoardAnswer.withTrains(place: Place, further: List<Departure>): Boa
     // together in the wider answer.
     val local = rows.filterNot(::atStation)
     val all = if (local.isEmpty()) trains else (local + trains).sortedBy { it.expected }.take(MAX_ROWS)
-    return BoardAnswer(all, asked, wider = true)
+    // (what the wider answer says can be about another station)
+    return BoardAnswer(all, asked, wider = true, noTimetable = noTimetable?.copy(partly = true))
 }
 
 /** The MOTIS modes [vehicleKind] makes each kind of. */

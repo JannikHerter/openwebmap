@@ -141,3 +141,27 @@ test.each([150, 250])(
     ).toHaveLength(1);
   },
 );
+
+test("trains further out don't hide that the timetable of the station's own stops has ended", async () => {
+  const ended = { from: "2026-11-15" };
+  let trains = [row("Milano Centrale", "Torino")];
+  let down = true;
+  const { destinations } = await openStation(
+    "Milano Centrale",
+    "Centrale",
+    [9.2042, 45.4841],
+    (q) => {
+      if (q.get("radius") === "150") return { stopTimes: [], noTimetable: ended };
+      return down ? new Response("", { status: 503 }) : { stopTimes: trains };
+    },
+  );
+  // Not even a failed search for them does.
+  await screen.findByText(/^We have no timetable for this stop/);
+  down = false;
+  await tick(60_000);
+  await waitFor(() => expect(destinations()).toEqual(["Torino"]));
+  await screen.findByText(/^Some departures may be missing here/);
+  trains = [];
+  await click(button("Arrivals"));
+  await screen.findByText(/^We have no timetable for this stop/);
+});

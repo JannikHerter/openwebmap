@@ -848,14 +848,17 @@ private fun PlacePanel(
         var boardNow by remember { mutableLongStateOf(vm.now()) }
         if (extras != null && isTransitStop(place)) key(place.id, serverUrl) { DepartureBoard(vm, place, serverUrl) }
         // Refresh live readings only while their card is visible.
+        val refreshMs = if (isChargingStation(place)) CHARGING_REFRESH_MS else PARKING_REFRESH_MS
         if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner, osmKey(place)) {
+            LaunchedEffect(place.id, owner, osmKey(place), refreshMs) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
+                        // Coming back to the app can be the first tick in hours. Age the card before waiting for the network.
+                        boardNow = vm.now()
                         vm.refreshLive(place)
                         boardNow = vm.now()
-                        delay(if (isChargingStation(place)) CHARGING_REFRESH_MS else PARKING_REFRESH_MS)
+                        delay(refreshMs)
                     }
                 }
             }
@@ -865,17 +868,19 @@ private fun PlacePanel(
             HorizontalDivider(Modifier.padding(top = 12.dp))
             VenueBusyness(it, boardNow)
         }
+        // A routine refresh can take a moment. After a missed one, wait for an answer to say "now" again.
+        val stale = extras?.live?.requestedAtMs?.let { boardNow - it >= 2 * refreshMs } ?: true
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ChargingInfo(loc, extras.live.chargerFetched, boardNow)
+            ChargingInfo(loc, extras.live.chargerFetched, boardNow, stale)
         }
         extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ParkingInfo(site, boardNow, extras.live.parkingTypical)
+            ParkingInfo(site, boardNow, extras.live.parkingTypical, stale)
         }
         extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            FuelInfo(vm, live.fuel, live.fuelSource, live.fuelMax, boardNow, locale)
+            FuelInfo(vm, live.fuel, live.fuelSource, live.fuelMax, boardNow, locale, stale)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
