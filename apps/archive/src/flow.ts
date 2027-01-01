@@ -151,24 +151,32 @@ export class FlowRecorder {
 }
 
 /**
- * The speeds of a file's lines (`linesOf`), one after another: `kph[row]`, NONE where nothing was
- * measured. The arrays are the same ones each time.
+ * The speeds of a file's lines (`linesOf`), one after another. `rawKph` holds the recorded speeds
+ * (NONE where nothing was measured). In `kph`, unusable speeds are NONE too. The arrays are reused.
  */
 export async function* speedsOf(lines: AsyncIterable<unknown> | Iterable<unknown>) {
   const ids: string[] = [];
+  const rawKph: number[] = [];
   const kph: number[] = [];
+  const suspect = new Set<number>();
   const free: number[] = [];
   for await (const read of lines) {
     const line = read as FlowLine;
     for (const id of line.ids ?? []) {
       ids.push(id);
+      rawKph.push(NONE);
       kph.push(NONE);
       free.push(0);
     }
     line.v.forEach((d, row) => {
-      kph[row] = (kph[row] as number) + d;
+      const speed = (rawKph[row] as number) + d;
+      rawKph[row] = speed;
+      // Some NDW lengths don't fit their travel times (#792). Even in a jam, when the
+      // result looks plausible again, the same length still skews it.
+      if (speed > 180 && ids[row]?.startsWith("ndw-traveltime:")) suspect.add(row);
+      kph[row] = suspect.has(row) ? NONE : speed;
     });
     for (const [row, f] of line.free ?? []) free[row] = f;
-    yield { t: line.t, ids, kph, free };
+    yield { t: line.t, ids, kph, rawKph, free };
   }
 }
