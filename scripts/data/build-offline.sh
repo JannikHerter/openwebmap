@@ -588,8 +588,11 @@ while IFS=$'\t' read -r id name bbox country; do
     routing_bytes=$(python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$bbox" "$files.routing.tar.gz.virtual")
   else
     python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual.part"
+    # The previous build no longer includes the temporary tar. Allow room for it and
+    # the packed download together before writing either one.
+    routing_bytes=$(python3 "$scripts/offline-virtual.py" size "$files.routing.tar.virtual.part")
+    room_for $((2 * routing_bytes)) "$id"
     nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual.part" "$files.routing.tar.part"
-    routing_bytes=$(stat -c %s "$files.routing.tar.part")
     pack_routing "$files.routing.tar.part" "$files.routing.tar.gz"
     rm "$files.routing.tar.virtual.part" "$files.routing.tar.part"
   fi
