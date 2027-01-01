@@ -262,7 +262,7 @@ data class TransitLeg(
     /** Whom to name for its data, if the server says. */
     val rentalCredit: Credit? = null,
     val vehicle: VehicleKind? = null,
-    /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
+    /** MOTIS' class of the line (rides): which tickets cover it (fares.rs). */
     val mode: String? = null,
     val possibleOnCall: Boolean = false,
     val run: Run? = null,
