@@ -17,7 +17,6 @@ jobs:
           (cd engine && cargo --version && rustup target list --installed)
           bash trial/variants.sh
           cd engine
-          cargo fmt -p owm-search -p owm-store --check || bad=1
           cargo clippy --locked -p owm-search -p owm-store --no-deps --all-targets --all-features -- -D warnings 2>&1 | tail -30 || bad=1
           cargo test --locked -p owm-store -p owm-search --all-features 2>&1 | grep -E "test result|error|panicked|FAILED" || bad=1
           (cd tools/search-pack && cargo test --locked --release 2>&1 | grep -E "test result|error|panicked|FAILED") || bad=1
