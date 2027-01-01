@@ -1,6 +1,31 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
 import { act, button, click, openApp, press, screen, tick } from "../test/app.tsx";
+import { DRIVE, driveRoutes, START } from "../test/drive.ts";
+
+test.each(["fitted", "zoomed"])("resizing the sheet while measuring on a %s trip", async (view) => {
+  const { map } = await openApp(DRIVE, {
+    routes: driveRoutes,
+    mobile: true,
+    now: "2026-03-10T12:00:00Z",
+  });
+  await tick(1000);
+  const fits = () => map.moves.filter((m) => m.kind === "fitBounds").length;
+  expect(fits()).toBeGreaterThan(0);
+  if (view === "zoomed") await act(async () => void map.easeTo({ center: START, zoom: 16 }));
+  await act(async () => map.pointer("contextmenu", START));
+  for (const action of ["Measure distance", "Done"]) {
+    const before = fits();
+    await click(button(action));
+    await act(async () => {
+      map.resize();
+      window.dispatchEvent(new Event("resize"));
+    });
+    await tick(500);
+    if (view === "zoomed") expect(map.getZoom()).toBe(16);
+    else expect(fits()).toBeGreaterThan(before);
+  }
+});
 
 test("measure distance from the map menu", async () => {
   const { map, $ } = await openApp("/#map=14/50.9413/6.9583");

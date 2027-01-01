@@ -6,7 +6,7 @@ import { t } from "../lib/i18n.ts";
 import { visibleCentre } from "../map/MapKeyboard.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState, useDispatch } from "../state.tsx";
-import { useSheetHeight } from "../ui/layout.ts";
+import { setMeasureBottom, useIsMobile, useSheetHeight } from "../ui/layout.ts";
 import "./measureTool.css";
 
 const SOURCE = "owm-measure";
@@ -21,7 +21,8 @@ interface Preview {
 export function MeasureTool() {
   const { formatMeasuredDistance } = useDistances();
   const map = useMap();
-  const { measure } = useAppState();
+  const { measure, view } = useAppState();
+  const trip = useIsMobile() && view === "directions";
   const dispatch = useDispatch();
   const total = useMemo(() => (measure ? lineLength(measure) : 0), [measure]);
   const last = measure?.at(-1);
@@ -41,19 +42,37 @@ export function MeasureTool() {
   );
   useSheetHeight(update);
 
+  // Clear the padding when the toolbar leaves Directions, not on each new point.
+  useEffect(() => {
+    if (trip) return () => setMeasureBottom(0);
+  }, [trip]);
+
   useEffect(() => {
     if (!map || !last) return;
     // A tap, Add point or Undo starts a fresh leg. Don't start one on an automatic camera move.
     aim.current = undefined;
     setPreview(undefined);
-    const resize = new ResizeObserver(() => update());
-    if (bar.current) resize.observe(bar.current);
     map.on("move", update);
     return () => {
-      resize.disconnect();
       map.off("move", update);
     };
   }, [map, last, update]);
+
+  useEffect(() => {
+    const read = () => {
+      if (trip && bar.current) setMeasureBottom(bar.current.getBoundingClientRect().bottom);
+      update();
+    };
+    const resize = new ResizeObserver(read);
+    if (bar.current) resize.observe(bar.current);
+    if (trip) {
+      // Opening the legend can push the whole toolbar down.
+      const layers = document.querySelector(".layer-stack");
+      if (layers) resize.observe(layers);
+      read();
+    }
+    return () => resize.disconnect();
+  }, [trip, update]);
 
   useEffect(() => {
     if (!map) return;

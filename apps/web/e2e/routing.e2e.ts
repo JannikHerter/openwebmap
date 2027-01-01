@@ -216,6 +216,16 @@ test("a folded layer legend leaves the stop draggable on a phone", { tag: "@phon
   await page.getByRole("button", { name: "Hide the legend: Hiking routes" }).tap();
   await stop.tap({ trial: true });
   await expectReachableMarkers(page);
+
+  // The measuring tool sits below the folded key, above all three pins.
+  const toggle = page.locator(".sheet-toggle");
+  await toggle.tap();
+  await page.mouse.click(100, 250, { button: "right" });
+  await page.getByRole("button", { name: "Measure distance", exact: true }).click();
+  await toggle.tap();
+  await expect(page.locator(".measure-bar")).toBeVisible();
+  await stop.tap({ trial: true });
+  await expectReachableMarkers(page);
 });
 
 test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({

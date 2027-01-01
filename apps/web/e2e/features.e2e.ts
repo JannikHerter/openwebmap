@@ -321,6 +321,18 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await add.click();
   await expect(page.locator(".measure-aim")).toBeHidden();
   await expect(total).toHaveText(preview);
+
+  if (isMobile) {
+    // Opening Options raises the sheet into the space the measuring tool used to cover.
+    await page.getByRole("button", { name: "Directions", exact: true }).tap();
+    const options = page.locator(".options-toggle");
+    await options.tap();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await bar.getByRole("button", { name: "Done" }).tap({ trial: true });
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await expect(page.locator(".directions-panel")).toBeHidden();
+    await expect(total).toHaveText(preview);
+  }
 });
 
 test("bike route shows way types and surface with shares", { tag: "@desktop" }, async ({
