@@ -10,6 +10,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPadding, mapPadding } from "../ui/layout.ts";
+import { onHoursChange } from "./currentHours.ts";
 import {
   filteredFloors,
   INSIDE_KINDS,
@@ -77,25 +78,33 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
 
   useEffect(() => {
     let cancelled = false;
-    evaluateOpenStates(
-      inside.places
-        .filter((p) => p.tags?.opening_hours)
-        .map((p) => ({
-          id: p.id,
-          value: p.tags?.opening_hours ?? "",
-          lngLat: p.lngLat,
-          region: {
-            ...(p.country ? { country: p.country } : {}),
-            ...(p.state ? { state: p.state } : {}),
-          },
-        })),
-    )
-      .then((states) => {
-        if (!cancelled) setOpen(states);
-      })
-      .catch(() => {});
+    let stop: (() => void) | undefined;
+    const items = inside.places
+      .filter((p) => p.tags?.opening_hours)
+      .map((p) => ({
+        id: p.id,
+        value: p.tags?.opening_hours ?? "",
+        lngLat: p.lngLat,
+        region: {
+          ...(p.country ? { country: p.country } : {}),
+          ...(p.state ? { state: p.state } : {}),
+        },
+      }));
+    const refresh = () =>
+      evaluateOpenStates(items)
+        .then((states) => {
+          if (cancelled) return;
+          setOpen(states);
+          stop = onHoursChange(
+            items.map((p) => [p.lngLat, states.get(p.id)]),
+            refresh,
+          );
+        })
+        .catch(() => {});
+    void refresh();
     return () => {
       cancelled = true;
+      stop?.();
     };
   }, [inside]);
 

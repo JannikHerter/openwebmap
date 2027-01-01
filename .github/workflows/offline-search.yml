@@ -92,7 +92,9 @@ jobs:
         run: |
           read -ra regions <<<"$REGIONS"
           REGION_COUNTRIES="$(jq -r .countries data/generation.json)"
-          export REGION_COUNTRIES
+          # (the islands far from the map's box: none in a release from before they came)
+          REGION_ISLANDS="$(jq -r '.islands // ""' data/generation.json)"
+          export REGION_COUNTRIES REGION_ISLANDS
           scripts/ci/measure.sh "cut the regions" scripts/data/cut-offline-search.sh data/search/geocoder/index data/cut "${regions[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

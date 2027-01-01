@@ -434,11 +434,26 @@ export class BnetzaParser implements PieceParser {
     if (!parsed) return;
     const { postcode, ...loc } = parsed;
     this.rows.push(JSON.stringify(loc));
+    // Outside urban districts several villages can share both a postcode and a street name.
+    const city = /^(Kreisfreie Stadt|Stadtkreis) /.test(row[13] ?? "");
+    const houseNumber = city ? Number.parseInt(row[9] ?? "", 10) : 0;
+    const street = row[8]?.trim();
     this.outlines.push({
       row: this.outlines.length,
       lngLat: loc.lngLat,
       ...(loc.address ? { address: detached(loc.address) } : {}),
       ...(postcode ? { postcode: detached(postcode) } : {}),
+      ...(street && houseNumber > 0
+        ? {
+            cityStreet: detached(
+              street
+                .toLowerCase()
+                .replace(/\s+/g, "")
+                .replace(/str\.?$/, "straße"),
+            ),
+            houseNumber,
+          }
+        : {}),
     });
   });
   private readonly prefix: number[] = [];
@@ -473,7 +488,7 @@ export class BnetzaParser implements PieceParser {
     const rest = this.decoder?.decode();
     if (rest) this.csv.push(rest);
     this.csv.end();
-    const kept = dropStacked(dropMisplaced(this.outlines));
+    const kept = dropMisplaced(this.outlines);
     // the rows of a possible site, each naming the next one
     const keys = new Texts();
     for (const { row } of kept) keys.push(siteKey(this.row(row)));
@@ -516,6 +531,8 @@ interface Outline {
   lngLat: [number, number];
   address?: string;
   postcode?: string;
+  cityStreet?: string;
+  houseNumber?: number;
 }
 
 /** A copy of a string cut out of a bigger one, which it would keep in memory. */
@@ -669,7 +686,8 @@ export function looksLikePerson(text: string): boolean {
  */
 const MISPLACED_M = 15_000;
 
-export function dropMisplaced<T extends { lngLat: [number, number]; postcode?: string }>(
+/** Remove postcode outliers, then stacked pins, then conflicting city addresses, in that order. */
+export function dropMisplaced<T extends Omit<Outline, "row">>(
   list: T[],
 ): Array<Omit<T, "postcode">> {
   const byCode = new Map<string, T[]>();
@@ -684,13 +702,33 @@ export function dropMisplaced<T extends { lngLat: [number, number]; postcode?: s
     return s[Math.floor(s.length / 2)] ?? 0;
   };
   const bad = new Set<T>();
+  const conflicts = new Set<T>();
   for (const group of byCode.values()) {
     if (group.length < 5) continue;
     const lon = median(group.map((l) => l.lngLat[0]));
     const lat = median(group.map((l) => l.lngLat[1]));
     const kx = Math.cos((lat * Math.PI) / 180);
     const dist = (l: T) => Math.hypot((l.lngLat[0] - lon) * kx, l.lngLat[1] - lat) * 111_320;
-    for (const l of group) if (dist(l) > MISPLACED_M) bad.add(l);
+    // A city-centre fallback can be well inside 15 km. Require the same house number
+    // (49 also matches 49-49d) and two others on that street near the postcode median.
+    const streets = new Map<string, Set<number>>();
+    for (const l of group) {
+      const d = dist(l);
+      if (d > MISPLACED_M) bad.add(l);
+      if (d > 2_000 || !l.cityStreet || !l.houseNumber) continue;
+      const numbers = streets.get(l.cityStreet) ?? new Set<number>();
+      numbers.add(l.houseNumber);
+      streets.set(l.cityStreet, numbers);
+    }
+    for (const l of group) {
+      if (!l.cityStreet || !l.houseNumber) continue;
+      const numbers = streets.get(l.cityStreet);
+      if (numbers && numbers.size >= 3 && numbers.has(l.houseNumber) && dist(l) > 5_000)
+        conflicts.add(l);
+    }
   }
-  return list.filter((l) => !bad.has(l)).map(({ postcode: _postcode, ...loc }) => loc);
+  // Removing a conflicting street first could bring back the other pins on a stacked coordinate.
+  return dropStacked(list.filter((l) => !bad.has(l)))
+    .filter((l) => !conflicts.has(l))
+    .map(({ postcode: _postcode, ...loc }) => loc);
 }
