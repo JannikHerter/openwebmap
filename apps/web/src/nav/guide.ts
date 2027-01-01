@@ -645,7 +645,7 @@ export function useGuide(input: GuideInput): Guide {
       });
       if (!another || !fix) return;
       setToTrip(false);
-      askFrom(fix.lngLat);
+      askFrom(fix);
     },
     [tell, askFrom],
   );
