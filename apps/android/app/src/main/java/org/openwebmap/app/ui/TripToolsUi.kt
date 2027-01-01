@@ -327,8 +327,9 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
         onDismissRequest = onClose,
         title = { Text(stringResource(if (choose && tracks.size > 1) R.string.trackPick else R.string.trackFollow)) },
         text = {
-            Column {
-                if (fromSettings && choose) {
+            // In landscape at large text sizes the instructions alone can fill the dialog.
+            LazyColumn {
+                if (fromSettings && choose) item {
                     Text(stringResource(R.string.importTracks))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (option in TravelMode.entries) {
@@ -336,11 +337,11 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
                         }
                     }
                 }
-                if (tracks.isEmpty()) Text(stringResource(R.string.trackInvalid), Modifier.testTag("trackError"))
-                if (tracks.any { it.distanceM > MAX_TRACK_M }) {
+                if (tracks.isEmpty()) item { Text(stringResource(R.string.trackInvalid), Modifier.testTag("trackError")) }
+                if (tracks.any { it.distanceM > MAX_TRACK_M }) item {
                     Text(stringResource(R.string.trackTooLong, displayDistance(MAX_TRACK_M, locale)), Modifier.testTag("trackError"))
                 }
-                if (choose) LazyColumn {
+                if (choose) {
                     itemsIndexed(tracks) { i, track ->
                         TextButton(
                             onClick = {
