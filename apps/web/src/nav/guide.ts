@@ -23,6 +23,7 @@ import { eventTitle } from "../traffic/labels.ts";
 import { Drive, type DriveAnswer, type DriveEvent, type DriveFix, type Speech } from "./drive.ts";
 import { turnExtent } from "./drive3d.ts";
 import type { GpsProblem } from "./gps.ts";
+import type { OldRoute } from "./oldRoute.ts";
 import { speak } from "./voice.ts";
 import { spokenInstruction, withDistance, withLandmark, withOneLanguage } from "./wording.ts";
 
@@ -30,10 +31,12 @@ export const RETRY_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 /** How often a faster way is looked for (sooner in the simulation, to try it out). */
 export const FASTER_CHECK_MS = 180_000;
 export const FASTER_CHECK_SIMULATED_MS = 20_000;
-/** How long "Faster route found" stays on the screen. */
-export const FASTER_NOTICE_MS = 15_000;
+/** How long "Faster route found" stays on the screen: time to read it and to go back. */
+export const FASTER_NOTICE_MS = 30_000;
 /** After "taking a faster route", the next turn waits its turn to be said instead of cutting in. */
 export const NOTICE_SPEECH_MS = 8_000;
+/** A direction of travel is one from this speed on (the shared rules have the same). */
+const HEADING_MIN_MPS = 3;
 /** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
 export const CLOSURE_RECHECK_MS = 30_000;
 
@@ -132,9 +135,10 @@ export interface Guide {
   arrived: boolean;
   /** The route asked for is the way to a trip planned from elsewhere, not a detour. */
   toTrip: boolean;
-  faster: { savingS: number; until: number } | undefined;
-  /** Goes on with another route from here. */
-  take: (waypoints: Array<Place | null>, route: Route) => void;
+  /** `old`: the route it took the place of (none when that one is closed ahead). */
+  faster: { savingS: number; until: number; old?: OldRoute | undefined } | undefined;
+  /** Goes on with another route from here; `among`: the routes it was chosen from. */
+  take: (waypoints: Array<Place | null>, route: Route, among?: Route[]) => void;
 }
 
 /** What the screen shows of a turn, from where the car is. */
@@ -168,6 +172,12 @@ const placeHere = (lngLat: LngLat): Place => ({
   name: t("myLocation"),
   lngLat,
   isMyLocation: true,
+});
+
+/** Where the car is, and where it is heading (while it drives: standing, a phone says little). */
+const carHere = ({ lngLat, bearingDeg, speedMps = 0 }: Fix): Place => ({
+  ...placeHere(lngLat),
+  ...(bearingDeg !== undefined && speedMps >= HEADING_MIN_MPS ? { headingDeg: bearingDeg } : {}),
 });
 
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */
@@ -264,13 +274,13 @@ export function useGuide(input: GuideInput): Guide {
   );
 
   const askFrom = useCallback(
-    (lngLat: LngLat) => {
+    (fix: Fix) => {
       const { waypoints, routes, selectedRoute } = now.current;
       const before = asked.current ?? { waypoints, routes, selected: selectedRoute };
       const trip = before.waypoints;
       asked.current = { ...before, reached: reached.current };
       fromHere.current = true;
-      dispatch({ type: "reroute", waypoints: tripFrom(placeHere(lngLat), trip, reached.current) });
+      dispatch({ type: "reroute", waypoints: tripFrom(carHere(fix), trip, reached.current) });
     },
     [dispatch],
   );
@@ -278,7 +288,7 @@ export function useGuide(input: GuideInput): Guide {
   const askAgain = useCallback((): boolean => {
     const { fix } = now.current;
     if (!fix || !asked.current || asked.current.reached >= reached.current) return false;
-    askFrom(fix.lngLat);
+    askFrom(fix);
     return true;
   }, [askFrom]);
 
@@ -356,7 +366,7 @@ export function useGuide(input: GuideInput): Guide {
             interrupt: !others.some((e) => e.kind === "stop"),
           });
           asked.current = undefined;
-          return askFrom(fix.lngLat);
+          return askFrom(fix);
         }
         case "back": {
           // the driver found the way back: the route holds again, whatever the router answers
@@ -481,7 +491,9 @@ export function useGuide(input: GuideInput): Guide {
       const at = last.current;
       if (!at || (attempt(() => rules.wantsOther()) ?? "no") === "no") return;
       const { snap } = at;
-      const rest = tripFrom(placeHere(snap.point), waypoints, reached.current);
+      const driven = routes[selectedRoute];
+      const reachedAsked = reached.current;
+      const rest = tripFrom(placeHere(snap.point), waypoints, reachedAsked);
       const points = rest.flatMap((w) => (w ? [w.lngLat] : []));
       if (points.length < 2) return;
       // an alternative the driver picked on purpose: only a gain beyond its own extra time
@@ -545,7 +557,15 @@ export function useGuide(input: GuideInput): Guide {
       fromHere.current = true;
       dispatch({ type: "takeRoute", waypoints: rest, route: candidate });
       const savingS = verdict.kind === "faster" ? verdict.savingS : Number.POSITIVE_INFINITY;
-      setFaster({ savingS, until: Date.now() + FASTER_NOTICE_MS });
+      const old = verdict.kind === "faster" &&
+        driven && {
+          route: driven,
+          waypoints,
+          reached: reachedAsked,
+          alongM: snap.alongM,
+          instead: candidate.shape,
+        };
+      setFaster({ savingS, until: Date.now() + FASTER_NOTICE_MS, old: old || undefined });
       queueTurnsUntil.current = Date.now() + NOTICE_SPEECH_MS;
       say(
         verdict.kind === "faster"
@@ -579,7 +599,7 @@ export function useGuide(input: GuideInput): Guide {
     const timer = setTimeout(() => {
       retries.current += 1;
       const here = now.current.fix;
-      if (here) askFrom(here.lngLat);
+      if (here) askFrom(here);
       dispatch({ type: "retryRoutes" });
     }, delay);
     return () => clearTimeout(timer);
@@ -593,9 +613,9 @@ export function useGuide(input: GuideInput): Guide {
     [route, cum, at],
   );
   const take = useCallback(
-    (waypoints: Array<Place | null>, route: Route) => {
+    (waypoints: Array<Place | null>, route: Route, among?: Route[]) => {
       fromHere.current = true;
-      dispatch({ type: "takeRoute", waypoints, route });
+      dispatch({ type: "takeRoute", waypoints, route, among });
     },
     [dispatch],
   );

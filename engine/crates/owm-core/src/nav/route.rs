@@ -147,11 +147,12 @@ impl Route {
     /// first part ahead, or the one the car drives along. Says whether it is sure, as `first`: if not,
     /// ask again from the same last spot with the next position.
     ///
-    /// `stops`: where along the route the trip's stops are. Only within a stop's reach (where the
-    /// route may turn back, and the stop counts as reached anyway) does the direction count, and
-    /// positions are matched only up to where the reach of the next stop begins that isn't among
-    /// the `reached` first ones. A car that turns round long before its stop stays on the way out
-    /// (and gets a new route to the stop), not on the way back beyond the stop.
+    /// `stops`: where along the route the trip's stops are. The direction counts only within a
+    /// stop's reach (where the route may turn back, and the stop counts as reached anyway) and as
+    /// close to a U-turn of the route itself. Positions are matched only up to where the reach of
+    /// the next stop begins that isn't among the `reached` first ones. A car that turns round long
+    /// before its stop stays on the way out (and gets a new route to the stop), not on the way back
+    /// beyond the stop.
     ///
     /// Nor does it jump from before a stop that isn't reached to the way back beyond it (`comes_back`).
     pub fn snap(&self, car: &Car, stops: &[Option<f64>], reached: usize) -> Option<(Snap, bool)> {
@@ -172,13 +173,30 @@ impl Route {
             let until_m = next.map(|next| next - reach_m(next, known[i], STOP_REACHED_M));
             return self.search(car, reached_m, true, until_m.unwrap_or(f64::INFINITY), next);
         }
-        let (best, sure) = self.search(car, reached_m, false, f64::INFINITY, None)?;
+        // the route itself turns round here: the direction decides too, but no stop is in question
+        let turns = self.turns_round_near(last_m);
+        let (best, sure) = self.search(car, reached_m, turns, f64::INFINITY, None)?;
         match stops.iter().skip(reached).flatten().find(|&&stop| stop > last_m) {
             Some(&stop) if self.comes_back(last_m, stop, &best, car.heading) => {
-                self.search(car, reached_m, false, last_m.max(stop - STOP_REACHED_M), None)
+                self.search(car, reached_m, turns, last_m.max(stop - STOP_REACHED_M), None)
             }
             _ => Some((best, sure)),
         }
+    }
+
+    /// Whether the route makes a U-turn as close to there as a stop would have to be.
+    fn turns_round_near(&self, along_m: f64) -> bool {
+        let Line { shape, metres, .. } = &self.line;
+        let first = self.line.stretch_at(along_m - STOP_REACHED_M) + 1;
+        (first..shape.len() - 1).take_while(|&i| metres[i] <= along_m + STOP_REACHED_M).any(|i| {
+            let at = shape[i];
+            // (a point may be there twice)
+            let from = shape[..i].iter().rfind(|&&p| p != at);
+            let to = shape[i..].iter().find(|&&p| p != at);
+            from.zip(to).is_some_and(|(&from, &to)| {
+                angle_between(bearing_deg(from, at), bearing_deg(at, to)) > AGAINST_DEG
+            })
+        })
     }
 
     /// Whether the route comes back to the last spot or close to it after the stop. A car there got
@@ -213,15 +231,15 @@ impl Route {
         &self,
         car: &Car,
         reached_m: f64,
-        near_stop: bool,
+        may_turn: bool,
         until_m: f64,
         next: Option<f64>,
     ) -> Option<(Snap, bool)> {
         let &Car { at: p, last_m, max_m, .. } = car;
-        let heading = car.heading.filter(|_| near_stop);
-        // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
-        // stop is behind on the way out, not beyond the stop on the way back
-        let back_weight = if near_stop { BACK_WEIGHT } else { ALONG_WEIGHT };
+        let heading = car.heading.filter(|_| may_turn);
+        // a step back costs more only where the route may turn back: elsewhere a car that turns
+        // round 45 m short of a stop is behind on the way out, not beyond the stop on the way back
+        let back_weight = if may_turn { BACK_WEIGHT } else { ALONG_WEIGHT };
 
         let flat = Flat::around(p);
         // (the stop may lie a little ahead: reached from 40 m before it)

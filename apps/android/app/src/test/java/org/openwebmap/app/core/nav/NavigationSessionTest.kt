@@ -1476,10 +1476,56 @@ open class NavigationSessionTest {
         assertEquals(route.shape.last(), timed.last())
 
         // the notice goes away by itself
-        advance(14_999)
+        advance(29_999)
         assertEquals(NavNotice.Faster(savingS = 500.0), state.notice)
         advance(1)
         assertNull(state.notice)
+    }
+
+    @Test
+    fun `back to the route from before the faster one, which isn't taken again at the next look`() = navTest {
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        assertEquals(NavNotice.Faster(savingS = 500.0), state.notice)
+        session.onFix(fix(onRoute(250.0)))
+        assertTrue(session.backToOldRoute())
+
+        // what is left of it, from where the car is
+        assertEquals(0.0, distanceM(onRoute(250.0), state.route.shape.first()), 3.0)
+        assertEquals(route.shape.takeLast(state.route.shape.size - 1), state.route.shape.drop(1))
+        assertEquals(totalM - 250, state.progress!!.remainingM, 5.0)
+        assertTrue(state.waypoints.first().isMyLocation)
+        assertEquals(listOf(goal), state.waypoints.drop(1))
+        assertNull(state.notice)
+        assertNull(state.wayBack)
+        assertEquals("Back to the old route", voice.said.last().text)
+        assertTrue(voice.said.last().interrupt)
+
+        // the driver's own choice: only a gain beyond the 500 s it costs changes it again
+        val back = state.route
+        val asked = routeRequestsAt.size
+        driveOn(181_000)
+        assertEquals(asked + 1, routeRequestsAt.size)
+        assertSame(back, state.route)
+        assertNull(state.notice)
+    }
+
+    @Test
+    fun `there is no way back once the two routes part`() = navTest {
+        routerOffers(otherWay(timeS = 600.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        session.onFix(fix(onRoute(30.0)))
+        driveOn(180_000)
+        // they part 600 m on; from 150 m before it there is no time left to change one's mind
+        session.onFix(fix(onRoute(430.0)))
+        assertNotNull(state.wayBack)
+        session.onFix(fix(onRoute(530.0)))
+        assertNull(state.wayBack)
+        val faster = state.route
+        assertFalse(session.backToOldRoute())
+        assertSame(faster, state.route)
     }
 
     @Test
@@ -2117,7 +2163,7 @@ open class NavigationSessionTest {
         assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
         assertFalse(voice.said.last().interrupt)
         assertNull(state.ahead)
-        advance(15_000)
+        advance(30_000)
         assertNull(state.notice)
     }
 

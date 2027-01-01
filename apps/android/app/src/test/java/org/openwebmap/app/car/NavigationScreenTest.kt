@@ -251,6 +251,12 @@ class NavigationScreenTest : CarTest() {
     fun `notices of the trip make valid alerts`() {
         assertEquals("Faster route found: 6 min quicker", noticeAlert(carContext, NavNotice.Faster(350.0)).title.toString())
         assertEquals("Road closed ahead: new route", noticeAlert(carContext, NavNotice.ClosedAhead).title.toString())
+        // with the way back to the old route, one tap away
+        var back = 0
+        val choice = noticeAlert(carContext, NavNotice.Faster(350.0)) { back++ }.actions.single()
+        assertEquals("Back to the old route", choice.title.toString())
+        choice.click()
+        assertEquals(1, back)
     }
 
     @Test

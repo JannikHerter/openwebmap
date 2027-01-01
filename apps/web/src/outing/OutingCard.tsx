@@ -11,7 +11,7 @@ import { useSaved } from "../place/savedStore.ts";
 import { myLocationPlace } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { type TransitTime, useDispatch } from "../state.tsx";
-import { LegChips } from "../transit/TransitPanel.tsx";
+import { LegChips } from "../transit/TransitLabels.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type ApproachMode,

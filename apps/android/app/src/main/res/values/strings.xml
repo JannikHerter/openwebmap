@@ -184,6 +184,7 @@
     <string name="expandPanel">Show the panel</string>
     <string name="fasterRoute">Faster route found: %1$s min quicker</string>
     <string name="fasterRouteSpoken">Traffic ahead. Taking a route that is %1$s minutes faster.</string>
+    <string name="backToOldRoute">Back to the old route</string>
     <string name="fastest">Fastest</string>
     <string name="shortest">Shortest</string>
     <string name="followingLocation">Following your location</string>

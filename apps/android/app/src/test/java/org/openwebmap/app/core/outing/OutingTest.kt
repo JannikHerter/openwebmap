@@ -99,7 +99,7 @@ class OutingTest {
         val fakes = Fakes({ q ->
             when {
                 q.to == start -> listOf(itinerary(t0 + h / 4, t0 + 2 * h), itinerary(t0 + h, t0 + 5 * h / 2))
-                !q.arriveBy -> listOf(itinerary(q.time!! + h / 2, q.time!! + 5 * h / 2))
+                !q.arriveBy -> listOf(itinerary(q.time!! + h / 2, q.time + 5 * h / 2))
                 else -> listOf(itinerary(t0 + 10 * h, t0 + 12 * h), itinerary(t0 + 11 * h, t0 + 13 * h))
             }
         }, emptyMap())
@@ -264,7 +264,7 @@ class OutingTest {
     @Test
     fun `by car to the nearest car park, a walk to the start, and back to the car the quicker way`() = runTest {
         val near = LngLat(6.42, 50.542)
-        val fakes = Fakes({ q -> listOf(itinerary(q.time!! + h / 10, q.time!! + h / 2)) }, carRoutes, listOf(LngLat(6.43, 50.55), near))
+        val fakes = Fakes({ q -> listOf(itinerary(q.time!! + h / 10, q.time + h / 2)) }, carRoutes, listOf(LngLat(6.43, 50.55), near))
         val plan = planOuting(input(ApproachMode.CAR, t0), fakes)
         assertEquals(near, plan.parking?.lngLat)
         assertEquals(near, plan.approach.drive?.shape?.last())
@@ -292,7 +292,7 @@ class OutingTest {
     @Test
     fun `by car the bus back to the car when it is quicker, and the last one is known`() = runTest {
         val fakes = Fakes(
-            { q -> if (q.arriveBy) listOf(itinerary(t0 + 12 * h, t0 + 25 * h / 2)) else listOf(itinerary(q.time!! + h / 10, q.time!! + h / 5)) },
+            { q -> if (q.arriveBy) listOf(itinerary(t0 + 12 * h, t0 + 25 * h / 2)) else listOf(itinerary(q.time!! + h / 10, q.time + h / 5)) },
             carRoutes + (TravelMode.WALK to route(emptyList(), 2 * 3600.0)),
         )
         val plan = planOuting(input(ApproachMode.CAR, t0), fakes)
@@ -333,7 +333,7 @@ class OutingTest {
             val asked = mutableListOf<TransitQuery>()
             override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
                 synchronized(asked) { asked += q }
-                return TransitPlan(listOf(itinerary(q.time!! + h / 10, q.time!! + h)))
+                return TransitPlan(listOf(itinerary(q.time!! + h / 10, q.time + h)))
             }
             override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?): List<Route> {
                 synchronized(modes) { modes += mode }
@@ -364,7 +364,7 @@ class OutingTest {
         val deps = object : OutingDeps {
             override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit): TransitPlan {
                 synchronized(asked) { asked += q }
-                val it = itinerary(q.time!! + h / 10, q.time!! + h)
+                val it = itinerary(q.time!! + h / 10, q.time + h)
                 // there: a drive to the car park first (only when asked for park and ride)
                 val drive = TransitLeg(LegKind.CAR, stop, TransitStop("P+R Euskirchen", carPark), it.start, it.start, false, 0.0, emptyList())
                 return TransitPlan(listOf(if (q.parkRide) it.copy(legs = listOf(drive) + it.legs) else it))
@@ -380,12 +380,12 @@ class OutingTest {
         assertEquals("P+R Euskirchen", plan.parking?.name)
         // the Return: public transport to the car park, then 30 min home
         assertEquals(listOf(carPark, home), plan.ret?.drive?.shape)
-        assertEquals(plan.ret!!.itinerary!!.end + 1_800_000, plan.ret!!.end)
+        assertEquals(plan.ret!!.itinerary!!.end + 1_800_000, plan.ret.end)
     }
 
     @Test
     fun `by park and ride home by public transport when the plan didn't drive`() = runTest {
-        val fakes = Fakes({ q -> listOf(itinerary(q.time!! + h / 10, q.time!! + h)) }, emptyMap())
+        val fakes = Fakes({ q -> listOf(itinerary(q.time!! + h / 10, q.time + h)) }, emptyMap())
         val plan = planOuting(input(ApproachMode.PARK_RIDE, t0), fakes)
         assertTrue(fakes.asked.filter { !it.parkRide }.all { it.to == home })
         assertNull(plan.parking)

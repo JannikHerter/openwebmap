@@ -54,5 +54,5 @@ test("a language that may miss texts is built without them and without unusable 
   };
   const { hi, ...usable } = pl;
   expect(hi).toContain("{who}");
-  expect(built(en, pl, "pl")).toEqual(usable);
+  expect(built(en, { ...pl, retired: "Old" }, "pl")).toEqual(usable);
 });
