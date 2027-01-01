@@ -1151,7 +1151,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     count = countStops(
       counted,
       found(precise && progress.snap.distanceM <= OFF_ROUTE_M ? progress.snap.alongM : undefined),
-      counted.held ? found() : 0,
+      found(),
       { shape: route.shape, cum, stops },
       progress.lastAlongM,
       progress.snap,

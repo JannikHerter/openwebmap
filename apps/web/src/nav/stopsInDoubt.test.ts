@@ -46,6 +46,8 @@ test("no doubt close to the stop, nor for a trip opened on the way back", () => 
   expect(seen(outAndBack, 4000, 10_060)).toEqual({ n: 1, held: 0 });
   expect(seen(outAndBack, 9950, 13_000)).toEqual({ n: 1, held: 0 });
   expect(seen(outAndBack, undefined, 13_000)).toEqual({ n: 1, held: 0 });
+  // at the stop itself, in a car park nearer to another part of the route
+  expect(seen(outAndBack, 4000, 13_000, NONE, 1)).toEqual({ n: 1, held: 0 });
 });
 
 test("several stops missed in one gap are asked about one by one", () => {

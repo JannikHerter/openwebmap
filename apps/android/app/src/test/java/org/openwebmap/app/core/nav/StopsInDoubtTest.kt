@@ -52,6 +52,8 @@ class StopsInDoubtTest {
         assertEquals(StopCount(1), seen(outAndBack, 4000.0, 10_060.0))
         assertEquals(StopCount(1), seen(outAndBack, 9950.0, 13_000.0))
         assertEquals(StopCount(1), seen(outAndBack, null, 13_000.0))
+        // at the stop itself, in a car park nearer to another part of the route
+        assertEquals(StopCount(1), seen(outAndBack, 4000.0, 13_000.0, close = 1))
     }
 
     @Test

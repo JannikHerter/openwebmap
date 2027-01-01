@@ -764,7 +764,7 @@ class NavigationSession(
             // (a fix as vague as the route is wide says nothing of either: 100 m of error can
             // put it beyond a stop the car is still short of)
             found(progress.snap.alongM.takeIf { progress.onRoute && s.status == RouteStatus.READY && accuracy < OFF_ROUTE_M }),
-            if (heldStops > 0) found(null) else 0,
+            found(null),
             route.shape, cum, stops, lastAlongM, progress.snap,
         )
         reachedStops = count.n

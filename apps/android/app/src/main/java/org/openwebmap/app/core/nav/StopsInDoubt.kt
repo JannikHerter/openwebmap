@@ -8,6 +8,7 @@ import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import kotlin.math.max
+import kotlin.math.min
 
 /** So far from a stop, before it and after it, no position shows that the car was there. */
 private const val UNSEEN_M = 100.0
@@ -50,7 +51,8 @@ fun countStops(
     to: Snap,
 ): StopCount {
     val counted = before.n + before.held
-    if (found <= counted) return if (before.held > 0) StopCount(close, max(0, counted - close)) else StopCount(found)
+    val there = min(found, close)
+    if (found <= counted || there == found) return StopCount(there, max(0, counted - there))
     val sure = surelyReached(shape, cum, stops, counted, found, lastAlongM, to)
     // (really at a later stop: the ones before it need no answer any more)
     val upTo = if (sure > counted) sure else before.n

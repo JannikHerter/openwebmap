@@ -38,8 +38,8 @@ export function countStops(
 ): StopCount {
   const { n, held } = before;
   const counted = n + held;
-  if (found <= counted)
-    return held ? { n: close, held: Math.max(0, counted - close) } : { n: found, held: 0 };
+  const there = Math.min(found, close);
+  if (found <= counted || there === found) return { n: there, held: Math.max(0, counted - there) };
   const sure = surelyReached(route, counted, found, lastAlongM, to);
   // (really at a later stop: the ones before it need no answer any more)
   const upTo = sure > counted ? sure : n;
