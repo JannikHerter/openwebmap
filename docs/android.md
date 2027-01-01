@@ -166,6 +166,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   junction is closer than that, a faster way is therefore rarely taken; the next check
   (every three minutes) asks again from the new position. A way round a closure that was
   turned down for this is asked for again after 30 s.
+- **Back to the old route**: the notice of a faster way (30 s) has a button for it, on the phone and on
+  the car's screen, for as long as both routes go over the same road for at least another 150 m or 10 s.
+  The app does this around the drive's rules (`core/nav/OldRoute.kt`, web: `nav/oldRoute.ts`): it keeps
+  the route it had, cuts it off where the car is and takes the rest as any other route. The rest
+  counts as an alternative the driver chose, slower by what the switch had saved. So the rule for those
+  keeps the same faster way from being taken again at the next look; a way that gains more than that
+  still is. No button when the old route is closed ahead.
 - **Roads closed to cars at this hour** (a pedestrian zone with delivery hours): the router
   only finds such a route when it ignores the time. The previews warn; navigation never
   switches to one as a "faster way"; if a reroute has no other way, it takes it, says so and

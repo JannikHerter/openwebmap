@@ -784,7 +784,6 @@ open class AppFlowTest : AppTest() {
         waitForTag("placePanel")
         assertEquals(1, shown("starFilled"))
         tap("addNote")
-        waitForTag("placeNote")
         enterText("placeNote", "Meet here")
         compose.waitUntil(5_000) { places.value.saved == listOf(saved.copy(note = "Meet here")) }
         tap("saveButton")
@@ -2636,7 +2635,6 @@ open class AppFlowTest : AppTest() {
         pressBack()
 
         // back in the search: the next question
-        waitForTag("searchField")
         enterText("searchField", "Köln Tankstelle", replace = true)
         waitForText(app.getString(R.string.nearbyPlace, "Köln"))
         saveScreen("search-town-kind")
@@ -2662,16 +2660,14 @@ open class AppFlowTest : AppTest() {
         waitForTag("categoryResults")
         pressBack()
         waitForTag("placePanel")
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         compose.waitUntil(5_000) { vm.ui.value.place?.name == "Rudolfplatz" }
     }
 
     @Test
     fun anEndedLiveShareCanBeSharedAgain() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         // a 15 min share the relay forgets at once: it has ended
         fakeHttp().liveForgets = true
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.startLive(15) }
@@ -2774,8 +2770,7 @@ open class AppFlowTest : AppTest() {
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
         val rested = watchRests()
         held.complete(Unit)
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         fun near(a: LngLat?, b: LngLat) = a != null && abs(a.lon - b.lon) < 0.01 && abs(a.lat - b.lat) < 0.01
         compose.waitUntil(20_000) { vm.ui.value.liveView?.status == org.openwebmap.app.ui.LiveViewStatus.LIVE }
         compose.waitUntil(20_000) { near(rested.get(), munich) }
@@ -2797,8 +2792,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun navigateToWordsWhileWatchingALiveShareDoesNotSearchAroundTheSharer() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             // (the fake relay has no such share: it has ended, and it stays watched)
             vm.watchLive(org.openwebmap.app.core.live.LiveLink("LiveShareTest0001", "key"))
@@ -3102,7 +3096,6 @@ open class AppFlowTest : AppTest() {
         waitForTag("listPlaces")
         // its card: the list and the note, and a changed note is kept
         compose.onNodeWithText("Kölner Dom").performClick()
-        waitForTag("placeNote")
         enterText("placeNote", "Tower closes at 5", replace = true)
         compose.waitUntil(5_000) { app.container.places.places.value.saved.first { it.place.name == "Kölner Dom" }.note == "Tower closes at 5" }
     }
@@ -3333,7 +3326,6 @@ open class AppFlowTest : AppTest() {
             vm.previewGpx(tracks)
             vm.showHikes()
         }
-        waitForTag("hikesStage0")
         tap("hikesStage0")
         assertNull(vm.ui.value.gpxPreview)
         assertEquals(5, vm.ui.value.track?.size)
@@ -4019,8 +4011,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aSummitsCardDesignsATourThatBecomesAHikeWithAnOuting() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         val peak = org.openwebmap.app.core.model.Place(id = "peak", name = "Peak", lngLat = org.openwebmap.app.core.geo.LngLat(6.95, 50.93), category = "natural=peak")
         compose.runOnIdle { vm.showPlace(peak) }
         tap("tourChip")
@@ -4061,8 +4052,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun theHikesChipListsStagesAndOneBecomesAHikeAlongTheRouteWithAnOuting() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         // The last shortcut starts beyond the edge of a phone's screen.
         tapShortcut(hasTestTag("hikesChip"))
         waitForTag("hikesStage0")
@@ -4113,8 +4103,7 @@ open class AppFlowTest : AppTest() {
         val trip = "https://openwebmap.org/?dir=13.4136358,52.5219814;13.3777034,52.5162699;13.3392306,52.5084494" +
             "&names=Alexanderplatz%7CBrandenburg%20Gate%7CBerlin%20Zoo&mode=pedestrian&stay=1-45&by=1-2026-01-05T10:00Z"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         waitForTag("route-0")
         val strings = app.container.strings
         fun stay(min: Int) = app.getString(R.string.stayFor, formatDuration(min * 60.0, strings))
@@ -4249,8 +4238,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aDestinationPinMovedOnTheMapIsWhereTheRouteGoes() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")
@@ -4367,8 +4355,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun theOtherModesTimesComeBackForTheSameTripAfterHome() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         val all = setOf("CAR", "BIKE", "WALK", "TRANSIT")
         repeat(2) {
             searchAndChoose("Rudolfplatz")
@@ -4992,7 +4979,6 @@ open class AppFlowTest : AppTest() {
         tap("fewerTransfers")
         compose.onNodeWithTag("itinerary-0").assertTextContains("RB 48")
         assertEquals(asked, fakeHttp().planQueries.size)
-        waitForTag("regionalOnly")
         tap("regionalOnly")
         compose.waitUntil(10_000) { fakeHttp().planQueries.size > asked }
         assertTrue(fakeHttp().planQueries.last()["transitModes"].orEmpty().contains("REGIONAL_RAIL"))
@@ -5164,8 +5150,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aStopsBoardHasKindsLinesAndArrivalsAndKeepsItsRowsWhenItCannotBeRefreshed() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
         waitForTag("departure-7")
         val asked = fakeHttp().boardAsked
@@ -5338,8 +5323,7 @@ open class AppFlowTest : AppTest() {
         launch()
         // the map only knows a name and a spot; the search index (asked for "Tram …") says it is
         // the tram stop, whose card then has what a stop's card has
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
         waitForTag("placePanel")
         waitForTag("placeDepartures")
@@ -5422,8 +5406,7 @@ open class AppFlowTest : AppTest() {
             "issued":"2026-12-21T19:52:13Z","translations":{"en":{"headline":"Danger of road icing",
             "description":"<b>slippery</b> icy roads","instruction":"Stay informed."}}}]}"""
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Tram Rudolfplatz", TRAM_STOP) }
         waitForTag("weatherWarning")
         waitForText(app.getString(R.string.wxSnowIce))
@@ -5595,8 +5578,7 @@ open class AppFlowTest : AppTest() {
     fun theStreetPhotosLegendLeavesTheReachableAreaClearAndStaysFolded() {
         app.container.settings.update { it.copy(camera = Triple(COLOGNE.lon, COLOGNE.lat, 13.0)) }
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
 
         fun togglePhotos() {
             compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
@@ -5702,8 +5684,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun wherePublicTransportGetsOneInTime() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         tap("reachChip")
@@ -5738,8 +5719,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aPlacesReachableAreaAndADistanceMeasuredFromAPin() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         searchAndChoose("Rudolfplatz")
         waitForTag("placePanel")
         // a place's card: the reachable area, 15 minutes, in the app's mode
@@ -5935,8 +5915,7 @@ open class AppFlowTest : AppTest() {
         launch()
         // the search index has nothing of that name (the fake answers "nothing" to it): what
         // the basemap says it is makes it a station's card all the same
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Haltepunkt Nirgendwo", TRAM_STOP, kind = "train_station") }
         waitForTag("placePanel")
         waitForText("Haltepunkt Nirgendwo")
@@ -6001,8 +5980,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aPlaceTappedOnTheMapAndSavedBeforeItIsKnownStaysSaved() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         // the search index is slow to say what the tapped label is
         val held = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().searchHeld = held
@@ -6051,8 +6029,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aPlaceSavedOfflineAsItsLabelBecomesThePlaceOnceSearchAnswers() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         // no answer from the search index (offline): saved as the map's label
         fakeHttp().searchHeld = kotlinx.coroutines.CompletableDeferred()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.onPoiTapped("Rudolfplatz", LngLat(6.940605, 50.936596)) }
@@ -6074,8 +6051,7 @@ open class AppFlowTest : AppTest() {
     @Test
     fun aStopTappedOnTheMapAndSavedBeforeItIsKnownStaysSavedUnderItsName() {
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         // the map's label is not the index's name ("Tram Rudolfplatz" / "Rudolfplatz")
         val held = kotlinx.coroutines.CompletableDeferred<Unit>()
         fakeHttp().searchHeld = held
@@ -6107,8 +6083,7 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(10_000) { shown("offlineBadge") == 1 }
         // what the end of a trip and a link from another app do: everything of the panels
         // goes. The map stays where it is, so nothing would bring "offline" back by itself.
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { vm.home() }
         compose.waitForIdle()
         assertEquals(1, shown("offlineBadge"))

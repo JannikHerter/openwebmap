@@ -2,9 +2,10 @@
 import type { EventsResponse, FlowShapesResponse, FlowSpeedsResponse } from "@openwebmap/shared";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
+import { distanceM, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
 import {
   type AppOptions,
+  button,
   click,
   goBack,
   later,
@@ -22,9 +23,11 @@ const DIR = "9.402225,48.234986;9.211414,48.491951";
 async function simulate(
   routes: AppOptions["routes"] = {},
   url = DRIVE.replace("?", "?simulate=1&"),
+  stored: AppOptions["stored"] = {},
 ) {
   const app = await openApp(url, {
     now: "2026-03-10T12:00:00Z",
+    stored,
     routes: { ...driveRoutes, ...routes },
   });
   const start = await screen.findByRole("button", { name: "Start" });
@@ -190,4 +193,72 @@ test("a report ahead is shown with its delay, and a clearly faster way is taken"
   expect(map.data("owm-routes").map((f) => f.geometry.coordinates)).toEqual([
     decodePolyline(encodePolyline(faster, 6), 6),
   ]);
+});
+
+test.each([
+  ["old", false],
+  ["shared", true],
+])("back to the old route after a faster one, with the %s rules", async (_, sharedRules) => {
+  let checks = 0;
+  /** From where the car is: 5 km along the route, then off it. 30 min faster. */
+  const faster = (from: LngLat) => {
+    const start = snapToLine(shape, from) as Snap;
+    let along = 0;
+    const kept = [start.point, ...shape.slice(start.index + 1)].filter((p, i, line) => {
+      along += distanceM(line[i - 1] ?? p, p);
+      return along < 5_000;
+    });
+    const end = kept.length + 1;
+    const leg = {
+      shape: encodePolyline([...kept, [9.1, 48.4], shape.at(-1) as LngLat], 6),
+      summary: { length: 30, time: 1_200 },
+      maneuvers: [
+        [1, 0, kept.length - 1, 5, 200],
+        [10, kept.length - 1, end, 25, 1_000],
+        [4, end, end, 0, 0],
+      ].map(([type, begin_shape_index, end_shape_index, length, time]) => ({
+        ...{ type, begin_shape_index, end_shape_index, length, time },
+        instruction: "Another way.",
+      })),
+    };
+    return { trip: { legs: [leg], summary: leg.summary } };
+  };
+  const { $, map, speech } = await simulate(
+    {
+      "/api/route/route": async (request) => {
+        const body = await bodyOf(request);
+        const live = body.costing_options.auto?.speed_types.includes("current");
+        if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
+        if (!live || body.alternates) return { trip: recorded.trip };
+        checks++;
+        return faster([body.locations[0].lon, body.locations[0].lat]);
+      },
+      "/api/route/trace_route": async (request) => {
+        const { encoded_polyline } = await bodyOf(request);
+        const another = decodePolyline(encoded_polyline, 6).some(([lon]) => lon === 9.1);
+        return { trip: { summary: { time: another ? 1_200 : 3_000 } } };
+      },
+    },
+    undefined,
+    { sharedNavigationRules: sharedRules },
+  );
+  const driven = () =>
+    map.data("owm-routes").find((f) => f.properties?.selected)?.geometry.coordinates as LngLat[];
+  await drive(22);
+  await waitFor(() => expect($(".nav-faster")?.textContent).toContain("Faster route found"));
+  expect(driven()).toContainEqual([9.1, 48.4]);
+
+  await click(button("Back to the old route"));
+  expect($(".nav-faster")).toBeNull();
+  expect(speech.said.at(-1)).toBe("Back to the old route");
+  // what is left of it, from where the car is
+  expect(driven().length).toBeLessThan(shape.length);
+  expect(driven().slice(1)).toEqual(shape.slice(1 - driven().length));
+
+  // the same faster way is found again at the next look, and is not taken again
+  await drive(25);
+  await waitFor(() => expect(checks).toBe(2));
+  await drive(2);
+  expect($(".nav-faster")).toBeNull();
+  expect(driven().slice(1)).toEqual(shape.slice(1 - driven().length));
 });

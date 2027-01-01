@@ -1887,7 +1887,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Search failed and no downloaded region can search: the way to one is Offline maps. */
-    private fun searchNeedsRegion(): Boolean = c.offlineSearch.available().isEmpty()
+    private fun searchNeedsRegion(): Boolean = !c.offlineSearch.hasIndex()
 
     /** A spot a plus code names; `town`: the place a short code was found from (web: PlaceInput's `plusCodePlace`). */
     private fun plusCodePlace(code: String, at: LngLat, town: Place? = null) = Place(
@@ -2679,7 +2679,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val near = _ui.value.near
         val location = intent.location
         if (location == null) {
-            val here = if (intent.nearMe) c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) } else null
+            val here = if (intent.nearMe) recentLocationPlace() else null
             openCategory(category, here ?: near, ask, intent.categories.drop(1), intent.nearest)
             return
         }
@@ -2745,7 +2745,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (categories.isNotEmpty()) loadCategory(categories, s.near, center, zoom, fit = true)
     }
 
-    /** The list asked again as it was (after an error). */
+    /** Repeat the search at the same centre and zoom with the current filters. */
     fun retryCategory() {
         val s = _ui.value
         val (center, zoom) = categoryCenter ?: return
@@ -2783,7 +2783,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val at = state.nearbyHours?.at(now())
                     c.geocoder.nearbyPlaces(
                         categories, center, radiusKm, ask?.activeCuisine, ask?.activeFilters.orEmpty(),
-                        hasIndex = c.offlineSearch.available().isNotEmpty(),
+                        hasIndex = c.offlineSearch.hasIndex(),
                         open = at?.let { time -> { p: Place -> p.isOpenAt(time) } },
                     )
                 }
@@ -2806,9 +2806,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         categoryAt = center, categoryParkingCachedOnly = cachedParking)
                 }
                 // (not after the user moved the map meanwhile: their view stays, as the web app)
-                val fitTo = _ui.value.run { categoryFiltered(categoryFilterBase(now())) }
-                if (fit && fitTo.isNotEmpty() && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
-                    _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
+                if (fit && userGestures == gesturesBefore && _ui.value.panel == Panel.CATEGORY) {
+                    val fitTo = _ui.value.run { categoryFiltered(categoryFilterBase(now())) }
+                    if (fitTo.isNotEmpty()) _camera.trySend(CameraCommand.Fit(bboxOf(fitTo.take(12).map { it.lngLat } + center)))
                 }
                 if (!answer.fromPhone) {
                     launch { loadCategoryRatings(found) }
@@ -2832,12 +2832,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Ask again: the radius may change when the user changes or clears the time. */
     fun setNearbyHours(hours: NearbyHours?) {
         _ui.update { it.copy(nearbyHours = hours) }
-        val s = _ui.value
-        val (center, zoom) = categoryCenter ?: return
-        if (s.categories.isEmpty() || s.categoryLoad == Load.ERROR) return
-        // ("searching" over the rows meanwhile, not "none found" for a list of closed ones)
-        _ui.update { it.copy(categoryLoad = Load.LOADING) }
-        loadCategory(s.categories, s.near, center, zoom, fit = true)
+        // Keep the failure, otherwise show loading while searching the new radius.
+        if (_ui.value.categoryLoad != Load.ERROR) retryCategory()
     }
 
     /** A chip of the nearby list's tags (cuisine, vegan …) on or off. */
@@ -3304,14 +3300,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    // ---- exchanging saved places (web: SettingsPanel's DataSettings, TransferImport) ----------
-
     // ---- what the tools draw on the map (map/Sketch.kt), per tool -------------------------------
     private val _sketch = MutableStateFlow<Map<String, List<Sketch>>>(emptyMap())
     val sketch: StateFlow<Map<String, List<Sketch>>> = _sketch.asStateFlow()
 
     /** What `tool` draws ("signals", "measure", "reach"); empty takes it away. */
     fun setSketch(tool: String, items: List<Sketch>) = _sketch.update { if (items.isEmpty()) it - tool else it + (tool to items) }
+
+    // ---- exchanging saved places (web: SettingsPanel's DataSettings, TransferImport) ----------
 
     private val _importOffer = MutableStateFlow<List<SavedPlace>>(emptyList())
 
@@ -3623,9 +3619,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun canDragWaypoints(): Boolean = _ui.value.besideCard.let { it.panel == Panel.DIRECTIONS && it.track == null }
 
     /**
-     * A start, stop or destination pin moved on the map (web: Markers.tsx `dragend` → placeAt):
-     * the trip goes from (or via, or to) the spot right away; the name of the address there, if
-     * one is within 60 m, follows when the search index answers.
+     * Route to the dragged pin immediately (web Markers.tsx `dragend` → `routePin`).
+     * Use the reverse lookup’s label if the result is less than 60 m from the pin.
      */
     fun moveWaypoint(id: String, role: String, to: LngLat): Boolean {
         if (!canDragWaypoints()) return false
@@ -3670,10 +3665,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun swap() {
         val s = _ui.value
         val to = s.to ?: return
-        // "my location" as the destination needs a place: where the device is now
-        val here = c.location.recentFix()?.let { Place(id = "my-location", name = c.strings.myLocation, lngLat = it.lngLat, isMyLocation = true) }
-        // (no position for "my location" to become the destination: the trip stays as it is)
-        val back = s.from ?: here ?: return
+        // Turning "my location" into a destination needs a recent position.
+        val back = s.from ?: recentLocationPlace() ?: return
         _ui.update { it.copy(from = to, to = back, via = it.via.reversed()) }
         loadRoutes()
     }
@@ -4266,16 +4259,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun chooseTour(s: TourSuggestion) {
         val design = _ui.value.tourDesign ?: return
         designJob?.cancel()
+        // The Outing leaves when the Tour was designed to.
+        startHike(s.start.place, s.end.place, s.leave, design.approach, via = listOf(design.goal))
+    }
+
+    private fun startHike(
+        from: Place, to: Place, leave: Long, approach: ApproachMode, via: List<Place> = emptyList(), track: List<LngLat>? = null,
+    ) {
         c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
         _ui.update {
             it.copy(
-                from = s.start.place, via = listOf(design.goal), to = s.end.place,
+                from = from, via = via, to = to, track = track,
                 routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                // the Outing leaves when the Tour was designed to
-                tripTime = s.leave, arriveBy = false,
+                tripTime = leave, arriveBy = false,
                 linkOptions = newHikeOptions, tripOnly = true,
-                outing = OutingSettings(design.approach), tourDesign = null,
-                track = null, meeting = emptyList(), meetingLoad = Load.IDLE,
+                outing = OutingSettings(approach), tourDesign = null,
+                meeting = emptyList(), meetingLoad = Load.IDLE,
             )
         }
         push(Panel.DIRECTIONS)
@@ -4354,19 +4353,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val hikes = _ui.value.hikes ?: return
         hikesJob?.cancel()
         val (from, to, track) = stageTrip(stage)
-        c.settings.update { it.copy(mode = TravelMode.WALK, transit = false) }
-        _ui.update {
-            it.copy(
-                from = from, via = emptyList(), to = to, track = track,
-                routes = emptyList(), selectedRoute = 0, incidents = emptyList(), transitSearch = null, itinerary = null,
-                tripTime = hikes.timeMs, arriveBy = false,
-                linkOptions = newHikeOptions, tripOnly = true,
-                outing = OutingSettings(ApproachMode.TRANSIT), tourDesign = null,
-                meeting = emptyList(), meetingLoad = Load.IDLE,
-            )
-        }
-        push(Panel.DIRECTIONS)
-        loadRoutes()
+        startHike(from, to, hikes.timeMs, ApproachMode.TRANSIT, track = track)
     }
 
     // (after the fields above) the Outing is planned again when its Tour, its time or how it goes changes
@@ -5697,6 +5684,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
+
+    fun backToOldRoute() {
+        c.navigation.backToOldRoute()
+    }
 
     /** The dialog owns these requests. Closing it cancels them without touching the planner. */
     suspend fun findStops(trip: NavState, query: String, server: String): List<AlongPlace> =

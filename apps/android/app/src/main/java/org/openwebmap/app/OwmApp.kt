@@ -219,7 +219,7 @@ class AppContainer(
     val searchHttp = SearchHttp(
         http,
         engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
-        hasIndex = { offlineSearch.available().isNotEmpty() },
+        hasIndex = offlineSearch::hasIndex,
         areaSearch = AreaSearch({ routeAreas.areas.value.map { it.region } }, routeAreas::mapFile),
         connected = { connectivity.online.value },
         offlineFirst = { offlineActive },
@@ -317,7 +317,7 @@ class AppContainer(
         val phoneSearch = SearchHttp(
             org.openwebmap.app.core.timeline.PhoneOnly,
             engine = OfflineGeocoder(offlineSearch).let { g -> SearchEngine(g::answer) },
-            hasIndex = { offlineSearch.available().isNotEmpty() },
+            hasIndex = offlineSearch::hasIndex,
             offlineFirst = { true },
             phoneContext = SearchHttp.spareThread,
         )

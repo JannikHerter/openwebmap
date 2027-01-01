@@ -948,6 +948,7 @@ private fun BoxScope.TripOverlay(
         onToggleCamera = vm::toggleNavCamera,
         onVoiceMode = vm::setVoiceMode,
         onStop = vm::stopNavigation,
+        onBackToOldRoute = vm::backToOldRoute,
         onSearch = { searching = true },
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
@@ -1088,7 +1089,7 @@ private fun MapEffects(
     val transitLegs = when {
         navigating -> emptyList()
         // an Outing's ways there and back, drawn as the legs of a connection (web: OutingCard's lines)
-        ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { ui.outingPlan?.let(::outingLegs).orEmpty() }
+        ui.outingPlan != null && !prefs.transit -> remember(ui.outingPlan) { outingLegs(ui.outingPlan) }
         else -> (ui.itinerary ?: ui.defaultTrip)?.legs.orEmpty()
     }
     LaunchedEffect(c, transitLegs) { c.setTransit(transitLegs) }

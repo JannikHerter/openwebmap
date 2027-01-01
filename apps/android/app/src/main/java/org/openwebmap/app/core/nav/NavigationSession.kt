@@ -89,8 +89,8 @@ private const val CLOSURES_AROUND_REFRESH_MS = 600_000L
 private const val FASTER_CHECK_MS = 180_000L
 private const val FASTER_CHECK_SIMULATED_MS = 20_000L
 
-/** How long "Faster route found" stays on the screen. */
-private const val FASTER_NOTICE_MS = 15_000L
+/** How long "Faster route found" stays on the screen: time to read it and to go back. */
+private const val FASTER_NOTICE_MS = 30_000L
 
 /** The lanes of the next maneuver are shown from this far before it (web: Navigation.tsx). */
 private const val LANES_SHOWN_M = 2_000.0
@@ -208,6 +208,8 @@ data class NavState(
     /** The nearest traffic report ahead on the route. */
     val ahead: EventAhead? = null,
     val notice: NavNotice? = null,
+    /** The route the faster one took the place of, as long as the notice of it is shown. */
+    val oldRoute: OldRoute? = null,
     /** Busy stretches of the route now, for colouring its line. */
     val congestion: List<CongestionSpan> = emptyList(),
     val simulated: Boolean = false,
@@ -230,6 +232,15 @@ data class NavState(
     internal val guidance: Route get() = route.copy(maneuvers = maneuvers)
 
     private val drivingS: Double get() = progress?.remainingS ?: route.timeS
+
+    /** What is left of the old route, while the car can simply stay on it: see `backToOldRoute`. */
+    val wayBack: Route? by lazy {
+        val p = progress?.takeIf { it.onRoute && !arrived && status == RouteStatus.READY && gps == null }
+        if (oldRoute == null || p == null) null
+        else wayBack(oldRoute, route, p.snap.alongM, p.remainingS, stopsBehind, fix?.speedMps)
+    }
+
+    internal val stopsBehind: Int get() = max(0, waypoints.size - 2) - stopsAhead
 
     private val electric: Boolean get() = route.mode.motorised && options.electric
 
@@ -657,7 +668,7 @@ class NavigationSession(
         reachedStops = answer.reached
         s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops - reachedBefore)))
         if (DriveEvent.Arrived in answer.events) {
-            s = s.copy(arrived = true, ahead = null, notice = null)
+            s = s.copy(arrived = true, ahead = null, notice = null, oldRoute = null)
             routeJob?.cancel()
             rerouteJob?.cancel()
         }
@@ -868,6 +879,9 @@ class NavigationSession(
             tunnels = emptyList(),
             lanes = null,
             congestion = emptyList(),
+            // of the route before
+            notice = s.notice.takeUnless { it is NavNotice.Faster },
+            oldRoute = null,
         )
         _state.value = next
         // where we are on the new route, without waiting for the next fix
@@ -896,7 +910,8 @@ class NavigationSession(
             val rules = rules ?: return
             val wants = rules.wantsOther(onPhone = !online)
             if (wants == OtherWay.NO) continue
-            val rest = tripFrom(here(p.snap.point), s.waypoints, reachedStops)
+            val reachedAsked = reachedStops
+            val rest = tripFrom(here(p.snap.point), s.waypoints, reachedAsked)
             if (rest.size < 2) continue
             val remainingShape = listOf(p.snap.point) + route.shape.drop(p.snap.index + 1)
             if (remainingShape.size < 2) continue
@@ -958,7 +973,8 @@ class NavigationSession(
             // the way just looked up, as it is: asking again could bring another one.
             // This ends this job (takeRoute starts the checks for the new route).
             takeRoute(candidate, rest)
-            showNotice(notice)
+            // (one that is closed ahead is none to go back to)
+            showNotice(notice, (notice as? NavNotice.Faster)?.let { OldRoute(route, s.waypoints, reachedAsked, p.snap.alongM, it.savingS) })
             say(
                 if (notice is NavNotice.Faster) strings.fasterRouteSpoken(Math.round(notice.savingS / 60).toInt())
                 else if (verdict == Verdict.RoundClosure(road = true)) strings.closedAheadSpoken
@@ -970,15 +986,35 @@ class NavigationSession(
         }
     }
 
-    private fun showNotice(notice: NavNotice) {
-        _state.update { it?.copy(notice = notice) }
+    /**
+     * The driver wants the route from before the faster one: its rest is taken as any other route.
+     * It counts as the driver's own choice, slower by what the switch had saved, so the same
+     * faster way isn't taken again at the next look. False once the two have parted.
+     */
+    fun backToOldRoute(): Boolean {
+        val s = _state.value ?: return false
+        val old = s.oldRoute ?: return false
+        val rest = s.wayBack ?: return false
+        val here = here(s.progress!!.snap.point)
+        noticeJob?.cancel()
+        queueTurns = false
+        takeRoute(rest, tripFrom(here, old.waypoints, old.reached + s.stopsBehind))
+        chosenGapS = old.savingS
+        choseAlternative = true
+        // (also cuts "taking a faster route" short)
+        say(strings.backToOldRoute, alert = true)
+        return true
+    }
+
+    private fun showNotice(notice: NavNotice, oldRoute: OldRoute?) {
+        _state.update { it?.copy(notice = notice, oldRoute = oldRoute) }
         queueTurns = true
         noticeJob?.cancel()
         noticeJob = scope.launch {
             delay(NOTICE_SPEECH_MS)
             queueTurns = false
             delay(FASTER_NOTICE_MS - NOTICE_SPEECH_MS)
-            _state.update { it?.copy(notice = null) }
+            _state.update { it?.copy(notice = null, oldRoute = null) }
         }
     }
 

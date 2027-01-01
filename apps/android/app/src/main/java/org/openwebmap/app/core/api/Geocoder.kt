@@ -605,7 +605,7 @@ fun mergeResults(
     val nativeHit = native.firstOrNull { name(it) == q && wellKnown(it) }
     val next = brand.firstOrNull() ?: ranked.firstOrNull()?.takeIf(::hasWord)
     val nextAround = next != null && !isStreet(next) && around(next)
-    fun givesWay(p: Place) = nextAround && p.id != next?.id && p.id != nativeHit?.id &&
+    fun givesWay(p: Place) = nextAround && p.id != next.id && p.id != nativeHit?.id &&
         p.category?.substringBefore('=') !in GEOGRAPHIC
     fun localWord(p: Place) = nearWord || (firstAround >= 0 && q in name(p) && (!hasWord(p) || givesWay(p)))
     val shown = nativeHit?.let { hit -> (global + biased).firstOrNull { it.id == hit.id } }

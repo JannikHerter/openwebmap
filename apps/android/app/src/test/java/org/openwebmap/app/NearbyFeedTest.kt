@@ -28,7 +28,12 @@ class NearbyFeedTest : ViewModelTestBase() {
         http.on("/api/search/reverse") { ok(File("src/androidTest/assets/fixtures/nearby-fuel.json").readText()) }
         http.on(feed) {
             gate.await()
-            ok("""{"stations":[{"id":"mtsk:new","name":"Near","lngLat":[6.9588,50.941],"prices":{"e10":1.719}}]}""")
+            ok(
+                """{"stations":[
+                    {"id":"mtsk:new","name":"Near","lngLat":[6.9588,50.941],"prices":{"e10":1.719}},
+                    {"id":"mtsk:total","name":"Total","lngLat":[6.9621,50.9314],"prices":{"e10":1.689}}
+                ]}""",
+            )
         }
         vm.viewModelScope.launch { vm.camera.collect { moves += it } }
         idle()
@@ -116,7 +121,7 @@ class NearbyFeedTest : ViewModelTestBase() {
     @Test
     fun `a station opened before prices arrive waits for the area response`() {
         val gate = openList()
-        val place = vm.ui.value.categoryPlaces.first()
+        val place = vm.ui.value.categoryPlaces.single { it.name == "Total" }
         vm.showPlace(place)
         val prices = vm.viewModelScope.launch { vm.refreshLive(place) }
         idle()
@@ -126,7 +131,9 @@ class NearbyFeedTest : ViewModelTestBase() {
         idle()
         assertTrue(prices.isCompleted && !prices.isCancelled)
         assertEquals(1, http.to(feed).size)
-        assertTrue(vm.ui.value.placeExtras.live != null)
+        val fuel = checkNotNull(vm.ui.value.placeExtras.live.fuel)
+        assertEquals("mtsk:total", fuel.id)
+        assertEquals(1.689, fuel.prices.getValue("e10"), 0.0)
     }
 
     @Test

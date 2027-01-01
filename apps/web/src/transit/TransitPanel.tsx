@@ -1,4 +1,3 @@
-import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import {
   Fragment,
@@ -28,7 +27,7 @@ import {
   sameDay,
 } from "../lib/format.ts";
 import { TooManyRequests } from "../lib/http.ts";
-import { language, t, tn } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
@@ -42,7 +41,6 @@ import {
   useDispatch,
 } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal, SheetExpanded } from "../ui/layout.ts";
 import { loadChances } from "./chances.ts";
 import { FollowTrip } from "./FollowTrip.tsx";
@@ -53,6 +51,7 @@ import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
 import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
   directRentals,
+  firstTransit,
   TransitError,
   type TransitItinerary,
   type TransitLeg,
@@ -62,25 +61,12 @@ import {
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { askPage, cursorsOf, pagedTrip, sharedPage } from "./pages.ts";
 import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
-import { sharingCredits, transitCredits } from "./sources.ts";
-import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import { sharingCredits } from "./sources.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LegChips, LineChip, LocalTimesNote, rentalIcon, trackLabel } from "./TransitLabels.tsx";
+import { type Clock, fromLocalInput, minutesBetween, roundedNow, toLocalInput } from "./time.ts";
 import "./paging.css";
 import "./sharing.css";
-
-export const VEHICLE_ICON: Record<VehicleKind, string> = {
-  train: "train",
-  subway: "subway",
-  tram: "tram",
-  bus: "bus",
-  ferry: "ferry",
-  plane: "plane",
-  cable: "cable",
-};
-
-/** "Pl. 4" for trains and metros, "Stop 3" for bus and tram bays (a bare "3" reads as a count). */
-export function trackLabel(track: string, vehicle: VehicleKind | undefined): string {
-  return t(vehicle === "train" || vehicle === "subway" ? "platform" : "stopPosition", { track });
-}
 
 type When = "now" | "depart" | "arrive";
 
@@ -107,7 +93,7 @@ export function TransitModes() {
                 dispatch({ type: "setPreferredModes", modes });
               }}
             >
-              <Icon name={VEHICLE_ICON[mode]} size={16} />
+              <Icon name={mode} size={16} />
               {t(label)}
             </button>
           );
@@ -219,12 +205,6 @@ export function TransitDateTime() {
   );
 }
 
-/** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
-export function roundedNow(): number {
-  const step = 5 * 60_000;
-  return Math.ceil(Date.now() / step) * step;
-}
-
 /** Departure/arrival time, coloured when realtime data says on time / late. */
 export function RtTime({
   ms,
@@ -257,90 +237,6 @@ export function RtTime({
   );
 }
 
-export function LineChip({
-  leg,
-}: {
-  leg: Pick<TransitLeg, "vehicle" | "line" | "color" | "textColor">;
-}) {
-  const label = leg.line ?? "";
-  return (
-    <span
-      className="line-chip"
-      style={{ background: leg.color, color: leg.textColor, borderColor: leg.color }}
-    >
-      <Icon name={VEHICLE_ICON[leg.vehicle ?? "train"]} size={14} />
-      {label ? <span>{label}</span> : null}
-    </span>
-  );
-}
-
-/** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
-export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
-  const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
-  const onFoot = itinerary.legs.length === 1;
-  // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
-  // S 41") shown once: it is one ride for the passenger
-  const legs = itinerary.legs
-    .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
-    .filter(
-      (l, i, all) =>
-        !(
-          l.kind === "transit" &&
-          all[i - 1]?.kind === "transit" &&
-          all[i - 1]?.line === l.line &&
-          all[i - 1]?.end === l.start
-        ),
-    );
-  // read out as words ("walk 4 min, line RE 1, line S 6"), not as the chips' bare numbers
-  const spoken = legs
-    .map((l) => {
-      const min = Math.round(l.durationS / 60);
-      if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
-      return t(
-        l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
-        { min },
-      );
-    })
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <>
-      <span className="visually-hidden">{spoken}</span>
-      <span className="leg-chips" aria-hidden>
-        {legs.map((l, i) => (
-          <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
-            {i > 0 ? (
-              <span className="leg-sep" aria-hidden>
-                ›
-              </span>
-            ) : null}
-            {l.kind === "transit" ? (
-              <LineChip leg={l} />
-            ) : (
-              <span
-                className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
-                title={
-                  l.kind === "rental"
-                    ? (l.rental?.system ?? "")
-                    : l.kind === "car"
-                      ? t("car")
-                      : t("walk")
-                }
-              >
-                <Icon
-                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
-                  size={14}
-                />
-                <span>{Math.round(l.durationS / 60)}</span>
-              </span>
-            )}
-          </Fragment>
-        ))}
-      </span>
-    </>
-  );
-}
-
 /** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.rs says how far each goes). */
 function fareLabel(fare: Fare): string {
   if (fare.kind === "free") return t("fareFree");
@@ -355,10 +251,6 @@ function fareNote(fare: Fare): string {
   if (fare.kind === "deutschlandticket") return t("fareDeutschlandticketNote");
   if (fare.kind === "single") return t("fareSingleNote", { ticket: fare.ticket });
   return t("fareEstimateNote");
-}
-
-function firstTransit(it: TransitItinerary): TransitLeg | undefined {
-  return it.legs.find((l) => l.kind === "transit");
 }
 
 /** That a bus only comes for who has booked it. */
@@ -658,9 +550,6 @@ function ItineraryOption({
 }
 
 type ZoneAt = ReturnType<typeof useZoneAt>;
-/** A moment on the clock of its place. */
-export type Clock = [at: number, timeZone: string];
-
 /** When a trip starts and ends, each on the clock there. */
 export function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
   const from = legs[0]?.from.lngLat;
@@ -669,13 +558,6 @@ export function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): 
     [start, from ? zoneAt(from) : REGION_TIME_ZONE],
     [end, to ? zoneAt(to) : REGION_TIME_ZONE],
   ];
-}
-
-/** Says so under times that aren't the device's (a timetable has each stop's own). */
-export function LocalTimesNote({ times }: { times: Clock[] }) {
-  return times.some(([at, zone]) => isElsewhere(at, zone)) ? (
-    <p className="muted small">{t("localTimes")}</p>
-  ) : null;
 }
 
 /** Keep overnight departures and later pages distinguishable from the selected day. */
@@ -930,12 +812,6 @@ function TransitLegView({ leg, found }: { leg: TransitLeg; found: TransitLeg }) 
   );
 }
 
-function rentalIcon(leg: TransitLeg) {
-  const type = leg.rental?.formFactor;
-  if (type === "CAR") return "car";
-  return type?.startsWith("SCOOTER") || type === "MOPED" ? "scooter" : "bike";
-}
-
 function rentalLabel(leg: TransitLeg) {
   const system = leg.rental?.system ?? "";
   const kind = rentalIcon(leg);
@@ -1172,75 +1048,6 @@ export function ItineraryDetails({
         />
       ) : null}
     </>
-  );
-}
-
-function Credits({ credits }: { credits: Credit[] }) {
-  return credits.map((c, i) => (
-    <Fragment key={`${c.name} ${c.licence}`}>
-      {i > 0 ? " · " : ""}
-      {c.url ? (
-        <a href={c.url} target="_blank" rel="noopener noreferrer">
-          {c.name}
-        </a>
-      ) : (
-        c.name
-      )}
-      {c.licence ? (
-        <>
-          {" "}
-          (<LicensedText text={c.licence} />)
-        </>
-      ) : null}
-    </Fragment>
-  ));
-}
-
-const MOTIS = {
-  name: "MOTIS",
-  licence: "MIT",
-  url: "https://github.com/motis-project/motis",
-};
-
-/** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
-export function TransitAttribution({
-  sharing = [],
-  timetable = true,
-}: {
-  sharing?: Credit[];
-  timetable?: boolean;
-}) {
-  const credits = transitCredits();
-  return (
-    <p className="transit-attribution muted">
-      {timetable ? (
-        <>
-          {t("timetableData")} <Credits credits={credits.timetables} />
-          {credits.timetables.length ? " · " : null}
-          {credits.page ? (
-            <>
-              <a href={`${credits.page}?lang=${language}`} target="_blank" rel="noopener">
-                {t("timetablePublishers")}
-              </a>
-              {" · "}
-            </>
-          ) : null}
-          <Credits credits={[MOTIS]} />
-          {credits.realtime.length ? (
-            <>
-              <br />
-              {t("realtimeData")} <Credits credits={credits.realtime} />
-            </>
-          ) : null}
-        </>
-      ) : null}
-      {sharing.length ? (
-        <>
-          {timetable ? <br /> : null}
-          {t("sharingData")} <Credits credits={sharing} />
-        </>
-      ) : null}
-    </p>
   );
 }
 

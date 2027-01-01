@@ -61,7 +61,9 @@ import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.nav.GpsProblem
+import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.OldRoute
 import org.openwebmap.app.core.nav.Progress
 import org.openwebmap.app.core.nav.RouteStatus
 import org.openwebmap.app.core.nav.VoiceMode
@@ -141,6 +143,8 @@ class NavigationBannerTest {
         )
     }
 
+    private var wentBack = 0
+
     private fun show(card: @Composable (Modifier) -> Unit = {}, arrival: @Composable () -> Unit = {}) = compose.setContent {
         OwmTheme(ThemeChoice.LIGHT) {
             CompositionLocalProvider(LocalDistanceUnits provides units) {
@@ -157,6 +161,7 @@ class NavigationBannerTest {
                         onStop = {},
                         onTopHeight = {},
                         onBottomHeight = {},
+                        onBackToOldRoute = { wentBack++ },
                         card = card,
                         arrival = arrival,
                     )
@@ -178,6 +183,22 @@ class NavigationBannerTest {
             assertEquals(choice, state.voiceMode)
             compose.onNodeWithTag("navInstruction").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun theFasterRouteCanBeTurnedDownWhileTheOldOneIsStillAhead() {
+        val notice = NavNotice.Faster(savingS = 360.0)
+        val along = driving.progress!!.snap.alongM
+        // the same line: the two haven't parted yet
+        val old = OldRoute(route, driving.waypoints, reached = 0, alongM = 0.0, savingS = 360.0)
+        state = driving.copy(notice = notice, oldRoute = old)
+        show()
+        compose.onNodeWithTag("navBackToOldRoute").assertIsDisplayed().performTouchInput { click() }
+        assertEquals(1, wentBack)
+        compose.onNodeWithTag("navBanner").keepPicture("NavigationBannerTest/back-to-old-route")
+        // another place along the old one: not the road the car is on
+        state = driving.copy(notice = notice, oldRoute = OldRoute(route, driving.waypoints, reached = 0, alongM = along + 500, savingS = 360.0))
+        compose.onNodeWithTag("navBackToOldRoute").assertDoesNotExist()
     }
 
     @Test
@@ -272,7 +293,7 @@ class NavigationBannerTest {
         assertEquals(0, shown("navGps"))
 
         // a good position beside the route (the start of a trip in a car park): where to go
-        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress!!.snap.copy(distanceM = 80.0)))
+        state = driving.copy(progress = driving.progress!!.copy(snap = driving.progress.snap.copy(distanceM = 80.0)))
         compose.waitForIdle()
         assertEquals(1, shown("navToRoute"))
         assertEquals(0, shown("navDistance") + shown("navInstruction") + shown("navLastTurn"))

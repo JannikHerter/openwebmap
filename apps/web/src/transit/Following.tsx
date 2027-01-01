@@ -32,16 +32,15 @@ import {
   type TransitLeg,
 } from "./motis.ts";
 import { sharingCredits } from "./sources.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LineChip, trackLabel } from "./TransitLabels.tsx";
 import {
   BookingNote,
   endsOf,
   ItineraryDetails,
   journeyTime,
-  LineChip,
   RtTime,
-  TransitAttribution,
   TripRides,
-  trackLabel,
   WalkWarnings,
 } from "./TransitPanel.tsx";
 import "./following.css";

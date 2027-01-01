@@ -103,6 +103,10 @@ class OfflineStoreTest {
     /** What was still there of the region's routing files each time the store said "files removed". */
     private val removals = ArrayList<List<String>>()
 
+    private fun TestScope.serverStore(server: () -> String) = OfflineStore(
+        context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext, serverOf = server,
+    )
+
     private fun TestScope.store(downloadContext: () -> CoroutineContext? = { EmptyCoroutineContext }) = OfflineStore(
         context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir,
         // on the test's clock, like everything else
@@ -742,9 +746,7 @@ class OfflineStoreTest {
     @Test
     fun `another server's list is not taken for this server's`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         // server one has the new build, and a download of it was begun
         serveRebuilt()
         http.on("/tiles/offline/regions.json") {
@@ -763,9 +765,7 @@ class OfflineStoreTest {
     @Test
     fun `what was begun from one server stays while another is set`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         // begun from server one
         files.cutAfter = 3
         store.start(koeln)
@@ -795,9 +795,7 @@ class OfflineStoreTest {
     @Test
     fun `what was begun of a build goes on under another address of its server`() = runTest {
         var server = "http://192.168.1.2:8080"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -838,9 +836,7 @@ class OfflineStoreTest {
     @Test
     fun `a retry on another server whose list can't be read leaves the first server's begun download`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -865,9 +861,7 @@ class OfflineStoreTest {
     @Test
     fun `what was begun under another address of the server is its once its list names the build`() = runTest {
         var server = "http://192.168.1.2:8080"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -891,9 +885,7 @@ class OfflineStoreTest {
     @Test
     fun `a server changed while the list is on its way takes nothing of the old server`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         val answer = CompletableDeferred<String>()
         http.on("/tiles/offline/regions.json") { ok(answer.await()) }
         store.startNewest(koeln)
@@ -910,9 +902,7 @@ class OfflineStoreTest {
     @Test
     fun `a download tapped on one server touches nothing of the next one set`() = runTest {
         var server = "http://two"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         // begun from server two: the new build
         serveRebuilt()
         files.cutAfter = 3
@@ -938,9 +928,7 @@ class OfflineStoreTest {
 
     @Test
     fun `each file is asked for from the server of the tap`() = runTest {
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { "http://one" }
+        val store = serverStore { "http://one" }
         store.start(koeln)
         advanceUntilIdle()
         assertEquals(listOf<String?>("http://one", "http://one"), files.servers)
@@ -949,9 +937,7 @@ class OfflineStoreTest {
     @Test
     fun `a server changed between the two files makes no region of both`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.onArrived = { path -> if (path.endsWith(".pmtiles")) server = "http://two" }
         store.start(koeln)
         advanceUntilIdle()
@@ -963,9 +949,7 @@ class OfflineStoreTest {
     @Test
     fun `begun downloads of another server are not listed while this one is set`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -988,9 +972,7 @@ class OfflineStoreTest {
     @Test
     fun `throwing away one server's begun download leaves the other server's`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -1020,9 +1002,7 @@ class OfflineStoreTest {
     @Test
     fun `deleting an installed region leaves another server's begun download of it`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         store.start(koeln)
         advanceUntilIdle()
         // another build of Köln begun from server two
@@ -1045,9 +1025,7 @@ class OfflineStoreTest {
     @Test
     fun `another server's begun download thrown away while a list notes it as this one's is gone`() = runTest {
         var server = "http://192.168.1.2:8080"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -1071,9 +1049,7 @@ class OfflineStoreTest {
     @Test
     fun `a discard tapped before the server changed throws away the parts its row showed`() = runTest {
         var server = "http://one"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         files.cutAfter = 3
         store.start(koeln)
         advanceUntilIdle()
@@ -1109,9 +1085,7 @@ class OfflineStoreTest {
     @Test
     fun `the same build listed by the same server under another address is not downloaded again`() = runTest {
         var server = "http://192.168.1.2:8080"
-        val store = OfflineStore(
-            context, http, files, TestScope(StandardTestDispatcher(testScheduler)), dir, io = EmptyCoroutineContext,
-        ) { server }
+        val store = serverStore { server }
         store.start(koeln)
         advanceUntilIdle()
         val asked = files.asked.size

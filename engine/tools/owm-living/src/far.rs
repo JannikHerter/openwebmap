@@ -12,6 +12,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::ops::RangeInclusive;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Mutex, PoisonError};
 
 use crate::blocks::{Strings, broken, columns, pack, unpack};
 use crate::bytes::{Reader, Writer};
@@ -25,6 +27,7 @@ use crate::model::{Kind, ObjId};
 use crate::schema::Context;
 use crate::sorter::Sorter;
 use crate::store::Store;
+use crate::threads;
 use crate::tile::{NARROW_BUFFER, buffer_at, pixels};
 
 /// The last zoom of each set, and the level of its cells: four to a tile of that zoom. Larger ones pack a little
@@ -130,64 +133,89 @@ fn block(band: usize, drawing: &Drawing) -> Option<Key> {
 pub fn build(store: &mut Store, context: Context, memory: usize) -> io::Result<()> {
     let mut cells: BTreeSet<u64> = store.kv.numbers(Section::Objects, 0, u64::MAX).into_iter().collect();
     cells.extend(store.kv.numbers(Section::CellRelations, 0, u64::MAX));
-    // parts of blocks, as many times as the memory was full: by block, then in turn
-    let mut parts = Sorter::new(store.kv.dir(), memory / 2);
-    let mut blocks: BTreeMap<Key, Entries> = BTreeMap::new();
-    let (mut corners, mut turn) = (0, 0);
-    let mut reader = draw::Reader::new(store, context);
-    for cell in cells {
-        let listing = reader.listing(Cell(cell))?;
-        for item in &listing.items {
-            for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
-                for band in 0..=APART {
-                    let Some(drawing) = kept(item.id, drawing, band) else { continue };
-                    if let Some(key) = block(band, &drawing) {
-                        corners += 1 + draw::corners(&drawing.form);
-                        blocks.entry(key).or_default().insert((item.id, n as u32), Rc::new(drawing));
+    let cells: Vec<u64> = cells.into_iter().collect();
+    let shares: Vec<_> = cells.chunks((cells.len() / 1000).clamp(1, 1000)).collect();
+    let threads = threads::count();
+    // parts of blocks, as many times as the memory was full: by block, then in turn. A block is the same whatever
+    // its parts are, so it doesn't matter which thread is faster
+    let parts = Mutex::new(Sorter::new(store.kv.dir(), memory / 2));
+    let turn = AtomicU64::new(0);
+    let put_away = |blocks: &mut BTreeMap<Key, Entries>| -> io::Result<()> {
+        let turn = turn.fetch_add(1, Relaxed);
+        for ((_, number), entries) in std::mem::take(blocks) {
+            let data = encode(&entries)?;
+            parts.lock().unwrap_or_else(PoisonError::into_inner).push((number, turn), &data)?;
+        }
+        Ok(())
+    };
+    threads::share(shares.len(), |next| {
+        let mut blocks: BTreeMap<Key, Entries> = BTreeMap::new();
+        let mut corners = 0;
+        let mut reader = draw::Reader::new(store, context);
+        while let Some(share) = next() {
+            for cell in shares[share] {
+                let listing = reader.listing(Cell(*cell))?;
+                for item in &listing.items {
+                    for (n, drawing) in reader.item_drawings(&listing, item)?.iter().enumerate() {
+                        for band in 0..=APART {
+                            let Some(drawing) = kept(item.id, drawing, band) else { continue };
+                            if let Some(key) = block(band, &drawing) {
+                                corners += 1 + draw::corners(&drawing.form);
+                                blocks.entry(key).or_default().insert((item.id, n as u32), Rc::new(drawing));
+                            }
+                        }
                     }
+                }
+                if corners * size_of::<World>() > memory / 8 / threads {
+                    put_away(&mut blocks)?;
+                    corners = 0;
                 }
             }
         }
-        if corners * size_of::<World>() > memory / 8 {
-            put_away(&mut blocks, &mut parts, turn)?;
-            (corners, turn) = (0, turn + 1);
-        }
-    }
-    put_away(&mut blocks, &mut parts, turn)?;
-    drop(reader);
-    let mut open: (u64, Vec<Vec<u8>>) = Default::default();
-    for part in parts.sorted()? {
+        put_away(&mut blocks)
+    })?;
+    // some blocks at a time, each with its parts
+    let mut open: Vec<(u64, Vec<Vec<u8>>)> = Vec::new();
+    let mut size = 0;
+    for part in parts.into_inner().unwrap_or_else(PoisonError::into_inner).sorted()? {
         let ((number, _), data) = part?;
-        if number != open.0 {
-            put_together(store, &open)?;
-            store.kv.relieve(memory / 4)?;
-            open = (number, Vec::new());
+        if open.last().is_none_or(|last| last.0 != number) {
+            if size > memory / 32 {
+                put_together(store, &std::mem::take(&mut open))?;
+                store.kv.relieve(memory / 4)?;
+                size = 0;
+            }
+            open.push((number, Vec::new()));
         }
-        open.1.push(data);
+        size += data.len();
+        if let Some(last) = open.last_mut() {
+            last.1.push(data);
+        }
     }
     put_together(store, &open)
 }
 
-fn put_away(blocks: &mut BTreeMap<Key, Entries>, parts: &mut Sorter, turn: u64) -> io::Result<()> {
-    for ((_, number), entries) in std::mem::take(blocks) {
-        parts.push((number, turn), &encode(&entries)?)?;
-    }
-    Ok(())
-}
-
-fn put_together(store: &mut Store, (number, parts): &(u64, Vec<Vec<u8>>)) -> io::Result<()> {
-    let data = match &parts[..] {
-        [] => return Ok(()),
-        [all] => all.clone(),
+fn put_together(store: &mut Store, blocks: &[(u64, Vec<Vec<u8>>)]) -> io::Result<()> {
+    let one = |parts: &[Vec<u8>]| match parts {
+        [all] => Ok(all.clone()),
         parts => {
             let mut entries = Entries::new();
             for part in parts {
                 entries.extend(decode(part)?);
             }
-            encode(&entries)?
+            encode(&entries)
         }
     };
-    store.kv.put((Section::Far, *number), data)?;
+    let done = threads::share(blocks.len(), |next| {
+        let mut done = Vec::new();
+        while let Some(n) = next() {
+            done.push((blocks[n].0, one(&blocks[n].1)?));
+        }
+        Ok(done)
+    })?;
+    for (number, data) in done.into_iter().flatten() {
+        store.kv.put((Section::Far, number), data)?;
+    }
     Ok(())
 }
 

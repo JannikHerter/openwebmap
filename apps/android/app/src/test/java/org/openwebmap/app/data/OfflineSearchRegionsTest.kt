@@ -1,9 +1,10 @@
 package org.openwebmap.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.core.geo.LngLat
@@ -38,11 +39,7 @@ class OfflineSearchRegionsTest {
             engines.single()
         }
         // done: now it is closed, and nothing is searched any more
-        try {
-            search(engine)
-            fail("searched a closed index")
-        } catch (_: IllegalStateException) {
-        }
+        assertThrows("searched a closed index", IllegalStateException::class.java) { search(engine) }
         assertEquals(0, regions.use { it.size })
         assertEquals(emptyList<OfflineRegion>(), regions.available())
     }
@@ -59,8 +56,10 @@ class OfflineSearchRegionsTest {
         assertEquals(listOf(region), damaged)
         // not on every keystroke
         assertEquals(emptyList<OfflineRegion>(), regions.available())
+        assertFalse(regions.hasIndex())
         now += 60_000
         assertEquals(listOf(region), regions.available())
+        assertTrue(regions.hasIndex())
         // replaced by a good file: opened at once
         now += 1000
         assertEquals(0, regions.use { it.size })
