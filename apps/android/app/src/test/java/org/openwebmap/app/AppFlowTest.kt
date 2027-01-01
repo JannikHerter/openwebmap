@@ -6255,6 +6255,11 @@ open class AppFlowTest : AppTest() {
 
     @Test
     fun theTrafficPanelSaysWhereTheDataComesFrom() {
+        fakeHttp().changeTrafficSources = {
+            val response = org.json.JSONObject(it)
+            response.getJSONArray("sources").getJSONObject(0).put("lastError", "HTTP 500")
+            response.toString()
+        }
         launch()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
         compose.onNodeWithTag("trafficSources").performClick()
@@ -6262,6 +6267,10 @@ open class AppFlowTest : AppTest() {
         waitForTag("liveRouting")
         waitForText(app.getString(R.string.srcAutobahn))
         assertEquals(0, shown("sourcesError"))
+        val diagnostic = app.getString(R.string.sourceError, "HTTP 500")
+        compose.onNodeWithText(diagnostic).assertDoesNotExist()
+        tap(hasText(app.getString(R.string.sourceUpdateFailed)))
+        scrollToInSheet(hasText(diagnostic))
         pressBack()
         waitForTag("root")
         assertEquals(0, shown("trafficPanel"))

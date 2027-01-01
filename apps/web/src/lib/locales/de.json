@@ -603,6 +603,7 @@
   "notUpdated": "Noch keine Daten",
   "items": "{n} Meldungen",
   "matched": "{n} im Straßennetz zugeordnet",
+  "sourceUpdateFailed": "Letzte Aktualisierung fehlgeschlagen",
   "sourceError": "Fehler: {error}",
   "liveRouting": "{n} Straßenabschnitte mit Live-Geschwindigkeiten fließen in die Routenplanung ein ({closed} gesperrt)",
   "reportedBy": "Quelle: {source}",

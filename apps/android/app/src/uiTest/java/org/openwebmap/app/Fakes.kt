@@ -135,6 +135,9 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var changeBoard: (String) -> String = { it }
 
+    @Volatile
+    var changeTrafficSources: (String) -> String = { it }
+
     /** A station whose local stops are closer to its pin than its trains. */
     @Volatile
     var localBoard: String? = null
@@ -257,7 +260,7 @@ class FakeHttp(private val context: Context) : Http {
                     ?: return HttpResponse(404, "")
             }
             path.startsWith("/api/traffic/v1/events") -> empty
-            path == "/api/traffic/v1/sources" -> fixture("traffic-sources.json")
+            path == "/api/traffic/v1/sources" -> changeTrafficSources(fixture("traffic-sources.json"))
             path.startsWith("/api/places/v1/live/") ->
                 liveShared?.let { """{"iv":"${it.iv}","data":"${it.data}"}""" } ?: return HttpResponse(404, "")
             path == "/api/transit/v6/plan" && ("directModes" to "RENTAL") in query -> fixture("direct-rentals.json")

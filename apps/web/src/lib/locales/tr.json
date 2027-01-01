@@ -603,6 +603,7 @@
   "notUpdated": "Henüz veri yok",
   "items": "{n} bildirim",
   "matched": "Yol ağında {n}",
+  "sourceUpdateFailed": "Son güncelleme başarısız oldu",
   "sourceError": "Hata: {error}",
   "liveRouting": "Canlı hızlara sahip {n} yol kesimi güzergâh hesaplamasında kullanılıyor ({closed} kapalı)",
   "reportedBy": "Kaynak: {source}",

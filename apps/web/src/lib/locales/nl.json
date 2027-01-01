@@ -603,6 +603,7 @@
   "notUpdated": "Nog geen gegevens",
   "items": "{n} meldingen",
   "matched": "{n} op het wegennet geplaatst",
+  "sourceUpdateFailed": "Laatste update mislukt",
   "sourceError": "Fout: {error}",
   "liveRouting": "{n} wegvakken met live snelheden worden gebruikt voor de routeplanning ({closed} afgesloten)",
   "reportedBy": "Bron: {source}",

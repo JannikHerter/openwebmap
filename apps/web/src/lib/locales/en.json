@@ -603,6 +603,7 @@
   "notUpdated": "No data yet",
   "items": "{n} reports",
   "matched": "{n} on the road network",
+  "sourceUpdateFailed": "Latest update failed",
   "sourceError": "Error: {error}",
   "liveRouting": "{n} road segments with live speeds are used for routing ({closed} closed)",
   "reportedBy": "Source: {source}",

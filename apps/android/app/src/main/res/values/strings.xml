@@ -1358,6 +1358,7 @@
     <string name="notUpdated">No data yet</string>
     <string name="items">%1$s reports</string>
     <string name="matched">%1$s on the road network</string>
+    <string name="sourceUpdateFailed">Latest update failed</string>
     <string name="sourceError">Error: %1$s</string>
     <string name="srcAutobahn">Autobahn GmbH – traffic reports</string>
     <string name="srcNdwSpeed">NDW – speeds from road sensors</string>

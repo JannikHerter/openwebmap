@@ -603,6 +603,7 @@
   "notUpdated": "Pas encore de données",
   "items": "{n} signalements",
   "matched": "{n} sur le réseau routier",
+  "sourceUpdateFailed": "Échec de la dernière mise à jour",
   "sourceError": "Erreur : {error}",
   "liveRouting": "{n} tronçons avec vitesses en direct sont utilisés pour les itinéraires ({closed} fermés)",
   "reportedBy": "Source : {source}",
