@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { t, tn } from "../lib/i18n.ts";
+import { copyText, shareLink } from "../lib/shareLink.ts";
 import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -299,30 +300,6 @@ export function ShareListDialog({
     };
   }, [json]);
 
-  async function send() {
-    if (!link) return;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: name ?? t("savedPlaces"), url: link });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      }
-    }
-    copy();
-  }
-
-  function copy() {
-    if (!link) return;
-    navigator.clipboard
-      ?.writeText(link)
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      })
-      .catch(() => window.prompt(t("copyThisLink"), link));
-  }
-
   return (
     <dialog
       ref={ref}
@@ -365,11 +342,16 @@ export function ShareListDialog({
           type="button"
           className="action primary"
           disabled={!link}
-          onClick={() => void send()}
+          onClick={() => link && shareLink(link, name ?? t("savedPlaces"), setCopied)}
         >
           <Icon name="share" size={16} /> {t("share")}
         </button>
-        <button type="button" className="action" disabled={!link} onClick={copy}>
+        <button
+          type="button"
+          className="action"
+          disabled={!link}
+          onClick={() => link && copyText(link, setCopied)}
+        >
           <Icon name="copy" size={16} /> {copied ? t("linkCopied") : t("copyLink")}
         </button>
         <button type="button" className="action" onClick={() => ref.current?.close()}>

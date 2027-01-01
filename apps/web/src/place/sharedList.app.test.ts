@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type AppOptions,
   button,
@@ -124,4 +124,16 @@ test("a shared list cut short by a messenger says so", async () => {
   const { list, dots } = await openLink(link.slice(0, -10));
   expect(list()?.textContent).toContain("the link is incomplete or damaged");
   expect(dots()).toEqual([]);
+});
+
+test("without clipboard access the list offers its link to copy by hand", async () => {
+  await openApp("/", { stored: { saved: SAVED } });
+  await click(button("Share “Köln”"));
+  const dialog = await shareDialog();
+  const link = await dialog.link();
+  vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: undefined } }));
+  const prompt = vi.fn();
+  vi.stubGlobal("prompt", prompt);
+  await click(dialog.getByRole("button", { name: "Copy link" }));
+  expect(prompt).toHaveBeenCalledWith("Copy this link:", link);
 });

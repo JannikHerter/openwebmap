@@ -5,6 +5,7 @@ import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { language, t } from "../lib/i18n.ts";
+import { copyText, shareLink } from "../lib/shareLink.ts";
 import { isBuilding } from "../map/house.ts";
 import { DesignTour, isTourGoal } from "../outing/DesignTour.tsx";
 import { isCarPark, ParkingInfo } from "../parking/ParkingInfo.tsx";
@@ -107,16 +108,6 @@ function normalizeUrl(url: string): string {
 /** A small button that copies `text`; "Copied" next to it for a moment (and to screen readers). */
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
-  async function copy() {
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(text);
-      setDone(true);
-      setTimeout(() => setDone(false), 2000);
-    } catch {
-      window.prompt(label, text);
-    }
-  }
   // one flex item with its status: an empty status adds no gap to the row
   return (
     <span className="copy-control">
@@ -125,7 +116,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
         className="icon-button small copy-button"
         aria-label={label}
         title={label}
-        onClick={() => void copy()}
+        onClick={() => void copyText(text, setDone, label)}
       >
         <Icon name="copy" size={16} />
       </button>
@@ -225,26 +216,7 @@ export function PlaceCard({
   const [tourTo, setTourTo] = useState<string | undefined>();
   const tour = tourTo === place.id;
 
-  async function share() {
-    const url = shareUrl(place);
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: place.name, url });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") return;
-      }
-    }
-    try {
-      if (!navigator.clipboard) throw new Error("no clipboard");
-      await navigator.clipboard.writeText(url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // copying not allowed here (permissions, insecure context): show it to copy by hand
-      window.prompt(t("copyThisLink"), url);
-    }
-  }
+  const share = () => shareLink(shareUrl(place), place.name, setCopied);
 
   const plusCode = plusCodeOf(place.lngLat);
 
