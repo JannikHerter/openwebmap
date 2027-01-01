@@ -19,12 +19,10 @@ import java.io.File
 import java.security.MessageDigest
 
 /**
- * Packed routing tiles on a device: downloads a region's routing tiles packed (unpacked on the
- * way) and as they are, checks that both are the same file, and says how long each took and
- * how long unpacking alone takes (`adb logcat -s OwmPacked`). Needs a server whose list names
- * packed files (scripts/data/build-offline.sh, `PACK_ONLY=1`), so it only runs when asked for:
+ * Compares unpacking a region as it downloads with unpacking the saved gzip file.
+ * Logs timings for both (`adb logcat -s OwmPacked`). Run with
  * `-Pandroid.testInstrumentationRunnerArguments.owmPacked=<server URL>`, and
- * `owmPackedRegion=<id>` for another region than the largest one; ~3 × the region's routing
+ * `owmPackedRegion=<id>` for another region than the largest one; ~2 × the region's routing
  * tiles of room on the device.
  */
 @RunWith(AndroidJUnit4::class)
@@ -85,15 +83,6 @@ class PackedRoutingTest {
                 val packedHash = sha256(unpacked)
                 unpacked.delete()
 
-                // the tar as it is (what the app did before)
-                val plain = File(dir, "plain.routing.tar")
-                val tPlain = seconds {
-                    assertTrue(api.download("/tiles/offline/${region.files}.routing.tar", plain, region.routingBytes) {})
-                }
-                val plainHash = sha256(plain)
-                plain.delete()
-                assertEquals("the unpacked file is the server's tar", plainHash, packedHash)
-
                 // unpacking alone: the packed file on the device first, then unpacked from there
                 val gz = File(dir, "routing.tar.gz")
                 val tGz = seconds {
@@ -110,9 +99,8 @@ class PackedRoutingTest {
                         }
                     }
                 }
-                assertEquals(plainHash, sha256(out))
-                say("sha256 $plainHash (both)")
-                say("tar as it is: %.1f s (%.0f MB/s)".format(tPlain, region.routingBytes / mb / tPlain))
+                assertEquals(packedHash, sha256(out))
+                say("sha256 $packedHash (both)")
                 say("packed, unpacked on the way: %.1f s (%.0f MB/s of tar)".format(tPacked, region.routingBytes / mb / tPacked))
                 say("packed file alone: %.1f s; unpacking it from the device's storage: %.1f s (%.0f MB/s of tar)".format(tGz, tUnpack, region.routingBytes / mb / tUnpack))
             }

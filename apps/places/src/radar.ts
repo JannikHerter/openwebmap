@@ -24,7 +24,7 @@ import type { OperaPicture, OperaRadar } from "./radar/opera.ts";
  * composite has no data south of the Alps and east of ~14° E. MeteoSwiss's radar (OGD) in
  * Switzerland and Liechtenstein, GeoSphere Austria's nowcast (CC BY 4.0) in Austria, and both
  * where DWD has none. Only for clients that credit them (`?sources=meteoswiss,geosphere`, see
- * `RADAR_FOREIGN_SOURCES`): older ones credit DWD alone and get DWD's image as it is.
+ * `RADAR_FOREIGN_SOURCES`).
  *
  * The rest of Europe is EUMETNET OPERA's composite (`radar/opera.ts`): in DWD's image where none
  * of the three measures, and in a second, coarser image around it (`around`). Again only for
@@ -372,8 +372,6 @@ export class RadarService {
   warm(): void {
     this.usedAt = Date.now();
     const frames = this.capabilities?.frames.frames ?? [];
-    // (with every product that is on: older Android builds that don't ask for them get DWD's
-    // frames, made on the way anyway)
     for (const f of [...frames].reverse()) {
       void this.image(f.id, false, true, true).catch(() => {});
       if (!f.forecast) void this.around(f.id, false, true).catch(() => {});

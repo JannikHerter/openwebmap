@@ -24,19 +24,15 @@ import type { RegionLayout } from "../src/offline-layout.ts";
 import { createApp } from "../src/server.ts";
 
 // A recipe as scripts/data/offline-virtual.py writes it: a JSON line, then its own bytes.
-function recipe(
-  sources: Array<{ path: string; file: string; gzip?: true }>,
-  parts: number[],
-  own: Buffer,
-) {
+function recipe(sources: Array<{ path: string; file: string }>, parts: number[], own: Buffer) {
   const size = parts.reduce((sum, v, i) => (i % 3 === 2 ? sum + v : sum), 0);
   const head = {
-    format: sources.some((s) => s.gzip) ? 2 : 1,
+    format: 1,
     size,
-    sources: sources.map(({ path, file, gzip }) => {
+    sources: sources.map(({ path, file }) => {
       const st = statSync(file, { bigint: true });
       // whole milliseconds of the nanoseconds, as Python's st_mtime_ns // 1_000_000
-      return { path, size: Number(st.size), mtimeMs: Number(st.mtimeNs / 1_000_000n), gzip };
+      return { path, size: Number(st.size), mtimeMs: Number(st.mtimeNs / 1_000_000n) };
     }),
     parts,
   };
@@ -58,17 +54,17 @@ const expected = Buffer.concat([
   source.subarray(5, 105),
   own.subarray(14),
 ]);
-const NAME = "luxembourg.20261210T000000Zabcdef01.routing.tar";
+const NAME = "luxembourg.20261210T000000Zabcdef01.routing.tar.gz";
 
 beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), "owm-offline-files-"));
   mkdirSync(join(dir, ".sources"));
-  const src = join(dir, ".sources/routing.1.tar");
+  const src = join(dir, ".sources/routing.1.tar.packed");
   writeFileSync(src, source);
   const parts = [-1, 0, 14, 0, 1000, 2_500_000, -2, 0, 700, 0, 5, 100, -1, 14, own.length - 14];
   writeFileSync(
     join(dir, `${NAME}.virtual`),
-    recipe([{ path: ".sources/routing.1.tar", file: src }], parts, own),
+    recipe([{ path: ".sources/routing.1.tar.packed", file: src }], parts, own),
   );
   // a source outside the folder: never read
   writeFileSync(join(dir, "..", `${NAME}-outside`), "secret");
@@ -133,16 +129,7 @@ describe("parseRecipe", () => {
     expect(() => parseRecipe(line({ size: 4, parts: [-2, 0, 3] }))).toThrow(/3 bytes/);
     expect(() => parseRecipe(line({ size: 3, parts: [-1, 0, 3] }))).toThrow(/out of bounds/);
     expect(() => parseRecipe(line({ size: 3, parts: [0, 0, 3] }))).toThrow(/out of bounds/);
-    expect(() => parseRecipe(line({ format: 3, size: 0, parts: [] }))).toThrow(/format/);
-    // a part of a packed source has the length it unpacks to, more than the source's own
-    const sources = [{ path: "x", size: 10, mtimeMs: 0, gzip: true }];
-    expect(() =>
-      parseRecipe(line({ format: 2, sources, size: 99, parts: [0, 5, 99] })),
-    ).not.toThrow();
-    expect(() => parseRecipe(line({ format: 2, sources, size: 99, parts: [0, 11, 99] }))).toThrow(
-      /out of bounds/,
-    );
-    expect(() => parseRecipe(line({ sources, size: 99, parts: [0, 5, 99] }))).toThrow(/format/);
+    expect(() => parseRecipe(line({ format: 2, size: 0, parts: [] }))).toThrow(/format/);
   });
 });
 
@@ -156,7 +143,7 @@ describe("OfflineFiles", SERVES, () => {
     expect(body.equals(expected)).toBe(true);
     expect(res.headers.get("content-length")).toBe(String(expected.length));
     expect(res.headers.get("accept-ranges")).toBe("bytes");
-    expect(res.headers.get("content-type")).toBe("application/x-tar");
+    expect(res.headers.get("content-type")).toBe("application/gzip");
     expect(res.headers.get("etag")).toMatch(/^"v[0-9a-z]+-[0-9a-z]+"$/);
     const head = await get(NAME, {}, "HEAD");
     expect(head.res.status).toBe(200);
@@ -192,41 +179,6 @@ describe("OfflineFiles", SERVES, () => {
     expect(end.res.headers.get("content-range")).toBe(`bytes */${expected.length}`);
   });
 
-  it("unpacks a packed source's members while it sends them", async () => {
-    // members of 1 MB, as offline-virtual.py's of 4: two parts of two members and one of one
-    const members = [0, 1, 2, 3].map((i) => gzipSync(source.subarray(i << 19, (i + 2) << 19)));
-    const at = members.map((_, i) => Buffer.concat(members.slice(0, i)).length);
-    const path = ".sources/routing.b.tar.packed";
-    writeFileSync(join(dir, path), Buffer.concat(members));
-    const [two, one] = [2 << 20, 1 << 20];
-    const parts = [0, at[2], two, 0, at[0], one, -1, 0, own.length];
-    const whole = Buffer.concat([
-      source.subarray(2 << 19, 4 << 19),
-      source.subarray(3 << 19, 5 << 19),
-      source.subarray(0, one),
-      own,
-    ]);
-    const name = "saarland.20261210T000000Zabcdef01.routing.tar";
-    writeFileSync(
-      join(dir, `${name}.virtual`),
-      recipe([{ path, file: join(dir, path), gzip: true }], parts as number[], own),
-    );
-    const { res, body } = await get(name);
-    expect(res.headers.get("content-length")).toBe(String(whole.length));
-    expect(body.equals(whole)).toBe(true);
-    for (const [a, b] of [
-      [0, 0],
-      [one - 5, one + 5],
-      [two - 5, two + 5],
-      [two + one - 1, whole.length - 1],
-      [1_234_567, 3_000_000],
-    ] as Array<[number, number]>) {
-      const range = await get(name, { Range: `bytes=${a}-${b}` });
-      expect(range.res.status).toBe(206);
-      expect(range.body.equals(whole.subarray(a, b + 1))).toBe(true);
-    }
-  });
-
   it("sends the whole file for a range of another version (If-Range), and 304 for its own ETag", async () => {
     const etag = (await get(NAME, {}, "HEAD")).res.headers.get("etag") as string;
     const same = await get(NAME, { Range: "bytes=5-9", "If-Range": etag });
@@ -238,12 +190,15 @@ describe("OfflineFiles", SERVES, () => {
   });
 
   it("serves nothing for other names, sources outside its folder, or sources that changed", async () => {
-    expect((await get("luxembourg.x.routing.tar.virtual")).res.status).toBe(404);
+    const plain = NAME.slice(0, -3);
+    writeFileSync(join(dir, `${plain}.virtual`), recipe([], [-2, 0, 3], Buffer.alloc(0)));
+    expect((await get(plain)).res.status).toBe(404);
+    expect((await get("luxembourg.x.routing.tar.gz.virtual")).res.status).toBe(404);
     expect(
-      (await get(encodeURIComponent("../luxembourg.20261210T000000Zabcdef01.routing.tar"))).res
+      (await get(encodeURIComponent("../luxembourg.20261210T000000Zabcdef01.routing.tar.gz"))).res
         .status,
     ).toBe(404);
-    expect((await get("nederland.20261210T000000Zabcdef01.routing.tar")).res.status).toBe(404);
+    expect((await get("nederland.20261210T000000Zabcdef01.routing.tar.gz")).res.status).toBe(404);
     const outside = await get("koeln.20261210T000000Zabcdef01.pmtiles");
     expect(outside.res.status).toBe(404);
     expect(outside.body.toString()).not.toContain("secret");
@@ -312,7 +267,7 @@ describe("OfflineFiles", SERVES, () => {
       existsSync("/proc/self/fd")
         ? readdirSync("/proc/self/fd").filter((fd) => {
             try {
-              return readlinkSync(`/proc/self/fd/${fd}`).endsWith(".sources/routing.1.tar");
+              return readlinkSync(`/proc/self/fd/${fd}`).endsWith(".sources/routing.1.tar.packed");
             } catch {
               return false;
             }
@@ -496,7 +451,7 @@ describe("the places service's route", SERVES, () => {
           headers: { Range: `bytes=${expected.length}-` },
         });
         expect(past.status).toBe(416);
-        const missing = await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar`, {
+        const missing = await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar.gz`, {
           method: "HEAD",
         });
         expect(missing.status).toBe(404);
@@ -506,7 +461,7 @@ describe("the places service's route", SERVES, () => {
       } finally {
         errors.mockRestore();
       }
-      expect((await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar`)).status).toBe(
+      expect((await fetch(`${url}/nederland.20261210T000000Zabcdef01.routing.tar.gz`)).status).toBe(
         404,
       );
     } finally {

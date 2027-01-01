@@ -4,7 +4,7 @@ Place cards of charging stations and the "Charging" nearby list show **live avai
 per plug ("CCS · 150 kW DC · 2 of 4 free") and, where the operator publishes it, the
 **ad-hoc price** ("Without a contract: €0.79/kWh"). The places service
 (`apps/places/src/charging`) polls the feeds, keeps them in memory (packed, in 0.05° cells: [hosting.md](../hosting.md#places-memory)) and answers
-`GET /api/places/v1/charging?bbox=w,s,e,n`. The bbox is at most 0.25 square degrees, so the
+`GET /api/places/v1/charging?bbox=w,s,e,n&sources=ndw,chargy,…`. The bbox is at most 0.25 square degrees, so the
 endpoint is no bulk download. The app matches an OSM charging station to the nearest feed
 location within 60 m. Browsers never contact the operators.
 
@@ -13,9 +13,7 @@ an optional `near=lon,lat` inside the box. Android splits a larger Nearby search
 and sends the same search centre for both halves, on their shared edge.
 
 Both charging endpoints take `&sources=ndw,chargy,…`: the publishers the client can credit.
-Without it they answer with those known before BFE (`ndw,chargy,ocpdb,bnetza`), so an
-Android build from before Switzerland never shows a Swiss site as "Source: bfe" instead of
-the author, title and link BFE's terms ask for. A new publisher is added to the clients'
+Without it neither endpoint returns any locations. A new publisher is added to the clients'
 lists (web: `charging/sources.ts` `CREDITED`, Android: `Charging.kt` `CHARGING_SOURCE_IDS`) with its
 credit line.
 
@@ -581,7 +579,7 @@ plans charging stops (`apps/web/src/directions/ev.ts`):
   for a pickup at the same stop, or leave less time to wait at a later stop. Both ends of the
   estimate use the trip's timetable. If the router omits leg times needed to work out a wait,
   the plan shows the estimated battery on arrival without a trip total.
-- Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50`
+- Candidates come from `GET /v1/charging/along?line=<polyline, precision 5>&within=2000&minKw=50&sources=ndw,chargy,…`
   (DOT-NL, Chargy, BNetzA): one request for that stretch of the route (up to 300 km, a
   point every 500 m), answered from the same grid. Of those, fast CCS chargers (≥ 50 kW DC)
   within 1.5 km of the route, the most powerful first, then the nearest; ones the live

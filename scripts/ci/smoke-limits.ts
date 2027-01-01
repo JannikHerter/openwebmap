@@ -169,7 +169,7 @@ try {
       () => get("/tiles/basemap.pmtiles", { range: "bytes=0-", "if-range": "9" }),
       "GET /archive bytes=0- 9",
     ],
-    ["a region", () => get("/tiles/offline/nl.1.routing.tar"), "GET /archive"],
+    ["a region", () => get("/tiles/offline/nl.1.routing.tar.gz"), "GET /archive"],
     ["the regions' list", () => get("/tiles/offline/regions.json"), "GET /file  0"],
     ["a route's area", () => get("/tiles/offline/corridor/1-2.json"), "GET /file  0"],
     ["a small file", () => get("/tiles/region.json"), "GET /file  0"],

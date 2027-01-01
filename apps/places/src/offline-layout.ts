@@ -80,8 +80,7 @@ async function routingParts({ parts, own }: Recipe, index: string): Promise<numb
 
 export async function regionLayout(dir: string, name: string, recipe: Recipe) {
   const [s] = recipe.sources;
-  // (the unpacked .routing.tar has none: its parts are not those of the source)
-  if (recipe.sources.length !== 1 || !s || s.gzip) return null;
+  if (recipe.sources.length !== 1 || !s) return null;
   const map = name.endsWith(".pmtiles");
   const pattern = map
     ? /^\.sources\/map\.[0-9a-f]+\.pmtiles$/
