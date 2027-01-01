@@ -59,7 +59,7 @@ import {
   traveledLine,
   tripFrom,
 } from "./progress.ts";
-import { type RideFrame, ride } from "./ride.ts";
+import { type RideFrame, ride, tunnelRide } from "./ride.ts";
 import { useStreetScene } from "./streetScene.ts";
 import {
   ANNOUNCE_M,
@@ -384,8 +384,8 @@ function useRouteDetails(route: Guidance | undefined): RouteDetails | undefined 
       if (!controller.signal.aborted) setResult({ trace, details });
     };
     // The road markings come with the lanes: both decide what is painted.
-    fetchRouteDetails(trace, controller.signal, (speedLimits) =>
-      publish({ speedLimits, streets: [], lanes: new Map() }),
+    fetchRouteDetails(trace, controller.signal, (speedLimits, tunnels) =>
+      publish({ speedLimits, tunnels, streets: [], lanes: new Map() }),
     )
       .then(publish)
       .catch(() => {});
@@ -917,6 +917,21 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     };
   }, [map, shape]);
 
+  const tunnel =
+    !simulate &&
+    routeStatus === "ready" &&
+    !arrivedOn &&
+    gps.problem !== "denied" &&
+    details &&
+    fix &&
+    (fix.accuracyM ?? 0) < OFF_ROUTE_M &&
+    progress &&
+    progress.snap.distanceM < OFF_ROUTE_M
+      ? tunnelRide(details.tunnels, progress.snap.alongM, fix.speedMps)
+      : undefined;
+  const exitM = tunnel?.exitM;
+  const tunnelSpeed = tunnel?.speed;
+
   // A road name or new traffic estimate can change progress between fixes.
   // Keep the current movement running until the next fix or camera change.
   const currentProgress = useEffectEvent(() => progress);
@@ -935,7 +950,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         .setLngLat(position)
         .addTo(map);
     }
-    const camera =
+    let camera =
       immersive && snapped && shape
         ? driveCamera(
             shape,
@@ -952,7 +967,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             zoom: (fix.speedMps ?? 0) > 22 ? 15.5 : 17,
           };
     const car = marker.current;
-    const target: RideFrame = {
+    let target: RideFrame = {
       at: position,
       heading: northUp ? (progress?.bearing ?? 0) : camera.bearing,
       snap: snapped ? progress.snap : undefined,
@@ -965,13 +980,13 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       showTraveled(map, line, traveled.current);
       traveled.current = line;
     };
-    if (!following) {
-      car.setLngLat(position).setRotation(target.heading);
-      show(target, true);
-      rideFrame.current = undefined;
-      return;
-    }
     const follow = (resize: boolean) => {
+      if (!following) {
+        car.setLngLat(target.at).setRotation(target.heading);
+        show(target, true);
+        rideFrame.current = undefined;
+        return;
+      }
       // Narrow landscape: the bottom row leaves a gap for the marker in its centre.
       const landscape = matchMedia("(max-height: 480px) and (orientation: landscape)").matches;
       const compact = landscape && matchMedia("(max-width: 540px)").matches;
@@ -1003,7 +1018,34 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
         show,
       );
     };
-    let finish = follow(false);
+    // Estimate only the drawing. Never feed an inferred position back into
+    // snapping, spoken instructions, rerouting or arrival.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let finish: (() => void) | undefined;
+    const advance = () => {
+      if (!shape || !snapped || exitM === undefined || tunnelSpeed === undefined) return;
+      const elapsed = Date.now() - fix.takenMs;
+      const alongM = Math.min(exitM, progress.snap.alongM + (tunnelSpeed * elapsed) / 1000);
+      const spot = pointAlong(shape, cum, alongM, target.snap?.index);
+      const a = shape[spot.index] as LngLat;
+      const heading = bearingDeg(a, shape[spot.index + 1] ?? a);
+      target = {
+        snap: { ...spot, alongM },
+        at: spot.point,
+        takenMs: fix.takenMs + elapsed,
+        heading,
+      };
+      camera = { ...camera, bearing: northUp ? 0 : heading };
+      finish?.();
+      finish = follow(false);
+      if (alongM < exitM) timer = setTimeout(advance, 1000);
+    };
+    const delay = fix.takenMs + 2000 - Date.now();
+    if (exitM !== undefined && delay <= 0) advance();
+    else {
+      finish = follow(false);
+      if (exitM !== undefined) timer = setTimeout(advance, delay);
+    }
     // Rotation can move the controls even with no new GPS fix.
     const resize = () => {
       finish?.();
@@ -1011,10 +1053,23 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
     };
     map.on("resize", resize);
     return () => {
+      clearTimeout(timer);
       finish?.();
       map.off("resize", resize);
     };
-  }, [map, fix, following, markerElement, northUp, follow3d, immersive, cum, shape]);
+  }, [
+    map,
+    fix,
+    following,
+    markerElement,
+    northUp,
+    follow3d,
+    immersive,
+    cum,
+    shape,
+    exitM,
+    tunnelSpeed,
+  ]);
 
   useEffect(
     () => () => {
