@@ -4731,8 +4731,9 @@ details[open] > summary::after {
   padding: 8px 12px;
 }
 
-/* During guidance the stack is display: contents. Keep the legend itself below the report. */
-.view-navigating:has(.traffic-popup) .air-legend {
+/* During guidance the stack is display: contents. Keep the air legend and radar playback
+   below an open traffic report without lowering the warnings. */
+.view-navigating:has(.traffic-popup) .radar-bar:is(.air-legend, :has(> .radar-scale)) {
   z-index: 1;
 }
 
