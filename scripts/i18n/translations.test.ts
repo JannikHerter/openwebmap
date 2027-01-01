@@ -1,7 +1,7 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   androidTexts,
   applyTexts,
@@ -23,7 +23,7 @@ describe("the Android app's texts", () => {
   // Android's lint would ask this of every language, also of those that may miss texts
   it.each(["de", "nl", "fr"])("%s has every text and no other", (lang) => {
     const texts = androidTexts(root, lang);
-    const needed = neededTexts(english, lang);
+    const needed = neededTexts(english, pluralForms(lang));
     const base = (key: string) => key.replace(/#\w+$/, "");
     const names = new Set(Object.keys(needed).map(base));
     expect({
@@ -46,7 +46,7 @@ describe("report", () => {
   it("knows the forms a language needs", () => {
     expect(pluralForms("es")).toEqual(["one", "other"]);
     expect(pluralForms("pl")).toEqual(["one", "few", "many", "other"]);
-    expect(Object.keys(neededTexts(web, "pl"))).toEqual([
+    expect(Object.keys(neededTexts(web, pluralForms("pl")))).toEqual([
       "a",
       "hi",
       "stops_one",
@@ -58,7 +58,7 @@ describe("report", () => {
 
   it("lists what is missing, unusable or no longer used", () => {
     const texts = { hi: "Cześć {who}", stops_one: "{n} przystanek", old: "Stare" };
-    expect(report("web", web, texts, {}, "pl")).toEqual({
+    expect(report("web", web, texts, {}, neededTexts(web, pluralForms("pl")))).toEqual({
       missing: ["a", "stops_few", "stops_many", "stops_other"],
       changed: ["stops_one"],
       broken: ["hi"],
@@ -123,20 +123,34 @@ describe("applyTexts", () => {
     "scripts/i18n/source",
   ];
   let copy = "";
-  beforeAll(() => {
+  beforeEach(() => {
     copy = mkdtempSync(join(tmpdir(), "owm-translations-"));
     for (const file of files) cpSync(join(root, file), join(copy, file), { recursive: true });
   });
-  afterAll(() => rmSync(copy, { recursive: true }));
+  afterEach(() => rmSync(copy, { recursive: true }));
+
+  it("does not clean the first language if a later file cannot be read", () => {
+    const spanish = join(copy, "apps/web/src/lib/locales/es.json");
+    const previous = '{"retired":"old"}';
+    writeFileSync(spanish, previous);
+    writeFileSync(join(copy, "scripts/i18n/source/pl.json"), "{");
+    expect(() => applyTexts(copy, [{ id: "es" }, { id: "pl" }])).toThrow(SyntaxError);
+    expect(readFileSync(spanish, "utf8")).toBe(previous);
+  });
 
   it("writes both apps' files, keeps the rest and leaves out what doesn't fit", () => {
     // (without what other changes to the English texts have made useless by now)
-    applyTexts(copy, "es", {});
+    applyTexts(copy, [{ id: "es" }]);
     const before = translatedTexts(copy, "es");
-    const refused = applyTexts(copy, "es", {
-      web: { close: "Cerrar ya", stopMoved: "sin nada", noSuchText: "x" },
-      labels: { "kind.cafe": "Cafetería nueva" },
-    });
+    const refused = applyTexts(copy, [
+      {
+        id: "es",
+        added: {
+          web: { close: "Cerrar ya", stopMoved: "sin nada", noSuchText: "x" },
+          labels: { "kind.cafe": "Cafetería nueva" },
+        },
+      },
+    ]);
     expect(refused).toEqual(["web stopMoved", "web noSuchText"]);
     const after = translatedTexts(copy, "es");
     expect(after.web).toEqual({ ...before.web, close: "Cerrar ya" });
