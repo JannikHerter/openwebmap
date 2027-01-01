@@ -1,10 +1,6 @@
 //! Writes a pack from a finished index (`owm_search::pack` has the layout).
 
-<<<<<<< HEAD
-use std::collections::{BTreeMap, HashMap};
-=======
 use std::collections::{BTreeMap, HashMap, HashSet};
->>>>>>> t3/search-small-tables
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,13 +8,6 @@ use std::time::Instant;
 
 use crate::context::Context;
 use openwebmap_geocoder::engine::Engine;
-<<<<<<< HEAD
-use owm_search::model::{self, Doc, House, Info, Meta, Names, tile};
-use owm_search::pack::area::{Area, REACH, height, tag_word, write as area_write};
-use owm_search::pack::houses::IN_SHEET;
-use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
-use owm_search::pack::place::write::{FullAddress, Source, Table, put_places, put_string};
-=======
 use owm_search::countries::indexed_names;
 use owm_search::index::Index;
 use owm_search::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
@@ -27,23 +16,15 @@ use owm_search::pack::details::{IN_BLOCK, write as details_write};
 use owm_search::pack::houses::IN_SHEET;
 use owm_search::pack::houses::write::{SourceHouse, SourceStreet, sheet};
 use owm_search::pack::place::write::{FullAddress, Source, Table, has_tags, put_places, put_string};
->>>>>>> t3/search-small-tables
 use owm_search::pack::place::{KEY, RARE, Shared, postcode_words};
 use owm_search::pack::slips::Meant;
 use owm_search::pack::slips::write::{Slips, about};
 use owm_search::pack::tree;
-<<<<<<< HEAD
-use owm_search::pack::tree::write::{Builder, Pair, Shape, below, ends, link, pages, top};
-use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
-use owm_search::pack::words::{AREAS, Word, write as write_words};
-use owm_search::pack::{FEW, ROOT, SHEETS, TEXT, VERSION};
-=======
 use owm_search::pack::tree::write::{Builder, Pair, Shape, after, below, ends, link, pages, top};
 use owm_search::pack::tree::{KINDS, Pages, country_word, kind_word, write_entries};
 use owm_search::pack::words::{AREAS, Word, write as write_words};
 use owm_search::pack::{FEW, ROOT, SHEETS, TEXT, VERSION};
 use owm_search::search::Target;
->>>>>>> t3/search-small-tables
 use owm_search::text;
 use owm_store::{Codec, Kind, Link, PackWriter, put_varint};
 
@@ -67,11 +48,8 @@ pub struct Options {
     pub kind: usize,
     /// one-letter nodes of the tree that stand in the root
     pub letters: usize,
-<<<<<<< HEAD
-=======
     /// words for a kind of place on a page
     pub kinds: usize,
->>>>>>> t3/search-small-tables
 }
 
 impl Default for Options {
@@ -88,10 +66,7 @@ impl Default for Options {
             page: 4096,
             kind: 300,
             letters: 640,
-<<<<<<< HEAD
-=======
             kinds: 240,
->>>>>>> t3/search-small-tables
         }
     }
 }
@@ -134,11 +109,8 @@ struct Input<'a> {
     ids: Vec<u32>,
     houses: HashMap<u32, u64>,
     context: Context,
-<<<<<<< HEAD
-=======
     /// the folded names of each of the index's countries, and its code
     of_country: Vec<HashSet<String>>,
->>>>>>> t3/search-small-tables
 }
 
 impl Input<'_> {
@@ -151,11 +123,6 @@ impl Input<'_> {
     }
 
     fn address(&self, i: u32, info: &Info, d: &Doc) -> FullAddress {
-<<<<<<< HEAD
-        FullAddress {
-            more: self.context.of(i).to_string(),
-            parts: info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() }),
-=======
         let parts = info.a.map(|p| if p == 0 { Names::new() } else { self.e.part(p).unwrap_or_default() });
         let around = self.around(info, &parts, d);
         let known: HashSet<String> = around.iter().flat_map(|n| text::words_folded(n, true)).collect();
@@ -164,14 +131,11 @@ impl Input<'_> {
             more: more.collect::<Vec<_>>().join(" "),
             around,
             parts,
->>>>>>> t3/search-small-tables
             postcode: info.pc.clone(),
             country: self.countries[d.country as usize],
         }
     }
 
-<<<<<<< HEAD
-=======
     /// The towns an address names besides its parts: what its terms have more than the reader makes from the
     /// parts, the postcode and the country. A municipality called like its county is there twice.
     fn around(&self, info: &Info, parts: &[Names; 5], d: &Doc) -> Vec<String> {
@@ -210,7 +174,6 @@ impl Input<'_> {
         Ok(all)
     }
 
->>>>>>> t3/search-small-tables
     /// Everything about a place, as the pack has it.
     fn source(&self, i: u32) -> Source {
         let (mut doc, mut info) = (self.doc(i), self.info(i));
@@ -338,11 +301,8 @@ struct Plan {
 }
 
 pub struct Report {
-<<<<<<< HEAD
-=======
     /// `Built::id`: changes with every byte that a reader sees. A published file is named after it
     pub id: u128,
->>>>>>> t3/search-small-tables
     pub sections: Vec<(&'static str, u64, u64)>,
     /// more lines: what the sizes are made of
     pub notes: Vec<String>,
@@ -351,12 +311,9 @@ pub struct Report {
 pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     let started = Instant::now();
     let log = |what: &str| eprintln!("{:6.1} s  {what}", started.elapsed().as_secs_f64());
-<<<<<<< HEAD
-=======
     if [o.threads, o.area, o.bucket, o.kinds, o.shape.part].contains(&0) {
         return Err(io::Error::other("--threads, --area, --bucket, --kinds and --part are at least 1"));
     }
->>>>>>> t3/search-small-tables
     let e = Engine::open(index)?;
     let inside = |d: &Doc| {
         let (lon, lat) = (model::dec_coord(d.lon), model::dec_coord(d.lat));
@@ -382,13 +339,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         list
     };
     let (kv_list, country_list) = (by_count(&kv_count), by_count(&country_count));
-<<<<<<< HEAD
-=======
     let of_country = |cc: &String| {
         let names = e.meta.countries.get(cc).map(|n| indexed_names(&e.meta, cc, n)).unwrap_or_default();
         names.values().chain([cc]).map(|n| text::norm_phrase(n)).collect()
     };
->>>>>>> t3/search-small-tables
     let mut input = Input {
         e: &e,
         kv: vec![0; kv_count.len()],
@@ -396,10 +350,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         ids: vec![0; docs.len()],
         houses: HashMap::new(),
         context: crate::context::read(&e, &docs)?,
-<<<<<<< HEAD
-=======
         of_country: e.meta.country_codes.iter().map(of_country).collect(),
->>>>>>> t3/search-small-tables
         docs,
     };
     log(&input.context.note());
@@ -410,12 +361,9 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     if rare.len() > RARE as usize {
         return Err(io::Error::other("more rare kinds of places than a reader keeps"));
     }
-<<<<<<< HEAD
-=======
     if let Some(kv) = rare.iter().map(|i| &e.meta.kv[*i]).find(|kv| kv.len() > TEXT) {
         return Err(io::Error::other(format!("the kind {kv:?} is too long for a reader")));
     }
->>>>>>> t3/search-small-tables
     input.kv.fill(kv_list.len() as u32);
     for (new, old) in kv_list.iter().enumerate() {
         input.kv[*old] = new as u32;
@@ -509,18 +457,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         frequency[p.0 as usize] += 1;
     }
 
-<<<<<<< HEAD
-    let shared = Shared {
-        name_keys: by_use(name_keys),
-        extra_keys: by_use(extra_keys),
-=======
     let mut extra_keys = by_use(extra_keys);
     extra_keys.sort_by_key(|k| stands_apart(k));
     let shared = Shared {
         name_keys: by_use(name_keys),
         own_keys: extra_keys.iter().take_while(|k| !stands_apart(k)).count(),
         extra_keys,
->>>>>>> t3/search-small-tables
         kv: kinds.clone(),
         ..Shared::default()
     };
@@ -578,15 +520,11 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     log(&format!("{} areas", plans.len()));
 
     let mut sections = Vec::new();
-<<<<<<< HEAD
-    let mut w = PackWriter::new(io::BufWriter::new(std::fs::File::create(out)?));
-=======
     // Under its name only when it is finished: a reader may have an older file of that name open. And
     // in a file of its own: another build may be writing the same one.
     let partial = out.with_added_extension(format!("{}.partial", std::process::id()));
     let file = std::fs::File::create_new(&partial)?;
     let mut w = PackWriter::new(io::BufWriter::new(file));
->>>>>>> t3/search-small-tables
 
     // the houses
     w.section("houses", VERSION, Kind::Sheets, Codec::Deflate);
@@ -701,18 +639,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     // the areas' blocks
     w.section("areas", VERSION, Kind::Linked, Codec::Deflate);
     let packer = Packer;
-<<<<<<< HEAD
-    let mut area_list = Vec::new();
-    area_write::put_all(&mut area_list, all, !plans.is_empty());
-    let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
-    let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
-    let mut parts_of = [0u64; 4];
-=======
     let mut area_list: Vec<(&[u8], Area, u64)> = Vec::new();
     let mut address_words: BTreeMap<String, (u32, Vec<(u32, u32)>)> = BTreeMap::new();
     let (mut raw, mut stored, mut head) = (0u64, 0u64, 0u64);
     let (mut parts_of, mut details) = ([0u64; 4], 0u64);
->>>>>>> t3/search-small-tables
     let mut reaches = Vec::new();
     in_order(
         plans.len(),
@@ -720,31 +650,19 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         |i| write_area(&input, &words, &plans[i], &area_sheets[i], &points, &importance, &shared, &packer, o),
         |i, a| {
             let link = w.linked_packed(&a.header)?;
-<<<<<<< HEAD
-            for b in &a.blocks {
-=======
             for b in a.blocks.iter().filter(|b| !b.is_empty()) {
->>>>>>> t3/search-small-tables
                 w.linked_packed(b)?;
             }
             reaches.extend(a.area.reach);
             let bytes = link.len as u64 + a.blocks.iter().map(|b| b.len() as u64).sum::<u64>();
-<<<<<<< HEAD
-            area_list.extend(&plans[i].cell.lines);
-            area_write::put_area(&mut area_list, &Area { header: link, ..a.area }, bytes);
-=======
             area_list.push((&plans[i].cell.lines, Area { header: link, ..a.area }, bytes));
->>>>>>> t3/search-small-tables
             raw += a.raw;
             stored += bytes;
             head += link.len as u64;
             for (k, v) in parts_of.iter_mut().enumerate() {
                 *v += a.blocks.get(k).map_or(0, |b| b.len() as u64);
             }
-<<<<<<< HEAD
-=======
             details += a.details;
->>>>>>> t3/search-small-tables
             for (word, places) in a.words {
                 let e = address_words.entry(word).or_default();
                 e.0 += places & !STREET;
@@ -759,10 +677,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     sections.push(("  points", 0, parts_of[1]));
     sections.push(("  word lists", 0, parts_of[2]));
     sections.push(("  street starts", 0, parts_of[3]));
-<<<<<<< HEAD
-=======
     sections.push(("  websites and the like", 0, details));
->>>>>>> t3/search-small-tables
     log("areas written");
 
     // the tree
@@ -801,14 +716,6 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             (to.saturating_sub(16)..to)
                 .rev()
                 .map(|i| {
-<<<<<<< HEAD
-                    let mut places = tree_block(&input, &blocks[i], &shared);
-                    if !is_node[i] {
-                        places.insert(0, 0);
-                    }
-                    let len = places.len() as u64;
-                    (len, if is_node[i] { places } else { packer.pack(&places) })
-=======
                     let (mut places, mut borders) = tree_block(&input, &blocks[i], &shared);
                     if !is_node[i] {
                         places.insert(0, 0);
@@ -817,16 +724,11 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                     let len = places.len() as u64;
                     let block = if is_node[i] { places } else { packer.pack_places(&places, &borders) };
                     (len, block, borders)
->>>>>>> t3/search-small-tables
                 })
                 .collect::<Vec<_>>()
         },
         |_, list| {
-<<<<<<< HEAD
-            for (len, mut block) in list {
-=======
             for (len, mut block, mut borders) in list {
->>>>>>> t3/search-small-tables
                 left -= 1;
                 raw += len;
                 if is_node[left] {
@@ -835,15 +737,10 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
                     put_varint(&mut all, below.len() as u64);
                     all.extend(below);
                     all.extend(block);
-<<<<<<< HEAD
-                    raw += all.len() as u64 - len;
-                    block = packer.pack(&all);
-=======
                     let before = all.len() as u64 - len;
                     raw += before;
                     borders.iter_mut().for_each(|b| *b += before as usize);
                     block = packer.pack_places(&all, &borders);
->>>>>>> t3/search-small-tables
                 }
                 let l = w.linked_packed(&block)?;
                 assert_eq!(l.at, stored);
@@ -904,10 +801,7 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     }
     sections.push(("pages of the tree", raw, stored));
     let mut word_pages = Pages::default();
-<<<<<<< HEAD
-=======
     let mut last = String::new();
->>>>>>> t3/search-small-tables
     let (mut stored, mut raw) = (0, 0);
     let mut page: Vec<Word> = Vec::new();
     let mut size = 0;
@@ -917,36 +811,21 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             raw += bytes.len() as u64;
             let l = w.linked(&bytes)?;
             stored += l.len as u64;
-<<<<<<< HEAD
-            word_pages.0.push((first.word.clone(), l));
-=======
             word_pages.0.push((after(&last, &first.word), l));
             last = page.pop().expect("a word").word;
->>>>>>> t3/search-small-tables
             page.clear();
         }
         Ok(())
     };
     let mut of_addresses: Vec<String> = Vec::new();
     for (word, (places, areas)) in address_words {
-<<<<<<< HEAD
-        let mut areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
-=======
         let areas: Vec<(u32, u32)> = areas.into_iter().filter(|a| a.1 & STREET == 0).collect();
->>>>>>> t3/search-small-tables
         // (some word of a street: a reader has to know that there is one, if no name says so)
         let few = areas.is_empty() && places < FEW;
         if few && words.binary_search(&word).is_ok() {
             continue;
         }
-<<<<<<< HEAD
-        let cut = areas.len() > AREAS || areas.is_empty();
-        areas.sort_by_key(|a| (std::cmp::Reverse(a.1), a.0));
-        areas.truncate(if cut { 0 } else { AREAS });
-        areas.sort_unstable();
-=======
         let (areas, cut) = kept(areas);
->>>>>>> t3/search-small-tables
         let areas: Vec<(u32, u8)> = areas.into_iter().map(|(a, n)| (a, n.max(1).ilog2() as u8)).collect();
         // (they come on top: a reader loads a page or two, and the others in it stay the same)
         if !few {
@@ -962,8 +841,6 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     put(&mut w, &mut page)?;
     sections.push(("words of addresses", raw, stored));
 
-<<<<<<< HEAD
-=======
     // the words for a kind of place: a search asks for one of the pages, whatever is typed
     let words_of_kinds: Vec<(&String, String)> =
         owm_search::kinds::words().iter().map(|(w, tags)| (w, format!("{w}\t{tags}"))).collect();
@@ -981,7 +858,6 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     }
     sections.push(("words for a kind", raw, stored));
 
->>>>>>> t3/search-small-tables
     // the words by what a slip leaves of them
     let named = words.iter().zip(&frequency).filter(|(w, _)| own(w));
     let mut meant: BTreeMap<&str, (u32, bool)> = named.map(|(w, n)| (w.as_str(), (*n, false))).collect();
@@ -1027,30 +903,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
             put_string(&mut head, k);
         }
     }
-<<<<<<< HEAD
-=======
     put_varint(&mut head, shared.own_keys as u64);
->>>>>>> t3/search-small-tables
     let letters = top(&entries, o.letters);
     let mut nodes = Vec::new();
     let before = letters.first().map_or(0, |e| e.link.at + e.link.len as u64);
     put_varint(&mut nodes, before);
     write_entries(&mut nodes, &letters, before);
-<<<<<<< HEAD
-    let at = [json.len(), area_list.len()];
-    head.extend(&area_list);
-    head.extend(&nodes);
-    tree_pages.write(&mut head);
-    for (what, bytes) in [("countries, kinds", &json), ("areas", &area_list), ("one-letter nodes", &nodes)] {
-        let alone = packer.pack_root(bytes).len();
-        notes.push(format!("root, {what}: {} bytes, {alone} on their own", bytes.len()));
-    }
-    word_pages.write(&mut head);
-    if head.len() > ROOT {
-        return Err(io::Error::other(format!("a root of {} bytes, more than a reader takes", head.len())));
-    }
-    let packed = packer.pack_root(&head);
-=======
     // (each part and column on its own, they have little in common)
     let (areas, columns) = area_write::areas(all, &area_list);
     let at = [json.len(), areas.len()];
@@ -1073,21 +931,12 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
         return Err(io::Error::other(format!("a root of {} bytes, more than a reader takes", head.len())));
     }
     let packed = packer.pack_root(&head, &borders);
->>>>>>> t3/search-small-tables
     sections.push(("with the root", head.len() as u64, packed.len() as u64));
     eprintln!("root: json {} areas {} of {} bytes", at[0], at[1], head.len());
     w.meta(packed);
     let built = w.finish()?;
     sections.push(("all", 0, built.len));
     // (whatever a reader refuses of the root is an error here)
-<<<<<<< HEAD
-    let file = std::sync::Arc::new(std::fs::File::open(out)?);
-    let mut reader = crate::measure::Host::open(file, crate::measure::STORE, Default::default())?;
-    reader.measured(&["/api?q=a&limit=1".into()])?;
-    log(&format!("done, the root is {} bytes", built.len - built.root));
-    io::stderr().flush()?;
-    Ok(Report { sections, notes })
-=======
     let file = std::sync::Arc::new(std::fs::File::open(&partial)?);
     let mut reader = crate::measure::Host::open(file, crate::measure::STORE, Default::default())?;
     reader.measured(&["/api?q=a&limit=1".into()])?;
@@ -1095,7 +944,6 @@ pub fn build(index: &Path, out: &Path, o: &Options) -> io::Result<Report> {
     log(&format!("done, the root is {} bytes", built.len - built.root));
     io::stderr().flush()?;
     Ok(Report { id: built.id, sections, notes })
->>>>>>> t3/search-small-tables
 }
 
 /// A street that has houses.
@@ -1116,12 +964,8 @@ impl Street {
 /// The words of a street and how high its numbers go, for `area::Starts`.
 fn beginning(s: &SourceStreet) -> (Vec<String>, u8) {
     let words = s.place.info.n.values().flat_map(|n| text::words(n)).collect();
-<<<<<<< HEAD
-    (words, s.houses.iter().map(|h| height(&text::norm_housenumber(&h.house.number))).max().unwrap_or(0))
-=======
     let highest = |h: &SourceHouse| area_write::highest(&text::norm_housenumber(&h.house.number));
     (words, s.houses.iter().map(highest).max().unwrap_or(0))
->>>>>>> t3/search-small-tables
 }
 
 /// The sheets of an area's houses: the number of the first, the box of each, its streets.
@@ -1131,11 +975,6 @@ struct Sheets {
     starts: Vec<Vec<(Vec<String>, u8)>>,
 }
 
-<<<<<<< HEAD
-/// Set for the count of a word that only is in the names of streets.
-const STREET: u32 = 1 << 31;
-
-=======
 /// The areas of an address's word that a reader gets to know, ascending, and whether there are more.
 fn kept(mut areas: Vec<(u32, u32)>) -> (Vec<(u32, u32)>, bool) {
     let cut = areas.len() > AREAS || areas.is_empty();
@@ -1176,7 +1015,6 @@ fn stands_apart(key: &str) -> bool {
     key.split(':').any(|part| APART.contains(&part))
 }
 
->>>>>>> t3/search-small-tables
 /// The keys, the most used first.
 fn by_use(keys: BTreeMap<String, u32>) -> Vec<String> {
     let mut list: Vec<(String, u32)> = keys.into_iter().collect();
@@ -1189,20 +1027,6 @@ struct Packer;
 
 impl Packer {
     fn pack(&self, data: &[u8]) -> Vec<u8> {
-<<<<<<< HEAD
-        self.pack_as(Kind::Linked, data)
-    }
-
-    /// (a root may be larger than a block)
-    fn pack_root(&self, data: &[u8]) -> Vec<u8> {
-        self.pack_as(Kind::Dense, data)
-    }
-
-    fn pack_as(&self, kind: Kind, data: &[u8]) -> Vec<u8> {
-        let mut w = PackWriter::new(io::sink());
-        w.section("x", 0, kind, Codec::Deflate);
-        w.packed(data).expect("a block that isn't too large").into_owned()
-=======
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, Kind::Linked, Codec::Deflate);
         w.packed(data).expect("a block that isn't too large").into_owned()
@@ -1222,7 +1046,6 @@ impl Packer {
         let mut w = PackWriter::new(io::sink());
         w.section("x", 0, kind, Codec::Deflate);
         w.packed_columns(data, borders).expect("a block that isn't too large").into_owned()
->>>>>>> t3/search-small-tables
     }
 }
 
@@ -1264,31 +1087,11 @@ fn plan<I: Iterator<Item = u32>>(
     let own_word = |w: u32| !words[w as usize].starts_with(|c: char| ('\u{E000}'..'\u{F900}').contains(&c));
     // (word, place, primary)
     let mut list: Vec<(&str, u32, bool)> = Vec::new();
-<<<<<<< HEAD
-    let mut tags: Vec<(String, u32)> = Vec::new();
-=======
     let mut tags: Vec<(String, u32, bool)> = Vec::new();
->>>>>>> t3/search-small-tables
     let mut vocabulary: Vec<u32> = Vec::new();
     for (_, _, _, i) in &points[cell.range.clone()] {
         let mine: Vec<u32> = own(*i).filter(|w| own_word(*w)).collect();
         vocabulary.extend(&mine);
-<<<<<<< HEAD
-        let primary = mine.iter().copied().min_by_key(|w| (frequency[*w as usize], *w));
-        match primary {
-            None => list.push(("", *i, true)),
-            Some(p) => list.extend(mine.iter().map(|w| (words[*w as usize].as_str(), *i, *w == p))),
-        }
-        let d = input.doc(*i);
-        if d.flags & (model::F_STREET | model::F_POSTCODE) == 0 {
-            let kv = &input.e.meta.kv[d.kv as usize];
-            if TAGS.iter().any(|t| kv.starts_with(t)) {
-                tags.push((tag_word(kv), *i));
-            }
-        }
-    }
-    list.extend(tags.iter().map(|(w, i)| (w.as_str(), *i, false)));
-=======
         let d = input.doc(*i);
         let kv = &input.e.meta.kv[d.kv as usize];
         // (a bus stop is a `highway` too, and to the index therefore a street)
@@ -1307,7 +1110,6 @@ fn plan<I: Iterator<Item = u32>>(
         }
     }
     list.extend(tags.iter().map(|(w, i, primary)| (w.as_str(), *i, *primary)));
->>>>>>> t3/search-small-tables
     // (their numbers are in the order of the words)
     vocabulary.sort_unstable();
     vocabulary.dedup();
@@ -1357,34 +1159,12 @@ fn plan<I: Iterator<Item = u32>>(
     Plan { cell, buckets, common, vocabulary, first_id }
 }
 
-<<<<<<< HEAD
-/// Kinds of places that "around here" asks for.
-const TAGS: [&str; 12] = [
-    "amenity=",
-    "shop=",
-    "tourism=",
-    "leisure=",
-    "historic=",
-    "natural=",
-    "railway=",
-    "highway=",
-    "aeroway=",
-    "public_transport=",
-    "healthcare=",
-    "craft=",
-];
-
-=======
->>>>>>> t3/search-small-tables
 struct Written {
     area: Area,
     header: Vec<u8>,
     blocks: Vec<Vec<u8>>,
-<<<<<<< HEAD
-=======
     /// bytes of the last of them, the tags that stand apart
     details: u64,
->>>>>>> t3/search-small-tables
     raw: u64,
     words: Vec<(String, u32)>,
 }
@@ -1407,25 +1187,17 @@ fn write_area(
     let mut table = Table::default();
     // the most common addresses first
     let mut counts: HashMap<&FullAddress, u32> = HashMap::new();
-<<<<<<< HEAD
-=======
     let by_words = |i: &u32| sources[i].doc.flags & model::F_CATEGORY_ONLY == 0;
->>>>>>> t3/search-small-tables
     let mut words: BTreeMap<String, u32> = BTreeMap::new();
     let mut streets: BTreeMap<String, u32> = BTreeMap::new();
     let mut countries: BTreeMap<u16, u32> = BTreeMap::new();
     for i in &members {
         let s = &sources[i];
-<<<<<<< HEAD
-        *counts.entry(&s.address).or_default() += 1;
-        *countries.entry(s.address.country).or_default() += 1;
-=======
         *counts.entry(&s.address).or_default() += by_words(i) as u32;
         *countries.entry(s.address.country).or_default() += 1;
         if !by_words(i) {
             continue;
         }
->>>>>>> t3/search-small-tables
         let mut own: Vec<String> =
             s.info.s.iter().flat_map(|s| s.values()).flat_map(|n| text::words(n)).collect();
         own.sort_unstable();
@@ -1436,21 +1208,11 @@ fn write_area(
     }
     let mut counts: Vec<(&FullAddress, u32)> = counts.into_iter().collect();
     counts.sort_by(|a, b| {
-<<<<<<< HEAD
-        let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country, a.more.clone());
-=======
         let key = |a: &FullAddress| (a.parts.clone(), a.postcode.clone(), a.country, a.further());
->>>>>>> t3/search-small-tables
         b.1.cmp(&a.1).then_with(|| key(a.0).cmp(&key(b.0)))
     });
     for (a, n) in &counts {
         table.add(a);
-<<<<<<< HEAD
-        let mut own: Vec<String> =
-            a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
-        own.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
-        own.extend(a.more.split_whitespace().map(str::to_string));
-=======
         if *n == 0 {
             continue;
         }
@@ -1458,7 +1220,6 @@ fn write_area(
             a.parts.iter().flat_map(|p| p.values()).flat_map(|n| text::words(n)).collect();
         own.extend(a.postcode.iter().flat_map(|p| postcode_words(p)));
         own.extend(a.further().split_whitespace().map(str::to_string));
->>>>>>> t3/search-small-tables
         own.sort_unstable();
         own.dedup();
         for w in own {
@@ -1474,28 +1235,17 @@ fn write_area(
         // alike ones next to each other
         places.sort_by(|a, b| a.2.info.n.cmp(&b.2.info.n).then(a.0.cmp(&b.0)));
         let mut out = Vec::new();
-<<<<<<< HEAD
-        put_places(&mut out, shared, &places, |a| table.id(a));
-        raw += out.len() as u64;
-        let packed = packer.pack(&out);
-        let link = Link { at: 0, len: packed.len() as u32, crc: owm_store::crc32(&packed) };
-=======
         let borders = put_places(&mut out, shared, &places, |a| table.id(a));
         raw += out.len() as u64;
         let packed = packer.pack_places(&out, &borders);
         let link = Link { at: 0, len: packed.len() as u32 };
->>>>>>> t3/search-small-tables
         (packed, link)
     };
     let mut best = members.clone();
     best.sort_by(|a, b| importance[*b as usize].total_cmp(&importance[*a as usize]).then(a.cmp(b)));
     let shown = |i: &u32| sources[i].doc.flags & model::F_HIDDEN == 0;
-<<<<<<< HEAD
-    let best: Vec<(u32, bool)> = best.into_iter().filter(shown).take(o.top).map(|i| (i, false)).collect();
-=======
     let found = best.into_iter().filter(|i| shown(i) && by_words(i));
     let best: Vec<(u32, bool)> = found.take(o.top).map(|i| (i, false)).collect();
->>>>>>> t3/search-small-tables
     // (enough to tell on which side of a border the map is)
     let at_border: Vec<(u16, i32, i32)> = match countries.len() {
         0 | 1 => Vec::new(),
@@ -1514,13 +1264,6 @@ fn write_area(
         reach: [0; 4],
         header: Link::default(),
         top: top_link,
-<<<<<<< HEAD
-    };
-    let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
-    let further = members.iter().flat_map(|i| &sources[i].info.pts);
-    let further = further.map(|p| (model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-    for (lon, lat) in corners.chain(further) {
-=======
         end: 0,
     };
     let corners = sheets.boxes.iter().flat_map(|b| [(b[0], b[1]), (b[2], b[3])]);
@@ -1529,7 +1272,6 @@ fn write_area(
         further.insert(*i, input.further_points(*i, &sources[i].info).expect("the index's points"));
     }
     for (lon, lat) in corners.chain(further.values().flatten().copied()) {
->>>>>>> t3/search-small-tables
         let [w, s, e, n] = area.bounds;
         for (reach, out) in area.reach.iter_mut().zip([w - lon, s - lat, lon - e, lat - n]) {
             // (the reader has its points rounded to 1e-5°)
@@ -1543,27 +1285,6 @@ fn write_area(
         buckets.push((word.clone(), link, places.iter().filter(|p| p.1).count() as u32));
         blocks.push(packed);
     }
-<<<<<<< HEAD
-    let mut at: Vec<(u32, i32, i32)> = members
-        .iter()
-        .filter(|i| shown(i))
-        .flat_map(|i| {
-            let (s, id) = (&sources[i], input.ids[*i as usize] - p.first_id);
-            let own = (id, s.doc.lon, s.doc.lat);
-            let more = s
-                .info
-                .pts
-                .iter()
-                .map(move |p| (id, model::enc_coord(p[0] as f64), model::enc_coord(p[1] as f64)));
-            std::iter::once(own).chain(more)
-        })
-        .collect();
-    at.sort_unstable();
-    let bytes = area_write::points(&at);
-    raw += bytes.len() as u64;
-    let where_ = packer.pack(&bytes);
-    let points_link = Link { at: 0, len: where_.len() as u32, crc: owm_store::crc32(&where_) };
-=======
     let mut bytes = Vec::new();
     for named in [true, false] {
         let mut at: Vec<(u32, i32, i32)> = members
@@ -1582,18 +1303,10 @@ fn write_area(
     raw += bytes.len() as u64;
     let where_ = packer.pack(&bytes);
     let points_link = Link { at: 0, len: where_.len() as u32 };
->>>>>>> t3/search-small-tables
     let list: Vec<&str> = p.vocabulary.iter().map(|w| all_words[*w as usize].as_str()).collect();
     let bytes = area_write::vocabulary(&list);
     raw += bytes.len() as u64;
     let own_words = packer.pack(&bytes);
-<<<<<<< HEAD
-    let words_link = Link { at: 0, len: own_words.len() as u32, crc: owm_store::crc32(&own_words) };
-    let bytes = area_write::starts(&sheets.starts);
-    raw += bytes.len() as u64;
-    let starts = packer.pack(&bytes);
-    let starts_link = Link { at: 0, len: starts.len() as u32, crc: owm_store::crc32(&starts) };
-=======
     let words_link = Link { at: 0, len: own_words.len() as u32 };
     let bytes = area_write::starts(&sheets.starts);
     raw += bytes.len() as u64;
@@ -1618,7 +1331,6 @@ fn write_area(
     let list = packer.pack(&bytes);
     let details_link = Link { at: 0, len: list.len() as u32 };
     details.insert(0, list);
->>>>>>> t3/search-small-tables
     let header = area_write::header(
         &area,
         &area_write::Parts {
@@ -1626,10 +1338,7 @@ fn write_area(
             words: words_link,
             starts: starts_link,
             buckets: &buckets,
-<<<<<<< HEAD
-=======
             details: details_link,
->>>>>>> t3/search-small-tables
             first_sheet: sheets.first,
             sheets: &sheets.boxes,
             common: &p.common,
@@ -1645,24 +1354,15 @@ fn write_area(
     Written {
         area,
         header,
-<<<<<<< HEAD
-        blocks: [top, where_, own_words, starts].into_iter().chain(blocks).collect(),
-=======
         details: details.iter().map(|b| b.len() as u64).sum(),
         blocks: [top, where_, own_words, starts].into_iter().chain(blocks).chain(details).collect(),
->>>>>>> t3/search-small-tables
         raw,
         words: list,
     }
 }
 
-<<<<<<< HEAD
-/// A block's places, without what is below it.
-fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> Vec<u8> {
-=======
 /// A block's places, without what is below it, and where their columns begin.
 fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> (Vec<u8>, Vec<usize>) {
->>>>>>> t3/search-small-tables
     let sources: Vec<(u32, Source)> =
         places.iter().map(|i| (input.ids[*i as usize], input.source(*i))).collect();
     let mut table = Table::default();
@@ -1673,13 +1373,8 @@ fn tree_block(input: &Input, places: &[u32], shared: &Shared) -> (Vec<u8>, Vec<u
     }
     let mut out = Vec::new();
     table.write(&mut out, shared);
-<<<<<<< HEAD
-    put_places(&mut out, shared, &list, |a| table.id(a));
-    out
-=======
     let borders = put_places(&mut out, shared, &list, |a| table.id(a));
     (out, borders)
->>>>>>> t3/search-small-tables
 }
 
 #[cfg(test)]
@@ -1710,9 +1405,6 @@ mod tests {
 
     /// The index of the small fixture and its pack, in a directory of its own.
     fn packed(name: &str) -> std::path::PathBuf {
-<<<<<<< HEAD
-        let dir = std::env::temp_dir().join(format!("search-pack-{name}-{}", std::process::id()));
-=======
         packed_of(name, PLACES, &[])
     }
 
@@ -1740,7 +1432,6 @@ mod tests {
             std::fs::write(&file, lines).unwrap();
             file
         });
->>>>>>> t3/search-small-tables
         let options = index::Options {
             out: dir.join("index"),
             tmp: dir.join("tmp"),
@@ -1748,18 +1439,6 @@ mod tests {
             threads: 2,
             languages: ["de", "nl", "en", "fr"].map(String::from).to_vec(),
             place_languages: Vec::new(),
-<<<<<<< HEAD
-            extra_tags: Vec::new(),
-            max_bad_ratio: 0.001,
-            names: None,
-        };
-        index::build(PLACES.as_bytes(), &options).unwrap();
-        let shape = Shape { node: 2, ..Options::default().shape };
-        build(&options.out, &dir.join("pack"), &Options { area: 8, shape, ..Options::default() }).unwrap();
-        dir
-    }
-
-=======
             extra_tags: tags.iter().map(|t| t.to_string()).collect(),
             max_bad_ratio: 0.001,
             names: None,
@@ -1910,7 +1589,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
->>>>>>> t3/search-small-tables
     /// A street stands with its houses too: it has to be the same one as under its words.
     #[test]
     fn a_street_is_the_same_among_its_houses() {
@@ -1943,8 +1621,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-<<<<<<< HEAD
-=======
     #[test]
     fn a_word_in_many_areas_keeps_those_with_most_of_its_places() {
         let few: Vec<(u32, u32)> = (0..64).map(|i| (i, 1)).collect();
@@ -1960,7 +1636,6 @@ mod tests {
         assert_eq!(kept(Vec::new()), (Vec::new(), true));
     }
 
->>>>>>> t3/search-small-tables
     /// A place is found with a word that is in no name: its country's, or that of a street which isn't
     /// a place itself.
     #[test]
@@ -2041,8 +1716,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-<<<<<<< HEAD
-=======
     /// Every kind of place that the apps ask for is found around a point, and a kind that no area lists
     /// is an error, not an empty answer.
     #[test]
@@ -2098,7 +1771,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
->>>>>>> t3/search-small-tables
     /// `/reverse` with a layer and no tag has no list of its places: it looks at the nearest ones. With
     /// all of them it answers as the server; with only some it leaves out the furthest.
     #[test]
@@ -2136,8 +1808,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-<<<<<<< HEAD
-=======
     /// Places whose words are too common to load all with them: by two of them that a hyphen joins, by the
     /// likeliest town, and by the next one if that has no such place.
     #[test]
@@ -2816,7 +2486,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
->>>>>>> t3/search-small-tables
     /// Whoever types a name sees what the server finds, after every letter: in a deep tree of small
     /// blocks, where a place stands in the nodes above its word or in one below.
     #[test]

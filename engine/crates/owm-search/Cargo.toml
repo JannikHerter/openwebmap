@@ -21,8 +21,5 @@ unicode-normalization = "0.1"
 [features]
 # writing packs (tools/search-pack; not in the apps)
 write = ["owm-store/write"]
-<<<<<<< HEAD
-=======
 # the hash tables of the WASM build elsewhere too (the tests with all features)
 small = ["owm-store/small"]
->>>>>>> t3/search-small-tables

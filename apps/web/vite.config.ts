@@ -12,13 +12,9 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
-<<<<<<< HEAD
-import { engineWasm } from "./engine-plugin.ts";
-=======
 import { firstMap } from "./first-plugin.ts";
 import { maplibreBuildings } from "./maplibre-buildings.ts";
 import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
->>>>>>> t3/search-small-tables
 import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
@@ -203,7 +199,7 @@ function localTiles(dir: string | undefined): Plugin {
 const brotli = promisify(brotliCompress);
 
 /** What the gateway would otherwise compress for every request (text of a kilobyte or more). */
-const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
+const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
 
 /**
  * Writes a Brotli copy (`<file>.br`, best quality) next to every text file of the build. The
@@ -311,12 +307,8 @@ export default defineConfig({
   worker: { format: "es", plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
-<<<<<<< HEAD
-    engineWasm(),
-=======
     maplibreLabelDirection(),
     maplibreBuildings(),
->>>>>>> t3/search-small-tables
     compactDictionaries(),
     shortIconKeys(),
     coveredCountries(),

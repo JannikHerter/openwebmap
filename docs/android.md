@@ -366,29 +366,15 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   in driving time compared with the current ETA, excluding time spent at the new stop.
   Only **Add stop** switches guidance to that route. Moving or losing GPS closes the search.
 - **Place cards** show what OpenStreetMap has (the kind of place and its cuisine, features such
-<<<<<<< HEAD
-  as vegan, outdoor seating or card payment from the web app's `place/osmLabels.ts`, opening
-  hours with "open now" on the place's clock and, on a tap, as a week from today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
-=======
   as vegan, outdoor seating or card payment from the web app's `place/attributes.ts`, opening
   hours with "open now" where they are simple enough to work out, on the place's clock
   (Europe/Brussels, as the web app's `place/simpleHours.ts`) and, on a tap, as a week from
   today on; phone, website, the menu: `website:menu`, or at a restaurant, café or bar without
->>>>>>> t3/search-small-tables
   one "Add the menu", which sends its link as a note to OpenStreetMap's mappers, as the web
   app's card does). Food places with a dedicated OSM [reservation link](https://wiki.openstreetmap.org/wiki/Key:reservation:website)
   (`reservation:website`, `website:reservation`, `website:booking`) show the destination host and
   open it only on a tap. The tags come from the search index (`EXTRA_TAGS`), offline regions get
   them with their next build, and few places have one ([coverage](research/2026-12-menus.md)). The app shows reservation policy, never live availability.
-<<<<<<< HEAD
-  The opening hours are worked out by the logic both apps share, in Rust ([Shared logic](development.md#shared-logic-engine)):
-  the hours after midnight count on the next day, holidays and school holidays are those of the place's country and state,
-  and what it can't read is shown as written. And what our servers know: departures at stops
-  (asked again every minute while the card is on the screen, only those still to come, and
-  marked when they could not be updated; which places are stops follows the web app's
-  `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
-  party; each photo with its credit), the weather, official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
-=======
   Overnight hours ("Fr 18:00-02:00", also written "18:00-26:00") belong to the day they begin
   on, also when the next day has a rule of its own, as in the web app
   ([why](data-sources/opening-hours.md)). Seasonal ranges such as "Oct-Mar" and "Oct 28-Feb 25" apply to each
@@ -403,7 +389,6 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   the web app's `transit/stops.ts`), photos and a description (through the places service's image proxy, never from a third
   party; each photo with its credit), the weather (a tap opens the next 24 hours with rain and wind,
   `core/model/ForecastHours.kt`), official weather warnings (DWD, KNMI, GeoSphere Austria, MeteoLux;
->>>>>>> t3/search-small-tables
   the publisher's texts when they are in the UI language; elsewhere MeteoAlarm's, with the service, the time of issue
   and its disclaimer) and the air quality of the nearest
   measuring station (`ui/Weather.kt`, the web app's `weather/`), the lines of a travel guide

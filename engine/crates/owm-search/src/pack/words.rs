@@ -1,11 +1,7 @@
 //! The words of addresses: how many places have each, and in which areas they are. So "neustadt"
 //! after a street that thousands of towns have leads to the areas to look in.
 //!
-<<<<<<< HEAD
-//! Pages of words in alphabetical order; [`Pages`](super::tree::Pages) has the first word of each.
-=======
 //! Pages of words in alphabetical order; [`Pages`](super::tree::Pages) has what each begins with.
->>>>>>> t3/search-small-tables
 
 use owm_store::Reader;
 
@@ -21,12 +17,6 @@ pub struct Word {
     pub places: u32,
     /// number of an area, and about how many of the places are there (a power of 2), ascending
     pub areas: Vec<(u32, u8)>,
-<<<<<<< HEAD
-    /// it has more areas than these (a country, a state)
-    pub cut: bool,
-}
-
-=======
     /// it has more areas than these: the ones with the most places if at least half are there (London),
     /// and else none (a state, or a word of streets only)
     pub cut: bool,
@@ -40,7 +30,6 @@ impl Word {
     }
 }
 
->>>>>>> t3/search-small-tables
 pub fn parse(bytes: &[u8]) -> Option<Vec<Word>> {
     let mut r = Reader(bytes);
     let mut out: Vec<Word> = Vec::new();

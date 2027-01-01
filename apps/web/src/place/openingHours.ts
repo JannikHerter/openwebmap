@@ -1,18 +1,3 @@
-<<<<<<< HEAD
-import { type Core, loadCore, loadedCore } from "../engine/core.ts";
-import { Writer } from "../engine/wire.ts";
-import { HOUR } from "../lib/format.ts";
-import type { LngLat } from "../lib/geo.ts";
-import { locale } from "../lib/i18n.ts";
-import { loadCountryAt } from "../lib/region.ts";
-import { loadZones } from "../lib/zone.ts";
-
-/*
- * What an OSM `opening_hours` value means is decided in Rust, for both apps
- * (engine/crates/owm-core/src/hours). Here: the clock of the place, the country for its holidays,
- * and the answers in the user's language.
- */
-=======
 import { formatTime, formatWeekday, sameDay } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { locale, t } from "../lib/i18n.ts";
@@ -20,7 +5,6 @@ import { germanStateCode, loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
 import { type Interval, openNights } from "./nights.ts";
 import { nextChange, openAt, simpleSchedule, type WeekSchedule } from "./simpleHours.ts";
->>>>>>> t3/search-small-tables
 
 /** Where a place is, for its public and school holidays: country, and the state if known. */
 export interface HolidayRegion {
@@ -28,24 +12,24 @@ export interface HolidayRegion {
   state?: string;
 }
 
-/** An `opening_hours` value and where it applies. */
-export interface PlaceHours {
-  value: string;
-  lngLat: LngLat;
-  region?: HolidayRegion;
+/** The location object the parser wants (Nominatim's shape). */
+async function nominatim(lngLat: LngLat, region: HolidayRegion = {}) {
+  const country = region.country ?? (await loadCountryAt())?.(lngLat);
+  const iso = country === "de" ? germanStateCode(region.state) : undefined;
+  return {
+    lat: String(lngLat[1]),
+    lon: String(lngLat[0]),
+    address: {
+      // the parser has no holidays for Liechtenstein (a "PH" rule would fail): Austria's are
+      // the closest (15 August, the Catholic feast days)
+      ...(country ? { country_code: country === "li" ? "at" : country } : {}),
+      ...(iso ? { "ISO3166-2-lvl4": iso } : {}),
+    },
+  };
 }
 
-<<<<<<< HEAD
-export interface OpenState {
-  state: "open" | "closed" | "unknown";
-  nextChange?: Date;
-}
-
-export interface OpeningInfo extends OpenState {
-=======
 export interface OpeningInfo extends OpenState {
   comment?: string;
->>>>>>> t3/search-small-tables
   /** Next 7 days starting today: weekday label + "08:00–18:00, ..." */
   week: Array<{ label: string; ranges: string; today: boolean }>;
 }
@@ -107,83 +91,6 @@ export function placeNow(now: Date | number, timeZone: string): Date {
   );
 }
 
-<<<<<<< HEAD
-const MINUTE = 60_000;
-const DAY = 86_400_000;
-/** As the Rust code numbers them; it says 3 for a value that can't be read. */
-const STATES = ["closed", "open", "unknown"] as const;
-/** The days whose clock the request names: today and the eight looked ahead. */
-const CLOCK_DAYS = 9;
-
-/** The time at a place: its day, the minute, and how far it is ahead of UTC on the next days. */
-function writeClock(w: Writer, at: Date, timeZone: string) {
-  const local = (instant: number) => {
-    const p = placeParts(instant, timeZone);
-    return Date.UTC(p.year ?? 0, (p.month ?? 1) - 1, p.day ?? 1, p.hour ?? 0, p.minute ?? 0);
-  };
-  const now = local(at.getTime());
-  const day = Math.floor(now / DAY);
-  w.i32(day);
-  w.i32((now - day * DAY) / MINUTE);
-  for (let d = 0; d < CLOCK_DAYS; d++) {
-    const noon = (day + d + 0.5) * DAY;
-    w.i32((local(noon) - noon) / MINUTE);
-  }
-}
-
-export interface HoursAnswer {
-  state: OpenState["state"];
-  /** When that changes, in minutes from the midnight today began with. */
-  next: number | undefined;
-  /** From today on, if asked for: from, to (minutes after midnight), and whether that is sure. */
-  week: Array<Array<{ from: number; to: number; sure: boolean }>>;
-}
-
-/** Whether these places are open at a moment. Undefined for a value that can't be read. */
-export function askHours(
-  core: Core,
-  places: Array<PlaceHours & { timeZone: string }>,
-  at: Date,
-  week = false,
-): Array<HoursAnswer | undefined> {
-  const zones = [...new Set(places.map((p) => p.timeZone))];
-  const w = new Writer();
-  w.i32(zones.length);
-  for (const zone of zones) writeClock(w, at, zone);
-  w.i32(places.length);
-  for (const { value, lngLat, region, timeZone } of places) {
-    w.i32(zones.indexOf(timeZone));
-    w.text(region?.country ?? "");
-    w.text(region?.state ?? "");
-    w.f64(lngLat[0]);
-    w.f64(lngLat[1]);
-    w.text(value);
-    w.u8(week ? 1 : 0);
-  }
-  const r = core.call("hours", w.bytes());
-  return places.map(() => {
-    const state = STATES[r.u8()];
-    if (!state) return undefined;
-    const next = r.i32();
-    const range = () => ({ from: r.i32(), to: r.i32(), sure: r.u8() === 1 });
-    return {
-      state,
-      next: next < 0 ? undefined : next,
-      week: Array.from({ length: week ? 7 : 0 }, () => r.list(range)),
-    };
-  });
-}
-
-/** Holidays depend on the country. Its borders are only loaded for a value that needs them. */
-async function withCountry(place: PlaceHours): Promise<PlaceHours> {
-  if (place.region?.country || !/\b(?:PH|SH)\b|ferien|feiertag/i.test(place.value)) return place;
-  const country = (await loadCountryAt())?.(place.lngLat);
-  return country ? { ...place, region: { ...place.region, country } } : place;
-}
-
-const dayFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
-const timeFmt = new Intl.DateTimeFormat(locale, { hour: HOUR, minute: "2-digit" });
-=======
 /** "opens 9:00 AM" today, "opens Mon at 9:00 AM" on another day. */
 export function nextChangeText({ state, at, nextChange }: OpenState): string | undefined {
   if (!nextChange || state === "unknown") return undefined;
@@ -192,18 +99,11 @@ export function nextChangeText({ state, at, nextChange }: OpenState): string | u
     ? t(state === "open" ? "closesAt" : "opensAt", { time })
     : t(state === "open" ? "closesOn" : "opensOn", { day: formatWeekday(nextChange), time });
 }
->>>>>>> t3/search-small-tables
 
-/** So many minutes after the midnight `now`'s day began with. */
-function minutesInto(now: Date, minutes: number): Date {
-  const t = new Date(now);
+const clock = (minutes: number, day: Date) => {
+  if (minutes >= 24 * 60) return "24:00";
+  const t = new Date(day);
   t.setHours(0, minutes, 0, 0);
-<<<<<<< HEAD
-  return t;
-}
-
-/** Evaluates an OSM `opening_hours` value for a place's card. */
-=======
   return formatTime(t);
 };
 
@@ -324,38 +224,11 @@ function stateAt({ oh, nights }: Hours, now: Date): OpenState & { comment?: stri
  * Evaluates an OSM `opening_hours` value. Simple values are read here; for the rest the parser
  * library (~1 MB, with holiday calendars) is loaded, only when a place needs it.
  */
->>>>>>> t3/search-small-tables
 export async function evaluateOpeningHours(
   value: string,
   lngLat: LngLat,
-  region: HolidayRegion = {},
+  region?: HolidayRegion,
 ): Promise<OpeningInfo | undefined> {
-<<<<<<< HEAD
-  const [core, zoneAt, place] = await Promise.all([
-    loadCore(),
-    loadZones([lngLat]),
-    withCountry({ value, lngLat, region }),
-  ]);
-  const timeZone = zoneAt(lngLat);
-  const at = new Date();
-  const [answer] = askHours(core, [{ ...place, timeZone }], at, true);
-  if (!answer) return undefined;
-  const now = placeNow(at, timeZone);
-  const clock = (minutes: number) =>
-    minutes >= 24 * 60 ? "24:00" : timeFmt.format(minutesInto(now, minutes));
-  return {
-    state: answer.state,
-    ...(answer.next !== undefined && { nextChange: minutesInto(now, answer.next) }),
-    week: answer.week.map((ranges, d) => ({
-      label: dayFmt.format(minutesInto(now, (d * 24 + 12) * 60)),
-      ranges:
-        ranges
-          .map(({ from, to, sure }) => `${clock(from)}–${clock(to)}${sure ? "" : "?"}`)
-          .join(", ") || "–",
-      today: d === 0,
-    })),
-  };
-=======
   const zoneAt = await loadZones([lngLat]);
   const simple = simpleSchedule(value);
   if (simple) return simpleInfo(simple, placeNow(Date.now(), zoneAt(lngLat)));
@@ -392,40 +265,27 @@ export interface OpenState {
   /** Time of evaluation and the next change, both on the place's clock. */
   at: Date;
   nextChange?: Date;
->>>>>>> t3/search-small-tables
 }
 
 /**
- * Open/closed + next change for a list, all at the same instant. `onPending` is called when the
- * answers have to wait for a download. Places whose hours can't be read are left out.
+ * Open/closed + next change for a list, all at the same instant. If we need the parser,
+ * give the caller a snapshot of the answers we already have before waiting for it.
  */
 export async function evaluateOpenStates(
-  items: Array<PlaceHours & { id: string }>,
+  items: Array<{ id: string; value: string; lngLat: LngLat; region?: HolidayRegion }>,
   at = new Date(),
-  onPending?: () => void,
+  onPending?: (known: Map<string, OpenState>) => void,
 ): Promise<Map<string, OpenState>> {
-  if (!items.length) return new Map();
-  if (!loadedCore()) onPending?.();
-  const [core, zoneAt, places] = await Promise.all([
-    loadCore(),
-    loadZones(items.map((item) => item.lngLat)),
-    Promise.all(items.map(withCountry)),
-  ]);
-  const zoned = places.map((place) => ({ ...place, timeZone: zoneAt(place.lngLat) }));
-  const clocks = new Map(zoned.map(({ timeZone }) => [timeZone, placeNow(at, timeZone)]));
+  const zones = loadZones(items.map((item) => item.lngLat));
+  const zoneAt = zones instanceof Promise ? await zones : zones;
+  const clocks = new Map<string, Date>();
+  const nowAt = (lngLat: LngLat) => {
+    const zone = zoneAt(lngLat);
+    const now = clocks.get(zone) ?? placeNow(at, zone);
+    clocks.set(zone, now);
+    return now;
+  };
   const out = new Map<string, OpenState>();
-<<<<<<< HEAD
-  askHours(core, zoned, at).forEach((answer, i) => {
-    const item = items[i];
-    const now = clocks.get(zoned[i]?.timeZone ?? "");
-    if (!answer || !item || !now) return;
-    const { state, next } = answer;
-    out.set(
-      item.id,
-      next === undefined ? { state } : { state, nextChange: minutesInto(now, next) },
-    );
-  });
-=======
   // most values are simple: only load the library for the others
   const rest: typeof items = [];
   for (const item of items) {
@@ -451,6 +311,5 @@ export async function evaluateOpenStates(
       // unparseable opening_hours: leave out
     }
   }
->>>>>>> t3/search-small-tables
   return out;
 }

@@ -1,15 +1,9 @@
 //! Makes the engine's road graph from a Valhalla graph, and checks that nothing was lost.
 //!   graph-pack <valhalla_tiles.tar> <west,south,east,north> [--out graph.pack] [--name release] [--limits]
-<<<<<<< HEAD
-//!     [--block junctions: 1024] [--ways in the table: 4096] [--routes 40, or 40-80] [--host localhost:8002]
-//! `--limits`: with driving speeds that follow the tagged speed limit instead of Valhalla's.
-//! `--routes`: so many random routes, compared with those of a running Valhalla.
-=======
 //!     [--block junctions: 1024] [--ways in the table: 4096] [--routes 40, or 40-80] [--tight] [--host localhost:8002]
 //! `--limits`: with driving speeds that follow the tagged speed limit instead of Valhalla's.
 //! `--routes`: so many random routes, compared with those of a running Valhalla. `--tight`: routes that
 //! would go through low, narrow or weak roads instead.
->>>>>>> t3/search-small-tables
 
 use graph_pack::pack::{self, Checked, Reader};
 use graph_pack::valhalla::{Archive, Graph};
@@ -82,18 +76,11 @@ fn main() {
         let zipped = miniz_oxide::deflate::compress_to_vec(&guide, 9);
         [roads.len(), lines.len(), zipped.len()].into_iter().zip(&mut sizes).for_each(|(n, s)| s.push(n));
     }
-<<<<<<< HEAD
-    let Checked { odd_turns, odd_shapes, points, memory, guide: raw, text, ways, things, nowhere } = all;
-    println!("every bit of every road and junction is the same, read back from the pack");
-    println!("junctions with turns that the rules don't give: {odd_turns}");
-    println!("{points} points between junctions; ends of shapes that aren't at their junction: {odd_shapes}");
-=======
     let Checked { odd_turns, moved, points, memory, guide: raw, text, ways, things, nowhere } = all;
     println!("every bit of every road and junction but their positions is the same, read back from the pack");
     println!("junctions with turns that the rules don't give: {odd_turns}");
     println!("{points} points between junctions, the same as Valhalla's");
     println!("{}", moved.report());
->>>>>>> t3/search-small-tables
     println!("roads that leave the box: {nowhere}");
 
     let packed: Vec<_> =
@@ -116,11 +103,7 @@ fn main() {
     println!("blocks {roads} B, {:.3} B per directed edge", per(roads));
     println!("shapes {lines} B, {:.3} B per directed edge", per(lines));
     println!(
-<<<<<<< HEAD
-        "names, signs, limits {guides} B deflated, {:.3} B per directed edge ({raw} B raw, {text} B of it text; {ways} ways, {things} signs, lanes, limits)",
-=======
         "names, signs, lanes {guides} B deflated, {:.3} B per directed edge ({raw} B raw, {text} B of it text; {ways} ways, {things} signs, lanes)",
->>>>>>> t3/search-small-tables
         per(guides)
     );
     let shared = [block::shared_to_bytes(&c.d, &t.roads), t.shapes.to_bytes()];
@@ -142,12 +125,8 @@ fn main() {
     if let Some(n) = option("--routes") {
         let (from, to) = n.split_once('-').unwrap_or(("0", n));
         let which = from.parse().unwrap()..to.parse().unwrap();
-<<<<<<< HEAD
-        compare::run(&a, &g, &o, &store, bbox, which, option("--host").unwrap_or("localhost:8002"));
-=======
         let tight = args.iter().any(|a| a == "--tight");
         compare::run(&a, &g, &o, &store, bbox, which, tight, option("--host").unwrap_or("localhost:8002"));
->>>>>>> t3/search-small-tables
     }
 }
 

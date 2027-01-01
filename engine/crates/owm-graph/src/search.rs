@@ -1,17 +1,10 @@
 //! The fastest way for a car, found by searching from both ends at once (Dijkstra). It reads only the blocks
 //! it comes to and has no hierarchy: the yardstick for faster searches, and the test that the blocks hold all
-<<<<<<< HEAD
-//! a search needs. It follows Valhalla's `bidirectional_astar.cc` in what is allowed.
-
-use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm};
-use crate::car::{Lane, across, begins_u_turn, passable};
-=======
 //! a search needs. It follows Valhalla's `bidirectional_astar.cc` in what is allowed, but for turning round
 //! ([`Search::allowed`]). Costs are in milliseconds; there is no way that costs 49 days or more.
 
 use crate::block::{ARMS, BORDER, Block, Dictionary, Edge, Node, Rule, arm, side as side_of};
 use crate::car::{Lane, across, begins_u_turn, in_a_junction, passable};
->>>>>>> t3/search-small-tables
 use crate::turns::{Arm, Turn, turn};
 use owm_store::cell::Key;
 use std::cmp::Reverse;
@@ -53,14 +46,6 @@ struct Label {
     /// Its number among the roads of the junction it starts from.
     slot: u8,
     settled: bool,
-<<<<<<< HEAD
-    destination_only: bool,
-    /// It has been on through roads: no way back into streets that lead nowhere.
-    through: bool,
-    leads_nowhere: bool,
-    /// This road is the short middle of a U-turn if the turn on its other side goes across too.
-    u_turn_begun: bool,
-=======
     state: State,
 }
 
@@ -81,18 +66,12 @@ impl State {
     fn number(self) -> usize {
         usize::from(self.u_turn_begun) + 2 * usize::from(self.arriving)
     }
->>>>>>> t3/search-small-tables
 }
 
 struct Area {
     block: Rc<Block>,
-<<<<<<< HEAD
-    /// Per direction of the search and road: its label.
-    labels: [Vec<u32>; 2],
-=======
     /// Per direction of the search, road and state: its label.
     labels: [Vec<[u32; 4]>; 2],
->>>>>>> t3/search-small-tables
 }
 
 pub struct Search<'a, B: Blocks> {
@@ -103,11 +82,7 @@ pub struct Search<'a, B: Blocks> {
     labels: [Vec<Label>; 2],
     heaps: [BinaryHeap<Reverse<(u32, u32)>>; 2],
     /// Labels of roads reached with a memory.
-<<<<<<< HEAD
-    remembering: [HashMap<(Id, u32), u32>; 2],
-=======
     remembering: [HashMap<(Id, u32, State), u32>; 2],
->>>>>>> t3/search-small-tables
     memories: Vec<Memory>,
     best: Option<(u32, u32, u32)>,
     /// The second try: "destination only" and streets that lead nowhere are open to everybody.
@@ -142,8 +117,6 @@ impl Junction {
     }
 }
 
-<<<<<<< HEAD
-=======
 /// The states a car may be in on a road.
 fn states(lane: &Lane, e: &Edge) -> impl Iterator<Item = State> {
     let short = in_a_junction(lane, e);
@@ -153,7 +126,6 @@ fn states(lane: &Lane, e: &Edge) -> impl Iterator<Item = State> {
         .map(|(u_turn_begun, arriving)| State { u_turn_begun, arriving })
 }
 
->>>>>>> t3/search-small-tables
 /// Whether the graph knows where a road leads.
 fn leads_on(e: &Edge, b: &Block) -> bool {
     e.to & BORDER == 0 || b.border[(e.to & !BORDER) as usize].cell != 0
@@ -205,17 +177,6 @@ impl<'a, B: Blocks> Search<'a, B> {
     pub fn price(&mut self, roads: &[Id]) -> Result<(u32, Option<usize>), B::Miss> {
         let mut forbidden = None;
         let mut sum = 0;
-<<<<<<< HEAD
-        let (mut memory, mut begun) = (0, false);
-        for (k, &road) in roads.iter().enumerate() {
-            let b = self.get(road.0)?;
-            let e = b.edges[road.1 as usize];
-            let onto = Lane::new(self.d.way(&b, e.way), e.reversed);
-            sum += onto.along(&e);
-            let at = b.nodes.partition_point(|n| n.first <= road.1) as u32 - 1;
-            let slot = (road.1 - b.nodes[at as usize].first) as usize;
-            let mut fine = onto.open;
-=======
         let (mut memory, mut state) = (0, State::default());
         for (k, &road) in roads.iter().enumerate() {
             let b = self.get(road.0)?;
@@ -225,7 +186,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             let at = b.nodes.partition_point(|n| n.first <= road.1) as u32 - 1;
             let slot = (road.1 - b.nodes[at as usize].first) as usize;
             let mut fine = onto.open && (onto.fits || k == 0 || k + 1 == roads.len());
->>>>>>> t3/search-small-tables
             match self.remember(0, memory, &b, road, slot) {
                 Some(m) => memory = m,
                 None => (memory, fine) = (0, false),
@@ -235,15 +195,6 @@ impl<'a, B: Blocks> Search<'a, B> {
                 let j = self.junction((road.0, at))?;
                 let p = self.get(before.0)?;
                 let f = p.edges[before.1 as usize];
-<<<<<<< HEAD
-                let lane = Lane::new(self.d.way(&p, f.way), f.reversed);
-                let came = self.end(before.0, &f, &p)?.map_or(0, |x| x.1);
-                let t = j.turn(came, slot);
-                sum += across(&j.node, &lane, &onto, &e, came, t, begun);
-                begun = begins_u_turn(&j.node, &onto, &e, t);
-                fine &= passable(&j.node) || slot == came;
-                fine &= slot > 7 || f.restrictions >> slot & 1 == 0;
-=======
                 let lane = Lane::new(self.d, &p, before.1);
                 let Some((_, came)) = self.end(before.0, &f, &p)?.filter(|x| x.0 == j.id) else {
                     // they don't meet
@@ -258,7 +209,6 @@ impl<'a, B: Blocks> Search<'a, B> {
                     Some(arriving) => state.arriving = arriving,
                     None => fine = false,
                 }
->>>>>>> t3/search-small-tables
             }
             if !fine {
                 forbidden = forbidden.or(Some(k));
@@ -273,11 +223,7 @@ impl<'a, B: Blocks> Search<'a, B> {
         }
         let block = self.blocks.block(b)?;
         let n = block.edges.len();
-<<<<<<< HEAD
-        self.areas.push(Area { block, labels: [vec![NONE; n], vec![NONE; n]] });
-=======
         self.areas.push(Area { block, labels: [vec![[NONE; 4]; n], vec![[NONE; 4]; n]] });
->>>>>>> t3/search-small-tables
         self.index.insert(b, self.areas.len() - 1);
         Ok(self.areas.len() - 1)
     }
@@ -311,37 +257,17 @@ impl<'a, B: Blocks> Search<'a, B> {
 
     /// From junction to junction.
     pub fn run(&mut self, from: Id, to: Id) -> Result<Option<Found>, B::Miss> {
-<<<<<<< HEAD
-=======
         if from == to {
             return Ok(Some(Found::default()));
         }
->>>>>>> t3/search-small-tables
         let j = self.junction(from)?;
         for s in 0..j.count {
             let k = j.node.first + s as u32;
             let e = j.block.edges[k as usize];
-<<<<<<< HEAD
-            let lane = Lane::new(self.d.way(&j.block, e.way), e.reversed);
-            if lane.open && leads_on(&e, &j.block) {
-                let memory = self.remember(0, 0, &j.block, (from.0, k), s);
-                self.reach(
-                    0,
-                    lane.along(&e),
-                    (from.0, k),
-                    s,
-                    NONE,
-                    memory.unwrap(),
-                    &lane,
-                    e.not_thru,
-                    false,
-                )?;
-=======
             let lane = Lane::new(self.d, &j.block, k);
             if lane.open && leads_on(&e, &j.block) {
                 let memory = self.remember(0, 0, &j.block, (from.0, k), s);
                 self.reach(0, lane.along(&e), (from.0, k), s, NONE, memory.unwrap(), State::default())?;
->>>>>>> t3/search-small-tables
             }
         }
         let j = self.junction(to)?;
@@ -352,13 +278,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             let Some((start, slot)) = self.end(to.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let r = other.nodes[start.1 as usize].first + slot as u32;
-<<<<<<< HEAD
-            let e = other.edges[r as usize];
-            let lane = Lane::new(self.d.way(&other, e.way), e.reversed);
-            if lane.open {
-                let memory = self.remember(1, 0, &other, (start.0, r), 0);
-                self.reach(1, 0, (start.0, r), slot, NONE, memory.unwrap(), &lane, back.not_thru, false)?;
-=======
             let lane = Lane::new(self.d, &other, r);
             if lane.open {
                 let memory = self.remember(1, 0, &other, (start.0, r), 0);
@@ -366,27 +285,15 @@ impl<'a, B: Blocks> Search<'a, B> {
                 for state in states(&lane, &e) {
                     self.reach(1, 0, (start.0, r), slot, NONE, memory.unwrap(), state)?;
                 }
->>>>>>> t3/search-small-tables
             }
         }
         loop {
             let next = [0, 1].map(|k: usize| self.heaps[k].peek().map_or(u32::MAX, |x| x.0.0));
-<<<<<<< HEAD
-            let side = usize::from(next[1] < next[0]);
-            // no road that neither search has settled can be part of a better way
-            if next[side] == u32::MAX
-                || self.best.is_some_and(|b| next[0].saturating_add(next[1]) >= b.0)
-                || (self.best.is_none() && next[0].min(next[1]) == u32::MAX)
-            {
-                break;
-            }
-=======
             // no road that neither search has settled can be part of a better way, and one that is through has seen all
             if next.contains(&u32::MAX) || self.best.is_some_and(|b| next[0].saturating_add(next[1]) >= b.0) {
                 break;
             }
             let side = usize::from(next[1] < next[0]);
->>>>>>> t3/search-small-tables
             let Reverse((cost, l)) = self.heaps[side].pop().unwrap();
             let label = &mut self.labels[side][l as usize];
             if label.settled || label.cost != cost {
@@ -394,13 +301,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             }
             label.settled = true;
             let label = *label;
-<<<<<<< HEAD
-            // streets that lead nowhere only at the start and at the end
-            if label.leads_nowhere && label.through && !self.relaxed {
-                continue;
-            }
-=======
->>>>>>> t3/search-small-tables
             if side == 0 { self.forwards(l, label)? } else { self.backwards(l, label)? }
         }
         Ok(self.best.map(|(cost, f, r)| {
@@ -420,40 +320,6 @@ impl<'a, B: Blocks> Search<'a, B> {
         }))
     }
 
-<<<<<<< HEAD
-    fn forwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
-        let b = self.get(label.road.0)?;
-        let e = b.edges[label.road.1 as usize];
-        let lane = Lane::new(self.d.way(&b, e.way), e.reversed);
-        let Some((id, came)) = self.end(label.road.0, &e, &b)? else { return Ok(()) };
-        let j = self.junction(id)?;
-        let mut onward = false;
-        for s in (0..j.count).filter(|&s| s != came).chain([came]) {
-            if s == came && onward {
-                break;
-            }
-            if s != came && !passable(&j.node) {
-                continue;
-            }
-            let road = (id.0, j.node.first + s as u32);
-            let next = j.block.edges[road.1 as usize];
-            let onto = Lane::new(self.d.way(&j.block, next.way), next.reversed);
-            if !onto.open
-                || (s < 8 && e.restrictions >> s & 1 == 1)
-                || (onto.destination_only && !label.destination_only && !self.relaxed)
-                || !leads_on(&next, &j.block)
-            {
-                continue;
-            }
-            let Some(memory) = self.remember(0, label.memory, &j.block, road, s) else { continue };
-            onward |= !(label.through && next.not_thru) || self.relaxed;
-            let t = j.turn(came, s);
-            let cost = label.cost
-                + across(&j.node, &lane, &onto, &next, came, t, label.u_turn_begun)
-                + onto.along(&next);
-            let begun = begins_u_turn(&j.node, &onto, &next, t);
-            self.reach(0, cost, road, s, l, memory, &onto, next.not_thru, begun)?;
-=======
     /// Whether a car on the road `e` that comes to a junction as its road `came` may go on over road `s`, and if so,
     /// whether it is arriving then.
     fn allowed(
@@ -538,7 +404,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             let cost = label.cost.saturating_add(turn).saturating_add(onto.along(&next));
             let state = State { u_turn_begun: begins_u_turn(&j.node, &onto, &next, t), arriving };
             self.reach(0, cost, road, s, l, memory, state)?;
->>>>>>> t3/search-small-tables
         }
         Ok(())
     }
@@ -546,59 +411,28 @@ impl<'a, B: Blocks> Search<'a, B> {
     fn backwards(&mut self, l: u32, label: Label) -> Result<(), B::Miss> {
         let b = self.get(label.road.0)?;
         let e = b.edges[label.road.1 as usize];
-<<<<<<< HEAD
-        let onto = Lane::new(self.d.way(&b, e.way), e.reversed);
-=======
         let onto = Lane::new(self.d, &b, label.road.1);
->>>>>>> t3/search-small-tables
         let slot = usize::from(label.slot);
         // the junction where the road starts
         let at = b.nodes.partition_point(|n| n.first <= label.road.1) as u32 - 1;
         let j = self.junction((label.road.0, at))?;
-<<<<<<< HEAD
-        let mut onward = false;
-        for s in (0..j.count).filter(|&s| s != slot).chain([slot]) {
-            if s == slot && onward {
-                break;
-            }
-=======
         for s in 0..j.count {
->>>>>>> t3/search-small-tables
             if s != slot && !passable(&j.node) {
                 continue;
             }
             let back = j.block.edges[j.node.first as usize + s];
-<<<<<<< HEAD
-            if !Lane::new(self.d.way(&b, back.way), !back.reversed).open {
-=======
             // (before the next block is read)
             if side_of(self.d.way(&b, back.way), !back.reversed)[1] & 1 == 0 {
                 continue;
             }
             let t = j.turn(s, slot);
             if begins_u_turn(&j.node, &onto, &e, t) != label.state.u_turn_begun {
->>>>>>> t3/search-small-tables
                 continue;
             }
             let Some((start, there)) = self.end(j.id.0, &back, &j.block)? else { continue };
             let other = self.get(start.0)?;
             let road = (start.0, other.nodes[start.1 as usize].first + there as u32);
             let before = other.edges[road.1 as usize];
-<<<<<<< HEAD
-            let lane = Lane::new(self.d.way(&other, before.way), before.reversed);
-            if (slot < 8 && before.restrictions >> slot & 1 == 1)
-                || (lane.destination_only && !label.destination_only && !self.relaxed)
-            {
-                continue;
-            }
-            let Some(memory) = self.remember(1, label.memory, &other, road, s) else { continue };
-            onward |= !(label.through && back.not_thru) || self.relaxed;
-            let t = j.turn(s, slot);
-            let cost =
-                label.cost + across(&j.node, &lane, &onto, &e, s, t, label.u_turn_begun) + onto.along(&e);
-            let begun = begins_u_turn(&j.node, &lane, &before, t);
-            self.reach(1, cost, road, there, l, memory, &lane, back.not_thru, begun)?;
-=======
             let lane = Lane::new(self.d, &other, road.1);
             if !lane.open {
                 continue;
@@ -611,7 +445,6 @@ impl<'a, B: Blocks> Search<'a, B> {
                     self.reach(1, cost, road, there, l, memory, state)?;
                 }
             }
->>>>>>> t3/search-small-tables
         }
         Ok(())
     }
@@ -625,31 +458,6 @@ impl<'a, B: Blocks> Search<'a, B> {
         slot: usize,
         parent: u32,
         memory: u32,
-<<<<<<< HEAD
-        lane: &Lane,
-        not_thru: bool,
-        u_turn_begun: bool,
-    ) -> Result<(), B::Miss> {
-        let area = self.area(road.0)?;
-        let known = if memory == 0 {
-            self.areas[area].labels[side][road.1 as usize]
-        } else {
-            self.remembering[side].get(&(road, memory)).copied().unwrap_or(NONE)
-        };
-        let label = Label {
-            cost,
-            road,
-            parent,
-            memory,
-            slot: slot as u8,
-            settled: false,
-            destination_only: lane.destination_only,
-            through: !not_thru || (parent != NONE && self.labels[side][parent as usize].through),
-            // a start in such a street may lead out of it
-            leads_nowhere: not_thru && parent != NONE,
-            u_turn_begun,
-        };
-=======
         state: State,
     ) -> Result<(), B::Miss> {
         if cost == u32::MAX {
@@ -662,20 +470,13 @@ impl<'a, B: Blocks> Search<'a, B> {
             self.remembering[side].get(&(road, memory, state)).copied().unwrap_or(NONE)
         };
         let label = Label { cost, road, parent, memory, slot: slot as u8, settled: false, state };
->>>>>>> t3/search-small-tables
         let l = if known == NONE {
             let l = self.labels[side].len() as u32;
             self.labels[side].push(label);
             if memory == 0 {
-<<<<<<< HEAD
-                self.areas[area].labels[side][road.1 as usize] = l;
-            } else {
-                self.remembering[side].insert((road, memory), l);
-=======
                 self.areas[area].labels[side][road.1 as usize][state.number()] = l;
             } else {
                 self.remembering[side].insert((road, memory, state), l);
->>>>>>> t3/search-small-tables
             }
             l
         } else {
@@ -694,29 +495,18 @@ impl<'a, B: Blocks> Search<'a, B> {
     /// Whether the other search knows this road too.
     fn meet(&mut self, side: usize, l: u32, area: usize) {
         let label = self.labels[side][l as usize];
-<<<<<<< HEAD
-        let plain = self.areas[area].labels[1 - side][label.road.1 as usize];
-        let mut others = vec![plain];
-        if self.memories.len() > 1 {
-            let more = self.remembering[1 - side].iter().filter(|x| x.0.0 == label.road).map(|x| *x.1);
-=======
         let plain = self.areas[area].labels[1 - side][label.road.1 as usize][label.state.number()];
         let mut others = vec![plain];
         if self.memories.len() > 1 {
             let same = |x: &(Id, u32, State)| (x.0, x.2) == (label.road, label.state);
             let more = self.remembering[1 - side].iter().filter(|x| same(x.0)).map(|x| *x.1);
->>>>>>> t3/search-small-tables
             others.extend(more);
             others.sort_unstable();
         }
         for o in others.into_iter().filter(|&o| o != NONE) {
             let other = self.labels[1 - side][o as usize];
             let cost = label.cost.saturating_add(other.cost);
-<<<<<<< HEAD
-            if self.best.is_some_and(|b| b.0 <= cost) || label.u_turn_begun || other.u_turn_begun {
-=======
             if cost == u32::MAX || self.best.is_some_and(|b| b.0 <= cost) {
->>>>>>> t3/search-small-tables
                 continue;
             }
             let (f, r) = if side == 0 { (l, o) } else { (o, l) };
@@ -774,8 +564,6 @@ impl<'a, B: Blocks> Search<'a, B> {
             })
     }
 }
-<<<<<<< HEAD
-=======
 
 #[cfg(test)]
 mod tests {
@@ -1031,4 +819,3 @@ mod tests {
         assert!(compared > TOWNS / 3 && round > 50, "{compared} ways, {round} turn round");
     }
 }
->>>>>>> t3/search-small-tables

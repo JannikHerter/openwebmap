@@ -178,17 +178,11 @@ internal fun placeFromPhoton(f: PhotonFeature, language: String, nearStreet: (St
         tags = p.extra.orEmpty(),
         // Photon's extent is [minLon, maxLat, maxLon, minLat]
         bbox = p.extent?.takeIf { it.size == 4 }?.let { (w, n, e, s) -> listOf(w, s, e, n) },
-<<<<<<< HEAD
-        kind = p.type,
-        country = p.countrycode?.lowercase(Locale.ROOT),
-        state = p.state,
-=======
         // Photon has no type for the municipality of many cities, most of Poland's: Łódź is "other", and a
         // village called so a "city"
         kind = if (p.type == "other" && category == "boundary=administrative") "city" else p.type,
         // (the geocoder says "" where it doesn't know it)
         country = p.countrycode?.lowercase(Locale.ROOT)?.ifEmpty { null },
->>>>>>> t3/search-small-tables
         city = p.city?.takeIf { it != name },
     )
 }

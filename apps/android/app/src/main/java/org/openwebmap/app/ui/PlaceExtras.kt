@@ -67,26 +67,20 @@ import org.openwebmap.app.core.api.PlacePhoto
 import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.model.HourAhead
 import org.openwebmap.app.core.model.Place
-<<<<<<< HEAD
-import org.openwebmap.app.core.text.DayHours
-import org.openwebmap.app.core.text.OpenState
-import org.openwebmap.app.core.text.OpeningHours
-=======
 import org.openwebmap.app.core.model.hoursAhead
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.nextChange
 import org.openwebmap.app.core.text.openAt
->>>>>>> t3/search-small-tables
 import org.openwebmap.app.core.text.foreignLanguageName
+import org.openwebmap.app.core.text.placeNow
+import org.openwebmap.app.core.text.weekAhead
 import org.openwebmap.app.core.text.hoursClock
-<<<<<<< HEAD
-=======
 import org.openwebmap.app.core.text.simpleSchedule
->>>>>>> t3/search-small-tables
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -96,15 +90,6 @@ internal fun openPage(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
 
-<<<<<<< HEAD
-/** "Open now · closes 18:00", on the place's clock; null when nobody knows (web: OpenLine.tsx). */
-@Composable
-internal fun openState(hours: OpeningHours?, zone: ZoneId): Pair<Boolean, String>? {
-    if (hours == null || hours.state == OpenState.UNKNOWN) return null
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-    val open = hours.state == OpenState.OPEN
-=======
 @Composable
 internal fun AppViewModel.openingTime(): Long =
     openingMinutes.collectAsStateWithLifecycle(initialValue = now() / 60_000 * 60_000).value
@@ -119,42 +104,39 @@ internal fun openState(vm: AppViewModel, hours: String, zone: ZoneId): Pair<Bool
     val now = placeNow(zone, vm.openingTime())
     val open = openAt(week, now)
     val change = nextChange(week, now)
->>>>>>> t3/search-small-tables
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
-    val change = hours.nextChange ?: return open to word
+    if (change == null) return open to word
     // today: the time; another day: with its name
-    val day = Instant.ofEpochMilli(change).atZone(zone).toLocalDate()
+    val at = placeNow(zone, change)
+    val sameDay = at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) && at.get(Calendar.YEAR) == now.get(Calendar.YEAR)
     val time = clockTime(context, change, zone)
-    val whenText = if (day == LocalDate.now(zone)) time else "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
+    val whenText = if (sameDay) time else "${at.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale)} $time"
     return open to "$word · ${stringResource(if (open) R.string.closesAt else R.string.opensAt, whenText)}"
 }
 
 /**
  * The seven days from today with their opening times, today in bold (web: PlaceCard.tsx's
- * `oh-week` table).
+ * `oh-week` table); for the simple values only, as the state above it.
  */
 @Composable
-<<<<<<< HEAD
-internal fun WeekHours(week: List<DayHours>, zone: ZoneId) {
-    val context = LocalContext.current
-    val locale = LocalConfiguration.current.locales[0]
-=======
 internal fun WeekHours(vm: AppViewModel, hours: String, zone: ZoneId) {
     val week = remember(hours) { simpleSchedule(hours) } ?: return
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val now = placeNow(zone, vm.openingTime())
->>>>>>> t3/search-small-tables
     Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("weekHours")) {
-        for ((d, day) in week.withIndex()) {
-            val name = day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
+        for (day in weekAhead(week, now)) {
+            val name = (now.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, day.dayOfWeek) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale).orEmpty()
             val ranges = day.ranges.joinToString(", ") { r ->
                 fun clock(minutes: Int) = if (minutes >= 24 * 60) hoursClock(minutes)
-                else clockTime(context, day.date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli(), zone)
-                "${clock(r.from)}–${clock(r.to)}${if (r.sure) "" else "?"}"
+                else clockTime(context, (now.clone() as Calendar).apply {
+                    set(Calendar.HOUR_OF_DAY, minutes / 60)
+                    set(Calendar.MINUTE, minutes % 60)
+                }.timeInMillis, zone)
+                "${clock(r.first)}–${clock(r.last + 1)}"
             }.ifEmpty { "–" }
             Row {
-                val weight = if (d == 0) FontWeight.SemiBold else FontWeight.Normal
+                val weight = if (day.today) FontWeight.SemiBold else FontWeight.Normal
                 Text(name, Modifier.width(56.dp), fontWeight = weight, style = MaterialTheme.typography.bodyMedium)
                 Text(ranges, fontWeight = weight, style = MaterialTheme.typography.bodyMedium)
             }

@@ -16,13 +16,9 @@
 
 use owm_store::Reader;
 
-<<<<<<< HEAD
-use super::place::{Place, STEP, Shared, addresses, fits, names, places, room, string};
-=======
 use super::place::{
     Keyed, Place, STEP, Shared, addresses, fits, keyed, names, names_memory, places, room, string,
 };
->>>>>>> t3/search-small-tables
 use crate::model::{House, Names};
 use crate::text;
 
@@ -36,11 +32,7 @@ pub struct Sheet {
     pub numbers: Vec<String>,
     /// own locality and district (0: none)
     own: Vec<[u32; 2]>,
-<<<<<<< HEAD
-    parts: Vec<Names>,
-=======
     parts: Vec<Keyed>,
->>>>>>> t3/search-small-tables
 }
 
 impl Sheet {
@@ -65,13 +57,8 @@ impl Sheet {
             streets.extend(std::iter::repeat_n(s.id, n));
         }
         let postcodes: Vec<String> = (0..r.count()?).map(|_| string(&mut r)).collect::<Option<_>>()?;
-<<<<<<< HEAD
-        let parts: Vec<Names> =
-            (0..r.count()?).map(|_| names(&mut r, &shared.name_keys)).collect::<Option<_>>()?;
-=======
         let keys = shared.name_keys.len();
         let parts: Vec<Keyed> = (0..r.count()?).map(|_| keyed(&mut r, keys)).collect::<Option<_>>()?;
->>>>>>> t3/search-small-tables
         let mut houses: Vec<House> =
             streets.iter().map(|s| House { street: *s, ..House::default() }).collect();
         for h in &mut houses {
@@ -115,11 +102,6 @@ impl Sheet {
         Some((Sheet { streets: whole, houses, numbers, own, parts }, found))
     }
 
-<<<<<<< HEAD
-    /// A house's own locality and district.
-    pub fn parts(&self, i: usize) -> (Option<Names>, Option<Names>) {
-        let part = |k: usize| self.parts.get((self.own.get(i)?[k] as usize).checked_sub(1)?).cloned();
-=======
     /// Bytes it takes in memory, about, without the places that its streets are.
     pub fn memory(&self) -> usize {
         let texts = |h: &House| 2 * h.number.len() + h.postcode.as_ref().map_or(0, String::len);
@@ -134,7 +116,6 @@ impl Sheet {
         let part = |k: usize| {
             names(self.parts.get((self.own.get(i)?[k] as usize).checked_sub(1)?)?, &shared.name_keys)
         };
->>>>>>> t3/search-small-tables
         (part(0), part(1))
     }
 }

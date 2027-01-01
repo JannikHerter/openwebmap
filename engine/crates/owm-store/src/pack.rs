@@ -25,17 +25,11 @@
 //! ```
 //!
 //! Two kinds have no directory, which saves the round trip that loads its page:
-<<<<<<< HEAD
-//! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length, CRC)
-//! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number. They start with
-//!   the CRC of the rest, exclusive-or their number.
-=======
 //! - `Kind::Linked`: whoever refers to a block has a [`Link`] to it (place, length)
 //! - `Kind::Sheets`: blocks of [`SHEET`] stored bytes, found by their number
 //!
 //! Their blocks start with the CRC of the rest, mixed with their place in the file. It isn't in the
 //! links: a reader loads many of them for each one it follows, and a CRC doesn't get smaller.
->>>>>>> t3/search-small-tables
 //!
 //! In memory a page is a row of entries of one size, so that a key is found by halving.
 //!
@@ -222,13 +216,8 @@ impl Section {
 pub struct Link {
     /// from the section's first block
     pub at: u64,
-<<<<<<< HEAD
-    pub len: u32,
-    pub crc: u32,
-=======
     /// stored bytes, with the CRC they start with
     pub len: u32,
->>>>>>> t3/search-small-tables
 }
 
 /// Ascending keys, without the first: u8 number of zero bits all steps end with, then per key the

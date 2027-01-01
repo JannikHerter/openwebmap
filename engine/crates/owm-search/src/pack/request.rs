@@ -23,12 +23,6 @@ impl SearchPack {
 
     /// A request as the server gets it: `/api`, `/reverse`, and what stands after the "?".
     pub fn request(&self, path: &str, query: &str) -> Request {
-<<<<<<< HEAD
-        self.shelf.tidy();
-        let (path, query) = (path.to_string(), query.to_string());
-        Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
-    }
-=======
         self.shelf.tidy(self.limits.shelf);
         let (path, query) = (path.to_string(), query.to_string());
         Request { pack: self.clone(), path, query, session: Session::default(), work: 0 }
@@ -46,7 +40,6 @@ impl SearchPack {
     pub fn strays(&self) -> usize {
         self.shelf.strays()
     }
->>>>>>> t3/search-small-tables
 }
 
 /// One request. It keeps what it has unpacked until it has its answer.
@@ -64,14 +57,11 @@ impl Request {
         self.work
     }
 
-<<<<<<< HEAD
-=======
     /// Bytes of memory that its blocks take, about (`Limits::memory`).
     pub fn memory(&self) -> usize {
         self.session.memory
     }
 
->>>>>>> t3/search-small-tables
     fn answer(&mut self, store: &Store) -> Result<(u16, String), Stop> {
         let pack = match self.pack.pack.get() {
             Some(p) => p,
@@ -95,11 +85,6 @@ impl Job for Request {
     type Out = (u16, String);
 
     fn step(&mut self, store: &Store) -> Step<Self::Out> {
-<<<<<<< HEAD
-        match self.answer(store) {
-            Ok(a) => Step::Done(a),
-            Err(Stop::Miss) => Step::Load,
-=======
         let missed = store.missed();
         match self.answer(store) {
             Ok(a) => Step::Done(a),
@@ -109,7 +94,6 @@ impl Job for Request {
             // (once the rest is there, the answer may not need what is damaged: it doesn't depend on what
             // arrives first)
             Err(Stop::Damaged) if store.missed() > missed => Step::Load,
->>>>>>> t3/search-small-tables
             Err(Stop::Damaged) => Step::Failed,
         }
     }

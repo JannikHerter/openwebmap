@@ -16,16 +16,12 @@
     "dictionaries.ts",
     "first-texts.ts",
     "dictionaries.test.ts",
-<<<<<<< HEAD
-    "engine-plugin.ts",
-=======
     "security-txt.ts",
     "security-txt.test.ts",
     "maplibre-buildings.ts",
     "maplibre-buildings.test.ts",
     "maplibre-label-direction.ts",
     "maplibre-label-direction.test.ts",
->>>>>>> t3/search-small-tables
     "third-party-licenses.ts",
     "third-party-licenses.test.ts"
   ]

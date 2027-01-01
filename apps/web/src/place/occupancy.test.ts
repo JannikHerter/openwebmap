@@ -1,6 +1,5 @@
 import type { VenueOccupancy } from "@openwebmap/shared";
 import { afterEach, expect, it, vi } from "vitest";
-import { loadCore } from "../engine/core.ts";
 import { fetchOccupancy, occupancyForCard } from "./occupancy.ts";
 
 const now = Date.parse("2026-12-20T09:40Z");
@@ -11,8 +10,6 @@ const live = {
   level: { value: 2, of: 4 },
 };
 const venue: VenueOccupancy = { source: "City (CC0)", timeZone: "Europe/Zurich", live };
-
-const hours = (value: string) => ({ value, lngLat: [8.54, 47.37] as [number, number] });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -46,14 +43,13 @@ it("shows live data during warm-up, compares only within its hour and until it e
   expect(occupancyForCard(venue, undefined, now + 30 * 60_000)).toBeUndefined();
 });
 
-it("masks closed hours on the venue's clock but keeps partly open hours", async () => {
-  await loadCore();
+it("masks closed hours on the venue's clock but keeps partly open hours", () => {
   const typical = {
     id: "city:1",
     since: "2026-12-06",
     week: Array.from({ length: 7 }, () => Array(24).fill(142)),
   };
-  const card = occupancyForCard({ ...venue, typical }, hours("Su 10:35-12:00"), now);
+  const card = occupancyForCard({ ...venue, typical }, "Su 10:35-12:00", now);
   expect(card?.live).toBeUndefined(); // the reading predates opening
   expect(card?.chart?.week[6]?.slice(9, 13)).toEqual([null, 142, 142, null]);
   expect(card?.chart?.week[0]?.[11]).toBeNull();
@@ -62,7 +58,7 @@ it("masks closed hours on the venue's clock but keeps partly open hours", async 
     chart: typical,
   });
   // an hour earlier in London: still closed there, open in Zürich
-  expect(occupancyForCard(venue, hours("Su 10:00-12:00"), now)?.live).toBe(live);
+  expect(occupancyForCard(venue, "Su 10:00-12:00", now)?.live).toBe(live);
   const london = { ...venue, timeZone: "Europe/London" };
-  expect(occupancyForCard(london, hours("Su 10:00-12:00"), now)).toBeUndefined();
+  expect(occupancyForCard(london, "Su 10:00-12:00", now)).toBeUndefined();
 });

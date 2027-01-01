@@ -12,12 +12,7 @@ import {
   type Source,
   zxyToTileId,
 } from "pmtiles";
-<<<<<<< HEAD
-import { savesData } from "../lib/http.ts";
-import { rangeUrl } from "../lib/rangeUrl.ts";
-=======
 import { fetchPatiently, savesData } from "../lib/http.ts";
->>>>>>> t3/search-small-tables
 
 /**
  * How the map reads its PMTiles archives (basemap, terrain, overlays …): one protocol for
@@ -47,8 +42,6 @@ const noStore =
   navigator.userAgent.includes("Windows") &&
   /Chrome|Chromium|Edg|OPR|Brave/.test(navigator.userAgent);
 
-<<<<<<< HEAD
-=======
 /** The URL of one byte range of an archive: a cache entry of its own (see above). */
 export function rangeUrl(url: string, offset: number, length: number): string {
   const separator = url.includes("?") ? "&" : "?";
@@ -81,7 +74,6 @@ function isCutShort(response: Response, data: ArrayBuffer): boolean {
   return last !== undefined && data.byteLength < Number(last) - Number(first) + 1;
 }
 
->>>>>>> t3/search-small-tables
 /** One archive's first view. Either side can arrive first, including a tile request
  * while the worker is still decoding the directory that gives it the byte range. */
 export class InitialRanges {

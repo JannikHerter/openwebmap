@@ -4,16 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-<<<<<<< HEAD
-use crate::crc::crc32;
-use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
-=======
 use crate::crc::{crc32, own_crc};
 use crate::map::HashMap;
 use crate::pack::{Codec, Entry, Kind, Link, MAX_BLOCK, MAX_STORED, Root, SHEET, Section};
 use crate::patch;
 use crate::sort::sort;
->>>>>>> t3/search-small-tables
 
 /// An unpacked block.
 pub type Block = Arc<[u8]>;
@@ -61,12 +56,8 @@ enum What {
     Page(usize, usize),
     /// how it is packed, its CRC, bytes at most after unpacking
     Stored(Codec, u32, usize),
-<<<<<<< HEAD
-    Sheet(Codec, u32),
-=======
     /// how it is packed, bytes at most after unpacking; starts with its CRC (`own_crc`)
     Own(Codec, usize),
->>>>>>> t3/search-small-tables
 }
 
 struct Kept {
@@ -209,23 +200,12 @@ impl Store {
                 let s = &root.sections[section];
                 (crc32(bytes) == s.pages[page].crc).then(|| s.unpack_page(page, bytes))??.into()
             }
-<<<<<<< HEAD
-            What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
-            What::Stored(codec, _, most) => unpack_to(codec, bytes, most)?,
-            What::Sheet(codec, number) => {
-                let (crc, rest) = bytes.split_first_chunk::<4>()?;
-                if crc32(rest) ^ number != u32::from_le_bytes(*crc) {
-                    return None;
-                }
-                unpack_to(codec, rest, Kind::Sheets.most())?
-=======
             What::Own(codec, most) => {
                 let (crc, rest) = bytes.split_first_chunk::<4>()?;
                 if own_crc(rest, r.offset) != u32::from_le_bytes(*crc) {
                     return None;
                 }
                 unpack_to(codec, rest, most)?
->>>>>>> t3/search-small-tables
             }
             What::Stored(_, crc, _) if crc32(bytes) != crc => return None,
             What::Stored(Codec::Patch, _, most) => match bytes.split_first()? {
@@ -398,16 +378,9 @@ impl Store {
                     return if missing { Err(Stop::Miss) } else { Ok(None) };
                 }
                 Ok(Some((codec, e))) => {
-<<<<<<< HEAD
-                    return match self.cached(id, e.offset) {
-                        Some(b) if !missing => Ok(Some(b)),
-                        Some(_) => Err(Stop::Miss),
-                        None => Err(self.want(id, e.offset, e.len, What::Stored(codec, e.crc, MAX_BLOCK))),
-=======
                     let found = match codec {
                         Codec::Patch => self.patched(data, section, key, (id, e)),
                         _ => self.stored(id, codec, e),
->>>>>>> t3/search-small-tables
                     };
                     return if missing && found.is_ok() { Err(Stop::Miss) } else { found.map(Some) };
                 }
@@ -423,11 +396,7 @@ impl Store {
         if link.len as usize > MAX_STORED {
             return Err(Stop::Damaged);
         }
-<<<<<<< HEAD
-        let what = What::Stored(s.codec, link.crc, s.kind.most());
-=======
         let what = What::Own(s.codec, s.kind.most());
->>>>>>> t3/search-small-tables
         self.at(id, s.start.checked_add(link.at), link.len as usize, what)
     }
 
@@ -436,12 +405,8 @@ impl Store {
     pub fn loaded(&self, id: PackId, section: &str, link: Link) -> Option<Block> {
         let root = self.root(id).ok()?;
         let s = root.section(section).filter(|s| s.kind == Kind::Linked)?;
-<<<<<<< HEAD
-        self.cached(id, s.start.checked_add(link.at)?)
-=======
         let what = What::Own(s.codec, s.kind.most());
         self.cached(id, s.start.checked_add(link.at)?, what).ok()?
->>>>>>> t3/search-small-tables
     }
 
     /// A sheet by its number (`Kind::Sheets`); `Ok(None)` past the last one.
@@ -452,22 +417,12 @@ impl Store {
             return Ok(None);
         }
         let offset = s.start.checked_add(number as u64 * SHEET as u64);
-<<<<<<< HEAD
-        self.at(id, offset, SHEET, What::Sheet(s.codec, number)).map(Some)
-=======
         self.at(id, offset, SHEET, What::Own(s.codec, s.kind.most())).map(Some)
->>>>>>> t3/search-small-tables
     }
 
     fn at(&self, id: PackId, offset: Option<u64>, len: usize, what: What) -> Result<Block, Stop> {
         let end = self.packs.borrow().get(id.0 as usize).ok_or(Stop::Damaged)?.root_at;
         let offset = offset.filter(|o| o.saturating_add(len as u64) <= end).ok_or(Stop::Damaged)?;
-<<<<<<< HEAD
-        self.cached(id, offset).ok_or_else(|| self.want(id, offset, len, what))
-    }
-
-    /// The CRC of a key's block without loading it: the version a live layer names.
-=======
         self.read(id, offset, len, what)
     }
 
@@ -519,7 +474,6 @@ impl Store {
     /// The CRC of a key's block without loading it: the version a live layer names. A block of a `Codec::Patch`
     /// section has the CRC of what is stored there (its kind and the patch or the whole block), not that of the same
     /// block in another pack.
->>>>>>> t3/search-small-tables
     pub fn block_crc(&self, data: &Dataset, section: &str, key: u64) -> Result<Option<u32>, Stop> {
         for &id in &data.0 {
             let root = self.root(id)?;
@@ -549,11 +503,8 @@ fn unpack_to(codec: Codec, bytes: &[u8], most: usize) -> Option<Block> {
     Some(match codec {
         Codec::Raw => Some(bytes).filter(|b| b.len() <= most)?.into(),
         Codec::Deflate => miniz_oxide::inflate::decompress_to_vec_with_limit(bytes, most).ok()?.into(),
-<<<<<<< HEAD
-=======
         // (needs the old block)
         Codec::Patch => return None,
->>>>>>> t3/search-small-tables
     })
 }
 

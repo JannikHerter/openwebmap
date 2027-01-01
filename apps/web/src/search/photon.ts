@@ -4,13 +4,9 @@ import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
-<<<<<<< HEAD
-import { geocode } from "./geocoder.ts";
-=======
 import { kindLabel, servesFood } from "../place/osmLabels.ts";
 import { railStationName } from "./railStation.ts";
 import { isStation, STATION_M, stationsForListings } from "./stationListings.ts";
->>>>>>> t3/search-small-tables
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -558,7 +554,7 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
     params.set("lon", near[0].toFixed(5));
     params.set("lat", near[1].toFixed(5));
   }
-  return `/brand?${params}`;
+  return `/api/search/brand?${params}`;
 }
 
 /** The geocoder's `/along`: what to look for close to a line. */
@@ -1010,21 +1006,16 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
 
 async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
-<<<<<<< HEAD
-  if (hit) return hit.places;
-  const res = await geocode(url, withTimeout(signal));
-=======
   if (hit) return hit;
   const res = await fetch(url, { signal: withTimeout(signal) });
   checkShare(res);
->>>>>>> t3/search-small-tables
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
   const data: PhotonResponse = res.ok ? await res.json() : { features: [] };
   return keepAnswer(url, data.features.map(placeFromPhoton), undefined, data.kind_word);
 }
 
-const photonUrl = (params: URLSearchParams) => `/api?${params}`;
+const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
 
 /**
  * The full search entry (address, opening hours, website …) of a place known only by name,
@@ -1305,7 +1296,7 @@ export async function reverseGeocodeAll(
     lang: photonLang,
     radius: "0.3",
   });
-  const res = await geocode(`/reverse?${params}`, withTimeout(signal));
+  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
   if (!res.ok) return [];
   const data = (await res.json()) as PhotonResponse;
   return data.features.map(placeFromPhoton);
@@ -1329,7 +1320,7 @@ export async function reverseArea(
     lang: photonLang,
     radius: "3",
   });
-  const res = await geocode(`/reverse?${params}`, withTimeout(signal));
+  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`reverse geocoding: HTTP ${res.status}`);
   return ((await res.json()) as PhotonResponse).features[0]?.properties;
 }
@@ -1387,10 +1378,11 @@ export async function nearbyStep(
         params.set("radius_steps", widen.steps.join(","));
         params.set("min_results", String(widen.minimum));
       }
-      const url = `/reverse?${params}`;
+      const url = `/api/search/reverse?${params}`;
       const hit = cachedAnswer(url);
       if (hit) return hit;
-      const request = () => geocode(`/reverse?${params}`, withTimeout(opts.signal));
+      const request = () =>
+        fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
       let res = await request();
       // The gateway's Photon fallback rejects unknown parameters instead of ignoring them.
       if (widen && res.status === 400) {

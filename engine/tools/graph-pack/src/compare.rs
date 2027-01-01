@@ -4,11 +4,8 @@
 use crate::order::Order;
 use crate::pack::Reader;
 use crate::valhalla::{Archive, Graph, NONE, bits, decode_shape, forward};
-<<<<<<< HEAD
-=======
 use owm_graph::block::Limit;
 use owm_graph::car::too_large;
->>>>>>> t3/search-small-tables
 use owm_graph::search::{Blocks, Id, Search};
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -98,8 +95,6 @@ fn follow(a: &Archive, g: &Graph, mut n: usize, line: &[(i32, i32)], to: usize) 
     (n == to).then_some(out)
 }
 
-<<<<<<< HEAD
-=======
 /// Routes that would go through a road with a limit of less than twice a car (height, width, length, weight), from the
 /// junction before it to the one after it: random routes hardly meet the few in ten thousand. First those through roads
 /// that are too small for a car, and how many that are. Who may pass is Valhalla's to say.
@@ -142,7 +137,6 @@ fn tight(a: &Archive, g: &Graph) -> (Vec<(usize, usize)>, usize) {
 
 /// `only_tight`: the routes of [`tight`] instead of random ones.
 #[allow(clippy::too_many_arguments)]
->>>>>>> t3/search-small-tables
 pub fn run(
     a: &Archive,
     g: &Graph,
@@ -150,10 +144,6 @@ pub fn run(
     store: &Reader,
     bbox: [f64; 4],
     which: std::ops::Range<usize>,
-<<<<<<< HEAD
-    host: &str,
-) {
-=======
     only_tight: bool,
     host: &str,
 ) {
@@ -164,7 +154,6 @@ pub fn run(
             tight.len()
         );
     }
->>>>>>> t3/search-small-tables
     let id = |n: usize| -> Id {
         let p = o.position[n];
         let b = o.block_of[p as usize] as usize;
@@ -205,15 +194,10 @@ pub fn run(
     let b = bbox.map(|d| (d * 1e6) as i32);
     let (mut spent, mut settled, mut blocks, mut pages) = (0.0, 0, 0, 0);
     let mut worst = 0.0f64;
-<<<<<<< HEAD
-    for q in 0..which.end {
-        let (from, to) = (good[random(good.len())], good[random(good.len())]);
-=======
     let end = if only_tight { which.end.min(tight.len()) } else { which.end };
     for q in 0..end {
         let mut any = || good[random(good.len())];
         let (from, to) = tight.get(q).copied().unwrap_or_else(|| (any(), any()));
->>>>>>> t3/search-small-tables
         if from == to || q < which.start {
             continue;
         }
@@ -243,19 +227,12 @@ pub fn run(
             outside += 1;
             continue;
         }
-<<<<<<< HEAD
-        let mut ours = None;
-=======
         let (mut ours, mut second_try) = (None, false);
->>>>>>> t3/search-small-tables
         for relaxed in [false, true] {
             let t = crate::cpu();
             let mut s = Search::new(&store.d, store, relaxed);
             ours = s.run(id(from), id(to)).unwrap();
-<<<<<<< HEAD
-=======
             second_try = relaxed;
->>>>>>> t3/search-small-tables
             if ours.is_some() || relaxed {
                 spent += (crate::cpu() - t).as_secs_f64();
                 let w = s.work();
@@ -294,11 +271,7 @@ pub fn run(
             continue;
         };
         // our own way, added up once more from its start to its end
-<<<<<<< HEAD
-        let again = Search::new(&store.d, store, false).price(&ours.roads).unwrap();
-=======
         let again = Search::new(&store.d, store, second_try).price(&ours.roads).unwrap();
->>>>>>> t3/search-small-tables
         assert_eq!(again, (ours.cost, None), "route {q}");
         let cost = f64::from(ours.cost) / 1000.0;
         let path = follow(a, g, from, &line, to);
@@ -313,11 +286,7 @@ pub fn run(
         let mut note = String::new();
         if let Some(path) = &path {
             let roads: Vec<Id> = path.iter().map(|&e| road(e)).collect();
-<<<<<<< HEAD
-            let (sum, forbidden) = Search::new(&store.d, store, false).price(&roads).unwrap();
-=======
             let (sum, forbidden) = Search::new(&store.d, store, second_try).price(&roads).unwrap();
->>>>>>> t3/search-small-tables
             let sum = f64::from(sum) / 1000.0;
             priced += 1;
             if (sum - theirs).abs() > 0.5 + theirs * 1e-4 {

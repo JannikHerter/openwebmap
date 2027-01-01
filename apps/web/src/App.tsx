@@ -35,13 +35,8 @@ import { PlaceOutline } from "./place/PlaceOutline.tsx";
 import { SavedLayer } from "./place/SavedLayer.tsx";
 import { SavedNotice } from "./place/SavedNotice.tsx";
 import { SharedListMarkers } from "./place/SharedList.tsx";
-<<<<<<< HEAD
-import { groupByList, useSaved } from "./place/saved.ts";
-import { prepareSearch } from "./search/geocoder.ts";
-=======
 import { placeOnly, withResolved } from "./place/saved.ts";
 import { changeSaved, readSaved, useSaved } from "./place/savedStore.ts";
->>>>>>> t3/search-small-tables
 import { PlaceInput } from "./search/PlaceInput.tsx";
 import { lookupPlace, type Place } from "./search/photon.ts";
 import {
@@ -115,12 +110,8 @@ function PreloadViews() {
         void PlaceCard.preload();
         void StreetViewer.preload();
         void DirectionsPanel.preload();
-<<<<<<< HEAD
-        void prepareSearch();
-=======
         // switched on during navigation after a deploy, their old file would be gone: a reload ends it
         preloadWeatherLayers();
->>>>>>> t3/search-small-tables
       });
     };
     map.once("idle", preload);

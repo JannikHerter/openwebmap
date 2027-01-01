@@ -2,11 +2,7 @@
 //! `sif/dynamiccost.h`), without live or typical speeds. In whole milliseconds, so that every processor gets
 //! the same sum.
 
-<<<<<<< HEAD
-use crate::block::{Edge, Node, Way, side};
-=======
 use crate::block::{Block, Dictionary, Edge, Limit, Node, side};
->>>>>>> t3/search-small-tables
 use crate::turns::Turn;
 
 /// Cars, and cars with several people in them. A road only for the second kind isn't one for us (`is_hov_only`):
@@ -28,8 +24,6 @@ const TURN: [u32; 8] = [500, 750, 1000, 1500, 9500, 3500, 2500, 750];
 /// Tenths, by how dense the roads are around a junction.
 const DENSITY: [u32; 16] = [10, 10, 10, 10, 10, 11, 12, 13, 14, 16, 19, 22, 25, 28, 31, 35];
 
-<<<<<<< HEAD
-=======
 /// How large the car is, by what a limit limits: height, width and length in centimetres, weight in hundredths of a
 /// tonne (`sif/dynamiccost.cc`).
 const SIZE: [(u32, u64); 4] = [(1, 160), (2, 190), (3, 270), (4, 80)];
@@ -40,17 +34,13 @@ pub fn too_large(x: &Limit) -> bool {
         && SIZE.iter().any(|&(what, size)| x.kind & 63 == what && size > x.value)
 }
 
->>>>>>> t3/search-small-tables
 /// One direction of a road, as far as a car cares.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Lane {
     pub open: bool,
-<<<<<<< HEAD
-=======
     /// A road that is too narrow or low for the car may be the first and the last one of a route, as in Valhalla:
     /// whoever stands there got there. (But a route needs another one between two of them.)
     pub fits: bool,
->>>>>>> t3/search-small-tables
     pub destination_only: bool,
     pub internal: bool,
     pub toll: bool,
@@ -65,15 +55,6 @@ pub struct Lane {
 }
 
 impl Lane {
-<<<<<<< HEAD
-    pub fn new(way: &Way, reversed: bool) -> Self {
-        let s = side(way, reversed);
-        let bits = |w: u64, at: u32, n: u32| (w >> at) as u32 & ((1 << n) - 1);
-        let surface = bits(s[0], 57, 3);
-        Lane {
-            open: s[1] & 1 == 1 && surface != IMPASSABLE,
-            destination_only: s[2] & 1 == 1,
-=======
     /// Number `k` of the block's roads.
     pub fn new(d: &Dictionary, b: &Block, k: u32) -> Self {
         let e = &b.edges[k as usize];
@@ -87,7 +68,6 @@ impl Lane {
             open: s[1] & 1 == 1 && surface != IMPASSABLE,
             fits: !limits.iter().any(|x| too_large(x) && for_all(x)),
             destination_only: s[2] & 1 == 1 || limits.iter().any(too_large),
->>>>>>> t3/search-small-tables
             internal: bits(s[1], 48, 1) == 1,
             toll: bits(s[0], 60, 1) == 1,
             link: bits(s[2], 63, 1) == 1,
@@ -113,12 +93,8 @@ impl Lane {
             _ => 10,
         };
         // length / speed in ms is length * 3600 / speed
-<<<<<<< HEAD
-        (u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed)) as u32
-=======
         let ms = u64::from(e.length) * 9 * u64::from(factor) / u64::from(self.speed);
         ms.min(u32::MAX.into()) as u32
->>>>>>> t3/search-small-tables
     }
 }
 
@@ -126,12 +102,6 @@ pub fn passable(n: &Node) -> bool {
     u64::from(n.access) & CAR != 0
 }
 
-<<<<<<< HEAD
-/// A left turn onto a very short road inside a junction: another left turn after it is a U-turn.
-pub fn begins_u_turn(n: &Node, onto: &Lane, e: &Edge, turn: Turn) -> bool {
-    let across = if drives_right(n) { matches!(turn.kind, 5 | 6) } else { matches!(turn.kind, 2 | 3) };
-    onto.internal && e.length <= 8 && across
-=======
 /// A very short road inside a junction: with a left turn onto it, another left turn after it is a U-turn. (Right turns
 /// where one drives on the left.)
 pub fn in_a_junction(lane: &Lane, e: &Edge) -> bool {
@@ -141,7 +111,6 @@ pub fn in_a_junction(lane: &Lane, e: &Edge) -> bool {
 pub fn begins_u_turn(n: &Node, onto: &Lane, e: &Edge, turn: Turn) -> bool {
     let across = if drives_right(n) { matches!(turn.kind, 5 | 6) } else { matches!(turn.kind, 2 | 3) };
     in_a_junction(onto, e) && across
->>>>>>> t3/search-small-tables
 }
 
 fn drives_right(n: &Node) -> bool {
@@ -237,12 +206,6 @@ mod tests {
 
     #[test]
     fn a_road_for_carpools_only_is_closed() {
-<<<<<<< HEAD
-        let open = |access: u64| Lane::new(&[90, access, 0, 0, 0, 0], false).open;
-        assert!(open(1) && open(CAR));
-        assert!(!open(1 << 7) && !open(0));
-    }
-=======
         let open = |access| lane(access, 0, &[]).open;
         assert!(open(1) && open(CAR));
         assert!(!open(1 << 7) && !open(0));
@@ -276,5 +239,4 @@ mod tests {
         let l = lane(1, 1, &[(width | 1 << 18, 120)]);
         assert!(l.fits && l.destination_only && !lane(1, 1, &[(width | 1 << 18, 200)]).destination_only);
     }
->>>>>>> t3/search-small-tables
 }

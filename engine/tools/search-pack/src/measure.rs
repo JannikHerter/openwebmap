@@ -31,11 +31,8 @@ pub struct Traffic {
     pub ms: f64,
     /// places and points looked at (`Limits::work`), the most of one request
     pub work: u64,
-<<<<<<< HEAD
-=======
     /// bytes of memory that the blocks of one request take (`Limits::memory`), the most of one
     pub memory: usize,
->>>>>>> t3/search-small-tables
 }
 
 impl std::ops::AddAssign for Traffic {
@@ -46,10 +43,7 @@ impl std::ops::AddAssign for Traffic {
         self.steps += t.steps;
         self.ms += t.ms;
         self.work = self.work.max(t.work);
-<<<<<<< HEAD
-=======
         self.memory = self.memory.max(t.memory);
->>>>>>> t3/search-small-tables
     }
 }
 
@@ -60,30 +54,21 @@ pub struct Host {
     root: u64,
     pub store: Rc<Store>,
     id: PackId,
-<<<<<<< HEAD
-    pack: SearchPack,
-=======
     pub pack: SearchPack,
     /// another request begins before each step, as when somebody types on
     pub crowded: bool,
->>>>>>> t3/search-small-tables
     /// bytes by section
     pub by_section: BTreeMap<String, (usize, usize)>,
     /// prints each round trip
     trace: bool,
     /// what each round trip of the last requests was for: sections and their kB
     trips: Vec<BTreeMap<String, usize>>,
-<<<<<<< HEAD
-    /// what the last requests loaded, before ranges are joined
-    loaded: Vec<Range>,
-=======
     /// arrives with a wrong byte
     pub broken: Option<Range>,
     /// one block arrives at a time: the first or the last one of the file that is missing
     pub slow: Option<bool>,
     /// what the last requests loaded, before ranges are joined
     pub loaded: Vec<Range>,
->>>>>>> t3/search-small-tables
 }
 
 impl Host {
@@ -101,18 +86,12 @@ impl Host {
             store,
             id,
             pack: SearchPack::new(id, limits),
-<<<<<<< HEAD
-            by_section: BTreeMap::new(),
-            trace: false,
-            trips: Vec::new(),
-=======
             crowded: false,
             by_section: BTreeMap::new(),
             trace: false,
             trips: Vec::new(),
             broken: None,
             slow: None,
->>>>>>> t3/search-small-tables
             loaded: Vec::new(),
         })
     }
@@ -151,12 +130,9 @@ impl Host {
         let result = 'load: loop {
             let started = Instant::now();
             for (job, out) in jobs.iter_mut().zip(&mut out).filter(|j| j.1.is_none()) {
-<<<<<<< HEAD
-=======
                 if self.crowded {
                     self.pack.request("", "");
                 }
->>>>>>> t3/search-small-tables
                 match job.step(&store) {
                     Step::Done(a) => *out = Some(a),
                     Step::Load => {}
@@ -179,16 +155,6 @@ impl Host {
         store.end(id);
         result?;
         t.work = jobs.iter().map(Request::work).max().unwrap_or(0);
-<<<<<<< HEAD
-        Ok((out.into_iter().flatten().collect(), t))
-    }
-
-    fn load(&mut self, store: &Store, t: &mut Traffic) -> io::Result<bool> {
-        let wants = store.take_wants();
-        if wants.is_empty() {
-            return Ok(false);
-        }
-=======
         t.memory = jobs.iter().map(Request::memory).max().unwrap_or(0);
         Ok((out.into_iter().flatten().collect(), t))
     }
@@ -243,7 +209,6 @@ impl Host {
         if let Some(last) = self.slow {
             wants = vec![wants[if last { wants.len() - 1 } else { 0 }]];
         }
->>>>>>> t3/search-small-tables
         t.round_trips += 1;
         self.loaded.extend(&wants);
         // (who asks for the root before it is there loads it a second time)
@@ -266,14 +231,10 @@ impl Host {
             println!("  load {}: {now:?}", t.round_trips);
         }
         for r in merge(&wants, GAP, 4 << 20) {
-<<<<<<< HEAD
-            let bytes = self.read(r)?;
-=======
             let mut bytes = self.read(r)?;
             if let Some(at) = self.broken.and_then(|b| b.offset.checked_sub(r.offset)) {
                 bytes.get_mut(at as usize).into_iter().for_each(|b| *b ^= 1);
             }
->>>>>>> t3/search-small-tables
             t.requests += 1;
             t.bytes += bytes.len();
             store.provide(r.pack, r.offset, &bytes);
@@ -369,10 +330,7 @@ fn table(name: &str, list: &[Traffic]) {
     println!("  kB           {}", col(&|t| t.bytes as f64 / 1000.0));
     println!("  CPU ms       {}", col(&|t| t.ms));
     println!("  work         {}", col(&|t| t.work as f64));
-<<<<<<< HEAD
-=======
     println!("  memory, MB   {}", col(&|t| t.memory as f64 / 1e6));
->>>>>>> t3/search-small-tables
 }
 
 const TYPED: [&str; 7] =

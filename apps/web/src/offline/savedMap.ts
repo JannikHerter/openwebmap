@@ -1,11 +1,6 @@
 import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-<<<<<<< HEAD
-import { rangeUrl } from "../lib/rangeUrl.ts";
-import { pmtilesArchive } from "../map/pmtiles.ts";
-=======
 import { pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
->>>>>>> t3/search-small-tables
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 

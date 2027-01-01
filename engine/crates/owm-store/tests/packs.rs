@@ -435,16 +435,6 @@ fn links_and_sheets_need_no_directory() {
     assert_eq!((&a[..], &b[..block(11).len()]), (&block(7)[..], &block(11)[..]));
     // the root, then both
     assert_eq!(t.round_trips, 2);
-<<<<<<< HEAD
-
-    // a link that points elsewhere, a sheet with a wrong byte
-    let wrong = Link { at: links[7].at + 1, ..links[7] };
-    assert!(
-        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
-    );
-    let far = Link { at: u64::MAX, ..links[7] };
-    assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
-=======
     // (their blocks have numbers and places, not keys)
     let all = Dataset(vec![id]);
     assert_eq!((store.keys(&all, "nodes"), store.keys(&all, "sheets")), (Ok(vec![]), Ok(vec![])));
@@ -462,7 +452,6 @@ fn links_and_sheets_need_no_directory() {
     let start = |name| store.root(id).unwrap().section(name).unwrap().start();
     let sheet = Link { at: start("sheets") - start("nodes"), len: SHEET as u32 };
     assert_eq!(store.linked(id, "nodes", sheet), Err(Stop::Damaged));
->>>>>>> t3/search-small-tables
     let store = Store::new(1 << 20);
     let id = store.open(built.len, built.root);
     let mut hurt = |r: Range| {
@@ -473,8 +462,6 @@ fn links_and_sheets_need_no_directory() {
         Some(b)
     };
     assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
-<<<<<<< HEAD
-=======
     assert!(drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", links[7])), 0, &mut hurt).is_none());
 }
 
@@ -599,5 +586,4 @@ fn a_damaged_patch_never_panics() {
         }
         files.0[1][at] ^= 0xFF;
     }
->>>>>>> t3/search-small-tables
 }

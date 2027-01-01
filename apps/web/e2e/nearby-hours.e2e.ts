@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "./fixtures.ts";
 
 /**
- * Hold what reads the hours while the list is on screen. Monday, 12:59:59 in Cologne. (What the
+ * Hold the holidays parser while the list is on screen. Monday, 12:59:59 in Cologne. (What the
  * lines and filters say meanwhile: src/place/nearbyHours.app.test.ts.)
  */
 async function supermarkets(page: Page) {
@@ -37,7 +37,7 @@ async function supermarkets(page: Page) {
   const waiting = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const parser = /\/core[^/]*\.wasm$/;
+  const parser = /\/opening_+hours[.-]/; // Vite dev names it opening___hours.js
   await page.route(parser, async (route) => {
     await waiting;
     return route.continue();
@@ -48,16 +48,20 @@ async function supermarkets(page: Page) {
   return release;
 }
 
-test("nearby keeps the rows still when the hours arrive", { tag: "@desktop" }, async ({ page }) => {
+test("nearby keeps the rows still when the rest of the hours arrive", { tag: "@desktop" }, async ({
+  page,
+}) => {
   const release = await supermarkets(page);
   const lines = page.locator(".category .result-open");
   const rows = page.locator(".category .list-item");
   const positions = () =>
     rows.evaluateAll((items) => items.map((item) => (item as HTMLElement).offsetTop));
+  const early = ["Open now · closes 1:00 PM", "Closed · opens 1:00 PM"];
   let before: number[];
   try {
     await expect(rows).toHaveCount(20);
-    await expect(lines).toHaveCount(0);
+    await expect(lines).toHaveText(early);
+    await expect(lines.first()).toBeInViewport();
     await rows.nth(12).scrollIntoViewIfNeeded();
     before = await positions();
     await page.clock.setFixedTime(new Date("2026-12-21T12:01:00Z"));
@@ -65,15 +69,9 @@ test("nearby keeps the rows still when the hours arrive", { tag: "@desktop" }, a
     release();
   }
   await expect(lines).toHaveText([
-<<<<<<< HEAD
-    "Open now · closes 1:00 PM",
-    "Closed · opens 1:00 PM",
-    "Open now · closes 1:00 PM",
-=======
     "Closed · opens 4:00 PM",
     "Open now · closes 5:00 PM",
     "Closed · opens 4:00 PM",
->>>>>>> t3/search-small-tables
     "Closed · opens 2:00 PM", // its winter hours
   ]);
   expect(await positions()).toEqual(before);

@@ -58,8 +58,6 @@ export function unservedCountry(points: LngLat[], countryAt?: CountryAt): string
   const served = servedRegion().countries;
   return points.map((p) => countryAt?.(p)).find((c) => c && !served.includes(c));
 }
-<<<<<<< HEAD
-=======
 
 /**
  * Whether one of these points is in an area that no route may enter. Its outlines (5 kB) are only
@@ -151,4 +149,3 @@ export function germanStateCode(name: string | undefined): string | undefined {
   const code = name ? DE_STATES[name.trim().toLowerCase()] : undefined;
   return code ? `DE-${code}` : undefined;
 }
->>>>>>> t3/search-small-tables

@@ -8,14 +8,9 @@ use miniz_oxide::deflate::stream::deflate;
 use miniz_oxide::{MZFlush, MZStatus};
 
 use crate::bytes::put_varint;
-<<<<<<< HEAD
-use crate::crc::crc32;
-use crate::pack::{Codec, Kind, Link, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
-=======
 use crate::crc::{crc32, own_crc};
 use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
 use crate::patch;
->>>>>>> t3/search-small-tables
 
 /// Directories up to this size are read together with the root.
 const INLINE_DIR: usize = 16 << 10;
@@ -154,23 +149,13 @@ impl<W: Write> PackWriter<W> {
         self.stored(key, &packed)
     }
 
-<<<<<<< HEAD
-    /// A block as the current section stores it.
-=======
     /// A block as the current section stores it. (A linked one with room for its CRC, which also needs
     /// its place.)
->>>>>>> t3/search-small-tables
     pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
         let s = self.sections.last().expect("a section");
         if data.len() > s.kind.most() {
             return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
         }
-<<<<<<< HEAD
-        Ok(match s.codec {
-            Codec::Raw => data.into(),
-            Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
-        })
-=======
         let packed: Cow<[u8]> = match s.codec {
             Codec::Raw => data.into(),
             Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
@@ -191,7 +176,6 @@ impl<W: Write> PackWriter<W> {
             columns = with_room(&columns);
         }
         Ok(if columns.len() < whole.len() { columns.into() } else { whole })
->>>>>>> t3/search-small-tables
     }
 
     /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.
@@ -207,16 +191,9 @@ impl<W: Write> PackWriter<W> {
         if bytes.len() > MAX_STORED {
             return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
         }
-<<<<<<< HEAD
-        let len = bytes.len() as u32;
-        let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
-        self.out.write_all(bytes)?;
-        self.at += bytes.len() as u64;
-=======
         let link = Link { at: self.at - s.start, len: bytes.len() as u32 };
         let rest = bytes.get(4..).ok_or_else(|| io::Error::other("a block without room for its CRC"))?;
         self.with_crc(rest)?;
->>>>>>> t3/search-small-tables
         Ok(link)
     }
 
@@ -238,12 +215,6 @@ impl<W: Write> PackWriter<W> {
         assert_eq!(s.kind, Kind::Sheets);
         let number = u32::try_from(s.count).map_err(io::Error::other)?;
         s.count += 1;
-<<<<<<< HEAD
-        self.out.write_all(&(crc32(&rest) ^ number).to_le_bytes())?;
-        self.out.write_all(&rest)?;
-        self.at += SHEET as u64;
-        Ok(Some(number))
-=======
         self.with_crc(&rest)?;
         Ok(Some(number))
     }
@@ -274,7 +245,6 @@ impl<W: Write> PackWriter<W> {
 
     fn tagged(&self, tag: &[u8], data: &[u8]) -> Vec<u8> {
         [tag, &miniz_oxide::deflate::compress_to_vec(data, self.level)].concat()
->>>>>>> t3/search-small-tables
     }
 
     /// Says that a key has no block (any more): hides the one of the packs below.

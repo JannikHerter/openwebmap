@@ -1,7 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-<<<<<<< HEAD
-import { evaluateOpeningHours, evaluateOpenStates, placeHours } from "./openingHours.ts";
-=======
 import {
   evaluateOpeningHours,
   evaluateOpenStates,
@@ -9,7 +6,6 @@ import {
   placeHours,
   withoutHolidays,
 } from "./openingHours.ts";
->>>>>>> t3/search-small-tables
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -24,10 +20,10 @@ async function state(lngLat: [number, number], at: string, region = {}) {
   return states.get("x")?.state;
 }
 
-it("says when the answers have to wait for a download", async () => {
+it("hands out final answers only while the parser loads, never a guess for seasonal hours", async () => {
   vi.resetModules();
   const { evaluateOpenStates: evaluate } = await import("./openingHours.ts");
-  const pending = vi.fn();
+  const snapshots: Map<string, OpenState>[] = [];
   const at = new Date("2027-04-27T15:59:59Z"); // 17:59:59 in Cologne
   const items = [
     { id: "cafe", value: "Mo-Su 09:00-18:00", lngLat: cologne },
@@ -37,19 +33,6 @@ it("says when the answers have to wait for a download", async () => {
     { id: "season", value: "Mo-Su 09:00-18:00; Apr-Oct Mo-Su 09:00-20:00", lngLat: cologne },
     { id: "christmas", value: "Mo-Su 09:00-18:00; Dec 24 off", lngLat: cologne },
   ];
-<<<<<<< HEAD
-  const complete = await evaluate(items, at, pending);
-  expect(pending).toHaveBeenCalledTimes(1);
-  // it is there now
-  expect(await evaluate(items, at, pending)).toEqual(complete);
-  expect(pending).toHaveBeenCalledTimes(1);
-  expect(complete.get("closed")).toEqual({ state: "closed" });
-  expect(complete.get("cafe")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 18) });
-  expect(complete.get("shop")).toEqual(complete.get("cafe"));
-  expect(complete.get("winter")?.state).toBe("closed");
-  expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
-});
-=======
   const pending = evaluate(items, at, (known) => snapshots.push(known));
   expect(snapshots.map((s) => [...s.keys()])).toEqual([["cafe", "closed"]]);
   const complete = await pending;
@@ -75,7 +58,6 @@ it("says when the answers have to wait for a download", async () => {
     nextChange: new Date(2027, 3, 27, 20),
   });
 }, 60_000);
->>>>>>> t3/search-small-tables
 
 describe("opening hours on public holidays", () => {
   it("uses the holidays of the country the place is in", async () => {
@@ -218,16 +200,12 @@ describe("the week the clocks change", () => {
   });
 
   it("lists seven different days", async () => {
-<<<<<<< HEAD
-    const tz = process.env.TZ;
-    process.env.TZ = "Europe/Berlin";
-=======
     vi.stubEnv("TZ", "Europe/Berlin");
->>>>>>> t3/search-small-tables
     vi.useFakeTimers({ toFake: ["Date"] });
     // Friday before the end of summer time (Sunday 25 October 2026)
     vi.setSystemTime(new Date("2026-10-23T10:00:00+02:00"));
     try {
+      // not a simple value (PH): the library's path
       const info = await evaluateOpeningHours("Mo-Su 09:00-17:00; PH off", [6.95, 50.94]);
       const labels = info?.week.map((d) => d.label) ?? [];
       expect(new Set(labels).size).toBe(7);
@@ -258,7 +236,7 @@ describe("the week the clocks change", () => {
   });
 });
 
-describe("opening hours where no holidays are known", () => {
+describe("opening hours where the library knows no holidays", () => {
   it("reads the rest of the value", async () => {
     const at = "2027-04-27T12:00:00+02:00";
     const london: [number, number] = [-0.1276, 51.5072];
@@ -266,4 +244,13 @@ describe("opening hours where no holidays are known", () => {
     // at sea, or without the borders: no country
     expect(await state([4, 56], at)).toBe("open");
   });
+  it.each([
+    ["Mo-Fr 08:00-18:00; PH off", "Mo-Fr 08:00-18:00"],
+    ["Mo-Sa,PH 09:00-20:00", "Mo-Sa 09:00-20:00"],
+    ["Mo-Su,PH,SH 10:00-18:00", "Mo-Su 10:00-18:00"],
+    ["PH,Su off; Mo-Sa 10:00-14:00", "Su off; Mo-Sa 10:00-14:00"],
+    ["Mo-Sa 09:00-20:00, PH off", "Mo-Sa 09:00-20:00"],
+    ["Mo-Fr 10:00-18:00; SH Mo-Fr 09:00-20:00; Su off", "Mo-Fr 10:00-18:00; Su off"],
+    ["Mo-Fr 10:00-18:00", "Mo-Fr 10:00-18:00"],
+  ])("%s", (value, rest) => expect(withoutHolidays(value)).toBe(rest));
 });

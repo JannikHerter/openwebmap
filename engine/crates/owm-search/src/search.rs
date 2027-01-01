@@ -814,25 +814,17 @@ fn gather(
     let readings = if ctx.whole { whole_readings(query, e.rules()) } else { hn_readings(query, e.rules()) };
     let street_filter = ctx.street_filter();
     let mut asked: HashSet<(usize, &Vec<String>)> = HashSet::new();
-<<<<<<< HEAD
-    for (i, number, rest) in &readings {
-=======
     let mut plain: Option<HashSet<u32>> = None;
     for (joined, (i, number, rest)) in joined_last(&readings) {
         if joined && plain.is_none() {
             plain = Some(g.found.keys().copied().collect());
         }
->>>>>>> t3/search-small-tables
         // ("18/2" and "18-2" are numbers of the same streets)
         if !asked.insert((*i, rest)) {
             continue;
         }
         // hidden streets too
-<<<<<<< HEAD
-        let streets = |words: Vec<_>| Ask { streets: true, number, ..ctx.ask(words) };
-=======
         let streets = |words: Vec<_>| Ask { streets: true, number, filter: &street_filter, ..ctx.ask(words) };
->>>>>>> t3/search-small-tables
         let any = Ask { one_in_name: true, ..streets(ctx.needs(rest, Part::Anywhere)) };
         // (streets with the postcode typed before those that only fit without it: of the many
         // "Kerkstraat" that have a number 2, the one in 1910)

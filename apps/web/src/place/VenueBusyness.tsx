@@ -1,13 +1,11 @@
 import type { VenueOccupancy } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import { loadCore } from "../engine/core.ts";
 import { formatAgo } from "../lib/format.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { OccupancyChart } from "../parking/UsualOccupancy.tsx";
 import type { Place } from "../search/photon.ts";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { fetchOccupancy, occupancyForCard } from "./occupancy.ts";
-import type { PlaceHours } from "./openingHours.ts";
 
 /** How busy a place is now and usually, where its operator publishes counts. */
 export function VenueBusyness({
@@ -15,19 +13,16 @@ export function VenueBusyness({
   hours,
 }: {
   osm: NonNullable<Place["osm"]>;
-  hours: PlaceHours | undefined;
+  hours: string | undefined;
 }) {
   const [venue, setVenue] = useState<VenueOccupancy>();
   const { type, id } = osm;
-  const hasHours = !!hours;
   useEffect(() => {
     const controller = new AbortController();
     const load = async () => {
       if (document.hidden) return;
       try {
         const found = await fetchOccupancy({ type, id }, controller.signal);
-        // which of the counted hours are opening hours (without it all of them are shown)
-        if (found && hasHours) await loadCore().catch(() => {});
         if (!controller.signal.aborted) setVenue(found);
       } catch {
         // Keep the chart on a failed refresh, but recheck the age of the live reading.
@@ -42,7 +37,7 @@ export function VenueBusyness({
       document.removeEventListener("visibilitychange", load);
       controller.abort();
     };
-  }, [type, id, hasHours]);
+  }, [type, id]);
 
   const card = venue && occupancyForCard(venue, hours, Date.now());
   if (!card) return null;

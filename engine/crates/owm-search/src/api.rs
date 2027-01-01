@@ -269,11 +269,8 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
 }
 
 /// The HTTP status and body of a request that this crate answers, None for any other path.
-<<<<<<< HEAD
-=======
 /// (The server's `/brand` and `/along` are none of them: a client without a server answers those
 /// itself, or says that it goes online for them.)
->>>>>>> t3/search-small-tables
 pub fn route(e: &dyn Index, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
     let result = match path {
         "/api" | "/api/" => search(e, query),

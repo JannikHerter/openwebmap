@@ -74,11 +74,8 @@ console.log(
   `${all.length} queries, ${filled} with results, ${server ? `${different} answered differently, ` : ""}ms p50 ${at(0.5)} p95 ${at(0.95)} max ${at(1)}, memory ${(m.memory.buffer.byteLength / 1e6).toFixed(1)} MB`,
 );
 
-<<<<<<< HEAD
-=======
 if (different) process.exitCode = 1;
 
->>>>>>> t3/search-small-tables
 function rootOf(size) {
   return read(size - 32, 32).readBigUInt64LE(8);
 }

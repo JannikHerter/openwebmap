@@ -9,8 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
-<<<<<<< HEAD
-=======
 name = "cc"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -71,24 +69,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
->>>>>>> t3/search-small-tables
 name = "graph-pack"
 version = "0.1.0"
 dependencies = [
  "libc",
  "memmap2",
-<<<<<<< HEAD
- "miniz_oxide",
-=======
  "miniz_oxide 0.8.9",
->>>>>>> t3/search-small-tables
  "owm-graph",
  "owm-store",
 ]
 
 [[package]]
-<<<<<<< HEAD
-=======
 name = "height-pack"
 version = "0.1.0"
 dependencies = [
@@ -141,15 +132,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "048af31de955890c62a8506fec511335a5089e91e1c516537add16f96c507d84"
 
 [[package]]
->>>>>>> t3/search-small-tables
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-<<<<<<< HEAD
-=======
 name = "jobserver"
 version = "0.1.36"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -160,15 +148,12 @@ dependencies = [
 ]
 
 [[package]]
->>>>>>> t3/search-small-tables
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
-<<<<<<< HEAD
-=======
 name = "libdeflate-sys"
 version = "1.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -204,7 +189,6 @@ dependencies = [
 ]
 
 [[package]]
->>>>>>> t3/search-small-tables
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,19 +213,6 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
-name = "owm-core"
-version = "0.1.0"
-
-[[package]]
-name = "owm-ffi"
-version = "0.1.0"
-dependencies = [
- "owm-core",
- "owm-route",
- "owm-search",
- "owm-store",
-=======
 name = "miniz_oxide"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -260,7 +231,6 @@ dependencies = [
  "libwebp-sys",
  "serde",
  "serde_json",
->>>>>>> t3/search-small-tables
 ]
 
 [[package]]
@@ -271,23 +241,14 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
-name = "owm-route"
-version = "0.1.0"
-dependencies = [
- "owm-graph",
-=======
 name = "owm-heights"
 version = "0.1.0"
 dependencies = [
  "owm-heights",
->>>>>>> t3/search-small-tables
  "owm-store",
 ]
 
 [[package]]
-<<<<<<< HEAD
-=======
 name = "owm-living"
 version = "0.1.0"
 dependencies = [
@@ -299,7 +260,6 @@ dependencies = [
 ]
 
 [[package]]
->>>>>>> t3/search-small-tables
 name = "owm-search"
 version = "0.1.0"
 dependencies = [
@@ -351,35 +311,10 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
-name = "route-build"
-version = "0.1.0"
-dependencies = [
- "graph-pack",
- "memmap2",
- "miniz_oxide",
- "owm-graph",
- "owm-route",
- "owm-store",
-]
-
-[[package]]
-name = "route-lab"
-version = "0.1.0"
-dependencies = [
- "graph-pack",
- "memmap2",
- "owm-graph",
- "owm-route",
- "owm-store",
- "route-build",
-]
-=======
 name = "r-efi"
 version = "7.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
->>>>>>> t3/search-small-tables
 
 [[package]]
 name = "serde"

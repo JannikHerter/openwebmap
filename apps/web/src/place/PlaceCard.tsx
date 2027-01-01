@@ -200,11 +200,6 @@ export function PlaceCard({
         ...(place.country ? { country: place.country } : {}),
         ...(place.state ? { state: place.state } : {}),
       })
-<<<<<<< HEAD
-      // What reads them is loaded on first use; after a deploy an open tab may not find its old
-      // file any more. Then we simply keep showing the raw opening_hours text.
-      .catch(() => {});
-=======
         .then((info) => {
           if (cancelled) return;
           setOpening(info);
@@ -214,7 +209,6 @@ export function PlaceCard({
         // chunk any more. Then we simply keep showing the raw opening_hours text.
         .catch(() => {});
     void refresh();
->>>>>>> t3/search-small-tables
     return () => {
       cancelled = true;
       stop?.();
@@ -486,11 +480,7 @@ export function PlaceCard({
         <VenueBusyness
           key={`busyness-${venue.type}${venue.id}`}
           osm={venue}
-          hours={
-            tags.opening_hours
-              ? { value: tags.opening_hours, lngLat: place.lngLat, region: place }
-              : undefined
-          }
+          hours={tags.opening_hours}
         />
       ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}
