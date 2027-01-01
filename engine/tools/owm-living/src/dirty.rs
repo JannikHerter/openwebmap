@@ -58,6 +58,9 @@ pub fn changed(now: &mut Reader, before: &mut Reader, objects: &BTreeSet<ObjId>)
     let mut changed = Vec::new();
     for &object in objects {
         let (old, new) = (before.draw(object)?, now.draw(object)?);
+        if now.too_large.contains(&object) {
+            eprintln!("{object:?} is too large to be true: it isn't on the map");
+        }
         if old != new {
             changed.push(Changed { object, old, new });
         }

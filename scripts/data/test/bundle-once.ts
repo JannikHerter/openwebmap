@@ -1,14 +1,56 @@
-// remote-build.sh bundles the road shields' builder into apps/web/scripts at every run
-// (bundle-shield-builder.ts). The tests run it many times and in several files at once, where
-// one run could rewrite the bundle while another one's tar reads it ("file changed as we read
-// it"). A `node` first on PATH with this body bundles only when the bundle is older than its
-// source, one run at a time: in a fresh checkout, as CI's, once. It doesn't look at what the
-// source imports, so only CI is sure to bundle a change there. Anything else is the real node.
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterAll, beforeAll } from "vitest";
+
+// A local push is a no-op. Source the script to get its lists of files to send and run
+// its real bundler once, with the output in the test's copy. The script also looks for
+// import-geocoder.sh to decide which search service the checkout has.
+const prepare = `
+bundle=apps/web/scripts/build-shield-tiles.bundle.mjs
+node() {
+  if [[ $* == scripts/bundle-shield-builder.ts ]]; then set -- "$@" "$BUILD_DIR/$bundle"; fi
+  "$NODE" "$@"
+}
+source "$0" local serve-box push
+test -s "$BUILD_DIR/$bundle"
+[[ $SUITE == search ]] || SEARCH_FILES=(scripts/data/import-geocoder.sh)
+declare -A files=()
+for f in "$0" scripts/data/swap-staged.sh "\${TILE_SCRIPTS[@]}" "\${SEARCH_FILES[@]}"; do
+  [[ $f == "$bundle" ]] || files[$f]=1
+done
+cp --parents "\${!files[@]}" "$BUILD_DIR/"
+`;
+
+// Keep a private copy per test file. Otherwise the generated bundle changes a directory
+// while pnpm check records it, and can be rewritten while another file's tar reads it.
+export function remoteBuildScript(suite: "tiles" | "search") {
+  const script = "scripts/data/remote-build.sh";
+  let checkout = "";
+  beforeAll(() => {
+    checkout = mkdtempSync(join(tmpdir(), "owm-remote-scripts-"));
+    execFileSync("bash", ["-ec", prepare, script], {
+      cwd: resolve(import.meta.dirname, "../../.."),
+      stdio: "pipe",
+      env: {
+        PATH: process.env.PATH,
+        NODE: process.execPath,
+        HOME: checkout,
+        BUILD_DIR: checkout,
+        SUITE: suite,
+        STEPS: "tiles",
+        DRY_RUN: "1",
+        SSH: "false",
+      },
+    });
+  });
+  afterAll(() => rmSync(checkout, { recursive: true, force: true }));
+  return () => join(checkout, script);
+}
+
+// Every build in this file can now send the same bundle. Other calls run the real node.
 export const NODE_BUNDLES_ONCE = `
-if [[ $* == scripts/bundle-shield-builder.ts ]]; then
-  bundle=scripts/build-shield-tiles.bundle.mjs
-  exec {lock}<"$1" && flock "$lock" || exit 1
-  [[ $bundle -nt $1 && $bundle -nt scripts/build-shield-tiles.ts ]] && exit 0
-fi
-exec "${process.execPath}" "$@"
+[[ $* == scripts/bundle-shield-builder.ts ]] || exec "${process.execPath}" "$@"
+test -s scripts/build-shield-tiles.bundle.mjs
 `;

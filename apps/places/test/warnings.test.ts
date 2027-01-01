@@ -395,6 +395,35 @@ describe("chains of warnings", () => {
 });
 
 describe("GET /v1/warnings", () => {
+  it("does not mark a broken feed as a fresh empty list", async () => {
+    const store = new WarningStore("test", async () => Response.json({ error: "unavailable" }));
+    await expect(store.refresh()).rejects.toThrow("no list");
+    await expect(store.refreshGeosphere()).rejects.toThrow("no list");
+    expect(
+      store.at([
+        [7, 51],
+        [16.37, 48.21],
+      ]).coverage,
+    ).toEqual(["none", "none"]);
+  });
+
+  it("reports coverage for each point, even when there are no warnings", async () => {
+    const store = new WarningStore("test", async () => Response.json({ features: [] }));
+    const answer = async (warnings?: WarningStore, sources = "dwd,knmi") => {
+      const app = createApp({ userAgent: "test", images: {}, warnings } as never);
+      const res = await app.request(`/v1/warnings?points=7,51;5.1,52.09;0,0&sources=${sources}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await answer()).toMatchObject({ warnings: [], coverage: ["none", "none", "none"] });
+    await store.refresh();
+    expect(await answer(store)).toMatchObject({
+      warnings: [],
+      coverage: ["covered", "none", "none"],
+    });
+    expect(await answer(store, "knmi")).toMatchObject({ coverage: ["none", "none", "none"] });
+  });
+
   it("sends a client only the publishers it can credit; an app that names none gets DWD's and KNMI's", async () => {
     const warning = (id: string, source: string) => ({
       id,

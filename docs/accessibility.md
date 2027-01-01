@@ -110,6 +110,14 @@ that kerbs, width and slope aren't checked. **Don't drop that line or soften it*
 really checks them: someone who trusts it and meets a 12 cm kerb is stranded. An unknown value
 must never look like a good one.
 
+Sometimes the nearest path to the start or destination is itself a staircase or an escalator.
+If excluding it leaves no route, both apps try once more at the same pin, allowing a path
+within 5 m and dropping the extra penalty for lifts. They check the returned line against both
+the pin and the old endpoint (at most 5 m from each), keep all other stops where they were and
+reject directions that still use steps or escalators. Paths that close can be on different
+floors, so both apps name the affected stop and ask to check the entrance and floor beside Start
+and during guidance. A reroute can need this path too.
+
 ## Android (TalkBack)
 
 The app's map is a MapLibre Native `MapView` with `contentDescription` "Map" (`MapSurface.kt`).

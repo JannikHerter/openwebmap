@@ -122,6 +122,37 @@ test("a click on a public transport line names it, one on a stop on the line ope
   expect($(".route-popup")).toBeNull();
 });
 
+test("a ferry line shows its refs or just its mode, and yields to Directions", async () => {
+  const ij: [number, number] = [4.90021, 52.38099];
+  const app = await openApp(at(14.4, ij), { stored: { "map-layers": { transit: true } } });
+  const { map, $, $$ } = app;
+  await waitFor(() => expect(map.getLayer("owm-pt-ferry")).toBeDefined());
+  const ferry: FakeFeature = {
+    layer: { id: "owm-pt-ferry" },
+    geometry: { type: "LineString", coordinates: [ij, [4.901, 52.382]] },
+    properties: { g: "ferry", refs: "F3", n: 1 },
+  };
+  map.features = [ferry];
+  await clickAt(app, ij, "mousemove");
+  expect(map.getCanvas().style.cursor).toBe("pointer");
+  await clickAt(app, ij);
+  expect(texts($$(".route-popup li"))).toEqual(["F3Ferry"]);
+  expect($(".place-card")).toBeNull();
+  await click($(".maplibregl-popup-close-button"));
+
+  map.features = [{ ...ferry, properties: { g: "ferry", n: 1 } }];
+  await clickAt(app, ij);
+  expect(texts($$(".route-popup li"))).toEqual(["Ferry"]);
+  await click($(".maplibregl-popup-close-button"));
+
+  await click(button("Directions"));
+  await clickAt(app, ij);
+  expect($(".route-popup")).toBeNull();
+  expect(screen.getAllByRole<HTMLInputElement>("combobox").map((i) => i.value)).toContain(
+    "52.38099, 4.90021",
+  );
+});
+
 test("a list or a place found by searching quiets the basemap's own POIs on every map look", async () => {
   const COLOGNE: [number, number] = [6.9603, 50.9375];
   const found = (type: string, name: string, id: object) => ({

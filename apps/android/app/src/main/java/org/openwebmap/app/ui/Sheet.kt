@@ -41,6 +41,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -258,19 +260,39 @@ private fun SheetBody(
         if (!dragging) moveTo(anchor(stop))
     }
 
+    // (one lambda for the sheet's life: a new one each time would recompose all of the content)
+    val raise: () -> Unit = remember {
+        {
+            if (stop != SheetStop.FULL) {
+                if (stop == SheetStop.PEEK) folded(false)
+                stop = SheetStop.FULL
+                moveTo(anchor(stop))
+            }
+        }
+    }
+
     // the list inside moves the sheet first when drawn up, and when drawn down at its top
     val nested = remember {
         object : NestedScrollConnection {
+            var pointerDown = false
+
+            // The list can dispatch its last drag delta after pointer up, before onPreFling.
+            private val fingerDrag get() = pointerDown || dragging
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (source != NestedScrollSource.UserInput || available.y >= 0) return Offset.Zero
-                // At FULL the list can scroll on its own. An accessibility scroll has no
-                // fling to end a drag, which would freeze the sheet when the keyboard closes.
+                // Accessibility scrolls also arrive as UserInput, but have no fling to settle
+                // a drag. Open the sheet and let the list handle the scroll itself.
+                if (!fingerDrag) {
+                    raise()
+                    return Offset.Zero
+                }
                 if (!dragging && stop == SheetStop.FULL) return Offset.Zero
                 return Offset(0f, -dragBy(-available.y))
             }
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+                if (!fingerDrag || source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
                 return Offset(0f, -dragBy(-available.y))
             }
 
@@ -282,16 +304,6 @@ private fun SheetBody(
         }
     }
 
-    // (one lambda for the sheet's life: a new one each time would recompose all of the content)
-    val raise: () -> Unit = remember {
-        {
-            if (stop != SheetStop.FULL) {
-                if (stop == SheetStop.PEEK) folded(false)
-                stop = SheetStop.FULL
-                moveTo(anchor(stop))
-            }
-        }
-    }
     val shownPx: () -> Float = remember { { heightPx } }
     // at the middle stop with more below its edge, the grip opens all of it (as Material's drag
     // handle goes through the stops): a visible way to the rest, not only the drag
@@ -301,6 +313,13 @@ private fun SheetBody(
     Surface(
         Modifier.fillMaxWidth().testTag("panel")
             .nestedScroll(nested)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        nested.pointerDown = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+                    }
+                }
+            }
             .draggable(
                 orientation = Orientation.Vertical,
                 state = rememberDraggableState { delta -> dragBy(-delta) },

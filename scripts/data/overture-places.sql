@@ -6,7 +6,7 @@
 --               (overture-osm.ts)
 --   categories  CSV category,key,value,detail,search_only (overture-categories.ts)
 --   countries   the region's country codes ['DE', …]
---   bbox        [west, south, east, north]
+--   boxes       [[west, south, east, north], …]: the region and its islands
 --   out         the folder for places.geojsonl (tippecanoe), places.jsonl (geocoder) and stats.csv
 SET preserve_insertion_order = false;
 
@@ -38,6 +38,11 @@ SELECT * FROM read_csv(getvariable('categories'), header = true, all_varchar = t
 -- 1. The region's places Overture is sure of and that are open. Below 0.8 OSM confirms the
 --    fewest, and all of Foursquare's have 0.77
 --    (docs/data-sources/overture-places.md#the-confidence-limit)
+-- (the box around all of them first: DuckDB skips the parts of the files outside it)
+SET VARIABLE bbox = [list_min(list_transform(getvariable('boxes'), lambda b: b[1])),
+                     list_min(list_transform(getvariable('boxes'), lambda b: b[2])),
+                     list_max(list_transform(getvariable('boxes'), lambda b: b[3])),
+                     list_max(list_transform(getvariable('boxes'), lambda b: b[4]))];
 CREATE TABLE candidates AS
 SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
        bbox.xmin AS lon, bbox.ymin AS lat, taxonomy.hierarchy AS hierarchy, confidence,
@@ -53,6 +58,8 @@ SELECT id, names.primary AS name, brand.wikidata AS brand_wikidata,
 FROM read_parquet(getvariable('places'))
 WHERE bbox.xmin BETWEEN getvariable('bbox')[1] AND getvariable('bbox')[3]
   AND bbox.ymin BETWEEN getvariable('bbox')[2] AND getvariable('bbox')[4]
+  AND len(list_filter(getvariable('boxes'), lambda b:
+        bbox.xmin BETWEEN b[1] AND b[3] AND bbox.ymin BETWEEN b[2] AND b[4])) > 0
   AND list_contains(getvariable('countries'), addresses[1].country)
   AND confidence >= 0.8
   AND coalesce(operating_status, 'open') = 'open'
@@ -77,20 +84,23 @@ FROM candidates c JOIN picked p USING (id)
 WHERE p.key IS NOT NULL AND p.key <> '' AND c.dataset IN (SELECT dataset FROM licensed);
 
 -- An OSM place goes by all its names (overture-osm.ts): a renamed shop's old_name is often
--- what Overture still lists. Each is compared as a whole (folded_names: alike, or one
--- containing the other), but only its name's words count, with the brand's: alt and official
--- names often carry the town ("A&O Dortmund Hauptbahnhof"), a word the neighbours share.
+-- what Overture still lists. Compare aliases for similarity, but a shop "im Realkauf"
+-- needn't be the supermarket once called "Real". Keep current names (or the brand
+-- without a name) first so only those can match by containment. The word rules keep
+-- their own inputs: the name (a closed shop's last name if needed) and brand.
 CREATE TABLE osm AS
 SELECT row_number() OVER () AS id, lon, lat, brand_wikidata, brand, website, postcode, street_address,
-       -- (without a name, the brand is one too)
-       list_transform(CASE WHEN name IS NULL AND brand IS NOT NULL THEN list_append(names, brand)
-                           ELSE names END, lambda n: norm(n)) AS folded_names,
+       len(current_names) AS current_count,
+       list_transform(list_concat(current_names, aliases), lambda n: norm(n)) AS folded_names,
        words(concat_ws(' ', name, brand)) AS name_words
 FROM (
-  SELECT lon, lat, name, brand, brand_wikidata, coalesce(names, []) AS names, website, postcode, street_address
+  SELECT lon, lat, name, brand, brand_wikidata, aliases, website, postcode, street_address,
+         CASE WHEN name IS NULL AND brand IS NOT NULL THEN [brand]
+              ELSE coalesce(names, []) END AS current_names
   FROM read_json(getvariable('osm'), format = 'newline_delimited',
                  columns = {'lon': 'DOUBLE', 'lat': 'DOUBLE', 'name': 'VARCHAR',
-                            'names': 'VARCHAR[]', 'brand': 'VARCHAR', 'brand_wikidata': 'VARCHAR',
+                            'names': 'VARCHAR[]', 'aliases': 'VARCHAR[]',
+                            'brand': 'VARCHAR', 'brand_wikidata': 'VARCHAR',
                             'website': 'VARCHAR', 'postcode': 'VARCHAR', 'street_address': 'VARCHAR'})
 );
 
@@ -106,9 +116,10 @@ CREATE MACRO kept_words(tbl) AS TABLE
   WHERE w NOT IN (SELECT w FROM generic) GROUP BY id;
 -- Compare each place with its cell and the eight around it. A 0.0033° longitude
 -- cell covers 210 m at 55° N but only 194 m at 58° N. Use the same haversine
--- bound as below at the most poleward latitude, including an extra row for
--- OSM neighbours just outside the box. Keep the existing width where it fits.
-SET VARIABLE max_lat = greatest(abs(getvariable('bbox')[2]), abs(getvariable('bbox')[4])) + 0.002;
+-- bound as below at the most poleward place (not the box's edge: Svalbard's is
+-- far north of its last shop, and wider cells compare more in all of Europe),
+-- including an extra row for its OSM neighbours. Keep the existing width where it fits.
+SET VARIABLE max_lat = (SELECT coalesce(max(abs(lat)), 0) FROM ov) + 0.002;
 SET VARIABLE cell_width = CASE WHEN getvariable('max_lat') >= 90 THEN 360.0 ELSE greatest(
   0.0033, degrees(2 * asin(least(1.0, sin(100.0 / 6371000) / cos(radians(getvariable('max_lat'))))))
 ) END;
@@ -124,37 +135,43 @@ CREATE VIEW neighbours AS
 SELECT dy, dx FROM (SELECT unnest([-1, 0, 1]) AS dy), (SELECT unnest([-1, 0, 1]) AS dx);
 CREATE TABLE osm_cells AS
 SELECT m.id, unnest(m.folded_names) AS folded, m.brand_wikidata, m.lon, m.lat, w.rare, w.plain,
+       generate_subscripts(m.folded_names, 1) > m.current_count AS is_alias,
        cell_y(m.lat) AS cy, cell_x(m.lon) AS cx
 FROM osm m LEFT JOIN kept_words('osm') w USING (id);
-CREATE TABLE duplicates AS
-SELECT id FROM (
-  SELECT o.id, o.folded AS a, m.folded AS b, o.brand_wikidata = m.brand_wikidata AS same_brand,
+-- Count each listing once, using its strongest evidence across all names and OSM objects.
+-- 1: other evidence, 2: similar alias, 3: containment alone on an alias.
+CREATE TABLE osm_matches AS
+WITH nearby AS (
+  SELECT o.id, o.folded AS a, m.folded AS b, m.is_alias, o.brand_wikidata = m.brand_wikidata AS same_brand,
          len(list_intersect(o.rare, m.rare)) AS rare_shared,
          len(list_intersect(o.plain, m.plain)) AS shared,
          6371000 * 2 * asin(sqrt(pow(sin(radians(m.lat - o.lat) / 2), 2)
            + cos(radians(o.lat)) * cos(radians(m.lat)) * pow(sin(radians(m.lon - o.lon) / 2), 2))) AS d
   FROM ov_cells o CROSS JOIN neighbours
   JOIN osm_cells m ON m.cy = o.cy + dy AND m.cx = o.cx + dx
+), matches AS (
+  SELECT id, CASE
+    WHEN same_brand OR (d < 150 AND rare_shared > 0) OR (d < 30 AND shared > 0) THEN 1
+    WHEN jaro_winkler_similarity(a, b) >= 0.9 THEN IF(is_alias, 2, 1)
+    WHEN d < 150 AND length(a) >= 4 AND length(b) >= 4 AND (contains(a, b) OR contains(b, a))
+      THEN IF(is_alias, 3, 1)
+  END AS priority
+  FROM nearby WHERE d < 200
+  UNION ALL
+  -- A listing can have the right address and a point kilometres away. Match without the
+  -- grid only on the full website, postcode, street and number, and an OSM name or brand.
+  -- Overture sometimes gives a range where OSM has its first number ("5-9" and "5"), and the
+  -- number first in France, Monaco and Luxembourg ("5 Rue Haute", "5, Rue Haute").
+  SELECT o.id, 1 FROM ov o JOIN osm m
+    ON rtrim(o.website, '/') = rtrim(m.website, '/')
+   AND o.address.postcode = m.postcode
+   AND (o.address.freeform = m.street_address
+        OR regexp_replace(o.address.freeform, ' ([0-9]+)-[0-9]+$', ' \1') = m.street_address
+        OR regexp_replace(o.address.freeform, '^([0-9]+(?: ?(?:[a-z]|bis|ter|quater))?),? (.+)$', '\2 \1', 'i') = m.street_address)
+  WHERE o.folded <> '' AND (list_contains(m.folded_names, o.folded) OR o.folded = norm(m.brand))
 )
-WHERE d < 200 AND (
-     coalesce(same_brand, false)                                    -- the same chain
-  OR jaro_winkler_similarity(a, b) >= 0.9                           -- the same name, spelt a bit differently
-  OR (d < 150 AND length(a) >= 4 AND length(b) >= 4 AND (contains(a, b) OR contains(b, a)))
-  OR (d < 150 AND coalesce(rare_shared, 0) > 0)                     -- "Schwaderlapp"
-  OR (d < 30 AND coalesce(shared, 0) > 0)                           -- next door with a word in common
-)
-UNION
--- A listing can have the right address and a point kilometres away. Match without the
--- grid only on the full website, postcode, street and number, and an OSM name or brand.
--- Overture sometimes gives a range where OSM has its first number ("5-9" and "5"), and the
--- number first in France, Monaco and Luxembourg ("5 Rue Haute", "5, Rue Haute").
-SELECT o.id FROM ov o JOIN osm m
-  ON rtrim(o.website, '/') = rtrim(m.website, '/')
- AND o.address.postcode = m.postcode
- AND (o.address.freeform = m.street_address
-      OR regexp_replace(o.address.freeform, ' ([0-9]+)-[0-9]+$', ' \1') = m.street_address
-      OR regexp_replace(o.address.freeform, '^([0-9]+(?: ?(?:[a-z]|bis|ter|quater))?),? (.+)$', '\2 \1', 'i') = m.street_address)
-WHERE o.folded <> '' AND (list_contains(m.folded_names, o.folded) OR o.folded = norm(m.brand));
+SELECT id, min(priority) AS priority FROM matches WHERE priority IS NOT NULL GROUP BY id;
+CREATE VIEW duplicates AS SELECT id FROM osm_matches WHERE priority <= 2;
 
 -- 4. Overture's own doubles: its sources describe one place twice now and then (the same
 --    dentist from Meta and BrightQuery). The one of a narrow category stays (a bank, not the
@@ -214,13 +231,15 @@ COPY (
 -- with none added (its candidates: all its places, of any category)
 COPY (
   SELECT dataset, count(*) AS candidates,
-         count(*) FILTER (WHERE id IN (SELECT id FROM duplicates)) AS in_osm,
+         count(*) FILTER (WHERE priority <= 2) AS in_osm,
          count(*) FILTER (WHERE id IN (SELECT id FROM doubles)) AS doubles,
          count(*) FILTER (WHERE id IN (SELECT id FROM new_places)) AS added,
-         count(*) FILTER (WHERE id IN (SELECT id FROM new_places WHERE search_only)) AS search_only
-  FROM ov GROUP BY ALL
+         count(*) FILTER (WHERE id IN (SELECT id FROM new_places WHERE search_only)) AS search_only,
+         count(*) FILTER (WHERE priority = 2) AS alias_only,
+         count(*) FILTER (WHERE priority = 3) AS alias_fragment_only
+  FROM ov LEFT JOIN osm_matches USING (id) GROUP BY ALL
   UNION ALL
-  SELECT dataset, count(*), 0, 0, 0, 0 FROM candidates
+  SELECT dataset, count(*), 0, 0, 0, 0, 0, 0 FROM candidates
   WHERE dataset NOT IN (SELECT dataset FROM licensed) GROUP BY ALL
   ORDER BY candidates DESC
 ) TO (getvariable('out') || '/stats.csv') (HEADER);
