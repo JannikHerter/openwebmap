@@ -8,7 +8,7 @@ import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { leaveTripCard, useClosePlace } from "../ui/tripCard.ts";
-import { isApproximate } from "./address.ts";
+import { isApproximate } from "./approximate.ts";
 import { kindLabel } from "./osmLabels.ts";
 
 /** What and where it is, in a line: "Café · Hauptstraße 5, 10115 Berlin". */

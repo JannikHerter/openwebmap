@@ -30,15 +30,9 @@ import { WeatherWarnings } from "../weather/WeatherWarnings.tsx";
 import { AirportTerminals, airportCode, isAirport } from "./AirportTerminals.tsx";
 import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
-import {
-  type CardAddress,
-  cardAddress,
-  cardPhones,
-  isApproximate,
-  pronunciation,
-  telUrl,
-} from "./address.ts";
+import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
+import { isApproximate } from "./approximate.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
 import { onHoursChange } from "./currentHours.ts";
 import { facilityLine } from "./facilities.ts";

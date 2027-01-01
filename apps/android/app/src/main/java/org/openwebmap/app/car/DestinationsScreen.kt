@@ -24,6 +24,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.ui.icon
 import org.openwebmap.app.ui.label
 import org.openwebmap.app.core.api.tooManyRequests
@@ -40,7 +41,11 @@ private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: S
         .setOnClickListener {
             env.carContext.getCarService(ScreenManager::class.java).push(RoutePreviewScreen(env, RoutePreviewScreen.Target.Known(place)))
         }
-    val detail = if (title == place.name) place.address else listOfNotNull(place.name, place.address).joinToString(", ")
+    val detail = when {
+        isApproximate(place) -> env.carContext.getString(R.string.importRoughAddress)
+        title == place.name -> place.address
+        else -> listOfNotNull(place.name, place.address).joinToString(", ")
+    }
     detail?.let { spokenNames(it, emptyList(), place.country) }?.forCar()?.takeIf { it.isNotEmpty() }?.let { row.addText(it) }
     return row.build()
 }

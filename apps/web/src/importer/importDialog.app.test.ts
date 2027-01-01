@@ -6,10 +6,13 @@ import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import {
   type AppOptions,
   act,
+  box,
   button,
   change,
   click,
+  fill,
   openApp,
+  option,
   screen,
   waitFor,
   within,
@@ -111,17 +114,22 @@ test("a rough Takeout pin warns without offering the warning as a copyable addre
   expect(card.getByText("Approximate position")).toBeTruthy();
   expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
   expect(card.getByRole("button", { name: "Copy plus code" })).toBeTruthy();
+
+  await fill(box("Search places and addresses"), "Café Beispiel");
+  expect((await option(/Café Beispiel/)).textContent).toContain("Approximate position");
 });
 
 test("a warning saved in another language is still a warning", async () => {
   const pin = {
     id: "pin:6.500000,50.500000",
     name: "Landhaus",
+    label: "home",
     lngLat: [6.5, 50.5],
     address: "Ungefähre Position",
   };
   await openApp("/", { stored: { saved: [pin] } });
-  await click(button(/^Landhaus/));
+  expect(button(/^Home Approximate position/)).toBeTruthy();
+  await click(button(/^Landhaus Approximate position/));
   const card = within(await screen.findByRole("article", { name: "Landhaus" }));
   expect(card.getByText("Approximate position")).toBeTruthy();
   expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();

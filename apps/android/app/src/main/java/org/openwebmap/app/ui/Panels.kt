@@ -313,7 +313,7 @@ fun PlaceRow(
         PlaceIcon(icon, emoji)
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(place.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
-            val detail = if (place.approximate) stringResource(R.string.importRoughAddress) else place.address
+            val detail = if (isApproximate(place)) stringResource(R.string.importRoughAddress) else place.address
             detail?.let { address ->
                 val language = LocalConfiguration.current.locales[0]
                 Text(

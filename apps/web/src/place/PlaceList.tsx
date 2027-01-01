@@ -1,7 +1,7 @@
 import { type ReactNode, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
-import { AddressText } from "../ui/AddressText.tsx";
+import { placeDetail } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import type { SavedPlace } from "./saved.ts";
@@ -14,8 +14,8 @@ const opened = new Map<string, number>();
 
 /** The same details on a saved list and on one someone shared. Notes stay off the home screen. */
 export function ListPlace({ place, note }: { place: SavedPlace; note: string | undefined }) {
-  const { name, ownLabel, address, country, approximate } = place;
-  const detail = approximate ? t("importRoughAddress") : address;
+  const { name, ownLabel } = place;
+  const detail = placeDetail(place);
   return (
     <span>
       <span className="result-name">{name}</span>
@@ -23,7 +23,7 @@ export function ListPlace({ place, note }: { place: SavedPlace; note: string | u
         <span className="result-address">
           {ownLabel ? <strong>{ownLabel}</strong> : null}
           {ownLabel && detail ? " · " : null}
-          {detail ? <AddressText text={detail} country={country} /> : null}
+          {detail}
         </span>
       ) : null}
       {note ? <span className="shared-note">{note}</span> : null}
