@@ -140,10 +140,31 @@ class IncomingTest {
         )
         assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://maps.google.com/?q=52.37,4.89"))
         assertEquals(LngLat(4.35, 50.85), coordinatesInLink("https://maps.apple.com/?ll=50.85,4.35&q=Grand-Place"))
+        assertEquals(LngLat(2.1770239, 41.3826807), coordinatesInLink("https://maps.apple.com/place?q=Barcelona&ll=41.3826807%2C2.1770239"))
         assertEquals(LngLat(6.13, 49.61), coordinatesInLink("https://www.openstreetmap.org/?mlat=49.61&mlon=6.13#map=17/49.61/6.13"))
         assertEquals(LngLat(4.4025, 51.2194), coordinatesInLink("https://www.openstreetmap.org/#map=15/51.2194/4.4025"))
         assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://www.google.com/maps/dir/?api=1&destination=52.37%2C4.89"))
         assertEquals(LngLat(4.89, 52.37), coordinatesInLink("https://osmand.net/map?pin=52.37,4.89#15/52.37/4.89"))
+    }
+
+    @Test
+    fun `opens an Apple Maps place at its explicit coordinate`() {
+        val pin = "https://maps.apple.com/place?coordinate=50.884838,11.619764&name=Markierter%20Standort&map=explore"
+        assertEquals(spot(11.619764, 50.884838), parseShared("", pin))
+        val place = "https://maps.apple.com/place?map=hybrid&coordinate=54.671992%2C-1.881722&name=Hamsterley%20Forest"
+        assertEquals(spot(-1.881722, 54.671992, "Trail ride"), parseShared("Trail ride", place))
+    }
+
+    @Test
+    fun `doesn't mistake a view or another site's coordinate for an Apple Maps pin`() {
+        for (link in listOf(
+            "https://maps.apple.com/place?coordinate=91.0,4.0&center=50.0,4.0",
+            "https://maps.apple.com/search?query=pizza&center=51.507984,-0.128015",
+            "https://maps.apple.com/look-around?coordinate=51.507984,-0.128015",
+            "https://example.org/place?coordinate=51.507984,-0.128015",
+        )) {
+            assertNull(link, coordinatesInLink(link))
+        }
     }
 
     @Test
@@ -188,6 +209,7 @@ class IncomingTest {
     @Test
     fun `reads typed coordinates and geo links`() {
         assertEquals(spot(13.3777, 52.5163), parseShared("", "52.5163, 13.3777", ""))
+        assertEquals(spot(13.25, 52.5), parseShared("", "Berlin\n52°30′N 13°15′E"))
         assertEquals(spot(13.3777, 52.5163, "Brandenburger Tor"), parseShared("Brandenburger Tor", "52.5163, 13.3777", ""))
         assertEquals(spot(6.13, 49.61), parseShared("", "geo:49.61,6.13", ""))
         assertEquals(spot(6.13, 49.61), parseShared("", "", "geo:49.61,6.13"))

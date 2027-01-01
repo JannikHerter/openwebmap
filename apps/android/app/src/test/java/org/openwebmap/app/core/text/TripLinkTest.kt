@@ -130,6 +130,20 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a regional transit link keeps its restriction when shared again`() {
+        val trip = directionsLinkIn("https://openwebmap.org/?dir=6.9583,50.9430;6.7942,51.2199&mode=transit&reg=1")!!
+        val options = routeOptionsFrom(trip.params, trip.mode, RouteOptions())
+        val shared = directionsLink("https://owm.example", trip.stops, TravelMode.CAR, true, options)
+        assertEquals("1", directionsLinkIn(shared)!!.params["reg"])
+        // A plain transit link uses the default. Another mode leaves this device's choice alone.
+        assertFalse(routeOptionsFrom(emptyMap(), "transit", options).regionalOnly)
+        assertFalse(routeOptionsFrom(mapOf("reg" to "0"), "transit", options).regionalOnly)
+        assertTrue(routeOptionsFrom(emptyMap(), "auto", options).regionalOnly)
+        assertFalse(routeOptionsFrom(trip.params, "auto", RouteOptions()).regionalOnly)
+        assertFalse("reg" in routeOptionParams(options, "auto").toMap())
+    }
+
+    @Test
     fun `a transit link keeps shared bikes and scooters`() {
         val p = routeOptionParams(RouteOptions(sharing = true, wheelchair = false), "transit")
         assertEquals(listOf("rent" to "1"), p)

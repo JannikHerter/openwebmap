@@ -15,7 +15,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** A position of the vehicle, and how the camera looks at it. */
-internal data class RideView(
+data class RideView(
     val at: LngLat,
     /** Which way the vehicle points; along a route the road says it better. */
     val heading: Double?,

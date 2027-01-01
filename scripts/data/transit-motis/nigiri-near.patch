@@ -1,0 +1,230 @@
+diff --git a/include/nigiri/routing/lower_bounds.h b/include/nigiri/routing/lower_bounds.h
+index ea700d35..d6558a5f 100644
+--- a/include/nigiri/routing/lower_bounds.h
++++ b/include/nigiri/routing/lower_bounds.h
+@@ -70,6 +70,25 @@ struct lower_bounds {
+                                                     : lb_[l] <= max);
+   }
+ 
++  // For the searches from the start: no further than the closest start and
++  // some more [minutes]. Whoever is further away rarely leads to the
++  // destination, finding out how far exactly costs more than it saves.
++  //
++  // The search by time and the look back at it go on as if whoever is further
++  // away than far() was one minute further. Of two neighbors, none may then be
++  // much closer than the other one: so far() is the same for all, never gets
++  // less (only the first call counts) and isn't less than what is settled
++  // already.
++  void set_closest_start() {
++    if (far_ == kUnknown) {
++      far_ = radius_ < 0 || radius_ == kFinished ? kFinished
++                                                 : radius_ + kFurther;
++    }
++  }
++  int far() const {
++    return far_ == kUnknown ? kFinished : std::max(far_, radius_);
++  }
++
+   // A lower bound also for locations that aren't settled yet.
+   dist_t at_least(std::uint32_t const l) const {
+     return lb_[l] != kUnreachable || radius_ == kFinished
+@@ -97,6 +116,9 @@ struct lower_bounds {
+ 
+ private:
+   static constexpr auto const kFinished = std::numeric_limits<int>::max();
++  static constexpr auto const kUnknown = -1;
++  // Measured with 0, 15, 30 and 60 minutes and with parts of the travel time.
++  static constexpr auto const kFurther = 60;
+ 
+   // Settles the next closest locations. All of them settled: kFinished.
+   void advance();
+@@ -108,6 +130,7 @@ private:
+   void settle(location_idx_t, dist_t);
+ 
+   int radius_{kFinished};  // all lower bounds <= radius_ are final
++  int far_{kUnknown};
+   timetable const* tt_{nullptr};
+   vecvec<location_idx_t, footpath> const* graph_{nullptr};
+   bitvec_map<location_idx_t> const* has_rt_{nullptr};
+diff --git a/include/nigiri/routing/raptor/quick_search.h b/include/nigiri/routing/raptor/quick_search.h
+index da683eeb..ee927061 100644
+--- a/include/nigiri/routing/raptor/quick_search.h
++++ b/include/nigiri/routing/raptor/quick_search.h
+@@ -63,6 +63,7 @@ int first_limit(timetable const& tt,
+       });
+     });
+   }
++  lb.set_closest_start();
+   auto min = max;
+   for (auto const& s : starts) {
+     if (has_line(s) && lb.is_settled(to_idx(s.stop_))) {
+diff --git a/include/nigiri/routing/raptor/raptor.h b/include/nigiri/routing/raptor/raptor.h
+index b7a2a4b5..59f65908 100644
+--- a/include/nigiri/routing/raptor/raptor.h
++++ b/include/nigiri/routing/raptor/raptor.h
+@@ -170,7 +170,7 @@ struct raptor {
+       if (is_better(end, clamp(now_))) {
+         now_ = is_better(settled_, end) ? end : settled_;
+       }
+-      lb_far_ = dir(now_ - start_);
++      lb_far_ = std::min(static_cast<int>(dir(now_ - start_)), lb_.far());
+       utl::fill(state_.prev_station_mark_.blocks_, 0U);
+       utl::fill(state_.station_mark_.blocks_, 0U);
+       utl::fill(state_.route_mark_.blocks_, 0U);
+@@ -187,7 +187,7 @@ struct raptor {
+           waiting_.set(l, false);
+           return;
+         }
+-        if (!lb_.within(l, dir(now_ - t))) {
++        if (!lb_.within(l, dir(now_ - t), lb_.far())) {
+           any_waiting = true;
+           return;
+         }
+@@ -786,7 +786,8 @@ private:
+         auto const b = bounds_[1U][l][0U];
+         return is_better_or_eq(t, (is_better(a, b) ? b : a) + dir(change)) ||
+                !bounds_lb_->within(static_cast<std::uint32_t>(l),
+-                                   dir(t - bounds_until_) - change);
++                                   dir(t - bounds_until_) - change,
++                                   bounds_lb_->far());
+       }
+     }
+ 
+diff --git a/include/nigiri/routing/search.h b/include/nigiri/routing/search.h
+index 58d51aa9..e64bce8e 100644
+--- a/include/nigiri/routing/search.h
++++ b/include/nigiri/routing/search.h
+@@ -493,7 +493,8 @@ private:
+         algo_.reset_arrivals();
+         return false;
+       }
+-      algo_.set_lb_far(minutes);
++      algo_.set_lb_far(
++          std::min(minutes, state_.travel_time_lower_bound_.far()));
+       algo_.reset_arrivals();
+       auto const limit = add(start_time, duration_t{minutes});
+       run(starts, start_time, limit, found);
+@@ -624,8 +625,10 @@ private:
+             }
+             arrivals_known_ = true;
+             if (latest_arrival_.has_value()) {
+-              algo_.set_lb_far(std::abs(
+-                  static_cast<int>((*latest_arrival_ - start_time).count())));
++              algo_.set_lb_far(
++                  std::min(std::abs(static_cast<int>(
++                               (*latest_arrival_ - start_time).count())),
++                           state_.travel_time_lower_bound_.far()));
+             }
+           }
+           if (!done) {
+diff --git a/src/routing/lower_bounds.cc b/src/routing/lower_bounds.cc
+index bc353fcf..37288203 100644
+--- a/src/routing/lower_bounds.cc
++++ b/src/routing/lower_bounds.cc
+@@ -30,6 +30,7 @@ bounds_graph::graph_t const* find_cheaper(timetable const& tt,
+ 
+ void lower_bounds::init_zero(std::size_t const n_locations) {
+   radius_ = kFinished;
++  far_ = kUnknown;
+   lb_.assign(n_locations, 0U);
+ }
+ 
+@@ -39,6 +40,7 @@ void lower_bounds::init(timetable const& tt,
+                         bitvec_map<location_idx_t> const* has_rt,
+                         vecvec<location_idx_t, footpath> const* rt_lb_graph) {
+   radius_ = -1;
++  far_ = kUnknown;
+   tt_ = &tt;
+   graph_ = &lb_graph;
+   has_rt_ = has_rt;
+diff --git a/src/routing/raptor/pong.cc b/src/routing/raptor/pong.cc
+index eab89fbd..aeaf1e60 100644
+--- a/src/routing/raptor/pong.cc
++++ b/src/routing/raptor/pong.cc
+@@ -716,7 +716,8 @@ routing_result pong(timetable const& tt,
+           // The search by rounds, for those who are there by then.
+           auto const search_until = [&](unixtime_t const arrival) {
+             ping.set_lines_to_dest(nullptr);
+-            ping.set_lb_far(travel_time(arrival).count());
++            ping.set_lb_far(std::min(
++                static_cast<int>(travel_time(arrival).count()), ping_lb.far()));
+             ping.set_next_arrival([&](unixtime_t const t) {
+               return is_better(arrival, t) ? std::optional{t} : std::nullopt;
+             });
+@@ -887,7 +888,8 @@ routing_result pong(timetable const& tt,
+                 longest = std::max(longest, travel_time(j.start_time_));
+               }
+             }
+-            ping.set_lb_far(longest.count());
++            ping.set_lb_far(
++                std::min(static_cast<int>(longest.count()), ping_lb.far()));
+             run_ping(limit, static_cast<std::uint8_t>(n_lines - 2U), [&]() {
+               ping.set_too_many_lines(n_lines, start_time);
+               for (auto const& j : s_state.results_) {
+diff --git a/test/routing/lower_bounds_test.cc b/test/routing/lower_bounds_test.cc
+index 99f7c81c..f8552de6 100644
+--- a/test/routing/lower_bounds_test.cc
++++ b/test/routing/lower_bounds_test.cc
+@@ -119,6 +119,62 @@ TEST(routing, lower_bounds_same_as_dijkstra) {
+   EXPECT_GT(n_unreachable, 0U);
+ }
+ 
++// The searches from the start don't look further than far().
++TEST(routing, lower_bounds_not_too_far) {
++  constexpr auto const kUnreachable = lower_bounds::kUnreachable;
++
++  auto gen = std::mt19937{42U};
++  auto location = std::uniform_int_distribution<unsigned>{0U, kLocations - 1U};
++  auto limit = std::uniform_int_distribution<int>{-5, 400};
++
++  auto n_further = 0U;
++  auto n_grown = 0U;
++  auto lb = lower_bounds{};
++  for (auto run = 0U; run != 200U; ++run) {
++    auto tt = random_timetable(gen);
++    tt.bwd_search_lb_graph_[kFootProfile] = random_graph(gen, 3U);
++    auto const& graph = tt.bwd_search_lb_graph_[kFootProfile];
++    auto q = query{};
++    q.dest_match_mode_ = location_match_mode::kExact;
++    q.destination_.push_back(
++        {location_idx_t{location(gen)}, duration_t{5}, 0U});
++    auto expected = std::vector<label::dist_t>{};
++    dijkstra(tt, q, graph, nullptr, nullptr, expected);
++
++    lb.init(tt, q, graph, nullptr, nullptr);
++    ASSERT_GT(lb.far(), kUnreachable);  // No limit from the query before.
++    auto const start = location(gen);
++    lb.run_until([&]() { return lb.is_settled(start); });
++    lb.set_closest_start();
++    auto const first = lb.far();
++    ASSERT_GT(first, expected[start] == kUnreachable ? int{kUnreachable}
++                                                     : int{expected[start]});
++
++    for (auto i = 0U; i != 300U; ++i) {
++      auto const l = location(gen);
++      auto const max = limit(gen);
++      auto const far = lb.far();
++      auto const x = lb.within(l, max, far);
++      if (max <= far) {
++        ASSERT_EQ(expected[l] <= max, x);
++      } else if (expected[l] != kUnreachable) {
++        ASSERT_TRUE(x);
++        n_further += expected[l] > max ? 1U : 0U;
++      }
++      if (i % 100U == 99U) {
++        lb.within(location(gen), max);  // Someone else has to know it.
++        auto const now = lb.far();
++        ASSERT_GE(now, far);
++        n_grown += now > far ? 1U : 0U;
++        lb.set_closest_start();  // Only the first call counts.
++        ASSERT_EQ(now, lb.far());
++      }
++    }
++  }
++  EXPECT_GT(n_further, 0U);
++  EXPECT_GT(n_grown, 0U);
++}
++
+ TEST(routing, lower_bounds_zero) {
+   auto lb = lower_bounds{};
+   lb.init_zero(3U);

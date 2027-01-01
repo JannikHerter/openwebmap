@@ -11,8 +11,9 @@ import {
   pickCharger,
   planChargingStops,
   rangeCovers,
+  stoppedMinutes,
 } from "./ev.ts";
-import type { Use } from "./evUse.ts";
+import type { Span, Use } from "./evUse.ts";
 import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./valhalla.ts";
 
 // a straight 100 km route east from Cologne
@@ -142,6 +143,27 @@ const percent = ({ stops, arrive }: ReturnType<typeof chargePlan>) => ({
     s.minutes?.[1],
   ]),
   arrive: Math.round(arrive[0] * 100),
+});
+
+describe("stoppedMinutes", () => {
+  const charge = { suggested: true, minutes: [15, 15] as Span };
+  const legs = [1800, 1800];
+  const leave = { arriveBy: false };
+
+  it("counts a suggested charge against the wait at a later pickup", () => {
+    const pickup = { visit: { leaveAfter: 90 * 60_000 } };
+    expect(stoppedMinutes([charge, pickup], legs, leave, 0)).toEqual([60, 60]);
+    expect(stoppedMinutes([pickup, charge], legs, leave, 0)).toEqual([75, 75]);
+    expect(stoppedMinutes([charge, pickup], [undefined, 1800], leave, 0)).toBeUndefined();
+    expect(stoppedMinutes([charge, pickup], legs, leave, undefined)).toBeUndefined();
+  });
+
+  it("works backwards from an arrival time, allowing for an earlier appointment", () => {
+    const arrive = { time: 150 * 60_000, arriveBy: true };
+    const appointment = { visit: { arriveBy: 60 * 60_000 } };
+    expect(stoppedMinutes([charge, appointment], legs, arrive, 0)).toEqual([75, 75]);
+    expect(stoppedMinutes([appointment, charge], legs, arrive, 0)).toEqual([60, 60]);
+  });
 });
 
 describe("chargePlan", () => {

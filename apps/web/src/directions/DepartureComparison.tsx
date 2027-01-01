@@ -5,11 +5,11 @@ import { useZoneAt } from "../lib/zone.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
-import { fetchDepartureDuration, type Route } from "./valhalla.ts";
+import { fetchDepartureDuration, type Route, RoutingError } from "./valhalla.ts";
 import { staysS } from "./visits.ts";
 import "./departureComparison.css";
 
-type Departure = { at: number; seconds?: number | null };
+type Departure = { at: number; seconds?: number | null | "failed" };
 
 type Clock = [at: number, timeZone?: string];
 
@@ -18,6 +18,13 @@ function clock(time: Clock, relativeTo: Clock) {
   return sameDay(time, relativeTo)
     ? formatTime(at, timeZone)
     : formatDateTime(at, undefined, timeZone);
+}
+
+function duration(seconds: Departure["seconds"]) {
+  if (seconds === undefined) return t("loading");
+  if (seconds === null) return t("noDepartureEstimate");
+  if (seconds === "failed") return t("stateFailed");
+  return formatDuration(seconds);
 }
 
 /** Reuse the selected drive. Only expanding the comparison asks for the other three. */
@@ -30,14 +37,23 @@ export function DepartureComparison({ route }: { route: Route }) {
   const stayS = waitsS.reduce((sum, s) => sum + s, 0);
   useEffect(() => () => controller.current?.abort(), []);
 
+  const failed = rows.filter((row) => row.seconds === "failed");
+  const canRetry = failed.length > 0 && !rows.some((row, i) => i > 0 && row.seconds === undefined);
+
   async function compare() {
-    if (controller.current) return;
+    if (controller.current || (rows.length && !canRetry)) return;
     controller.current = new AbortController();
     const { signal } = controller.current;
     const points = waypoints.flatMap((w) => (w ? [w.lngLat] : []));
-    const start = route.departAt ?? Date.now();
-    const later = [30, 60, 120].map((minutes) => ({ at: start + minutes * 60_000 }));
-    setRows([{ at: start }, ...later]);
+    // Retry at the original times, keeping both answers and confirmed gaps.
+    let later = failed;
+    if (rows.length) {
+      setRows(rows.map((row) => (row.seconds === "failed" ? { at: row.at } : row)));
+    } else {
+      const start = route.departAt ?? Date.now();
+      later = [30, 60, 120].map((minutes) => ({ at: start + minutes * 60_000 }));
+      setRows([{ at: start }, ...later]);
+    }
     for (const { at } of later) {
       const seconds = await fetchDepartureDuration(
         points,
@@ -46,10 +62,13 @@ export function DepartureComparison({ route }: { route: Route }) {
         signal,
         route.nearbyStops,
         waitsS,
-      ).catch(() => null);
+      ).catch((err: unknown) =>
+        err instanceof RoutingError && (err.noRoute || err.tooFar) ? null : ("failed" as const),
+      );
       if (signal.aborted) return;
       setRows((current) => current.map((row) => (row.at === at ? { at, seconds } : row)));
     }
+    controller.current = null;
   }
 
   // each on the clock of its place: the arrival can be in another zone
@@ -76,24 +95,23 @@ export function DepartureComparison({ route }: { route: Route }) {
           // A different alternative can share the same departure and later estimates.
           const seconds = index === 0 ? route.timeS : estimate;
           const departure: Clock = [at, startZone];
-          const arrival: Clock = [at + ((seconds ?? 0) + stayS) * 1000, endZone];
-          const shown = seconds != null ? [departure, arrival] : [departure];
+          const shown = [departure];
+          if (typeof seconds === "number") shown.push([at + (seconds + stayS) * 1000, endZone]);
           const time = shown.map((c, i) => clock(c, i ? departure : [Date.now()])).join(" – ");
           const elsewhere = shown.some(([ms, zone]) => zone && isElsewhere(ms, zone));
           return (
             <div key={at}>
               <dt>{elsewhere ? t("localTime", { time }) : time}</dt>
-              <dd>
-                {seconds === undefined
-                  ? t("loading")
-                  : seconds === null
-                    ? t("noDepartureEstimate")
-                    : formatDuration(seconds)}
-              </dd>
+              <dd>{duration(seconds)}</dd>
             </div>
           );
         })}
       </dl>
+      {canRetry ? (
+        <button type="button" className="link-button" onClick={compare}>
+          {t("tryAgain")}
+        </button>
+      ) : null}
       <p className="hint">{t("departureEstimatesNote")}</p>
     </details>
   );
