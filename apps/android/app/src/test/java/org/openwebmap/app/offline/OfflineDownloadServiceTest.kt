@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -142,6 +143,26 @@ class OfflineDownloadServiceTest {
         assertEquals("Köln", done.title())
         assertEquals("Downloaded: ready for use without a connection.", done.text())
         assertTrue(!done.ongoing)
+    }
+
+    @Test
+    fun `the same foreground service moves to the next region on skip and Stop all clears the queue`() {
+        val service = begin()
+        val next = koeln.copy(id = "bonn", name = "Bonn")
+        container.offline.start(next)
+        idle()
+        assertEquals(app.getString(R.string.offlineStopAll), shown().actions.single().title.toString())
+        container.offline.cancel()
+        idle()
+        assertEquals("Bonn", shown().title())
+        assertTrue(!shadowOf(service.get()).isStoppedBySelf)
+        container.offline.start(koeln)
+        idle()
+        service.get().onStartCommand(Intent(app, OfflineDownloadService::class.java).setAction(ACTION_STOP_DOWNLOAD), 0, 2)
+        idle()
+        assertNull(container.offline.download.value)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        server.arrive.complete(true)
     }
 
     @Test

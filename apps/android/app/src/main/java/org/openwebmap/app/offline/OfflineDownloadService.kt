@@ -35,7 +35,7 @@ private const val RESULT_ID = 22
 internal const val ACTION_STOP_DOWNLOAD = "org.openwebmap.app.STOP_DOWNLOAD"
 
 /** What the notification shows: whole percents, so it isn't posted for every few kilobytes. */
-private data class Shown(val region: OfflineRegion, val percent: Int)
+private data class Shown(val region: OfflineRegion, val percent: Int, val waiting: Int = 0)
 
 /**
  * Keeps a region's download going while the app isn't on the phone's screen: without a
@@ -81,7 +81,7 @@ class OfflineDownloadService : LifecycleService() {
         super.onStartCommand(intent, flags, startId)
         lastStartId = startId
         if (intent?.action == ACTION_STOP_DOWNLOAD) {
-            offline.cancel()
+            offline.cancelAll()
             // (the running service ends with the download; a stale notification's tap started it)
             if (!promoted) stopSelfResult(startId)
             return START_NOT_STICKY
@@ -145,7 +145,7 @@ class OfflineDownloadService : LifecycleService() {
     private fun shown(download: OfflineDownload?): Shown? {
         if (download == null || !download.showsNotification) return null
         val total = download.region.bytes.coerceAtLeast(1)
-        return Shown(download.region, (download.doneBytes * 100 / total).toInt().coerceIn(0, 100))
+        return Shown(download.region, (download.doneBytes * 100 / total).toInt().coerceIn(0, 100), download.queued.size)
     }
 
     private fun openApp(): PendingIntent = PendingIntent.getActivity(
@@ -173,7 +173,8 @@ class OfflineDownloadService : LifecycleService() {
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-            .addAction(0, getString(R.string.offlineCancel), stop)
+            .setSubText(if (shown.waiting > 0) getString(R.string.offlineQueue, shown.waiting) else null)
+            .addAction(0, getString(if (shown.waiting > 0) R.string.offlineStopAll else R.string.offlineCancel), stop)
             .build()
     }
 
