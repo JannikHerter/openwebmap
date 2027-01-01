@@ -17,7 +17,10 @@ async function openPlan(
 ) {
   const plan = structuredClone(connections);
   change(plan);
-  const app = await openApp(url, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const app = await openApp(url, {
+    now: "2026-11-20T17:45:00Z",
+    routes: { ...driveRoutes, [PLAN]: plan },
+  });
   const { $$ } = app;
   const rows = () => $$(".itinerary-option");
   await waitFor(() => expect(rows()).toHaveLength(3));
