@@ -144,7 +144,7 @@ impl ExtraFilter {
         Some(ExtraFilter(alternatives))
     }
 
-    pub fn passes(&self, extra: &std::collections::BTreeMap<String, String>) -> bool {
+    pub fn passes(&self, extra: &Names) -> bool {
         self.0.iter().any(|(key, values)| {
             extra
                 .get(key)
