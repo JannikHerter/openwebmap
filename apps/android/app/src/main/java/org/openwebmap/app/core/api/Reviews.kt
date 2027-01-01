@@ -191,7 +191,6 @@ fun signReview(draft: ReviewDraft, key: ReviewKey, origin: String, nowMs: Long):
 }
 
 /** A review on the place card that a key of this phone signed. */
-@Serializable
 data class OwnReview(val id: String, val kid: String)
 
 /** What the form changes of a review. */
