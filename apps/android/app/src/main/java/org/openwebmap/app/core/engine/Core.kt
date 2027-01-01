@@ -94,5 +94,7 @@ class Reader(bytes: ByteArray) {
 
     fun f64(): Double = buffer.getDouble()
 
+    fun text(): String = ByteArray(i32()).also { buffer.get(it) }.decodeToString()
+
     fun <T> list(read: () -> T): List<T> = List(i32()) { read() }
 }

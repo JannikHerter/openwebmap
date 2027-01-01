@@ -245,7 +245,7 @@ export interface TransitLeg {
     credit?: Credit;
   };
   vehicle?: VehicleKind;
-  /** MOTIS' class of the line (transit legs): which tickets cover it (fares.ts). */
+  /** MOTIS' class of the line (transit legs): which tickets cover it (fares.rs). */
   mode?: MotisMode;
   possibleOnCall?: boolean;
   /** The run and the planned times on it (epoch ms), to ask how it goes now (live.ts). */

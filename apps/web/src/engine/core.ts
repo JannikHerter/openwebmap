@@ -11,5 +11,7 @@ export const loadCore = () => core.load();
 export const loadedCore = () => core.loaded;
 
 const plan = new Module(planUrl);
-/** Planning a trip: alternatives to a route. */
+/** Planning a trip: alternatives to a route, what a connection costs. */
 export const loadPlan = () => plan.load();
+/** Undefined until `loadPlan` has finished. */
+export const loadedPlan = () => plan.loaded;

@@ -9,6 +9,8 @@ pub fn call(kind: &str, request: &[u8]) -> Option<Vec<u8>> {
         "spots" => owm_core::alternatives::answer_spots(request),
         #[cfg(feature = "plan")]
         "pick" => owm_core::alternatives::answer_pick(request),
+        #[cfg(feature = "plan")]
+        "fare" => owm_core::fares::answer(request),
         _ => None,
     }
 }
