@@ -11,7 +11,7 @@ jobs:
     concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
     runs-on: ubuntu-latest
     timeout-minutes: 75
-    env: { GH_TOKEN: "${{ github.token }}", OLD: dccc013e0, MOVED: 1e5f7e25a, TYPOS: 6a637adf1 }
+    env: { GH_TOKEN: "${{ github.token }}", OLD: dccc013e0, MOVED: 1e5f7e25a, TYPOS: 15270c0b4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0 }
