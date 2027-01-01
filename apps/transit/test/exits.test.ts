@@ -65,9 +65,9 @@ hall,far,1,5
     ]);
     // for the import, by place: not the platform without one
     expect(readFileSync(ways, "utf8").trim().split("\n")).toEqual([
-      "5252100 1341260 5252107 1341263 120 -1",
-      "5252100 1341260 5252107 1341263 -1 150",
-      "5252100 1341260 5252107 1341263 135 135",
+      "5252100 1341260 5252107 1341263 120 -1 0",
+      "5252100 1341260 5252107 1341263 -1 150 0",
+      "5252100 1341260 5252107 1341263 135 135 0",
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -134,7 +134,7 @@ tram,0,,52.5,13.4
       // (178 m away, but the same station. b1 is nearer, and another one)
       x_a2: [{ ...at, in: 193, out: 193 }],
     });
-    expect(readFileSync(ways, "utf8")).toContain("5250160 1340000 5250000 1340000 193 193\n");
+    expect(readFileSync(ways, "utf8")).toContain("5250160 1340000 5250000 1340000 193 193 1\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

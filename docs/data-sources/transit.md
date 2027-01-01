@@ -2630,7 +2630,8 @@ It costs 6.5 MB of memory and up to 25 ms of computing per 30-minute walk in the
 Most metros give no times for the way inside, Vienna, Stockholm, Prague, Milan, Lisbon and Hamburg among them. **For these we estimate:
 the straight line from a mapped entrance to the platform, and 45 seconds.** The entrances are OSM's `railway=subway_entrance`, from the
 monthly map build (`subway-entrances.json`). `transit-exits.py` gives an entrance to the nearest metro station within 200 m, and to
-platforms at most 50 m farther away than that one. Platforms with a publisher's time keep it, and metros without a mapped entrance stay as they were.
+platforms at most 50 m farther away than that one. For changes the estimate only counts to and from stops on the street (bus, tram): two
+metros often meet below it, and files without parent stations (Vienna's) make two stations of one. Platforms with a publisher's time keep it, and metros without a mapped entrance stay as they were.
 
 It is an estimate: a very deep station needs longer, one right below the street less. 45 seconds are what the publishers' own times
 leave beyond the straight line (the middle of 36 s in Berlin and 58 to 88 s in seven other German cities; 13 s in Budapest).

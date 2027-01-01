@@ -5,8 +5,8 @@
 
 {"ID_stop": [{"lat", "lon", "label", "in", "out"}]}: whole seconds from the exit to the platform and
 back, only where every part of a way has a time. `label` is DELFI's name of the exit.
-FILE gets the same for the import (transit-motis/nigiri.walks.patch): "lat lng lat lng in out" per
-platform and exit, positions in 1e-5 degrees, -1 for a way without a time.
+FILE gets the same for the import (transit-motis/nigiri.walks.patch): "lat lng lat lng in out
+estimate" per platform and exit, positions in 1e-5 degrees, -1 for a way without a time, 1 for an estimate.
 With --entrances (OSM's, scripts/data/transit-entrances.py) the metro platforms without a publisher's
 time get an estimate: the straight line from the entrance, and INSIDE_S.
 docs/data-sources/transit.md#ways-inside-stations
@@ -195,7 +195,7 @@ if __name__ == "__main__":
         try:
             stations = list(station_exits(Path(folder)))
             result |= {f"{feed}_{stop}": found for stop, _, found in stations}
-            ways += [(*at, e["lat"], e["lon"], e.get("in", -1), e.get("out", -1))
+            ways += [(*at, e["lat"], e["lon"], e.get("in", -1), e.get("out", -1), 0)
                      for _, at, found in stations if all(map(math.isfinite, at)) for e in found]
         except (KeyError, OSError, ValueError, csv.Error) as e:
             print(f"    {feed}: no ways inside its stations ({e!r})", file=sys.stderr)
@@ -207,12 +207,12 @@ if __name__ == "__main__":
                 continue
             estimated += 1
             result[platform] = named + [{"lat": lat, "lon": lon, "in": s, "out": s} for (lat, lon), s in found]
-            ways += [(*metros[platform][0], lat, lon, s, s) for (lat, lon), s in found]
+            ways += [(*metros[platform][0], lat, lon, s, s, 1) for (lat, lon), s in found]
     if args.ways:
         # (the positions as nigiri rounds them, lround: halves away from zero)
         args.ways.write_text("".join(
             " ".join(str(math.floor(abs(x) * 1e5 + 0.5) * (1 if x >= 0 else -1)) for x in way[:4])
-            + f" {way[4]} {way[5]}\n" for way in ways), encoding="ascii")
+            + f" {way[4]} {way[5]} {way[6]}\n" for way in ways), encoding="ascii")
     print(f"    ways inside stations: {given} platforms"
           + (f", and an estimate for {estimated} of {len(metros)} metro platforms" if args.entrances else ""),
           file=sys.stderr)
