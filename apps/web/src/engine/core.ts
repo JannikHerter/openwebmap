@@ -15,5 +15,5 @@ const plan = new Module(planUrl);
 export const loadPlan = () => plan.load();
 /** Undefined until `loadPlan` has finished. */
 export const loadedPlan = () => plan.loaded;
-/** A trip is asked for: `loadPlan` follows with the answer. */
+/** Directions may open soon: `loadPlan` follows with the first route. */
 export const preparePlan = () => plan.prepare();

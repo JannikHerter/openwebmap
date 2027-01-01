@@ -1,5 +1,4 @@
 import { useEffect, useRef } from "react";
-import { preparePlan } from "../engine/core.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import {
@@ -131,8 +130,6 @@ export function RouteController() {
       RouteOptions,
       TripTime | null,
     ];
-    // what picks the alternatives and prices the connections: with them, not after them
-    preparePlan();
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
