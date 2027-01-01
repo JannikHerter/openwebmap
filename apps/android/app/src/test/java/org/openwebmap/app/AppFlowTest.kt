@@ -1612,6 +1612,29 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun foldingShortDirectionsLeavesMapAboveTheWarningAndStart() {
+        // A walk planned from elsewhere has both the origin note and the step-free warning.
+        fakeHttp().routeFixture = "route/koeln-bike.json"
+        val link = "https://openwebmap.org/?dir=6.9583,50.9413;6.9745,50.948&names=Dom%7CRheinpark&mode=pedestrian&wc=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        resizeMap(500, 264, fontScale = 1.3f)
+        val expand = compose.onNodeWithContentDescription(app.getString(R.string.expandPanel))
+        if (expand.isDisplayed()) expand.performClick()
+        compose.onNodeWithContentDescription(app.getString(R.string.collapsePanel)).performClick()
+        expand.assertIsDisplayed()
+        val map = boundsOf("panel").top - 24.dp // below the status bar
+        assertTrue("Only $map of map left", map >= 48.dp)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(app.getString(R.string.wheelchairUnchecked))).assertIsDisplayed()
+        val start = boundsOf("startButton")
+        assertTrue("Start cut off: $start", start.bottom - start.top >= 47.dp && start.bottom <= 216.dp)
+        compose.onNodeWithTag("startsFromHere").performScrollTo().assertIsDisplayed()
+        expand.performClick()
+        tap("optionsChip")
+        waitForTag("optionsCard")
+    }
+
+    @Test
     @RecordedOnly("the router fell back to the phone while Android still reports a connection")
     fun localDriveShowsMissingLiveDataBeforeAndAfterStart() {
         fakeHttp().localRoute = true
