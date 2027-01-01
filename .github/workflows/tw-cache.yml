@@ -1,0 +1,17 @@
+# Hands out the list of walks that the daily imports kept in the Actions cache until 1 January 2027: only a run can read it. Not for main.
+name: Trial - the walks in the cache
+on:
+  push:
+    branches: [t3/transit-walks-trial]
+    paths: [.github/workflows/tw-cache.yml]
+permissions: { contents: read }
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: data/transit/walks.txt, key: transit-walks-53092199911, fail-on-cache-miss: true }
+      - run: wc -l data/transit/walks.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with: { name: walks-cache, path: data/transit/walks.txt, retention-days: 1, if-no-files-found: error }
