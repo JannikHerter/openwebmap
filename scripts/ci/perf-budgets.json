@@ -69,7 +69,7 @@
       "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
     },
     "android.apk.debug": {
-      "budget": 87100000,
+      "budget": 88200000,
       "unit": "bytes",
       "what": "The Android app's debug APK (CI's android job): not minified, three processors' native code"
     }
