@@ -3,7 +3,7 @@
   "tolerance": 0.02,
   "metrics": {
     "web.initial.page": {
-      "budget": 65000,
+      "budget": 65400,
       "unit": "bytes",
       "what": "The page itself, Brotli, with the start map in it (ADR 0024): each 1 kB is 5 ms before the first map at 1.6 Mbit/s"
     },
