@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_ROUTE_OPTIONS, type Route } from "../directions/valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS } from "../directions/travelOptions.ts";
+import type { Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import type { TransitTime } from "../state.tsx";

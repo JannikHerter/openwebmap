@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   costingOptions,
-  fetchLiveRoute,
   invalidTruck,
   type RouteOptions,
   type StreetMode,
-} from "../directions/valhalla.ts";
+} from "../directions/travelOptions.ts";
+import { fetchLiveRoute } from "../directions/valhalla.ts";
 import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";

@@ -253,7 +253,7 @@ impl Ride {
     /// Whether the router has lower bounds for it: one of the apps' four kinds of bike, at about its usual
     /// speed (infra/valhalla/lower-bounds/lower_bounds.cc, `NothingCheaper` and `Scale`).
     fn bounded(&self) -> bool {
-        // (as in costingOptions of apps/web's valhalla.ts)
+        // (as in costingOptions of apps/web's travelOptions.ts)
         let (speed, weights) = match (self.bicycle_type.as_deref(), self.use_hills) {
             (None | Some("Hybrid"), None) => (18.0, [None, None, None]),
             // (without a speed it is the city bike's: too slow for the e-bike's bounds)

@@ -34,7 +34,7 @@ const MAX_ANSWERED = 20;
 /** Straight-line speed a hike can't beat (m/s): farther ones aren't timed. */
 const HIKE_SPEED = 1.5;
 
-/** Valhalla's options for a hike up to SAC `sac` (web: directions/valhalla.ts `hiking`). */
+/** Valhalla's options for a hike up to SAC `sac` (web: directions/travelOptions.ts `hiking`). */
 export function hikingOptions(sac: number, walkSpeedMs: number): Record<string, unknown> {
   return {
     pedestrian: {

@@ -2,6 +2,7 @@
 import { expect, test, vi } from "vitest";
 import { openApp, screen, waitFor } from "../test/app.tsx";
 import { askedRouter, straightRoutes, straightTrip } from "../test/router.ts";
+import { DEFAULT_ROUTE_OPTIONS } from "./travelOptions.ts";
 
 type Place = [number, number];
 const GDANSK: Place = [18.646, 54.352];
@@ -40,9 +41,9 @@ async function asking(answer: (body: { costing_options: object }) => Place[]) {
     bodies.push(body);
     return Response.json({ trip: straightTrip(answer(body)) });
   });
-  const { DEFAULT_ROUTE_OPTIONS: options, ...valhalla } = await import("./valhalla.ts");
+  const { fetchLiveRoute, tripTime } = await import("./valhalla.ts");
   const filters = () => bodies[0]?.locations.map((l) => l.search_filter);
-  return { ...valhalla, options, filters };
+  return { fetchLiveRoute, tripTime, options: DEFAULT_ROUTE_OPTIONS, filters };
 }
 
 test("on the way the first point can be on a ferry", async () => {

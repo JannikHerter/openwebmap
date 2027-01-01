@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Route, RouteOptions, StreetMode } from "../directions/valhalla.ts";
+import type { RouteOptions, StreetMode } from "../directions/travelOptions.ts";
+import type { Route } from "../directions/valhalla.ts";
 import { formatDuration, formatTimeAt } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";

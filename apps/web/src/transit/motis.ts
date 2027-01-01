@@ -1,6 +1,6 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Credit, namedCredits } from "@openwebmap/shared/transit-attribution";
-import type { RouteOptions } from "../directions/valhalla.ts";
+import type { RouteOptions } from "../directions/travelOptions.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";

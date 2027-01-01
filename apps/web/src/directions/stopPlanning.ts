@@ -1,15 +1,8 @@
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { MISSED_STOP_M } from "./trace.ts";
-import {
-  costingFor,
-  costingOptions,
-  type RouteOptions,
-  RoutingError,
-  type StreetMode,
-  stopSearch,
-  unreachableStops,
-} from "./valhalla.ts";
+import { costingFor, costingOptions, type RouteOptions, type StreetMode } from "./travelOptions.ts";
+import { RoutingError, stopSearch, unreachableStops } from "./valhalla.ts";
 
 /** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
 export const MAX_MATRIX_PAIRS = 100;

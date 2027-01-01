@@ -11,7 +11,7 @@ import {
   traceDistances,
 } from "./routeDetails.ts";
 import { chunkShape, MISSED_STOP_M } from "./trace.ts";
-import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./valhalla.ts";
+import { costingFor, costingOptions, DEFAULT_ROUTE_OPTIONS } from "./travelOptions.ts";
 
 describe("chunkShape", () => {
   // ~111 m per 0.001° latitude

@@ -16,7 +16,8 @@ import {
 } from "./alongRoute.ts";
 import { findDetours, groupAlong } from "./detours.ts";
 import * as planning from "./stopPlanning.ts";
-import type { Maneuver, RouteOptions } from "./valhalla.ts";
+import type { RouteOptions } from "./travelOptions.ts";
+import type { Maneuver } from "./valhalla.ts";
 import * as router from "./valhalla.ts";
 
 // a 22 km straight line north (0.2° latitude)

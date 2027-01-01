@@ -14,10 +14,10 @@ import {
 } from "../directions/routeDetails.ts";
 import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
 import { MISSED_STOP_M } from "../directions/trace.ts";
+import { isMotorised } from "../directions/travelOptions.ts";
 import {
   fetchLiveRoute,
   isArrival,
-  isMotorised,
   type Maneuver,
   type ManeuverSign,
   mphAt,

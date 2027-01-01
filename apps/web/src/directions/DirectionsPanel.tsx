@@ -81,21 +81,13 @@ import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
 import { optimizeStopOrder } from "./stopPlanning.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
-import { useTripUse } from "./useTripUse.ts";
 import {
   type BikeType,
   costingOptions,
-  fetchModeDuration,
-  hasSteps,
   invalidTruck,
-  isArrival,
   isMotorised,
-  type ModeTime,
-  type Route,
   type RouteOptions,
-  routeLimitM,
   routeSpeed,
-  routeTimes,
   SPEED_RANGE,
   type StreetMode,
   speedApplies,
@@ -105,6 +97,16 @@ import {
   type TravelMode,
   truckDimension,
   type Vehicle,
+} from "./travelOptions.ts";
+import { useTripUse } from "./useTripUse.ts";
+import {
+  fetchModeDuration,
+  hasSteps,
+  isArrival,
+  type ModeTime,
+  type Route,
+  routeLimitM,
+  routeTimes,
 } from "./valhalla.ts";
 import { chosenVehicle, useVehicles } from "./vehicles.ts";
 import { isFixed, waitedS } from "./visits.ts";

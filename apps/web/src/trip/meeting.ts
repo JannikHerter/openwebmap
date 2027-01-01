@@ -1,5 +1,6 @@
 import { MAX_MATRIX_PAIRS, travelTimes } from "../directions/stopPlanning.ts";
-import { fetchPlaceDuration, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import type { RouteOptions, StreetMode } from "../directions/travelOptions.ts";
+import { fetchPlaceDuration } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 

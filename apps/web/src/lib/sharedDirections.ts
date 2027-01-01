@@ -1,4 +1,4 @@
-import type { TravelMode } from "../directions/valhalla.ts";
+import type { TravelMode } from "../directions/travelOptions.ts";
 import type { Place } from "../search/photon.ts";
 
 /** Names still need a choice. A missing origin offers the browser's location. */

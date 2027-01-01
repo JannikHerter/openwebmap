@@ -16,7 +16,8 @@ import { fitTrip, useTripRefit } from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { missedStops, stopsToReach } from "./missedStops.ts";
 import { type CongestionSpan, fetchRouteTraffic } from "./routeTraffic.ts";
-import { isMotorised, type Route } from "./valhalla.ts";
+import { isMotorised } from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 
 const SOURCE = "owm-routes";
 // First a layer that 3D driving leaves visible: `updateOverlay` goes by the first one.

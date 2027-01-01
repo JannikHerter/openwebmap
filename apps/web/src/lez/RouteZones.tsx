@@ -1,6 +1,7 @@
 import type { LezProperties } from "@openwebmap/shared";
 import { useEffect, useState } from "react";
-import type { Route, Vehicle } from "../directions/valhalla.ts";
+import type { Vehicle } from "../directions/travelOptions.ts";
+import type { Route } from "../directions/valhalla.ts";
 import { locale, t } from "../lib/i18n.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { loadZones, zonesOnRoute } from "./lez.ts";

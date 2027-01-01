@@ -1,4 +1,4 @@
-import type { StreetMode } from "../directions/valhalla.ts";
+import type { StreetMode } from "../directions/travelOptions.ts";
 import { parseCoordinates } from "../search/coords.ts";
 import type { Place } from "../search/photon.ts";
 import { findPlusCode, plusCodeSpot } from "../search/plusCode.ts";

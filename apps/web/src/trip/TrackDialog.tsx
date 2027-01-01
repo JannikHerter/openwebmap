@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { StreetMode } from "../directions/valhalla.ts";
+import type { StreetMode } from "../directions/travelOptions.ts";
 import { type GpxTrack, MAX_TRACK_M } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { type LngLat, lineLength } from "../lib/geo.ts";

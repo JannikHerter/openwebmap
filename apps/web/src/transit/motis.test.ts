@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS } from "../directions/travelOptions.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import type { Place } from "../search/photon.ts";
 import { fetchBoard } from "./board.ts";

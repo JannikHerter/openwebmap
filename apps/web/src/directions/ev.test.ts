@@ -14,7 +14,7 @@ import {
   stoppedMinutes,
 } from "./ev.ts";
 import type { Span, Use } from "./evUse.ts";
-import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./valhalla.ts";
+import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./travelOptions.ts";
 
 // a straight 100 km route east from Cologne
 const shape: LngLat[] = Array.from({ length: 101 }, (_, i) => [6.96 + i * 0.0142, 50.94]);

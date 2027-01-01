@@ -1,6 +1,11 @@
 import { useStored } from "../lib/storage.ts";
 import type { CarFuel } from "./fuel.ts";
-import { DEFAULT_ROUTE_OPTIONS, type EvPlug, type RouteOptions, type Vehicle } from "./valhalla.ts";
+import {
+  DEFAULT_ROUTE_OPTIONS,
+  type EvPlug,
+  type RouteOptions,
+  type Vehicle,
+} from "./travelOptions.ts";
 
 /** A vehicle of the user's, kept on this device only. Match Android's OwnVehicle.kt. */
 export interface OwnVehicle {

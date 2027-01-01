@@ -21,7 +21,8 @@ import {
   withStop,
 } from "./alongRoute.ts";
 import { findDetours } from "./detours.ts";
-import type { Route, StreetMode } from "./valhalla.ts";
+import type { StreetMode } from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 
 const SOURCE = "owm-along";
 

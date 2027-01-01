@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { fetchPlaceDuration, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import type { RouteOptions, StreetMode } from "../directions/travelOptions.ts";
+import { fetchPlaceDuration } from "../directions/valhalla.ts";
 import { formatDuration } from "../lib/format.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";

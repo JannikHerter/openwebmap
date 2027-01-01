@@ -1,6 +1,7 @@
 import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
 import { CUT_OFF_M } from "./trace.ts";
-import type { Maneuver, StreetMode } from "./valhalla.ts";
+import type { StreetMode } from "./travelOptions.ts";
+import type { Maneuver } from "./valhalla.ts";
 
 /**
  * Our own extra route alternatives. Valhalla answers a request with `date_time` (live traffic)

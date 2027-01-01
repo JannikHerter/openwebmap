@@ -8,7 +8,7 @@ import {
   TRUCK_HEIGHT,
   TRUCK_WEIGHT,
   type Vehicle,
-} from "./valhalla.ts";
+} from "./travelOptions.ts";
 import { anyVehicle, type OwnVehicle, useVehicles, vehicleOptions } from "./vehicles.ts";
 
 const PLUGS: Array<{ id: EvPlug; label: MessageKey }> = [

@@ -4,7 +4,8 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import type { TransitTime } from "../state.tsx";
 import { firstAt, RANGE_KWH_PER_KM, type Span, type Use, valueAt } from "./evUse.ts";
-import type { EvPlug, Route, RouteOptions } from "./valhalla.ts";
+import type { EvPlug, RouteOptions } from "./travelOptions.ts";
+import type { Route } from "./valhalla.ts";
 import { isFixed, tripTimes, type Visit, waitedS } from "./visits.ts";
 
 /** A charger to stop at, and where it lies along the route. */
