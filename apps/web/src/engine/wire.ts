@@ -5,10 +5,21 @@
  */
 
 const utf8 = new TextEncoder();
+/** Shorter texts are written letter by letter: a TextEncoder takes longer to start than they take. */
+const SHORT = 64;
+/** Larger memory isn't kept for the next request. */
+const KEPT = 16_384;
+
+/** The last request's memory, for the next one: asking for new memory takes longer than a short request. */
+let spare: DataView | undefined;
 
 export class Writer {
-  private view = new DataView(new ArrayBuffer(1024));
+  private view = spare ?? new DataView(new ArrayBuffer(1024));
   private length = 0;
+
+  constructor() {
+    spare = undefined; // (another one that begins before this is finished gets its own)
+  }
 
   /** Room for so many more bytes: where they start. May replace `view`: call it before using that. */
   private take(count: number): number {
@@ -38,13 +49,36 @@ export class Writer {
   }
 
   text(value: string) {
+    if (value.length < SHORT && this.plain(value)) return;
     const bytes = utf8.encode(value);
     this.i32(bytes.length);
     const at = this.take(bytes.length);
     new Uint8Array(this.view.buffer).set(bytes, at);
   }
 
+  /** A short text in Latin letters, without a buffer of its own. False, and nothing written: it has others. */
+  private plain(value: string): boolean {
+    const from = this.take(4 + 2 * value.length);
+    let at = from + 4;
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code < 0x80) this.view.setUint8(at++, code);
+      else if (code < 0x800) {
+        this.view.setUint8(at++, 0xc0 | (code >> 6));
+        this.view.setUint8(at++, 0x80 | (code & 0x3f));
+      } else {
+        this.length = from;
+        return false;
+      }
+    }
+    this.view.setInt32(from, at - from - 4, true);
+    this.length = at;
+    return true;
+  }
+
+  /** Nothing more can be written. To be used before the next `Writer` begins: it writes over them. */
   bytes(): Uint8Array {
+    if (this.view.byteLength <= KEPT) spare = this.view;
     return new Uint8Array(this.view.buffer, 0, this.length);
   }
 }
@@ -53,8 +87,8 @@ export class Reader {
   private readonly view: DataView;
   private at = 0;
 
-  constructor(bytes: Uint8Array) {
-    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  constructor(view: DataView) {
+    this.view = view;
   }
 
   u8(): number {

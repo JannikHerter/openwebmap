@@ -64,7 +64,11 @@ if ! command -v rustup >/dev/null; then
   [[ $what != android ]] ||
     mounts+=(-v "${ANDROID_NDK_HOME:?the folder of the Android NDK}:/ndk:ro" -e ANDROID_NDK_HOME=/ndk)
   mkdir -p "$cache"
-  exec docker run --rm --memory 3g --cpus 2 --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
+  # Inside scripts/dev/own-network.sh we look like root, but Docker runs outside of it: the files there
+  # belong to whoever started it.
+  outside() { awk -v id="$1" 'id >= $1 && id < $1 + $3 { print $2 + id - $1; exit }' "$2"; }
+  user="$(outside "$(id -u)" /proc/self/uid_map 2>/dev/null || id -u):$(outside "$(id -g)" /proc/self/gid_map 2>/dev/null || id -g)"
+  exec docker run --rm --memory 3g --cpus 2 --user "$user" -e HOME=/tmp -e CARGO_HOME=/tmp/cargo \
     -e CARGO_TARGET_DIR=/tmp/target -e OWM_ENGINE_CACHE=/cache -e OWM_ENGINE_LOCKED=1 "${mounts[@]}" "rust:$version-slim-bookworm" /engine/build.sh "$what" /out
 fi
 

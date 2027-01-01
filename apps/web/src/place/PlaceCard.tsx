@@ -2,6 +2,7 @@ import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
+import { loadCore } from "../engine/core.ts";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -188,6 +189,12 @@ export function PlaceCard({
   // A shared link has no public hours until its OSM lookup finishes.
   const { lookedUp } = useAppState();
   const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
+
+  // While the lookup runs, fetch what reads the hours: on a slow line they would wait for it after.
+  const mayHaveHours = !!place.osm && (!place.tags || !!place.tags.opening_hours);
+  useEffect(() => {
+    if (mayHaveHours) void loadCore().catch(() => {});
+  }, [mayHaveHours]);
 
   useEffect(() => {
     setOpening(undefined);
