@@ -11,7 +11,7 @@ it("only starts the turn in a lane when its count and junction match the road", 
   const cum = cumulative(shape);
   const toM = cum[1] as number;
   const street = { fromM: 0, toM, roadClass: "primary", lanes: 2, signal: true };
-  const details = { streets: [street], speedLimits: [], lanes: new Map() };
+  const details = { streets: [street], tunnels: [], speedLimits: [], lanes: new Map() };
   const straight = { indications: ["straight"], valid: false };
   const lanes = [straight, { indications: ["right"], valid: true }];
   const at = streetScene(shape, cum, details, 50, toM, lanes);

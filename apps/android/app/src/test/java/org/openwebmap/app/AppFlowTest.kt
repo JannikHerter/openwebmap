@@ -3,6 +3,7 @@ package org.openwebmap.app
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.Instrumentation
+import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Bitmap
@@ -51,6 +52,7 @@ import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.text.DistanceUnits
 import org.openwebmap.app.core.text.formatDistance
+import org.openwebmap.app.core.timeline.TimelinePoint
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -76,6 +78,7 @@ import org.openwebmap.app.core.text.parseNavigationUri
 import org.openwebmap.app.core.text.toGeoJSON
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.ui.clockTime
+import org.openwebmap.app.ui.dayBounds
 import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.routeShortcut
 import org.openwebmap.app.core.text.directionsLink
@@ -156,6 +159,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceKind
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.WaymarkedRoute
+import org.openwebmap.app.core.model.waymarkedRoutes
 import org.openwebmap.app.core.model.kindWords
 import org.openwebmap.app.core.model.lists
 import org.openwebmap.app.core.offline.OfflineRegion
@@ -169,6 +174,7 @@ import org.openwebmap.app.core.text.placeLinkIn
 import org.openwebmap.app.ui.Fold
 import org.openwebmap.app.ui.OwmScreen
 import org.openwebmap.app.ui.OwmTheme
+import org.openwebmap.app.ui.RoutesDialog
 import org.openwebmap.app.ui.stopTimes
 import org.openwebmap.app.data.ThemeChoice
 import org.maplibre.geojson.Point
@@ -178,6 +184,7 @@ import org.openwebmap.app.uitest.NoRenderer
 import org.openwebmap.app.uitest.PICTURES
 import org.openwebmap.app.uitest.ShadowGeoJsonSource
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowLog
@@ -327,6 +334,20 @@ open class AppFlowTest : AppTest() {
         }
         compose.onNodeWithText("20 m").assertIsDisplayed()
         saveScreen("map-scale")
+    }
+
+    @Test
+    fun aDayAtOnePlaceShowsNoTravelTime() {
+        val day = java.time.LocalDate.of(2026, 11, 20)
+        val start = dayBounds(day).first + 8 * 3_600_000L
+        app.container.timeline.positions.add((0..360 step 3).map { TimelinePoint(start + it * 60_000L, COLOGNE) })
+
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.openTimeline(day) }
+        waitForTag("timelineSummary")
+        compose.onNodeWithTag("timelineRow").assertTextContains("6 h", substring = true)
+        compose.onNodeWithTag("timelineSummary").assertTextEquals("1 place · 0 m · 0 min")
     }
 
     @Test
@@ -1144,6 +1165,16 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
     }
 
+    private fun pickTripDate(day: java.time.ZonedDateTime) {
+        tap("tripDate")
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as DatePickerDialog
+            dialog.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        compose.waitForIdle()
+    }
+
     @Test
     fun pickTheTripDateBeforeTheTime() {
         // Keep the app's clock inside the system date picker's range.
@@ -1155,25 +1186,39 @@ open class AppFlowTest : AppTest() {
         waitForTag("route-0")
         saveScreen("route-leave-now")
 
-        fun pick(day: java.time.ZonedDateTime) {
-            tap("tripDate")
-            compose.runOnIdle {
-                val dialog = ShadowDialog.getLatestDialog() as DatePickerDialog
-                dialog.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-            }
-            compose.waitForIdle()
-        }
-        pick(now)
+        pickTripDate(now)
         assertNull(model.ui.value.tripTime)
         val tomorrow = now.plusDays(1)
-        pick(tomorrow)
+        pickTripDate(tomorrow)
         assertEquals(tomorrow.toInstant().toEpochMilli(), model.ui.value.tripTime)
         assertFalse(model.ui.value.arriveBy)
         tap("whenChip")
         tap("timeNow")
         assertNull(model.ui.value.tripTime)
         compose.onNodeWithTag("tripDate").assertHasClickAction()
+    }
+
+    @Test
+    @RecordedOnly("checks the time requested from the planner")
+    fun switchingToArrivalKeepsTheDayChosenAtDeparture() {
+        // At 23:30 in London it's already tomorrow in Paris.
+        val today = java.time.LocalDate.now().atTime(23, 30).atZone(java.time.ZoneId.of("Europe/London"))
+        app.container.clock = { today.toInstant().toEpochMilli() }
+        val link = "https://openwebmap.org/?dir=-0.126,51.5314;2.3553,48.8809&mode=transit"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        val tomorrow = today.plusDays(1)
+        pickTripDate(tomorrow)
+        tap("whenChip")
+        tap("timeArrive")
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+            dialog.updateTime(10, 35)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        val plans = fakeHttp().planQueries
+        compose.waitUntil(10_000) { plans.any { it["arriveBy"] == "true" } }
+        val arrival = tomorrow.toLocalDate().atTime(10, 35).atZone(java.time.ZoneId.of("Europe/Paris"))
+        assertEquals(arrival.toInstant().toString(), plans.last { it["arriveBy"] == "true" }["time"])
     }
 
     @Test
@@ -3988,6 +4033,29 @@ open class AppFlowTest : AppTest() {
         assertEquals(TravelMode.WALK, app.container.settings.prefs.value.mode)
         assertEquals(WalkType.HIKE, vm.ui.value.linkOptions?.walkType)
         waitForTag("outingCard")
+    }
+
+    @Test
+    @Config(qualifiers = "w660dp-h320dp-land-mdpi")
+    fun routesHereScrollsToTheLastHikeAndTheBusLineBelowIt() {
+        launch()
+        val routes = waymarkedRoutes(
+            List(4) { mapOf("name" to "Trail $it", "route" to "hiking", "id" to "$it") } +
+                mapOf("g" to "bus", "refs" to "130 · 132"),
+        )
+        var selected: WaymarkedRoute? = null
+        scenario!!.onActivity { activity ->
+            activity.setContent {
+                OwmTheme(ThemeChoice.LIGHT) { RoutesDialog(routes, { selected = it }, {}) }
+            }
+        }
+
+        compose.onNodeWithText("130 · 132").performScrollTo().assertIsDisplayed()
+        val stages = compose.onAllNodesWithTag("routeStages")[3]
+        val button = stages.performScrollTo().assertIsDisplayed().fetchSemanticsNode()
+        assertEquals(button.size.height.toFloat(), button.boundsInWindow.height, 1f)
+        stages.performClick()
+        assertEquals(routes[3], selected)
     }
 
     @Test

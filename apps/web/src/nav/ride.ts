@@ -1,6 +1,23 @@
 import type { Map as MapLibreMap, Marker, PaddingOptions } from "maplibre-gl";
+import type { TunnelEdge } from "../directions/routeDetails.ts";
 import { distanceM, type LngLat, pointAlong, type Snap } from "../lib/geo.ts";
 import { gl } from "../map/gl.ts";
+
+/** A last fix can be just short of the portal. Follow only connected tunnel
+ * edges, at the entry speed capped by the lowest posted limit ahead. */
+export function tunnelRide(edges: TunnelEdge[], alongM: number, speedMps?: number) {
+  if (speedMps !== undefined && speedMps < 2) return;
+  let exitM = alongM;
+  let speed = speedMps ?? Infinity;
+  for (const edge of edges) {
+    if (edge.toM <= exitM) continue;
+    const gap = exitM === alongM ? Math.max(15, 2 * (speedMps ?? 0)) : 1;
+    if (edge.fromM > exitM + gap) break;
+    exitM = edge.toM;
+    if (edge.kph !== undefined) speed = Math.min(speed, edge.kph / 3.6);
+  }
+  if (exitM > alongM && Number.isFinite(speed)) return { exitM, speed };
+}
 
 type Spot = Pick<Snap, "point" | "alongM" | "index">;
 
@@ -24,8 +41,8 @@ function betweenFixes(shape: LngLat[], cum: number[], a: Spot, b: Spot, t: numbe
 /**
  * Follow the same point with the camera, vehicle and grey line. A new fix
  * starts a linear leg from the last frame, not another acceleration from rest.
- * MapLibre supplies the frames and interrupts them on a gesture. A lost GPS
- * signal leaves the car at its last fix. Guidance itself uses the fix at once.
+ * MapLibre supplies the frames and interrupts them on a gesture. Guidance uses only
+ * real fixes, even when the map estimates movement through a tunnel.
  */
 export function ride(
   map: MapLibreMap,

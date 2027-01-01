@@ -1,7 +1,8 @@
 # Valhalla for building routing graphs: the upstream image with a valhalla_build_tiles that reads
 # and writes its temporary files in map order (build.patch), keeps customs posts out of
-# shortcuts (border-control.patch), uses the speed limits (speed-limits.patch) and in winter the lower ones
-# (seasonal-limits.patch), and respects driveway access restrictions (driveway-access.patch, README.md).
+# shortcuts (border-control.patch), uses the speed limits (speed-limits.patch), in winter the lower ones
+# (seasonal-limits.patch), respects driveway access restrictions (driveway-access.patch), and uses speeds
+# learned from measured roads (learned-speeds.patch, README.md).
 # Everything else stays upstream's; the service's image has a patch of its own (infra/valhalla).
 #   scripts/data/build-routing-valhalla.sh
 ARG BASE
@@ -17,7 +18,8 @@ RUN git init -q . && git fetch -q --depth 1 https://github.com/valhalla/valhalla
 COPY *.patch /src/
 RUN git apply --index /src/build.patch && git apply --index /src/border-control.patch \
   && git apply --index /src/speed-limits.patch && git apply --index /src/seasonal-limits.patch \
-  && git apply --index /src/driveway-access.patch && luajit lua/test_driveway.lua
+  && git apply --index /src/driveway-access.patch && git apply --index /src/learned-speeds.patch \
+  && luajit lua/test_driveway.lua
 ARG JOBS=4
 RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=Off -DENABLE_SERVICES=Off \
     -DENABLE_PYTHON_BINDINGS=Off -DENABLE_GEOTIFF=Off -DENABLE_SINGLE_FILES_WERROR=Off \
@@ -27,3 +29,4 @@ RUN cmake -B build -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=Off -DENABLE_SERVIC
 FROM ${BASE}
 COPY --from=builder /src/valhalla/build/valhalla_build_tiles /usr/local/bin/valhalla_build_tiles
 COPY --from=builder /src/valhalla/scripts/valhalla_build_extract /usr/local/bin/valhalla_build_extract
+COPY learned-speeds.bin /usr/local/share/owm/learned-speeds.bin
