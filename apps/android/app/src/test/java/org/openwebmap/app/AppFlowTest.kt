@@ -1546,7 +1546,10 @@ open class AppFlowTest : AppTest() {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
             assertFalse("The end about closures is cut off in $parent", layouts.single().hasVisualOverflow)
+            assertTrue("The warning is clipped in $parent", node.boundsInRoot.height + 1 >= node.size.height)
         }
+        checkNote("footerWarning")
+        resizeMap(320, 680)
         checkNote("footerWarning")
         compose.onNodeWithTag("startButton").assertIsEnabled().performClick()
         waitForTag("navBanner")

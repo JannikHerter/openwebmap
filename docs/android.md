@@ -527,9 +527,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   in view first. Warnings include a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
   route, that a wheelchair walk's kerbs, width and slope aren't checked,
-  an electric car's charging (no charger, or the stops suggested), a border crossing,
-  a drive calculated on the phone without live traffic, a motorway despite the preference to avoid them, traffic reports or
-  planned works, the charger lookup on its way or failed, or a low-emission zone
+  an electric car's charging (no charger, or the stops suggested), incomplete live traffic,
+  a drive calculated on the phone without live traffic, a border crossing, a motorway
+  despite the preference to avoid them, traffic reports or planned works, the charger
+  lookup on its way or failed, or a low-emission zone
   (`ui/FooterWarning.kt`, unit-tested). The footer stays visible when the sheet folds. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.

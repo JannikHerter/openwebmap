@@ -97,6 +97,7 @@ class FooterWarningTest {
     @Test
     fun `a local drive warns before routine reports but yields to a closure or charging stop`() {
         assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, reports = 1, zone = true))
+        assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, crossesBorder = true))
         assertEquals(FooterKind.PASSES_CLOSURE, pick(localDrive = true, passesClosure = true))
         assertEquals(FooterKind.CLOSURE, pick(localDrive = true, closure = true))
         assertEquals(FooterKind.EV_SUGGESTED, pick(localDrive = true, evLoad = Load.DONE, evStops = 1))

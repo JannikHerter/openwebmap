@@ -29,11 +29,11 @@ internal enum class FooterKind {
     /** This drive was calculated before all live closures were available. */
     TRAFFIC_INCOMPLETE,
 
-    /** A national border on the way. */
-    BORDER,
-
     /** The phone routed a drive without live traffic while the app was online. */
     ON_PHONE,
+
+    /** A national border on the way. */
+    BORDER,
 
     /** A motorway despite the preference to avoid them. */
     MOTORWAY,
@@ -81,8 +81,8 @@ internal fun pickFooterWarning(
     evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
     evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
     trafficIncomplete -> FooterKind.TRAFFIC_INCOMPLETE
-    crossesBorder -> FooterKind.BORDER
     localDrive -> FooterKind.ON_PHONE
+    crossesBorder -> FooterKind.BORDER
     motorway -> FooterKind.MOTORWAY
     reports > 0 -> FooterKind.REPORTS
     evLoad == Load.LOADING -> FooterKind.EV_CHECKING
