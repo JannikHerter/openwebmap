@@ -2681,10 +2681,18 @@ looked for [longer walks](#longer-walks): with those both columns are higher. Ne
 extra time is the search without our walks (~40 ms), in a third of the plans. MOTIS' [search by
 time](../../scripts/data/transit-motis/README.md#search-by-time-first-then-back) works with the walks too.
 
-For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. The daily run
-asks our server for 15 minutes, two at a time, so that takes about four days, and longer with
-more countries (France and Czechia weren't counted). A local
-import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
+For these four countries' files the first import wants ~550,000 pairs, ~100,000 requests. With the feeds
+of 2026-12-29 it wants 626,000. The daily run asks our server for 15 minutes, two at a time, which
+answers 21,000 to 25,000 pairs. So from nothing it takes **about four weeks**, from south to north,
+and until then the timetable lacks the walks not asked for yet. A new country's walks take days, too.
+
+The list is kept with the feeds in the draft release `transit-feeds` (`transit-store.py restore-walks`
+and `save-walks`, [hosting.md](../hosting.md#transit-imports-from-github-actions)). Until 2026-12-30 it was
+only in GitHub's Actions cache, which is full: on 2026-12-29 the list with its 395,970 walks was gone
+between two imports, and nothing said so. Now a run without a list, or with one much shorter than the
+last, says so in its summary and fails after the upload.
+
+A local import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
 `TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
 
 Check the import on a tiny feed, offline (a known walk is used, an unknown pair is asked
