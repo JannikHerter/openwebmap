@@ -632,9 +632,10 @@ export function imagerySource(
         ? `${origin}/api/places/v1/imagery/history/${imageryYear}/{z}/{x}/{y}?v=6`
         : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11${!satellite ? "&ground=1" : ""}`,
     ],
-    // For local colour stretch a tile over a much larger area. Only a
-    // close view uses the finer colours that separate neighbouring roofs.
-    tileSize: satellite ? 256 : 2048,
+    // Match the vector tile size and level of detail. Raster zoom rounds
+    // up at 16.5, so z17 photos are ready for the first z17 meshes.
+    // Coarser tiles can still tint distant ground towards the horizon.
+    tileSize: satellite ? 256 : 512,
     minzoom: satellite ? IMAGERY_FROM + 1 : GROUND_MIN_ZOOM,
     maxzoom: satellite ? 19 : 17,
     // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)

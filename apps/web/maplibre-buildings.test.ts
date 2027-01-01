@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "vitest";
-import { roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
+import { roofColour, roofWorker, WORKER_FILE } from "./maplibre-buildings.ts";
 import { setback } from "./maplibre-gables.ts";
 import { stands } from "./maplibre-grounds.ts";
 import { covering, mark } from "./maplibre-roofs.ts";
@@ -1011,6 +1011,24 @@ test("the two roof panels of an L house leave the outside corner open", () => {
     expect((a.x + b.x + c.x) / 3 <= 180 || (a.y + b.y + c.y) / 3 <= 170).toBe(true);
   }
   expect(area).toBe(160 * 100 - 80 * 30);
+});
+
+test("roofs and garden trees keep the same survey across zooms, even with a coarse tile loaded", () => {
+  let ready = false;
+  const texture = { bind() {} };
+  const imagery = { getTile: (z: unknown) => (z === 17 && !ready ? undefined : { texture }) };
+  const map = { getLayer: () => true, style: { tileManagers: { "owm-imagery": imagery } } };
+  const context = { gl: {} as WebGL2RenderingContext, activeTexture: { set() {} } };
+  const photo = (id: string, z: number) =>
+    roofColour({ map }, { id }, context, { canonical: { z }, scaledTo: (level) => level });
+  for (const id of ["owm-buildings-3d", "owm-canopy"]) {
+    ready = false;
+    expect(photo(id, 18)).toBeUndefined();
+    ready = true;
+    expect(photo(id, 16)).toBeUndefined();
+    expect(photo(id, 17)).toEqual(["#define OWM_PHOTO 131072."]);
+    expect(photo(id, 18)).toEqual(photo(id, 17));
+  }
 });
 
 test("a roof crossing the imagery boundary keeps its geometry in both photo tiles", () => {
