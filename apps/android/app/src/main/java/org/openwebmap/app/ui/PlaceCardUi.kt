@@ -2,10 +2,9 @@ package org.openwebmap.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -26,7 +25,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -649,73 +647,79 @@ fun ReportDialog(
     val length = text.trim().length
     val valid = if (menuFor != null) parseMenuLink(text) != null else length >= NOTE_MIN
     LaunchedEffect(text) { if (result !is NoteResult.Sent) result = null }
-    AlertDialog(
+    ReportDialogLayout(
         onDismissRequest = onClose,
-        title = { Text(stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                when (val r = result) {
-                    is NoteResult.Sent -> {
-                        Text(stringResource(R.string.reportSent), Modifier.padding(top = 8.dp).testTag("reportSent"))
-                        Text(
-                            stringResource(R.string.reportView),
-                            Modifier.padding(top = 8.dp).clickable(role = Role.Button) { openPage(context, r.url) },
-                            color = MaterialTheme.colorScheme.primary,
+        title = stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem),
+        modifier = Modifier.testTag("reportDialog"),
+        body = { short ->
+            name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            when (val r = result) {
+                is NoteResult.Sent -> {
+                    Text(stringResource(R.string.reportSent), Modifier.padding(top = 8.dp).testTag("reportSent"))
+                    Text(
+                        stringResource(R.string.reportView),
+                        Modifier.padding(top = 8.dp).clickable(role = Role.Button) { openPage(context, r.url) },
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                else -> {
+                    Text(
+                        stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
+                        Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    val field = remember { BringIntoViewRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    val input = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText")
+                        .bringIntoViewRequester(field).onFocusChanged { focused = it.isFocused }
+                    // When the keyboard moves the heading into the scroll area it pushes the field down.
+                    LaunchedEffect(short, focused) { if (short && focused) field.bringIntoView() }
+                    if (menuFor != null) {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            label = { Text(stringResource(R.string.menuLink)) },
+                            supportingText = { Text(stringResource(R.string.menuAddLabel)) },
+                            placeholder = { Text("https://") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = input,
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it.take(NOTE_MAX) },
+                            label = { Text(stringResource(R.string.reportWhat)) },
+                            placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
+                            minLines = 2,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = input,
                         )
                     }
-                    else -> {
+                    if (length > 0 && !valid) {
                         Text(
-                            stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
-                            Modifier.padding(top = 6.dp),
+                            stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (menuFor != null) {
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { text = it },
-                                label = { Text(stringResource(R.string.menuLink)) },
-                                supportingText = { Text(stringResource(R.string.menuAddLabel)) },
-                                placeholder = { Text("https://") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
-                            )
-                        } else {
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { text = it.take(NOTE_MAX) },
-                                label = { Text(stringResource(R.string.reportWhat)) },
-                                placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
-                                minLines = 2,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
-                            )
-                        }
-                        if (length > 0 && !valid) {
-                            Text(
-                                stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (r != null) {
-                            val failed = remember { BringIntoViewRequester() }
-                            Text(
-                                stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
-                                Modifier.padding(top = 4.dp).bringIntoViewRequester(failed).testTag("reportError"),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            LaunchedEffect(r) { failed.bringIntoView() }
-                        }
+                    }
+                    if (r != null) {
+                        val failed = remember { BringIntoViewRequester() }
+                        Text(
+                            stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
+                            Modifier.padding(top = 4.dp).bringIntoViewRequester(failed).testTag("reportError"),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        LaunchedEffect(r) { failed.bringIntoView() }
                     }
                 }
             }
         },
-        confirmButton = {
+        buttons = {
             if (result is NoteResult.Sent) {
                 Button(onClick = onClose) { Text(stringResource(R.string.close)) }
             } else {
+                TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) }
                 val menuNote = stringResource(R.string.menuNote)
                 Button(
                     onClick = {
@@ -731,7 +735,5 @@ fun ReportDialog(
                 ) { Text(stringResource(if (sending) R.string.reportSending else R.string.reportSend)) }
             }
         },
-        dismissButton = { if (result !is NoteResult.Sent) TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
-        modifier = Modifier.testTag("reportDialog"),
     )
 }
