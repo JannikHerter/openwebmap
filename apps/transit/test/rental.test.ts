@@ -18,6 +18,20 @@ import {
 
 const O = { lat: 48.78, lon: 9.18 };
 
+const startInput = (time = new Date("2026-12-02T07:30:00Z")) => ({
+  from: O,
+  to: offset(O, 9000, 0),
+  pre: true,
+  post: false,
+  direct: false,
+  preMaxS: 900,
+  postMaxS: 900,
+  directMaxS: 1200,
+  time,
+  arriveBy: false,
+});
+const directInput = (to: LatLon) => ({ ...startInput(), to, pre: false, direct: true });
+
 function pickup(p: LatLon, extra: Partial<Pickup> = {}): Pickup {
   return {
     feedId: "dott",
@@ -91,19 +105,7 @@ describe("RentalPlanner", () => {
     const motis = new FakeMotis([stop], () => ({ direct: [], itineraries: [] }));
     const planner = new RentalPlanner(fakeStore([pickup(scooter)]), motis.asMotis(), v);
     const walk = await walkAccess(motis.asMotis(), v, O, 900, false);
-    const trip = await planner.plan({
-      from: O,
-      to: offset(O, 9000, 0),
-      ...(walk ? { walkFrom: walk } : {}),
-      pre: true,
-      post: false,
-      direct: false,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date("2026-12-02T07:30:00Z"),
-      arriveBy: false,
-    });
+    const trip = await planner.plan({ ...startInput(), walkFrom: walk });
     const expected = 60 / 1.2 + SWITCH_S + distanceM(scooter, stop) / 4.2 + SWITCH_S;
     expect(trip.start?.offsets).toEqual([
       { stopId: "s", duration: Math.ceil(expected / 60) * 60, mode: "BIKE" },
@@ -247,19 +249,7 @@ describe("RentalPlanner", () => {
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] })).asMotis();
     const walkFrom = await walkAccess(motis, v, O, 900, false);
     const store = fakeStore([pickup(bike, { returnConstraint: "ANY_STATION" })], [station]);
-    const { start } = await new RentalPlanner(store, motis, v).plan({
-      from: O,
-      to: offset(O, 9000, 0),
-      ...(walkFrom ? { walkFrom } : {}),
-      pre: true,
-      post: false,
-      direct: false,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date("2026-12-02T07:30:00Z"),
-      arriveBy: false,
-    });
+    const { start } = await new RentalPlanner(store, motis, v).plan({ ...startInput(), walkFrom });
     expect(start?.offsets).toEqual([{ ...far.found, mode: "BIKE" }]);
   });
 
@@ -274,17 +264,9 @@ describe("RentalPlanner", () => {
     const motis = new FakeMotis(o.stops, () => ({ direct: [], itineraries: [] })).asMotis();
     const walkFrom = await walkAccess(motis, o.v, O, o.direct ? 1200 : 900, false);
     const { start } = await new RentalPlanner(fakeStore(o.vehicles, o.stations), motis, o.v).plan({
-      from: O,
-      to: offset(O, 9000, 0),
-      ...(walkFrom ? { walkFrom } : {}),
-      pre: true,
-      post: false,
+      ...startInput(),
+      walkFrom,
       direct: o.direct ?? false,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date("2026-12-02T07:30:00Z"),
-      arriveBy: false,
     });
     return (start?.offsets ?? []).map((s) => s.stopId);
   };
@@ -355,20 +337,7 @@ describe("RentalPlanner", () => {
       walkAccess(motis.asMotis(), v, O, 900, false),
       walkAccess(motis.asMotis(), v, X, 900, true),
     ]);
-    const trip = await planner.plan({
-      from: O,
-      to: X,
-      ...(walkFrom ? { walkFrom } : {}),
-      ...(walkTo ? { walkTo } : {}),
-      pre: false,
-      post: false,
-      direct: true,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date("2026-12-02T07:30:00Z"),
-      arriveBy: false,
-    });
+    const trip = await planner.plan({ ...directInput(X), walkFrom, walkTo });
     expect(trip.direct).toHaveLength(1);
     const legs = trip.direct[0]?.legs ?? [];
     expect(legs.map((l) => l.mode)).toEqual(["WALK", "RENTAL", "WALK"]);
@@ -389,18 +358,9 @@ describe("RentalPlanner", () => {
     const walkFrom = await walkAccess(motis, v, O, 900, false);
     const walkTo = await walkAccess(motis, v, X, 900, true);
     const { direct } = await new RentalPlanner(store, motis, v).plan({
-      from: O,
-      to: X,
-      ...(walkFrom ? { walkFrom } : {}),
-      ...(walkTo ? { walkTo } : {}),
-      pre: false,
-      post: false,
-      direct: true,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date("2026-12-02T07:30:00Z"),
-      arriveBy: false,
+      ...directInput(X),
+      walkFrom,
+      walkTo,
     });
     expect(direct.map((it) => it.legs.find((l) => l.rental)?.rental?.providerId)).toEqual([
       "first",
@@ -427,18 +387,11 @@ describe("RentalPlanner", () => {
     const walkTo = await walkAccess(motis, v, X, 900, true);
     const plan = async (pre: boolean) => {
       const { direct } = await new RentalPlanner(store, motis, v).plan({
-        from: O,
-        to: X,
-        ...(walkFrom ? { walkFrom } : {}),
-        ...(walkTo ? { walkTo } : {}),
+        ...directInput(X),
+        walkFrom,
+        walkTo,
         pre,
-        post: false,
-        direct: true,
-        preMaxS: 900,
-        postMaxS: 900,
         directMaxS: 580,
-        time: new Date("2026-12-02T07:30:00Z"),
-        arriveBy: false,
       });
       return direct.length;
     };
@@ -454,19 +407,7 @@ describe("RentalPlanner", () => {
     human.rental = { ...human.rental, propulsionType: "HUMAN" };
     const planner = new RentalPlanner(fakeStore([human]), motis.asMotis(), v);
     const walk = await walkAccess(motis.asMotis(), v, O, 900, false);
-    const trip = await planner.plan({
-      from: O,
-      to: offset(O, 9000, 0),
-      ...(walk ? { walkFrom: walk } : {}),
-      pre: true,
-      post: false,
-      direct: false,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date(),
-      arriveBy: false,
-    });
+    const trip = await planner.plan({ ...startInput(), walkFrom: walk });
     expect(trip.start?.offsets).toHaveLength(1);
   });
 });
@@ -494,18 +435,7 @@ describe("replanning after the duration preview", () => {
     vehicleStatus: [vehicle],
     vehicleTypes: [type],
   };
-  const input = {
-    from: O,
-    to: offset(O, 9000, 0),
-    pre: true,
-    post: false,
-    direct: false,
-    preMaxS: 900,
-    postMaxS: 900,
-    directMaxS: 1200,
-    time,
-    arriveBy: false,
-  };
+  const input = startInput(time);
   const leg = streetLeg("BIKE", { ...O, name: "START" }, stop, time.getTime(), 720, 2500, []);
 
   it("uses today's vehicle, range, operator, end and through rules even at unchanged coordinates", async () => {
@@ -1042,19 +972,7 @@ describe("no-ride zones", () => {
       v,
     );
     const walk = await walkAccess(motis.asMotis(), v, O, 900, false);
-    const trip = await planner.plan({
-      from: O,
-      to: offset(O, 9000, 0),
-      ...(walk ? { walkFrom: walk } : {}),
-      pre: true,
-      post: false,
-      direct: false,
-      preMaxS: 900,
-      postMaxS: 900,
-      directMaxS: 1200,
-      time: new Date(),
-      arriveBy: false,
-    });
+    const trip = await planner.plan({ ...startInput(), walkFrom: walk });
     expect(trip.start).toBeUndefined();
   });
 });
