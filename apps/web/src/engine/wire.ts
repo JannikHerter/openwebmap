@@ -5,6 +5,7 @@
  */
 
 const utf8 = new TextEncoder();
+const fromUtf8 = new TextDecoder();
 /** Shorter texts are written letter by letter: a TextEncoder takes longer to start than they take. */
 const SHORT = 64;
 /** Larger memory isn't kept for the next request. */
@@ -76,6 +77,16 @@ export class Writer {
     return true;
   }
 
+  point([lon, lat]: [number, number]) {
+    this.f64(lon);
+    this.f64(lat);
+  }
+
+  list<T>(items: T[], write: (item: T) => void) {
+    this.i32(items.length);
+    for (const item of items) write(item);
+  }
+
   /** Nothing more can be written. To be used before the next `Writer` begins: it writes over them. */
   bytes(): Uint8Array {
     if (this.view.byteLength <= KEPT) spare = this.view;
@@ -98,6 +109,18 @@ export class Reader {
   i32(): number {
     this.at += 4;
     return this.view.getInt32(this.at - 4, true);
+  }
+
+  f64(): number {
+    this.at += 8;
+    return this.view.getFloat64(this.at - 8, true);
+  }
+
+  text(): string {
+    const length = this.i32();
+    this.at += length;
+    const { buffer, byteOffset } = this.view;
+    return fromUtf8.decode(new Uint8Array(buffer, byteOffset + this.at - length, length));
   }
 
   list<T>(read: () => T): T[] {

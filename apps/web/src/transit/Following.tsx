@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatDate, formatDateTime, formatDuration, formatTime, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useDispatch } from "../state.tsx";
 import { useTripCard } from "../ui/tripCard.ts";
+import { useFares } from "./fares.ts";
 import { OVER_MS, readFollowed, rememberOpen, useFollowedTrip } from "./followed.ts";
 import {
   brokenAt,
@@ -364,6 +365,7 @@ export function Following(followed: FollowedTrip) {
   const dispatch = useDispatch();
   const beside = useTripCard();
   const zoneAt = useZoneAt();
+  const fareOf = useFares(useMemo(() => [trip], [trip]));
   const [kept, keep] = useFollowedTrip();
   const ended = useRef(false);
   /** The trip that this page has kept. */
@@ -519,7 +521,7 @@ export function Following(followed: FollowedTrip) {
         </button>
       </div>
       {hint ? <p className="hint">{hint}</p> : null}
-      <ItineraryDetails itinerary={shown} found={shown} />
+      <ItineraryDetails itinerary={shown} fare={fareOf(shown)} found={shown} />
       <TransitAttribution timetable sharing={sharingCredits([shown])} />
     </section>
   );
