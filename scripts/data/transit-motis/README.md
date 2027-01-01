@@ -558,25 +558,27 @@ on one processor while the others had nothing to do. Now other threads help with
 - **Only what a step touches:** each round and start time began with going through all stops reached so far. Now a block of
   64 stops catches up when one of them is needed (`prepare()`).
 
-Measured on a 12-thread PC (i5-12400F) with the timetable of 2026-12-28 (1.8 M stops, 650,000 lines), 5 helpers, old and new image in
-turns, best of two, other jobs running (2027-01-01):
+Measured on a 12-thread PC (i5-12400F) with the timetable of 2026-12-28 (1.8 M stops, 650,000 lines), 5 helpers, old and new build in
+turns, best of two (2027-01-01):
 
 | | before | now |
 |---|---|---|
-| first search of 58 trips: sum / p50 / highest | 34.5 s / 339 / 3,949 ms | **17.8 s / 218 / 1,606 ms** |
-| 58 follow-up searches of their plans | 19.0 s / 189 / 1,593 ms | **10.5 s / 136 / 641 ms** |
-| 16 whole plans through the transit service, 70 to 1,500 km | 10.2 s / 376 / 2,992 ms | **6.3 s / 294 / 1,649 ms** |
-| all 231 searches from six clients, two runs each | 19.8, 31.7 s | 18.0, 27.1 s |
-| highest heap | 708 MB | 816 MB |
+| first search of 58 trips: sum / p50 / highest | 18.4 s / 172 / 1,788 ms | **8.9 s / 111 / 618 ms** |
+| 85 follow-up searches of their plans | 24.8 s / 208 / 1,300 ms | **12.7 s / 127 / 450 ms** |
+| [chances](#the-chances-of-a-trip) of 28 of these plans | 22.4 s / 818 / 1,596 ms | **17.2 s / 637 / 1,211 ms** |
+| 16 whole plans through the transit service, 70 to 1,500 km | 8.4 s / 300 / 2,705 ms | **5.4 s / 239 / 1,551 ms** |
+| 238 searches from six clients, two runs each | 19.7, 19.5 s | 16.6, 16.2 s |
+| heap after that | 571 MiB | 592 MiB |
 
 Without helpers a search alone takes 10 to 15 % less than before. The time of a server with slower memory isn't measured yet.
 
-- **Same answers:** all 231 recorded searches, one at a time and from four clients, and 289 with the saved live data of 288 feeds
-  (few rides had any, on New Year's Day), with 0 and 5 helpers.
+- **Same answers:** 293 recorded searches, 55 of them for chances, and 40 one-to-all searches, with 0 and 5 helpers. An earlier build also
+  gave the same for 289 with the saved live data of 288 feeds (few rides had any, on New Year's Day).
 - **A lost mark** was the mistake of a first version: two threads changed the same word, and now and then a plan had two trips less. It
   showed in one of 15 searches, and only with small parts. So `routing.quick_search_with_helpers` splits even the smallest steps
   (`split_small_steps`) and compares each way with one thread. **Run it with ThreadSanitizer after a change here.** It names the place at once. Put the
-  mistake back (`station_mark_.set()` in `update_transfers()`), and it reports it. The release compiler in the build image has no ThreadSanitizer, clang-21 there has.
+  mistake back (`station_mark_.set()` in `update_transfers()`), and it reports it. It also finds
+  an arrival at a station that one thread writes while others read it. The release compiler in the build image has no ThreadSanitizer, clang-21 there has.
   Build `nigiri-test` with the preset `linux-sanitizer`, `-fsanitize=thread` instead of its own sanitizers, and run it with `setarch -R`.
 
 Tried and left out:

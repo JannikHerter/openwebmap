@@ -2334,19 +2334,20 @@ index 5ba19273..6fc3951c 100644
  
    station_mark_.resize(n_locations);
 diff --git a/test/routing/pong_quick_search_test.cc b/test/routing/pong_quick_search_test.cc
-index afaf4694..cdd55b5c 100644
+index afaf4694..03d9fc35 100644
 --- a/test/routing/pong_quick_search_test.cc
 +++ b/test/routing/pong_quick_search_test.cc
-@@ -15,6 +15,8 @@
+@@ -15,6 +15,9 @@
  #include "nigiri/loader/dir.h"
  #include "nigiri/loader/gtfs/load_timetable.h"
  #include "nigiri/loader/init_finish.h"
 +#include "nigiri/common/helper_threads.h"
 +#include "nigiri/routing/active_days.h"
++#include "nigiri/routing/one_to_all.h"
  #include "nigiri/routing/raptor/pong.h"
  #include "nigiri/routing/raptor/raptor.h"
  #include "nigiri/routing/raptor_search.h"
-@@ -44,7 +46,10 @@ constexpr int last_stop(style const s) {
+@@ -44,7 +47,10 @@ constexpr int last_stop(style const s) {
    return s == style::kFewTrips ? kStops - 1 : s == style::kBusy ? 7 : 11;
  }
  
@@ -2358,7 +2359,7 @@ index afaf4694..cdd55b5c 100644
    auto const busy = s == style::kBusy;
    auto const rnd = [&](int const from, int const to) {
      return std::uniform_int_distribution<int>{from, to}(gen);
-@@ -58,6 +63,9 @@ timetable random_timetable(std::mt19937& gen, style const s) {
+@@ -58,6 +64,9 @@ timetable random_timetable(std::mt19937& gen, style const s) {
      if (busy) {
        transfers += fmt::format("S{},S{},2,{}\n", i, rnd(0, 7), rnd(2, 40) * 60);
      }
@@ -2368,7 +2369,7 @@ index afaf4694..cdd55b5c 100644
    }
  
    auto calendar = std::string{}, routes = std::string{}, trips = std::string{},
-@@ -414,6 +422,103 @@ TEST(routing, quick_search_finds_the_same) {
+@@ -414,6 +423,123 @@ TEST(routing, quick_search_finds_the_same) {
    EXPECT_GT(n_other_walks, 200U);
  }
  
@@ -2464,6 +2465,26 @@ index afaf4694..cdd55b5c 100644
 +                   ? plain_search<direction::kForward>(a, b, c, d, e)
 +                   : plain_search<direction::kBackward>(a, b, c, d, e);
 +      });
++
++      // Who reads the times of all stops (one-to-all, the chances).
++      auto const reached = [&](bool const towards_destination) {
++        auto one_to_all_q = q;
++        one_to_all_q.start_time_ = from;
++        auto const state = dir == direction::kForward
++                               ? routing::one_to_all<direction::kForward>(
++                                     tt, rt, one_to_all_q, towards_destination)
++                               : routing::one_to_all<direction::kBackward>(
++                                     tt, rt, one_to_all_q, towards_destination);
++        auto const best = state.get_best<0U>();
++        return std::vector(begin(best), end(best));
++      };
++      for (auto const towards_destination : {false, true}) {
++        auto const alone = reached(towards_destination);
++        auto const days = routing::active_days{tt};
++        auto const _ = helpers{};
++        EXPECT_EQ(alone, reached(towards_destination))
++            << "run " << run << ", query " << i;
++      }
 +    }
 +  }
 +  EXPECT_GT(n_journeys, 1000U);
