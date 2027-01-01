@@ -133,7 +133,7 @@ build_junctions() {
     "$OUT/junctions.geojsonl" "$DATA/tiles"
   # only a faster way to the files above: without the cells the apps load those. The previous
   # build's cells must go then, their junctions are older.
-  if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BBOX"; then
+  if ! node "$ROOT/scripts/data/junction-tiles.ts" "$DATA/tiles" "$TILES_BOXES"; then
     rm -rf "${DATA:?}/tiles/junctions"
     cells_warning="WARNING: no junction cells (data/tiles/junctions), junction-tiles.ts failed: planning a trip by junction numbers works, but its first use is slower"
     echo "$cells_warning" >&2

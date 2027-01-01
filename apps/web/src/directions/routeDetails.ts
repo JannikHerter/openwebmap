@@ -1,10 +1,9 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
-import { speechLocale, t } from "../lib/i18n.ts";
+import { speechLocale } from "../lib/i18n.ts";
 import { toMph } from "../lib/roadRules.ts";
-import type { Place } from "../search/photon.ts";
 import type { Height } from "./evUse.ts";
-import { chunkShape, MISSED_STOP_M, post } from "./trace.ts";
+import { chunkShape, post } from "./trace.ts";
 import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
 
 /**
@@ -33,7 +32,15 @@ export interface Lane {
   driveOnLeft?: boolean;
 }
 
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+export interface TunnelEdge {
+  fromM: number;
+  toM: number;
+  kph?: number;
+}
+
 export interface RouteDetails {
+  tunnels: TunnelEdge[];
   speedLimits: SpeedLimitSpan[];
   streets: Street[];
   /** Lanes before a maneuver, by maneuver index (only where some lanes are wrong). */
@@ -66,6 +73,7 @@ interface TraceAttributes {
   shape?: string;
   edges?: Array<{
     speed_limit?: number | string;
+    tunnel?: boolean;
     begin_shape_index?: number;
     end_shape_index?: number;
     lane_count?: number;
@@ -119,12 +127,12 @@ export function traceDistances(points: LngLat[], matched: LngLat[]) {
   return distances;
 }
 
-type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
+type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets" | "tunnels">;
 
 async function roadDetailsOf(
   route: RouteTrace,
   signal?: AbortSignal,
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RoadDetails> {
   const cum = cumulative(route.shape);
   // Start all lookups together. Read them in route order: matched edges can extend
@@ -141,6 +149,7 @@ async function roadDetailsOf(
         filters: {
           attributes: [
             "edge.speed_limit",
+            "edge.tunnel",
             "edge.length",
             "edge.traffic_signal",
             "edge.lane_count",
@@ -160,6 +169,7 @@ async function roadDetailsOf(
     ).catch(() => undefined);
     const offset = cum[start] ?? 0;
     const streets: Street[] = [];
+    const tunnels: TunnelEdge[] = [];
     const distances =
       data?.shape === encoded
         ? cumulative(points)
@@ -170,6 +180,14 @@ async function roadDetailsOf(
         const from = distances[e.begin_shape_index ?? -1];
         const to = distances[e.end_shape_index ?? -1];
         if (from === undefined || to === undefined || to <= from) continue;
+        if (e.tunnel === true) {
+          const kph = e.speed_limit;
+          tunnels.push({
+            fromM: offset + from,
+            toM: offset + to,
+            ...(typeof kph === "number" && kph > 0 && kph < 200 && { kph }),
+          });
+        }
         const lanes =
           e.traversability === "forward" && !e.internal_intersection && !e.roundabout
             ? (e.lane_count ?? 0)
@@ -201,18 +219,20 @@ async function roadDetailsOf(
           });
       }
     }
-    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets };
+    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets, tunnels };
   });
   let limits: SpeedLimitSpan[] = [];
+  let tunnels: TunnelEdge[] = [];
   const streets: Street[] = [];
   for (const part of parts) {
     const piece = await part;
     streets.push(...piece.streets);
-    if (!piece.speedLimits.length) continue;
+    if (!piece.speedLimits.length && !piece.tunnels.length) continue;
+    tunnels = tunnels.concat(piece.tunnels);
     limits = limits.concat(piece.speedLimits);
-    if (!signal?.aborted) onLimits?.(limits);
+    if (!signal?.aborted) onLimits?.(limits, tunnels);
   }
-  return { speedLimits: limits, streets };
+  return { speedLimits: limits, streets, tunnels };
 }
 
 interface OsrmTrace {
@@ -280,10 +300,14 @@ export async function fetchRouteDetails(
   route: RouteTrace,
   signal?: AbortSignal,
   /** Each known prefix, while further pieces or the lanes may still be on their way. */
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RouteDetails> {
   const [roads, lanes] = await Promise.all([
-    roadDetailsOf(route, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
+    roadDetailsOf(route, signal, onLimits).catch(() => ({
+      speedLimits: [],
+      streets: [],
+      tunnels: [],
+    })),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
   ]);
   return { ...roads, lanes };
@@ -383,53 +407,6 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
     out.push(along);
   }
   return out;
-}
-
-/** A stop the route doesn't get to: its position in the trip (0: the start) and what is left. */
-export interface MissedStop {
-  index: number;
-  meters: number;
-  /** From where the route reaches it to the stop itself, in a straight line. */
-  line: [LngLat, LngLat];
-}
-
-/**
- * The stops the route misses by `MISSED_STOP_M` or more, the worst first. The router takes the
- * nearest way the trip may use, which can be far away: a hike limited to T1 turns round 2 km
- * below the Zugspitzplatt, a drive ends at the edge of a forest. `stops` are the trip's points
- * (start first, destination last); a null one isn't checked.
- */
-export function missedStops(
-  route: Pick<Route, "shape" | "maneuvers">,
-  stops: Array<LngLat | null>,
-): MissedStop[] {
-  const reached: Array<[number, LngLat | undefined]> = [
-    [0, route.shape[0]],
-    ...route.maneuvers.flatMap(
-      (m): Array<[number, LngLat | undefined]> =>
-        m.stop === undefined ? [] : [[m.stop, route.shape[m.beginShapeIndex]]],
-    ),
-    [stops.length - 1, route.shape.at(-1)],
-  ];
-  return reached
-    .flatMap(([index, at]): MissedStop[] => {
-      const stop = stops[index];
-      if (!stop || !at) return [];
-      const meters = distanceM(at, stop);
-      return meters >= MISSED_STOP_M ? [{ index, meters, line: [at, stop] }] : [];
-    })
-    .sort((a, b) => b.meters - a.meters);
-}
-
-/**
- * The trip's points for `missedStops`. A round trip's are points on a circle: any way near
- * them will do.
- */
-export function stopsToReach(waypoints: Array<Place | null>): Array<LngLat | null> {
-  const roundTripPoint = t("roundTripPoint");
-  return waypoints.flatMap((w) =>
-    w ? [w.isPin && w.name === roundTripPoint ? null : w.lngLat] : [],
-  );
 }
 
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;

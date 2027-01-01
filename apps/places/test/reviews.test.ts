@@ -1,8 +1,9 @@
 import { generateKeyPairSync, sign as signBytes } from "node:crypto";
 import type { ReviewOriginal, ReviewsResponse } from "@openwebmap/shared";
+import { BUILT_IN_REGION } from "@openwebmap/shared/served-region";
 import { describe, expect, it } from "vitest";
 import { NoteLimiter } from "../src/notes.ts";
-import { regionWithMargin } from "../src/region.ts";
+import { regionWithMargin, setRegion } from "../src/region.ts";
 import {
   geoSubject,
   ReviewMirror as Mirror,
@@ -11,6 +12,7 @@ import {
 } from "../src/reviews.ts";
 import { createApp } from "../src/server.ts";
 import { standInMangrove } from "./mangrove-stand-in.ts";
+import { mediaDeps } from "./media.ts";
 
 const review = (sub: string, extra: Record<string, unknown> = {}) => ({
   payload: { sub, rating: 80, opinion: "Good", iat: 1_795_533_971, ...extra },
@@ -160,9 +162,7 @@ describe("selectReviews", () => {
 
 describe("GET /v1/reviews", () => {
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {} as never,
     fetchJson: async () => ({ reviews: [review("geo:50.9413,6.9583?q=x")] }),
   });
@@ -270,9 +270,7 @@ describe("editing and deleting a review", () => {
     const mirror = mirrored ? new Mirror("test", mangrove.get) : undefined;
     await mirror?.refresh();
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: { forget: async (src: string) => void forgotten.push(src) } as never,
       fetchJson: mangrove.get,
       reviewWrites: { limiter: new NoteLimiter(100, 100), fetch: mangrove.submit },
@@ -410,9 +408,7 @@ describe("POST /v1/reviews", () => {
       return new Response("true", { status: 200 });
     }) as typeof fetch;
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewWrites: { limiter: new NoteLimiter(1, 10), fetch: fakeFetch },
     });
@@ -573,9 +569,7 @@ describe("ReviewMirror", () => {
     }));
     await mirror.refresh();
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewMirror: mirror,
     });
@@ -587,6 +581,23 @@ describe("ReviewMirror", () => {
       body: JSON.stringify({ places: [zoo, { ...zoo, wikipedia: undefined }] }),
     });
     expect(await list.json()).toEqual({ summaries: [{ count: 1, average: 100 }, null] });
+  });
+
+  it("doesn't cover what came to the region since, also inside the box around its islands", async () => {
+    const { ReviewMirror } = await import("../src/reviews.ts");
+    const region = { ...BUILT_IN_REGION, islands: [[-30, 30, -29, 31]] as const };
+    setRegion(region);
+    try {
+      const mirror = new ReviewMirror("test", async () => ({ reviews: [] }));
+      await mirror.refresh();
+      expect(mirror.covers(30.5, -29.5)).toBe(true);
+      setRegion({ ...region, islands: [...region.islands, [-28, 32, -27, 33]] });
+      expect(mirror.covers(32.5, -27.5)).toBe(false);
+      await mirror.refresh();
+      expect(mirror.covers(32.5, -27.5)).toBe(true);
+    } finally {
+      setRegion(BUILT_IN_REGION);
+    }
   });
 
   it("loads the region page by page, then only what is new", async () => {
@@ -700,9 +711,7 @@ describe("ReviewMirror", () => {
     await mirror.refresh();
     let searches = 0;
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       fetchJson: async () => {
         searches++;
@@ -737,9 +746,7 @@ describe("ReviewMirror", () => {
   it("gives lists no answer while the copy isn't loaded (not one they'd keep as none)", async () => {
     const { ReviewMirror } = await import("../src/reviews.ts");
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewMirror: new ReviewMirror("test", async () => ({ reviews: [] })),
     });

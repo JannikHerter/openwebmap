@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
-import { pageKey, snapshotOf } from "./lib/url.ts";
+import { pageKey, snapshotOf, stateFromUrl } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import {
   type AppState,
@@ -87,6 +87,36 @@ describe("reducer", () => {
       waypoints: [null, { lngLat: [13.3777, 52.5163] }],
     });
     expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
+  });
+
+  it("Back to a shared drive keeps newer defaults, even if a Tour or pin follows", () => {
+    const own = { ...DEFAULT_ROUTE_OPTIONS, ownVehicle: "leaf", evRangeKm: 240 };
+    const link = stateFromUrl("?dir=6,51;7,51&at=2027-01-13T08:00:00Z", own);
+    const diesel = reducer(link, {
+      type: "setOptions",
+      options: { carFuel: "diesel", evRangeKm: 0 },
+    });
+    const next = reducer(diesel, { type: "openDirections", to: place(8) });
+    expect(next.options).toEqual(own);
+    expect(next.transitTime.time).toBeUndefined();
+    const edited = reducer(next, { type: "setOptions", options: { bikeType: "road" } });
+    const back = reducer(edited, { type: "restore", snapshot: snapshotOf(diesel) });
+    expect(back.options).toMatchObject({ ownVehicle: "", evRangeKm: 0, carFuel: "diesel" });
+    const home = reducer(back, { type: "home" });
+    expect(home.options).toEqual(edited.options);
+    // Both start a trip whose edits stay on that trip, even though a pin uses the URL reader.
+    const pin = reducer(home, { type: "openPinnedRoute", snapshot: snapshotOf(link) });
+    const tour = reducer(back, {
+      type: "planTour",
+      waypoints: [place(1), place(2)],
+      outing: { approach: "car" },
+      leave: 5,
+    });
+    expect(tour.options).toEqual({ ...edited.options, walkType: "hike" });
+    for (const trip of [pin, tour]) {
+      const changed = reducer(trip, { type: "setOptions", options: { avoidFerries: true } });
+      expect(reducer(changed, { type: "home" }).options).toEqual(edited.options);
+    }
   });
 
   it("a late answer belongs to its own form, even after another one opens", () => {
@@ -527,6 +557,11 @@ describe("reducer", () => {
     // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
     const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
     const own = reducer(electric, { type: "setOptions", options: leaf });
+    const reload = stateFromUrl("?dir=6,51;7,51&ev=240", own.options);
+    const edited = reducer(own, { type: "setOptions", options: { ...leaf, evRangeKm: 220 } });
+    expect(
+      reducer(edited, { type: "restore", snapshot: snapshotOf(reload) }).options.evRangeKm,
+    ).toBe(220);
     expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
       leaf,
     );

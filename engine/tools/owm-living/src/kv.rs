@@ -226,17 +226,20 @@ impl Kv {
     }
 
     /// Sets a block. An empty one is removed. One that is what it was before isn't written again.
-    pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<()> {
+    /// Returns whether the value changed since the previous put, including uncommitted changes.
+    pub fn put(&mut self, key: Key, data: Vec<u8>) -> io::Result<bool> {
         let data: Option<Arc<[u8]>> = if data.is_empty() { None } else { Some(data.into()) };
         let size = data.as_ref().map_or(0, |data| data.len());
-        let old = if self.get_written(key)? == data {
+        let as_written = self.get_written(key)? == data;
+        let differs = self.changed.get(&key).map_or(!as_written, |old| old != &data);
+        let old = if as_written {
             self.changed.remove(&key)
         } else {
             self.waiting += size;
             self.changed.insert(key, data)
         };
         self.waiting -= old.flatten().map_or(0, |data| data.len());
-        Ok(())
+        Ok(differs)
     }
 
     /// Nothing was ever committed, or its manifest was cut off.
@@ -533,7 +536,9 @@ mod tests {
     fn a_large_pack_is_not_written_again_for_small_changes() {
         let dir = dir("large");
         let mut kv = Kv::open(&dir).unwrap();
-        (0..1000).for_each(|i| kv.put((Section::Objects, i), vec![1; 100]).unwrap());
+        for i in 0..1000 {
+            kv.put((Section::Objects, i), vec![1; 100]).unwrap();
+        }
         kv.commit().unwrap();
         let first = kv.packs[0].name.clone();
         for i in 0..200u64 {
@@ -593,9 +598,16 @@ mod tests {
     fn what_did_not_change_is_not_written() {
         let dir = dir("same");
         let mut kv = Kv::open(&dir).unwrap();
-        kv.put((Section::Relations, 1), vec![1, 2, 3]).unwrap();
+        let key = (Section::Relations, 1);
+        assert!(kv.put(key, vec![1, 2, 3]).unwrap());
         kv.commit().unwrap();
-        kv.put((Section::Relations, 1), vec![1, 2, 3]).unwrap();
+        assert!(!kv.put(key, vec![1, 2, 3]).unwrap());
+        assert!(kv.put(key, vec![4]).unwrap());
+        assert!(!kv.put(key, vec![4]).unwrap());
+        assert!(kv.put(key, Vec::new()).unwrap());
+        assert!(!kv.put(key, Vec::new()).unwrap());
+        assert!(kv.put(key, vec![1, 2, 3]).unwrap());
+        assert_eq!(kv.waiting, 0);
         assert_eq!(kv.commit().unwrap().0, 0);
         fs::remove_dir_all(dir).unwrap();
     }

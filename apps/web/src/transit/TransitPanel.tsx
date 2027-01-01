@@ -11,8 +11,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -25,8 +27,8 @@ import {
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
+import { TooManyRequests } from "../lib/http.ts";
 import { language, t, tn } from "../lib/i18n.ts";
-import { useCountryAt } from "../lib/region.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
@@ -39,7 +41,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal, SheetExpanded } from "../ui/layout.ts";
-import { deutschlandticketCovers, type Fare, itineraryFare } from "./fares.ts";
+import { deutschlandticketCovers, type Fare, useFares } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
@@ -53,10 +55,11 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import { askPage, cursorsOf, pagedTrip } from "./pages.ts";
+import { askPage, cursorsOf, pagedTrip, sharedPage } from "./pages.ts";
 import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import "./paging.css";
 import "./sharing.css";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -333,7 +336,7 @@ export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
-/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.ts says how far each goes). */
+/** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.rs says how far each goes). */
 function fareLabel(fare: Fare): string {
   if (fare.kind === "free") return t("fareFree");
   if (fare.kind === "deutschlandticket") return t("fareDeutschlandticket");
@@ -412,16 +415,18 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
 function IfMissed({
   itinerary,
   leg,
+  fare,
   failure,
 }: {
   itinerary: TransitItinerary;
   leg: TransitLeg;
+  /** Of the whole trip. */
+  fare: Fare | undefined;
   /** This ride can't be taken any more. */
   failure: Failure | undefined;
 }) {
   const zoneAt = useZoneAt();
   const { options } = useAppState();
-  const countryAt = useCountryAt(true);
   if (!leg.ifMissed) return null;
   const line = leg.line ?? leg.headsign ?? leg.to.name;
   const { trip, stranded } = leg.ifMissed;
@@ -433,7 +438,7 @@ function IfMissed({
   const hints = (
     <>
       {trip && stranded === "midnight" ? <p>{t("ifMissedMidnight")}</p> : null}
-      {first && options.regionalOnly && deutschlandticketCovers(itinerary, countryAt) ? (
+      {first && options.regionalOnly && deutschlandticketCovers(fare) ? (
         <p>{t("ifMissedLongDistance")}</p>
       ) : null}
     </>
@@ -488,11 +493,15 @@ function IfMissed({
 
 function ItineraryOption({
   itinerary,
+  fare,
+  recommended,
   everyMin,
   selected,
   onSelect,
 }: {
   itinerary: TransitItinerary;
+  fare: Fare | undefined;
+  recommended: boolean;
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
@@ -507,7 +516,6 @@ function ItineraryOption({
       ? t("checkBooking")
       : null;
   const ride = !first && itinerary.legs.find((l) => l.rental);
-  const fare = itineraryFare(itinerary, useCountryAt(true));
   return (
     <button
       type="button"
@@ -517,9 +525,7 @@ function ItineraryOption({
     >
       <span className="itinerary-times">
         {formatSpan(...endsOf(itinerary, zoneAt))}
-        {itinerary.recommended ? (
-          <span className="recommended">{t("recommendedConnection")}</span>
-        ) : null}
+        {recommended ? <span className="recommended">{t("recommendedConnection")}</span> : null}
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
@@ -1004,9 +1010,11 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
 /** `found`: the connection as the search found it, to mark what is different now. */
 function ItineraryDetails({
   itinerary,
+  fare,
   found,
 }: {
   itinerary: TransitItinerary;
+  fare: Fare | undefined;
   found: TransitItinerary;
 }) {
   const zoneAt = useZoneAt();
@@ -1048,7 +1056,7 @@ function ItineraryDetails({
                   <span>{t("transferMin", { min: transfer })}</span>
                 </li>
               ) : null}
-              <IfMissed itinerary={itinerary} leg={leg} failure={fails} />
+              <IfMissed itinerary={itinerary} leg={leg} fare={fare} failure={fails} />
               {leg.kind === "transit" ? (
                 <TransitLegView leg={leg} found={was} />
               ) : leg.kind === "rental" ? (
@@ -1143,37 +1151,50 @@ export function TransitAttribution({
   );
 }
 
+function pageFailure(err: unknown) {
+  if (err instanceof TransitError && err.noRoute) return "transitPageEmpty";
+  if (err instanceof TransitError && err.busy) return "transitBusy";
+  if (err instanceof TooManyRequests) return "tooManyRequests";
+  return navigator.onLine ? "transitPageError" : "routeOffline";
+}
+
 /** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
 function usePaging(theirs: boolean) {
   const state = useAppState();
   const cursors = cursorsOf(state, theirs);
   const dispatch = useDispatch();
-  const [busy, setBusy] = useState<TransitPage | undefined>();
+  const [paging, setPaging] = useState<{
+    page: TransitPage;
+    message?: ReturnType<typeof pageFailure>;
+  }>();
   const trip = pagedTrip(state);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     void trip;
     return () => {
       request.current?.abort();
-      setBusy(undefined);
+      setPaging(undefined);
     };
   }, [trip]);
-  const load = (page: TransitPage) => {
+  const load = async (page: TransitPage) => {
     if (!cursors?.[page]) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setBusy(page);
-    askPage(state, page, theirs, controller.signal)
-      .then((loaded) => {
-        if (loaded && !controller.signal.aborted) dispatch(loaded);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (request.current === controller) setBusy(undefined);
-      });
+    setPaging({ page });
+    try {
+      const loaded = await askPage(state, page, theirs, controller.signal);
+      if (controller.signal.aborted) return;
+      if (loaded) dispatch(loaded);
+      // An empty or overlapping page may still advance its cursor.
+      const known = new Set(state.itineraries.map((it) => it.id));
+      const empty = loaded?.itineraries.every((it) => known.has(it.id));
+      setPaging(empty ? { page, message: "transitPageEmpty" } : undefined);
+    } catch (err) {
+      if (!controller.signal.aborted) setPaging({ page, message: pageFailure(err) });
+    }
   };
-  return { busy, load, cursors };
+  return { paging, load, cursors };
 }
 
 /** On demand only. The original plan and its selected route stay intact underneath. */
@@ -1223,10 +1244,40 @@ export function RentalResults() {
   );
 }
 
+/** Keep the whole minute shown for the start of the walk, including any live delay.
+ * The passenger may already be travelling. Only retire the recommendation. */
+function usePastStart(start: number | undefined) {
+  const until = start === undefined ? undefined : start - (start % 60_000) + 60_000;
+  const watch = useCallback(
+    (update: () => void) => {
+      if (until === undefined) return () => {};
+      let timer: ReturnType<typeof setTimeout>;
+      const check = () => {
+        clearTimeout(timer);
+        if (document.hidden) return;
+        const left = until - Date.now();
+        if (left > 0) timer = setTimeout(check, Math.min(left, 86_400_000));
+        update();
+      };
+      check();
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("pageshow", check);
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("pageshow", check);
+      };
+    },
+    [until],
+  );
+  return useSyncExternalStore(watch, () => until !== undefined && Date.now() >= until);
+}
+
 /** One list of connections, with those before and after them a tap away. */
 function Connections({
   groups,
   current,
+  fareOf,
   every,
   isOtherDay,
   hold,
@@ -1234,6 +1285,7 @@ function Connections({
 }: {
   groups: Connection[];
   current: Connection | undefined;
+  fareOf: ReturnType<typeof useFares>;
   every: ReturnType<typeof frequencies>;
   /** Whether a connection leaves on another day than the search's. */
   isOtherDay: (group: Connection) => boolean;
@@ -1242,32 +1294,47 @@ function Connections({
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
-  const { rentals } = useAppState();
+  const { rentals, transitTime, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
-  const { busy, load, cursors: pages } = usePaging(theirs);
+  const { paging, load, cursors: pages } = usePaging(theirs);
+  const { refresh, locating } = useRefreshRoute();
+  const suggested =
+    rentals || transitTime.time !== undefined
+      ? undefined
+      : groups.find(({ trip }) => trip.recommended);
+  const past = usePastStart(suggested?.trip.start) ? suggested : undefined;
   const cursors = rentals ? undefined : pages;
   // Then every day's connections get its date. (Not for what the other list has: these stay put.)
   const showDates = groups.some(isOtherDay);
   // A day is the one at the place where a connection leaves.
   const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
-  const more = (page: "earlier" | "later") =>
-    cursors?.[page] ? (
-      <button
-        type="button"
-        className="link-button"
-        disabled={busy !== undefined}
-        onClick={() => load(page)}
-      >
-        {t(
-          busy === page
-            ? "routing"
-            : page === "earlier"
-              ? "earlierConnections"
-              : "laterConnections",
-        )}
-      </button>
-    ) : null;
+  const more = (page: TransitPage) => {
+    const message = paging?.page === page ? paging.message : undefined;
+    if (!cursors?.[page] && !message) return null;
+    const busy = paging && !paging.message;
+    const empty = message === "transitPageEmpty";
+    return (
+      <div className="transit-page" ref={message ? revealPageNotice : undefined}>
+        {cursors?.[page] ? (
+          <button type="button" className="link-button" disabled={busy} onClick={() => load(page)}>
+            {t(
+              busy && paging.page === page
+                ? "routing"
+                : page === "earlier"
+                  ? "earlierConnections"
+                  : "laterConnections",
+            )}
+          </button>
+        ) : null}
+        {message ? (
+          <span className={empty ? "muted" : "status error"} role={empty ? "status" : "alert"}>
+            {t(message)}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
   return (
     <>
       {more("earlier")}
@@ -1282,6 +1349,8 @@ function Connections({
               ) : null}
               <ItineraryOption
                 itinerary={group.trip}
+                fare={fareOf(group.trip)}
+                recommended={!!group.trip.recommended && group !== past}
                 everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                 selected={group === current}
                 onSelect={(e) => {
@@ -1290,6 +1359,19 @@ function Connections({
                 }}
               />
               <JourneyDepartures group={group} />
+              {group === past ? (
+                <div role="status">
+                  {t("tripStartPast")}{" "}
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={locating || routeStatus === "loading"}
+                    onClick={refresh}
+                  >
+                    {t("tripSearchAgain")}
+                  </button>
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -1374,13 +1456,23 @@ function SharingLine({
           <Icon name="arrow-down" />
         </button>
       ) : (
-        <p>{body(texts[sharing?.status ?? "ready"])}</p>
+        <p>{body(sharedPage(sharing) ? texts.loading : texts[sharing?.status ?? "ready"])}</p>
       )}
     </div>
   );
 }
 
 const panelOf = (el: Element) => el.closest(".panel-body");
+
+/** A notice can wrap below the button at the bottom of a phone's sheet. Leave readers who moved on alone. */
+function revealPageNotice(row: HTMLDivElement | null) {
+  const panel = row && panelOf(row);
+  if (!panel) return;
+  const { top, bottom } = row.getBoundingClientRect();
+  const view = panel.getBoundingClientRect();
+  if (top >= view.top && top < view.bottom && bottom > view.bottom)
+    panel.scrollTop += bottom - view.bottom;
+}
 
 /** How far under the top of the panel something is now. */
 const belowTop = (el: Element) =>
@@ -1466,7 +1558,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   const { known, retry } = useLiveTrips(found, transitRequestedAt);
   const live = found && (known.get(found) ?? asFound(found, transitRequestedAt));
   const selected = live?.trip;
-  const countryAt = useCountryAt(true);
+  const fareOf = useFares(itineraries);
   const jump = useSharingJump();
   // (in the order of the search: a delay doesn't move them)
   const order = rentals ? [...itineraries.entries()] : transitOrder(state);
@@ -1476,7 +1568,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       list,
       selectedRoute,
       transitTime.arriveBy ? transitTime.time : undefined,
-      countryAt,
+      fareOf,
     );
   const sharing = !rentals && state.sharing;
   const [others, shared] = sharing
@@ -1496,8 +1588,8 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   // (of the first list: what comes later with shared vehicles doesn't take the note away)
   const modesMissing =
     !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
-  const list = { current, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
-  const fare = selected ? itineraryFare(selected, countryAt) : undefined;
+  const list = { current, fareOf, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
+  const fare = selected && fareOf(selected);
   // Below the list the trip is in: a list that comes later is under them.
   const theirs = !!sharing && !!found && usesSharing(found);
   const own = lists[theirs ? 1 : 0];
@@ -1521,7 +1613,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           </p>
         ) : null}
         {live ? <LiveStatus found={found} live={live} retry={retry} /> : null}
-        <ItineraryDetails key={selected.id} itinerary={selected} found={found} />
+        <ItineraryDetails key={selected.id} itinerary={selected} fare={fare} found={found} />
       </div>
     ) : null;
   return (

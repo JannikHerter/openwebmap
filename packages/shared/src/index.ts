@@ -127,6 +127,7 @@ export interface TrafficEvent {
    * (or penalizes), in driving direction, as an encoded polyline (precision 6) of the road
    * network's own shape. `geometry` is the publisher's line, metres off that road and often as
    * near to an open one beside it (a parallel carriageway, the motorway beside a closed ramp).
+   * A road closed both ways has a stretch for each, `geometry` runs in only one of them.
    * Only in full answers, and missing where the closure isn't placed.
    */
   closedRoads?: string[];
@@ -586,12 +587,17 @@ export interface SignChecks {
 /** What a person said about a sign. "right": its limit holds there, for every car at all times. */
 export type SignAnswer = "right" | "wrong" | "unclear";
 
+/** What hangs below a sign. "limits": the hours or vehicles it is for, so it isn't for every car. */
+export type SignBelow = "nothing" | "limits" | "other";
+
 /** An answer, with what it was about: a later list may have another sign on that road (`sameSign`). */
 export interface SignAnswered
   extends Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat" | "heading"> {
   answer: SignAnswer;
   /** What the person went by: the sign in its photo, or because they know the place. */
   by: "photo" | "place";
+  /** What the person saw below the sign, if they said. */
+  below?: SignBelow;
   on: string;
 }
 
@@ -1029,8 +1035,14 @@ export interface WeatherMapResponse {
   colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
 }
 
+/** One result per requested point, in order. Only `covered` confirms a current, complete feed. */
+export type WarningCoverage = "covered" | WarningGap["why"];
+
 export interface WarningsResponse {
+  /** Absent on older servers. An empty warning list alone says nothing about coverage. */
+  coverage?: WarningCoverage[];
   warnings: WeatherWarning[];
+  /** Last DWD fetch only. */
   fetched?: string;
 }
 

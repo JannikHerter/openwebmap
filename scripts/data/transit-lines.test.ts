@@ -3,36 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { buildTransitLines } from "./build-transit-lines.ts";
-import { type Chain, orientChains } from "./transit-lines.ts";
+import { chainDirections } from "./transit-lines.ts";
 
 it("keeps the first traversal's direction at a cycle, a closed way and a competing branch", () => {
   const a = 5_000_000_000;
   const b = a + 1;
   const c = a + 2;
   const d = a + 2 ** 32; // different nodes even when their low 32 bits match
-  const chain = (from: number, to: number, lines: number[]): Chain => ({
-    from,
-    to,
-    lines,
-    coords: [from, 0, to, 0],
-  });
-  const chains = [
-    chain(a, b, [1, 2]),
-    chain(c, b, [2]),
-    chain(a, c, [1, 2]),
-    chain(b, b, [2]),
-    chain(b, d, [3]),
-    chain(c, d, [2, 3]),
-  ];
-  orientChains(chains);
-  expect(chains).toEqual([
-    chain(a, b, [1, 2]),
-    chain(b, c, [2]),
-    chain(c, a, [1, 2]),
-    chain(b, b, [2]),
-    chain(b, d, [3]),
-    chain(d, c, [2, 3]), // c → a was visited before b → c
-  ]);
+  const ends = new Float64Array([a, b, c, b, a, c, b, b, b, d, c, d]);
+  const lines = [[1, 2], [2], [1, 2], [2], [3], [2, 3]];
+  // c → a was visited before b → c.
+  expect([...chainDirections(ends, (i) => lines[i] as number[])]).toEqual([0, 1, 1, 0, 0, 1]);
 });
 
 it("emits the same ordered features when ways carry several modes and masters follow routes", async () => {
@@ -57,6 +38,10 @@ it("emits the same ordered features when ways carry several modes and masters fo
         `r6 Ttype=route,route=ferry,name=Boåt Mw${z}@route_variant`,
         "r7 Ttype=route_master,name=Tram%20%Line Mr1@,r2@",
         `r8 Ttype=route,route=tram,ref=T2,colour=red,name=Elsewhere Mw${x}@platform`,
+        // A branch carrying another line at node 21 must leave the trunk intact.
+        "r9 Ttype=route,route=bus,ref=43 Mw10@,w11@",
+        "r10 Ttype=route,route=bus,ref=44 Mw10@,w11@",
+        "r11 Ttype=route,route=bus,ref=45 Mw12@",
       ].join("\r\n"),
     );
     // Middle way first. Both neighbours face backwards and disagree on the coordinates
@@ -68,6 +53,9 @@ it("emits the same ordered features when ways carry several modes and masters fo
         `w${y} Nn11294967297x4y50,n99xy,n7000000003x3.1y50`,
         `w${z} Nn7000000002x2.1y50,n7000000001x-0.0000005y0.0000005`,
         "w99 Nn12xy,n13x4y50",
+        "w10 Nn20x0y0,n21x1y0",
+        "w11 Nn21x1y0,n22x2y0",
+        "w12 Nn21x1y0,n29x9y0",
       ].join("\n"),
     );
     await writeFile(
@@ -105,6 +93,23 @@ it("emits the same ordered features when ways carry several modes and masters fo
         }),
         feature(10, [[3.1, 50], d], { ...tram, o: 0.5, n: 2, name: "Tram Line" }),
         feature(12, [d, [3.1, 50]], { g: "bus", refs: "42", n: 1 }),
+        feature(
+          12,
+          [
+            [0, 0],
+            [1, 0],
+            [2, 0],
+          ],
+          { g: "bus", refs: "43 · 44", n: 2 },
+        ),
+        feature(
+          12,
+          [
+            [1, 0],
+            [9, 0],
+          ],
+          { g: "bus", refs: "45", n: 1 },
+        ),
         feature(8, [[2.1, 50], a], { g: "ferry", refs: "Boåt", n: 1 }),
         "",
       ].join("\n"),

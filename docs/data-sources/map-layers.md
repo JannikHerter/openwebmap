@@ -86,7 +86,7 @@ its main checkout. The container needs no project dependencies.
 source scripts/data/regions.sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
   -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
-  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BOXES"
 ```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
@@ -244,9 +244,10 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   steps with names (air quality), or a band of colours between two words (rain).
 
 A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
-map (`LayerStack`, once in `App.tsx`), so cards never cover each other. Something of another
-shape goes in with `InLayerStack` (the radar's time bar, the card of a place opened beside the
-directions).
+map (`LayerStack`, once in `App.tsx`), so cards never cover each other. On phones, once Directions
+has two stops, the map style's keys start folded without changing the saved choice. When only
+buttons remain, they sit at the top, clear of the trip pins. Something of another shape goes in
+with `InLayerStack` (the radar's time bar, the card of a place opened beside the directions).
 
 **A layer of tiles** gets its state from `useDrawnState(map, { source, layers, from })`
 (`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it

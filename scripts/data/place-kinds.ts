@@ -63,7 +63,7 @@ function shownName(name: string, lang: string): string {
 }
 
 /** Our words of a kind by language, the name to show apart: "en !Pharmacy|drugstore; tr …". */
-function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
+export function ownWords(id: string): Map<string, { show?: string; words: string[] }> {
   const out = new Map<string, { show?: string; words: string[] }>();
   for (const part of (WORDS[id] ?? "").split(";")) {
     const text = part.replace(/\s+/g, " ").trim();
@@ -105,8 +105,16 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
       names: {},
     })),
   ];
-  // of two kinds with the same word in a language, the first gets it
+  // of two kinds with the same word in a language, the first gets it, but one we list for a kind before one
+  // that has it from the schema: "stazione" is the train station, not only an alias of the bus station
   const taken = new Map<string, string>();
+  const ours = new Map<string, string>();
+  for (const { id } of rows)
+    for (const [lang, { words }] of ownWords(id))
+      for (const word of words) {
+        const key = `${lang} ${normalize(word)}`;
+        if (!ours.has(key)) ours.set(key, id);
+      }
   for (const row of rows) {
     const own = ownWords(row.id);
     const presetIds = [row.id, ...(row.tags ?? []).map((t) => t.replace(":", "="))].flatMap(
@@ -124,7 +132,8 @@ export function buildTable(read: (path: string) => unknown): KindRow[] {
         // the name to show stays, whatever else it means
         const shown = words.size === 0;
         if (key.length < 2 || words.has(key)) continue;
-        if (!shown && (NEVER_KINDS.has(key) || taken.has(`${lang} ${key}`))) continue;
+        const owner = taken.get(`${lang} ${key}`) ?? ours.get(`${lang} ${key}`) ?? row.id;
+        if (!shown && (NEVER_KINDS.has(key) || owner !== row.id)) continue;
         words.set(key, shown ? shownName(word, lang) : word);
         if (!taken.has(`${lang} ${key}`)) taken.set(`${lang} ${key}`, row.id);
       }
@@ -182,20 +191,21 @@ const MIN_LETTERS = 4;
 
 /**
  * The words for the ranking (kinds.rs; Kinds.kt picks the same ones from its table), a line a kind with
- * its tags first: whatever the language, so without the towns' names.
+ * its tags first: whatever the language, so without the towns' names (but `RANKING_WORDS`).
  */
 export function searchWords({ alsoNames, kinds }: KindTable): string {
   const names = new Set(alsoNames.map(normalize));
-  const rows = kinds.map(({ id, tags = [], names }) => ({
+  const rows = kinds.map(({ id, tags = [], names: words }) => ({
     tags: [id, ...tags.map((tag) => tag.replace(":", "=")), ...(ALSO_TAGGED[id]?.split(" ") ?? [])],
-    words: Object.values(names).join("|"),
-  }));
-  return [...rows, ...RANKING_WORDS]
-    .map(({ tags, words }) => {
-      const kept = wordList(words).filter((word) => {
+    words: Object.values(words)
+      .flatMap(wordList)
+      .filter((word) => {
         const key = normalize(word);
         return [...key].length >= MIN_LETTERS && !names.has(key);
-      });
+      }),
+  }));
+  return [...rows, ...RANKING_WORDS.map((row) => ({ ...row, words: wordList(row.words) }))]
+    .map(({ tags, words: kept }) => {
       // (with their accents: the search folds them its own way, and not the Arabic ones)
       const lower = new Set(kept.map((word) => word.toLowerCase().normalize("NFC")));
       return lower.size ? `${[...new Set(tags)].join(",")}\t${[...lower].join("|")}\n` : "";

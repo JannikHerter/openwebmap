@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
@@ -219,21 +220,27 @@ class NavigationSessionTest {
         /** A long closure the router only avoids where it can. */
         penalized: Boolean = false,
         endsAt: String? = null,
+        /** Placed on the road and closed both ways, with the line drawn against the route. */
+        against: Boolean = false,
     ): JsonObject {
         val recorded = fixtureJson("traffic/event-autobahn-closure.json")
         val from = cum.indexOfFirst { it >= fromM }
         val to = cum.indexOfFirst { it >= toM }
+        val road = route.shape.subList(from, to + 1)
         val properties = recorded.getValue("properties").jsonObject + mapOf(
             "id" to JsonPrimitive(id),
             "kind" to JsonPrimitive(kind),
             "title" to JsonPrimitive(title),
             "blocking" to JsonPrimitive(blocking),
             "penalized" to JsonPrimitive(penalized),
-        ) + listOfNotNull(endsAt?.let { "endsAt" to JsonPrimitive(it) })
+        ) + listOfNotNull(
+            endsAt?.let { "endsAt" to JsonPrimitive(it) },
+            if (against) "closedRoads" to JsonArray(listOf(road, road.reversed()).map { JsonPrimitive(encodePolyline(it, 6)) }) else null,
+        )
         val geometry = buildJsonObject {
             put("type", "LineString")
             putJsonArray("coordinates") {
-                for (p in route.shape.subList(from, to + 1)) addJsonArray { add(p.lon); add(p.lat) }
+                for (p in if (against) road.reversed() else road) addJsonArray { add(p.lon); add(p.lat) }
             }
         }
         return JsonObject(recorded + mapOf("id" to JsonPrimitive(id), "properties" to JsonObject(properties), "geometry" to geometry))
@@ -875,6 +882,36 @@ class NavigationSessionTest {
         session.onFix(fix(onRoute(cum[83] - 300)))
         assertEquals("In 300 metres, bear left toward Zoobrücke.", voice.texts.last())
         assertEquals(2, voice.texts.size)
+    }
+
+    @Test
+    fun `a tunnel trace after the last fix lets the map ride to the exit without advancing guidance`() = navTest {
+        val entry = cum.indexOfFirst { it > 500 }
+        val bend = cum.indexOfFirst { it > 600 }
+        val exit = cum.indexOfFirst { it > 900 }
+        http.on("/api/route/trace_attributes") { request ->
+            if ("edge.tunnel" !in request.body!!) return@on null
+            ok("""{"shape":${request.json["encoded_polyline"]},"edges":[
+                {"begin_shape_index":$entry,"end_shape_index":$bend,"tunnel":true,"speed_limit":36},
+                {"begin_shape_index":$bend,"end_shape_index":$exit,"tunnel":true}]}""")
+        }
+        session.start(route, trip, RouteOptions())
+        val last = fix(onRoute(cum[entry] - 10)).copy(speedMps = 20.0)
+        session.onFix(last)
+        val before = state.progress
+        assertNull(state.tunnelRide)
+        advance(60_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals(before, state.progress)
+        assertEquals(TunnelRide(cum[exit], 10.0), state.tunnelRide)
+        session.onFix(last.copy(speedMps = null))
+        assertEquals(10.0, state.tunnelRide?.speedMps)
+        session.onFix(fix(onRoute(cum[bend] + 10)).copy(speedMps = 5.0))
+        assertEquals(TunnelRide(cum[exit], 5.0), state.tunnelRide)
+        session.onFix(last.copy(speedMps = 0.0))
+        assertNull(state.tunnelRide)
+        session.onFix(fix(onRoute(cum[exit] + 50)))
+        assertNull(state.tunnelRide)
     }
 
     // ---- what the route says about itself ----
@@ -2026,6 +2063,31 @@ class NavigationSessionTest {
     }
 
     @Test
+    fun `a road closing ahead is told and gone round when its line runs against the drive`() = navTest {
+        val closedAt = cum.first { it >= 5_000.0 }
+        val at = closedAt - 1_500
+        routerOffers(otherWay(fromM = at, timeS = 1_500.0), restS = 1_100.0)
+        session.start(route, trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(at)))
+        driveOn(60_000)
+        assertNull(state.ahead)
+
+        // the reports are looked up every two minutes …
+        reports = listOf(report("closed", "closure", fromM = 5_000.0, toM = 5_300.0, blocking = true, title = "L 100 gesperrt", against = true))
+        driveOn(70_000)
+        assertEquals("closed", state.ahead?.event?.id)
+        assertEquals(1_500.0, state.ahead!!.aheadM, 5.0)
+        assertEquals("Traffic report ahead in 1.5 kilometres: L 100 gesperrt.", voice.said.last().text)
+
+        // … and another way every three
+        driveOn(50_000)
+        assertSameLine(otherWayShape(fromM = at), state.route.shape)
+        assertEquals(NavNotice.ClosedAhead, state.notice)
+        assertEquals("The road ahead is closed. Taking another route.", voice.said.last().text)
+    }
+
+    @Test
     fun `a closure ahead is gone round also close to the destination`() = navTest {
         reports = listOf(report("closed", "closure", fromM = totalM - 2_000, toM = totalM - 1_800, blocking = true))
         // the way round starts where the car is
@@ -2296,18 +2358,43 @@ class NavigationSessionTest {
     private fun street(m: Double) = LngLat(6.95 + m / 70_120, 50.943)
 
     /** To the bakery and back home the same way, to a door 10 m west of where the car is parked. */
-    private fun startOutAndBack(nav: Nav) {
+    private fun startOutAndBack(nav: Nav, bakeryM: Double = 1500.0) {
         fun maneuver(type: Int, at: Int, to: Int, lengthM: Double, stop: Int? = null) =
             Maneuver(type, "Maneuver $type", stop, lengthM = lengthM, timeS = lengthM / 14, beginShapeIndex = at, endShapeIndex = to)
         val outAndBack = route.copy(
-            shape = listOf(street(0.0), street(1500.0), street(-10.0)),
-            maneuvers = listOf(maneuver(1, 0, 1, 1500.0), maneuver(4, 1, 1, 0.0, stop = 1), maneuver(1, 1, 2, 1510.0), maneuver(4, 2, 2, 0.0)),
-            lengthM = 3010.0,
+            shape = listOf(street(0.0), street(bakeryM), street(-10.0)),
+            maneuvers = listOf(maneuver(1, 0, 1, bakeryM), maneuver(4, 1, 1, 0.0, stop = 1), maneuver(1, 1, 2, bakeryM + 10), maneuver(4, 2, 2, 0.0)),
+            lengthM = 2 * bakeryM + 10,
             timeS = 215.0,
         )
         val home = Place(id = "N1", name = "Home", lngLat = street(0.0))
-        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(1500.0))
+        val bakery = Place(id = "N8", name = "Bäckerei", lngLat = street(bakeryM))
         nav.session.start(outAndBack, listOf(home, bakery, home.copy(lngLat = street(-10.0))), RouteOptions())
+    }
+
+    @Test
+    fun `a stop reached before losing GPS stays behind on the next reroute`() = navTest {
+        startOutAndBack(this)
+        for (m in listOf(0.0, 500.0, 1000.0, 1450.0, 1500.0)) session.onFix(fix(street(m)))
+        val reached = "Stop reached: Bäckerei"
+        assertEquals(1, voice.texts.count { it == reached })
+        advance(20_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        val home = street(-10.0)
+        val detour = listOf(60, 70, 80).map { street(1400.0).copy(lat = 50.943 + it / 111_195.0) }
+        val shape = JsonPrimitive(encodePolyline(listOf(detour.last(), home), 6))
+        http.on("/api/route/route") {
+            ok("""{"trip":{"summary":{"length":1.41,"time":100},"legs":[{"shape":$shape}]}}""")
+        }
+        for (point in detour) session.onFix(fix(point))
+        settle()
+        assertNull(state.gps)
+        val asked = locations(routeRequests().single())
+        assertEquals(2, asked.size)
+        assertSamePlace(detour.last(), asked.first())
+        assertSamePlace(home, asked.last())
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(listOf(reached, "Recalculating…"), voice.texts.filter { it == reached || it == "Recalculating…" })
     }
 
     @Test
@@ -2326,6 +2413,26 @@ class NavigationSessionTest {
         startOutAndBack(this)
         for (m in listOf(800.0, 770.0, 740.0)) session.onFix(fix(street(m), accuracyM = 8.0))
         assertEquals(750.0, state.progress!!.remainingM, 5.0)
+    }
+
+    @Test
+    fun `a stop visited without a position counts once the car drives back`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        for (m in listOf(0.0, 20.0, 40.0, 9000.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        // it may still be on the way out (`street` is some 10 m off after so many kilometres)
+        assertEquals(15_010.0, state.progress!!.remainingM, 20.0)
+        assertEquals(emptyList<String>(), voice.texts.filter { it.startsWith("Stop reached") })
+        for (m in listOf(8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(8970.0, state.progress!!.remainingM, 20.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+    }
+
+    @Test
+    fun `with few positions the car goes on from the stop it was at`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        for (m in listOf(9800.0, 9820.0, 12_000.0, 11_700.0, 11_680.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        assertEquals(11_690.0, state.progress!!.remainingM, 20.0)
+        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
     }
 
     @Test

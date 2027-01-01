@@ -142,10 +142,8 @@ fn draw(
             Ok(done)
         })?;
         for (number, data) in done.into_iter().flatten() {
-            let key = (Section::Tiles, number);
             drawn.tiles += 1;
-            drawn.changed += (store.kv.get(key)?.as_deref().unwrap_or(&[]) != data) as usize;
-            store.kv.put(key, data)?;
+            drawn.changed += usize::from(store.kv.put((Section::Tiles, number), data)?);
         }
         store.kv.relieve(memory)?;
         // a continent takes hours

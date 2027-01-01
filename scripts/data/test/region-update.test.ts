@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NORMAL_PRIORITY } from "./build-stubs.ts";
 
 // a whole update is some fifty processes
 vi.setConfig({ testTimeout: 180_000 });
@@ -175,7 +176,7 @@ if [[ $1 == tiles-check ]]; then
   [[ $BROKEN != room ]]; exit
 fi
 [[ -s $SHIELDS_BUNDLE ]] || exit 1
-echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
+echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX islands=$REGION_ISLANDS." >>"${root}/log"
 echo "converter $TILES_IMAGE" >>"${root}/log"
 echo "goes on from $(cat "$TILES_OUT/basemap.slim.pmtiles.part" 2>/dev/null)" >>"${root}/log"
 [[ $BROKEN != tiles ]] || { echo half >"$TILES_OUT/basemap.slim.pmtiles.part"; exit 1; }
@@ -196,6 +197,7 @@ if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
 else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   );
   script("scripts/data/build-offline.sh", `${LOG}\necho "$OFFLINE_SEARCH" >"${root}/search-files"`);
+  script("bin/nice", NORMAL_PRIORITY);
   // every service runs; what is restarted goes to the log
   script(
     "bin/docker",
@@ -312,6 +314,24 @@ it("changes nothing while the web app can't show the new map", async () => {
   expect(r.out).not.toContain("can't show");
 });
 
+it("makes the maps with the islands of the generation, not with today's", async () => {
+  publish(GENERATION, {}, ["layers"]);
+  const about = join(root, "web", GENERATION, "generation.json");
+  const release = JSON.parse(readFileSync(about, "utf8"));
+  const madeWith = async (more: object) => {
+    writeFileSync(about, JSON.stringify({ ...release, countries: "pt", ...more }));
+    writeFileSync(join(root, "log"), "");
+    rmSync(data("jobs"), { recursive: true, force: true });
+    const r = await run(["wait", "layers", "basemap"], { GENERATION });
+    expect(r.code, r.out).toBe(0);
+    return /^tiles .* islands=(.*)\.$/m.exec(log())?.[1];
+  };
+  // from before the islands came
+  expect(await madeWith({})).toBe("");
+  // (the same generation's stage without them isn't taken for one with them)
+  expect(await madeWith({ islands: "-17.3,30.0,-15.8,33.2" })).toBe("-17.3,30.0,-15.8,33.2");
+});
+
 it("goes back to the previous index when the new one fails, and stops there", async () => {
   publish();
   const r = await run([], { GENERATION, BROKEN: "search" });
@@ -415,12 +435,15 @@ it("goes back to the previous graph, also after a cut, and forward again", async
 
 it("begins a new update after going back, once the left one is forgotten", async () => {
   publish();
-  await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "" });
-  expect((await run(["graph-back"], { GENERATION })).code).toBe(0);
+  const back = await run(["wait", "graph", "graph-back"], { GENERATION });
+  expect(back.code, back.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   rmSync(data("jobs/region-update/current"));
-  await run([], { RERUNS: "0" });
+  // Dispatch a fresh run, but stop before a graph swap can clear the rollback marker.
+  const started = await run([], { DISK_MARGIN_GB: "1000000" });
   expect(log()).toContain("dispatch");
-  // another release than the one they left isn't refused either
+  expect(started.out).toContain("not enough disk for the search download");
+  // A different named release is allowed with that same marker.
   const next = "data-20270123-1200";
   publish(next);
   const taken = await run([], { GENERATION: next });
@@ -691,6 +714,13 @@ it("takes a release of the search index alone, and goes back, without touching t
     expect(fewer.out).toContain("other countries than this generation: ge");
     expect(filesOf()).toBe("none");
   }
+  // nor one of the same countries with islands that this generation doesn't have, or the other way round
+  const islands = [[-17.3, 30, -15.8, 33.2]];
+  writeFileSync(data("tiles/region.json"), JSON.stringify({ countries: ["be", "lu"], islands }));
+  const without = await run(["offline"]);
+  expect(without.code).not.toBe(0);
+  expect(without.out).toContain("other islands than this generation");
+  expect(filesOf()).toBe("none");
   expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
 });
 

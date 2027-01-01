@@ -1,11 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import {
-  evaluateOpeningHours,
-  evaluateOpenStates,
-  type OpenState,
-  placeHours,
-  withoutHolidays,
-} from "./openingHours.ts";
+import { evaluateOpeningHours, evaluateOpenStates, placeHours, placeNow } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -20,10 +14,10 @@ async function state(lngLat: [number, number], at: string, region = {}) {
   return states.get("x")?.state;
 }
 
-it("hands out final answers only while the parser loads, never a guess for seasonal hours", async () => {
+it("says when the answers have to wait for a download", async () => {
   vi.resetModules();
   const { evaluateOpenStates: evaluate } = await import("./openingHours.ts");
-  const snapshots: Map<string, OpenState>[] = [];
+  const pending = vi.fn();
   const at = new Date("2027-04-27T15:59:59Z"); // 17:59:59 in Cologne
   const items = [
     { id: "cafe", value: "Mo-Su 09:00-18:00", lngLat: cologne },
@@ -33,22 +27,26 @@ it("hands out final answers only while the parser loads, never a guess for seaso
     { id: "season", value: "Mo-Su 09:00-18:00; Apr-Oct Mo-Su 09:00-20:00", lngLat: cologne },
     { id: "christmas", value: "Mo-Su 09:00-18:00; Dec 24 off", lngLat: cologne },
   ];
-  const pending = evaluate(items, at, (known) => snapshots.push(known));
-  expect(snapshots.map((s) => [...s.keys()])).toEqual([["cafe", "closed"]]);
-  const complete = await pending;
-  // the parser is there now: straight to the complete answer
-  expect(await evaluate(items, at, (known) => snapshots.push(known))).toEqual(complete);
-  expect(snapshots).toEqual([
-    new Map([
-      ["cafe", complete.get("cafe")],
-      ["closed", { state: "closed" }],
-    ]),
-  ]);
-  expect(complete.get("cafe")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 18) });
+  const local = new Date(2027, 3, 27, 17, 59, 59);
+  const complete = await evaluate(items, at, pending);
+  expect(pending).toHaveBeenCalledTimes(1);
+  // it is there now
+  expect(await evaluate(items, at, pending)).toEqual(complete);
+  expect(pending).toHaveBeenCalledTimes(1);
+  expect(complete.get("closed")).toEqual({ state: "closed", at: local });
+  expect(complete.get("cafe")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 18),
+  });
   expect(complete.get("shop")).toEqual(complete.get("cafe"));
   expect(complete.get("winter")?.state).toBe("closed");
-  expect(complete.get("season")).toEqual({ state: "open", nextChange: new Date(2027, 3, 27, 20) });
-}, 60_000);
+  expect(complete.get("season")).toEqual({
+    state: "open",
+    at: local,
+    nextChange: new Date(2027, 3, 27, 20),
+  });
+});
 
 describe("opening hours on public holidays", () => {
   it("uses the holidays of the country the place is in", async () => {
@@ -84,7 +82,7 @@ describe("opening hours on the place's clock", () => {
         [{ id: "zoo", value, lngLat: berlin }],
         new Date(`${at}+01:00`),
       );
-      expect(states.get("zoo")).toEqual({ state, nextChange: new Date(next) });
+      expect(states.get("zoo")).toEqual({ state, at: new Date(at), nextChange: new Date(next) });
     }
   });
 
@@ -135,6 +133,7 @@ describe("nights past midnight", () => {
       );
       expect(states.get("bar"), `${value} ${at}`).toEqual({
         state,
+        at: new Date(at),
         ...(next ? { nextChange: new Date(next) } : {}),
       });
     }
@@ -154,7 +153,6 @@ describe("nights past midnight", () => {
       vi.setSystemTime(new Date("2027-01-06T00:30+01:00"));
       const closed = await evaluateOpeningHours(`${tuesdayOff} "Ruhetag"`, cologne);
       expect(closed).toMatchObject({ state: "closed", nextChange: new Date("2027-01-06T18:00") });
-      expect(closed?.comment).toBeUndefined();
     } finally {
       vi.useRealTimers();
     }
@@ -195,7 +193,6 @@ describe("the week the clocks change", () => {
     // Friday before the end of summer time (Sunday 25 October 2026)
     vi.setSystemTime(new Date("2026-10-23T10:00:00+02:00"));
     try {
-      // not a simple value (PH): the library's path
       const info = await evaluateOpeningHours("Mo-Su 09:00-17:00; PH off", [6.95, 50.94]);
       const labels = info?.week.map((d) => d.label) ?? [];
       expect(new Set(labels).size).toBe(7);
@@ -203,6 +200,19 @@ describe("the week the clocks change", () => {
     } finally {
       vi.useRealTimers();
       vi.unstubAllEnvs();
+    }
+  });
+
+  it("shows a time that doesn't exist today, on the day the clocks change", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2027-03-28T13:00:00+02:00"));
+    try {
+      const info = await evaluateOpeningHours("Mo 02:00-03:00", [13.405, 52.52]);
+      expect(info?.week.flatMap((d) => (d.ranges === "–" ? [] : [d.ranges]))).toEqual([
+        "2:00 AM–3:00 AM",
+      ]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 
@@ -226,7 +236,7 @@ describe("the week the clocks change", () => {
   });
 });
 
-describe("opening hours where the library knows no holidays", () => {
+describe("opening hours where no holidays are known", () => {
   it("reads the rest of the value", async () => {
     const at = "2027-04-27T12:00:00+02:00";
     const london: [number, number] = [-0.1276, 51.5072];
@@ -234,13 +244,22 @@ describe("opening hours where the library knows no holidays", () => {
     // at sea, or without the borders: no country
     expect(await state([4, 56], at)).toBe("open");
   });
-  it.each([
-    ["Mo-Fr 08:00-18:00; PH off", "Mo-Fr 08:00-18:00"],
-    ["Mo-Sa,PH 09:00-20:00", "Mo-Sa 09:00-20:00"],
-    ["Mo-Su,PH,SH 10:00-18:00", "Mo-Su 10:00-18:00"],
-    ["PH,Su off; Mo-Sa 10:00-14:00", "Su off; Mo-Sa 10:00-14:00"],
-    ["Mo-Sa 09:00-20:00, PH off", "Mo-Sa 09:00-20:00"],
-    ["Mo-Fr 10:00-18:00; SH Mo-Fr 09:00-20:00; Su off", "Mo-Fr 10:00-18:00; Su off"],
-    ["Mo-Fr 10:00-18:00", "Mo-Fr 10:00-18:00"],
-  ])("%s", (value, rest) => expect(withoutHolidays(value)).toBe(rest));
+});
+
+it("knows the clock of a place to the second, also around the change to summer time", () => {
+  // (Lord Howe Island moves it by half an hour, Nepal is 5:45 ahead)
+  const zones = ["Europe/Berlin", "Atlantic/Azores", "Australia/Lord_Howe", "Asia/Kathmandu"];
+  for (const timeZone of zones) {
+    const format = new Intl.DateTimeFormat("sv-SE", {
+      timeZone,
+      dateStyle: "short",
+      timeStyle: "medium",
+    });
+    const at: number[] = [];
+    for (const day of ["2027-03-28", "2027-04-04", "2027-10-31", "2027-10-03", "2027-07-01"])
+      for (let s = -36_000; s < 36_000; s += 451) at.push(Date.parse(day) + s * 1000);
+    // ("2027-03-28 03:00:07", read as a local time)
+    const clock = (t: number) => new Date(format.format(t).replace(" ", "T")).getTime();
+    expect(at.map((t) => placeNow(t, timeZone).getTime())).toEqual(at.map(clock));
+  }
 });

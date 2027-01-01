@@ -45,6 +45,7 @@ import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TunnelEdge
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.text.latinText
 import org.openwebmap.app.core.text.AppStrings
@@ -170,6 +171,8 @@ data class Progress(
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
+    /** Along the route since the start of the previous turn, excluding the departure. */
+    val sinceTurnM: Double = Double.POSITIVE_INFINITY,
 ) {
     val onRoute: Boolean get() = snap.distanceM <= OFF_ROUTE_M
 }
@@ -214,6 +217,25 @@ data class Simulation(
     val speedup: Double = 4.0,
 )
 
+/** Drawing only. Never count an estimated position towards turns, reroutes or arrival. */
+data class TunnelRide(val exitM: Double, val speedMps: Double)
+
+/** The last position can be just short of the portal. Follow only connected
+ * edges at the entry speed capped by the lowest limit ahead (web: ride.ts). */
+internal fun tunnelRide(edges: List<TunnelEdge>, alongM: Double, speedMps: Double?): TunnelRide? {
+    if (speedMps != null && speedMps < 2) return null
+    var exitM = alongM
+    var speed = speedMps ?: Double.POSITIVE_INFINITY
+    for (edge in edges) {
+        if (edge.toM <= exitM) continue
+        val gap = if (exitM == alongM) max(15.0, 2 * (speedMps ?: 0.0)) else 1.0
+        if (edge.fromM > exitM + gap) break
+        exitM = edge.toM
+        if (edge.kph != null) speed = min(speed, edge.kph / 3.6)
+    }
+    return if (exitM > alongM && speed.isFinite()) TunnelRide(exitM, speed) else null
+}
+
 data class NavState(
     val route: Route,
     val waypoints: List<Place>,
@@ -227,6 +249,7 @@ data class NavState(
     val voiceMode: VoiceMode = VoiceMode.FULL,
     /** The limit at the current position, as soon as its part of the route is known. */
     val speedLimit: SpeedLimit? = null,
+    val tunnels: List<TunnelEdge> = emptyList(),
     /**
      * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
      * `LANES_SHOWN_M` of it, while following the route; web: Navigation.tsx `lanes`).
@@ -281,6 +304,13 @@ data class NavState(
         get() = route.mode.motorised && !arrived && status == RouteStatus.READY && gps == null &&
             progress?.onRoute == true && fix?.speedMps?.let { it in 0.0..0.5 } == true
 
+    val tunnelRide: TunnelRide?
+        get() {
+            if (simulated || arrived || status != RouteStatus.READY || (gps != null && gps != GpsProblem.WAITING)) return null
+            if (progress?.onRoute != true || fix == null || (fix.accuracyM ?: 0.0) >= OFF_ROUTE_M) return null
+            return tunnelRide(tunnels, progress.snap.alongM, fix.speedMps)
+        }
+
     val turnShown: TurnShown
         get() = when {
             arrived || status != RouteStatus.READY || progress?.next == null -> TurnShown.NONE
@@ -313,7 +343,7 @@ data class NavState(
         }
 }
 
-private fun Route.destinationGapM(destination: Place?): Double? {
+internal fun Route.destinationGapM(destination: Place?): Double? {
     val end = shape.lastOrNull() ?: return null
     return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
 }
@@ -580,14 +610,14 @@ class NavigationSession(
         routeJob = if (!route.mode.motorised) null else scope.launch {
             launch {
                 try {
-                    router.speedLimits(route) { limits ->
+                    router.speedLimits(route) { limits, tunnels ->
                         val s = _state.value ?: return@speedLimits
                         if (s.route !== route) return@speedLimits
                         speedLimits = limits
                         // The fix may have come first. Use its snap without counting it again
                         // towards a reroute or repeating a spoken instruction.
                         val limit = s.limitAt(s.progress)
-                        if (limit?.known == true && limit != s.speedLimit) _state.value = s.copy(speedLimit = limit)
+                        _state.value = s.copy(speedLimit = limit?.takeIf { it.known } ?: s.speedLimit, tunnels = tunnels)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -917,9 +947,9 @@ class NavigationSession(
         val first = if (last == null) firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM ?: 0.0, deg) else null
         // (the direction decides only near a stop, where the route may turn back, and after a gap)
         val snap = first?.snap
-            ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops)
+            ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops, accuracyM = fix.accuracyM ?: 0.0)
             ?: return null
-        if (snap.distanceM <= OFF_ROUTE_M && precise && first?.unsure != true) lastAlong = snap.alongM
+        if (snap.distanceM <= OFF_ROUTE_M && precise && !(first?.unsure ?: snap.unsure)) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
         val nextIndex = maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
         val next = if (nextIndex >= 0) maneuvers[nextIndex] else maneuvers.lastOrNull()
@@ -937,6 +967,8 @@ class NavigationSession(
             remainingM = remainingM,
             remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total),
             bearingDeg = bearingDeg(a, b),
+            sinceTurnM = maneuvers.getOrNull(nextIndex - 1)?.takeIf { it.beginShapeIndex > 0 && it.stop == null }
+                ?.let { cum.getOrNull(it.beginShapeIndex) }?.let { snap.alongM - it } ?: Double.POSITIVE_INFINITY,
         )
     }
 
@@ -1131,6 +1163,7 @@ class NavigationSession(
             progress = null,
             ahead = null,
             speedLimit = null,
+            tunnels = emptyList(),
             lanes = null,
             congestion = emptyList(),
         )

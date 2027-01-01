@@ -42,5 +42,5 @@ export function placeKinds(table: KindTable, lang: string): PlaceKinds {
   const onePerTown = new Set(
     table.kinds.filter((k) => k.onePerTown).map((k) => (k.category ?? k.id) as ListedId),
   );
-  return { words: { phrases, own, alsoNames, onePerTown, maxWords }, kinds };
+  return { words: { language: lang, phrases, own, alsoNames, onePerTown, maxWords }, kinds };
 }

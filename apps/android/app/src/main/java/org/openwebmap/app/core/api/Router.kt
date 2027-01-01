@@ -47,6 +47,7 @@ import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.inClosedArea
 import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.geo.pointAlong
+import org.openwebmap.app.core.geo.trackShape
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.BikeType
 import org.openwebmap.app.core.model.CongestionLevel
@@ -61,6 +62,7 @@ import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TunnelEdge
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
@@ -152,6 +154,7 @@ internal data class VTrip(
     val legs: List<VLeg> = emptyList(),
     val summary: VSummary = VSummary(),
     @kotlinx.serialization.Transient val speedIncomplete: Boolean = false,
+    @Transient val wheelchairEnds: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -335,6 +338,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             // the end of a leg before the last is a stop, not "you have arrived at your
             // destination" (navigation announces stops itself)
             val stop = !lastLeg && arrival
+            if (stop && id == "track") continue // a gap in a trace is not a stop
             // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
             val country = along.lastOrNull { it.country != null && it.start <= m.begin_shape_index }?.country
             val names = m.street_names.orEmpty()
@@ -380,8 +384,9 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         maneuvers = maneuvers,
         lengthM = trip.summary.length * 1000,
         timeS = trip.summary.time,
-        legTimesS = trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
+        legTimesS = if (id == "track") listOf(trip.summary.time) else trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
         speedIncomplete = trip.speedIncomplete,
+        wheelchairEnds = trip.wheelchairEnds,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
@@ -449,19 +454,24 @@ fun climb(heights: List<Double>, thresholdM: Double = 3.0): Pair<Int, Int> {
 }
 
 internal fun toElevation(trip: VTrip): ElevationProfile? {
+    val total = trip.summary.length * 1000
+    if (total <= 0) return null
     val distances = ArrayList<Double>()
     val heights = ArrayList<Double>()
     var offset = 0.0
-    for (leg in trip.legs) {
+    for ((index, leg) in trip.legs.withIndex()) {
         val interval = leg.elevation_interval ?: ELEVATION_INTERVAL_M
         val samples = leg.elevation
         // -500 (or less) = no elevation data for that point
         if (samples.isNullOrEmpty() || samples.any { !(it > -400) }) return null
+        // The last sample is at the stop, often less than a full interval away. The trip
+        // total and the individual leg lengths can round separately.
+        val end = if (index == trip.legs.lastIndex) total else minOf(total, offset + (leg.summary?.length ?: 0.0) * 1000)
         samples.forEachIndexed { i, h ->
-            distances += offset + i * interval
+            distances += if (i == samples.lastIndex) end else minOf(end, offset + i * interval)
             heights += h
         }
-        offset += (leg.summary?.length ?: 0.0) * 1000
+        offset = end
     }
     if (heights.size < 2) return null
     // spikes (a bridge over a valley reads as the valley floor) and noise on flat land would
@@ -682,6 +692,7 @@ internal data class VSpeeds(val current_flow: Double? = null, val no_flow: Doubl
 
 @Serializable
 internal data class VEdge(
+    val tunnel: Boolean? = null,
     val names: List<String>? = null,
     val length: Double? = null,
     val begin_shape_index: Int? = null,
@@ -695,13 +706,20 @@ internal data class VEdge(
 )
 
 @Serializable
-internal data class VCell(val time: Double? = null)
+internal data class VCell(
+    val time: Double? = null,
+    val begin_lon: Double? = null,
+    val begin_lat: Double? = null,
+    val end_lon: Double? = null,
+    val end_lat: Double? = null,
+)
 
 @Serializable
-internal data class VMatrix(val sources_to_targets: List<List<VCell>> = emptyList())
-
-/** At most this many points of an imported track in one request (web: valhalla.ts). */
-private const val MAX_TRACK_POINTS = 1500
+internal data class VMatrix(
+    val sources_to_targets: List<List<VCell>> = emptyList(),
+    val sources: List<LngLat?> = emptyList(),
+    val targets: List<LngLat?> = emptyList(),
+)
 
 @Serializable
 internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
@@ -802,6 +820,27 @@ internal fun congestionSpans(edges: List<VEdge>, shape: List<LngLat>): List<Cong
         .filter { it.coordinates.size >= 2 }
 }
 
+/** Use the matched shape for the portals. Rounded edge lengths can drift by
+ * many metres along a long route. As on the web, reject a match on another road. */
+private fun VTrace.tunnels(points: List<LngLat>, offset: Double): List<TunnelEdge> {
+    val encoded = shape ?: return emptyList()
+    if (edges == null || edges.none { it.tunnel == true }) return emptyList()
+    val matched = runCatching { decodePolyline(encoded, 6) }.getOrNull() ?: return emptyList()
+    val distances = cumulative(matched)
+    val route = cumulative(points)
+    if (matched.indices.any { distanceM(matched[it], pointAlong(points, route, distances[it]).point) > 2 }) return emptyList()
+    return edges.mapNotNull { edge ->
+        if (edge.tunnel != true) return@mapNotNull null
+        val from = distances.getOrNull(edge.begin_shape_index ?: -1) ?: return@mapNotNull null
+        val to = distances.getOrNull(edge.end_shape_index ?: -1) ?: return@mapNotNull null
+        if (to <= from) return@mapNotNull null
+        TunnelEdge(offset + from, offset + to, edge.limitKph())
+    }
+}
+
+private fun VEdge.limitKph(): Int? =
+    (speed_limit as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it < 200 }?.roundToInt()
+
 /** Converts trace_attributes edges into speed-limit spans (metres along the route). */
 internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double): List<SpeedLimitSpan> {
     val spans = ArrayList<SpeedLimitSpan>()
@@ -810,7 +849,7 @@ internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double): List<SpeedLim
         val len = (e.length ?: 0.0) * 1000
         val raw = e.speed_limit as? JsonPrimitive
         val unlimited = raw?.isString == true && raw.content == "unlimited"
-        val kph = raw?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it < 200 }?.roundToInt()
+        val kph = e.limitKph()
         if (unlimited || kph != null) {
             val last = spans.lastOrNull()
             // merge consecutive edges with the same limit
@@ -912,6 +951,30 @@ private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): Backgro
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
 
+/** Only a path right beside the steps. A car's 150 m search could pick a different entrance. */
+private const val STEP_SEARCH_M = 5
+
+/** Radius only adds candidates. Check where each leg really went before dropping the warning. */
+private fun VTrip.reachesSameStops(previous: VTrip, waypoints: List<LngLat>, ends: List<Int>): Boolean {
+    fun same(i: Int, before: LngLat?, after: LngLat?): Boolean {
+        if (before == null || after == null) return false
+        if (i !in ends) return before == after
+        return distanceM(before, after) <= STEP_SEARCH_M && distanceM(waypoints[i], after) <= STEP_SEARCH_M
+    }
+    if (legs.size != waypoints.lastIndex || legs.size != previous.legs.size || tripHasSteps(this)) return false
+    if (summary.length <= 0 || summary.time <= 0) return false
+    return legs.indices.all { i ->
+        val leg = legs[i]
+        val points = leg.points
+        val before = previous.legs[i].points
+        val arrival = leg.maneuvers.lastOrNull()
+        points.size >= 2 && leg.maneuvers.firstOrNull()?.begin_shape_index == 0 &&
+            leg.maneuvers.all { it.type > 0 && it.instruction.isNotEmpty() } &&
+            arrival != null && arrival.type in 4..6 && arrival.begin_shape_index == points.lastIndex &&
+            same(i, before.firstOrNull(), points.first()) && same(i + 1, before.lastOrNull(), points.last())
+    }
+}
+
 /** Valhalla's limit on `exclude_locations` as the web app keeps it. */
 private const val MAX_EXCLUDED = 20
 
@@ -933,6 +996,15 @@ private fun VTrip.plannedLegs(planned: PlannedTime, visits: List<Visit?>): List<
 /** Both of these options would require extra lookups for each departure. */
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
+internal fun laterDepartureTimes(fromMs: Long): List<Long> = listOf(30, 60, 120).map { fromMs + it * 60_000L }
+
+/** Only a failed lookup is worth asking for again. */
+sealed interface DepartureEstimate {
+    data class Duration(val seconds: Double) : DepartureEstimate
+    data object Unavailable : DepartureEstimate
+    data object Failed : DepartureEstimate
+}
+
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
  * destination for an arrival, whatever zone the phone is in.
@@ -951,6 +1023,23 @@ fun closureSpots(geometry: EventGeometry): List<ExcludedSpot> {
     val picks = listOf(0.25, 0.5, 0.75).map { f -> minOf(line.size - 2, Math.floor((line.size - 1) * f).toInt()) }.distinct()
     return picks.map { i ->
         ExcludedSpot(line[i].lon, line[i].lat, Math.round(bearingDeg(line[i], line[i + 1])).toInt().mod(360), headingTolerance = 45)
+    }
+}
+
+/**
+ * The same on the closed roads where they are known: the published line can be on the other
+ * carriageway or drawn in reverse.
+ */
+internal fun closureSpots(event: TrafficEvent): List<ExcludedSpot> {
+    if (event.closedRoads.isEmpty()) return closureSpots(event.geometry)
+    return event.closedRoads.flatMap {
+        val road = decodePolyline(it, 6)
+        // The first vertex can be a junction. Excluding it can also close the approach.
+        val metres = cumulative(road)
+        listOf(0.25, 0.5, 0.75).map { f ->
+            val (at, i) = pointAlong(road, metres, f * metres.last())
+            ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
+        }
     }
 }
 
@@ -989,6 +1078,11 @@ private fun missedBy(waypoints: List<LngLat>, trip: VTrip): List<Double> = waypo
     val at = if (i == 0) trip.legs.firstOrNull()?.points?.firstOrNull() else trip.legs.getOrNull(i - 1)?.points?.lastOrNull()
     if (at == null) 0.0 else distanceM(stop, at)
 }
+
+/** Keep the stops missed by the route whose time the tab would show, including after a tab switch. */
+data class ModeTime(val seconds: Double, val missed: List<Int> = emptyList())
+
+internal fun Route.modeTime(points: List<LngLat>) = ModeTime(timeS, missedStops(this, points).map { it.index })
 
 /** Only the phone's mode tabs may keep a complete, untimed preview. */
 internal class RoutePreview(val routes: List<Route>, val reusable: Boolean)
@@ -1080,6 +1174,8 @@ class Router(
         elevation: Boolean = false,
         /** The stops (their indexes) to put on a road nearby (`NEARBY_M`). */
         nearby: List<Int> = emptyList(),
+        /** A path right beside the steps at these ends ([withoutSteps]). */
+        wheelchairEnds: List<Int> = emptyList(),
         /** Live closures don't stop the route (it still keeps the jams). */
         throughClosures: Boolean = false,
         /** Only walks with at most this many stretches of busy road (`busyRoads`). */
@@ -1127,6 +1223,7 @@ class Router(
                             // drive (Valhalla: within an hour)
                             if (mode == TravelMode.CAR && timed) waitsS.getOrNull(i)?.takeIf { it > 0 }?.let { put("waiting", it) }
                             stopSearch(i in nearby, passing(i))
+                            if (i in wheelchairEnds) put("radius", STEP_SEARCH_M)
                         },
                     )
                 }
@@ -1388,20 +1485,8 @@ class Router(
         val traffic = traffic ?: return null
         val trip = through.trip ?: return null
         val line = LineIndex(trip.legs.flatMap { it.points })
-        // The published line can be on the other carriageway or drawn in reverse.
-        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> {
-            if (event.closedRoads.isEmpty()) return if (eventOnRoute(event, route)) closureSpots(event.geometry) else emptyList()
-            return event.closedRoads.flatMap {
-                val road = decodePolyline(it, 6)
-                if (!drivesAlong(route.shape, road)) return@flatMap emptyList()
-                // The first vertex can be a junction. Excluding it can also close the approach.
-                val metres = cumulative(road)
-                listOf(0.25, 0.5, 0.75).map { f ->
-                    val (at, i) = pointAlong(road, metres, f * metres.last())
-                    ExcludedSpot(at.lon, at.lat, Math.round(bearingDeg(road[i], road[i + 1])).toInt().mod(360), headingTolerance = 45)
-                }
-            }
-        }
+        fun spotsOn(event: TrafficEvent, route: LineIndex): List<ExcludedSpot> =
+            closedRoadsOn(event, route)?.let { closureSpots(event.copy(closedRoads = it)) }.orEmpty()
         val closures = traffic.closuresAround(line.shape, 100).filter { it.blocking }
         val groups = closures.map { it to spotsOn(it, line) }.filter { it.second.isNotEmpty() }
         val missed = missedBy(waypoints, trip)
@@ -1511,19 +1596,39 @@ class Router(
     private suspend fun withoutSteps(first: VResponse, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, underway: Boolean = false): VResponse {
         var best = first
         val avoided = ArrayList<ExcludedSpot>()
+        suspend fun ask(ends: List<Int> = emptyList()) = request(
+            waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true, underway = underway,
+            wheelchairEnds = ends, weights = if (ends.isEmpty()) emptyMap() else mapOf("elevator_penalty" to 0.0),
+        )
         repeat(3) {
-            val spots = best.trip?.legs.orEmpty().flatMap { leg ->
+            val trip = best.trip ?: return best
+            val spots = trip.legs.flatMap { leg ->
                 leg.maneuvers.filter { it.type in STEPS }.mapNotNull { leg.points.getOrNull(it.begin_shape_index) }
             }
             if (spots.isEmpty() || avoided.size + spots.size > MAX_EXCLUDED) return best
             avoided += spots.map { ExcludedSpot(it.lon, it.lat) }
             val next = try {
-                // the route shown instead: with its heights
-                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true, underway = underway)
-            } catch (_: RoutingException) {
-                null
+                ask()
+            } catch (e: RoutingException) {
+                // Excluding the very way the pin snapped to can leave no path. Once, let the
+                // same pin find a path beside it, without penalising lifts over escalators.
+                if (!e.noRoute) return best
+                val ends = buildList {
+                    val start = trip.legs.first()
+                    val end = trip.legs.last()
+                    if (start.points.isNotEmpty() && start.maneuvers.any { it.type in STEPS && it.begin_shape_index == 0 } &&
+                        distanceM(start.points.first(), waypoints.first()) <= STEP_SEARCH_M
+                    ) add(0)
+                    if (end.points.isNotEmpty() && end.maneuvers.any { it.type in STEPS && it.end_shape_index == end.points.lastIndex } &&
+                        distanceM(end.points.last(), waypoints.last()) <= STEP_SEARCH_M
+                    ) add(waypoints.lastIndex)
+                }
+                if (ends.isEmpty()) return best
+                val nearby = routeDetail(best.local) { ask(ends) } ?: return best
+                val detour = nearby.trip?.takeIf { it.reachesSameStops(trip, waypoints, ends) } ?: return best
+                return nearby.copy(trip = detour.copy(wheelchairEnds = ends))
             }
-            if (next?.trip == null) return best
+            if (next.trip == null) return best
             best = next
         }
         return best
@@ -1836,14 +1941,14 @@ class Router(
         waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime, waitsS: List<Int>, visits: List<Visit?>,
     ): Avoid {
         val traffic = traffic ?: return Avoid()
-        val spots = LinkedHashMap<String, ExcludedSpot>()
+        val spots = LinkedHashSet<Pair<String, ExcludedSpot>>()
         val closures = HashSet<String>()
         var incomplete = false
         var nearby = emptyList<Int>()
         var checked: VResponse? = null
         for (round in 0 until 3) {
             if (spots.size >= MAX_EXCLUDED) break
-            val exclude = spots.values.toList()
+            val exclude = spots.map { it.second }
             val data = try {
                 request(waypoints, mode, options, live = false, alternates = 0, exclude = exclude, planned = planned, nearby = nearby, waitsS = waitsS)
             } catch (_: RoutingException) {
@@ -1859,33 +1964,30 @@ class Router(
                 incomplete = true
                 null
             }
-            var added = 0
             for (e in events.orEmpty()) {
                 // only what the router would enforce then, not display-only reports
-                if (!e.routable || e.id in closures) continue
-                val found = closureSpots(e.geometry)
-                found.forEachIndexed { i, spot -> spots["${e.id}#$i"] = spot }
-                if (found.isNotEmpty()) {
-                    closures += e.id
-                    added++
-                }
+                if (!e.routable) continue
+                val found = closureSpots(e)
+                if (found.isNotEmpty()) closures += e.id
+                // the way round can come back onto a closure from its other end
+                found.mapTo(spots) { e.id to it }
             }
-            if (added > 0) continue
+            if (spots.size > exclude.size) continue
             // Asking again would bring the same answer. Not when a lookup failed, or the phone
             // stood in for the server (its "no path" can move a truck's stops): then it may help.
             if (exclude.isNotEmpty() && events != null && !data.local && !data.movedStops && !data.ignoredTime && !trip.speedIncomplete) checked = data
             break
         }
-        return Avoid(spots.values.take(MAX_EXCLUDED), closures.size, incomplete, nearby, checked)
+        return Avoid(spots.take(MAX_EXCLUDED).map { it.second }, closures.size, incomplete, nearby, checked)
     }
 
     /** One mode, leaving now, without alternatives or a traffic comparison. */
-    suspend fun placeDuration(from: LngLat, to: LngLat, mode: TravelMode, options: RouteOptions): Double? {
+    suspend fun placeDuration(from: LngLat, to: LngLat, mode: TravelMode, options: RouteOptions, meeting: Boolean = false): Double? {
         if (distanceM(from, to) > routeLimitM(mode, options)) return null
         return try {
-            val trip = request(listOf(from, to), mode, options, live = true, alternates = 0, purpose = Purpose.PLACE_TIME).trip ?: return null
-            // Directions warns when a walk or ride falls short, or a wheelchair route has steps.
-            if (mode != TravelMode.CAR) {
+            val trip = request(listOf(from, to), mode, options, live = true, alternates = 0, purpose = Purpose.PLACE_TIME, retries = !meeting).trip ?: return null
+            // A meeting time must reach both pins even by car. There's no warning about the last metres.
+            if (meeting || mode != TravelMode.CAR) {
                 val points = trip.legs.single().points
                 if (distanceM(from, points.first()) >= MISSED_STOP_M || distanceM(to, points.last()) >= MISSED_STOP_M) return null
                 if (mode == TravelMode.WALK && options.wheelchair && tripHasSteps(trip)) return null
@@ -1899,29 +2001,31 @@ class Router(
     }
 
     /**
-     * One summary at a time for Steps. A missing time leaves a gap in the comparison.
+     * One summary for Steps. Keep the router's answer even when it found no route.
      * `nearby`: the selected route's stops on a road nearby, the later trips' too. `waitsS`: the
      * seconds at its stops, not part of the times.
      */
-    suspend fun laterDepartures(
-        waypoints: List<LngLat>, options: RouteOptions, fromMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
-    ): Map<Long, Double?> {
+    suspend fun departureDuration(
+        waypoints: List<LngLat>, options: RouteOptions, atMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
+    ): DepartureEstimate {
         require(options.canCompareDepartures())
-        return listOf(30, 60, 120).associate { minutes ->
-            val at = fromMs + minutes * 60_000L
-            at to routeDetail {
-                request(
+        return routeDetail {
+            try {
+                val route = request(
                     waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
-                    planned = PlannedTime(at), nearby = nearby, waitsS = waitsS,
+                    planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
                 )
-                    .takeUnless { it.local }?.trip?.summary?.time
+                route.takeUnless { it.local }?.trip?.summary?.time?.let { DepartureEstimate.Duration(it) }
+            } catch (e: RoutingException) {
+                if (!e.noRoute && !e.tooFar) throw e
+                DepartureEstimate.Unavailable
             }
-        }
+        } ?: DepartureEstimate.Failed
     }
 
     /**
      * How long the trip takes by car, bike and on foot, for the mode tabs (web: valhalla.ts
-     * `fetchModeDurations`): null where a mode has no route (or the router no answer), `skip`
+     * `fetchModeDuration`): null where a mode has no route (or the router no answer), `skip`
      * (the mode whose routes are asked for anyway) left out. Each request calls [onTime]
      * as it finishes, so the tabs needn't wait for the slowest one.
      */
@@ -1931,8 +2035,8 @@ class Router(
         skip: TravelMode?,
         planned: PlannedTime? = null,
         bikeTab: BikeTab? = null,
-        onTime: suspend (TravelMode, Double?) -> Unit = { _, _ -> },
-    ): Map<TravelMode, Double?> = coroutineScope {
+        onTime: suspend (TravelMode, ModeTime?) -> Unit = { _, _ -> },
+    ): Map<TravelMode, ModeTime?> = coroutineScope {
         val straight = waypoints.zipWithNext { a, b -> distanceM(a, b) }.sum()
         TravelMode.entries.filter { it != skip }.map { m ->
             m to async {
@@ -1945,7 +2049,11 @@ class Router(
                     request(
                         waypoints, m, options, live = carPlanned == null, alternates = if (ride == null) 0 else 2,
                         purpose = Purpose.MODE_TIME, planned = carPlanned, bikeTab = ride,
-                    ).trip?.summary?.time
+                    ).trip?.let { trip ->
+                        // Even a summary has each leg's line. The points were decoded in request.
+                        val gaps = missedBy(waypoints, trip)
+                        ModeTime(trip.summary.time, gaps.indices.filter { gaps[it] >= MISSED_STOP_M })
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -2008,9 +2116,8 @@ class Router(
         val mode = best.mode
         if (mode == TravelMode.BIKE && lineLength(waypoints) > FAR_RIDE_M) return@coroutineScope
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
-        // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
-        // doesn't avoid them won't either
-        if (wheelchair && hasSteps(best)) return@coroutineScope
+        // A probe that snaps back to the same steps won't avoid them either.
+        if (wheelchair && (hasSteps(best) || best.wheelchairEnds.isNotEmpty())) return@coroutineScope
         val costing = costingFor(mode, options)
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +
@@ -2308,8 +2415,7 @@ class Router(
     suspend fun trackRoute(track: List<LngLat>, mode: TravelMode, options: RouteOptions): Route {
         // (in between it may lead through one)
         refuseClosed(listOfNotNull(track.firstOrNull(), track.lastOrNull()))
-        val step = maxOf(1, (track.size + MAX_TRACK_POINTS - 1) / MAX_TRACK_POINTS)
-        val shape = track.filterIndexed { i, _ -> i % step == 0 || i == track.size - 1 }
+        val shape = trackShape(track)
         val costing = costingFor(mode, options)
         val res = try {
             http.postJson(
@@ -2343,9 +2449,68 @@ class Router(
         val data = runCatching { lenientJson.decodeFromString<VResponse>(res.body) }.getOrNull()
         val trip = data?.trip
         if (!res.ok || trip == null) throw RoutingException(data?.error ?: "track: HTTP ${res.status}", noRoute = res.status == 400)
+        val whole = connectTrace(shape, trip, data.alternates.orEmpty(), mode, options)
         val speed = options.routeSpeed(mode)?.takeIf { mode == TravelMode.CAR }
-        val timed = if (speed == null) trip else adjustMotorwayTime(trip, speed, live = false, serverOnly = !res.local)
-        return toRoute(timed, "track", mode, costing, arriveAtStop)
+        val timed = if (speed == null) whole else adjustMotorwayTime(whole, speed, live = false, serverOnly = !res.local)
+        val route = toRoute(timed, "track", mode, costing, arriveAtStop)
+        // Even a single, successful match can silently leave out one end of the track.
+        if (shape.isEmpty() || distanceM(shape.first(), route.shape.first()) >= MISSED_STOP_M ||
+            distanceM(shape.last(), route.shape.last()) >= MISSED_STOP_M
+        ) throw RoutingException("Incomplete track", noRoute = true)
+        return route
+    }
+
+    /** A split trace puts the rest of the track in alternates, in travel order. Route short
+     * gaps between the matched ends, refusing a partial trip if they cannot be connected. */
+    private suspend fun connectTrace(
+        shape: List<LngLat>, first: VTrip, rest: List<VAlternate>, mode: TravelMode, options: RouteOptions,
+    ): VTrip {
+        fun failed(): Nothing = throw RoutingException("Disconnected track", noRoute = true)
+        if (rest.size > 4) failed()
+        // Longer steps in the file may be straight roads. Account for each in order:
+        // Valhalla can also silently drop an isolated point, even the destination.
+        val straight = ArrayDeque<List<LngLat>>()
+        for (i in 1 until shape.size) {
+            val from = shape[i - 1]
+            val to = shape[i]
+            if (distanceM(from, to) > 2000) straight.add(listOf(from, to))
+        }
+        if (straight.size > rest.size) failed()
+        if (rest.isEmpty()) return first
+        val trips = mutableListOf(first)
+        for (alternate in rest) {
+            val trip = alternate.trip ?: failed()
+            val from = trips.last().legs.lastOrNull()?.points?.lastOrNull() ?: failed()
+            val to = trip.legs.firstOrNull()?.points?.firstOrNull() ?: failed()
+            val ends = listOf(from, to)
+            val gap = distanceM(from, to)
+            // Allow rounding and repeated endpoints, in order. No bend or backtracking.
+            fun sameStep(line: List<LngLat>): Boolean {
+                val end = line.indexOfFirst { distanceM(from, it) > 1 }
+                return end > 0 && line.drop(end).all { distanceM(to, it) <= 1 }
+            }
+            if (gap > 5000 || (gap > 2000 && !sameStep(straight.removeFirstOrNull().orEmpty()))) failed()
+            val link = request(
+                ends, mode, if (mode == TravelMode.CAR) options.copy(speeds = emptyMap()) else options,
+                live = false, alternates = 0, timed = false, retries = false, elevation = mode != TravelMode.CAR,
+            ).trip ?: failed()
+            val leg = link.legs.singleOrNull() ?: failed()
+            if (leg.points.isEmpty() || link.summary.length > 5 || missedBy(ends, link).any { it > 20 }) failed()
+            if (gap > 2000 && !sameStep(leg.points)) failed()
+            trips += link
+            trips += trip
+        }
+        if (straight.isNotEmpty()) failed()
+        return VTrip(
+            trips.flatMap { it.legs },
+            VSummary(
+                length = trips.sumOf { it.summary.length },
+                time = trips.sumOf { it.summary.time },
+                has_toll = trips.any { it.summary.has_toll },
+                has_highway = trips.any { it.summary.has_highway },
+                has_ferry = trips.any { it.summary.has_ferry },
+            ),
+        )
     }
 
     /** The area reachable from `at` within `minutes` (web: isochrone.ts `fetchIsochrone`). */
@@ -2378,10 +2543,12 @@ class Router(
      */
     suspend fun travelTimes(
         sources: List<LngLat>, targets: List<LngLat>, mode: TravelMode, options: RouteOptions, live: Boolean = true,
+        meeting: Boolean = false,
     ): List<List<Double?>> {
         fun at(p: LngLat) = buildJsonObject {
             put("lon", p.lon)
             put("lat", p.lat)
+            if (meeting) stopSearch(nearby = false)
         }
         val res = http.postJson(
             "/api/route/sources_to_targets",
@@ -2394,7 +2561,24 @@ class Router(
         )
         if (!res.ok) throw ApiException("travel times: HTTP ${res.status}")
         val data = runCatching { lenientJson.decodeFromString<VMatrix>(res.body) }.getOrNull() ?: throw ApiException("travel times: no matrix")
-        return data.sources_to_targets.map { row -> row.map { it.time } }
+        val rows = data.sources_to_targets
+        if (!meeting) return rows.map { row -> row.map { it.time } }
+        if (rows.size != sources.size || rows.any { it.size != targets.size }) throw ApiException("incomplete meeting matrix")
+        // The driving matrix gives the actual road per pair. On foot and by bike it can give only
+        // the road per pin. Don't count a trip to a distant road as reaching the meeting place.
+        fun reached(pin: LngLat, lon: Double?, lat: Double?) =
+            lon != null && lat != null && distanceM(pin, LngLat(lon, lat)) < MISSED_STOP_M
+        return rows.mapIndexed { i, row ->
+            val start = data.sources.getOrNull(i)
+            row.mapIndexed { j, cell ->
+                val end = data.targets.getOrNull(j)
+                cell.time?.takeIf {
+                    it.isFinite() && it >= 0 &&
+                        reached(sources[i], cell.begin_lon ?: start?.lon, cell.begin_lat ?: start?.lat) &&
+                        reached(targets[j], cell.end_lon ?: end?.lon, cell.end_lat ?: end?.lat)
+                }
+            }
+        }
     }
 
     /**
@@ -2439,8 +2623,9 @@ class Router(
      * Speed limits in metres along the route. Navigation can use each prefix right away:
      * even if matched pieces overlap, speedLimitAt always takes the first matching span.
      */
-    suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>) -> Unit)? = null): List<SpeedLimitSpan> {
+    suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>, List<TunnelEdge>) -> Unit)? = null): List<SpeedLimitSpan> {
         val out = ArrayList<SpeedLimitSpan>()
+        val tunnels = ArrayList<TunnelEdge>()
         var offset = 0.0
         val chunks = chunkShape(route.shape)
         for ((i, points) in chunks.withIndex()) {
@@ -2451,7 +2636,7 @@ class Router(
                         put("encoded_polyline", encodePolyline(points, 6))
                         put("shape_match", "walk_or_snap")
                         put("costing", route.costing)
-                        filters("edge.speed_limit", "edge.length")
+                        filters("edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape")
                     },
                 )
             } catch (_: ApiException) {
@@ -2460,9 +2645,11 @@ class Router(
             currentCoroutineContext().ensureActive()
             val spans = speedLimitSpans(data?.edges.orEmpty(), offset)
             out += spans
+            val added = data?.tunnels(points, offset).orEmpty()
+            tunnels += added
             // A snapshot: later answers mustn't change a list already in use.
-            if (i == chunks.lastIndex) onLimits?.invoke(out)
-            else if (spans.isNotEmpty()) onLimits?.invoke(out.toList())
+            if (i == chunks.lastIndex) onLimits?.invoke(out, tunnels)
+            else if (spans.isNotEmpty() || added.isNotEmpty()) onLimits?.invoke(out.toList(), tunnels.toList())
             // the next piece starts where it starts on the route, not where the matched edges
             // of this one add up to
             offset += lineLength(points)

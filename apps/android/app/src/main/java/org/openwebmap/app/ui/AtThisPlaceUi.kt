@@ -54,7 +54,7 @@ internal fun AtThisPlaceSection(vm: AppViewModel, venue: Place, inside: Inside) 
         Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).semantics { heading() }.testTag("atThisPlace"),
         style = MaterialTheme.typography.titleSmall,
     )
-    for (p in inside.places.take(FIRST)) InsideRow(p, vm.strings.language) { vm.showPlace(p) }
+    for (p in inside.places.take(FIRST)) InsideRow(vm, p) { vm.showPlace(p) }
     if (inside.places.size > FIRST) {
         val n = if (inside.places.size >= MAX_INSIDE) "$MAX_INSIDE+" else inside.places.size.toString()
         val raiseSheet = LocalRaiseSheet.current
@@ -113,7 +113,7 @@ internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
                     }
                 }
                 items(floor.places) { p ->
-                    InsideRow(p, vm.strings.language) {
+                    InsideRow(vm, p) {
                         focus.clearFocus()
                         vm.showPlace(p, directory = directory)
                     }
@@ -155,7 +155,8 @@ private fun DirectoryFilters(directory: VenueDirectory, select: (InsideKind?) ->
 }
 
 @Composable
-private fun InsideRow(p: Place, language: String, onClick: () -> Unit) {
+private fun InsideRow(vm: AppViewModel, p: Place, onClick: () -> Unit) {
+    val language = vm.strings.language
     val floor = levelsOfPlace(p).takeIf { it.isNotEmpty() }?.let { stringResource(R.string.indoorLevelN, it.joinToString(" / ")) }
     val detail = remember(p.id, language, floor) {
         listOfNotNull(kindLabel(p.category, language), cuisineLabel(p.tags["cuisine"], language), floor).joinToString(" · ")
@@ -167,7 +168,7 @@ private fun InsideRow(p: Place, language: String, onClick: () -> Unit) {
         onClick = onClick,
         testTag = "insidePlace",
         extra = {
-            p.tags["opening_hours"]?.let { openState(it, zoneAt(p.lngLat)) }?.let { (open, text) ->
+            openState(vm, vm.openingHours(p), zoneAt(p.lngLat))?.let { (open, text) ->
                 Text(
                     text,
                     color = goodOrBad(open),

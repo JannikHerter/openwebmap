@@ -153,7 +153,7 @@ worktree and never changes the main checkout.
 | --- | --- |
 | `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
-| `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
+| `traffic` (match cache), `places-cache`, `archive` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
 
 The links share the data, so a lock taken in one checkout (`traffic.tar.lock`,
@@ -380,7 +380,7 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
-  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
+  `emulator-test.sh phone|phone-13|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
@@ -466,7 +466,7 @@ several of them, and main can't go red because two that are fine alone don't fit
 1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
    or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
    request with a conflict). One that conflicts with another in the train takes the next.
-2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (two phones and a tablet) if one of the
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
@@ -565,10 +565,10 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
   runs on the JVM in the `android` job, in a pull request at a phone's width:
-  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on the merge train and on main. When your change is about the map on a wide screen, run both
-  before you merge by hand:
-  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone with Android 11 in a pull request, also
+  on one with Android 13 and on the tablet on the merge train and on main. When your change is about the map on a wide
+  screen, or about alarms, notifications, services or permissions, run all before you merge by hand:
+  `gh workflow run android-ui.yml --ref <branch>`. If one of main's jobs fails after your
   merge, the fix is yours.
 - **`check`** on a pull request into main leaves out the web unit tests and the web build
   (including the gateway smoke test and bundle sizes) for changes confined to known independent
@@ -758,7 +758,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
 ```
 
 Each country gets up to 96 names, their five-character prefixes where possible,
-and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+and up to 96 street addresses inside `TILES_BOXES`. The output shows the actual
 sample counts and fails if a country has no usable samples. Alternate queries
 in each group use a map location 2 km away. Check recall at 1 and 5 for each
 country and category and inspect any losses. Keep the four-country suite above
@@ -787,6 +787,37 @@ A geocoder of your own (a test index served next to the stack, on its own port) 
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
 
+### Shared logic (`engine/`)
+
+What both apps work out the same way is moving into Rust, area by area
+([ADR 0025](decisions/0025-shared-logic-in-rust.md)). The web app loads a WebAssembly module per area when it
+first needs it (`apps/web/src/engine/core.ts`), the Android app has one native library (`core/engine/Core.kt`). So far:
+
+- **Opening hours** (`engine/crates/owm-core/src/hours`).
+- **Alternatives to a route** (`engine/crates/owm-core/src/alternatives.rs`): which spots of the best route to
+  exclude when asking the router again, and which answers are a real choice. The apps send the requests (web:
+  `directions/alternatives.ts` and `valhalla.ts`; Android: `core/api/Alternatives.kt` and `Router.kt`).
+- **What a connection by public transport costs** (`engine/crates/owm-core/src/fares.rs`): the rules and price
+  tables of [Fares](data-sources/transit.md#fares-and-every-n-min). The apps hand in the rides, with the country
+  each stop stands in and the length of each ride (web: `transit/fares.ts`; Android: `core/api/TransitFares.kt`).
+
+You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
+`engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
+`~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
+While `pnpm dev:web` runs, saving a Rust file reloads the page.
+
+```bash
+engine/build.sh wasm|host|android <folder>   # what the builds call
+(cd engine && cargo test)                    # its tests, a few seconds; needs rustup
+(cd engine && cargo clippy -p owm-core -p owm-ffi --all-targets -- -D warnings && cargo fmt -p owm-core -p owm-ffi)   # CI's geocoder job checks both
+node scripts/data/holidays.ts                # the holiday calendars, after an update of the opening_hours package
+```
+
+The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
+what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
+each of them is larger than all of the logic. Sine and cosine come from `geo.rs`, not from Rust's library (5 kB of
+the download). Watch the size: `web.core` and `web.plan` in the [budgets](#performance-budgets).
+
 ### The kinds of place the search knows
 
 "Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
@@ -801,6 +832,8 @@ test fails when they differ.
   `scripts/data/place-kinds-list.ts`. That is the file to change.
 - `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
 - `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
+  They may be short, a town's name too ("Burg") or only a part of a kind ("Kapelle"), what the apps' words may not be.
+  Leave out a word that mostly means something else there ("Porto", "bar", "Dom").
 - `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
   `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
   `NEVER_KINDS` (never: "Massa").
@@ -921,8 +954,8 @@ timed. The page's clock, its network and its processor are simulated: an answer 
 is due, a frame is drawn, a key is pressed. After each of these the tool waits until every
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
-clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day, as compressed as the gateway
+clock of their own, as they run side by side on a real device. Waiting for a CPU doesn't count
+towards that clock. The answers of the backend are recorded for a day, as compressed as the gateway
 sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
@@ -940,6 +973,18 @@ things, because what that is worth depends on the place.
 `.git/owm-cache`. A result is used again only for the same build, recorded answers, scenario,
 device, tool, browser, fonts, kernel and CPU. So after a change only your build is measured
 again. `--fresh` measures everything, `--record` asks the backend again.
+
+**Checking repeatability.** Give the same build twice with `--fresh`, for example
+`pnpm --filter @openwebmap/web speed apps/web/dist apps/web/dist --fresh --only=load --rounds=3`.
+Without `--fresh` identical files skip the run. With it, both sides run as usual. A change that
+would count as slower or faster between builds fails this A/A check. The script exits with 2
+for a failed or inconclusive check, 0 when the deciding metrics agree. Neither side replaces a
+kept result. Use `--json=<file>` to keep the raw rounds.
+
+On a heavily loaded machine the browser can do different work in the two runs. For example,
+the HTTP cache ages in real time, so a response can expire before a reload just a few simulated
+seconds later. If the check fails, verify an apparent change between builds again when the
+machine is quieter.
 
 **A flow of your own** exports a function that gets the session (`simulate.ts`) and names what to
 measure. `map` is the map in every expression:
@@ -1289,6 +1334,11 @@ change on purpose). Its log and the run's summary list every metric with its val
 budget and the change against main's commit the PR builds on (or the nearest one before it
 that has numbers).
 
+The hashes in file names (`main-fZe_qIwK.js`) change with nearly every build, and a file that names
+others then compresses to another size (the page: up to 300 bytes). So the job gives each file a
+hash made from its name before it compresses (`fixedHashes` in `apps/web/scripts/size-metrics.ts`):
+its sizes are a few hundred bytes off what the gateway sends, but change only with the content.
+
 | metric | what |
 |---|---|
 | `web.initial.page` | the page itself, with the start map in it: its data, its code and both themes' style. Every byte here comes before the first picture |
@@ -1409,6 +1459,63 @@ OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --fi
 
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
+
+### Replaying a closure, missed train, import or drive
+
+From a prepared worktree, including after a reboot, run:
+
+```bash
+CONTAINER_ENGINE=podman scripts/dev/replay.sh
+```
+
+With Docker, omit the variable and check that its daemon is running. On a new machine run
+`scripts/dev/setup-worktree.sh` in the worktree, set up [the Android SDK and JDK
+21](android.md#building-and-running) and cache the image from the first `ARG BASE` of
+`infra/valhalla/Dockerfile` (e.g. `podman pull ghcr.io/valhalla/valhalla-scripted:3.9.3`).
+The [core runner](android.md#core-tests-without-gradle) uses Gradle's cached dependencies.
+Run the Android group first to populate those if needed. No shared stack, running app, phone
+or downloaded map is used. Use only synthetic inputs or permitted fixtures, never someone's
+tracks or export. The four groups can also run separately, for example
+`scripts/dev/replay.sh web`.
+
+| Group | What to look for |
+|---|---|
+| `traffic` | On a six-node graph built for this run, Valhalla takes Bridge east, then Bypass, then Bridge again. Westbound and without current speeds the route never changes. |
+| `web` | Vitest runs the transit service's change tests and the web app. Follow the open trip through three refreshes, use the actual import controls, drive off course, and return from nearby results with card Back and browser Back. The nearby tests also keep or clear filters and search a new map area. |
+| `core` | Kotlin replays the same train updates and a drive past a stop, checks speech and new waypoints, and runs the importer cases. |
+| `android` | Robolectric runs the picker and navigation flows, parking reminders and offline store. A delayed alarm fires while stopped. After a partial download, metered Wi-Fi blocks the retry and unmetered Wi-Fi resumes at byte three. |
+
+**What changes during each replay**
+
+- The traffic unit tests already check parsing, matching, expiry and archive slots. The
+  separate [route check](../apps/traffic/scripts/replay-closure.ts) gives the Autobahn poller
+  a scheduled closure, advances its clock through the start and end, and lets the real
+  matcher and writer change one directed edge. A single router reads that private archive
+  throughout. The only mount is a fresh directory, removed with the container at the end.
+  No feed is contacted. A live check still needs [a current event and the deployed
+  graph](data-sources/traffic.md#verifying).
+- The existing Köln plan and individual delay cases supply the timetable and trip ids.
+  [The updates](../apps/android/app/src/test/resources/fixtures/transit/updates.json) are
+  synthetic, Germany, 20 November 2026. At 17:40 UTC the change has two minutes to spare.
+  At 17:41 RB 48 is six minutes late, at 17:42 it is cancelled, at 17:43 it is on time
+  again. The service computes the change and recommendation. The clients refresh that same
+  connection and its timestamp. The gateway sends `/v6/trip` directly to MOTIS, whose replies
+  are simulated here. Checking publisher freshness, GTFS-RT matching and the region's
+  current timetable still needs the feeds and MOTIS.
+- Both apps already read GPX and ZIP files in parser tests. The UI tests choose North from
+  Settings and South from Trip tools, with no waypoints to save. A Takeout ZIP is cancelled,
+  reopened and imported once despite duplicate rows. Web also runs out of storage before a
+  successful retry. The tests supply a File to the web input and a document result to the
+  Android activity. Neither client registers a GPX file-open or file-share target here.
+  The native picker, Android providers and Safari's stream and file handling need separate
+  checks on those systems.
+- Existing GPS and overview tests cover lost signal, background time and re-centring.
+  Both clients now take the same three off-route fixes and recorded route change in overview.
+  In a second drive a GPS gap after a stop must leave the stop out of the reroute and the
+  spoken arrival must occur only once. The Android activity also stops and resumes while
+  guidance continues. The harnesses check camera state and speech requests. Real satellite
+  reception, rendered frames, audible speech, alarm delivery under vendor power management
+  and a radio handoff still need hardware.
 
 ### Web tests
 

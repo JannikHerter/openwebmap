@@ -1,5 +1,5 @@
 diff --git a/src/rt/gtfsrt_update.cc b/src/rt/gtfsrt_update.cc
-index 3880488..681299f 100644
+index 3880488..e2bc39c 100644
 --- a/src/rt/gtfsrt_update.cc
 +++ b/src/rt/gtfsrt_update.cc
 @@ -1,10 +1,13 @@
@@ -329,7 +329,7 @@ index 3880488..681299f 100644
          pred = update_event(
              tt, rtt, r, stop_idx, event_type::kDep, upd_it->departure(),
              fallback_pred(rtt, r, pred, stop_idx, event_type::kArr));
-@@ -626,6 +707,217 @@ bool update_run(source_idx_t const src,
+@@ -626,6 +707,267 @@ bool update_run(source_idx_t const src,
    return true;
  }
  
@@ -540,6 +540,56 @@ index 3880488..681299f 100644
 +  return best;
 +}
 +
++// SNCF sometimes skips a platform and immediately gives the station at the
++// same time. Match the scheduled ID once, with the replacement's prediction.
++// Do this before choosing the day so both searches see the same stop count.
++std::optional<gtfsrt::TripUpdate> platform_changes(
++    timetable const& tt, source_idx_t const src, gtfsrt::TripUpdate const& upd) {
++  using stu = gtfsrt::TripUpdate_StopTimeUpdate;
++  auto const& stops = upd.stop_time_update();
++  auto const& ids = tt.locations_.location_id_to_idx_;
++  auto result = std::optional<gtfsrt::TripUpdate>{};
++  for (auto i = stops.size() - 2; i >= 0; --i) {
++    auto const& a = stops.Get(i);
++    auto const& b = stops.Get(i + 1);
++    if (a.schedule_relationship() != stu::SKIPPED ||
++        b.schedule_relationship() != stu::SCHEDULED ||
++        a.stop_id() == b.stop_id()) {
++      continue;
++    }
++
++    // Require at least one common event, and agreement on every common
++    // event. The same parent alone could be two visits on a round trip.
++    auto const arr = a.arrival().time() > 0 && b.arrival().time() > 0;
++    auto const dep = a.departure().time() > 0 && b.departure().time() > 0;
++    if ((!arr && !dep) || (arr && a.arrival().time() != b.arrival().time()) ||
++        (dep && a.departure().time() != b.departure().time())) {
++      continue;
++    }
++    auto const x = ids.find({a.stop_id(), src});
++    auto const y = ids.find({b.stop_id(), src});
++    if (x == end(ids) || y == end(ids) ||
++        tt.locations_.get_root_idx(x->second) !=
++            tt.locations_.get_root_idx(y->second)) {
++      continue;
++    }
++
++    if (!result) {
++      if (utl::any_of(stops, [](stu const& s) {
++            return s.has_stop_sequence() ||
++                   s.stop_time_properties().has_assigned_stop_id();
++          })) {
++        return std::nullopt;
++      }
++      result.emplace(upd);
++    }
++    auto* const changed = result->mutable_stop_time_update();
++    changed->Mutable(i + 1)->set_stop_id(a.stop_id());
++    changed->DeleteSubrange(i, 1);
++  }
++  return result;
++}
++
 +void set_start_date(gtfsrt::TripDescriptor& td, date::sys_days const day) {
 +  td.set_start_date(date::format("%Y%m%d", day));
 +}
@@ -547,7 +597,7 @@ index 3880488..681299f 100644
  void handle_vehicle_position(timetable const& tt,
                               rt_timetable& rtt,
                               source_idx_t const src,
-@@ -638,7 +930,15 @@ void handle_vehicle_position(timetable const& tt,
+@@ -638,7 +980,15 @@ void handle_vehicle_position(timetable const& tt,
  
    try {
      auto const& vp = entity.vehicle();
@@ -564,7 +614,7 @@ index 3880488..681299f 100644
  
      auto [r, trip_idx] = gtfsrt_resolve_run(today, tt, &rtt, src, td,
                                              std::string_view{td.trip_id()});
-@@ -882,7 +1182,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -882,7 +1232,7 @@ statistics gtfsrt_update_msg(timetable const& tt,
      }
  
      try {
@@ -573,11 +623,15 @@ index 3880488..681299f 100644
        auto const trip_id =
            entity.trip_update().has_trip_properties() &&
                    entity.trip_update().trip_properties().has_trip_id()
-@@ -891,31 +1191,99 @@ statistics gtfsrt_update_msg(timetable const& tt,
+@@ -891,31 +1241,103 @@ statistics gtfsrt_update_msg(timetable const& tt,
                                       .trip_id()}
                : std::string_view{};
  
-+      auto const& upd = entity.trip_update();
++      auto const changed =
++          sr == gtfsrt::TripDescriptor_ScheduleRelationship_SCHEDULED
++              ? platform_changes(tt, src, entity.trip_update())
++              : std::nullopt;
++      auto const& upd = changed ? *changed : entity.trip_update();
 +      auto const times = get_times(upd);
 +      auto const find_day = !added && td.has_trip_id();
 +      auto const has_start_date = !td.start_date().empty();
@@ -1463,10 +1517,10 @@ index 0000000..7bb47a2
 +  EXPECT_TRUE(r.is_rt());
 +}
 diff --git a/test/rt/merged_copy_update_test.cc b/test/rt/merged_copy_update_test.cc
-index 01ca443..bf24781 100644
+index c0b6038..3c0dd9d 100644
 --- a/test/rt/merged_copy_update_test.cc
 +++ b/test/rt/merged_copy_update_test.cc
-@@ -275,3 +275,21 @@ TEST(rt, merged_copy_update_own_feed_wins) {
+@@ -317,3 +317,21 @@ TEST(rt, merged_copy_update_own_feed_wins) {
    EXPECT_EQ("xxxx", update_all("a", {{'a', cancels}, {'b', runs}}).calls_);
    EXPECT_EQ("xxxx", update_all("a", {{'b', runs}, {'a', cancels}}).calls_);
  }

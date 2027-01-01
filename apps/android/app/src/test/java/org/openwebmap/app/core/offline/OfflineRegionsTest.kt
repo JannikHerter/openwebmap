@@ -15,6 +15,7 @@ import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.ModeTime
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.ValidatedRouteResponse
 import org.openwebmap.app.core.geo.LngLat
@@ -520,6 +521,35 @@ class OfflineRegionsTest {
     }
 
     @Test
+    fun `a late failure on one mode tab cannot take the next drive offline after another tab got an answer`() = runTest {
+        val points = listOf(dom, LngLat(6.94, 50.936))
+        val connection = RoutingHttp(
+            http, regions = { listOf(koeln) }, tilesOf = { tiles },
+            engine = { _, path, _ ->
+                asked += path
+                ok(if (path.endsWith("/route")) serverRoute else """{"edges":[]}""")
+            },
+            offlineFirst = { false },
+        )
+        val router = Router(connection, { "en" }) { "" }
+        val answered = CompletableDeferred<Unit>()
+        val path = "/api/route/route"
+        http.on(path) {
+            if (http.to(path).size == 1) {
+                answered.await()
+                HttpResponse(503, "")
+            } else ok(serverRoute)
+        }
+        http.on("/api/route/trace_attributes") { ok("""{"edges":[]}""") }
+        val times = router.modeDurations(points, RouteOptions(), skip = TravelMode.WALK) { _, _ ->
+            answered.complete(Unit)
+        }
+        assertEquals(mapOf(TravelMode.CAR to ModeTime(10.0), TravelMode.BIKE to ModeTime(10.0)), times)
+        assertEquals(listOf(path), asked)
+        assertFalse(router.routes(points, TravelMode.CAR, RouteOptions()).single().onPhone)
+    }
+
+    @Test
     fun `mode estimates can come from an offline region without spoken instructions`() = runTest {
         val engine = RoutingHttp(
             http, regions = { listOf(koeln) }, tilesOf = { tiles },
@@ -531,7 +561,7 @@ class OfflineRegionsTest {
         )
         val router = Router(engine, { "en" }) { "" }
         val times = router.modeDurations(listOf(dom, LngLat(6.94, 50.936)), RouteOptions(), skip = TravelMode.CAR)
-        assertEquals(mapOf(TravelMode.WALK to 10.0, TravelMode.BIKE to 10.0), times)
+        assertEquals(mapOf(TravelMode.WALK to ModeTime(10.0), TravelMode.BIKE to ModeTime(10.0)), times)
         assertTrue(http.requests.isEmpty())
     }
 

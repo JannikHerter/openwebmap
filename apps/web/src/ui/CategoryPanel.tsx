@@ -11,7 +11,12 @@ import type {
   PlaceMediaResponse,
 } from "@openwebmap/shared";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
-import type { GeoJSONSource, MapLayerMouseEvent, Map as MapLibreMap } from "maplibre-gl";
+import type {
+  GeoJSONSource,
+  LngLatBounds,
+  MapLayerMouseEvent,
+  Map as MapLibreMap,
+} from "maplibre-gl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chargingSourcesLine } from "../charging/ChargingInfo.tsx";
 import {
@@ -26,6 +31,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
+import { loadCore } from "../engine/core.ts";
 import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -62,6 +68,7 @@ import {
   matchesParkingSite,
   parkingCredit,
 } from "../parking/parking.ts";
+import { onHoursChange } from "../place/currentHours.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -100,6 +107,7 @@ import {
   widenUntil,
 } from "./nearbyRank.ts";
 import { nearbyTitle } from "./nearbyTitle.ts";
+import { refreshList } from "./refreshList.ts";
 
 const SOURCE = "owm-nearby";
 const RADIUS_KM = 1;
@@ -158,6 +166,8 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
+/** The hours couldn't be read: what reads them didn't load. */
+const FAILED_STATES = new Map<string, OpenState>();
 const openTime = (at: number, timeZone: string) =>
   new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -166,11 +176,11 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects if what reads them did not load. */
 function openStatesOf(
   places: Place[],
   at?: number,
-  onPending?: (known: Map<string, OpenState>) => void,
+  onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
@@ -186,7 +196,7 @@ function openStatesOf(
       })),
     at === undefined ? undefined : new Date(at),
     onPending,
-  ).catch(() => new Map<string, OpenState>());
+  );
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
@@ -196,6 +206,10 @@ type Nearby = Place & {
   /** Station feeds give the town as part of a formatted address. */
   feedAddress?: string;
   addressSource?: ChargeLocation["source"];
+  /** Credit a station or its address even when its price expires. */
+  fuelSource?: string;
+  /** Credit a garage added by the feed even when its live count expires. */
+  parkingSource?: string;
 };
 type AreaFeeds = [ChargingResponse?, ParkingResponse?, FuelResponse?, Facility[]?];
 
@@ -296,36 +310,29 @@ function useParkingAvailability(places: Nearby[], tap: PendingTap) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the car parks
   useEffect(() => {
     if (!parks.length) return;
-    const xs = parks.map((p) => p.lngLat[0]);
-    const ys = parks.map((p) => p.lngLat[1]);
-    const pad = 0.003; // includes a 200 m reach east-west in Luxembourg
-    const controller = new AbortController();
-    fetchParking(
-      [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad],
-      controller.signal,
-    )
-      .then(async (res) => {
-        if (tap.current) await tap.current;
-        if (controller.signal.aborted) return;
-        const map = new Map<string, ParkingBadge>();
-        for (const [id, site] of assignSites(parks, res.sites)) {
-          const label = freeLabel(site);
-          if (label)
-            map.set(id, {
-              free: label.free,
-              credit: parkingCredit(site),
-              standardSpacesFor: site.standardSpacesFor,
-            });
-        }
-        setById(map);
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const box = stationBounds(parks);
+    return refreshList(async (signal) => {
+      const res = await listFeed(parks, fetchParking, box, signal);
+      if (tap.current) await tap.current;
+      if (signal.aborted) return;
+      // Like Android, drop a "free now" count when the lookup fails.
+      const map = new Map<string, ParkingBadge>();
+      for (const [id, site] of assignSites(parks, res?.sites ?? [])) {
+        const label = freeLabel(site);
+        if (label)
+          map.set(id, {
+            free: label.free,
+            credit: parkingCredit(site),
+            standardSpacesFor: site.standardSpacesFor,
+          });
+      }
+      setById(map.size ? map : undefined);
+    });
   }, [setById, tap]);
   return byId;
 }
 
-/** Cover matches up to 200 m away for chargers and 150 m for fuel, even at the list's edges. */
+/** Cover matches up to 200 m away for chargers and parking, 150 m for fuel, even at the list's edges. */
 function stationBounds(stations: Place[]): [number, number, number, number] {
   const [w, s, e, n] = bboxOf(stations.map((p) => p.lngLat));
   const dLat = 0.002; // about 222 m
@@ -509,7 +516,7 @@ function filterLabel(group: FilterGroup, value: string): string | undefined {
   return cuisineLabel(value);
 }
 
-/** Fuel prices for the stations in the list and the caps of BE and LU. */
+/** Refresh the listed stations' prices and the caps of BE and LU without repeating the search. */
 function useFuelPrices(places: Nearby[], tap: PendingTap) {
   const stations = places.filter((p) => p.def?.id === "fuel");
   const [state, setState] = useListAnswer(stations, {
@@ -520,22 +527,22 @@ function useFuelPrices(places: Nearby[], tap: PendingTap) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: setState changes with the stations
   useEffect(() => {
     if (!stations.length) return;
-    const controller = new AbortController();
-    fetchFuel(stationBounds(stations), controller.signal)
-      .then(async (res) => {
-        if (tap.current) await tap.current;
-        if (controller.signal.aborted) return;
-        // feed stations added to the list carry their own id: theirs, and not an OSM one's
-        const listed = new Set(stations.map((p) => p.id));
-        const byId = assignStations(
-          stations.filter((p) => !isFeedStation(p.id)),
-          res.stations.filter((s) => !listed.has(s.id)),
-        );
-        for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
-        setState({ byId, max: res.max, sources: res.sources ?? {} });
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    const bounds = stationBounds(stations);
+    // Feed stations added to the list carry their own id: theirs, and not an OSM one's.
+    const listed = new Set(stations.map((p) => p.id));
+    const osm = stations.filter((p) => !isFeedStation(p.id));
+    return refreshList(async (signal) => {
+      const res = await listFeed(stations, fetchFuel, bounds, signal);
+      if (tap.current) await tap.current;
+      if (signal.aborted) return;
+      if (!res) return setState(); // don't rank stations by prices we couldn't refresh
+      const byId = assignStations(
+        osm,
+        res.stations.filter((s) => !listed.has(s.id)),
+      );
+      for (const s of res.stations) if (listed.has(s.id)) byId.set(s.id, s);
+      setState({ byId, max: res.max, sources: res.sources ?? {} });
+    });
   }, [setState, tap]);
   return state;
 }
@@ -567,11 +574,35 @@ async function knownPosition(): Promise<LngLat | undefined> {
   }
 }
 
+// Back closes the panel but leaves its fit on the map. The canvas centre can be well
+// away from the search point and the fit can zoom out below AREA_MIN_ZOOM. Keep the
+// point until the next camera move, including a pan on Home.
+type SearchArea = { center: LngLat; bounds: LngLatBounds };
+const fittedAreas = new WeakMap<MapLibreMap, SearchArea>();
+
+function rememberFit(map: MapLibreMap, area: SearchArea) {
+  fittedAreas.set(map, area);
+  map.once("movestart", () => {
+    fittedAreas.delete(map);
+    // Opening the keyboard resizes the map. Like a jump, that sends movestart
+    // and moveend while stationary, but with a resize in between.
+    if (map.isMoving()) return;
+    const restore = () => rememberFit(map, area);
+    map.on("resize", restore);
+    map.once("moveend", () => map.off("resize", restore));
+  });
+}
+
 /**
  * Moves the map so the nearest results are in the part not covered by the panel or the
  * bottom sheet (on phones they'd often sit behind it). Leaves the map alone if they already are.
  */
-function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: LngLat }>) {
+function showNearest(
+  map: MapLibreMap,
+  center: LngLat,
+  list: Array<{ lngLat: LngLat }>,
+  source: "category" | "brand",
+) {
   const nearest = list.slice(0, 10).map((p) => p.lngLat);
   if (!nearest.length) return;
   // mirrored around the centre, so the search centre stays in the middle
@@ -587,7 +618,13 @@ function showNearest(map: MapLibreMap, center: LngLat, list: Array<{ lngLat: Lng
   });
   if (inView) return;
   const box = bboxOf(pts);
-  fitWhenTaller(map, () => map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 }));
+  // A wider fit can bring a previously offscreen GPS fix into view.
+  const bounds = fittedAreas.get(map)?.bounds ?? map.getBounds();
+  fitWhenTaller(map, () => {
+    map.fitBounds(box, { ...fitPadding(map), maxZoom: 16, duration: 600 });
+    // A chain can be looked up even from the country overview.
+    if (source === "category") rememberFit(map, { center, bounds });
+  });
 }
 
 /**
@@ -632,6 +669,15 @@ export function CategoryPanel() {
   const [status, setStatus] = useState<
     "loading" | "adding" | "ready" | Failure | "zoom-in" | "no-location"
   >("loading");
+  // A new search can reuse this panel. Drop the old centre before the lookup effects run,
+  // even when finding the new centre has to wait for the viewer's location.
+  const [opened, setOpened] = useState(categoryOpens);
+  if (opened !== categoryOpens) {
+    setOpened(categoryOpens);
+    setCenter(undefined);
+    setResults([]);
+    setStatus("loading");
+  }
   const [hours, setHours] = useState(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
   const openOnly = hours !== false;
   const at = typeof hours === "number" ? hours : undefined;
@@ -641,13 +687,11 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
-    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    /** Still waiting for what reads them. */
     pending?: boolean;
   }>();
   const openStates =
-    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
-      ? evaluated.states
-      : NO_STATES;
+    evaluated && evaluated.at === at && !evaluated.pending ? evaluated.states : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -771,10 +815,15 @@ export function CategoryPanel() {
     return stop;
   }, [status, waitingForHours]);
 
-  // The card moved the map. Resume this search around its original centre.
+  // "Search this area" can replace a pending location without restarting this effect.
+  const locationRequest = useRef(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: choose a centre on every fresh search
   useEffect(() => {
+    const request = locationRequest.current;
+    const fitted = map && !brand ? fittedAreas.get(map) : undefined;
     setMoved(false);
     if (resumeCenter) {
+      // The card moved the map. Resume this search around its original centre.
       setCenter(resumeCenter);
     } else if (!anchor && areaCenter) {
       // "Search this area" from a place's list (also back or forward to it): that middle
@@ -793,46 +842,44 @@ export function CategoryPanel() {
       // (as the typed search does), else no list: they can pick a place or search an area.
       // (not the middle of the list before, a place's or an area's, while that's being found)
       setCenter(undefined);
-      let cancelled = false;
       const own = lastPosition()?.lngLat;
       (own ? Promise.resolve(own) : knownPosition()).then((pos) => {
-        if (cancelled) return;
+        if (request !== locationRequest.current) return;
         if (pos) return setCenter(pos);
         setResults([]);
         setStatus("no-location");
       });
-      return () => {
-        cancelled = true;
-      };
-    } else if (map && (brand || map.getZoom() >= AREA_MIN_ZOOM)) {
+    } else if (map && (brand || fitted || map.getZoom() >= AREA_MIN_ZOOM)) {
       // around the user while they are on the map, else around the map's middle (a chain's
       // stores at any zoom: where its suggestions were looked up)
-      const c = map.getCenter();
-      const b = map.getBounds();
-      setCenter(
-        searchPivot(
-          [c.lng, c.lat],
-          [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
-          lastPosition(),
-          Date.now(),
-        ),
+      const bounds = fitted?.bounds ?? map.getBounds();
+      const pivot = searchPivot(
+        fitted?.center ?? map.getCenter().toArray(),
+        [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        lastPosition(),
+        Date.now(),
       );
+      setCenter(pivot);
       // a chain's stores are fitted into view once they're in
-      if (map.getZoom() < 14 && !brand) map.easeTo({ zoom: 15, duration: 500 });
+      if (map.getZoom() < 14 && !brand) {
+        if (fitted) {
+          map.easeTo({ center: pivot, zoom: 15, padding: mapPadding(), duration: 500 });
+          rememberFit(map, { center: pivot, bounds });
+        } else map.easeTo({ zoom: 15, duration: 500 });
+      }
     } else if (map) {
       // the whole country in view: its centre is nowhere in particular (a Sauerland forest)
-      let cancelled = false;
       knownPosition().then((pos) => {
-        if (cancelled) return;
+        if (request !== locationRequest.current) return;
         if (!pos) return setStatus("zoom-in");
         setCenter(pos);
         map.easeTo({ center: pos, zoom: 15, padding: mapPadding(40), duration: 600 });
       });
-      return () => {
-        cancelled = true;
-      };
     }
-  }, [map, anchor, areaCenter, brand, resumeCenter]);
+    return () => {
+      locationRequest.current++;
+    };
+  }, [map, anchor, areaCenter, brand, resumeCenter, categoryOpens]);
 
   /** Moves of the user's so far: one during a lookup keeps the map where they put it. */
   const gestures = useRef(0);
@@ -901,7 +948,8 @@ export function CategoryPanel() {
         if (controller.signal.aborted) return;
         setResults(list);
         setStatus("ready");
-        if (map && fit && gestures.current === gesturesBefore) showNearest(map, center, list);
+        if (map && fit && gestures.current === gesturesBefore)
+          showNearest(map, center, list, "brand");
       })
       .catch((err: unknown) => {
         if ((err as Error).name !== "AbortError") setStatus(failureOf(err));
@@ -913,13 +961,18 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!brand || !results.length) return;
     let cancelled = false;
-    void openStatesOf(results, at).then((states) => {
-      if (!cancelled) setEvaluated({ at, states });
-    });
+    void openStatesOf(results, at)
+      .catch(() => FAILED_STATES)
+      .then((states) => {
+        if (!cancelled) setEvaluated({ at, states });
+      });
     return () => {
       cancelled = true;
     };
   }, [brand, results, at]);
+
+  // what reads the opening hours: on its way with the search, not after it
+  useEffect(() => void loadCore().catch(() => {}), []);
 
   // load places for the selected categories
   useEffect(() => {
@@ -1091,6 +1144,7 @@ export function CategoryPanel() {
                 name: tidyName(site.name),
                 lngLat: at,
                 category: "amenity=parking",
+                parkingSource: parkingCredit(site),
                 def: parkingDef,
                 distance,
               });
@@ -1100,15 +1154,22 @@ export function CategoryPanel() {
             // stations with prices that the search index doesn't have
             const known = knownFor(fuelDef);
             const stations = assignStations(known, fuel.stations);
+            const credit = (s: FuelStation) => fuel.sources?.[s.source]?.name ?? MTSK_SOURCE;
             for (const [i, p] of list.entries()) {
-              const address = stations.get(p.id)?.address;
-              if (address) list[i] = { ...p, feedAddress: address };
+              const station = stations.get(p.id);
+              if (!p.addr?.city && station?.address)
+                list[i] = { ...p, feedAddress: station.address, fuelSource: credit(station) };
             }
             const matched = new Set([...stations.values()].map((s) => s.id));
             for (const station of fuel.stations) {
               const distance = distanceM(center, station.lngLat);
               if (matched.has(station.id) || distance > radiusKm * 1000) continue;
-              list.push({ ...placeFromStation(station), def: fuelDef, distance });
+              list.push({
+                ...placeFromStation(station),
+                def: fuelDef,
+                distance,
+                fuelSource: credit(station),
+              });
             }
           }
           // live-feed places carry no OSM tags: they can't show they pass a filter
@@ -1138,12 +1199,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        // The hours known without it come in the same render as the rows and pins.
-        const evaluating = openStatesOf(
+        const asked = openStatesOf(
           geocoded,
           at,
-          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+          openOnly || adding
+            ? undefined
+            : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
+        // (a list of open places needs them, any other is shown without)
+        const evaluating = openOnly ? asked : asked.catch(() => new Map<string, OpenState>());
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -1178,6 +1242,7 @@ export function CategoryPanel() {
                     statesFirst.get(p.id)?.state === "open",
                 )
               : shown,
+            "category",
           );
       })
       .catch((err: unknown) => {
@@ -1187,6 +1252,24 @@ export function CategoryPanel() {
       });
     return () => controller.abort();
   }, [center, defs, kinds, map, brand, wanted, openOnly, at, tap]);
+
+  // Time passing changes the current rows and pins, never the chosen hour or search radius.
+  useEffect(() => {
+    if (at !== undefined || !openStates.size || !evaluated) return;
+    let cancelled = false;
+    const stop = onHoursChange(
+      results.map((p) => [p.lngLat, openStates.get(p.id)]),
+      async () => {
+        const states = await openStatesOf(results.filter((p) => openStates.has(p.id)));
+        if (tap.current) await tap.current;
+        if (!cancelled) setEvaluated((last) => (last === evaluated ? { ...last, states } : last));
+      },
+    );
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [at, evaluated, openStates, results, tap]);
 
   const visible = useMemo(() => {
     const shown = results.filter(
@@ -1246,26 +1329,28 @@ export function CategoryPanel() {
   const listSource = priceSource ? fuel.sources[priceSource] : undefined;
   // the publishers of the rows shown (not of rows a filter hides; Android: the same): their live
   // counts, and the feeds' own stations also without a live count
-  const parkingSources = new Set(visible.map((p) => parking.get(p.id)?.credit).filter(Boolean));
+  const parkingSources = new Set(
+    visible.map((p) => parking.get(p.id)?.credit ?? p.parkingSource).filter(Boolean),
+  );
   const chargingSources = visible.flatMap((p) =>
     [charging.get(p.id)?.source, feedSourceOf(p.id), p.addressSource].filter(
       (s) => s !== undefined,
     ),
   );
   // … and of the prices: the open feeds', MTS-K (§ 7 MTSKraftV), Statbel, STATEC
-  const fuelSources = kind
-    ? [
-        ...new Set(
-          shown.flatMap((p) => {
-            const station = fuel.byId.get(p.id);
-            if (station?.prices[kind] !== undefined)
-              return [fuel.sources[station.source]?.name ?? MTSK_SOURCE];
-            const max = p.def?.id === "fuel" ? maxPricesAt(p, fuel.max) : undefined;
-            return max?.prices[kind] !== undefined ? [MAX_SOURCES[max.source].name] : [];
-          }),
-        ),
-      ]
-    : [];
+  const fuelSources = new Set<string>();
+  for (const p of shown) {
+    if (p.def?.id !== "fuel") continue;
+    const station = fuel.byId.get(p.id);
+    const priced = kind && station?.prices[kind] !== undefined;
+    if (station && (priced || p.fuelSource))
+      fuelSources.add(fuel.sources[station.source]?.name ?? MTSK_SOURCE);
+    else if (p.fuelSource) fuelSources.add(p.fuelSource);
+    if (kind && !priced) {
+      const max = maxPricesAt(p, fuel.max);
+      if (max?.prices[kind] !== undefined) fuelSources.add(MAX_SOURCES[max.source].name);
+    }
+  }
 
   // result pins with names on the map; click opens the place
   useEffect(() => {
@@ -1504,6 +1589,7 @@ export function CategoryPanel() {
             if (!map) return;
             const c = map.getCenter();
             setMoved(false);
+            locationRequest.current++;
             areaSearch.current = true;
             if (anchor || areaCenter) {
               // the list is about the area now, not the place (a page of its own: Back returns)
@@ -1528,12 +1614,17 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
-      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "error" ||
+      (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
+        <p className="status error">{t("searchError")}</p>
+      ) : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
-      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+      (!openOnly ||
+        !results.length ||
+        (openStates !== NO_STATES && openStates !== FAILED_STATES)) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>
@@ -1671,7 +1762,7 @@ export function CategoryPanel() {
       {parkingSources.size ? (
         <p className="muted small parking-source">
           <LicensedText
-            text={`${t("parkingLive")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
+            text={`${t(parking.size ? "parkingLive" : "parking")} · ${t("chargingSource")}: ${[...parkingSources].join("; ")}`}
           />
         </p>
       ) : null}
@@ -1681,11 +1772,11 @@ export function CategoryPanel() {
           <LicensedText text={`${t("chargingLive")} · ${chargingSourcesLine(chargingSources)}`} />
         </p>
       ) : null}
-      {fuelSources.length ? (
+      {fuelSources.size ? (
         // every price in the list names its source; the card adds the station's master data
         <p className="muted small fuel-source">
           <LicensedText
-            text={`${t("fuelPrices")} · ${t("chargingSource")}: ${fuelSources.join(", ")}`}
+            text={`${t(kind ? "fuelPrices" : "fuel")} · ${t("chargingSource")}: ${[...fuelSources].join(", ")}`}
           />
         </p>
       ) : null}

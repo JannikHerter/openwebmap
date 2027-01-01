@@ -15,6 +15,7 @@ import org.openwebmap.app.core.geo.inClosedArea
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.model.Place
 import java.time.Instant
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.util.Locale
 import kotlin.math.pow
@@ -140,6 +141,7 @@ internal data class MotisPlanResponse(
     val direct: List<MotisItinerary> = emptyList(),
     val previousPageCursor: String? = null,
     val nextPageCursor: String? = null,
+    val noTimetable: MotisNoTimetable? = null,
     /** Read apart ([creditsOf]): credits this app can't read must not cost the answer. */
     val credits: JsonElement? = null,
 )
@@ -167,8 +169,12 @@ internal data class MotisStopTime(
 internal data class MotisStopTimesResponse(
     val stopTimes: List<MotisStopTime> = emptyList(),
     val place: MotisPlace = MotisPlace(),
+    val noTimetable: MotisNoTimetable? = null,
     val credits: JsonElement? = null,
 )
+
+@Serializable
+internal data class MotisNoTimetable(val from: String = "", val partly: Boolean = false)
 
 // ---- What the app shows ------------------------------------------------------------------
 
@@ -244,7 +250,7 @@ data class TransitLeg(
     /** Whom to name for its data, if the server says. */
     val rentalCredit: Credit? = null,
     val vehicle: VehicleKind? = null,
-    /** MOTIS' class of the line (rides): which tickets cover it (TransitFares.kt). */
+    /** MOTIS' class of the line (rides): which tickets cover it (fares.rs). */
     val mode: String? = null,
     val possibleOnCall: Boolean = false,
     val run: Run? = null,
@@ -286,12 +292,22 @@ data class TransitItinerary(
     val recommended: Boolean = false,
 )
 
+/** Stops whose timetable has ended: nobody knows what still runs (apps/transit/src/ended.ts). */
+data class NoTimetable(
+    /** The first day without one. */
+    val from: LocalDate,
+    /** Other departures are there. */
+    val partly: Boolean = false,
+)
+
 data class TransitPlan(
     val itineraries: List<TransitItinerary>,
     /** Walking the whole way (if MOTIS found that reasonable). */
     val walk: TransitItinerary? = null,
     val earlierCursor: String? = null,
     val laterCursor: String? = null,
+    /** Around the start or the destination. */
+    val noTimetable: NoTimetable? = null,
 ) {
     val groups by lazy { departureGroups(itineraries) }
 }
@@ -598,6 +614,9 @@ internal fun parseItinerary(it: MotisItinerary): TransitItinerary {
     )
 }
 
+private fun parseNoTimetable(it: MotisNoTimetable?): NoTimetable? =
+    it?.let { runCatching { NoTimetable(LocalDate.parse(it.from), it.partly) }.getOrNull() }
+
 internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     // only itineraries that use transit; walking the whole way is `walk`
     var itineraries = res.itineraries.map(::parseItinerary).filter { it.legs.any { l -> l.kind == LegKind.TRANSIT } }
@@ -607,7 +626,10 @@ internal fun parsePlan(res: MotisPlanResponse): TransitPlan {
     if (ride != null) {
         itineraries = (itineraries + parseItinerary(ride)).sortedWith(compareBy({ it.end }, { it.start }))
     }
-    return TransitPlan(itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() })
+    return TransitPlan(
+        itineraries, walk, res.previousPageCursor?.takeIf { it.isNotEmpty() }, res.nextPageCursor?.takeIf { it.isNotEmpty() },
+        parseNoTimetable(res.noTimetable),
+    )
 }
 
 // Match across real-time platform changes, but never by a potentially shared name.
@@ -841,6 +863,7 @@ data class TransitSearch(
     val live: Map<String, LiveTrip> = emptyMap(),
     /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
     val sharing: SharedTrips? = null,
+    val page: TransitPage? = null,
 ) {
     fun live(trip: TransitItinerary): LiveTrip = live[trip.id] ?: LiveTrip(trip, foundAt)
 
@@ -991,6 +1014,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             walk = far.walk ?: plan.walk,
             earlierCursor = long(far.earlierCursor),
             laterCursor = long(far.laterCursor),
+            noTimetable = far.noTimetable,
         )
     }
 
@@ -1075,12 +1099,27 @@ class TransitApi(private val http: Http, private val language: () -> String) {
     }
 
     /** What leaves or arrives next at the stop(s) around a point: a station's platforms are grouped. */
-    suspend fun board(at: LngLat, query: BoardQuery): List<Departure> {
+    suspend fun board(place: Place, query: BoardQuery): BoardAnswer {
+        val station = (query.kind == null || query.kind == VehicleKind.TRAIN) && isTrainStation(place)
+        val filtered = station && query.wider && query.kind == VehicleKind.TRAIN
+        val near = if (filtered) BoardAnswer(emptyList(), query.n) else boardAt(place.lngLat, query, 150)
+        if (!station || (!query.wider && near.rows.any { it.vehicle == VehicleKind.TRAIN })) return near
+        val further = try {
+            boardAt(place.lngLat, query.copy(kind = VehicleKind.TRAIN), 250).rows
+        } catch (e: TransitException) {
+            // Keep a first local answer. After a match the card needs the error to keep its trains.
+            if (query.wider || (near.rows.isEmpty() && near.noTimetable == null)) throw e
+            return near
+        }
+        return near.withTrains(place, further)
+    }
+
+    private suspend fun boardAt(at: LngLat, query: BoardQuery, radius: Int): BoardAnswer {
         val res = get<MotisStopTimesResponse>(
             "/api/transit/v6/stoptimes",
             buildList {
                 add("center" to latLon(at))
-                add("radius" to "150")
+                add("radius" to radius.toString())
                 add("n" to query.n.toString())
                 add("language" to language())
                 query.time?.let { add("time" to Instant.ofEpochMilli(it).toString()) }
@@ -1093,7 +1132,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
             },
         )
         keep(res.credits)
-        return parseDepartures(res, query.arrivals)
+        return BoardAnswer(parseDepartures(res, query.arrivals), query.n, noTimetable = parseNoTimetable(res.noTimetable))
     }
 
     /** The trip as it goes now, one small request for each ride still to come. */

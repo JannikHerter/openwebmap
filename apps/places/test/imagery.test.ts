@@ -37,6 +37,7 @@ import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng, isPng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp, type ImageryDeps } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "../src/imagery-coverage.json"), "utf8"),
@@ -755,6 +756,115 @@ describe("tile cache", () => {
     return encodePng({ width: side, height: side, data });
   };
 
+  it("colours a 3D tile once from the same photo as the satellite map", {
+    timeout: 60_000,
+  }, async () => {
+    const fetchPhoto = vi.fn(async () => image(photo));
+    const store = cache(fetchPhoto, { dir: mkdtempSync(join(dir, "ground-")) });
+    const tiles = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles: store },
+    });
+    const url = `/v1/imagery/${tileAt(4.9, 52.37, 17).join("/")}`;
+    const ground = () => tiles.request(`${url}?ground=1`);
+    const [a, b] = await Promise.all([ground(), ground()]);
+    expect(a.headers.get("x-imagery-source")).toBe("nl");
+    const bytes = new Uint8Array(await a.arrayBuffer());
+    const { data } = decodePng(bytes, 128);
+    // The red and green quarters stay distinct even with the smaller palette.
+    expect(data[0]).toBeGreaterThan(data[1] as number);
+    expect(data[127 * 4 + 1]).toBeGreaterThan(data[127 * 4] as number);
+    expect(new Uint8Array(await b.arrayBuffer())).toEqual(bytes);
+    const original = await tiles.request(url);
+    expect(original.headers.get("content-type")).toBe("image/jpeg");
+    expect(Buffer.from(await original.arrayBuffer())).toEqual(photo);
+    const get = vi.spyOn(store, "get");
+    expect(new Uint8Array(await (await ground()).arrayBuffer())).toEqual(bytes);
+    expect(get).not.toHaveBeenCalled();
+    expect(fetchPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one 10 m mosaic tile outside photo coverage, for ground colour only", {
+    timeout: 60_000,
+  }, async () => {
+    const urls: string[] = [];
+    const tiles = cache(
+      async (url) => {
+        urls.push(String(url));
+        return image(strip(256));
+      },
+      { dir: mkdtempSync(join(dir, "mosaic-")) },
+    );
+    const app = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles },
+    });
+    const [z, x, y] = tileAt(-0.12, 51.5, 17);
+    const url = (col: number) => `/v1/imagery/${z}/${col}/${y}`;
+    expect((await app.request(url(x))).headers.get("x-imagery-source")).toBe("none");
+    for (const col of [x, x ^ 1]) {
+      const r = await app.request(`${url(col)}?ground=1`);
+      expect(r.headers.get("x-imagery-source")).toBe("eu-s2");
+      const { data } = decodePng(new Uint8Array(await r.arrayBuffer()), 16);
+      expect(data[0]).toBeGreaterThan(75);
+      // Draw the field but never use such a coarse pixel to infer a tree or a roof.
+      expect(data[3]).toBeGreaterThan(0);
+      expect(data[3]).toBeLessThan(240);
+    }
+    expect(urls).toEqual([upstreamUrl(OVERVIEW_SOURCE, 14, x >> 3, y >> 3, true)]);
+    const credits = await app.request(
+      "/v1/imagery/sources?bbox=-0.13,51.48,-0.1,51.52&zoom=14&ground=1",
+    );
+    expect(await credits.json()).toMatchObject({ sources: [{ id: "eu-s2" }] });
+    expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, false, true)).toEqual([
+      WORLDCOVER,
+    ]);
+    expect(
+      sourcesInView(sources, [9.17, 48.77, 9.18, 48.78], 14, false, true).map((s) => s.id),
+    ).toEqual(["de-bw"]);
+    // This border tile draws Austrian colour even if rounding the view
+    // places it just outside Austria. Older clients round to the nearest 0.01°.
+    expect(tileLayers(sources, 17, 71537, 45729, true)[0]?.source.id).toBe("at");
+    expect(
+      sourcesInView(sources, [16.48, 47.69, 16.49, 47.69], 14, false, true).map((s) => s.id),
+    ).toContain("at");
+  });
+
+  it("leaves empty ground clear and keeps the colour at a partial edge", async () => {
+    const c = cache(async () => image(strip(1)));
+    const r = await c.getStacked([{ source: nl, transparent: true }], 17, 15, 47, undefined, true);
+    if (r.status !== "ok") throw new Error(r.status);
+    const { data } = decodePng(r.tile.body, 128);
+    expect(data[3]).toBe(255);
+    expect(data[0]).toBeGreaterThan(75);
+    expect(data[7]).toBe(0);
+  });
+
+  it("can still colour the ground where the browser alone reads the photo", async () => {
+    const progressive = readFileSync(join(import.meta.dirname, "fixtures/jpeg/progressive.jpg"));
+    const c = cache(async () => image(progressive));
+    const layer = { source: nl, transparent: false };
+    const r = await c.getStacked([layer], 15, 24, 48, undefined, true);
+    const tile = { contentType: "image/jpeg", body: progressive };
+    expect(r).toMatchObject({ status: "ok", drawn: ["nl"], tile });
+    // At a border the adjacent country's tile can be fully transparent.
+    const neighbour = { source: italy(2024), transparent: true };
+    const border = cache(async () => image(strip(0)));
+    const both = await border.getStacked([layer, neighbour], 15, 24, 48, undefined, true);
+    expect(both).toMatchObject({
+      status: "ok",
+      complete: true,
+      drawn: [neighbour.source.id, "nl"],
+      tile,
+    });
+  });
+
   it("further in than a publisher goes, cuts its last zoom's tile, asked for once", async () => {
     const urls: string[] = [];
     const c = cache(
@@ -810,6 +920,11 @@ describe("tile cache", () => {
       const r = await api.request(path);
       expect(r.headers.get("cache-control")).toBe("public, max-age=2400");
       expect(decodePng(Buffer.from(await r.arrayBuffer()), 32).width).toBe(32);
+      // The tilted map shares the original but mustn't keep the reduced colours past its expiry.
+      const ground = "/v1/imagery/16/34769/19301?ground=1";
+      const reduced = await api.request(ground);
+      expect(reduced.status).toBe(200);
+      expect(reduced.headers.get("cache-control")).toBe("no-store");
       now.mockReturnValue(Date.now() + 2399000);
       expect((await api.request(path)).headers.get("cache-control")).toBe("public, max-age=1");
       expect(urls).toEqual([
@@ -818,6 +933,7 @@ describe("tile cache", () => {
       now.mockReturnValue(Date.now() + 1000);
       expect((await api.request(path)).status).toBe(503); // never fall back to the stale parent
       expect(urls).toHaveLength(2);
+      expect((await api.request(ground)).status).toBe(503);
     } finally {
       now.mockRestore();
     }
@@ -1043,9 +1159,7 @@ describe("imagery HTTP API", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: new ImageCache(dir, 1024, "test"),
     imagery: {
       sources,
@@ -1148,6 +1262,13 @@ describe("imagery HTTP API", () => {
     // kept: no publisher asked again
     const fetched = urls.length;
     expect((await get(z, x, y)).headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    expect(urls).toHaveLength(fetched);
+
+    const reduced = await stacking.request(`/v1/imagery/${z}/${x}/${y}?ground=1`);
+    expect(reduced.headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    const colours = decodePng(new Uint8Array(await reduced.arrayBuffer()), 128);
+    expect(colours.data[0]).toBeLessThan(25);
+    expect(colours.data[127 * 4]).toBeGreaterThan(180);
     expect(urls).toHaveLength(fetched);
 
     // one publisher down: the other's photos for now, the whole tile again soon
