@@ -2651,6 +2651,10 @@ with the rule unchanged (2026-12-30, walks of 150 to 450 m to random metro stati
 **OSM's level doesn't help:** 927 platforms with publishers' times have one. With a fixed 45 s the mean error is 32 s, with the best
 number of seconds per level (25) it is 32 s too: level -2 is 38 s in Berlin and 74 s in the Ruhr area.
 
+**Trips** (2027-01-01, door to door): 2,050 platforms get the estimate. Of 95 trips between random places in ten cities 21 arrive later, by 1 to 3
+minutes, two by 4 and 7, and one earlier. In 90 more trips in Vienna, Stockholm and Oslo 50 of 634 suggestions are replaced. The cities' planners
+offer 8 of those 50. For each of these 8 we now show another trip that arrives at most a minute later or leaves later and arrives earlier.
+
 ## Walks between stops
 
 Two lines often don't meet at one stop: people walk a few minutes from one to the other.
