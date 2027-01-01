@@ -15,12 +15,14 @@
 //! | `pages`  | the entries of the tree (`tree.rs`) and the words of addresses (`words.rs`) | per word |
 //! | `tree`   | places by word, the best known first | per letter |
 //! | `areas`  | places by area and word (`area.rs`) | around the map, and in a town the query names |
+//! |          | their websites, phone numbers and the like (`details.rs`) | for the places shown |
 //! | `houses` | house numbers by street (`houses.rs`) | for the streets found |
 //!
 //! It isn't the server's index in another form: of a word that very many places have it knows
 //! the best known ones, those around the map, and those in the towns the query names.
 
 pub mod area;
+pub mod details;
 pub mod houses;
 pub mod place;
 pub mod request;
@@ -54,7 +56,7 @@ use slips::Meant;
 use tree::{Branch, Entry, Kind, Page, Pages};
 use words::Word;
 
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 
 /// How much is loaded for a query. The numbers are from measuring (docs/research, search pack).
 #[derive(Clone, Copy, Debug)]
@@ -198,6 +200,7 @@ impl Pack {
             }
         }
         let [name_keys, extra_keys] = lists;
+        let own_keys = r.count().filter(|n| *n <= extra_keys.len())?;
         let countries = meta.country_codes.clone();
         // (each has a copy of its names)
         let mut codes = HashSet::new();
@@ -216,6 +219,7 @@ impl Pack {
         let shared = Shared {
             name_keys,
             extra_keys,
+            own_keys,
             kv: meta.kv.clone(),
             rare: Rare::default(),
             country_terms: countries
@@ -390,6 +394,8 @@ pub struct Searcher<'a> {
     guess: Cell<Option<u16>>,
     /// places and points looked at since `route` began, also those a pass before this one did
     work: Cell<u64>,
+    /// `details=0`: the answer may lack what isn't with the places
+    without_details: Cell<bool>,
 }
 
 /// Goes on after a miss, so that everything is asked for at once.
@@ -423,11 +429,16 @@ impl<'a> Searcher<'a> {
             center: Cell::new(None),
             guess: Cell::new(None),
             work: Cell::new(0),
+            without_details: Cell::new(false),
         }
     }
 
     /// Answers a request as `api::route` does. Each pass begins anew, so the answer doesn't
     /// depend on how often something was missing.
+    ///
+    /// With `details=0` the answer lacks the tags that don't stand with the places (websites, phone
+    /// numbers, …): two round trips less, three for places of areas whose headers aren't loaded. The
+    /// same question without it has them. A place without an OSM id has a `pack_id` then.
     pub fn route(&self, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
         self.work.set(0);
         {
@@ -438,6 +449,7 @@ impl<'a> Searcher<'a> {
         }
         self.guess.set(None);
         self.center.set(api::center(query));
+        self.without_details.set(api::Params::new(query).get("details") == Some("0"));
         api::route(self, path, query)
     }
 
@@ -562,6 +574,20 @@ impl<'a> Searcher<'a> {
         let Some(b) = h.with_id(id) else { return Ok(None) };
         self.bucket(&h, b.link)?;
         Ok(self.session.borrow().by_id.get(&id).cloned())
+    }
+
+    /// The tags of a place that don't stand with it.
+    fn further_tags(&self, id: u32) -> Answer<Names> {
+        let Some(place) = self.place(id)?.filter(|p| p.has_details) else { return Ok(Names::new()) };
+        let area = self.pack.area_of(place.id).ok_or(Stop::Damaged)?;
+        let number = place.id - self.pack.areas[area].first_id;
+        let h = self.header(area)?;
+        let list = self.store.linked(self.pack.id, "areas", h.details)?;
+        let link = details::link(&list, h.details, number).ok_or(Stop::Damaged)?;
+        let block = self.store.linked(self.pack.id, "areas", link)?;
+        // (for a filter this may be read for thousands of places)
+        self.worked((list.len() + block.len()) / 64);
+        details::tags(&block, number, &self.pack.shared).ok_or(Stop::Damaged)
     }
 
     fn page(&self, i: usize) -> Answer<Rc<Page>> {
@@ -1623,6 +1649,19 @@ impl Index for Searcher<'_> {
     fn info(&self, id: u32) -> Answer<Option<Info>> {
         let Some(p) = self.place(id)? else { return Ok(None) };
         p.info(&self.pack.shared, &mut self.session.borrow_mut().parts).map(Some).ok_or(Stop::Damaged)
+    }
+
+    fn is_apart(&self, key: &str) -> bool {
+        let shared = &self.pack.shared;
+        shared.extra_keys.iter().skip(shared.own_keys).any(|k| k == key)
+    }
+
+    fn details(&self, id: u32) -> Answer<Names> {
+        self.further_tags(id)
+    }
+
+    fn shows_details(&self) -> bool {
+        !self.without_details.get()
     }
 
     fn part(&self, id: u32) -> Answer<Option<Names>> {

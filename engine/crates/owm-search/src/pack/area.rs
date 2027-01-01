@@ -4,9 +4,9 @@
 //!
 //! An area's places stand in blocks by the words of their names, each block with the words of
 //! one range: three letters typed need one or two of them, and the letters after that none.
-//! A place is in one block per word, with all of its details. A word that very many of the
-//! area's places have ("strasse") only lists the best known ones: a query always has a better
-//! one, or that is all it has.
+//! A place is in one block per word, with all but its longest tags (`details.rs`). A word that
+//! very many of the area's places have ("strasse") only lists the best known ones: a query always
+//! has a better one, or that is all it has.
 //!
 //! What a place is, is a word too ([`tag_word`]): "the restaurants around here".
 
@@ -143,7 +143,7 @@ pub struct Bucket {
     /// its first word
     pub from: String,
     pub link: Link,
-    /// the id of the first place that has its details looked up here (`Place::primary`)
+    /// the id of the first place that is looked up here (`Place::primary`)
     pub first_id: u32,
 }
 
@@ -158,6 +158,8 @@ pub struct Header {
     pub words: Link,
     /// what the streets in the sheets begin with ([`Starts`])
     pub starts: Link,
+    /// where the places' further tags are (`details::link`)
+    pub details: Link,
     /// the sheets with the area's houses, and the box of each
     pub sheets: Vec<(u32, [i32; 4])>,
     /// words that too many places have: only the best known of them are listed
@@ -188,6 +190,7 @@ impl Header {
             buckets.push(Bucket { from, link, first_id });
             first_id = first_id.checked_add(r.varint()?.try_into().ok()?)?;
         }
+        let details = link(&mut r)?;
         let mut sheets = Vec::new();
         let first_sheet: u32 = r.varint()?.try_into().ok()?;
         let from_corner = |r: &mut Reader, k: usize| -> Option<i32> {
@@ -215,6 +218,7 @@ impl Header {
             points,
             words,
             starts,
+            details,
             sheets,
             common,
             countries,
@@ -240,7 +244,7 @@ impl Header {
         self.common.iter().any(|c| c == word) || prefix && self.with_word(word, true).len() > most
     }
 
-    /// The block that has a place's details by its id.
+    /// The block that has a place by its id.
     pub fn with_id(&self, id: u32) -> Option<&Bucket> {
         self.buckets.get(self.buckets.partition_point(|b| b.first_id <= id).checked_sub(1)?)
     }
@@ -394,6 +398,8 @@ pub mod write {
         pub starts: Link,
         /// first word, block, primary places
         pub buckets: &'a [(String, Link, u32)],
+        /// after the last of these blocks
+        pub details: Link,
         pub first_sheet: u32,
         /// west, south, east, north
         pub sheets: &'a [[i32; 4]],
@@ -420,6 +426,7 @@ pub mod write {
             put_varint(&mut out, *primary as u64);
             last = from;
         }
+        link(&mut out, &p.details);
         put_varint(&mut out, p.first_sheet as u64);
         put_varint(&mut out, p.sheets.len() as u64);
         let from_corner = |v: i32, k: usize| v as i64 - area.bounds[k % 2] as i64;
