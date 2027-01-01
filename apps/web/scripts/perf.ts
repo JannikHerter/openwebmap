@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { type AddressInfo, createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Map as DevMap } from "maplibre-gl";
 import { assertOwnDevServer, devUrl } from "../dev-server.ts";
 
 interface Scenario {
@@ -21,12 +22,6 @@ interface Scenario {
   /** The camera moves in a circle of this radius. */
   radiusDeg: number;
   ms: number;
-}
-
-interface PerfMap {
-  loaded(): boolean;
-  once(event: "idle", listener: () => void): void;
-  jumpTo(options: object): void;
 }
 
 const SCENARIOS: Scenario[] = [
@@ -58,7 +53,7 @@ const SCENARIOS: Scenario[] = [
 
 /** Runs in the page: pans the map on every animation frame and reports frame times. */
 async function panAndMeasure(scenario: Scenario): Promise<string> {
-  const map = (window as unknown as { __owmMap: PerfMap }).__owmMap;
+  const map = window.__owmMap as DevMap;
   map.jumpTo(scenario.view);
   await new Promise<void>((resolve) => {
     if (map.loaded()) return resolve();

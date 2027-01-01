@@ -1,3 +1,4 @@
+import type { Map as DevMap } from "maplibre-gl";
 import { shieldProps } from "../src/map/basemap/shield-values.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -10,32 +11,13 @@ import { expect, test } from "./fixtures.ts";
 
 test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
-type Layer = { id: string; source?: string; "source-layer"?: string };
-type DevMap = {
-  loaded: () => boolean;
-  getStyle: () => { layers: Layer[] };
-  jumpTo: (o: { center: [number, number]; zoom: number }) => void;
-  addSource: (id: string, source: unknown) => void;
-  addLayer: (layer: Layer) => void;
-  once: (event: string, listener: () => void) => void;
-  triggerRepaint: () => void;
-  queryRenderedFeatures: (o: { layers: string[] }) => {
-    layer: { id: string };
-    properties: { ref: string };
-  }[];
-};
-
 test("every shield of a road with two or three numbers is drawn", {
   // @workers: every worker lays out a part of the labels
   tag: ["@desktop", "@workers"],
 }, async ({ page }) => {
   // countryside south of Geisingen (Pfronstetten): few labels of its own
   await page.goto("/#map=16/48.3/9.37");
-  await page.waitForFunction(
-    () => (window as unknown as { __owmMap?: DevMap }).__owmMap?.loaded(),
-    undefined,
-    { timeout: 30_000 },
-  );
+  await page.waitForFunction(() => window.__owmMap?.loaded(), undefined, { timeout: 30_000 });
   const roads = [
     // (an E number would be hidden at this zoom: E numbers give way from zoom 11)
     ["motorway", "A 8;B 312"],
@@ -47,7 +29,7 @@ test("every shield of a road with two or three numbers is drawn", {
     return { ...road, ...shieldProps("de", road, 15) };
   });
   const placed = await page.evaluate(async (roads) => {
-    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    const map = window.__owmMap as DevMap;
     map.jumpTo({ center: [9.37, 48.3], zoom: 16 });
     map.addSource("shield-fixture", {
       type: "geojson",
@@ -69,15 +51,15 @@ test("every shield of a road with two or three numbers is drawn", {
     // the real shield layers of the slots, on top of everything (placed first)
     const ids: string[] = [];
     for (const layer of map.getStyle().layers.filter((l) => /^roads_shields_\d$/.test(l.id))) {
+      if (layer.type !== "symbol") throw new Error(`Expected a shield symbol in ${layer.id}`);
       const { "source-layer": _, ...copy } = layer;
       const id = `fixture_${layer.id}`;
       map.addLayer({ ...copy, id, source: "shield-fixture" });
       ids.push(id);
     }
-    await new Promise<void>((resolve) => {
-      map.once("idle", resolve);
-      map.triggerRepaint();
-    });
+    const idle = map.once("idle");
+    map.triggerRepaint();
+    await idle;
     // the slots drawn per road (a line cut into tiles gets a group per piece)
     const slots: Record<string, Set<string>> = {};
     for (const f of map.queryRenderedFeatures({ layers: ids })) {

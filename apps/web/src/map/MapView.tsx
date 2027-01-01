@@ -645,7 +645,7 @@ export function MapView({
     instance.on("pitch", loadLabels);
     loadLabels();
     // debugging/e2e aid in development only
-    if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
+    if (import.meta.env.DEV) window.__owmMap = instance;
 
     return () => {
       if (currentInstance === instance) currentInstance = null;

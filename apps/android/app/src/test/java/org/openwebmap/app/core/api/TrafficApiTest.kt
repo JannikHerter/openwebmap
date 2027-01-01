@@ -155,13 +155,13 @@ class TrafficApiTest {
 
     @Test
     fun `reads the facts the event card shows`() {
-        val e = feature("""{"id":"x","kind":"roadworks","title":"A3","averageSpeedKph":41.6,"maxSpeedKph":60,"advisory":true,"penalized":true,"notPlaced":true,"cause":"roadMaintenance"}""")!!
+        val e = feature("""{"id":"x","kind":"roadworks","title":"A3","averageSpeedKph":41.6,"maxSpeedKph":60,"advisory":true,"penalized":true,"notPlaced":true,"ferry":true,"cause":"roadMaintenance"}""")!!
         assertEquals(42, e.averageSpeedKph)
         assertEquals(60, e.maxSpeedKph)
-        assertTrue(e.advisory && e.penalized && e.notPlaced)
+        assertTrue(e.advisory && e.penalized && e.notPlaced && e.ferry)
         val bare = feature("""{"id":"x","kind":"roadworks"}""")!!
         assertNull(bare.averageSpeedKph)
-        assertFalse(bare.advisory || bare.penalized || bare.notPlaced)
+        assertFalse(bare.advisory || bare.penalized || bare.notPlaced || bare.ferry)
     }
 
     @Test
