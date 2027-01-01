@@ -43,7 +43,7 @@
     <string name="aboutAddressesIntro">Lorsque des numéros de maison manquent dans OpenStreetMap, OpenWebMap convertit les données des registres officiels d’adresses et ajoute les numéros manquants à l’index de recherche.</string>
     <!-- "dl-de/by-2-0" is the licence's identifier, not a range -->
     <string-array name="aboutAddresses" tools:ignore="TypographyDashes">
-        <item>ACT Luxembourg (CC0)</item>
+        <item>ACT Luxembourg, BD-Adresses (CC0)</item>
         <item>Région flamande, Région wallonne et Région de Bruxelles-Capitale via le SPF BOSA, BeST (CC BY 4.0)</item>
         <item>Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0</item>
         <item>©GeoBasis-DE / LVermGeoRP2026, dl-de/by-2-0, www.lvermgeo.rlp.de [Daten bearbeitet]</item>
