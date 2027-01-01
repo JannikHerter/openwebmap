@@ -130,6 +130,10 @@ fn on_a_punctual_day_everybody_arrives_as_planned() {
         let live = ride::adaptive(&mut s, 2, 21_600, 3, &m, false).arrival;
         assert!((least..=want).contains(&live), "seed {seed}, live: {live}, not {least} to {want}");
         assert_eq!(ride::follow(&mut s, 2, 21_600, 3, &m).arrival, want, "seed {seed}, today");
+        // who takes no risks gets there too, by what was planned at the start alone
+        let guess = Model::guessed();
+        let asked = [ride::follow(&mut s, 2, 21_600, 3, &guess).arrival, ride::paper(&mut s, 2, 21_600, 3, &guess, 0, i32::MAX).arrival];
+        assert!(asked[0] < ride::GIVE_UP && asked[1] < ride::GIVE_UP, "seed {seed}: {asked:?}");
     }
     assert!(there > 100, "{there}");
 }
@@ -145,6 +149,13 @@ fn nobody_beats_foresight() {
             assert!(ride::adaptive(&mut s, 2, 21_600, 3, m, false).arrival >= want.min(108_000), "seed {seed}");
         }
         assert!(ride::follow(&mut s, 2, 21_600, 3, &models[0]).arrival >= want.min(108_000), "seed {seed}");
+        let asked = [
+            ride::follow(&mut s, 2, 21_600, 3, &models[2]).arrival,
+            ride::paper(&mut s, 2, 21_600, 3, &models[2], 0, i32::MAX).arrival,
+            ride::paper(&mut s, 2, 21_600, 3, &models[2], 5, 300).arrival,
+            ride::among(&mut s, 2, 21_600, 3, &models[2], false, 5).arrival,
+        ];
+        assert!(asked.iter().all(|a| *a >= want.min(108_000)), "seed {seed}: {asked:?}");
     }
 }
 
@@ -284,6 +295,39 @@ fn a_line_that_is_cut_is_not_waited_for() {
     assert_eq!(ride::adaptive(&mut Scan::new(&w), 0, 8 * hour, 2, &Model::learned(&l), true).arrival, 29_700 + 2 * hour);
 }
 
+/// The tram came 18 minutes early to where it waits, and leaves on time: nobody is there before it has left, so that a change it
+/// could be too late for doesn't lead round in circles.
+#[test]
+fn early_where_it_waits_is_not_early_after_it() {
+    let (_, mut tram) = ride_of(4, &[(3, 21_000), (0, 22_800), (1, 22_800), (2, 23_100)], true);
+    tram[1].real_arr -= 1080;
+    let mut w = World::from_trips(4, &[(4, tram)], 60);
+    w.walks[0].push((1, 240));
+    w.walks[1].push((0, 240));
+    let mut s = Scan::new(&w);
+    let here = Here { stop: 0, ready: 21_900, now: 21_900, aboard: None };
+    s.plan(here, 2, &Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None }, false, true);
+    assert_eq!(s.best(), 22_800);
+    s.narrow(Here { ready: 23_100, ..here }, 2, 10);
+}
+
+/// The train to change to is 4 minutes late and would leave as one arrives. Only the search that starts before that names it.
+#[test]
+fn asked_early_a_late_train_is_named() {
+    let (_, mut late) = ride_of(1, &[(3, 21_600), (1, 21_900), (2, 22_800)], true);
+    late.iter_mut().for_each(|c| (c.real_arr, c.real_dep) = (c.real_arr + 240, c.real_dep + 240));
+    let w = World::from_trips(4, &[ride_of(1, &[(0, 21_960), (1, 22_200)], true), (1, late), ride_of(1, &[(1, 25_800), (2, 26_700)], true)], 60);
+    let plain = Model::Point { buffer: 0, tight: 0.0, usual: Vec::new(), wary: None };
+    let here = Here { stop: 0, ready: 21_900, now: 21_900, aboard: None };
+    for (early, arrives) in [(false, 26_700), (true, 23_040)] {
+        let mut s = Scan::new(&w);
+        (s.late_too, s.early) = (false, early);
+        s.narrow(here, 2, 10);
+        s.plan(Here { stop: 1, ..here }, 2, &plain, false, true);
+        assert_eq!(s.best(), arrives, "early: {early}");
+    }
+}
+
 /// What is cancelled, and when one hears of it, as the converters write it down.
 #[test]
 fn a_cancellation_is_only_where_it_is_said() {
@@ -314,4 +358,20 @@ fn what_nobody_reported_is_marked() {
     let w = World::from_text(day, false);
     assert_eq!(w.calls[0].real_dep, 620 * 60);
     assert_eq!([(0, 2), (1, 2), (2, 2), (2, 3)].map(|ride| w.is_unseen(ride)), [true, true, false, true]);
+}
+
+/// Who waits up to 20 minutes for a vehicle counts from its departure, not from when one has to be there for it.
+#[test]
+fn patience_begins_when_it_should_leave() {
+    let (at, minute) = (30_000, 60);
+    let searches = |late: i32| {
+        let call = |stop: u32, t: i32, by: i32| Call { stop, arr: t, dep: t, real_arr: t + by, real_dep: t + by };
+        let w = World::from_trips(2, &[(1, vec![call(0, at, late), call(1, at + 1800, late)])], 4 * minute);
+        let mut s = Scan::new(&w);
+        let there = ride::paper(&mut s, 0, at - 600, 1, &Model::guessed(), 0, 1200).arrival;
+        assert_eq!(there, at + 1800 + late);
+        s.scans
+    };
+    assert_eq!((searches(0), searches(18 * minute)), (1, 1));
+    assert!(searches(25 * minute) > 1);
 }
