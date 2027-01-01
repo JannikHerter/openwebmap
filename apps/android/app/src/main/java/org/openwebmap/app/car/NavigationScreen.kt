@@ -257,8 +257,6 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     .setOnClickListener { screenManager.push(AlongRouteScreen(env)) }
                     .build(),
             )
-        }
-        if (state != null && !state.arrived) {
             strip.addAction(
                 Action.Builder()
                     .setIcon(carContext.icon(voiceIcon(state.voiceMode)))

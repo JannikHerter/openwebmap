@@ -3,9 +3,7 @@ package org.openwebmap.app.car
 import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.constraints.ConstraintManager
-import androidx.car.app.model.Action
 import androidx.car.app.model.ItemList
-import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
 import androidx.lifecycle.lifecycleScope
@@ -29,9 +27,6 @@ import org.openwebmap.app.core.api.tooManyRequests
 /** The navigation screen's marker: the screens of a stop along the route go back to it. */
 const val NAVIGATION_MARKER = "navigation"
 
-@Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
-private fun alongTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
-
 /**
  * "Along the route" during a trip: a kind of place, then the places of that kind ahead on the
  * route; the one picked becomes the next stop (the phone's directions panel has the same search
@@ -42,20 +37,10 @@ class AlongRouteScreen(private val env: CarEnv) : Screen(env.carContext) {
         lifecycleScope.launch { env.drives.collect { if (it == null) finish() } }
     }
 
-    override fun onGetTemplate(): Template {
-        val list = ItemList.Builder()
-        for (category in alongCategories(TravelMode.CAR).take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
-            list.addItem(
-                Row.Builder()
-                    .setTitle(carContext.getString(category.label))
-                    .setImage(carContext.icon(category.icon))
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(AlongPlacesScreen(env, category)) }
-                    .build(),
-            )
+    override fun onGetTemplate(): Template =
+        categoryTemplate(carContext.getString(R.string.alongRoute), alongCategories(TravelMode.CAR)) {
+            screenManager.push(AlongPlacesScreen(env, it))
         }
-        return alongTemplate(carContext.getString(R.string.alongRoute)).setSingleList(list.build()).build()
-    }
 }
 
 /** Places of one kind ahead on the route being driven, in the order they come. */
@@ -135,7 +120,7 @@ class AlongPlacesScreen(private val env: CarEnv, private val category: Category)
     }
 
     override fun onGetTemplate(): Template {
-        val template = alongTemplate(carContext.getString(category.label))
+        val template = listTemplate(carContext.getString(category.label))
         when (val s = state) {
             State.Loading, State.Adding -> template.setLoading(true)
             is State.Failed -> template.setSingleList(ItemList.Builder().setNoItemsMessage(carContext.getString(s.message)).build())
