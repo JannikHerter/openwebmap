@@ -72,7 +72,7 @@ export function takeOverSearch(): void {
   search.whenQuiet(() => {
     const bar = document.querySelector<HTMLElement>(".search-bar");
     const input = bar?.querySelector("input");
-    const { text, focused, selection, pressed } = search.state();
+    const { text, focused, selection, pressed, entered } = search.state();
     if (input && focused) {
       input.focus({ preventScroll: true });
       if (text) {
@@ -82,6 +82,11 @@ export function takeOverSearch(): void {
           text,
         );
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        // Let React take the new text before Enter chooses from its results.
+        if (entered)
+          queueMicrotask(() =>
+            input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
+          );
       }
       input.setSelectionRange(...selection);
     }

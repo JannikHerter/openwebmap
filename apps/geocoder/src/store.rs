@@ -451,7 +451,7 @@ mod tests {
         d.write(&mut b);
         assert_eq!(b.len(), DOC_SIZE);
         assert_eq!(DocRec::read(&b), d);
-        for osm in [enc_osm("W12"), enc_osm("N13999999999"), enc_osm("R1"), 0, HN_DOC | 7, HN_DOC_UNLINKED] {
+        for osm in [enc_osm("W12"), enc_osm("N13999999999"), enc_osm("R1"), 0, HN_ON_LINE, HN_DOC | 7, HN_DOC_UNLINKED] {
             let h = HnRec { lon: 1, lat: -2, osm, hn: *b"12a\0", postcode: 5, parts: 0xAB_CDEF };
             b.clear();
             h.write(&mut b).unwrap();

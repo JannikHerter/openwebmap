@@ -136,11 +136,15 @@ fun liveCountText(count: LiveCount): String = when {
     else -> stringResource(R.string.chargingBusy, (count.total ?: 0).toString())
 }
 
+@Composable
+private fun riderNote(network: String?): String =
+    if (network == null) "" else " · ${stringResource(R.string.parkingRiders, network)}"
+
 /** The count under a row of the list, green while there is room. */
 @Composable
 fun LiveBadge(count: LiveCount) {
     Text(
-        liveCountText(count),
+        liveCountText(count) + riderNote(count.standardSpacesFor),
         Modifier.testTag("liveCount"),
         style = MaterialTheme.typography.bodyMedium,
         color = freeColor(count.free > 0),
@@ -188,7 +192,7 @@ private fun SmallNote(text: String) {
 
 /** The charging points with their plugs, power, ad-hoc prices and (NL, LU, DE) how many are free right now. */
 @Composable
-fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
+fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long, stale: Boolean) {
     // the German register has plugs and power, no live state
     val live = loc.connectors.any { it.available != null }
     // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug
@@ -199,7 +203,12 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
     // also per plug when some plugs have none: one line would read as the price of all
     val perPlug = prices.size > 1 || (prices.isNotEmpty() && loc.connectors.any { it.price == null })
     Column(Modifier.fillMaxWidth().testTag("chargingInfo")) {
-        LiveHeader(stringResource(if (live) R.string.chargingLive else R.string.chargingPoints))
+        val title = when {
+            !live -> R.string.chargingPoints
+            stale -> R.string.lastKnownAvailability
+            else -> R.string.chargingLive
+        }
+        LiveHeader(stringResource(title))
         for (c in loc.connectors) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 val power = c.powerKw.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }
@@ -214,7 +223,7 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
                     Text(
                         if (available > 0) stringResource(R.string.chargingFree, available.toString(), c.total.toString())
                         else stringResource(R.string.chargingBusy, c.total.toString()),
-                        color = freeColor(available > 0),
+                        color = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else freeColor(available > 0),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -237,11 +246,11 @@ fun ChargingInfo(loc: ChargeLocation, fetched: String?, nowMs: Long) {
 
 /** Free spaces right now at a car park with live counts, and how full it usually is. */
 @Composable
-fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null) {
+fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null, stale: Boolean = false) {
     val label = freeLabel(site) ?: return
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().testTag("parkingInfo")) {
-        LiveHeader(stringResource(R.string.parkingLive))
+        LiveHeader(stringResource(if (stale) R.string.lastKnownAvailability else R.string.parkingLive))
         val total = label.total
         val count = when {
             label.free <= 0 -> stringResource(R.string.parkingFull)
@@ -251,9 +260,9 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
             else -> stringResource(R.string.parkingFree, label.free.toString())
         }
         Text(
-            if (site.open == false) "$count · ${stringResource(R.string.closedNow)}" else count,
+            count + riderNote(site.standardSpacesFor) + if (site.open == false) " · ${stringResource(R.string.closedNow)}" else "",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            color = freeColor(label.free > 0),
+            color = if (stale) MaterialTheme.colorScheme.onSurfaceVariant else freeColor(label.free > 0),
             fontWeight = FontWeight.SemiBold,
         )
         val reported = site.updated?.let { formatAgo(it, nowMs) }?.let { stringResource(R.string.chargingReported, it) }
@@ -267,7 +276,7 @@ fun ParkingInfo(site: ParkingSite, nowMs: Long, typical: ParkingTypical? = null)
             ) { Text(stringResource(R.string.operatorPage)) }
         }
         typical?.let {
-            val comparison = nowVsUsual(site, it, nowMs)
+            val comparison = if (stale) null else nowVsUsual(site, it, nowMs)
             UsualOccupancy(it, nowMs, comparison?.now, comparison?.verdict, percent = true, zone = zoneAt(site.at))
         }
     }

@@ -37,6 +37,35 @@ describe("parseTracks", () => {
     expect(tracks.map((t) => t.name)).toEqual(["A & B", ""]);
     expect(tracks.map((t) => Math.round(t.distanceM))).toEqual([1112, 1112]);
   });
+  const section = (...latitudes: number[]) =>
+    `<trk><trkseg>${latitudes.map((lat) => `<trkpt lat="${lat}" lon="9"/>`).join("")}</trkseg></trk>`;
+
+  it("orders the whole chain, keeping small gaps and using a shared stretch only once", () => {
+    const first = section(48, 48.01);
+    const middle = section(48.0106, 48.03, 48.031, 48.032, 48.04);
+    const last = section(48.03, 48.031, 48.032, 48.05);
+    const tracks = parseTracks(`<gpx>${last}${first}${middle}</gpx>`);
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]?.points.map((p) => p[1])).toEqual([
+      48, 48.01, 48.0106, 48.03, 48.031, 48.032, 48.05,
+    ]);
+    expect(Math.round(tracks[0]?.distanceM ?? 0)).toBe(5560);
+  });
+
+  it("keeps the original choices for branches, cycles, crossings and overlong chains", () => {
+    const first = section(48, 48.01);
+    const second = section(48.01, 48.02);
+    for (const list of [
+      [first, second, section(48.01, 48.03)],
+      [first, section(48.01, 48)],
+      [first, second, section(49, 49.01), section(49.01, 49)],
+      [section(48, 48.02, 48.03), section(48.02, 48.04)],
+      [section(48, 49), section(49, 50)],
+    ]) {
+      expect(parseTracks(`<gpx>${list.join("")}</gpx>`)).toHaveLength(list.length);
+    }
+  });
+
   it("skips broken points and ignores waypoints", () => {
     const gpx =
       '<gpx><wpt lat="9" lon="9"/><trk><trkseg><trkpt lat="x" lon="1"/><trkpt lat="95" lon="1"/></trkseg></trk></gpx>';
