@@ -45,7 +45,7 @@ pub struct Hit {
     pub debug: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TagKind {
     Include,
     Exclude,
@@ -53,7 +53,7 @@ pub enum TagKind {
 }
 
 /// Photon's osm_tag filter: "key", "key:value", ":value", "!key", "key:!value", "!key:value"
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TagFilter {
     pub kind: TagKind,
     pub key: Option<String>,
