@@ -122,6 +122,17 @@ await pool(4, requests, async (r) => {
 console.log(`${requests.length} requests in ${countries.length} countries; asked again because of a difference: ${again}`);
 console.log("places and houses found by country:", Object.entries(per).map(([c, [a, b]]) => `${c} ${a}/${b}`).join(", "));
 console.table(kinds);
+// how long each needs for the same questions, one at a time and in turns (each asked once before)
+{
+  const some = Array.from({ length: 1500 }, () => requests[Math.floor(rnd() * requests.length)]), took = { OLD: [], MOVED: [], TYPOS: [] };
+  const all = Object.entries({ OLD: old, MOVED: moved, TYPOS: typos });
+  for (const [i, r] of some.entries()) for (let k = 0; k < 3; k++) {
+    const [name, server] = all[(i + k) % 3];
+    await get(server, r.path);
+    const t = performance.now(); await get(server, r.path); took[name].push(performance.now() - t);
+  }
+  for (const [name, ms] of Object.entries(took)) { const sum = ms.reduce((a, b) => a + b, 0); ms.sort((a, b) => a - b); console.log(`TIME ${name}: middle ${ms[750].toFixed(2)} ms, 95 % ${ms[1425].toFixed(1)} ms, all ${Math.round(sum)} ms`); }
+}
 // (each alone, so that nothing else slows a server down)
 wrong.push({ cc: "ge", kind: "differed on 28 December", path: "/api?q=" + encodeURIComponent("ეკლესია") + "+Street&lang=en&lon=44.071&lat=42.364&zoom=14" });
 for (const r of wrong.slice(0, 12)) {
