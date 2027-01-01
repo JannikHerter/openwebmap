@@ -44,9 +44,9 @@ apps/tiles               `owm-tiles` (Rust): makes downloaded PMTiles archives s
 apps/transit             Public transport plans (/api/transit/v6/plan, Node + Hono): walks and
                          shared bikes/scooters/cars (GBFS) to and from the stops, and drives to
                          park-and-ride car parks at the start, via Valhalla, handed to MOTIS as
-                         offsets; MOTIS has no street graph (ADR 0012). Also where designed
-                         Tours start and hikes by public transport (Stages of hiking routes). replay/
-                         (Rust, research) sends travellers through past days to compare ways to plan.
+                         offsets; MOTIS has no street graph (ADR 0012). replay/ (Rust, research) sends travellers
+                         through past days to compare ways to plan. Also where designed
+                         Tours start and hikes by public transport (Stages of hiking routes).
 apps/signs               Lists the roads whose speed limit is probably wrong on the map: road signs in open
                          street photos (Panoramax) and Flanders' sign register against the router's
                          limits. By hand, no service; docs/data-sources/street-signs.md.
