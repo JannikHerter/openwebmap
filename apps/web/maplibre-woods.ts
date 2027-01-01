@@ -195,6 +195,19 @@ export function canopy(
 // Other extrusions use z normals of 0 or 16384. One uniform tree colour
 // keeps a separate colour buffer out of the upload, even for mixed woods.
 export const canopyVertex = `
+#ifdef GLOBE
+    mat4 matrix = u_projection_fallback_matrix;
+#else
+    mat4 matrix = u_projection_matrix;
+#endif
+    vec2 east = vec2(matrix[0].x, matrix[1].x);
+#ifdef OWM_PHOTO
+    // At z17 a photo spans 512 screen pixels at the camera centre.
+    // Bring in the survey gently where the first detailed meshes appear.
+    float photoPixels = length(east) * u_units_to_pixels.x /
+        (OWM_PHOTO * u_projection_tile_mercator_coords.z * u_camera_to_center_distance);
+    float survey = smoothstep(512., 608., photoPixels);
+#endif
 #ifdef HAS_UNIFORM_u_height
     v_facade = vec4(0.);
     // A residential area is not a forest. Keep candidates only where a
@@ -224,15 +237,12 @@ export const canopyVertex = `
         float seed = float(a_normal_ed.w) / 1024.0;
         if(garden) seed *= .73;
         float ele = get_elevation(a_pos);
-    #ifdef GLOBE
-            mat4 matrix = u_projection_fallback_matrix;
-    #else
-            mat4 matrix = u_projection_matrix;
-    #endif
         gl_Position = matrix * vec4(a_pos, ele, 1.);
         ${driveFocus}
-        vec2 east = vec2(matrix[0].x, matrix[1].x);
         float radius = length(east) * abs(normal.x);
+        #ifdef OWM_PHOTO
+        if (garden) radius *= survey;
+        #endif
         float light = dot(normalize(east), normalize(u_lightpos.xy));
         float rise = normal.z * .01 * max(.001, sin(u_pitch));
         bool bush = rise < 0.;

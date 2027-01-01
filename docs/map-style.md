@@ -414,9 +414,13 @@ and its shadow share two triangles. Keep the canopy next to the buildings in the
 style so Terrain can draw them together without drawing the ground twice.
 
 From 16.5 a [small colour tile](data-sources/imagery.md#ground-colours-in-3d)
-blends into the ground under roads, water, shadows and labels. Where there are
-orthophotos, the shader samples the same point for all vertices of a roof to
-choose a clay or slate tint. Flat blocks use a point inset from the longest
+blends into the ground under roads, water, shadows and labels. Match the vector
+tile size and distance settings. Detailed meshes use only zoom 17 photos.
+Fade in their tints and garden trees between camera zooms 17 and 17.25.
+Coarser meshes, including those near the horizon, keep their illustrated roofs.
+Coarser photos only tint the ground since they can blend neighbouring roofs
+together and move garden trees. Where there are orthophotos, the shader samples
+the same point for all vertices of a roof to choose a clay or slate tint. Flat blocks use a point inset from the longest
 wall. Pitched roofs use the average of their corners, which can fall outside
 a concave footprint. At 17 a bright neutral sample can trigger four more
 samples per vertex. Little contrast along both axes suggests a flat roof

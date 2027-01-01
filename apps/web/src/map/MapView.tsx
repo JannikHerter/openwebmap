@@ -42,8 +42,6 @@ import {
   buildStyle,
   CONTOUR_SOURCE,
   carryOverOverlays,
-  GROUND_LAYER,
-  IMAGERY_SOURCE,
   JUNCTION_COLORS,
   type StyleOptions,
   syncBackdrop,
@@ -569,15 +567,6 @@ export function MapView({
       // loaded. Restore platforms and railway markings with the flat style.
       const index = e.tile?.latestFeatureIndex;
       if (index && "owmMissingModels" in index) setModels(false);
-      if (
-        e.sourceId === IMAGERY_SOURCE &&
-        e.sourceDataType === "metadata" &&
-        instance.getLayer(GROUND_LAYER)
-      ) {
-        // Keep nearby fields at the same survey resolution across tile edges.
-        // Limit the number of tiles even when the horizon is in view.
-        instance.setSourceTileLodParams(5, 1.75, IMAGERY_SOURCE);
-      }
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
         drawn.current = true;
         setTilesFailed(false);
