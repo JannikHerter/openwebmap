@@ -3,6 +3,7 @@ package org.openwebmap.app
 import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.Instrumentation
+import android.app.TimePickerDialog
 import android.content.DialogInterface
 import android.content.Intent
 import android.graphics.Bitmap
@@ -1160,6 +1161,16 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(15_000) { onMap { map, _ -> map.cameraPosition.zoom <= 16 } }
     }
 
+    private fun pickTripDate(day: java.time.ZonedDateTime) {
+        tap("tripDate")
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as DatePickerDialog
+            dialog.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        compose.waitForIdle()
+    }
+
     @Test
     fun pickTheTripDateBeforeTheTime() {
         // Keep the app's clock inside the system date picker's range.
@@ -1171,25 +1182,39 @@ open class AppFlowTest : AppTest() {
         waitForTag("route-0")
         saveScreen("route-leave-now")
 
-        fun pick(day: java.time.ZonedDateTime) {
-            tap("tripDate")
-            compose.runOnIdle {
-                val dialog = ShadowDialog.getLatestDialog() as DatePickerDialog
-                dialog.updateDate(day.year, day.monthValue - 1, day.dayOfMonth)
-                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
-            }
-            compose.waitForIdle()
-        }
-        pick(now)
+        pickTripDate(now)
         assertNull(model.ui.value.tripTime)
         val tomorrow = now.plusDays(1)
-        pick(tomorrow)
+        pickTripDate(tomorrow)
         assertEquals(tomorrow.toInstant().toEpochMilli(), model.ui.value.tripTime)
         assertFalse(model.ui.value.arriveBy)
         tap("whenChip")
         tap("timeNow")
         assertNull(model.ui.value.tripTime)
         compose.onNodeWithTag("tripDate").assertHasClickAction()
+    }
+
+    @Test
+    @RecordedOnly("checks the time requested from the planner")
+    fun switchingToArrivalKeepsTheDayChosenAtDeparture() {
+        // At 23:30 in London it's already tomorrow in Paris.
+        val today = java.time.LocalDate.now().atTime(23, 30).atZone(java.time.ZoneId.of("Europe/London"))
+        app.container.clock = { today.toInstant().toEpochMilli() }
+        val link = "https://openwebmap.org/?dir=-0.126,51.5314;2.3553,48.8809&mode=transit"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        val tomorrow = today.plusDays(1)
+        pickTripDate(tomorrow)
+        tap("whenChip")
+        tap("timeArrive")
+        compose.runOnIdle {
+            val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+            dialog.updateTime(10, 35)
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+        }
+        val plans = fakeHttp().planQueries
+        compose.waitUntil(10_000) { plans.any { it["arriveBy"] == "true" } }
+        val arrival = tomorrow.toLocalDate().atTime(10, 35).atZone(java.time.ZoneId.of("Europe/Paris"))
+        assertEquals(arrival.toInstant().toString(), plans.last { it["arriveBy"] == "true" }["time"])
     }
 
     @Test
