@@ -93,7 +93,7 @@ test("Your location waits for a better route start than the first coarse positio
 });
 
 test("guidance ignores coarse positions and follows real turns through arrival", async () => {
-  const { $, device } = await openApp(DRIVE, { position: null, routes: driveRoutes });
+  const { $, device, speech } = await openApp(DRIVE, { position: null, routes: driveRoutes });
   await click(await screen.findByRole("button", { name: "Start" }));
   await device.move([9.45, 48.24], COARSE);
   expect(waiting()).toEqual(WAITING);
@@ -115,7 +115,12 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   expect(waiting()).toBeUndefined();
   expect($(".nav-distance")).not.toBeNull();
   expect($(".nav-main")?.textContent).toContain("Maueräcker");
-  // the end of the recorded line
+  // About 40 m from the end of the recorded line, on Rathausstraße.
+  const before = speech.said.length;
+  await device.move([9.2106, 48.49143], { speed: 10 });
+  expect($(".nav-main")?.textContent).toBe("Destination");
+  expect(speech.said).toHaveLength(before);
   await device.move(decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).at(-1));
   expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect(speech.said.slice(before)).toEqual(["You have arrived"]);
 });

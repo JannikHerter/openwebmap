@@ -273,7 +273,7 @@ test.each([
   expect(rows()).toHaveLength(17);
   expect(rows()[0]).toContain(`${live}Bear right onto Im Brünnle`);
   expect(rows()[1]).toContain(`${next}Turn right onto Maueräcker`);
-  expect(rows().at(-1)).toContain("destination");
+  expect(rows().at(-1)).toContain("Destination");
   const eta = () => $(".nav-eta strong")?.textContent;
   expect(eta()).toMatch(/\d/);
   expect(list()?.querySelector("header strong")?.textContent).toBe(eta());

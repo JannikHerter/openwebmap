@@ -185,10 +185,10 @@ test("guidance ends below the summit without announcing a visit or asking for a 
   await device.move([11.0012, 47.43075]);
   expect(speech.said.at(-1)).toBe("Turn left onto Ermou.");
   await device.move([11.0004, 47.43025]);
-  const approach = $(".nav-main")?.textContent;
+  expect($(".nav-main")?.textContent).toBe("End of route");
+  expect(speech.said.at(-1)).toBe("End of route");
   await device.move(TURN);
   expect($(".nav-main")?.textContent).toBe("The route ends 1.5 km from the destination.");
-  expect(approach).toBe("End of route");
   expect(speech.said.at(-1)).toBe("The route ends 1.5 kilometers from the destination.");
   expect(speech.said.join(" ")).not.toMatch(/arriv|on the left/i);
   expect($(".nav-eta")).toBeNull();
