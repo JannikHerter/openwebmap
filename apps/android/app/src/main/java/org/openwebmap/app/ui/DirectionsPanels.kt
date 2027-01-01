@@ -2001,6 +2001,8 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         crossesBorder = route.crossesBorder,
         wheelchairWalk = wheelchairWalk,
         motorway = route.usesMotorwayDespitePreference(prefs.routing),
+        // A failed request can leave the phone routing without an offline badge.
+        localDrive = !ui.offline && route.onPhone && route.mode.motorised,
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -2037,6 +2039,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         }.let {
             FooterNote(R.drawable.ic_charging, it, it, serious = false)
         }
+        FooterKind.ON_PHONE -> same(R.string.routeOnPhone)
         FooterKind.REPORTS -> when {
             planned && reports == 1 -> stringResource(R.string.plannedOneOnRoute)
             planned -> stringResource(R.string.plannedOnRoute, reports.toString())

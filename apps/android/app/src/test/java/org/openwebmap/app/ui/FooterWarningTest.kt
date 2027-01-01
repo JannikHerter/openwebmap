@@ -19,9 +19,10 @@ class FooterWarningTest {
         crossesBorder: Boolean = false,
         wheelchair: Boolean = false,
         motorway: Boolean = false,
+        localDrive: Boolean = false,
     ) = pickFooterWarning(
         timeRestricted, passesClosure, trafficIncomplete, steps, plannedImpossible, closure,
-        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway,
+        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway, localDrive,
     )
 
     @Test
@@ -91,6 +92,15 @@ class FooterWarningTest {
         assertEquals(FooterKind.WHEELCHAIR_UNCHECKED, pick(wheelchair = true, crossesBorder = true, reports = 2, zone = true))
         assertEquals(FooterKind.STEPS, pick(wheelchair = true, steps = true))
         assertEquals(FooterKind.CLOSURE, pick(wheelchair = true, closure = true))
+    }
+
+    @Test
+    fun `a local drive warns before routine reports but yields to a closure or charging stop`() {
+        assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, reports = 1, zone = true))
+        assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, crossesBorder = true))
+        assertEquals(FooterKind.PASSES_CLOSURE, pick(localDrive = true, passesClosure = true))
+        assertEquals(FooterKind.CLOSURE, pick(localDrive = true, closure = true))
+        assertEquals(FooterKind.EV_SUGGESTED, pick(localDrive = true, evLoad = Load.DONE, evStops = 1))
     }
 
     @Test
