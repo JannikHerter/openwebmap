@@ -1,7 +1,7 @@
 /**
  * The Android app's offline region files, assembled on request from their recipes (ADR 0018):
- * `<id>.<build>.pmtiles`, `.pois.pmtiles`, `.routing.tar` and `.routing.tar.gz` are byte
- * ranges of the main archives (the basemap, our extra POIs, Valhalla's tiles, the packed tiles)
+ * `<id>.<build>.pmtiles`, `.pois.pmtiles` and `.routing.tar.gz` are byte
+ * ranges of the main archives (the basemap, our extra POIs, packed routing tiles)
  * and a few bytes of their own,
  * written by scripts/data/offline-virtual.py beside the other files as `<file>.virtual`.
  *
@@ -10,15 +10,10 @@
  * whole file), If-Range, ETag and Last-Modified (of the recipe: a build's recipe never changes),
  * HEAD. A recipe whose sources are no longer the files it was written for (another size or
  * time) is not served: other bytes under a build's name would be joined to what a phone has.
- *
- * The `.routing.tar` (only apps up to 0.3 ask for it) is read from the packed tiles too, and
- * unpacked while it is sent: so the routing graph itself needn't stay on the disk for it.
  */
 import { type FileHandle, open, readFile, stat } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolve, sep } from "node:path";
-import { Readable } from "node:stream";
-import { createGunzip } from "node:zlib";
 import { type RegionLayout, regionLayout } from "./offline-layout.ts";
 
 export interface RecipeSource {
@@ -26,8 +21,6 @@ export interface RecipeSource {
   path: string;
   size: number;
   mtimeMs: number;
-  /** Gzip members: a part is the first `length` bytes that those from `offset` on unpack to. */
-  gzip?: boolean;
 }
 
 export interface Recipe {
@@ -56,9 +49,7 @@ export function parseRecipe(data: Buffer): Recipe {
     sources?: RecipeSource[];
     parts?: number[];
   };
-  // (format 2: a source can be packed)
-  if (head.format !== 1 && head.format !== 2)
-    throw new Error(`recipe format ${head.format} unknown`);
+  if (head.format !== 1) throw new Error(`recipe format ${head.format} unknown`);
   const { size, sources, parts } = head;
   if (
     !Number.isSafeInteger(size) ||
@@ -67,7 +58,7 @@ export function parseRecipe(data: Buffer): Recipe {
     parts.length % 3
   )
     throw new Error("recipe incomplete");
-  if (head.format === 1 && sources.some((s) => s.gzip)) throw new Error("recipe format wrong");
+  if (sources.some((s) => "gzip" in s)) throw new Error("recipe format wrong");
   const own = data.subarray(nl + 1);
   const ends: number[] = [];
   let at = 0;
@@ -83,7 +74,7 @@ export function parseRecipe(data: Buffer): Recipe {
         (Number.isInteger(s) &&
           s >= 0 &&
           s < sources.length &&
-          (sources[s]?.gzip ? off : off + n) <= (sources[s]?.size ?? 0)));
+          off + n <= (sources[s]?.size ?? 0)));
     if (!ok) throw new Error(`recipe part ${i / 3} out of bounds`);
     at += n;
     ends.push(at);
@@ -119,38 +110,6 @@ export function parseRange(
   return [start, end];
 }
 
-/** `length` bytes of what the gzip members from `offset` on in `file` unpack to, after `skip`. */
-async function* unpacked(file: FileHandle, offset: number, skip: number, length: number) {
-  async function* packed() {
-    for (let at = offset; ; ) {
-      const buf = Buffer.allocUnsafe(CHUNK);
-      const { bytesRead } = await file.read(buf, 0, CHUNK, at);
-      if (bytesRead === 0) return;
-      yield buf.subarray(0, bytesRead);
-      at += bytesRead;
-    }
-  }
-  const input = Readable.from(packed(), { objectMode: false });
-  const gunzip = createGunzip({ chunkSize: CHUNK });
-  input.on("error", (e) => gunzip.destroy(e));
-  input.pipe(gunzip);
-  let left = length;
-  try {
-    for await (const chunk of gunzip as AsyncIterable<Buffer>) {
-      const buf = chunk.subarray(skip, skip + left);
-      skip = Math.max(0, skip - chunk.length);
-      left -= buf.length;
-      if (buf.length) yield buf;
-      if (left === 0) return;
-    }
-    throw new Error("a packed source ends early");
-  } finally {
-    // (a read may still be running: the caller closes the file, which waits for it)
-    input.destroy();
-    gunzip.destroy();
-  }
-}
-
 /** The index of the part that holds byte `offset`. */
 function partAt(ends: number[], offset: number): number {
   let lo = 0;
@@ -163,12 +122,10 @@ function partAt(ends: number[], offset: number): number {
   return lo;
 }
 
-const FILE =
-  /^[a-z0-9][a-z0-9-]{0,63}\.[0-9A-Za-z]+\.(pmtiles|pois\.pmtiles|routing\.tar|routing\.tar\.gz)$/;
+const FILE = /^[a-z0-9][a-z0-9-]{0,63}\.[0-9A-Za-z]+\.(pmtiles|pois\.pmtiles|routing\.tar\.gz)$/;
 const TYPES: Record<string, string> = {
   pmtiles: "application/octet-stream",
   "pois.pmtiles": "application/octet-stream",
-  "routing.tar": "application/x-tar",
   "routing.tar.gz": "application/gzip",
 };
 
@@ -452,12 +409,6 @@ export class OfflineFiles {
         let from = off + (at - partStart);
         let left = Math.min(n - (at - partStart), end - at + 1);
         at += left;
-        if (s >= 0 && recipe.sources[s]?.gzip) {
-          for await (const buf of unpacked(handles[s] as FileHandle, off, from - off, left)) {
-            await write(buf);
-          }
-          continue;
-        }
         while (left > 0 && !closed) {
           const len = Math.min(left, CHUNK);
           let buf: Buffer;

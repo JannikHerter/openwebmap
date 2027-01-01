@@ -10,8 +10,7 @@
  * read of the features it takes. The tool keeps a feature that any rule takes, with those
  * attributes and the ones the filters need to answer as before. The rules are
  * - every layer of every style the web app and the Android app can build,
- * - the same of every Android version released: installed apps read the same archive. Rules of
- *   `android-<version>` are only ever added to, so each version's stay when the style moves on,
+ * - every supported Android release (0.8.0 onwards): installed apps read the same archive,
  * - the code that reads tiles or their features itself (READERS, and `CLICKED`).
  *
  * After a change here the tiles on the servers don't have what the new rules ask for until
@@ -286,10 +285,15 @@ function merged(rules: Rule[]): Rule[] {
     .map(([, r]) => ({ ...r, reads: r.reads.sort(), by: r.by.sort(order) }));
 }
 
-/** The rules of released apps in `before` stay; everything else is worked out again. */
+function supportedAndroid(reader: string): boolean {
+  const match = /^android-(\d+)\.(\d+)\.\d+$/.exec(reader);
+  return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 8);
+}
+
+/** Keep supported releases when the current styles move on. */
 export function keepOf(before: Rule[], more: Rule[] = []): Keep {
   const released = before.flatMap((r) => {
-    const by = r.by.filter((b) => /^android-\d/.test(b));
+    const by = r.by.filter(supportedAndroid);
     // its reads include what others read of it: at worst a few attributes too many
     return by.length ? [{ ...r, by }] : [];
   });

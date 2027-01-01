@@ -473,13 +473,8 @@ export function createApp(
     return c.json(media);
   });
 
-  /**
-   * The publishers a client can credit (`?sources=ndw,chargy,…`). Without the parameter only
-   * those clients built before BFE knew: an older Android build would credit a Swiss site
-   * as "Source: bfe" instead of the author, title and link BFE's terms ask for.
-   */
-  const chargingSources = (q: string | undefined) =>
-    new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
+  /** Only send data from publishers the client says it can credit. */
+  const chargingSources = (q: string | undefined) => new Set(q?.split(","));
 
   /**
    * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH and LI: BFE, …) in a
@@ -653,9 +648,7 @@ export function createApp(
   /**
    * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux; elsewhere MeteoAlarm) at points:
    * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
-   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
-   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
-   * it gets DWD's and KNMI's.
+   * names the publishers it can credit (`&sources=dwd,knmi,…`).
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -669,7 +662,7 @@ export function createApp(
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
     if (!deps.warnings) return c.json({ warnings: [], coverage: points.map(() => "none") });
-    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
+    const credited = c.req.query("sources")?.split(",") ?? [];
     const res = deps.warnings.at(points, Date.now(), credited);
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
@@ -927,7 +920,7 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    // the other products only for clients that credit them (older ones show DWD alone)
+    // Each overlay requires credit for its publishers.
     const sources = new Set((c.req.query("sources") ?? "").split(","));
     const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar

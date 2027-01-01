@@ -924,6 +924,10 @@ Build the APK for a GitHub release with `-Powm.updater=true` (next section):
 
 ### Updates
 
+The services and map data support Android app **0.8.0 and later**. Keep the update
+check and APK download available to earlier releases too. A phone upgrading directly
+from one of them can still have saved places, keys and offline files from that version.
+
 The APK from GitHub tells its users about a new release itself; builds for F-Droid or Google
 Play leave this out, since those stores update the app, and Google Play forbids an app to
 install its own updates (its Device and Network Abuse policy, and `REQUEST_INSTALL_PACKAGES`
@@ -1722,9 +1726,8 @@ the app's folder on the shared storage (Android removes them with the app):
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
   server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   For `bicycle-ferry.patch` no option does the same, so a ride within one region may still take a needless ferry offline.
-  The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
-  the app downloads that when the list names it and unpacks it on the way into the same
-  `.routing.tar` ([below](#packed-routing-tiles)).
+  The server sends `<id>.<build>.routing.tar.gz` (about 42 % of the tar).
+  The app unpacks the tiles as they arrive ([below](#packed-routing-tiles)).
 - `<id>.<build>.search.sqlite`, the region search index (ADR 0014): the server's search index
   cut to the region's box by `geocoder offline`, with Wikipedia's first sentences of its
   places. The app searches it with a port of the server's search (`core/offline/search`) and
@@ -2089,8 +2092,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   and the tar's end (`zcat` reads it like any other). The app
   unpacks it as it arrives (`data/Unpack.kt`, `OkHttpApi.downloadPacked`), checking each
   member's CRC-32 and length, into the `.routing.tar.part` that becomes the region's
-  `.routing.tar`: the same bytes as the server's tar (`UnpackTest` packs with the script and
-  compares; `PackedRoutingTest` compares the SHA-256 of both downloads on a device). No
+  `.routing.tar`. `UnpackTest` compares the result with the input to the packer.
+  `PackedRoutingTest` compares streaming and local unpacking on a device. No
   second copy on the phone, and the room asked for is the tar's.
 - **Going on after a cut.** After each whole member the app notes how far it is in both files
   (`<part>.resume`: bytes of the tar, bytes of the packed file; written after the bytes,
@@ -2104,16 +2107,14 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   whose part is gone.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
-- **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
-  of the same packed tiles (ADR 0018), so keeping the tar for them costs no disk: the places
-  service unpacks it while it sends it.
-- **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
-  packs the tar of each listed build without one and adds it to the list (nothing else
-  changes; phones that have the region keep it, a begun download of its tar starts its
-  routing file over); a packed file once listed is never packed again under its name (one
-  that is gone: the list names the tar again, until a new build).
+- **New builds** publish only the packed download. The build record stores `routingBytes`
+  (the size after unpacking, including tar padding) so the region list can be rebuilt
+  without a plain tar. Keep existing tar recipes until their builds are replaced.
+- **Older servers** can still have static tars. `PACK_ONLY=1 scripts/data/build-offline.sh`
+  adds a packed download to a listed build without changing its other files. If a
+  previously listed packed file goes missing, rebuild the region.
 
-What it saves, measured on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
+Before the plain download was retired, we measured both downloads on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
 `PackedRoutingTest` with `-e owmPacked <server>`, Bayern: 1864 MB of tar, 787 MB packed):
 
 | | time |

@@ -426,7 +426,7 @@ describe("GET /v1/warnings", () => {
     expect(await answer(store, "knmi")).toMatchObject({ coverage: ["none", "none", "none"] });
   });
 
-  it("sends a client only the publishers it can credit; an app that names none gets DWD's and KNMI's", async () => {
+  it("sends warnings only from publishers the client names", async () => {
     const warning = (id: string, source: string) => ({
       id,
       group: "WIND",
@@ -455,7 +455,7 @@ describe("GET /v1/warnings", () => {
           warnings: { id: string }[];
         }
       ).warnings.map((w) => w.id);
-    expect(await ids("")).toEqual(["a", "b"]);
+    expect(await ids("")).toEqual([]);
     expect(await ids("&sources=dwd,knmi,geosphere,meteolux")).toEqual(["a", "b", "c", "d"]);
     expect(await ids("&sources=geosphere")).toEqual(["c"]);
   });
