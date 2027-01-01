@@ -2,7 +2,7 @@
 // OLD (main) and MOVED (#803) must answer byte for byte the same. TYPOS (#840) may differ, by kind of question.
 import { readFileSync } from "node:fs";
 const [, , table, old, moved, typos] = process.argv;
-const countries = readFileSync(table, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => /^[a-z]{2}$/.test(c[0]) && c.length === 5);
+const countries = readFileSync(table, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => /^[a-z]{2}$/.test(c[0]) && c.length === 5).filter((c) => !process.env.ONLY || process.env.ONLY.split(" ").includes(c[0]));
 let seed = 42;
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const get = async (base, path) => { const r = await fetch(base + path); return `${r.status} ${await r.text()}`; };
@@ -14,9 +14,10 @@ const PLACES = 40;
 // (tags, a tab, the words with | between them: until 29 December this took whole lines as words)
 const kindWords = readFileSync("src-OLD/engine/crates/owm-search/src/kinds.txt", "utf8").trim().split("\n").flatMap((l) => l.split("\t")[1].split("|"));
 if (!kindWords.includes("kino") || kindWords.some((w) => /[=|\t]/.test(w))) throw new Error("these aren't the words for kinds of places");
+if (countries.some((c) => c[4].split(";")[0].split(",").some((x) => !Number.isFinite(Number(x))))) throw new Error("a country's box isn't four numbers");
 const requests = [], per = {};
 const pool = async (n, items, f) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await f(items[i++]); })); };
-const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]), words: Array.from({ length: 60 }, () => kindWords[Math.floor(rnd() * kindWords.length)]) }));
+const draws = countries.map(([cc, , , , box]) => ({ cc, box: box.split(";")[0].split(",").map(Number), at: Array.from({ length: 160 }, () => [rnd(), rnd(), letters[Math.floor(rnd() * letters.length)]]), words: Array.from({ length: 60 }, () => kindWords[Math.floor(rnd() * kindWords.length)]) }));
 await pool(6, draws, async ({ cc, box: [w, s, e, n], at, words }) => {
   const named = new Map(), houses = new Map(), streets = new Map();
   for (const [x, y, l] of at) {
