@@ -1481,12 +1481,20 @@ private fun AlongRoute(vm: AppViewModel, ui: UiState, mode: TravelMode, locale: 
                             else if (unknown && found.offRouteM > 150) append(" · ").append(stringResource(R.string.offRoute, displayDistance(found.offRouteM, locale)))
                         }
                         Text(where, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        found.place.facility?.let { f ->
+                            val details = listOfNotNull(f.location.takeUnless { it == found.place.name }, facilityLine(f))
+                            Text(details.filter { it.isNotBlank() }.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                     IconButton(onClick = { vm.addAlongStop(found) }, enabled = !full, modifier = Modifier.testTag("alongAdd")) {
                         OwmIcon(R.drawable.ic_plus, stringResource(R.string.addAsStop) + ": " + found.place.name, size = 20.dp)
                     }
                 }
             }
+        }
+        val facilities = along?.places.orEmpty().mapNotNull { it.place.facility?.credit }.distinct()
+        if (facilities.isNotEmpty()) {
+            Text(licensed(facilities.joinToString(" · ")), Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
         }
         val chargers = along?.places.orEmpty().mapNotNull { it.charging }
         if (chargers.isNotEmpty()) {

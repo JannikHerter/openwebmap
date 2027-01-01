@@ -596,11 +596,12 @@ export async function placesAlong(
   withinM: number,
   query: AlongQuery,
   signal?: AbortSignal,
+  limit = 40,
 ): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
   const params = new URLSearchParams({
     line,
     within: String(withinM),
-    limit: "40",
+    limit: String(limit),
     lang: photonLang,
   });
   for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);

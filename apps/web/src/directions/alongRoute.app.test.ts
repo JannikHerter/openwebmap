@@ -52,6 +52,44 @@ test("places along the route come in its order, and one can be added as a stop",
   );
 });
 
+test("Toilets on a walk keeps mapped sites and adds nearby register entries with their conditions", async () => {
+  const wc = {
+    id: "facility:city:1",
+    kind: "toilets",
+    location: "Station WC",
+    access: "07:00–22:00 · €0.50",
+    credit: "City (CC BY 4.0)",
+    lngLat: END,
+  };
+  const app = await openApp(`${TRIP}&mode=pedestrian`, {
+    routes: {
+      ...straightRoutes(),
+      "/api/search/along": {
+        features: [place(1, "Station", "amenity:toilets", END)],
+        total: 1,
+        complete: true,
+      },
+      "/api/places/v1/facilities": [
+        wc,
+        { ...wc, id: "park", location: "Park WC", lngLat: HALFWAY },
+        { ...wc, id: "tap", kind: "drinking_water", lngLat: START },
+        // In the search circle but more than 1.5 km from the walk.
+        { ...wc, id: "far", lngLat: [HALFWAY[0], HALFWAY[1] + 0.02] },
+      ],
+    },
+  });
+  const panel = within(await along());
+  await click(panel.getByRole("button", { name: "Toilets" }));
+  await waitFor(() => expect(names(app)).toEqual(["Park WC", "Station"]));
+  expect(app.asked("/api/places/v1/facilities")).toHaveLength(1);
+  expect(app.$(".along-list")?.textContent).toContain("Station WC · 07:00–22:00 · €0.50");
+  expect(app.$$(".along-route a[rel~=license]")).toHaveLength(1);
+  await click(panel.getByRole("button", { name: "Add as stop: Park WC" }));
+  await waitFor(async () =>
+    expect(stopsOf((await askedRouter(app)).at(-1))).toEqual([START, HALFWAY, END]),
+  );
+});
+
 const details = ({ $$ }: App) => $$(".along-list .result-address").map((row) => row.textContent);
 
 test("a stop's row says how many minutes it costs, if the router knows", async () => {
@@ -62,6 +100,7 @@ test("a stop's row says how many minutes it costs, if the router knows", async (
         return stops.length > 2 ? noPath() : { trip: straightTrip(stops) };
       }),
       ...places("amenity:toilets"),
+      "/api/places/v1/facilities": () => new Response("", { status: 503 }),
       // from the start and both places, to both places and the end: no way to the second
       "/api/route/sources_to_targets": {
         sources_to_targets: [

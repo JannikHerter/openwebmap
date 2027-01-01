@@ -3,6 +3,7 @@ import { decodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as charging from "../charging/charging.ts";
 import { type LngLat, lineLength, snapToLine } from "../lib/geo.ts";
+import * as facilities from "../place/facilities.ts";
 import type { Place } from "../search/photon.ts";
 import * as photon from "../search/photon.ts";
 import {
@@ -72,6 +73,29 @@ describe("search along the route", () => {
     } finally {
       lookup.mockRestore();
     }
+  });
+
+  it("skips the register for long routes, names and filtered toilet searches", async () => {
+    const index = vi
+      .spyOn(photon, "placesAlong")
+      .mockResolvedValue({ places: [], total: 0, complete: true });
+    const feed = vi.spyOn(facilities, "fetchFacilities").mockResolvedValue([]);
+    onTestFinished(() => {
+      index.mockRestore();
+      feed.mockRestore();
+    });
+    const osmTags = ["amenity:toilets"];
+    await searchAlongRoute(
+      [
+        [7, 45],
+        [7, 50],
+      ],
+      { osmTags },
+    );
+    await searchAlongRoute(line, { osmTags, name: "Station" });
+    await searchAlongRoute(line, { osmTags, extra: ["fee:no"] });
+    expect(index).toHaveBeenCalledTimes(3);
+    expect(feed).not.toHaveBeenCalled();
   });
 
   it("inserts a stop before the first later waypoint", () => {

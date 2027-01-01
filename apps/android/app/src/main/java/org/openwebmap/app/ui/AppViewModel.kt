@@ -5301,6 +5301,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     searchAlongRoute(
                         c.geocoder, route.shape, query,
                         charging = c.alongCharging(getApplication<Application>().getString(R.string.charging)),
+                        facilitiesHttp = if (c.offlineActive || c.searchHttp.answersOnPhone()) null else c.http,
                     )
                 }
                 show { it.copy(load = Load.DONE, places = found.places, total = found.total, complete = found.complete) }
