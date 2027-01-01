@@ -51,6 +51,15 @@ class ListsTest {
     }
 
     @Test
+    fun `typing istanbul finds and reuses İstanbul without dropping other accents`() {
+        val trip = place("p", "⭐ İstanbul")
+        assertEquals("⭐ İstanbul", listNamed(trip.lists, "istanbul"))
+        assertEquals(listOf(trip), calledBy(listOf(trip), "istanbul"))
+        assertEquals("Koln", listNamed(listOf("Köln"), "Koln"))
+        assertEquals("kır", listNamed(listOf("kir"), "kır"))
+    }
+
+    @Test
     fun `a place on several lists is in the group of each, and one on none in the first`() {
         assertEquals(
             listOf(SavedGroup(null, listOf(c)), SavedGroup("🏖️ Holiday", listOf(a)), SavedGroup("Food", listOf(a, b))),
@@ -89,6 +98,15 @@ class ListsTest {
         assertEquals("🏖️ Holiday", name)
         assertEquals(listOf("a 🏖️ Holiday", "b 🏖️ Holiday", "c"), byId(next))
         assertEquals(saved, withUndone(next, saved, next))
+    }
+
+    @Test
+    fun `respects later additions and removals when undoing a merge`() {
+        val merged = withRenamedList(saved, "Food", "holiday").saved
+        val added = withOnList(withOnList(merged, "a", "Köln", true), "b", "Köln", true)
+        assertEquals(listOf("a 🏖️ Holiday Food Köln", "b Food Köln", "c"), byId(withUndone(added, saved, merged)))
+        val off = withOnList(added, "a", "🏖️ Holiday", false)
+        assertEquals(listOf("a Köln Food", "b Food Köln", "c"), byId(withUndone(off, saved, merged)))
     }
 
     @Test

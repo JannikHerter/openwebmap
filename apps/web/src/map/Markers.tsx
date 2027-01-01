@@ -1,9 +1,16 @@
 import type * as maplibregl from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LngLat } from "../lib/geo.ts";
-import { editParked, PARKED_ID, useMovingParked } from "../parking/parked.ts";
+import { cancelParkedLocation, editParked, PARKED_ID, useMovingParked } from "../parking/parked.ts";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { fitPadding, fitWhenTaller, mapPadding, underPanel, useSheetHeight } from "../ui/layout.ts";
+import {
+  fitPadding,
+  fitWhenTaller,
+  mapPadding,
+  questionOpen,
+  underPanel,
+  useSheetHeight,
+} from "../ui/layout.ts";
 import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
 import { routePin } from "./MapInteractions.tsx";
@@ -107,6 +114,8 @@ export function Markers() {
       .setLngLat(selected.lngLat)
       .addTo(map);
     placeMarker.current = marker;
+    // A fix during the drag would replace the marker before it can fire dragend.
+    if (movingParked) marker.on("dragstart", cancelParkedLocation);
     marker.on("dragend", () => {
       const { lng, lat } = marker.getLngLat();
       editParked({ lngLat: [lng, lat] });
@@ -181,6 +190,7 @@ export function Markers() {
     [map],
   );
   const onSheetChange = useCallback(() => {
+    if (questionOpen()) return;
     if (!map?.isMoving()) sentElsewhere.current = false;
     showPin();
   }, [map, showPin]);

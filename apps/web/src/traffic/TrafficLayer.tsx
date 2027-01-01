@@ -13,9 +13,10 @@ import { formatAgo, formatDateTimeAt } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { loadZones } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
+import { dotAt } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "../map/popupFit.ts";
-import { LABELS_START_LAYER } from "../map/style.ts";
+import { CANOPY_LAYER, LABELS_START_LAYER } from "../map/style.ts";
 import { LayerLegend } from "../ui/LayerLegend.tsx";
 import { fetchEvent, fetchEvents, fetchFlowShapes, fetchFlowSpeeds, refreshFlow } from "./api.ts";
 import { type FlowData, flowChange, joinFlow, needsNewShapes } from "./flow.ts";
@@ -100,7 +101,7 @@ const SOURCE_NAMES: Record<string, string> = {
   "schleswig-holstein": "LBV.SH",
 } satisfies Record<SourceId, string>;
 
-const below = { "owm:below-labels": true };
+const below = { "owm:below-labels": true, "owm:ground": true };
 const FREE: ExpressionSpecification = ["==", ["get", "level"], "free"];
 const empty = { type: "FeatureCollection" as const, features: [] };
 const FLOW_CASING = "#2b1d14";
@@ -150,7 +151,8 @@ const FLOW_OFFSET: ExpressionSpecification = [
 
 function addLayers(map: maplibregl.Map) {
   if (map.getSource(FLOW_SOURCE)) return;
-  const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
+  const anchor = map.getTerrain() && map.getLayer(CANOPY_LAYER) ? CANOPY_LAYER : LABELS_START_LAYER;
+  const before = map.getLayer(anchor) ? anchor : undefined;
   map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
   const flow = map.getSource<GeoJSONSource>(FLOW_SOURCE);
   if (flow) compactTransfer(flow);
@@ -788,7 +790,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
     };
     const onFlowClick = (e: MapLayerMouseEvent) => {
       const f = e.features?.[0];
-      if (!f || map.queryRenderedFeatures(e.point, { layers: ["owm-events-icon"] }).length) return;
+      if (!f || dotAt(map, e.point)) return;
       openPopup(e.lngLat, flowPopup(f.properties));
     };
     map.on("click", "owm-events-icon", onEventClick);

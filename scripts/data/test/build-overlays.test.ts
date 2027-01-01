@@ -81,6 +81,9 @@ it("writes the junction cells with the full files", () => {
   });
   // a region without any junctions, routes or indoor maps
   expect(joined()).toBe("pois.mbtiles");
+  expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
+    /osmium tags-filter .* nwr\/leisure=playground .*pois\.osm\.pbf/,
+  );
 });
 
 it("goes on without cells, the previous build's included, when they can't be written", () => {

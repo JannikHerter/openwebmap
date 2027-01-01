@@ -1,0 +1,11 @@
+[package]
+name = "owm-graph"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "A road graph in a few bits per edge, in blocks that are decoded one at a time"
+publish = false
+
+[dependencies]
+# (map cells)
+owm-store = { path = "../owm-store" }

@@ -1,6 +1,7 @@
 // @vitest-environment page
 import { expect, test, vi } from "vitest";
-import { box, button, click, fill, openApp, screen, waitFor } from "../test/app.tsx";
+import { box, button, click, fill, later, openApp, screen, waitFor } from "../test/app.tsx";
+import { bodyOf } from "../test/drive.ts";
 import { askedRouter, straightRoutes } from "../test/router.ts";
 
 const isochrone = {
@@ -110,6 +111,68 @@ const asked = (app: Awaited<ReturnType<typeof openApp>>) =>
     .filter((u) => u.pathname === REACH)
     .map((u) => Object.fromEntries(u.searchParams));
 
+test("the map drops the previous area and its labels while the new choice loads", async () => {
+  const transit = later();
+  const walk = later();
+  const app = await openApp(`/?reach=${DOM}&mode=auto&min=60`, {
+    routes: {
+      [REACH]: () => transit.promise,
+      "/api/route/isochrone": async (request) =>
+        (await bodyOf(request)).costing === "auto" ? isochrone : walk.promise,
+    },
+  });
+  const drawing = () => app.map.data("owm-reach");
+  await waitFor(() => expect(drawing()).toEqual(isochrone.features));
+  const fits = () => app.map.moves.filter((move) => move.kind === "fitBounds").length;
+  const before = fits();
+  await click(screen.getByRole("tab", { name: "Transit" }));
+  await waitFor(() => expect(asked(app).at(-1)?.contours).toBe("20,40,60"));
+  screen.getByText("Calculating area…");
+  expect(drawing()).toEqual([]);
+  expect(fits()).toBe(before);
+  await transit.resolve(transitArea);
+  await waitFor(() => expect(drawing()).toHaveLength(6));
+
+  await click(screen.getByRole("tab", { name: "Walk" }));
+  await click(button("10 min"));
+  screen.getByRole("heading", { name: "Reachable in 10 min" });
+  await waitFor(async () =>
+    expect((await askedRouter(app, "isochrone")).at(-1)).toMatchObject({
+      costing: "pedestrian",
+      contours: [{ time: 10 }],
+    }),
+  );
+  expect(drawing()).toEqual([]);
+  await walk.resolve(new Response(null, { status: 500 }));
+  await screen.findByText("Couldn't calculate the area.");
+  expect(drawing()).toEqual([]);
+});
+
+test.each(["success", "failure"])(
+  "a late %s reading the previous area's response cannot change the new one",
+  async (outcome) => {
+    // The headers have arrived, so fetch has already resolved when the mode changes.
+    const bytes = later<string>();
+    const drive = new Response(
+      new ReadableStream({
+        async start(stream) {
+          stream.enqueue(new TextEncoder().encode(await bytes.promise));
+          stream.close();
+        },
+      }),
+    );
+    const app = await openApp(`/?reach=${DOM}&mode=auto&min=60`, {
+      routes: { [REACH]: transitArea, "/api/route/isochrone": drive },
+    });
+    await waitFor(() => expect(app.asked("/api/route/isochrone")).toHaveLength(1));
+    await click(screen.getByRole("tab", { name: "Transit" }));
+    await waitFor(() => expect(app.map.data("owm-reach")).toHaveLength(6));
+    await bytes.resolve(outcome === "success" ? JSON.stringify(isochrone) : "");
+    expect(app.map.data("owm-reach")).toHaveLength(6);
+    expect(app.$(".reach .status")).toBeNull();
+  },
+);
+
 test("by public transport: an area per time step for the hour chosen, kept in the link and for directions", async () => {
   const app = await openApp(`/?reach=${DOM}&mode=transit&min=60&${AT}`, {
     timeZone: "Europe/Berlin",
@@ -136,6 +199,7 @@ test("by public transport: an area per time step for the hour chosen, kept in th
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await fill(screen.getByLabelText("Depart at"), "2027-01-13T02:30");
   await fill(screen.getByLabelText("Depart at"), "2027-01-13T22:30");
+  expect(app.map.data("owm-reach")).toEqual([]);
   vi.advanceTimersByTime(500);
   vi.useRealTimers();
   await waitFor(() =>
@@ -161,7 +225,9 @@ test("by public transport: an area per time step for the hour chosen, kept in th
 
 test("by public transport: only with the modes of the ticket, and what isn't checked is said", async () => {
   const app = await openApp(`/?reach=${DOM}&mode=transit&min=30`, {
-    stored: { "route-options": { regionalOnly: true, wheelchair: true } },
+    stored: {
+      "route-options": { regionalOnly: true, wheelchair: true, excludedModes: ["train"] },
+    },
     now: "2027-01-13T08:02:00Z",
     routes: { ...routes, [REACH]: transitArea },
   });
@@ -169,9 +235,20 @@ test("by public transport: only with the modes of the ticket, and what isn't che
   // now, rounded so that asking again gets the same answer
   expect(asked(app)[0]?.time).toBe(String(Date.parse("2027-01-13T08:05:00Z")));
   expect(asked(app)[0]?.transitModes).toMatch(/^TRAM,.*BUS/);
-  expect(asked(app)[0]?.transitModes).not.toContain("HIGHSPEED_RAIL");
+  expect(asked(app)[0]?.transitModes).toContain("SUBWAY");
+  expect(asked(app)[0]?.transitModes).not.toMatch(/RAIL|SUBURBAN|METRO/);
   screen.getByText("Local and regional transport only");
   screen.getByText(/Steps and lifts aren't checked/);
+});
+
+test("by public transport: when only planes are allowed but the ticket is regional, skip the request", async () => {
+  const excludedModes = ["train", "subway", "tram", "bus", "ferry", "cable"];
+  const app = await openApp(`/?reach=${DOM}&mode=transit`, {
+    stored: { "route-options": { regionalOnly: true, excludedModes } },
+    routes: { ...routes, [REACH]: transitArea },
+  });
+  await screen.findByText(/Allow at least one mode/);
+  expect(asked(app)).toEqual([]);
 });
 
 test("by public transport: no area without saying why", async () => {
