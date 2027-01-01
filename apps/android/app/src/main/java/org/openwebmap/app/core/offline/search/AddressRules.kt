@@ -231,6 +231,9 @@ class AddressRules(private val countries: Map<String, CountryRules>, private val
     /** "бл" of "бл. 62": part of the house number. */
     fun isBlock(w: String): Boolean = w in blocks
 
+    /** Two ways to write one word: "bd" and "boulevard". */
+    fun isSameWord(a: String, b: String): Boolean = same[a]?.contains(b) == true
+
     /** Whether a word only says that something is a street ("ulica", "Street"), and names may lack it. */
     fun isStreetWord(w: String): Boolean = w in omit
 

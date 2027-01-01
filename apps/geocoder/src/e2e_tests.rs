@@ -1790,42 +1790,56 @@ fn a_postcode_with_a_place_around_it() {
             house("cz", 6, "11", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.55]"#),
             house("cz", 8, "1329", "Loukov", r#""postcode":"294 11","centroid":[15.0,50.56]"#),
             postcode("cz", 7, "294 11", "Žďár", r#""centroid":[15.05,50.54]"#),
+            // (the same number in other countries)
+            postcode("se", 10, "294 11", "Sölvesborg", r#""centroid":[14.6,56.05]"#),
+            postcode("tr", 11, "29411", "Kelkit", r#""centroid":[39.4,40.1]"#),
+            // a street typed with its postcode, and a house with half of it for its number
+            place("cz", 12, r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"110","address":{"street":"Dlouhá","city":"Praha"}"#, r#""postcode":"110 00","centroid":[14.42,50.09]"#),
+            postcode("cz", 13, "110 00", "Praha", r#""centroid":[14.43,50.08]"#),
         ],
     );
     let found = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")));
     assert_eq!(found("7321 Vejle Kommune")[..2], [2, 1]);
     assert_eq!(found("Vejle Kommune")[0], 1);
     assert_eq!(found("35750 Saint-Gonlay")[0], 4);
-    assert_eq!(found("294 11 Loukov")[0], 7);
+    assert_eq!(found("294 11 Loukov")[..2], [7, 6]);
+    assert_eq!(found("Dlouhá 110 00")[0], 12);
     assert_eq!(found("Loukov 11, 294 11")[0], 6);
     // (1329 could be a postcode as well)
     assert_eq!(found("Loukov 1329, 294 11")[0], 8);
 }
 
-/// The street is "St. Lorenzen", its houses say "Sankt Lorenzen": the house typed comes first either way.
+/// The street is "St. Lorenzen", its houses say "Sankt Lorenzen": the house typed comes first either way. But no house
+/// of another street, that only has the name without its "Calle".
 #[test]
 fn a_house_before_its_street_in_other_words() {
-    let place = |id: u64, json: String, at: [f64; 2]| {
-        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"postcode":"9654","country_code":"at","centroid":{at:?}}}]}}"#)
+    let place = |cc: &str, id: u64, json: String, at: [f64; 2]| {
+        format!(r#"{{"type":"Place","content":[{{"place_id":{id},"object_type":"W","object_id":{id},{json},"country_code":"{cc}","centroid":{at:?}}}]}}"#)
     };
-    let street = |id, name: &str, at| {
-        place(id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.05,"name":{{"name":"{name}"}},"address":{{"city":"Lesachtal"}}"#), at)
+    // (a well-known street: its score is the higher one)
+    let street = |cc, id, name: &str, town: &str, at| {
+        place(cc, id, format!(r#""osm_key":"highway","osm_value":"residential","categories":["osm.highway.residential"],"address_type":"street","importance":0.5,"name":{{"name":"{name}"}},"address":{{{town}}}"#), at)
     };
-    let house = |id, hn: &str, at| {
-        place(id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"Sankt Lorenzen","city":"Lesachtal"}}"#), at)
+    let house = |cc, id, hn: &str, street: &str, town: &str, at| {
+        place(cc, id, format!(r#""osm_key":"building","osm_value":"yes","categories":["osm.building.yes"],"address_type":"house","importance":0.00001,"housenumber":"{hn}","address":{{"street":"{street}",{town}}}"#), at)
     };
+    let (valley, madrid) = (r#""district":"Sankt Lorenzen im Lesachtal","city":"Lesachtal""#, r#""city":"Madrid""#);
     let (_dir, e) = index_of(
         "house-other-words",
         vec![
-            street(1, "St. Lorenzen", [12.780, 46.700]),
-            house(2, "71", [12.781, 46.702]),
-            house(3, "90", [12.9, 46.8]),
+            street("at", 1, "St. Lorenzen im Lesachtal", valley, [12.780, 46.700]),
+            house("at", 2, "71", "Sankt Lorenzen im Lesachtal", valley, [12.781, 46.702]),
+            house("at", 3, "90", "Sankt Lorenzen im Lesachtal", valley, [12.9, 46.8]),
+            street("es", 4, "Calle Mayor", madrid, [-3.708, 40.416]),
+            house("es", 5, "7", "Calle Mayor", madrid, [-3.707, 40.416]),
+            house("es", 6, "5", "Plaza Mayor", madrid, [-3.707, 40.415]),
         ],
     );
     let first = |q: &str| ids(&e, &format!("q={}", q.replace(' ', "+")))[0];
-    assert_eq!(first("St. Lorenzen 71, Lesachtal"), 2);
-    assert_eq!(first("Sankt Lorenzen 71, Lesachtal"), 2);
-    assert_eq!(first("St. Lorenzen, Lesachtal"), 1);
+    assert_eq!(first("St. Lorenzen im Lesachtal 71, Sankt Lorenzen im Lesachtal"), 2);
+    assert_eq!(first("Sankt Lorenzen im Lesachtal 71"), 2);
+    assert_eq!(first("St. Lorenzen im Lesachtal"), 1);
+    assert_eq!(first("Calle Mayor 5, Madrid"), 4);
 }
 
 /// A corridor in a shopping centre with the address of the centre: it is shown as that address, with its street.

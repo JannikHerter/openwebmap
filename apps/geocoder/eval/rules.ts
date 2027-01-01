@@ -189,10 +189,18 @@ export function isPostcode(f: PhotonFeature, e: PostcodeExpect): boolean {
   return got.includes(want) && distTo(f, e.lon, e.lat) <= POSTCODE_RADIUS_M;
 }
 
+/** What people call the place they live in (not a square, a farm or an island with its own postcode). */
+const SETTLEMENTS = new Set(
+  "city town village hamlet municipality borough suburb quarter neighbourhood administrative".split(
+    " ",
+  ),
+);
+
 /** The settlement typed with its postcode: nothing else is in the query. */
 export function isPlaceOfPostcode(f: PhotonFeature, e: PostcodeExpect, typed: string): boolean {
   const q = f.properties;
-  if (keyGroup(q.osm_key) !== "place" || !q.name || !q.postcode) return false;
+  if (keyGroup(q.osm_key) !== "place" || !SETTLEMENTS.has(q.osm_value ?? "")) return false;
+  if (!q.name || !q.postcode) return false;
   const want = normalizePostcode(e.postcode);
   return (
     normalizePostcode(q.postcode) === want &&

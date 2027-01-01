@@ -202,6 +202,9 @@ describe("postcode", () => {
     expect(at1(place("Saint-Gonlay", "35750", "boundary"), "35750 Saint-Gonlay")).toBe(1);
     // another postcode or none, a village near it, something else of that name, the postcode alone
     expect(at1(place("Saint-Gonlay", "35360"), "35750 Saint-Gonlay")).toBe(0);
+    const farm = { ...place("Saint-Gonlay", "35750") };
+    farm.properties = { ...farm.properties, osm_value: "farm" };
+    expect(at1(farm, "35750 Saint-Gonlay")).toBe(0);
     expect(at1(place("Saint-Gonlay"), "35750 Saint-Gonlay")).toBe(0);
     expect(at1(place("Iffendic", "35750"), "35750 Saint-Gonlay")).toBe(0);
     expect(at1(place("Saint-Gonlay", "35750", "amenity"), "35750 Saint-Gonlay")).toBe(0);

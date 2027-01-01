@@ -456,18 +456,22 @@ class OfflineSearchTest {
             return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject.s("osm_id") }
         }
         assertEquals(listOf("2", "1"), ids("7321 Vejle Kommune").take(2))
+        // the postcode names another village, but the house 11 here has it (and not the same number in Sweden)
+        assertEquals(listOf("7", "6"), ids("294 11 Loukov").take(2))
         for ((q, wanted) in listOf(
             "Vejle Kommune" to "1",
             // the village has this postcode itself
             "35750 Saint-Gonlay" to "4",
-            // the postcode names another village, but the house 11 here has it
-            "294 11 Loukov" to "7",
             "Loukov 11, 294 11" to "6",
             "Loukov 1329, 294 11" to "8",
+            // a street with its postcode
+            "Dlouhá 110 00" to "14",
             // the street is "St. Lorenzen", its houses say "Sankt Lorenzen"
-            "St. Lorenzen 71, Lesachtal" to "11",
-            "Sankt Lorenzen 71, Lesachtal" to "11",
-            "St. Lorenzen, Lesachtal" to "10",
+            "St. Lorenzen im Lesachtal 71, Sankt Lorenzen im Lesachtal" to "11",
+            "Sankt Lorenzen im Lesachtal 71" to "11",
+            "St. Lorenzen im Lesachtal" to "10",
+            // not number 5 of the Plaza Mayor
+            "Calle Mayor 5, Madrid" to "16",
         )) {
             assertEquals(q, wanted, ids(q).first())
         }

@@ -437,6 +437,11 @@ impl Rules {
         self.omit.contains(w)
     }
 
+    /// Two ways to write one word: "bd" and "boulevard".
+    pub fn is_same_word(&self, a: &str, b: &str) -> bool {
+        self.same.get(a).is_some_and(|others| others.iter().any(|o| o == b))
+    }
+
     /// "бл" of "бл. 62": part of the house number.
     pub fn is_block(&self, w: &str) -> bool {
         self.blocks.contains(w)

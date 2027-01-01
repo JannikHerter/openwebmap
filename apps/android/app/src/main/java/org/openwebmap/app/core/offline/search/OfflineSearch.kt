@@ -973,15 +973,19 @@ class OfflineSearch(val index: RegionIndex) {
                 .filterTo(HashSet()) { index.flags(it) and F_POSTCODE != 0 }
             // ("294 11 Loukov": the postcode names another village, but the house 11 in Loukov has it)
             val code = listOf(words.slice(halves).joinToString(""))
-            // (not "Loukov 1329, 294 11", where 1329 only looks like a postcode too)
-            val ofHouse = there.isEmpty() && hits0.any {
-                it.target.isHn && it.score == firstHouse && hasPostcode(it, code) &&
+            // (not "Loukov 1329, 294 11", where 1329 only looks like a postcode too, nor a street typed with its
+            // postcode: "Dlouhá 110 00")
+            val town = words.filterIndexed { i, _ -> i !in halves }
+            val ofHouse = if (there.isNotEmpty()) emptyList() else hits0.filter {
+                it.target.isHn && it.score == firstHouse && hasPostcode(it, code) && inTown(it, town) &&
                     normPhrase(index.housenumbers(it.target.doc)[it.target.hn].text) in words.slice(halves)
-            }
+            }.map { index.info(it.target.doc)?.countryCode }
             // (several stay in their order)
             var score: Double = firstHouse
             for (h in hits0.asReversed()) if (!h.target.isHn && h.score <= firstHouse) {
-                if (h.target.doc in there || ofHouse && isPostcode(h.target.doc, code)) {
+                val id = h.target.doc
+                // (other countries may have the same number)
+                if (id in there || ofHouse.isNotEmpty() && isPostcode(id, code) && index.info(id)?.countryCode in ofHouse) {
                     score += 0.001
                     h.score = score
                 }
@@ -1928,6 +1932,15 @@ class OfflineSearch(val index: RegionIndex) {
         return found
     }
 
+    /** Whether the house's town, with its quarters, has all of these words in its names (at least one). */
+    private fun inTown(h: Hit, words: List<String>): Boolean {
+        val house = index.housenumbers(h.target.doc)[h.target.hn]
+        // (locality, district, city)
+        val parts = index.info(h.target.doc)?.parts?.take(3).orEmpty() + house.locality + house.district
+        val town = wordSet(parts.filter { it != 0 }.flatMap { index.part(it)?.values.orEmpty() })
+        return words.isNotEmpty() && words.all { it in town }
+    }
+
     /** Whether a document is one of these postcodes itself (each in one word). */
     private fun isPostcode(id: Int, postcodes: List<String>): Boolean =
         index.flags(id) and F_POSTCODE != 0 && index.info(id)?.names?.get("default")?.let { normPostcode(it) in postcodes } == true
@@ -1943,7 +1956,7 @@ class OfflineSearch(val index: RegionIndex) {
 
     /**
      * search.rs `postcode_before_its_area`. "7321 Vejle Kommune": the postcode is the smaller part of it, so it comes
-     * before the whole municipality around it. Not before a town that has just this postcode, "35750 Saint-Gonlay".
+     * before the whole municipality around it. Not before a town whose own postcode it is, "35750 Saint-Gonlay".
      */
     private fun postcodeBeforeItsArea(hits: List<Hit>, postcodes: List<String>): List<Hit> {
         if (postcodes.isEmpty()) return hits
@@ -1969,13 +1982,24 @@ class OfflineSearch(val index: RegionIndex) {
     /**
      * search.rs `house_before_its_street`. "St. Lorenzen 71", where the street is "St. Lorenzen" and its houses say
      * "Sankt Lorenzen": the house was only found in other words (`rewritten`), and comes before the street beside it.
+     * Only if both names are the same but for such words: "Calle Mayor 5" is also looked for as "Mayor 5", and finds
+     * Plaza Mayor 5.
      */
     private fun houseBeforeItsStreet(hits: List<Hit>, rewritten: Set<Target>): List<Hit> {
         val first = hits.firstOrNull() ?: return hits
         if (first.target.isHn || index.flags(first.target.doc) and F_STREET == 0) return hits
         val at = hits.indexOfFirst { it.target.isHn }
         if (at < 0 || hits[at].target !in rewritten) return hits
-        return if (distKm(first.lon, first.lat, hits[at].lon, hits[at].lat) < 1.0) movedBefore(hits, at, 0) else hits
+        if (distKm(first.lon, first.lat, hits[at].lon, hits[at].lat) >= 1.0) return hits
+        fun names(id: Int) = index.info(id)?.names?.values.orEmpty().map(::normPhrase)
+        val theirs = names(hits[at].target.doc)
+        return if (names(first.target.doc).any { a -> theirs.any { b -> sameName(a, b) } }) movedBefore(hits, at, 0) else hits
+    }
+
+    /** The same words, or other ways to write them ("St." and "Sankt"). */
+    private fun sameName(a: String, b: String): Boolean {
+        val (one, other) = a.split(' ') to b.split(' ')
+        return one.size == other.size && one.zip(other).all { (x, y) -> x == y || index.rules.isSameWord(x, y) }
     }
 
     /** A house with one of these postcodes (each in one word; a Dutch one also without its letters). */
