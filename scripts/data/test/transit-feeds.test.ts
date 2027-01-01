@@ -641,6 +641,12 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     files["/a.zip"] = { body: week(0, 60, 40, { to: "20271201" }) };
     const { out } = await run(["download"], { OWM_TODAY: "2027-04-17" });
     expect(out).toContain("a: FAILED: file: lost 1000 trips on 10 of the next 14 days");
+    // nor is a damaged one better than the new one
+    writeFileSync(zipPath("a"), readFileSync(zipPath("a")).subarray(0, 500));
+    const damaged = await run(["download"], { OWM_TODAY: "2027-04-17" });
+    expect(damaged.out).toMatch(
+      /a: new, .*\n +the older one isn't good any more: file: unreadable/,
+    );
   });
 
   it("begins the week anew once the publisher had the older file again", async () => {
@@ -1393,16 +1399,32 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     const report = await run(["report"], { OWM_TODAY: "2026-12-24" });
     expect(report.code).toBe(1);
     expect(report.out).toMatch(/\*\*Look at:\*\* a /);
-    expect(report.out).toContain(entry("a").notes[0]);
-    // the import missed some days: the week is our server's
+    expect(report.out).toContain(`| ${entry("a").notes[0]} |`);
+    // the publisher doesn't answer our server either for a day
+    files["/a.zip"] = { body: Buffer.from(""), status: 403 };
+    await run(["serve"], { OWM_TODAY: "2026-12-25" });
+    expect(entry("a").notes).toEqual([expect.stringContaining("until 2026-12-31")]);
+    // the import missed some days, and our server and the publisher are away: the week is our server's
     expect(await day(bad, "2026-12-30")).toContain("a: not modified");
     delete files["/served/a.zip"];
     await run(["download", "a"], { ...env, OWM_TODAY: "2026-12-30" });
-    expect(state().a.lost).toBe("2026-12-24");
+    expect(state().a.lost).toContain("until 2026-12-31");
+    const warned = readFileSync(join(feedDir(), "state.json"));
     expect(await day(bad, "2026-12-31")).toContain("a: new,");
     expect(state().a).not.toHaveProperty("lost");
-    expect(state().a.notes).toEqual([]);
     expect(entry("a").notes).toBeUndefined();
+    // the same file from the publisher
+    writeFileSync(join(feedDir(), "state.json"), warned);
+    writeFileSync(zipPath("a"), good);
+    delete files["/served/a.zip"];
+    files["/a.zip"] = { body: bad };
+    const direct = await run(["download", "a"], { ...env, OWM_TODAY: "2026-12-31" });
+    expect(direct.out).toContain("a: new,");
+    // an import that never heard of it
+    rmSync(feedDir(), { recursive: true });
+    files["/a.zip"] = { body: good };
+    await run(["download", "a"], { ...env, OWM_TODAY: "2026-12-30" });
+    expect(await day(bad, "2027-01-01")).toContain("a: new,");
   });
 
   it("makes Romania's file, says what it changed, and hands on what somebody should look at", async () => {
