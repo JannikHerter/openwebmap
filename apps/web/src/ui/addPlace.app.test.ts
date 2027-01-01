@@ -8,6 +8,8 @@ import {
   change,
   click,
   fill,
+  goBack,
+  goForward,
   later,
   openApp,
   option,
@@ -125,9 +127,13 @@ test("a dropped pin's card adds a place there; back returns to the card", async 
   expect(send().disabled).toBe(true);
   await fill(field("What is it?"), "A repair café, every 1st Saturday");
   await click(send());
+  await goBack();
+  expect($(".place-card h2")?.textContent).toBe("Dropped pin");
+  await goForward();
   // on its way: the pin stays, the form can't be cancelled (the note would go out unseen)
   expect(button("Sending…")).toHaveProperty("disabled", true);
   expect(button("Cancel")).toHaveProperty("disabled", true);
+  expect(field("What is it?").value).toBe("A repair café, every 1st Saturday");
   await tap(app, [6.97, 50.95]);
   expect(pin(app)).toBe("50.94130, 6.95830");
   await answer.resolve(NOTE);
@@ -146,6 +152,43 @@ test("a dropped pin's card adds a place there; back returns to the card", async 
   await click(button("Add a place here"));
   await click(button("Cancel"));
   expect($(".place-card h2")?.textContent).toBe("Dropped pin");
+});
+
+test("a note answered while away restores its draft on failure and its receipt on success", async () => {
+  const first = later();
+  const retry = later();
+  let attempts = 0;
+  const app = await openApp("/?place=6.958300,50.941300", {
+    routes: { [NOTES]: () => (++attempts === 1 ? first : retry).promise },
+  });
+  await click(button("Add a place here"));
+  await fill(field("Name"), "Morning Bakery");
+  await change(field("Kind of place"), "Bakery");
+  await fill(field(/Opening hours/), "Mo-Fr 8-18");
+  await fill(field(/Website/), "bakery.example");
+  await fill(field(/Phone/), "0221 123456");
+  await goBack();
+  await goForward();
+  expect(send().disabled).toBe(false);
+  await click(send());
+  expect(JSON.stringify(history.state)).not.toContain("0221 123456");
+  await goBack();
+  await first.resolve(new Response(null, { status: 429 }));
+  await goForward();
+  screen.getByText(/Too many notes/);
+  expect(field("Name").value).toBe("Morning Bakery");
+  expect(field("Kind of place").value).toBe("bakery");
+  expect(field(/Opening hours/).value).toBe("Mo-Fr 8-18");
+  expect(field(/Website/).value).toBe("bakery.example");
+  expect(field(/Phone/).value).toBe("0221 123456");
+  await click(send());
+  await goBack();
+  await retry.resolve(NOTE);
+  expect(app.$(".add-place")).toBeNull();
+  await goForward();
+  expect(screen.getByRole("link", { name: "View the note" })).toHaveProperty("href", NOTE.url);
+  expect(app.$(".add-place form")).toBeNull();
+  expect(await notesOf(app)).toHaveLength(2);
 });
 
 test("a house's card offers to add a place too: shops are in houses", async () => {

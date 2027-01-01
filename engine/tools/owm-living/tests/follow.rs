@@ -3,8 +3,9 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io;
+use std::path::Path;
 
-use owm_living::follow::{Follow, Source, take};
+use owm_living::follow::{Follow, Source, next_file, take};
 use owm_living::osc;
 use owm_living::region::Region;
 use owm_living::store::{Store, compare};
@@ -54,7 +55,33 @@ fn time(minute: u64) -> String {
 }
 
 #[test]
+fn the_next_file_is_the_one_that_follows() {
+    let next = |name: &str, sequence| next_file(Path::new(name), sequence).ok();
+    assert_eq!(next("a/5008.osc.gz", 5007), Some(5008));
+    assert_eq!(next("000002105.osc.gz", 2104), Some(2105));
+    // as on the server: the folders say the rest of the number
+    assert_eq!(next("minute/007/430/859.osc.gz", 7_430_858), Some(7_430_859));
+    assert_eq!(next("004/928.osc.gz", 4927), Some(4928));
+    // again, a gap, names that say nothing, and another thousand's or million's file, or one that could be
+    for wrong in ["4927.osc.gz", "4929.osc.gz", "changes.osc.gz", "", "928.osc.gz", "003/928.osc.gz"] {
+        assert_eq!(next(wrong, 4927), None, "{wrong}");
+    }
+    for wrong in
+        ["minute/007/429/859.osc.gz", "minute/006/430/859.osc.gz", "430/859.osc.gz", "2026/859.osc.gz"]
+    {
+        assert_eq!(next(wrong, 7_430_858), None, "{wrong}");
+    }
+    assert_eq!(next("1.osc.gz", 0), None, "nobody knows what this store has");
+}
+
+#[test]
 fn follows_and_starts_again_from_each_day() {
+    // two ways in which the live store is broken later: one can't be read, and one looks like a store with nothing in it
+    follows_and_starts_again("sequence");
+    follows_and_starts_again("sequence 2105\n");
+}
+
+fn follows_and_starts_again(broken_manifest: &str) {
     let dir = std::env::temp_dir().join(format!("owm-living-follow-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     // a region from 6 to 7 degrees east. Its store on day 7: a street of two nodes inside
@@ -130,15 +157,48 @@ fn follows_and_starts_again_from_each_day() {
         take(&mut fresh, None, parse(changes), 0).unwrap();
     }
     assert_eq!(compare(&live(), &fresh).unwrap().different, vec![]);
-    // what isn't needed any more is gone
+    // what isn't needed any more is gone, but for the live store before. Nobody else's folder is
     let there = |name: &str| dir.join(name).exists();
-    assert!(!there("live-7") && !there("minutes/000002104.osc.gz") && there("minutes/000002105.osc.gz"));
-    // a live store that is broken doesn't keep the next one from its place
-    std::fs::write(dir.join("live/manifest"), "sequence").unwrap();
+    assert!(there("live-7") && !there("minutes/000002104.osc.gz") && there("minutes/000002105.osc.gz"));
+    let others = ["live-backup", "live-007", "live-8-old"];
+    others.iter().for_each(|name| std::fs::create_dir(dir.join(name)).unwrap());
+    // a live store that is broken doesn't keep the next one from its place, and isn't one to go back to
+    std::fs::write(dir.join("live/manifest"), broken_manifest).unwrap();
     server.add("daily", 9, &time(1105), &node(1, 2, 6.15));
     assert!(follow.minutes().is_err());
     follow.days().unwrap();
-    assert_eq!((live().kv.sequence, there("live-8"), there("live-9")), (2105, false, true));
+    let days = || [7, 8, 9, 10].map(|n| there(&format!("live-{n}")));
+    assert_eq!((live().kv.sequence, days()), (2105, [true, false, true, false]));
+    // where `live` leads can't be read: the store it led to isn't taken for an old one
+    std::fs::rename(dir.join("live"), dir.join("aside")).unwrap();
+    std::fs::create_dir(dir.join("live")).unwrap();
+    std::fs::write(dir.join("live-9/mark"), "").unwrap();
+    assert!(follow.days().is_err() && there("live-9/mark"), "it wasn't made anew either");
+    std::fs::remove_dir(dir.join("live")).unwrap();
+    // a link made by hand, with the whole path: it is the same store, and there is nothing to do
+    std::os::unix::fs::symlink(dir.join("live-9"), dir.join("live")).unwrap();
+    follow.days().unwrap();
+    assert!(there("live-9/mark"));
+    std::fs::rename(dir.join("aside"), dir.join("live")).unwrap();
+    // one that can't be read at the moment isn't a broken one: nothing takes its place, and nothing is deleted
+    server.add("daily", 10, &time(1105), "");
+    let manifest = dir.join("live-9/manifest");
+    std::fs::rename(&manifest, dir.join("aside")).unwrap();
+    std::fs::create_dir(&manifest).unwrap();
+    assert!(follow.days().is_err());
+    std::fs::remove_dir(&manifest).unwrap();
+    std::fs::rename(dir.join("aside"), &manifest).unwrap();
+    assert_eq!((live().kv.sequence, there("live-7"), there("live-9")), (2105, true, true));
+    assert_eq!(std::fs::read_link(dir.join("live")).unwrap(), Path::new("live-9"));
+    // a server that knows less than before: the next live store is as far as this one
+    server.add("minute", 2106, &time(1106), &node(1, 3, 6.17));
+    follow.minutes().unwrap();
+    let old = server.files.borrow()["minute/000/002/105.state.txt"].clone();
+    let new = server.files.borrow_mut().insert("minute/state.txt".into(), old).unwrap();
+    follow.days().unwrap();
+    assert_eq!((live().kv.sequence, days()), (2106, [false, false, true, true]));
+    server.files.borrow_mut().insert("minute/state.txt".into(), new);
+    assert!(others.iter().all(|name| there(name)));
     // nothing new: nothing to do
     let asked = server.asked.borrow().len();
     follow.days().unwrap();

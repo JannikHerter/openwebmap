@@ -1,6 +1,6 @@
 /**
  * OSM's named places of the region as points, for finding the Overture places OSM has already
- * (overture-places.sql): one JSON object a line, `{lon, lat, name, names, brand,
+ * (overture-places.sql): one JSON object a line, `{lon, lat, name, names, aliases, brand,
  * brand_wikidata}` and the website and address when both are complete.
  *
  * Input: osmium export (GeoJSONSeq) of the shops, amenities, offices … with a name or brand on
@@ -12,10 +12,12 @@ import { geoJsonSeq } from "./lines.ts";
 export interface OsmPlace {
   lon: number;
   lat: number;
-  /** its name, whose words the SQL compares too */
+  /** Source for word matches, falling back to the last name of a closed shop. */
   name?: string;
-  /** every name it goes by (NAME_KEYS, a list split at ";"), each compared as a whole */
+  /** Current names from the name tag, split at ";". */
   names?: string[];
+  /** Other names, including a closed shop's last name. */
+  aliases?: string[];
   brand?: string;
   brand_wikidata?: string;
   website?: string;
@@ -44,14 +46,18 @@ export function osmPlace(f: Input): OsmPlace | undefined {
   const tags = f.properties ?? {};
   // (a closed shop's name: Overture's copy of it is that one)
   const name = text(tags.name) ?? text(tags["disused:name"]) ?? text(tags.old_name);
-  const names = [
-    ...new Set(
-      NAME_KEYS.flatMap((k) => (text(tags[k]) ?? "").split(";")).flatMap((n) => text(n) ?? []),
-    ),
-  ];
+  const names = new Set<string>();
+  const aliases = new Set<string>();
+  for (const key of NAME_KEYS) {
+    for (const part of text(tags[key])?.split(";") ?? []) {
+      const n = part.trim();
+      if (n) (key === "name" ? names : aliases).add(n);
+    }
+  }
+  for (const n of names) aliases.delete(n);
   const brand = text(tags.brand);
   const at = pointOf(f.geometry);
-  if ((names.length === 0 && !brand) || !at) return undefined;
+  if ((!names.size && !aliases.size && !brand) || !at) return undefined;
   const [lon = 0, lat = 0] = at;
   const wikidata = text(tags["brand:wikidata"]);
   const website = text(tags["contact:website"]) ?? text(tags.website);
@@ -62,7 +68,8 @@ export function osmPlace(f: Input): OsmPlace | undefined {
     lon,
     lat,
     ...(name ? { name } : {}),
-    ...(names.length ? { names } : {}),
+    ...(names.size ? { names: [...names] } : {}),
+    ...(aliases.size ? { aliases: [...aliases] } : {}),
     ...(brand ? { brand } : {}),
     ...(wikidata ? { brand_wikidata: wikidata } : {}),
     ...(website && postcode && street && number

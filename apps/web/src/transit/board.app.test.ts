@@ -1,11 +1,13 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
+  act,
   button,
   change,
   click,
   fill,
   openApp,
+  later as pending,
   type Routes,
   screen,
   tick,
@@ -62,15 +64,99 @@ async function openStation(route: (url: URL) => Response | object = answer, rout
   });
   await waitFor(() => expect(app.$(".departures .departure-list")).not.toBeNull());
   const texts = (selector: string) => app.$$(selector).map((el) => el.textContent);
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!visible);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
   return {
     ...app,
     texts,
+    awayFor: async (ms: number) => {
+      const before = app.asked(BOARD).length;
+      await show(false);
+      await tick(ms);
+      expect(app.asked(BOARD)).toHaveLength(before);
+      await show(true);
+    },
     rows: () => app.$$(".departure-list li"),
     places: () => texts(".departure-headsign"),
     chips: () => [...new Set(texts(".departure-list .line-chip"))],
     query: () => Object.fromEntries(app.asked(BOARD).at(-1)?.searchParams ?? []),
   };
 }
+
+test("returning to the board drops old departures before the refresh answers", async () => {
+  const refresh = pending();
+  let slow = false;
+  const { asked, awayFor, places, texts } = await openStation((url) =>
+    slow ? refresh.promise : answer(url),
+  );
+  const before = asked(BOARD).length;
+  expect(places()[0]).toBe("To 0");
+  expect(texts(".departure-time")[0]).toBe("in 2 min");
+  slow = true;
+  await awayFor(10 * 60_000 + 2_000);
+  expect(places()[0]).toBe("To 8");
+  expect(texts(".departure-time")[0]).toBe("now");
+  expect(asked(BOARD)).toHaveLength(before + 1);
+  await refresh.resolve(new Response("", { status: 503 }));
+  await screen.findByText(/Couldn’t be updated/);
+  expect(places()[0]).toBe("To 8");
+});
+
+test("the board says it is searching when the last matching train has left", async () => {
+  const refresh = pending();
+  let reply: object | undefined = recorded;
+  const { $, awayFor, rows } = await openStation((url) => reply ?? answer(url));
+  const status = () => $(".departures [role=status]")?.textContent;
+  expect(rows()).toHaveLength(8);
+  reply = refresh.promise;
+  await awayFor(10 * 60_000);
+  expect(rows()).toHaveLength(0);
+  expect(status()).toBe("Searching…");
+  await refresh.resolve({ ...recorded, stopTimes: [] });
+  expect(status()).toBe("No departures in the next hours.");
+
+  // S 12 is still in the picker, but the next train board has only ICE and S 6.
+  reply = undefined;
+  await change(screen.getByLabelText("Line"), "S 12");
+  expect(status()).toBe("No departures in the next hours.");
+  reply = pending().promise;
+  await awayFor(60_000);
+  expect(status()).toBe("No departures in the next hours.");
+});
+
+test("returning refreshes the selected arrival line once and keeps a chosen time", async () => {
+  const { asked, awayFor, chips, places, query, texts } = await openStation();
+  await click(button("Arrivals"));
+  await change(screen.getByLabelText("Line"), "ICE");
+  await waitFor(() => expect(places()[0]).toBe("from Origin 1"));
+  expect(query()).toMatchObject({ arriveBy: "true", direction: "LATER", n: "150" });
+  const filtered = query();
+  const before = asked(BOARD).length;
+  await awayFor(10 * 60_000 + 45_000);
+  expect(asked(BOARD)).toHaveLength(before + 1);
+  expect(query()).toEqual(filtered);
+  expect(chips()).toEqual(["ICE 104"]);
+  expect(places()[0]).toBe("from Origin 1");
+  // Neither another short switch nor the old timer (15 s later) asks again.
+  await awayFor(5_000);
+  await tick(25_000);
+  expect(asked(BOARD)).toHaveLength(before + 1);
+  await tick(30_000);
+  expect(asked(BOARD)).toHaveLength(before + 2);
+
+  await click(button("Choose a time"));
+  await fill(screen.getByLabelText("Date and time"), "2026-11-20T19:00");
+  const count = asked(BOARD).length;
+  await awayFor(10 * 60_000);
+  expect(asked(BOARD)).toHaveLength(count + 1);
+  expect(query()).toEqual({ ...filtered, time: "2026-11-20T18:00:00.000Z" });
+  expect(places()[0]).toBe("from Origin 1");
+  expect(texts(".departure-time")[0]).toMatch(/7:01/);
+});
 
 test("Show more brings more rows, first of those that are there", async () => {
   const { rows, query } = await openStation();
@@ -110,6 +196,40 @@ test("a kind and a line are asked for: the board then reaches further than the m
   await click(button("Tram"));
   await waitFor(() => expect(query()).not.toHaveProperty("mode"));
   expect(chips()).toHaveLength(5);
+});
+
+test("a bus and tram with the same number are labelled by kind only when offered together", async () => {
+  const { query, texts } = await openStation((url) => {
+    const board = answer(url);
+    // The later bus only appears when asking for buses.
+    if (url.searchParams.get("mode")?.includes("BUS")) {
+      for (const row of board.stopTimes) {
+        if ("displayName" in row && row.displayName === "132") row.displayName = "16";
+      }
+    }
+    return board;
+  });
+  const picker = screen.getByLabelText<HTMLSelectElement>("Line");
+  await click(button("Bus"));
+  await waitFor(() =>
+    expect(texts(".departures option")).toEqual(["All lines", "16", "132", "133"]),
+  );
+  await click(button("Bus"));
+  expect(texts(".departures option")).toEqual([
+    "All lines",
+    "ICE",
+    "S 6",
+    "Tram 16",
+    "Bus 16",
+    "132",
+    "133",
+  ]);
+  await change(picker, "Bus 16");
+  expect(query().mode).toContain("BUS");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Bus 16");
+  await change(picker, "Tram 16");
+  expect(query().mode).toBe("TRAM");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Tram 16");
 });
 
 test("arrivals say where they come from, and open the stops before this one", async () => {
@@ -185,4 +305,39 @@ test("a failed refresh keeps the rows still to come and says so", async () => {
   await click(within(screen.getByRole("region", { name: "Arrivals" })).getByText("Try again"));
   await waitFor(() => expect(places()[0]).toMatch(/^from Origin/));
   expect(stale.isConnected).toBe(false);
+});
+
+test("a stop whose timetable has ended says so, not that nothing leaves", async () => {
+  let noTimetable: object | undefined = { from: "2027-01-01" };
+  const app = await openApp("/?place=9.19,45.464&name=Duomo&cat=highway=bus_stop", {
+    now: Date.parse("2027-01-05T07:00:00Z"),
+    routes: { [BOARD]: () => ({ ...recorded, stopTimes: [], noTimetable }) },
+  });
+  const text = () => app.$(".departures")?.textContent;
+  await screen.findByText(
+    "We have no timetable for this stop from Friday, January 1 yet. Buses and trains may still run.",
+  );
+  expect(text()).not.toMatch(/No departures/);
+  // the publisher's new file is there
+  noTimetable = undefined;
+  await click(button("Arrivals"));
+  await waitFor(() => expect(text()).toMatch(/No arrivals in the next hours/));
+  expect(text()).not.toMatch(/We have no timetable/);
+});
+
+test("a stop with other lines says that departures may be missing", async () => {
+  const { rows, $ } = await openStation((url) => ({
+    ...answer(url),
+    // (none of a kind that is asked for)
+    ...(url.searchParams.has("mode") && { stopTimes: [] }),
+    noTimetable: { from: "2026-11-15", partly: true },
+  }));
+  const some =
+    /Some departures may be missing here: from Sunday, November 15, we don't have all timetables yet\./;
+  expect(rows()).toHaveLength(12);
+  expect($(".departures")?.textContent).toMatch(some);
+  // still so for a line that has no departure now, although others do
+  await change(screen.getByLabelText("Line"), "132");
+  await waitFor(() => expect(rows()).toHaveLength(0));
+  expect($(".departures")?.textContent).toMatch(some);
 });

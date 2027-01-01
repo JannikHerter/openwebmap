@@ -1,16 +1,25 @@
 package org.openwebmap.app
 
+import android.os.Looper
+import android.os.SystemClock
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
+import org.robolectric.Shadows.shadowOf
 import java.io.File
+import java.time.Duration
+import java.time.Instant
 
 class PlaceWeatherTest : ViewModelTestBase() {
     private val stop = LngLat(6.9399481, 50.9361799)
@@ -19,11 +28,44 @@ class PlaceWeatherTest : ViewModelTestBase() {
 
     @Before
     fun holdReplies() {
+        container.clock = { Instant.parse("2026-12-03T19:00:00Z").toEpochMilli() }
         val fixtures = File("src/androidTest/assets/fixtures")
         http.on("/api/search/api") { search.await(); ok(fixtures.resolve("search-tramstop.json").readText()) }
         http.on("/api/places/v1/forecast") { weather.await(); ok(fixtures.resolve("forecast.json").readText()) }
         http.on("/api/places/v1/warnings") { weather.await(); ok(fixture("places/warnings.json")) }
         http.on("/api/places/v1/air") { weather.await(); ok(fixture("places/air-koeln.json")) }
+    }
+
+    @Test
+    fun `a failed refresh keeps a reading only to its own expiry even offline`() {
+        val path = "/api/places/v1/air"
+        val start = Instant.parse("2026-12-03T21:40:00Z").toEpochMilli() - SystemClock.elapsedRealtime()
+        container.clock = { start + SystemClock.elapsedRealtime() }
+        val place = Place("test", "Rudolfplatz", stop)
+        weather.complete(Unit)
+        vm.showPlace(place, lookupAddress = false)
+        vm.viewModelScope.launch { vm.followPlaceAir(place, container.settings.serverUrl) }
+        idle()
+        val air = checkNotNull(vm.ui.value.placeExtras.air)
+        http.on(path) { HttpResponse(503, "") }
+        fun advance(minutes: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(minutes))
+        advance(15)
+        assertEquals(2, http.to(path).size)
+        assertEquals(air, vm.ui.value.placeExtras.air)
+        vm.setOfflineMode(true)
+        idle()
+        advance(5)
+        assertEquals(air, vm.ui.value.placeExtras.air) // the 18:00 measurement is exactly four hours old
+        advance(1)
+        assertNull(vm.ui.value.placeExtras.air)
+        advance(15)
+        assertEquals(2, http.to(path).size)
+        // The gateway's cached reply must not put an expired measurement back.
+        http.on(path) { ok(fixture("places/air-koeln.json")) }
+        vm.setOfflineMode(false)
+        idle()
+        assertEquals(3, http.to(path).size)
+        assertNull(vm.ui.value.placeExtras.air)
     }
 
     private fun requests(forecast: Int, warnings: Int, air: Int) {
@@ -43,7 +85,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         idle()
         val extras = vm.ui.value.placeExtras
         assertNotNull(extras.forecast)
-        assertTrue(extras.warnings.isNotEmpty())
+        assertTrue(extras.warnings?.warnings?.isNotEmpty() == true)
         assertNotNull(extras.air)
     }
 
@@ -102,7 +144,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         idle()
         assertNull(vm.ui.value.place)
         assertNull(vm.ui.value.placeExtras.forecast)
-        assertTrue(vm.ui.value.placeExtras.warnings.isEmpty())
+        assertNull(vm.ui.value.placeExtras.warnings)
         assertNull(vm.ui.value.placeExtras.air)
     }
 
@@ -183,7 +225,7 @@ class PlaceWeatherTest : ViewModelTestBase() {
         weather.complete(Unit)
         idle()
         assertNull(vm.ui.value.placeExtras.forecast)
-        assertTrue(vm.ui.value.placeExtras.warnings.isEmpty())
+        assertNull(vm.ui.value.placeExtras.warnings)
         assertNull(vm.ui.value.placeExtras.air)
 
         vm.showPlace(place)

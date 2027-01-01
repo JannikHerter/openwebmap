@@ -5,6 +5,11 @@ publisher, licence and quirks). Feeds whose licence allows republishing are real
 without a stated licence are **hand-written**: the feed's structure with invented ids, times,
 texts, coordinates and location codes, so the repo doesn't republish their data.
 
+The [closure replay](../../../../docs/development.md#replaying-a-closure-missed-train-import-or-drive)
+uses a hand-written road network and an invented Autobahn response. Rebuild the tiny input
+with `osmium cat detour.opl -o detour.osm.pbf --overwrite` in this directory if the roads change.
+Only the PBF is needed to run it.
+
 | File | Source | Licence |
 |---|---|---|
 | `attiki-sites.json`, `attiki-speeds.xml` | [Attiki Odos via Greece’s National Access Point](https://data.nap.gov.gr/dataset/traffic-data-from-vehicle-detection-sensors-in-attiki-odos), ten detectors and readings, 2026-12-27 09:08 UTC, subset with the catalogue total adjusted | Attiki Odos, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
@@ -31,7 +36,7 @@ texts, coordinates and location codes, so the repo doesn't republish their data.
 | `saxony.geojson` | Baustelleninformationssystem Sachsen (`Baustelleninfo_Sperrungen_Sachsen.geojson`, 2026-12-25): 18 records of 13 sites, fields we don't read left out, lines thinned | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), Baustelleninformationssystem Sachsen |
 | `brandenburg.json` | Landesbetrieb Straßenwesen Brandenburg (OGC API `baustelleninfo`, 2026-12-25): 13 sections of ten sites, coordinates rounded | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Landesbetrieb Straßenwesen Brandenburg, data changed |
 | `schleswig-holstein.json` | LBV.SH (WFS `WFS_SH_Baustelleninformationen`, layer `Baustellen_SH`, 2026-12-25): twelve records, lines thinned | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © LBV.SH |
-| `hamburg-meldungen.json` | Polizei Hamburg traffic reports (api.hamburg.de `verkehrsinformation/meldungen_linien`): six reports, lines thinned | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Freie und Hansestadt Hamburg, Polizei Hamburg |
+| `hamburg-meldungen.json` | [Polizei Hamburg traffic reports](https://metaver.de/trefferanzeige?docuuid=4ADDBB29-154D-40FF-B5BC-D6E86D890658) (WFS `de.hh.up:meldungen_linien`, 2026-12-28): six reports, lines thinned and coordinates rounded | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Freie und Hansestadt Hamburg, Polizei Hamburg |
 | `hamburg-verkehrslage.json` | Verkehrslage Hamburg (WFS `geodienste.hamburg.de/wfs_hh_verkehrslage`, GeoJSON, 2026-12-06 08:55 UTC): nine segments (two motorway, two `dicht`, two `zäh`, a main road, and two features sharing an id), coordinates rounded to 6 decimals | [Datenlizenz Deutschland – Namensnennung 2.0](https://www.govdata.de/dl-de/by-2-0), © Freie und Hansestadt Hamburg, Behörde für Verkehr und Mobilitätswende |
 | `dgt-situations.xml` | **Hand-written** in the structure of the DGT's DATEX II v3.7 feed (ES); roads, places and ids are invented | Not confirmed when it was written (the portal was down), see `docs/data-sources/traffic.md` |
 | `bison-fute-events.xml` | Bison Futé events (FR, DATEX II v2 in a SOAP envelope, `Evenementiel-DIR/grt/RRN/content.xml`, 2026-12-23): eight situations | [Licence Ouverte 2.0](https://www.etalab.gouv.fr/wp-content/uploads/2017/04/ETALAB-Licence-Ouverte-v2.0.pdf), Bison Futé |

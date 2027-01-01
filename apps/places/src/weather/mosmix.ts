@@ -5,7 +5,7 @@ import { distanceM } from "@openwebmap/shared/geo";
 import { weekHour } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
 import { type Feed, feedOf, type OnDemand } from "../feeds.ts";
-import { inBounds, region, regionWithMargin } from "../region.ts";
+import { inRegion, region } from "../region.ts";
 import { unzipFirst } from "../zip.ts";
 import { type PackedForecast, type ParsedForecast, packForecast, unpackForecast } from "./hours.ts";
 import type { MetnoForecasts } from "./metno.ts";
@@ -274,7 +274,7 @@ export class ForecastService {
   /** How to ask each source once (feeds.ts `askIdle`): any of the region's stations, its middle. */
   onDemand(): OnDemand[] {
     const ask = async () => {
-      const inside = allStations().filter(([, , lon, lat]) => inBounds(region(), lat, lon));
+      const inside = allStations().filter(([, , lon, lat]) => inRegion(lat, lon));
       const any = inside[Math.floor(Math.random() * inside.length)];
       if (any) await this.station(any[0]);
     };
@@ -347,7 +347,7 @@ export class ForecastService {
     lat: number,
     { credit = ["dwd"], now = Date.now() }: { credit?: string[]; now?: number } = {},
   ): Promise<ForecastResponse | undefined> {
-    if (!inBounds(regionWithMargin(MARGIN), lat, lon)) return undefined;
+    if (!inRegion(lat, lon, MARGIN)) return undefined;
     const placeM = await this.heightAt?.(lon, lat);
     const timeZone = zoneAt([lon, lat]);
     const near = nearestStations(lon, lat, 3, MAX_STATION_KM, allStations(), placeM);
