@@ -1,0 +1,11 @@
+[package]
+name = "owm-route"
+description = "Routes on the engine's road graph: costs, hierarchy, queries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-graph = { path = "../owm-graph" }
+owm-store = { path = "../owm-store" }

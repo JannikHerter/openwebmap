@@ -5,6 +5,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
 import { kindLabel, servesFood } from "../place/osmLabels.ts";
+import { geocode } from "./geocoder.ts";
 import { railStationName } from "./railStation.ts";
 import { isStation, STATION_M, stationsForListings } from "./stationListings.ts";
 
@@ -1004,10 +1005,15 @@ async function recentPlaces(url: string, signal?: AbortSignal, brand = false): P
   return (await recentAnswer(url, signal, brand)).places;
 }
 
-async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
+async function recentAnswer(
+  url: string,
+  signal?: AbortSignal,
+  brand = false,
+  late?: AbortSignal,
+): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
   if (hit) return hit;
-  const res = await fetch(url, { signal: withTimeout(signal) });
+  const res = await geocode(url, withTimeout(signal), late);
   checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
@@ -1216,14 +1222,20 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Late ones from the server are kept for the next search. On this device they would compute on, next
+  // to the searches for the next letters.
+  const late = new AbortController();
   const deadline = new Promise<Place[]>((resolve) => {
-    timer = setTimeout(() => resolve([]), OPTIONAL_DEADLINE_MS);
+    timer = setTimeout(() => {
+      resolve([]);
+      late.abort();
+    }, OPTIONAL_DEADLINE_MS);
   });
   const optional = async (url: string | undefined): Promise<Place[]> => {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
     const request =
-      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand);
+      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand, late.signal);
     try {
       return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {
@@ -1237,7 +1249,10 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     optional(urls.native),
     optional(urls.filtered),
     optional(urls.brand),
-  ]).finally(() => clearTimeout(timer));
+  ]).finally(() => {
+    clearTimeout(timer);
+    late.abort();
+  });
   // about half the width of the view: what the user is looking at
   const radiusKm = Math.max(10, 40_000 / 2 ** (opts.zoom ?? 12));
   // no chain when a city of that name is what the search found first ("Essen" the city,
@@ -1296,7 +1311,7 @@ export async function reverseGeocodeAll(
     lang: photonLang,
     radius: "0.3",
   });
-  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
+  const res = await geocode(`/api/search/reverse?${params}`, withTimeout(signal));
   if (!res.ok) return [];
   const data = (await res.json()) as PhotonResponse;
   return data.features.map(placeFromPhoton);
@@ -1320,7 +1335,7 @@ export async function reverseArea(
     lang: photonLang,
     radius: "3",
   });
-  const res = await fetch(`/api/search/reverse?${params}`, { signal: withTimeout(signal) });
+  const res = await geocode(`/api/search/reverse?${params}`, withTimeout(signal));
   if (!res.ok) throw new Error(`reverse geocoding: HTTP ${res.status}`);
   return ((await res.json()) as PhotonResponse).features[0]?.properties;
 }
@@ -1381,8 +1396,7 @@ export async function nearbyStep(
       const url = `/api/search/reverse?${params}`;
       const hit = cachedAnswer(url);
       if (hit) return hit;
-      const request = () =>
-        fetch(`/api/search/reverse?${params}`, { signal: withTimeout(opts.signal) });
+      const request = () => geocode(`/api/search/reverse?${params}`, withTimeout(opts.signal));
       let res = await request();
       // The gateway's Photon fallback rejects unknown parameters instead of ignoring them.
       if (widen && res.status === 400) {

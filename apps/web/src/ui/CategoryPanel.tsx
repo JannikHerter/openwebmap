@@ -31,6 +31,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
+import { loadCore } from "../engine/core.ts";
 import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -68,6 +69,7 @@ import {
   parkingCredit,
 } from "../parking/parking.ts";
 import { onHoursChange } from "../place/currentHours.ts";
+import { byDrivingTime, useDrivingTimes } from "../place/drivingTimes.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
@@ -165,6 +167,8 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
+/** The hours couldn't be read: what reads them didn't load. */
+const FAILED_STATES = new Map<string, OpenState>();
 const openTime = (at: number, timeZone: string) =>
   new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -173,11 +177,11 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects if what reads them did not load. */
 function openStatesOf(
   places: Place[],
   at?: number,
-  onPending?: (known: Map<string, OpenState>) => void,
+  onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
     places
@@ -193,7 +197,7 @@ function openStatesOf(
       })),
     at === undefined ? undefined : new Date(at),
     onPending,
-  ).catch(() => new Map<string, OpenState>());
+  );
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
@@ -684,13 +688,11 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
-    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    /** Still waiting for what reads them. */
     pending?: boolean;
   }>();
   const openStates =
-    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
-      ? evaluated.states
-      : NO_STATES;
+    evaluated && evaluated.at === at && !evaluated.pending ? evaluated.states : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -715,6 +717,7 @@ export function CategoryPanel() {
     ownCar.plugs.every((plug) => chargerFilters.has(plug));
   const [fuelKind, setFuelKind] = useStored<FuelKind>("fuelKind", "e10");
   const [cheapestFirst, setCheapestFirst] = useState(saved?.cheapestFirst ?? false);
+  const [quickestFirst, setQuickestFirst] = useState(saved?.quickestFirst ?? false);
   const [filters, setFilters] = useState<ReadonlySet<FilterKey>>(saved?.filters ?? new Set());
   const [nearestFirst, setNearestFirst] = useState(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
   // notable first only where people choose (restaurants, sights), not for a cash machine
@@ -747,6 +750,7 @@ export function CategoryPanel() {
         filters,
         nearestFirst,
         cheapestFirst,
+        quickestFirst,
         scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
         scrollRow,
       };
@@ -755,7 +759,17 @@ export function CategoryPanel() {
         window.history.replaceState({ owm: { ...previous, nearbyList: nearby } }, "");
       return nearby;
     },
-    [center, hours, askCuisine, askFilters, chargerFilters, filters, nearestFirst, cheapestFirst],
+    [
+      center,
+      hours,
+      askCuisine,
+      askFilters,
+      chargerFilters,
+      filters,
+      nearestFirst,
+      cheapestFirst,
+      quickestFirst,
+    ],
   );
   const openResult = useCallback(
     (place: Place, button?: HTMLElement) => {
@@ -909,23 +923,26 @@ export function CategoryPanel() {
 
   // Back between lists restores a snapshot without remounting. Searching a new area
   // drops that snapshot but keeps the same categories, filters and sort.
-  const previous = useRef({ defs, categoryOpens, nearbyIntent, resumeCenter });
+  const previous = useRef({ defs, brand, categoryOpens, nearbyIntent, resumeCenter });
   useEffect(() => {
     const last = previous.current;
-    previous.current = { defs, categoryOpens, nearbyIntent, resumeCenter };
+    previous.current = { defs, brand, categoryOpens, nearbyIntent, resumeCenter };
     if (last.defs !== defs) setFilters(saved?.filters ?? new Set());
-    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent) {
+    const returned = saved && last.resumeCenter !== resumeCenter;
+    if (last.categoryOpens !== categoryOpens || last.nearbyIntent !== nearbyIntent || returned) {
       setNearestFirst(saved?.nearestFirst ?? !!nearbyIntent?.nearest);
-      if (nearbyIntent?.nearest && !saved) setCheapestFirst(false);
-    }
-    if (last.nearbyIntent !== nearbyIntent || (saved && last.resumeCenter !== resumeCenter)) {
+      setQuickestFirst(saved?.quickestFirst ?? false);
+      if (saved) setCheapestFirst(saved.cheapestFirst);
+      else if (nearbyIntent?.nearest) setCheapestFirst(false);
+    } else if (last.brand !== brand) setQuickestFirst(false);
+    if (last.nearbyIntent !== nearbyIntent || returned) {
       setHours(saved?.openOnly ?? !!nearbyIntent?.filters.includes("open"));
     }
     if (last.nearbyIntent !== nearbyIntent) {
       setAskCuisine(saved ? saved.askCuisine : nearbyIntent?.cuisine);
       setAskFilters(saved?.askFilters ?? nearbyIntent?.filters.filter((f) => f !== "open") ?? []);
     }
-  }, [defs, categoryOpens, nearbyIntent, saved, resumeCenter]);
+  }, [defs, brand, categoryOpens, nearbyIntent, saved, resumeCenter]);
 
   // a chain's stores, nearest first (one lookup: the geocoder reads all of them)
   useEffect(() => {
@@ -960,13 +977,18 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!brand || !results.length) return;
     let cancelled = false;
-    void openStatesOf(results, at).then((states) => {
-      if (!cancelled) setEvaluated({ at, states });
-    });
+    void openStatesOf(results, at)
+      .catch(() => FAILED_STATES)
+      .then((states) => {
+        if (!cancelled) setEvaluated({ at, states });
+      });
     return () => {
       cancelled = true;
     };
   }, [brand, results, at]);
+
+  // what reads the opening hours: on its way with the search, not after it
+  useEffect(() => void loadCore().catch(() => {}), []);
 
   // load places for the selected categories
   useEffect(() => {
@@ -1193,12 +1215,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        // The hours known without it come in the same render as the rows and pins.
-        const evaluating = openStatesOf(
+        const asked = openStatesOf(
           geocoded,
           at,
-          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+          openOnly || adding
+            ? undefined
+            : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
+        // (a list of open places needs them, any other is shown without)
+        const evaluating = openOnly ? asked : asked.catch(() => new Map<string, OpenState>());
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -1251,7 +1276,6 @@ export function CategoryPanel() {
     const stop = onHoursChange(
       results.map((p) => [p.lngLat, openStates.get(p.id)]),
       async () => {
-        // The simple hours can change while the rest are still downloading.
         const states = await openStatesOf(results.filter((p) => openStates.has(p.id)));
         if (tap.current) await tap.current;
         if (!cancelled) setEvaluated((last) => (last === evaluated ? { ...last, states } : last));
@@ -1314,7 +1338,14 @@ export function CategoryPanel() {
     ),
   );
   const kind = fuelKinds.includes(fuelKind) ? fuelKind : fuelKinds[0];
-  const shown = cheapestFirst && kind ? sortByPrice(visible, fuel.byId, kind) : visible;
+  const driving = useDrivingTimes(center, complete, tap);
+  const drives = visible.some((p) => driving.get(p.id) != null);
+  const byDrive = drives && quickestFirst;
+  const shown = byDrive
+    ? byDrivingTime(visible, driving)
+    : cheapestFirst && kind
+      ? sortByPrice(visible, fuel.byId, kind)
+      : visible;
   // the pumps' names of the country the list is in; in general if it is in more than one
   const priceSources = new Set(visible.map((p) => fuel.byId.get(p.id)?.source).filter(Boolean));
   const [priceSource] = priceSources.size === 1 ? priceSources : [];
@@ -1411,7 +1442,9 @@ export function CategoryPanel() {
           <strong>{categories.map(categoryName).join(" · ")}</strong>
         ) : null}
       </div>
-      {brand ? <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p> : null}
+      {brand && (anchor || !byDrive) ? (
+        <p className="muted">{anchor ? nearbyTitle(anchor) : t("brandNearest")}</p>
+      ) : null}
       <CategoryChips
         selected={categories}
         onSelect={(category) => dispatch({ type: "toggleCategory", category })}
@@ -1512,7 +1545,7 @@ export function CategoryPanel() {
           ))}
         </fieldset>
       ) : null}
-      {ranked || options.length ? (
+      {ranked || drives || options.length ? (
         <fieldset className="nearby-filters">
           <legend className="visually-hidden">{t("nearbyFilters")}</legend>
           <ScrollRow className="filter-chips">
@@ -1522,9 +1555,26 @@ export function CategoryPanel() {
                 className={`chip-button${nearestFirst ? " active" : ""}`}
                 aria-pressed={nearestFirst}
                 title={nearestFirst ? undefined : t("nearbyRankedHint")}
-                onClick={() => setNearestFirst((v) => !v)}
+                onClick={() => {
+                  setNearestFirst((v) => !v);
+                  setQuickestFirst(false);
+                }}
               >
                 {t("sortNearest")}
+              </button>
+            ) : null}
+            {drives ? (
+              <button
+                type="button"
+                className={`chip-button${quickestFirst ? " active" : ""}`}
+                aria-pressed={quickestFirst}
+                onClick={() => {
+                  setQuickestFirst((v) => !v);
+                  setNearestFirst(false);
+                  setCheapestFirst(false);
+                }}
+              >
+                {t("sortDriving")}
               </button>
             ) : null}
             {options.map((o) => (
@@ -1566,7 +1616,10 @@ export function CategoryPanel() {
               type="button"
               className={`chip-button${cheapestFirst ? " active" : ""}`}
               aria-pressed={cheapestFirst}
-              onClick={() => setCheapestFirst((v) => !v)}
+              onClick={() => {
+                setCheapestFirst((v) => !v);
+                setQuickestFirst(false);
+              }}
             >
               {t("fuelCheapestFirst")}
             </button>
@@ -1606,12 +1659,17 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
-      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "error" ||
+      (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
+        <p className="status error">{t("searchError")}</p>
+      ) : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
-      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+      (!openOnly ||
+        !results.length ||
+        (openStates !== NO_STATES && openStates !== FAILED_STATES)) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>
@@ -1650,6 +1708,7 @@ export function CategoryPanel() {
           const spaces = parking.get(p.id);
           const reviews = ratings.get(p.id);
           const rating = reviews ? ratingBadge(reviews) : undefined;
+          const drive = driving.get(p.id);
           return (
             <li
               key={p.id}
@@ -1675,6 +1734,14 @@ export function CategoryPanel() {
                     ) : null}
                     {detail ? `${detail} · ` : ""}
                     {formatDistance(p.distance)}
+                    {drive != null ? (
+                      <>
+                        {" · "}
+                        <span className="drive-time">
+                          {t("legCarMin", { min: Math.max(1, Math.round(drive / 60)) })}
+                        </span>
+                      </>
+                    ) : null}
                   </span>
                   {p.facility ? (
                     <span className="result-address">{facilityLine(p.facility)}</span>

@@ -1035,10 +1035,27 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
   time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
   helps.
 
+### The engine's packs
+
+The files that search and routes on the user's own device read ([ADR 0026](decisions/0026-engine-on-the-device.md)). The apps
+don't ask for them yet, so the monthly update leaves them out ([how to get them](#files-for-the-engine-on-the-device)). They are below `data/tiles/.engine`, and the gateway serves them as `/data/…`:
+`current.json` names the release in service, a release names its packs, and a file's content never changes under its name.
+
+```bash
+python3 -I scripts/data/publish-packs.py data/tiles/.engine publish europe graph=<file> hierarchy.car=<file>
+python3 -I scripts/data/publish-packs.py data/tiles/.engine back
+```
+
+The first one checks the packs as a whole, moves them in and switches to the new release at the very end; datasets that aren't
+named stay as they are. It needs the packs on the same disk, and about 15 s for all of Europe's roads _(estimate from Belgium's)_. In a search file it can't check every block: the app does that when
+it loads one. The release before stays, so that `back` can
+return to it (it reads the whole search file first, to be sure it is the same), and so does one that was in service in the last 24 hours. Before a new release there must be room for its packs next to
+all of these. Packs that didn't change are there once.
+
 ### Limits per client
 
-Before the gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks the `limits`
-container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has three
+Before the gateway passes on a request to `/api/route`, `/api/search`, `/tiles` or `/data/packs`, it asks the `limits`
+container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has four
 buckets of points that fill up again by the second, and a request costs more the more work it is:
 
 | Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
@@ -1046,11 +1063,12 @@ buckets of points that fill up again by the second, and a request costs more the
 | `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
 | `LIMIT_SEARCH` | `2400/80` | one search |
 | `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
+| `LIMIT_PACKS` | `10000/200` | one piece of the engine's packs (`/data/packs`), or 1 MB of a larger one |
 
 After a change: `docker compose … up -d limits`. All clients then start with full buckets.
 
 - **Is somebody being refused?** `docker compose … logs limits` has a line for every minute in which it happened:
-  `refused in the last minute: route 412, search 0, tiles 0 (clients: 1)`. Never an address: one that the server
+  `refused in the last minute: route 412, search 0, tiles 0, packs 0 (clients: 1)`. Never an address: one that the server
   never writes down can't leak. One client with hundreds is a script. Many clients with a few each means that the limits are
   too low, or that the gateway takes many visitors for one ([below](#client-addresses-behind-a-cdn)).
 - **Without the container** the map works, without limits: the gateway goes on when it gets no answer. To switch the
@@ -1119,9 +1137,10 @@ box: region-update.sh ──start──► GitHub: region-data.yml
                                             ├─► layer-data ─► layer: places, routes, transit, boundaries, small ─► layers
                                             │                   └─► search (with "places" and the job "registers")
                                             └─► region-osm ─► graph ─► routing   ("routing": the lower bounds)
+                                                                    └► packs     (only when asked for)
                                    publish ─► release data-… (chunks + generation.json)
 box: fetch, check, swap  ◄──https──┘
-     search → layers → terrain → graph → (you look at it) → basemap → offline regions
+     search → layers → terrain → graph → (you look at it) → basemap → offline regions → packs
 ```
 
 - **One generation.** The job `plan` picks the newest day of which Geofabrik has every
@@ -1201,6 +1220,20 @@ files aren't there, or belong to another search index than the live one.
   the links missing. Those come with a later dump.
 - **Releases**: the workflow keeps the newest three `offline-data-…` and deletes older ones, never
   a `data-…`.
+
+##### Files for the engine on the device
+
+The part `packs` has the roads and the routes by car for [the engine on the device](#the-engines-packs). No app reads them yet, so
+a release only has them when somebody asks for them. For all of Europe that is 4.6 GB, about three and a half hours of a runner next to the
+others, and 10 GB of its memory. A release of this part alone goes into service without the rest of an update:
+
+```bash
+gh workflow run region-data.yml -f generation=data-<name> -f parts=packs
+GENERATION=data-<name> scripts/data/region-update.sh wait packs    # on the box, once it is published
+```
+
+Not while an update is under way: the second line would forget that one. Interrupted? Run it again without a step. The release counts as one of the newest three. To have the files in every monthly update, put
+`REGION_UPDATE_PARTS="layers routing search packs"` into `region-update.env`. After the stop for the new graph the steps are then `basemap offline packs`.
 
 **Setup** (once, as `owm` on the box):
 

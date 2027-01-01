@@ -686,6 +686,10 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
+.drive-time {
+  white-space: nowrap;
+}
+
 /* The usual muted and green text fall below 4.5:1 on the light selection background. */
 [data-theme="light"] .place-results > :is(.active, :hover) .result-address {
   color: #4b5563;

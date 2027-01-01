@@ -9,6 +9,16 @@ export function withTimeout(signal?: AbortSignal, ms = REQUEST_TIMEOUT_MS): Abor
   return signal ? AbortSignal.any([signal, deadline]) : deadline;
 }
 
+/** The result of `work`, or a rejection as soon as the signal aborts. The work itself goes on. */
+export function abortable<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+
 /** The server has had more than its share of requests from this connection (429, ADR 0030). */
 export class TooManyRequests extends Error {
   constructor() {
