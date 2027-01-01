@@ -33,7 +33,7 @@ await pool(4, Array.from({ length: +spots * 6 }, () => [(W + rnd() * (E - W)).to
   }
   const town = near.find((f) => f.properties.city)?.properties.city;
   // main's rules of 29 and 30 December. What the server has first counts as right: only the pack is measured here
-  const as = async (kind, q, o) => { const path = url({ q, lang: "en", limit: 8, ...o }), [f] = (await get(server, path)) ?? []; if (f) questions.push({ cc, kind, q, path, want: { id: f.properties.osm_type + f.properties.osm_id, name: f.properties.name, at: f.geometry.coordinates } }); };
+  const as = async (kind, q, o) => { const path = url({ q, lang: "en", limit: 8, ...o }), [f] = (await get(server, path)) ?? []; if (f) kind += km(f.geometry.coordinates, [+lon, +lat]) < 50 ? ", found within 50 km" : ", found far away"; if (f) questions.push({ cc, kind, q, path, want: { id: f.properties.osm_type + f.properties.osm_id, name: f.properties.name, at: f.geometry.coordinates } }); };
   for (const q of [WORDS[Math.floor(rnd() * WORDS.length)], WORDS[Math.floor(rnd() * WORDS.length)]]) await as("as the server: word for a kind of place", q, about);
   if (town && !seen.has(`${cc} ${town}`)) { await as("as the server: sight with its town", `castle of ${town}`, about); await as("as the server: sight with its town", `${town} tv tower`, about); }
   const county = near.find((f) => f.properties.county)?.properties.county;
