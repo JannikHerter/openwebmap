@@ -274,6 +274,13 @@ fn after_a_gap_of_kilometres_it_is_not_beyond_a_stop_ahead_unless_the_car_drives
     // the last position was at a stop before that one
     let both = |p, heading| after(p, heading, 7000.0, &[7000.0, 12_000.0], 1);
     about(both(at(10_000.0, -1.0), WEST), 14_003.0);
+    // the further the position may be off, the less the nearer road says
+    let wide = vec![at(0.0, 0.0), at(12_000.0, 0.0), at(12_000.0, 25.0), at(0.0, 25.0)];
+    let wide = super::tests::route(wide, vec![]);
+    let vague = Car { accuracy_m: 30.0, ..car(at(10_000.0, 25.0), 7000.0, None) };
+    let (snap, sure) = wide.snap(&vague, &[Some(12_000.0)], 0).unwrap();
+    near(snap.along_m, 10_000.0);
+    assert!(!sure);
     // a guess without a direction along the road (a bend), but not where only one part fits
     assert!(!both(at(10_000.0, 0.0), None).1);
     assert!(!both(at(10_000.0, 0.0), Some(0.0)).1);
@@ -304,6 +311,10 @@ fn it_does_not_go_back_to_a_street_the_route_used_before_a_stop_it_has_reached()
     near(last.distance_m, 200.0);
     // (at the stop, but on the way on from it: what comes next isn't the stop)
     assert_eq!(last.index, 3);
+    // also with the stop where the route ends
+    let straight = super::tests::route(road(&[0.0, 1000.0]), vec![]);
+    let end = straight.line.length_m();
+    near(straight.snap(&car(at(200.0, 0.0), end, None), &[Some(end)], 1).unwrap().0.along_m, end);
 }
 
 #[test]
@@ -534,6 +545,27 @@ fn driving_back_along_the_route_asks_for_a_new_one() {
     // a bend starts the count again
     assert_eq!(back(200.0, 1), []);
     assert_eq!(back(270.0, 5), [Event::Lost(Lost::WrongWay)]);
+}
+
+#[test]
+fn the_last_metres_to_a_stop_counted_early_are_not_the_wrong_way() {
+    // out to the stop and back; a position ahead of the car has it at the stop already
+    let to_stop = |last: f64, then: &[(f64, f64)]| -> Vec<Event> {
+        let mut d = trip(&[0.0, 1000.0, last], vec![], &[0.0, 1000.0, last]);
+        assert!(go(&mut d, every(10, 800, 1000), 0.0).contains(&Event::Stop(1)));
+        then.iter().flat_map(|&(m, bearing)| d.moved_to(heading(m, 0.0, bearing), false, FULL)).collect()
+    };
+    let wrong = Event::Lost(Lost::WrongWay);
+    let last_metres: Vec<_> = every(5, 940, 990).map(|m| (m, 90.0)).collect();
+    assert!(!to_stop(-3000.0, &last_metres).contains(&wrong));
+    // on the way back from it, turned round further on
+    let turned: Vec<_> = every(10, 800, 890).map(|m| (m, 90.0)).collect();
+    let back: Vec<_> = every(20, 800, 980).map(|m| (1780.0 - m, 270.0)).chain(turned).collect();
+    assert!(to_stop(-3000.0, &back).contains(&wrong));
+    // a road straight on past the stop, and turned round on it
+    let round = [1040.0, 1080.0, 1120.0].map(|m| (m, 90.0));
+    let round = round.into_iter().chain([1110.0, 1095.0, 1080.0, 1065.0, 1050.0].map(|m| (m, 270.0)));
+    assert!(to_stop(5000.0, &round.collect::<Vec<_>>()).contains(&wrong));
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use super::other::{avoids, can_still_follow, rest, saving_s};
 use super::reports::{self, Report};
-use super::route::{Car, Route, point, reach_m};
+use super::route::{Car, Route, SNAP_BACK_M, point, reach_m};
 use super::{OFF_ROUTE_M, STOP_REACHED_M};
 use crate::geo::{Line, LngLat, Snap, angle_between, bearing_deg, distance_m};
 use crate::wire::{Reader, Writer};
@@ -577,8 +577,15 @@ impl Drive {
         let on = &mut self.on;
         // On the route's road, but driving back along it (turned round on a two-way road): every
         // position still lies on the route, and its next turn is now behind the car.
-        let against =
-            p.on_route() && fix.heading().is_some_and(|h| angle_between(h, p.bearing) > WRONG_WAY_DEG);
+        // (Not on the last metres to a stop that a vague position counted as reached early: the car's
+        // place is never before such a stop, so it may be on the way back from it already.)
+        let stop_m = on.reached.checked_sub(1).and_then(|n| *on.stops.get(n)?);
+        let stop_m = stop_m.filter(|stop| (p.snap.along_m - stop).abs() <= SNAP_BACK_M);
+        let against = p.on_route()
+            && fix.heading().is_some_and(|h| {
+                angle_between(h, p.bearing) > WRONG_WAY_DEG
+                    && !stop_m.is_some_and(|stop| on.route.leads_to(stop, fix.at, h, OFF_ROUTE_M))
+            });
         on.wrong_way = if against { on.wrong_way + 1 } else { 0 };
         if on.wrong_way >= WRONG_WAY_FIXES {
             return Some(Lost::WrongWay);

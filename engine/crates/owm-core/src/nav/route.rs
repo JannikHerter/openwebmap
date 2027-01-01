@@ -5,7 +5,7 @@ use crate::geo::{Flat, Line, LngLat, SAME_M, Snap, angle_between, bearing_deg, c
 use crate::wire::Reader;
 
 /// The next position may lie this far behind the last one (GPS jitter) …
-const SNAP_BACK_M: f64 = 100.0;
+pub const SNAP_BACK_M: f64 = 100.0;
 /// … or this far ahead (a gap between fixes at motorway speed).
 const SNAP_AHEAD_M: f64 = 2000.0;
 /// Metres of distance from the line one metre along the route is worth: prefer the spot the
@@ -269,8 +269,9 @@ impl Route {
             // only the part of the stretch inside the window along the route
             let low = ((from_m - along) / whole).max(0.0);
             let high = ((to_m - along) / whole).min(1.0);
-            // (nor one that only ends where the window begins: the next one begins there)
-            if low > high || (low >= 1.0 - 1e-9 && length != 0.0) {
+            // (nor one that only ends where the window begins: the next one begins there, if there is one)
+            let only_ends = low >= 1.0 - 1e-9 && length != 0.0 && i + 2 < shape.len();
+            if low > high || only_ends {
                 continue;
             }
             let (t, at, distance_m) = closest((ax, ay), (bx, by), low, high);
@@ -299,6 +300,22 @@ impl Route {
             && (anywhere.along_m <= until_m
                 || next.is_some_and(|stop| !self.comes_back(last_m, stop, &anywhere, car.heading)));
         Some(best.filter(|_| !fits).map_or((anywhere, sure), |best| (best, true)))
+    }
+
+    /// Is a car here, with this heading, on the last stretch to the stop (`stop_m` along the route)?
+    /// A vague position can have counted it as reached a little early.
+    pub fn leads_to(&self, stop_m: f64, p: LngLat, heading: f64, max_m: f64) -> bool {
+        let flat = Flat::around(p);
+        let Line { shape, metres, .. } = &self.line;
+        (self.line.stretch_at(stop_m - SNAP_BACK_M)..shape.len() - 1).take_while(|&i| metres[i] < stop_m).any(
+            |i| {
+                let (a, b) = (flat.of(shape[i]), flat.of(shape[i + 1]));
+                let length = metres[i + 1] - metres[i];
+                let high = if length > 0.0 { ((stop_m - metres[i]) / length).min(1.0) } else { 1.0 };
+                let along = (b.0 - a.0).atan2(b.1 - a.1).to_degrees();
+                a != b && closest(a, b, 0.0, high).2 <= max_m && angle_between(along, heading) < 90.0
+            },
+        )
     }
 
     /// Where along the route each stop on the way is: the end of each leg but the last, if the
