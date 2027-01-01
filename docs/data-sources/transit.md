@@ -2315,28 +2315,32 @@ parameters and answer format, so the app didn't change.
 
 ### Trips in two steps
 
-Looking for shared vehicles takes the service about three times as long as the trips alone. The web app
-therefore sends two requests when shared vehicles are on (`planInSteps` in `apps/web/src/transit/motis.ts`): the same
-question without them first, then the whole one. The service knows nothing of it.
+Looking for shared vehicles takes the service about three times as long as the trips alone. The web and
+Android apps therefore send two requests when shared vehicles are on (`planInSteps` in the web app's
+`transit/motis.ts` and Android's `core/api/TransitSharing.kt`). They ask without shared vehicles first,
+then with them. The service knows nothing of it.
 
-- **The first list** has the trips of the first answer, and is what a trip is preselected from. A line above it
-  says that shared vehicles are still being looked for. If the first answer is empty, fails or comes last,
-  there is one list from the whole answer and no line.
-- **The second list** has the trips of the whole answer with a rental leg, below the first one. The line becomes a
-  button that leads there. Nothing in the first list moves, and a selected trip stays selected; its details are
-  between the lists, below the one it is in, and so are the buttons under them (pin, live location): the later
-  one pushes away only the credits. If the second request fails or finds no such trip, the line says so and the
-  first list stays.
+- **The first list** shows the first usable answer straight away and supplies the preselected trip. Usually
+  these are the trips without rentals. If that request fails or comes back empty before the whole answer,
+  the whole answer makes a single list.
+- **The second list** usually adds the trips with a rental leg. If the whole answer arrives first and includes
+  rentals, it stays intact and the second list adds the ordinary trips missing from it. Trips common to both
+  answers stay where they first appeared, including on later pages. When the whole answer comes first with
+  no rentals, the apps keep just that list.
+- **The line above the connections** says which trips are still being looked for and becomes a button that
+  leads to the second list. If the other request fails or finds no further trips, the line says so. The first
+  list and its buttons stay in place and the selected trip stays selected.
 - **Why not one merged list:** MOTIS doesn't add trips with shared vehicles, it replaces others with them. It leaves out
   a trip when another leaves no earlier, arrives no later and has no more changes, so a trip on foot goes once
   a bike reaches the same line. In 25 questions in as many cities and regions (2026-12-26, for a Monday at 10:00) 310 trips
   came without sharing and 330 with it, only 112 of them in both: 198 on foot were gone, and of the 218 new ones
   217 had a shared vehicle. (The other one came where the first list was empty.) In Oslo, Berlin, Köln, Wien and
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
-- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
-  the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
-- **How sure an arrival is** ([Chances](#chances), off by default) each list asks for with its own answer's id: the first at once, without
-  waiting for shared vehicles, the second only if it has trips. Those cost MOTIS a second search, over the whole answer. The second list's chances never move the first one's suggestion.
+- **Earlier and later trips** use the cursors and search options of their own list, in either order. While
+  the second one is empty it has no buttons and follows the first, page by page (`useSharedPages`, one more request each).
+- With [arrival estimates](#chances) on, the apps ask how sure the first list's arrivals are as soon as it
+  appears. They use the other answer's id only if it adds trips, since MOTIS has to search the whole answer
+  again. Its estimates leave the first list's suggestion alone.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request

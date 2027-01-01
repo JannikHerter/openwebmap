@@ -359,8 +359,8 @@ data class TransitPlan(
 ) {
     val groups by lazy { departureGroups(itineraries) }
 
-    /** With how sure its arrivals are, once that is there (web: state.tsx `chancesLoaded`). [shared]: the list with shared vehicles. */
-    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>, shared: Boolean = false): TransitPlan {
+    /** With how sure its arrivals are, once that is there (web: state.tsx `chancesLoaded`). */
+    fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>, second: Boolean = false): TransitPlan {
         val suggests = trips.values.any { it.recommended }
         val known = itineraries.map {
             // (not the same train of a search with another time, or one with the option off)
@@ -369,7 +369,7 @@ data class TransitPlan(
             it.copy(chances = found?.chances, chancesAsked = null, recommended = if (suggests) found?.recommended == true else it.recommended)
         }
         // (a list that comes later leaves the first one's suggestion alone)
-        return copy(itineraries = if (shared) known else suggestInTime(isWalkAsQuick, known))
+        return copy(itineraries = if (second) known else suggestInTime(isWalkAsQuick, known))
     }
 
     /** Walking the whole way takes no longer than any connection. */
@@ -957,7 +957,7 @@ data class TransitSearch(
     val foundAt: Long = time,
     /** How the connections that were opened go now, by id. [plan] stays as it was found. */
     val live: Map<String, LiveTrip> = emptyMap(),
-    /** The trips with shared vehicles, when they are a list of their own; null: there is one list, [plan]. */
+    /** The second answer to a search with shared vehicles. Null for a single list. */
     val sharing: SharedTrips? = null,
     val page: TransitPage? = null,
 ) {
@@ -966,7 +966,7 @@ data class TransitSearch(
     /** [asked] for either list: each plan has an answer of its own. */
     fun withChances(asked: ChancesToAsk, trips: Map<String, TripChances>) = copy(
         plan = plan.withChances(asked, trips),
-        sharing = sharing?.copy(plan = sharing.plan.withChances(asked, trips, shared = true)),
+        sharing = sharing?.copy(plan = sharing.plan.withChances(asked, trips, second = true)),
     )
 
     // MOTIS uses whole minutes. "Leave now" at 14:54:30 includes a trip starting at 14:54.

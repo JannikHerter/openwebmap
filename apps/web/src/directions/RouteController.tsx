@@ -19,7 +19,6 @@ import {
   withWalk,
 } from "../transit/motis.ts";
 import { useSharedPages } from "../transit/pages.ts";
-import { usesSharing } from "../transit/preferences.ts";
 import { routeChoices } from "./alternatives.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import {
@@ -167,13 +166,8 @@ export function RouteController() {
           load(plan, "loading");
         },
       )
-        .then((plan) => {
-          if (!listed) return load(plan);
-          commit({ type: "sharingLoaded", plan });
-          // (the others have theirs from the first answer)
-          if (plan.itineraries.some(usesSharing)) void loadChances(plan, commit, controller.signal);
-        })
-        // (the trips on the screen are right without the shared vehicles)
+        .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
+        // Either answer is useful on its own.
         .catch((err) => (listed ? commit({ type: "sharingLoaded" }) : failed(err)));
     } else if (track) {
       const follow = track.junctions ? fetchJunctionRoute : fetchTrackRoute;

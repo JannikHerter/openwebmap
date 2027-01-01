@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS } from "../directions/valhalla.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import type { Place } from "../search/photon.ts";
-import { fetchBoard } from "./board.ts";
+import { fetchBoard, parseTripStops } from "./board.ts";
 // Real MOTIS 2.11 responses (2026-11-20), trimmed: 3 itineraries / 8 stop times each.
 import amsterdam from "./fixtures/plan-amsterdam-utrecht.json";
 import koeln from "./fixtures/plan-koeln-duesseldorf.json";
@@ -20,7 +20,6 @@ import {
   parseDepartures,
   parseLeg,
   parsePlan,
-  parseTripStops,
   planTransit,
   planUrl,
   platformOf,

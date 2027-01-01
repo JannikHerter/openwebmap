@@ -52,7 +52,6 @@ import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx"
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
 import { readFollowed } from "./transit/followed.ts";
-import { usesSharing } from "./transit/preferences.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -201,7 +200,7 @@ function UrlSync() {
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    // The second transit list is gone (another question, a refresh): its page is the trip's.
     const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
     const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
@@ -248,8 +247,8 @@ function UrlSync() {
       const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them. Likewise the list with
-      // shared vehicles, and a followed trip that has ended.)
+      // opened after the card go too: that entry is the one under them. Likewise the second
+      // transit list and a followed trip that has ended.)
       if (
         asTripCard(before) &&
         before.place &&
@@ -263,10 +262,10 @@ function UrlSync() {
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // (forward to the second transit list, if the trip still has it; not back to it:
         // it may have been left beside the card)
         const from =
-          forward && now.sharing && now.itineraries.some(usesSharing)
+          forward && now.sharing && now.itineraries.length > now.sharing.firstCount
             ? before.atSharing
             : undefined;
         lastPage.current =
@@ -673,7 +672,7 @@ function Panel({
               aria-label={t("back")}
               onClick={() => {
                 const { under } = (window.history.state ?? {}) as { under?: string };
-                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                // (from the second transit list to the trip, whatever was opened meanwhile)
                 const trip = under === "directions" || under === TRIP_CARD;
                 const sharing = atSharing !== undefined;
                 if (rentals || following || (sharing && trip)) window.history.back();

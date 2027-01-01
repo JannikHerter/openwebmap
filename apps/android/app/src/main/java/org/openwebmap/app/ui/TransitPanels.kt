@@ -22,6 +22,7 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import org.openwebmap.app.core.api.SharedTrips
 import org.openwebmap.app.core.api.SharingLoad
 import org.openwebmap.app.core.api.PageStatus
 import org.openwebmap.app.core.api.TransitPage
@@ -213,8 +214,8 @@ internal fun RentalsPanel(vm: AppViewModel, ui: UiState) {
 }
 
 /**
- * The connections found, with earlier and later ones a tap away. Those with shared vehicles come
- * later, in a list of their own below the others. [scroll]: of the panel they are in, for the way
+ * The connections found, with earlier and later ones a tap away. The second answer adds a list
+ * below the first. [scroll]: of the panel they are in, for the way
  * from the line above the connections to that list and back. [actions]: below the first list, where
  * the later one doesn't push them away.
  */
@@ -226,11 +227,12 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
     val search = ui.transitSearch?.takeIf { !rentals }
     val sharing = search?.sharing
     val shared = search?.sharedResults?.takeIf { it.itineraries.isNotEmpty() }
+    val title = stringResource(if (sharing?.rentalsFirst == true) R.string.moreWithoutRentals else R.string.useSharing)
     Column(Modifier.testTag("transitResults")) {
         if (sharing != null) {
             val raise = LocalRaiseSheet.current
             val scope = rememberCoroutineScope()
-            SharingLine(vm, search, sharing.load, scroll?.line ?: Modifier) {
+            SharingLine(vm, search, sharing, title, scroll?.line ?: Modifier) {
                 raise()
                 // (scrolled up by hand meanwhile: there once more, and one Back)
                 if (sharing.from != null) scope.launch { scroll?.toShared(animate = true) }
@@ -256,7 +258,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         actions()
         if (shared != null) {
             Text(
-                stringResource(R.string.useSharing),
+                title,
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("sharingTitle")
                     .then(scroll?.heading ?: Modifier).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
@@ -314,12 +316,12 @@ private fun PageButton(tag: String, earlier: Boolean, cursor: String?, page: Tra
 }
 
 /**
- * Above the connections: what there is with shared vehicles, whose list comes later and below
- * them. As high while they are looked for as after it, and it stays when there are none: nothing
+ * Above the connections: what there is in the second list. As high while the search runs as
+ * after it, and it stays when there are none: nothing
  * under it moves while someone reads or taps (web: TransitPanel.tsx `SharingLine`).
  */
 @Composable
-private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, modifier: Modifier, open: () -> Unit) {
+private fun SharingLine(vm: AppViewModel, search: TransitSearch, sharing: SharedTrips, title: String, modifier: Modifier, open: () -> Unit) {
     val summary = remember(search) { search.sharingSummary() }
     // On a narrow phone the text can take two lines. The room for the longest ones is there from the
     // start, and stays the same for as long as the search does.
@@ -331,11 +333,11 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     ).joinToString(" · ")
     val others = listOf(R.string.sharingGone, R.string.sharingSearching, R.string.sharingUnknown, R.string.sharingNone).map { stringResource(it) }
     val (gone, searching, unknown, none) = others
-    val page = search.sharing?.page?.status
+    val page = sharing.page?.status
     val text = when {
         summary != null -> if (summary.trips > 0) found(summary) else gone
-        load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
-        load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
+        sharing.load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
+        sharing.load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
         else -> none
     }
     val rooms = others + longest.map { found(it) }
@@ -353,9 +355,10 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OwmIcon(R.drawable.ic_bike, null, size = 20.dp, tint = if (summary != null) scheme.primary else scheme.onSurfaceVariant)
+            val icon = if (sharing.rentalsFirst) R.drawable.ic_train else R.drawable.ic_bike
+            OwmIcon(icon, null, size = 20.dp, tint = if (summary != null) scheme.primary else scheme.onSurfaceVariant)
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
+                Text(title, fontWeight = FontWeight.SemiBold)
                 Box {
                     for (room in rooms) Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -408,7 +411,7 @@ internal class PanelScroll(val state: ScrollState) {
 }
 
 /**
- * Follows [from] ([SharedTrips.from]): to the list with shared vehicles when it is set, also when
+ * Follows [from] ([SharedTrips.from]): to the second list when it is set, also when
  * the panel comes back from one of its trips, and to where the panel was with Back.
  */
 @Composable

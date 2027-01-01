@@ -1123,6 +1123,7 @@
     <string name="transitModesNote">Afficher en premier les trajets qui utilisent au moins un des modes sélectionnés.</string>
     <string name="transitModesUnavailable">Aucun de ces trajets n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="transitModesUnshared">Aucun des trajets sans véhicule partagé n’utilise vos modes préférés. Voici d’autres possibilités.</string>
+    <string name="transitModesFirst">Aucun trajet de la première liste n’utilise vos modes préférés. Voici d’autres possibilités.</string>
     <string name="ptRail">Train</string>
     <string name="ptSuburban">Train de banlieue</string>
     <string name="ptSubway">Métro</string>
@@ -1356,6 +1357,7 @@
     <string name="licAutobahn">Information publique du gestionnaire routier, sans licence formelle</string>
     <string name="licNdw">Conditions open data de NDW (réutilisation libre avec attribution)</string>
     <string name="useSharing">Vélos et trottinettes partagés</string>
+    <string name="moreWithoutRentals">Autres trajets sans véhicule partagé</string>
     <plurals name="sharingTrips">
         <item quantity="one">%1$d trajet, %2$s</item>
         <item quantity="many">%1$d trajets à partir de %2$s</item>

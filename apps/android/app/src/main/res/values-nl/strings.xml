@@ -1117,6 +1117,7 @@
     <string name="transitModesNote">Toon eerst reizen met minstens één van de gekozen vervoermiddelen.</string>
     <string name="transitModesUnavailable">Geen van deze reizen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
     <string name="transitModesUnshared">Geen van de reizen zonder deelvoertuigen gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
+    <string name="transitModesFirst">Geen van de reizen in de eerste lijst gebruikt je favoriete vervoermiddelen. Dit zijn de alternatieven.</string>
     <string name="ptRail">Trein</string>
     <string name="ptSuburban">Voorstadstrein</string>
     <string name="ptSubway">Metro</string>
@@ -1349,6 +1350,7 @@
     <string name="licAutobahn">Openbare informatie van de wegbeheerder, zonder formele licentie</string>
     <string name="licNdw">NDW-opendatavoorwaarden (vrij hergebruik met bronvermelding)</string>
     <string name="useSharing">Deelfietsen en -steps</string>
+    <string name="moreWithoutRentals">Meer reizen zonder deelvoertuig</string>
     <plurals name="sharingTrips">
         <item quantity="one">%1$d reis, %2$s</item>
         <item quantity="other">%1$d reizen vanaf %2$s</item>

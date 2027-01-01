@@ -7,6 +7,7 @@ import { language, t } from "../lib/i18n.ts";
 import { inClosedArea } from "../lib/region.ts";
 import type { Place } from "../search/photon.ts";
 import { apart } from "./following.ts";
+import { usesSharing } from "./preferences.ts";
 import { keepTransitCredits } from "./sources.ts";
 
 /**
@@ -571,7 +572,7 @@ function delayMin(actual: string | undefined, scheduled: string | undefined): nu
   return Math.round((Date.parse(actual) - Date.parse(scheduled)) / 60_000);
 }
 
-function stopOf(p: MotisPlace): TransitStop {
+export function stopOf(p: MotisPlace): TransitStop {
   const stop: TransitStop = {
     name: p.name,
     lngLat: [p.lon, p.lat],
@@ -851,46 +852,6 @@ export function parseDepartures(res: MotisStopTimesResponse, arrival = false): D
   });
 }
 
-// As on Android, MOTIS gives each event its own source. A prediction can be on time
-// and a trip with live updates can still have calls with only the timetable.
-function callTime(schedule?: string, time?: string, reason?: string) {
-  const scheduled = Date.parse(schedule ?? "");
-  const updated = Date.parse(time ?? "");
-  const estimated =
-    reason === "PREDICTED" ||
-    reason === "PROPAGATED" ||
-    (reason === "INCONSISTENT_RT" && updated !== scheduled);
-  return {
-    scheduled: Number.isFinite(scheduled) ? scheduled : undefined,
-    actual: reason === "OBSERVED" && Number.isFinite(updated) ? updated : undefined,
-    estimated: estimated && Number.isFinite(updated) ? updated : undefined,
-  };
-}
-
-export function parseTripStops(trip: MotisItinerary, departure: Departure) {
-  const [leg] = trip.legs;
-  if (!leg || trip.legs.length !== 1 || !departure.stationId) return null;
-  // A through train comes back under its first trip id even when asked for a later one.
-  // The station (platforms can change) and scheduled time identify the visit on a loop.
-  const places = [leg.from, ...(leg.intermediateStops ?? []), leg.to];
-  const matches = places.filter(
-    (p) =>
-      (p.parentId || p.stopId) === departure.stationId &&
-      Date.parse((departure.arrival ? p.scheduledArrival : p.scheduledDeparture) ?? "") ===
-        departure.scheduled,
-  );
-  if (matches.length !== 1 || !matches[0]) return null;
-  return {
-    boarding: places.indexOf(matches[0]),
-    calls: places.map((p) => ({
-      ...stopOf(p),
-      cancelled: !!(leg.cancelled || p.cancelled),
-      arrival: callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
-      departure: callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
-    })),
-  };
-}
-
 // ---- Requests --------------------------------------------------------------------------
 
 export class TransitError extends Error {
@@ -1084,27 +1045,8 @@ export async function hikersCarParks(
 }
 
 /** The service would still answer with a walk or ride between two stops in the same closed area. */
-async function refuseClosed(from: LngLat, to: LngLat): Promise<void> {
+export async function refuseClosed(from: LngLat, to: LngLat): Promise<void> {
   if (await inClosedArea([from, to])) throw new TransitError("a stop is in a closed area", true);
-}
-
-/** Empty access modes skip timetable routing. The service still routes both walks. */
-export async function directRentals(from: LngLat, to: LngLat, signal: AbortSignal) {
-  await refuseClosed(from, to);
-  const params = new URLSearchParams({
-    fromPlace: latLon(from),
-    toPlace: latLon(to),
-    preTransitModes: "",
-    postTransitModes: "",
-    directModes: "RENTAL",
-    maxDirectTime: "3600",
-    credits: "1",
-  });
-  const { direct } = await getJson<MotisPlanResponse>(`${BASE}/v6/plan?${params}`, signal, 30_000);
-  const types = new Set(["BICYCLE", "CARGO_BICYCLE", "SCOOTER_STANDING", "SCOOTER_SEATED"]);
-  return direct
-    .filter(({ legs }) => legs.some((l) => types.has(l.rental?.formFactor ?? "")))
-    .map(parseItinerary);
 }
 
 /** One plan request, without planTransit's second try with long walks. */
@@ -1230,11 +1172,10 @@ export async function fetchFollowed(question: string, signal: AbortSignal) {
 const HEAD_START_MS = 700;
 
 /**
- * `planTransit` for a list. Finding shared vehicles takes the service seconds, so the trips
- * without them are asked for too and go to `onFirst`, if there are any, before the whole plan is
- * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
- * first list with them (docs/data-sources/transit.md#trips-in-two-steps). When the first answer has
- * only the walk, that is what is left if the whole plan fails or has none (it looks for shorter ones).
+ * The ordinary plan gets a head start. If the plan with rentals still wins, show it at once
+ * and keep the ordinary search running: MOTIS can replace every walk to a train with a ride.
+ * After `onFirst` this returns the other answer. Without it this returns the only list.
+ * See docs/data-sources/transit.md#trips-in-two-steps.
  */
 export async function planInSteps(
   q: TransitQuery,
@@ -1242,25 +1183,29 @@ export async function planInSteps(
   onFirst: (plan: TransitPlan) => void,
 ): Promise<TransitPlan> {
   if (!asksForSharing(q)) return planTransit(q, signal);
-  let late = false;
-  let onFoot: TransitPlan | undefined;
-  const first = planOnce({ ...q, sharing: false }, signal).then(
-    (plan) => {
-      if (late || signal.aborted) return;
-      if (plan.itineraries.length) onFirst(plan);
-      else if (plan.walk) onFoot = plan;
-    },
-    () => {}, // (the whole plan says what is wrong)
-  );
-  await Promise.race([first, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
+  const ordinary = planOnce({ ...q, sharing: false }, signal);
+  const trips = ordinary.catch(() => undefined);
+  await Promise.race([trips, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
   // (another trip meanwhile: the service isn't asked at all)
   signal.throwIfAborted();
+  const whole = planTransit(q, signal);
+  // Only a successful whole plan can get ahead of the ordinary one.
+  const early = await Promise.race([trips.then(() => undefined), whole.catch(() => undefined)]);
+  signal.throwIfAborted();
+  if (early) {
+    if (!early.itineraries.some(usesSharing)) return early;
+    onFirst(early);
+    return ordinary;
+  }
+  const first = await trips;
+  signal.throwIfAborted();
+  if (first?.itineraries.length) onFirst(first);
+  // The whole plan looks for shorter walks. Keep a walk found first as a fallback.
+  const onFoot = first?.walk && !first.itineraries.length ? first : undefined;
   try {
-    const plan = await planTransit(q, signal);
-    late = true;
+    const plan = await whole;
     return onFoot?.walk ? { walk: onFoot.walk, ...plan } : plan;
   } catch (err) {
-    await first;
     signal.throwIfAborted();
     if (onFoot) return onFoot;
     throw err;
@@ -1282,10 +1227,4 @@ export const MODES_OF: Record<VehicleKind, string> = {
 export function fetchRun(tripId: string, signal: AbortSignal): Promise<MotisItinerary> {
   const params = new URLSearchParams({ tripId, detailedLegs: "false", language });
   return getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
-}
-
-export async function fetchTripStops(departure: Departure, signal: AbortSignal) {
-  const params = new URLSearchParams({ tripId: departure.tripId, language });
-  const trip = await getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
-  return parseTripStops(trip, departure);
 }

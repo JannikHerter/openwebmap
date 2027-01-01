@@ -172,6 +172,7 @@ class FakeHttp(private val context: Context) : Http {
         if (path == "/api/transit/v6/chances") chancesHeld?.await()
         if (path == "/api/transit/v6/plan" && query.any { it.first == "pageCursor" }) pageHeld?.await()
         if (path == "/api/transit/v6/plan" && sharesVehicles(query) && sharingHeld?.await() == false) return HttpResponse(503, "")
+        if (path == "/api/transit/v6/plan" && !sharesVehicles(query) && ("missedChanges" to "true") in query) ordinaryHeld?.await()
         if (path == "/api/transit/v6/stoptimes") {
             boardAsked += query.toMap()
             if (boardDown) return HttpResponse(503, "")
@@ -404,6 +405,10 @@ class FakeHttp(private val context: Context) : Http {
     /** How sure the arrivals are, and another page of connections, wait for these. */
     var chancesHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
     var pageHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    /** Hold the ordinary connections while rental trips arrive. */
+    @Volatile
+    var ordinaryHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
     private fun sharesVehicles(query: List<Pair<String, String>>) = ("directModes" to "WALK,RENTAL") in query
 
