@@ -239,7 +239,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   short. The warning gives the hardest grade and the chart shows the distances. The hiking
   grade says nothing about bicycle access, so the route stays available. A missing grade or
   an unanswered trace leaves the difficulty unknown. Android checks a ride found offline
-  against the download that routed it.
+  against the download that routed it. A ride through numbered junctions can span several
+  downloads. Without a common graph for the whole line its difficulty stays unknown.
 - **Bikes and ferries** (`infra/valhalla/bicycle-ferry.patch`): Valhalla makes a second on the road 2 to 3.3
   times as dear for a bike, for its stress and climbs, but not one at sea. So a ride went by ferry even where the
   road is shorter and faster (Bastia → Ajaccio: 519 km in 831 min instead of 150 km in 552). When a ride takes

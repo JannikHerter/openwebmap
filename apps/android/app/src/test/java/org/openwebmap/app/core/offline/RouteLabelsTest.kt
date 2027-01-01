@@ -92,9 +92,13 @@ class RouteLabelsTest {
         }
         val ride = router.routes(points, TravelMode.BIKE, RouteOptions()).first()
         assertEquals(5, router.roadBreakdown(ride)?.hardestSac)
+        val numbers = listOf(ride.shape.first(), ride.shape[ride.shape.size / 2], ride.shape.last())
+        val numbered = router.junctionRoute(numbers, TravelMode.BIKE, RouteOptions())
+        assertEquals(5, router.roadBreakdown(numbered)?.hardestSac)
         installed = listOf(city)
         assertNull(router.roadBreakdown(ride))
-        assertEquals(listOf(state.files), checked)
+        assertNull(router.roadBreakdown(numbered))
+        assertEquals(listOf(state.files, state.files), checked)
         assertTrue(http.requests.isEmpty())
     }
 
