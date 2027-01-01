@@ -91,7 +91,7 @@ fn besides(
         let n = text::norm_phrase(n);
         n.split(' ').filter(|x| count(x) && !typed(x)).map(str::to_string).collect()
     };
-    names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(words).collect()
+    model::single(names).into_iter().map(words).collect()
 }
 
 /// One of the street's names was typed as a whole, "Hauptstrasse" also as "Hauptstr.": "Wyssbach 9" is a house
@@ -135,7 +135,7 @@ pub fn town_typed(
 /// isn't Cortes de Baza.
 fn town_words(names: &Names, typed: &[Vec<String>]) -> HashSet<String> {
     let was_typed = |first: &str| typed.iter().flatten().any(|w| first.starts_with(w.as_str()));
-    let names = names.values().flat_map(|n| n.split([';', '/'])).flat_map(|n| n.split(" - "));
+    let names = model::single(names).into_iter().flat_map(|n| n.split('/'));
     let words = names.map(text::words).filter(|n| n.first().is_some_and(|first| was_typed(first)));
     words.flatten().collect()
 }
