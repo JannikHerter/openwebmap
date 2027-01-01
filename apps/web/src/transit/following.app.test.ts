@@ -80,9 +80,10 @@ async function follow(
     mobile = false,
     now = "2026-11-20T17:45:00Z",
     plan = (_url: string): object => connections,
+    url = KOELN_DUESSELDORF,
   } = {},
 ) {
-  const app = await openApp(KOELN_DUESSELDORF, {
+  const app = await openApp(url, {
     now,
     timeZone: "UTC",
     mobile,
@@ -213,6 +214,19 @@ test("a train that will be missed: how to go on, and that way from then on", asy
   expect(app.text(".follow-step")).toMatch(/Take ICE 104/);
   const { query } = await app.asked();
   expect(new URLSearchParams(query).get("toPlace")).toBe("51.219900,6.794200");
+});
+
+test("with the Deutschlandticket: who may take an ICE after a missed change", async () => {
+  const plan = () => {
+    const regional = structuredClone(connections);
+    for (const [i, leg] of (regional.itineraries[0]?.legs ?? []).entries()) {
+      if (leg.mode !== "WALK") Object.assign(leg, { mode: "REGIONAL_RAIL", displayName: "RE1" });
+      if (i === 3) Object.assign(leg, { ifMissed: { risky: true, stranded: "midnight" } });
+    }
+    return regional;
+  };
+  const app = await follow(() => undefined, { plan, url: `${KOELN_DUESSELDORF}&reg=1` });
+  await waitFor(() => expect(app.text(".following .if-missed")).toMatch(/Deutschlandticket.*€120/));
 });
 
 test("the train left without them: what they say counts, until they take it back", async () => {

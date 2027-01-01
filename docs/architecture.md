@@ -130,7 +130,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   With tertiary roads too, 80 instead of 52 walks asked for a way round, for 7 more that got one.
   The check costs one round trip before the first route shows (1 to 2 kB compressed; the road
   labels then need no request of their own) and on average 3 requests more per walk, most of them for alternatives.
-- **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
+- **Route alternatives** for cars are mostly our own (`engine/crates/owm-core/src/alternatives.rs`, for both apps).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
   (500 km); and where it does (bidirectional A*), it only finds ways through the spots where
@@ -169,7 +169,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   apps use the quicker of the two times, so a detour around a jam counts too. For any
   other alternative they use only its own time, so a longer drive by itself adds no
   traffic delay. A later update to the road labels leaves the driver's choice alone.
-  `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
+  `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` shows both on
   a few trips.
 - **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
   the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on

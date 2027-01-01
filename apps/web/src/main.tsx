@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
+import { loadPlan } from "./engine/core.ts";
 import { DistanceSettings } from "./lib/DistanceSettings.tsx";
 import { direction, language, languageReady } from "./lib/i18n.ts";
 import { loadAllViews } from "./lib/lazy.ts";
@@ -57,6 +58,8 @@ if (!share?.own) {
       : share?.trip
         ? reducer(state, { type: "importDirections", trip: share.trip })
         : state;
+    // a link to directions asks for its route at once: what the route needs then, a bit sooner
+    if (initial.view === "directions") loadPlan().catch(() => {});
     createRoot(root).render(
       <StrictMode>
         <AppStateProvider initial={initial}>

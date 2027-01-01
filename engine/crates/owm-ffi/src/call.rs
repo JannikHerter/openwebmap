@@ -3,7 +3,14 @@ use super::{Bytes, bytes, owm_alloc};
 /// What `owm_call` can be asked. None: a request nobody here writes.
 pub fn call(kind: &str, request: &[u8]) -> Option<Vec<u8>> {
     match kind {
+        #[cfg(feature = "core")]
         "hours" => owm_core::hours::answer(request),
+        #[cfg(feature = "plan")]
+        "spots" => owm_core::alternatives::answer_spots(request),
+        #[cfg(feature = "plan")]
+        "pick" => owm_core::alternatives::answer_pick(request),
+        #[cfg(feature = "plan")]
+        "fare" => owm_core::fares::answer(request),
         _ => None,
     }
 }
