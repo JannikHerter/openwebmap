@@ -39,7 +39,7 @@ private val BANNER = CarColor.createCustom(0xFF14532D.toInt(), 0xFF14532D.toInt(
 /** Trip texts and alerts (a line on the arrival card, a notice over the map) came with car API 5. */
 private const val API_NOTICES = 5
 private const val NOTICE_ALERT_ID = 1
-private const val QUESTION_ALERT_ID = 2
+private const val FIRST_QUESTION_ALERT_ID = 2
 private const val NOTICE_ALERT_MS = 10_000L
 
 /** What the trip decided for the driver ("Faster route found: 6 min quicker"), as a short notice over the map. */
@@ -54,11 +54,11 @@ fun noticeAlert(carContext: CarContext, notice: NavNotice): Alert {
 }
 
 /** "Were you at the bakery?": it stays until the driver answers or closes it (the phone keeps asking). */
-fun questionAlert(carContext: CarContext, stop: Place, answer: (Boolean) -> Unit): Alert {
+fun questionAlert(carContext: CarContext, id: Int, stop: Place, answer: (Boolean) -> Unit): Alert {
     fun action(text: Int, visited: Boolean) =
         Action.Builder().setTitle(carContext.getString(text)).setOnClickListener { answer(visited) }.build()
     return Alert.Builder(
-        QUESTION_ALERT_ID,
+        id,
         CarText.create(carContext.getString(R.string.stopVisited, stop.name.forCar())),
         Alert.DURATION_SHOW_INDEFINITELY.toLong(),
     )
@@ -81,6 +81,9 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     /** The stop an alert asks about. */
     private var asked: Place? = null
 
+    /** A new one for each question: the car ignores an alert whose id it is showing. */
+    private var questionId = FIRST_QUESTION_ALERT_ID
+
     init {
         marker = NAVIGATION_MARKER
         lifecycleScope.launch {
@@ -88,7 +91,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                 if (state == null) {
                     finish()
                 } else {
-                    announce(state.notice.takeUnless { state.arrived })
+                    // (one alert at a time: the question goes first)
+                    announce(state.notice.takeUnless { state.arrived || state.question != null })
                     ask(state.question)
                     invalidate()
                 }
@@ -115,8 +119,8 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         if (stop == asked || carContext.carAppApiLevel < API_NOTICES) return
         asked = stop
         val app = carContext.getCarService(AppManager::class.java)
-        if (stop == null) app.dismissAlert(QUESTION_ALERT_ID)
-        else app.showAlert(questionAlert(carContext, stop, navigation::answerStop))
+        app.dismissAlert(questionId)
+        if (stop != null) app.showAlert(questionAlert(carContext, ++questionId, stop) { navigation.answerStop(stop, it) })
     }
 
     override fun onGetTemplate(): Template {

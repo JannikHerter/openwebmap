@@ -58,17 +58,18 @@ function surelyReached(
   // (near the latest one: the car got there)
   if (lastAlongM === undefined || latest === undefined || to.alongM - latest <= UNSEEN_M)
     return found;
-  let sure = from;
-  while (sure < found && (stops[sure] ?? 0) - lastAlongM <= UNSEEN_M) sure++;
-  const stopM = stops[sure];
-  if (sure === found || stopM === undefined) return found;
   const last = pointAlong(shape, cum, lastAlongM).point;
-  const stop = pointAlong(shape, cum, stopM);
-  const byStop = distanceM(last, stop.point) + distanceM(stop.point, to.point);
-  if (byStop >= DETOUR * distanceM(last, to.point)) return sure;
-  const wayThere = [...shape.slice(0, stop.index + 1), stop.point];
-  const passed = snapToLine(wayThere, to.point, 0, lastAlongM);
-  return passed && passed.distanceM <= SAME_ROAD_M ? sure : found;
+  for (let i = from; i < found; i++) {
+    const stopM = stops[i];
+    if (stopM === undefined || stopM - lastAlongM <= UNSEEN_M) continue;
+    const stop = pointAlong(shape, cum, stopM);
+    const byStop = distanceM(last, stop.point) + distanceM(stop.point, to.point);
+    if (byStop >= DETOUR * distanceM(last, to.point)) return i;
+    const wayThere = [...shape.slice(0, stop.index + 1), stop.point];
+    const passed = snapToLine(wayThere, to.point, 0, lastAlongM);
+    if (passed && passed.distanceM <= SAME_ROAD_M) return i;
+  }
+  return found;
 }
 
 /** The last position, and the gap in the positions that ended shortly before it, if any. */

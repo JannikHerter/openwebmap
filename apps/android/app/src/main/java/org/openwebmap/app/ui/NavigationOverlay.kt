@@ -84,6 +84,7 @@ import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
@@ -126,7 +127,7 @@ fun BoxScope.NavigationOverlay(
     onBottomHeight: (Int) -> Unit,
     onSearch: () -> Unit = {},
     /** The answer to "Were you at the bakery?" (`NavState.question`). */
-    onAnswerStop: (Boolean) -> Unit = {},
+    onAnswerStop: (Place, Boolean) -> Unit = { _, _ -> },
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: @Composable (Modifier) -> Unit = {},
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
@@ -263,7 +264,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onAnswerStop: (Boolean) -> Unit, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onAnswerStop: (Place, Boolean) -> Unit, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -305,7 +306,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     color = Color(0xFFFDE68A),
                 )
             }
-            state.question?.let { StopQuestion(it.name, onAnswerStop) }
+            state.question?.let { stop -> StopQuestion(stop.name) { onAnswerStop(stop, it) } }
             when {
                 state.arrived -> Column {
                     val gap = state.destinationGapM

@@ -259,7 +259,7 @@ class NavigationScreenTest : CarTest() {
     fun `the car asks about a stop until the driver answers`() {
         val answers = mutableListOf<Boolean>()
         val stop = Place(id = "N8", name = "Bäckerei", lngLat = state.route.shape.last())
-        val alert = questionAlert(carContext, stop, answers::add)
+        val alert = questionAlert(carContext, 2, stop) { answers += it }
         assertEquals("Were you at Bäckerei?", alert.title.toString())
         assertEquals(Alert.DURATION_SHOW_INDEFINITELY.toLong(), alert.durationMillis)
         assertEquals(listOf("Yes", "No"), alert.actions.map { it.title.toString() })

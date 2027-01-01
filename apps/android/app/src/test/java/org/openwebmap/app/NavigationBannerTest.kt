@@ -156,7 +156,7 @@ class NavigationBannerTest {
                         onToggleCamera = {},
                         onVoiceMode = { state = state.copy(voiceMode = it) },
                         onStop = {},
-                        onAnswerStop = { answer = it; state = state.copy(question = null) },
+                        onAnswerStop = { _, visited -> answer = visited; state = state.copy(question = null) },
                         onTopHeight = {},
                         onBottomHeight = {},
                         card = card,

@@ -5663,7 +5663,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
-    fun answerStop(visited: Boolean) = c.navigation.answerStop(visited)
+    fun answerStop(stop: Place, visited: Boolean) = c.navigation.answerStop(stop, visited)
 
     /** The dialog owns these requests. Closing it cancels them without touching the planner. */
     suspend fun findStops(trip: NavState, query: String, server: String): List<AlongPlace> =

@@ -2391,7 +2391,7 @@ class NavigationSessionTest {
     @Test
     fun `a stop on the way out, passed without a position, counts when the driver was there`() = navTest {
         backWithoutPosition()
-        session.answerStop(visited = true)
+        session.answerStop(state.question!!, visited = true)
         for (m in listOf(8940.0, 8920.0)) session.onFix(fix(street(m), accuracyM = 8.0))
         settle()
         assertNull(state.question)
@@ -2406,7 +2406,7 @@ class NavigationSessionTest {
     @Test
     fun `a stop the driver was not at yet gets a new route`() = navTest {
         backWithoutPosition()
-        session.answerStop(visited = false)
+        session.answerStop(state.question!!, visited = false)
         settle()
         val asked = locations(routeRequests().single())
         assertSamePlace(street(8960.0), asked[0])
@@ -2425,7 +2425,7 @@ class NavigationSessionTest {
         assertEquals(RouteStatus.READY, state.status)
         assertEquals("Bäckerei", state.question?.name)
         assertEquals(1, voice.texts.count { it == question })
-        session.answerStop(visited = true)
+        session.answerStop(state.question!!, visited = true)
         settle()
         assertEquals(2, locations(routeRequests().last()).size)
         assertNull(state.question)
@@ -2456,7 +2456,7 @@ class NavigationSessionTest {
         offTheRouteAfter(minutes = 12)
         assertEquals("Bäckerei", state.question?.name)
         assertEquals(listOf("Recalculating…", question), voice.texts.takeLast(2))
-        session.answerStop(visited = true)
+        session.answerStop(state.question!!, visited = true)
         settle()
         assertEquals(2, locations(routeRequests().last()).size)
         assertEquals(RouteStatus.READY, state.status)
@@ -2466,7 +2466,7 @@ class NavigationSessionTest {
     @Test
     fun `the new route goes to the stop already when the driver was not there`() = navTest {
         offTheRouteAfter(minutes = 12)
-        session.answerStop(visited = false)
+        session.answerStop(state.question!!, visited = false)
         settle()
         assertNull(state.question)
         assertEquals(1, routeRequests().size)

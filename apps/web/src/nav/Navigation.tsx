@@ -1185,7 +1185,7 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
       before = reached.current.n;
       reached.current.n = behind;
       reached.current.held = held;
-      if (behind > before) setMaybeVisited([]);
+      if (behind > before || held) setMaybeVisited([]);
       // "Stop reached" for each stop reached with this position
       for (let i = before + 1; i <= reached.current.n; i++) {
         const key = `${route.id}:${route.shape.length}:stop:${i}`;
@@ -1878,6 +1878,9 @@ export function Navigation({ onDriving3d }: { onDriving3d: (on: boolean) => void
             getReached={() => (reached.current.shape === route.shape ? reached.current.n : 0)}
             onAdd={(via, candidate) => {
               rerouted.current = true;
+              // (a stop asked about is ahead again on this route)
+              const doubted = waypoints.slice(1, -1).slice(behind, behind + held);
+              if (held) setMaybeVisited(doubted.filter((w) => w !== null));
               dispatch({ type: "takeRoute", waypoints: via, route: candidate });
             }}
           />

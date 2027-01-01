@@ -60,6 +60,8 @@ class StopsInDoubtTest {
     fun `several stops missed in one gap are asked about one by one`() {
         // (the first is 50 m from the last spot)
         assertEquals(StopCount(1, 2), seen(Trip(outAndBack.shape, 4050.0, 8000.0, 10_000.0), 4000.0, 15_000.0))
+        // the car drove on past the first one, but not for sure to the second
+        assertEquals(StopCount(1, 1), seen(Trip(listOf(at(0), at(12_000), at(0)), 3000.0, 12_000.0), 40.0, 15_000.0))
     }
 
     @Test

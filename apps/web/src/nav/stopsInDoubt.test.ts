@@ -54,6 +54,11 @@ test("several stops missed in one gap are asked about one by one", () => {
   const trip = along([at(0), at(10_000), at(0)], 4050, 8000, 10_000);
   // (the first is 50 m from the last spot)
   expect(seen(trip, 4000, 15_000)).toEqual({ n: 1, held: 2 });
+  // the car drove on past the first one, but not for sure to the second
+  expect(seen(along([at(0), at(12_000), at(0)], 3000, 12_000), 40, 15_000)).toEqual({
+    n: 1,
+    held: 1,
+  });
 });
 
 test("the doubt stays until the car is at the stop, or at a later one", () => {

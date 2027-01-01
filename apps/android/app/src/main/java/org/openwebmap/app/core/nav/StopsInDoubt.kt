@@ -72,16 +72,17 @@ private fun surelyReached(
     val latest = stops.getOrNull(found - 1)
     // (near the latest one: the car got there)
     if (lastAlongM == null || latest == null || to.alongM - latest <= UNSEEN_M) return found
-    var sure = from
-    while (sure < found && (stops[sure] ?: 0.0) - lastAlongM <= UNSEEN_M) sure++
-    val stopM = stops.getOrNull(sure)
-    if (sure == found || stopM == null) return found
     val last = pointAlong(shape, cum, lastAlongM).point
-    val stop = pointAlong(shape, cum, stopM)
-    val byStop = distanceM(last, stop.point) + distanceM(stop.point, to.point)
-    if (byStop >= DETOUR * distanceM(last, to.point)) return sure
-    val passed = snapToLine(shape.subList(0, stop.index + 1) + stop.point, to.point, lastAlongM)
-    return if (passed != null && passed.distanceM <= SAME_ROAD_M) sure else found
+    for (i in from until found) {
+        val stopM = stops[i] ?: continue
+        if (stopM - lastAlongM <= UNSEEN_M) continue
+        val stop = pointAlong(shape, cum, stopM)
+        val byStop = distanceM(last, stop.point) + distanceM(stop.point, to.point)
+        if (byStop >= DETOUR * distanceM(last, to.point)) return i
+        val passed = snapToLine(shape.subList(0, stop.index + 1) + stop.point, to.point, lastAlongM)
+        if (passed != null && passed.distanceM <= SAME_ROAD_M) return i
+    }
+    return found
 }
 
 /** A time without a position: where the car was before and after it. */

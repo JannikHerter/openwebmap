@@ -769,7 +769,7 @@ class NavigationSession(
         )
         reachedStops = count.n
         heldStops = count.held
-        if (reachedStops > reachedBefore) maybeStops = 0
+        if (reachedStops > reachedBefore || heldStops > 0) maybeStops = 0
 
         s = s.copy(stopsAhead = max(0, s.stopsAhead - (reachedStops + heldStops - behindBefore)), question = stopInDoubt(trip))
 
@@ -1024,13 +1024,14 @@ class NavigationSession(
         say(strings.stopVisited(stop.name), interrupt = false)
     }
 
-    /** The answer to `NavState.question`. */
-    fun answerStop(visited: Boolean) {
+    /** The answer to `NavState.question` (nothing when that is about another stop by now). */
+    fun answerStop(stop: Place, visited: Boolean) {
         val s = _state.value ?: return
         val at = s.fix?.lngLat ?: return
-        if (s.question == null) return
+        if (s.question != stop) return
         val trip = plannedWaypoints ?: s.waypoints
         val passed = heldStops > 0
+        val behindBefore = reachedStops + heldStops
         if (visited) {
             reachedStops++
             if (passed) heldStops-- else maybeStops--
@@ -1038,7 +1039,7 @@ class NavigationSession(
             heldStops = 0
             maybeStops = 0
         }
-        _state.value = s.copy(question = stopInDoubt(trip))
+        _state.value = s.copy(question = stopInDoubt(trip), stopsAhead = max(0, s.stopsAhead - (reachedStops + heldStops - behindBefore)))
         askAboutStop()
         // the route goes on past the stop already, or to it
         if (if (passed) visited && s.status == RouteStatus.READY else !visited) return
