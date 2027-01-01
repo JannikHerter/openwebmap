@@ -1,5 +1,5 @@
 import { countryAt } from "@openwebmap/shared/countries";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { type Core, loadPlan } from "../engine/core.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { itineraryFare } from "./fares.ts";
@@ -119,6 +119,17 @@ describe("itineraryFare", () => {
     expect(itineraryFare(core, dutch)).toBeUndefined();
     const german = trip([ride("SUBURBAN", berlinHbf, potsdamHbf)]);
     expect(itineraryFare(core, german)).toMatchObject({ cents: 500, ticket: "Berlin ABC" });
+  });
+
+  it("looks at the borders only for stops whose id doesn't say the country", () => {
+    const look = vi.fn(countryAt);
+    const ask = (...legs: TransitLeg[]) => itineraryFare(core, trip(legs), look);
+    ask(ride("SUBURBAN", berlinHbf, potsdamHbf));
+    ask(ride("TRAM", luxGare, kirchberg));
+    expect(look).not.toHaveBeenCalled();
+    // (OpenOV's don't)
+    expect(ask(ride("REGIONAL_RAIL", schiphol, amsterdam))).toMatchObject({ kind: "estimate" });
+    expect(look).toHaveBeenCalled();
   });
 
   it("a shared bike in it, or no ride at all: nothing", () => {

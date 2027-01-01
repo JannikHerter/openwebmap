@@ -213,7 +213,7 @@ fn dutch_buses_one_base_fare_while_changing() {
         assert_eq!(fare(&[ride(mode, SCHIPHOL, AMSTERDAM)]), Some(Fare::Estimate(360)), "{mode}");
     }
     // lengths that can't be
-    for km in [f64::NAN, f64::INFINITY, 1e9, -1.0] {
+    for km in [f64::INFINITY, 1e9, -1.0] {
         for mode in ["BUS", "REGIONAL_RAIL"] {
             assert_eq!(fare(&[Ride { km, ..ride(mode, SCHIPHOL, AMSTERDAM) }]), None, "{km} km");
         }
@@ -267,6 +267,33 @@ fn lines_with_fares_of_their_own() {
     // Eurobahn is excluded in the Netherlands only
     assert_eq!(on("REGIONAL_RAIL", "de", "eurobahn", "RE 13"), Some(Fare::Deutschlandticket));
     assert_eq!(on("REGIONAL_RAIL", "nl", "eurobahn", "RE 13"), None);
+}
+
+#[test]
+fn asks_for_what_the_host_left_out_only_when_it_matters() {
+    let unasked = |mode, from, to| {
+        let whole = ride(mode, from, to);
+        Ride { km: f64::NAN, from: stop(from, "?"), to: stop(to, "?"), ..whole }
+    };
+    // the ids say it, and no length counts
+    assert_eq!(fare(&[unasked("BUS", KOELN, KOELN)]), Some(Fare::Deutschlandticket));
+    assert_eq!(fare(&[unasked("BUS", LUXEMBOURG, LUXEMBOURG)]), Some(Fare::Free));
+    assert_eq!(fare(&[unasked("HIGHSPEED_RAIL", SCHIPHOL, AMSTERDAM)]), None);
+    // where a Dutch stop is, then how far the ride goes
+    assert_eq!(fare(&[unasked("BUS", SCHIPHOL, AMSTERDAM)]), Some(Fare::More));
+    let bus = |km| fare(&[Ride { km, ..ride("BUS", SCHIPHOL, AMSTERDAM) }]);
+    assert_eq!(bus(f64::NAN), Some(Fare::More));
+    assert_eq!(bus(12.2), Some(Fare::Estimate(360)));
+    // no length changes these
+    let without = |mode| fare(&[Ride { km: f64::NAN, ..ride(mode, SCHIPHOL, AMSTERDAM) }]);
+    assert_eq!(without("FERRY"), None);
+    let late = Ride { km: f64::NAN, start: at(2027, 6, 2, 8.0), ..ride("BUS", SCHIPHOL, AMSTERDAM) };
+    assert_eq!(fare(&[late]), None);
+    // one stop may be anywhere, but the others are already in two countries, or in one we don't know
+    let to_amsterdam = |from| unasked("BUS", from, AMSTERDAM);
+    assert_eq!(fare(&[to_amsterdam(KOELN)]), Some(Fare::More));
+    assert_eq!(fare(&[to_amsterdam(KOELN), unasked("BUS", LUXEMBOURG, LUXEMBOURG)]), None);
+    assert_eq!(fare(&[to_amsterdam("de_pl:02:123")]), None);
 }
 
 #[test]

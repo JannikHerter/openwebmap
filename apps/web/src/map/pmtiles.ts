@@ -500,7 +500,7 @@ async function savedTile(url: string, signal: AbortSignal): Promise<TileData | u
 
 // Like STALL_MS in sw.js, but for the whole tile. A directory can hang as easily as the
 // tile itself. A miss in the saved areas must leave even a very slow live read alone.
-const STALL_MS = 1000;
+export const STALL_MS = 1000;
 
 const tiles = new SharedTiles(
   async (url, signal) => {

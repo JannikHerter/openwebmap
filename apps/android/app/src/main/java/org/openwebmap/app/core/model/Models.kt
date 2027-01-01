@@ -189,6 +189,8 @@ data class RouteOptions(
      * the settings as `Prefs.wheelchair`, which predates the route options: filled in from it.
      */
     @kotlinx.serialization.Transient val wheelchair: Boolean = false,
+    /** Local and regional transport only. Like wheelchair, stored separately in Prefs. */
+    @kotlinx.serialization.Transient val regionalOnly: Boolean = false,
 ) {
     val invalidTruck: Boolean
         get() = vehicle == Vehicle.TRUCK &&
@@ -294,6 +296,8 @@ data class Route(
      * its alternatives.
      */
     val nearbyStops: List<Int> = emptyList(),
+    /** Ends where avoiding steps needed an adjacent path. The entrance or floor may differ. */
+    val wheelchairEnds: List<Int> = emptyList(),
     /** How many stretches of busy road without a sidewalk a walk keeps: its alternatives take no more. */
     val busyRoads: Int = 0,
     /**
@@ -328,8 +332,19 @@ data class Route(
 /** Through [endIndex] of the route shape, from departure to arrival (epoch ms). */
 data class PlannedLeg(val endIndex: Int, val leave: Long, val arrive: Long)
 
-/** Heights along a route, a sample every 30 m, with what there is to climb. */
-data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int)
+/** Heights along a route, sampled every 30 m and at each stop, with what there is to climb. */
+data class ElevationProfile(val distancesM: List<Double>, val heightsM: List<Double>, val ascentM: Int, val descentM: Int) {
+    /** Switch samples at their midpoint, even where an interval ends early at a stop. */
+    fun nearestSample(distanceM: Double): Int {
+        var lo = 0
+        var hi = distancesM.lastIndex
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (distanceM < (distancesM[mid] + distancesM[mid + 1]) / 2) hi = mid else lo = mid + 1
+        }
+        return lo
+    }
+}
 
 /** A position from the device (or the simulation). */
 data class Fix(

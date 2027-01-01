@@ -9,10 +9,9 @@ import {
   useState,
 } from "react";
 import { routeChoices } from "../directions/alternatives.ts";
-import { isArrival } from "../directions/maneuvers.ts";
 import { stopShapeIndices } from "../directions/routeDetails.ts";
 import { fetchLiveTimeS } from "../directions/routeTraffic.ts";
-import { fetchLiveRoute, type Maneuver, type Route } from "../directions/valhalla.ts";
+import { fetchLiveRoute, isArrival, type Maneuver, type Route } from "../directions/valhalla.ts";
 import { timesAhead, waits } from "../directions/visits.ts";
 import { loadedNav } from "../engine/core.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
@@ -40,7 +39,9 @@ const HEADING_MIN_MPS = 3;
 /** After a way round a closure was turned down for its turn-off being too close: ask again soon. */
 export const CLOSURE_RECHECK_MS = 30_000;
 
-export type Fix = DriveFix;
+export interface Fix extends DriveFix {
+  takenMs: number;
+}
 
 /** Only these fields guide the drive. A later comparison route and road labels mustn't
  * restart the camera, reset arrival or announce the same turn again. */

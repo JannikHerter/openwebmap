@@ -26,6 +26,8 @@ pub enum Fare {
     /// A transport association's single ticket that covers the trip ("Berlin AB"), at its published
     /// full fare; the Deutschlandticket covers it too.
     Single(i32, &'static str),
+    /// Can't be told without what the host left out to save time ([`UNASKED`], a `km` that is NaN).
+    More,
 }
 
 /// The countries we know fares of.
@@ -45,11 +47,15 @@ impl Country {
     }
 }
 
+/// Nobody has looked where the stop is: most stops' ids say it, and the look at the borders takes
+/// longer than all the rules here.
+const UNASKED: &[u8] = b"?";
+
 /// (Texts are UTF-8.)
 pub struct Stop<'a> {
     /// MOTIS': the feed's tag, "_" and the stop's id in that feed. Empty: unknown.
     pub id: &'a [u8],
-    /// Where it stands, "de". Empty: elsewhere, or the borders aren't loaded.
+    /// Where it stands, "de". Empty: elsewhere, or the borders aren't loaded. Or [`UNASKED`].
     pub country: &'a [u8],
 }
 
@@ -62,6 +68,7 @@ pub struct Ride<'a> {
     /// Milliseconds since 1970.
     pub start: f64,
     pub end: f64,
+    /// NaN: not worked out. Only some countries' fares need it ([`Fare::More`]).
     pub km: f64,
     pub from: Stop<'a>,
     pub to: Stop<'a>,
@@ -106,31 +113,37 @@ fn split(text: &[u8], mark: u8) -> Option<(&[u8], &[u8])> {
 /// "…:1102158_gen:missingSLOID_pf:10", Überlingen). Otherwise where it stands, but a stop of another feed in
 /// Germany (Emmerich in the Dutch one) is left unknown: the Deutschlandticket may not be valid on that line.
 fn country(stop: &Stop) -> Option<Country> {
+    of_id(stop.id).unwrap_or_else(|| {
+        Country::of(stop.country).filter(|country| *country != Country::De || stop.id.is_empty())
+    })
+}
+
+/// What the id alone says; the outer `None`: nothing.
+fn of_id(id: &[u8]) -> Option<Option<Country>> {
     use Country::*;
-    let id = stop.id;
     let swiss = id.strip_prefix(b"ch_").map(|id| id.strip_prefix(b"Parent").unwrap_or(id));
     if let Some(rest) = swiss.and_then(|id| id.strip_prefix(b"ch:1:sloid:11"))
         && number(rest, 5, b":_")
     {
-        return Some(De);
+        return Some(Some(De));
     }
     if let Some((code, _)) = ifopt(id) {
-        return Country::of(code);
+        return Some(Country::of(code));
     }
     if let Some([number @ b'0'..=b'9', ..]) = id.strip_prefix(b"lu_000") {
-        return matches!(number, b'1' | b'2' | b'9').then_some(Lu);
+        return Some(matches!(number, b'1' | b'2' | b'9').then_some(Lu));
     }
     if let Some(uic @ [b'8', second, ..]) = swiss
         && number(uic, 7, b"_")
     {
-        return match second {
+        return Some(match second {
             b'0' => Some(De),
             b'4' => Some(Nl),
             b'2' => Some(Lu),
             _ => None,
-        };
+        });
     }
-    Country::of(stop.country).filter(|country| *country != De || id.is_empty())
+    None
 }
 
 /// "de" and what follows, from "de_de:11000:900003201".
@@ -193,9 +206,12 @@ fn ns_cents(km: f64) -> f64 {
     f64::from(dimes) * 10.0
 }
 
+/// Ferries and the rest have fares of their own.
+const DUTCH_OWN_MODES: [&[u8]; 5] = [b"FERRY", b"FUNICULAR", b"AERIAL_LIFT", b"AREAL_LIFT", b"CABLE_CAR"];
+
 /// Full adult fare of rides in the Netherlands: one NS journey per run of trains (one fare for the
 /// whole run: the table gets cheaper per unit), base fare + kilometres for each bus, tram or metro (the
-/// base fare once while changing within 35 minutes). Ferries and the rest: unknown.
+/// base fare once while changing within 35 minutes). None of them has a [`DUTCH_OWN_MODES`].
 fn dutch_cents(rides: &[Ride], at: f64) -> Option<i32> {
     let rates = valid(&NL_RATES, winter_day(at))?;
     let (mut cents, mut rail_km) = (0.0, 0.0);
@@ -206,7 +222,6 @@ fn dutch_cents(rides: &[Ride], at: f64) -> Option<i32> {
             return None;
         }
         match ride.mode {
-            b"FERRY" | b"FUNICULAR" | b"AERIAL_LIFT" | b"AREAL_LIFT" | b"CABLE_CAR" => return None,
             b"BUS" | b"TRAM" | b"SUBWAY" | b"METRO" | b"ODM" | b"RIDE_SHARING" | b"FLEX" => {
                 if rail_km > 0.0 {
                     cents += ns_cents(rail_km);
@@ -336,14 +351,21 @@ pub fn fare(rides: &[Ride]) -> Option<Fare> {
     // the price of the day the first ride leaves (not of a walk before midnight)
     let first = rides.first()?;
     let at = first.start;
+    if rides.iter().any(|ride| ride.mode.is_empty() || LONG_DISTANCE_MODES.contains(&ride.mode)) {
+        return None;
+    }
+    let unasked = |stop: &&Stop| stop.country == UNASKED && of_id(stop.id).is_none();
+    let stops = rides.iter().flat_map(|ride| [&ride.from, &ride.to]);
+    if stops.clone().any(|stop| unasked(&stop)) {
+        // what the other stops' ids say may be enough: a trip across a border or in another country
+        let mut known = stops.filter(|stop| !unasked(stop)).map(country);
+        let first = known.next();
+        let nothing = first == Some(None) || known.any(|country| Some(country) != first);
+        return (!nothing).then_some(Fare::More);
+    }
     let here = country(&first.from)?;
     for ride in rides {
-        if ride.mode.is_empty()
-            || LONG_DISTANCE_MODES.contains(&ride.mode)
-            || country(&ride.from) != Some(here)
-            || country(&ride.to) != Some(here)
-            || own_fare(ride, here)
-        {
+        if country(&ride.from) != Some(here) || country(&ride.to) != Some(here) || own_fare(ride, here) {
             return None;
         }
     }
@@ -353,8 +375,15 @@ pub fn fare(rides: &[Ride]) -> Option<Fare> {
             .iter()
             .all(|ride| DEUTSCHLANDTICKET_MODES.contains(&ride.mode))
             .then(|| german_single(rides, winter_day(at)).unwrap_or(Fare::Deutschlandticket)),
-        Country::Nl if at < NL_FARES_UNTIL => dutch_cents(rides, at).map(Fare::Estimate),
-        Country::Nl => None,
+        Country::Nl => {
+            if at >= NL_FARES_UNTIL || rides.iter().any(|ride| DUTCH_OWN_MODES.contains(&ride.mode)) {
+                None
+            } else if rides.iter().any(|ride| ride.km.is_nan()) {
+                Some(Fare::More)
+            } else {
+                dutch_cents(rides, at).map(Fare::Estimate)
+            }
+        }
     }
 }
 
@@ -379,6 +408,7 @@ pub fn answer(request: &[u8]) -> Option<Vec<u8>> {
         Some(Fare::Deutschlandticket) => (2, 0, ""),
         Some(Fare::Estimate(cents)) => (3, cents, ""),
         Some(Fare::Single(cents, ticket)) => (4, cents, ticket),
+        Some(Fare::More) => (5, 0, ""),
     };
     let mut w = Writer::default();
     w.u8(kind);

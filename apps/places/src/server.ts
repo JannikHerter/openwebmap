@@ -1122,6 +1122,7 @@ export function createApp(
               bbox as [number, number, number, number],
               zoom,
               c.req.query("tilted") === "1",
+              c.req.query("ground") === "1",
             )
           : [OVERVIEW_SOURCE, WORLDCOVER, ...imagery.sources.map((s) => s.source)];
       const body: ImagerySourcesResponse = {
@@ -1143,7 +1144,14 @@ export function createApp(
       const year = c.req.param("year");
       const history = year !== undefined && z >= ORTHO_MIN_ZOOM;
       const entry = history ? imagery.history?.get(Number(year)) : undefined;
-      const layers = tileLayers(history ? (entry ? [entry] : []) : imagery.sources, z, x, y);
+      const ground = !history && z >= 15 && z <= 17 && c.req.query("ground") === "1";
+      const layers = tileLayers(
+        history ? (entry ? [entry] : []) : imagery.sources,
+        z,
+        x,
+        y,
+        ground,
+      );
       const [first] = layers;
       if (!first) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
@@ -1154,7 +1162,7 @@ export function createApp(
           "x-imagery-source": "none",
         });
       }
-      if (layers.length === 1) {
+      if (layers.length === 1 && !ground) {
         const result = await imagery.tiles.get(
           first.source,
           z,
@@ -1184,7 +1192,7 @@ export function createApp(
           "x-imagery-source": first.source.id,
         });
       }
-      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal);
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal, ground);
       if (stacked.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);

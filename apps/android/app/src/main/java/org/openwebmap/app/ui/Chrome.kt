@@ -372,7 +372,7 @@ fun MapButtons(
     val compact = availableHeight != null && availableHeight < columnHeight
     val imageryLine: @Composable () -> Unit = {
         val line = imageryText(imagery).takeIf { imageryCreditShown || imagery?.credits.isNullOrEmpty() }
-        if (line != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+        if (line != null) {
             Surface(
                 Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
                 shape = LabelShape,
@@ -443,7 +443,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imageryLine() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE || imagery != null, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())

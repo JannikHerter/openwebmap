@@ -8,6 +8,7 @@ import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Fix
+import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
@@ -376,6 +377,8 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
             remainingM = remainingM,
             remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total),
             bearingDeg = bearingDeg(a, b),
+            sinceTurnM = route.maneuvers.getOrNull(nextIndex - 1)?.takeIf(Maneuver::isTurn)
+                ?.let { cum.getOrNull(it.beginShapeIndex) }?.let { snap.alongM - it } ?: Double.POSITIVE_INFINITY,
         )
     }
 

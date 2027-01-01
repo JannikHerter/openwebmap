@@ -57,6 +57,26 @@ function placeParts(at: Date | number, timeZone: string) {
   return Object.fromEntries(format.formatToParts(at).map((x) => [x.type, Number(x.value)]));
 }
 
+const QUARTER_MS = 15 * 60_000;
+/** Milliseconds ahead of UTC, by the quarter of an hour: clocks only change between two of them. */
+const offsets = new Map<string, number>();
+
+/** As asking Intl each time, which takes longer than everything else here together. */
+function offsetMs(at: number, timeZone: string): number {
+  const quarter = Math.floor(at / QUARTER_MS);
+  const key = `${quarter} ${timeZone}`;
+  let offset = offsets.get(key);
+  if (offset === undefined) {
+    const p = placeParts(quarter * QUARTER_MS, timeZone);
+    const local = Date.UTC(p.year ?? 0, (p.month ?? 1) - 1, p.day, p.hour, p.minute);
+    offset = local - quarter * QUARTER_MS;
+    // (a page that stays open for weeks)
+    if (offsets.size >= 1000) offsets.clear();
+    offsets.set(key, offset);
+  }
+  return offset;
+}
+
 /** Seven local days, each mapping its wall-clock hours to instants for evaluateOpenStates.
  * Walk real hours to skip the spring gap and offer the repeated autumn hour just once. */
 export function placeHours(timeZone: string, now = Date.now()) {
@@ -83,14 +103,14 @@ export function placeHours(timeZone: string, now = Date.now()) {
  * Times derived from it (the next change, the week) are shown as the place's local time.
  */
 export function placeNow(now: Date | number, timeZone: string): Date {
-  const p = placeParts(now, timeZone);
+  const local = new Date(+now + offsetMs(+now, timeZone));
   return new Date(
-    p.year ?? 0,
-    (p.month ?? 1) - 1,
-    p.day ?? 1,
-    p.hour ?? 0,
-    p.minute ?? 0,
-    p.second ?? 0,
+    local.getUTCFullYear(),
+    local.getUTCMonth(),
+    local.getUTCDate(),
+    local.getUTCHours(),
+    local.getUTCMinutes(),
+    local.getUTCSeconds(),
   );
 }
 
@@ -112,17 +132,13 @@ const CLOCK_DAYS = 9;
 
 /** The time at a place: its day, the minute, and how far it is ahead of UTC on the next days. */
 function writeClock(w: Writer, at: Date, timeZone: string) {
-  const local = (instant: number) => {
-    const p = placeParts(instant, timeZone);
-    return Date.UTC(p.year ?? 0, (p.month ?? 1) - 1, p.day ?? 1, p.hour ?? 0, p.minute ?? 0);
-  };
-  const now = local(at.getTime());
+  const now = at.getTime() + offsetMs(at.getTime(), timeZone);
   const day = Math.floor(now / DAY);
   w.i32(day);
-  w.i32((now - day * DAY) / MINUTE);
+  w.i32(Math.floor((now - day * DAY) / MINUTE));
   for (let d = 0; d < CLOCK_DAYS; d++) {
     const noon = (day + d + 0.5) * DAY;
-    w.i32((local(noon) - noon) / MINUTE);
+    w.i32(offsetMs(noon, timeZone) / MINUTE);
   }
 }
 
@@ -170,10 +186,12 @@ export function askHours(
 }
 
 /** Holidays depend on the country. Its borders are only loaded for a value that needs them. */
-async function withCountry(place: PlaceHours): Promise<PlaceHours> {
+function withCountry(place: PlaceHours): PlaceHours | Promise<PlaceHours> {
   if (place.region?.country || !/\b(?:PH|SH)\b|ferien|feiertag/i.test(place.value)) return place;
-  const country = (await loadCountryAt())?.(place.lngLat);
-  return country ? { ...place, region: { ...place.region, country } } : place;
+  return loadCountryAt().then((countryAt) => {
+    const country = countryAt?.(place.lngLat);
+    return country ? { ...place, region: { ...place.region, country } } : place;
+  });
 }
 
 /** So many minutes after the midnight `now`'s day began with. */

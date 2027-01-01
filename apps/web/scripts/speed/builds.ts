@@ -10,6 +10,7 @@ const root = resolve(import.meta.dirname, "../../../..");
 export const cache = cacheDir(root);
 const INPUTS = [
   "apps/web",
+  "engine",
   "packages/shared",
   "package.json",
   "pnpm-lock.yaml",

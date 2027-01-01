@@ -7,6 +7,7 @@ import {
   click,
   fill,
   openApp,
+  press,
   screen,
   waitFor,
   within,
@@ -79,6 +80,38 @@ test("each list has a switch, which follows its new name", async () => {
   expect(map.moves.at(-1)?.kind).toBe("fitted");
   await click(button("Back"));
   expect(map.getLayer("owm-saved").minzoom).toBe(10);
+});
+
+test("Undo restores a hidden list, but a new list with its name starts on the map", async () => {
+  const saved = [dom, { ...cafe, list: "Must see" }, park];
+  const { map } = await openApp("/", {
+    stored: { saved, "hidden-lists": ["🏛️ Köln"] },
+    now: "2026-12-25T12:00:00Z",
+  });
+  const remove = async () => {
+    await click(button("Delete list"));
+    await click(button("Delete the list and its places"));
+    await screen.findByRole("button", { name: "Settings" });
+  };
+  await click(button("Must see"));
+  await click(await screen.findByRole("button", { name: "On the map" }));
+  expect(drawn(map)).toEqual(["⭐ Rheinpark"]);
+  await remove();
+  await click(button("Undo"));
+  expect(drawn(map)).toEqual(["⭐ Rheinpark"]);
+  await click(button("Must see"));
+  expect(
+    (await screen.findByRole("button", { name: "On the map" })).getAttribute("aria-pressed"),
+  ).toBe("false");
+  await remove();
+  await click(within(screen.getByRole("status")).getByRole("button", { name: "Close" }));
+  await clickOn(map, "Rheinpark");
+  await click(await screen.findByRole("button", { name: "New list" }));
+  await fill(screen.getByRole("textbox", { name: "New list" }), "Must see");
+  await press("Enter");
+  expect(button("Must see").getAttribute("aria-pressed")).toBe("true");
+  expect(drawn(map)).toEqual(["⭐ Rheinpark"]);
+  expect(drawn((await openApp("/", { keepStorage: true })).map)).toEqual(["⭐ Rheinpark"]);
 });
 
 test("in directions a click on a saved place fills the empty field with it", async () => {

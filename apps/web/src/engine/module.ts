@@ -28,6 +28,7 @@ export interface Kept {
 }
 
 const utf8 = new TextEncoder();
+const NO_NAME = new Uint8Array(0);
 /** A download that takes longer won't come: whoever waits for it goes on without. */
 const LOAD_MS = 20_000;
 
@@ -63,31 +64,60 @@ export class Module {
   }
 
   /** From its bytes (a script reads them from the disk). */
-  async open(bytes: BufferSource): Promise<Core> {
-    const { instance } = await WebAssembly.instantiate(bytes, {});
+  async open(module: BufferSource): Promise<Core> {
+    const { instance } = await WebAssembly.instantiate(module, {});
     const wasm = instance.exports as unknown as Exports;
 
-    /** Calls with a copy of the bytes in the module's memory. */
-    function having<T>(bytes: Uint8Array, call: (at: number, length: number) => T): T {
-      const at = wasm.owm_alloc(bytes.length);
-      if (!at) throw new Error("no memory left for the shared code");
-      new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes);
-      const result = call(at, bytes.length);
-      wasm.owm_dealloc(at, bytes.length);
+    /** The names of the questions as bytes. */
+    const kinds = new Map<string, Uint8Array>();
+    const nameOf = (kind: string) => {
+      const name = kinds.get(kind) ?? utf8.encode(kind);
+      kinds.set(kind, name);
+      return name;
+    };
+
+    let bytes = new Uint8Array(wasm.memory.buffer);
+    let view = new DataView(wasm.memory.buffer);
+    /** After a call: memory that grew is a new buffer, and the old one is empty. */
+    const look = () => {
+      if (bytes.length) return;
+      bytes = new Uint8Array(wasm.memory.buffer);
+      view = new DataView(wasm.memory.buffer);
+    };
+
+    /**
+     * Calls with one piece of memory for all: where the answer is to be written (two numbers, at `desk`),
+     * the question's name, the request. Nothing is kept for the next call: a module of pure functions
+     * (engine/crates/owm-ffi/src/arena.rs) starts over when all is given back.
+     */
+    const send = <T>(
+      name: Uint8Array,
+      request: Uint8Array,
+      call: (desk: number, at: number) => T,
+    ): T => {
+      const at = 8 + name.length;
+      const length = at + request.length;
+      const desk = wasm.owm_alloc(length);
+      if (!desk) throw new Error("no memory left for the shared code");
+      look();
+      bytes.set(name, desk + 8);
+      bytes.set(request, desk + at);
+      const result = call(desk, desk + at);
+      wasm.owm_dealloc(desk, length);
       return result;
-    }
+    };
 
     const misunderstood = () => new Error("the shared code doesn't understand the request");
 
-    /** The answer that a call writes the place of: two numbers. */
-    const answerOf = (call: (out: number) => number): Reader =>
-      having(new Uint8Array(8), (out) => {
-        if (!call(out)) throw misunderstood();
-        const [answer = 0, size = 0] = new Uint32Array(wasm.memory.buffer, out, 2);
-        const bytes = new Uint8Array(wasm.memory.buffer, answer, size).slice();
-        wasm.owm_dealloc(answer, size);
-        return new Reader(bytes);
-      });
+    const answer = (done: number, desk: number): Reader => {
+      if (!done) throw misunderstood();
+      look();
+      const at = view.getUint32(desk, true);
+      const size = view.getUint32(desk + 4, true);
+      const copy = wasm.memory.buffer.slice(at, at + size);
+      wasm.owm_dealloc(at, size);
+      return new Reader(new DataView(copy));
+    };
 
     const guarded = <T>(run: () => T): T => {
       try {
@@ -102,24 +132,24 @@ export class Module {
 
     const core: Core = {
       call: (kind, request) =>
-        guarded(() =>
-          having(utf8.encode(kind), (kind, kindLength) =>
-            having(request, (at, length) =>
-              answerOf((out) => wasm.owm_call(kind, kindLength, at, length, out)),
-            ),
-          ),
-        ),
+        guarded(() => {
+          const name = nameOf(kind);
+          return send(name, request, (desk, at) =>
+            answer(wasm.owm_call(desk + 8, name.length, at, request.length, desk), desk),
+          );
+        }),
       keep: (kind, request) =>
         guarded(() => {
-          const handle = having(utf8.encode(kind), (kind, kindLength) =>
-            having(request, (at, length) => wasm.owm_keep(kind, kindLength, at, length)),
+          const name = nameOf(kind);
+          const handle = send(name, request, (desk, at) =>
+            wasm.owm_keep(desk + 8, name.length, at, request.length),
           );
           if (!handle) throw misunderstood();
           return {
             ask: (request) =>
               guarded(() =>
-                having(request, (at, length) =>
-                  answerOf((out) => wasm.owm_ask(handle, at, length, out)),
+                send(NO_NAME, request, (desk, at) =>
+                  answer(wasm.owm_ask(handle, at, request.length, desk), desk),
                 ),
               ),
             // (after a panic the module is gone, and what it kept with it)

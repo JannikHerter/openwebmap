@@ -196,6 +196,32 @@ test("each list has pages of its own", async () => {
   expect(asksForBikes(app.plans().at(-1) as URL)).toBe(false);
 });
 
+test("a failed page of the shared list can be retried on its own", async () => {
+  let failed = false;
+  const app = await openTrip(SHARING, (url) => {
+    if (!asksForBikes(url)) return connections;
+    if (!url.searchParams.has("pageCursor")) return withBikes();
+    if (failed) return connections; // no trips with bikes in that interval
+    failed = true;
+    return new Response("", { status: 429 });
+  });
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+  const more = () => screen.getAllByText("Later connections")[1];
+  await click(more());
+  expect(app.$('[role="alert"]')?.textContent).toContain("too many requests");
+  expect(app.line()).toContain("3 trips");
+  await click(more());
+  expect(await screen.findByText(/No new connections/)).toBeTruthy();
+  expect(app.$('[role="alert"]')).toBeNull();
+  expect(app.counts()).toEqual([3, 3]);
+  expect(
+    app
+      .asked(PLAN)
+      .slice(-2)
+      .map((u) => u.searchParams.get("pageCursor")),
+  ).toEqual(["bikes-later", "bikes-later"]);
+});
+
 test("a page of the first list leaves the order of the second one", async () => {
   // a ride all the way leaves before the others and is there after them
   const slow = withBikes((plan) => {
@@ -572,6 +598,19 @@ async function openPaged() {
     },
   };
 }
+
+test("a failed check for shared bikes is distinct from finding none on a new page", async () => {
+  const app = await openTrip(SHARING, (url) => {
+    if (!url.searchParams.has("pageCursor")) return connections;
+    if (asksForBikes(url)) return new Response("", { status: 503 });
+    return JSON.parse(JSON.stringify(connections).replaceAll("2026-11-20T", "2026-11-21T"));
+  });
+  await waitFor(() => expect(app.line()).toContain("No trips found"));
+  await click(button("Later connections"));
+  await waitFor(() => expect(app.counts()).toEqual([6]));
+  await waitFor(() => expect(app.line()).toContain("Couldn't be checked"));
+  expect(app.$('[role="alert"]')).toBeNull();
+});
 
 test("after a page that failed the next one is asked for", async () => {
   const app = await openPaged();
