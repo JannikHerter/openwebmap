@@ -29,24 +29,26 @@ const APPROACH_LABEL = {
 } as const satisfies Record<ApproachMode, string>;
 
 /** Where the Outing starts: the chosen place, else Home, else the current location. */
-export function useOutingHome(outing: OutingSettings): { place?: Place; failed: boolean } {
+export function useOutingHome(outing: OutingSettings | undefined, canLocate = true) {
   const [saved] = useSaved();
-  const home = saved.find((p) => p.label === "home");
-  const chosen = outing.from ?? home;
-  const [here, setHere] = useState<Place | undefined>();
-  const [failed, setFailed] = useState(false);
+  const chosen = outing && (outing.from ?? saved.find((p) => p.label === "home"));
+  const locate = canLocate && !!outing && !chosen;
+  const [here, setHere] = useState<Place | null>(); // null after a failed location request
   useEffect(() => {
-    if (chosen) return;
+    if (!locate) {
+      setHere(undefined);
+      return;
+    }
     let live = true;
     myLocationPlace()
       .then((p) => live && setHere(p))
-      .catch(() => live && setFailed(true));
+      .catch(() => live && setHere(null));
     return () => {
       live = false;
     };
-  }, [chosen]);
+  }, [locate]);
   const place = chosen ?? here;
-  return { ...(place ? { place } : {}), failed: !place && failed };
+  return { place, failed: place === null };
 }
 
 /**
@@ -179,19 +181,20 @@ function Timeline({
  */
 export function OutingCard({
   outing,
+  home,
   route,
   mode,
   options,
   when,
 }: {
   outing: OutingSettings;
+  home: ReturnType<typeof useOutingHome>;
   route: Route;
   mode: StreetMode;
   options: RouteOptions;
   when: TransitTime;
 }) {
   const dispatch = useDispatch();
-  const home = useOutingHome(outing);
   const [plan, setPlan] = useState<OutingPlan | undefined>();
   const [status, setStatus] = useState<"busy" | "done" | "noApproach" | "noReturn" | "failed">(
     "busy",

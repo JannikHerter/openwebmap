@@ -4374,6 +4374,31 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun outingTimesUseTheClocksOfTheWayThere() {
+        // Leave Porto (Portugal) for a walk from Tui (Spain) to Valença (Portugal).
+        val trip = "https://openwebmap.org/?dir=-8.6445,42.0477;-8.6438,42.0279&names=Tui|Valença" +
+            "&mode=pedestrian&outing=car&ofrom=-8.611,41.149&oname=Porto&at=2026-12-31T07:00:00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("outingTotal")
+        val model = vm()
+        fun pick(item: String, hour: Int, minute: Int): Long? {
+            tap("whenChip")
+            tap(item)
+            compose.runOnIdle {
+                val dialog = ShadowDialog.getLatestDialog() as TimePickerDialog
+                dialog.updateTime(hour, minute)
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()
+            }
+            compose.waitForIdle()
+            return model.ui.value.tripTime
+        }
+        val depart = pick("timeDepart", 8, 15)
+        val arrive = pick("timeArrive", 10, 45)
+        assertEquals(java.time.Instant.parse("2026-12-31T08:15:00Z").toEpochMilli(), depart)
+        assertEquals(java.time.Instant.parse("2026-12-31T09:45:00Z").toEpochMilli(), arrive)
+    }
+
+    @Test
     fun anOutingPlansTheWayThereAndBackByPublicTransportOrByCar() {
         launch()
         searchAndChoose("Rudolfplatz")

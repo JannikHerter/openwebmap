@@ -284,8 +284,15 @@ internal fun DirectionsPanel(
             if (prefs.transit || prefs.mode == TravelMode.CAR || ui.outing != null) WhenChip(
                 ui.tripTime, ui.arriveBy,
                 now = vm::now,
-                // the clock of the place the time is about: the start's, or for an arrival the destination's
-                zoneOf = { arriveBy -> (if (arriveBy) ui.to else ui.from)?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() },
+                zoneOf = { arriveBy ->
+                    // An Outing times the journey from home to the start of the walk or ride.
+                    val point = when {
+                        ui.outing == null -> (if (arriveBy) ui.to else ui.from)?.lngLat
+                        arriveBy -> ui.route?.shape?.firstOrNull() ?: ui.from?.lngLat
+                        else -> (ui.outing.from ?: ui.outingStart)?.lngLat
+                    }
+                    point?.let(::zoneAt) ?: ZoneId.systemDefault()
+                },
                 onTime = vm::setTripTime,
             )
             OptionsChip(count = activeOptions(prefs), open = card == DirectionsCard.OPTIONS) { toggle(DirectionsCard.OPTIONS) }

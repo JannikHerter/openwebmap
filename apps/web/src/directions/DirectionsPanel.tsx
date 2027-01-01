@@ -31,7 +31,7 @@ import { LiveShare, LiveShareSection } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { prepareRules } from "../nav/rules.ts";
 import { withOneLanguage } from "../nav/wording.ts";
-import { OutingCard } from "../outing/OutingCard.tsx";
+import { OutingCard, useOutingHome } from "../outing/OutingCard.tsx";
 import { countryName, type Place } from "../search/photon.ts";
 import { SunNote, sunText, useRouteSun } from "../sky/RouteSun.tsx";
 import {
@@ -488,12 +488,12 @@ type Extra = "options" | "tools" | "modes";
  * Departure time, Options and Trip tools as one row of buttons under the stops; the one opened
  * shows its fields below the row, so the row itself never moves.
  */
-function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptions }) {
+function RouteToolbar({ outingHome }: { outingHome: LngLat | undefined }) {
   const [open, setOpen] = useState<Extra>();
   const panelId = useId();
-  const tools = mode !== "transit";
   const state = useAppState();
-  const { outing, fewerTransfers, preferredModes, waypoints, transitTime } = state;
+  const { mode, options, outing, fewerTransfers, preferredModes, waypoints, transitTime } = state;
+  const tools = mode !== "transit";
   const dispatch = useDispatch();
   const canRent =
     !options.wheelchair &&
@@ -556,7 +556,7 @@ function RouteToolbar({ mode, options }: { mode: TravelMode; options: RouteOptio
           </button>
         ) : null}
         {/* after the buttons, also for the keyboard: it is drawn on a row of its own */}
-        {timed ? <TransitDateTime /> : null}
+        {timed ? <TransitDateTime outingHome={outingHome} /> : null}
       </div>
       {shown !== "options" && invalidTruck(mode, options) ? (
         <p className="status error" role="alert">
@@ -1150,6 +1150,8 @@ export function DirectionsPanel() {
   // a walk or ride with an Outing starts when the Outing's Approach arrives, not now: its card
   // says when, so the summary leaves "Arrival" out
   const outingRoute = state.outing && (mode === "pedestrian" || mode === "bicycle");
+  // Share the same location fix between the time field and the plan.
+  const home = useOutingHome(state.outing, !!route);
   // (a walk or ride leaves now, whatever time was chosen for the car)
   const visits = waypoints.map((w) => w?.visit ?? null);
   const when = { ...(mode === "auto" ? transitTime : { arriveBy: false }), visits };
@@ -1246,7 +1248,7 @@ export function DirectionsPanel() {
         <StopTimes waypoints={waypoints} times={stopTimes} day={when.time ?? now} />
       ) : null}
 
-      <RouteToolbar mode={mode} options={options} />
+      <RouteToolbar outingHome={home.place?.lngLat} />
       {/* a running share can always be stopped here; with a route it sits with the route's
           actions instead, where it was started */}
       {route || mode === "transit" ? null : <LiveShare onlyActive />}
@@ -1499,6 +1501,7 @@ export function DirectionsPanel() {
           {state.outing && (mode === "pedestrian" || mode === "bicycle") ? (
             <OutingCard
               outing={state.outing}
+              home={home}
               route={route}
               mode={mode}
               options={options}

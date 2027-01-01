@@ -14,6 +14,7 @@ import {
 } from "../directions/valhalla.ts";
 import { anyVehicle } from "../directions/vehicleDefaults.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
+import type { OutingSettings } from "../outing/outing.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
@@ -55,16 +56,18 @@ function outingFrom(params: URLSearchParams, mode: TravelMode): Pick<AppState, "
     (mode !== "pedestrian" && mode !== "bicycle")
   )
     return {};
-  const at = parseLngLat(params.get("ofrom") ?? "");
-  const from: Place | undefined = at
-    ? {
-        id: `pin:${params.get("ofrom")}`,
-        name: params.get("oname") || t("outingFrom"),
-        lngLat: at,
-        isPin: true,
-      }
-    : undefined;
-  return { outing: { approach, ...(from ? { from } : {}) } };
+  const outing: OutingSettings = { approach };
+  const from = params.get("ofrom") ?? "";
+  const lngLat = parseLngLat(from);
+  if (lngLat) {
+    outing.from = {
+      id: `pin:${from}`,
+      name: params.get("oname") || t("outingFrom"),
+      lngLat,
+      isPin: true,
+    };
+  }
+  return { outing };
 }
 
 function transitTimeFrom(params: URLSearchParams): TransitTime {
