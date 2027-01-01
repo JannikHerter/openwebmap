@@ -2652,9 +2652,20 @@ with the rule unchanged (2026-12-30, walks of 150 to 450 m to random metro stati
 **OSM's level doesn't help:** 927 platforms with publishers' times have one. With a fixed 45 s the mean error is 32 s, with the best
 number of seconds per level (25) it is 32 s too: level -2 is 38 s in Berlin and 74 s in the Ruhr area.
 
-**Trips** (2027-01-01, door to door): 2,050 platforms get the estimate. Of 95 trips between random places in ten cities 21 arrive later, by 1 to 3
+**Trips from door to door** (2027-01-01): 2,050 platforms get the estimate. Of 95 trips between random places in ten cities 21 arrive later, by 1 to 3
 minutes, two by 4 and 7, and one earlier. In 90 more trips in Vienna, Stockholm and Oslo 50 of 634 suggestions are replaced. The cities' planners
 offer 8 of those 50. Instead of each of these 8 we now show one that leaves within 3 minutes of it and arrives at most a minute later.
+
+**Changes** (2027-01-01, the whole timetable imported without and with the estimate): 120,691 links between stops are longer because of ways
+inside stations, 87,557 without it. `tt.bin` keeps its size. Of 953 trips from stop to stop in 16 cities 73 arrive later, in the middle by 4
+minutes and at most by 21 (Lisbon 20, Vienna 12, Prague 11), none earlier, and none is without an answer. Of these, the 18 in Vienna, Stockholm
+and Oslo were compared with the cities' planners:
+
+- 15: the planner has nothing either that leaves as late and arrives before ours.
+- 2: it has, by walking to or from another stop, which trips from stop to stop don't look for.
+- 1: a connection we lose. The planner allows 3 minutes from tram 2 to the U2 at Vienna's Rathaus (207 m), we now need 4, and arrive 6 minutes later.
+
+Of 87 more changes between metro and street in Vienna's planner we now forbid 6, all from tram 6 to the U4 at Margaretengürtel (2 minutes there, 3 with us).
 
 ## Walks between stops
 
