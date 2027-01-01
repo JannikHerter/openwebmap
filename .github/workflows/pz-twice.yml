@@ -31,9 +31,8 @@ jobs:
       - run: scripts/ci/runner-disk.sh
       - name: The known walks
         run: |
-          read -r run name <trial/walks.from
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "$name" -D wa
-          f=$(find wa -name full.txt -o -name 'walks*.zst' | head -1); case $f in *.zst) zstd -dq "$f" -o data/transit/walks.txt ;; *.gz) gzip -dc "$f" >data/transit/walks.txt ;; *) cp "$f" data/transit/walks.txt ;; esac
+          gh release download trial-transit-countries -R "$GITHUB_REPOSITORY" -p pz-walks.txt.zst -D wa
+          zstd -dq wa/pz-walks.txt.zst -o data/transit/walks.txt
           wc -l data/transit/walks.txt
       - run: bash trial/twice.sh
       - name: The same trips in both
@@ -42,7 +41,7 @@ jobs:
           for x in a:18301 b:18302; do docker run -d --name "s-${x%:*}" --memory 5g -v "$PWD/w/${x%:*}:/data" -p "127.0.0.1:${x#*:}:8080" "$MOTIS_IMAGE" /motis server -d /data >/dev/null; done
           for p in 18301 18302; do scripts/dev/wait-http.sh "http://127.0.0.1:$p/api/v1/health" --timeout 400; done
           python3 -I trial/trips2.py 18301 18302 out/trips.json | tee out/trips.txt
-          cp w/b/station-exits.json out/; docker logs s-b 2>&1 | tail -3
+          cp w/b/station-exits.json out/; cp w/a/station-exits.json out/station-exits-a.json; docker logs s-b 2>&1 | tail -3
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with: { name: pz-twice, path: out, retention-days: 1 }

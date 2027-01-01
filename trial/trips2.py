@@ -2,7 +2,7 @@
 import json,random,sys,time,urllib.parse,urllib.request,collections,statistics as st
 from concurrent.futures import ThreadPoolExecutor
 A,B,out=sys.argv[1:4]
-C={'Berlin':(52.517,13.4),'München':(48.139,11.575),'Stuttgart':(48.777,9.178),'Dortmund':(51.514,7.465),'Essen':(51.455,7.01),'Nürnberg':(49.45,11.08),'Budapest':(47.5,19.05),'Paris':(48.86,2.345),'Wien':(48.205,16.365),'Linz':(48.3,14.29),'Hamburg':(53.553,9.995)}
+C={'Wien':(48.205,16.365),'Stockholm':(59.325,18.06),'Praha':(50.083,14.425),'Milano':(45.466,9.19),'Roma':(41.9,12.5),'Lisboa':(38.73,-9.145),'Bruxelles':(50.848,4.36),'Oslo':(59.917,10.75),'Lille':(50.632,3.065),'Lyon':(45.76,4.85),'Toulouse':(43.604,1.445),'Helsinki':(60.17,24.94),'Sofia':(42.697,23.32),'Hamburg':(53.553,9.995),'Berlin':(52.517,13.4),'Budapest':(47.5,19.05)}
 import datetime as dt
 day=dt.date.today()+dt.timedelta(days=(1-dt.date.today().weekday())%7+7)   # a Tuesday
 def get(p,u):
