@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.nav
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
@@ -363,6 +364,31 @@ class ProgressTest {
         assertEquals(240.0, snapAhead(divided, at(240.0, 15.0), 250.0, 50.0, 270.0, listOf(400.0))!!.alongM, 1.5)
         // a stop passed in a gap between two positions, on a road straight on
         assertEquals(300.0, snapAhead(listOf(at(0.0), at(1000.0)), at(300.0), 100.0, 50.0, 90.0, listOf(200.0))!!.alongM, 1.5)
+    }
+
+    @Test
+    fun `after a gap of kilometres it is not beyond a stop still ahead, unless the car drives back`() {
+        // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+        val road = listOf(onRoad(0.0), onRoad(12_000.0), onRoad(12_000.0, 3.0), onRoad(0.0, 3.0))
+        fun after(p: LngLat, heading: Double? = null, last: Double = 7000.0, reached: Int = 0) =
+            snapAhead(road, p, last, 50.0, heading, listOf(12_000.0), reached = reached, accuracyM = 8.0)!!.alongM
+        // no position for 3 km; GPS puts the car nearer to the way back
+        assertEquals(10_000.0, after(onRoad(10_000.0, 4.0)), 5.0)
+        assertEquals(10_000.0, after(onRoad(10_000.0, 4.0), 90.0), 5.0)
+        // it was at the stop meanwhile
+        assertEquals(14_003.0, after(onRoad(10_000.0, -1.0), 270.0), 5.0)
+        // on the way back from the stop it goes on there, though the way out is nearer
+        assertEquals(18_003.0, after(onRoad(6000.0, -1.0), last = 14_003.0, reached = 1), 5.0)
+        // turned back before the stop, past where the signal was lost: not beyond the stop
+        assertTrue(after(onRoad(4000.0, 4.0), 270.0) < 12_000)
+        // the last position was at a stop before that one
+        fun both(p: LngLat, heading: Double? = null) =
+            snapAhead(road, p, 7000.0, 50.0, heading, listOf(7000.0, 12_000.0), reached = 1, accuracyM = 8.0)!!
+        assertEquals(14_003.0, both(onRoad(10_000.0, -1.0), 270.0).alongM, 5.0)
+        // a guess without a direction along the road (a bend), but not where only one part fits
+        assertTrue(both(onRoad(10_000.0)).unsure)
+        assertTrue(both(onRoad(10_000.0), 0.0).unsure)
+        assertFalse(both(onRoad(12_000.0)).unsure)
     }
 
     @Test

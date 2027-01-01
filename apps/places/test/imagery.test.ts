@@ -37,6 +37,7 @@ import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng, isPng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp, type ImageryDeps } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "../src/imagery-coverage.json"), "utf8"),
@@ -1158,9 +1159,7 @@ describe("imagery HTTP API", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: new ImageCache(dir, 1024, "test"),
     imagery: {
       sources,
