@@ -7,12 +7,14 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
+import { focusReturn } from "../map/mapA11y.ts";
 import { routePosition } from "../nav/gps.ts";
 import { listsOf, splitEmoji, withoutExtraDot } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
@@ -792,7 +794,8 @@ export function PlaceInput({
             if (!quiet) onFocusChange?.(true);
             e.target.select();
           }}
-          onBlur={() => {
+          onBlur={(e) => {
+            if (focusReturn.search?.field === e.currentTarget) focusReturn.search = null;
             // delay so clicks on results register
             blurTimer.current = setTimeout(() => {
               setFocused(false);
@@ -838,6 +841,18 @@ export function PlaceInput({
                 void choose(option);
               }
             } else if (e.key === "Escape") {
+              if (focusReturn.search?.field === e.currentTarget) {
+                e.preventDefault();
+                const { canvas } = focusReturn.search;
+                enterPending.current = false;
+                // Hide the list before the map numbers the places it no longer covers.
+                flushSync(() => {
+                  setFocused(false);
+                  setText(value?.name ?? "");
+                });
+                canvas.focus({ preventScroll: true });
+                return;
+              }
               // A search input can clear itself after blur, removing an unchanged waypoint.
               if (text === value?.name) e.preventDefault();
               inputRef.current?.blur();

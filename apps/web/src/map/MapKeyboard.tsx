@@ -7,7 +7,7 @@ import { tidyName } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
-import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
+import { preloadShortcuts, ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
@@ -296,6 +296,7 @@ export function MapKeyboard() {
     let moved = false;
     const onFocus = () => {
       if (!canvas.matches(":focus-visible")) return;
+      void preloadShortcuts();
       setActive(true);
       // badges for the map as it is now (it may have moved by mouse meanwhile), the words
       // after the instructions, which the screen reader reads first
@@ -326,6 +327,7 @@ export function MapKeyboard() {
     // opens neither takes focus nor closes back to the map
     const onPointer = () => {
       focusReturn.toMap = false;
+      focusReturn.search = null;
       focusCard.current = 0;
       setActive(false);
     };
@@ -337,6 +339,7 @@ export function MapKeyboard() {
     // tabbed to while the map was still loading, before this listened
     if (document.activeElement === canvas) onFocus();
     return () => {
+      focusReturn.search = null;
       canvas.removeEventListener("focus", onFocus);
       canvas.removeEventListener("blur", onBlur);
       document.removeEventListener("pointerdown", onPointer, true);
@@ -415,6 +418,10 @@ export function MapKeyboard() {
         if (!field) return;
         e.preventDefault();
         field.focus();
+        // In Directions / goes to a waypoint, which handles Escape itself.
+        if (document.activeElement === field && field.matches(".search-bar input")) {
+          focusReturn.search = { field, canvas };
+        }
       }
     };
     canvas.addEventListener("keydown", onKey);
