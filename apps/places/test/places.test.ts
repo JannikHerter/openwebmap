@@ -682,18 +682,20 @@ describe("getMedia", () => {
   });
 
   it("asks for all photos at once for a client that takes no early answer", async () => {
-    const batches: string[] = [];
+    const batches: string[][] = [];
     await getMedia(
       { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "nl", name: "at-once" },
       {
         ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("list=search")) {
-            // (after everything else that could be asked meanwhile)
-            for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+            // Let the other, immediately answered sources finish first.
+            await new Promise<void>((resolve) => setImmediate(resolve));
             return fixture("commons-search-depicts.json");
           }
-          if (url.includes("prop=imageinfo")) batches.push(url);
+          if (url.includes("prop=imageinfo")) {
+            batches.push(new URL(url).searchParams.get("titles")?.split("|") ?? []);
+          }
           return answer({
             "wikidata.org": "wikidata-entity.json",
             "panoramax.xyz": "panoramax-search.json",
@@ -703,7 +705,12 @@ describe("getMedia", () => {
         },
       },
     );
-    expect(batches).toHaveLength(1);
+    expect(batches).toEqual([
+      [
+        "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+        "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+      ],
+    ]);
   });
 
   it("requests image metadata while the place's street photos are still loading", async () => {
