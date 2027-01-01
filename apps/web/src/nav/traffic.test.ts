@@ -292,6 +292,7 @@ describe("isClosedRoad and reportToSay", () => {
   it("calls only a whole closed carriageway a closed road", () => {
     expect(isClosedRoad(closed("a", 60, 70))).toBe(true);
     expect(isClosedRoad(closed("ramp", 60, 70, { rampOnly: true }))).toBe(false);
+    expect(isClosedRoad(closed("ferry", 60, 70, { ferry: true }))).toBe(false);
     expect(isClosedRoad(closed("advisory", 60, 70, { advisory: true }))).toBe(false);
     // avoided where possible, or lanes only: the router doesn't close the road
     expect(isClosedRoad(closed("soft", 60, 70, { blocking: false, penalized: true }))).toBe(false);

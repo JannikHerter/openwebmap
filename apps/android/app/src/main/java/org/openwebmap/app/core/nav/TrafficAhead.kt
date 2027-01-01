@@ -237,10 +237,11 @@ fun shownAhead(ahead: List<EventAhead>, shape: List<LngLat>): List<EventAhead> =
 /**
  * Whether the voice may say that the road is closed: the whole carriageway, now, for everyone,
  * and the service named the road (`closedRoads`), so that `eventOnRoute` has checked that the
- * route drives along it. Not a closed slip road, nor an open bridge: those keep their title.
+ * route drives along it. Not a closed slip road, an open bridge or a ferry that isn't
+ * running: those keep their title.
  */
 fun isClosedRoad(event: TrafficEvent): Boolean =
-    event.blocking && event.closedRoads.isNotEmpty() && !event.rampOnly && !event.advisory
+    event.blocking && event.closedRoads.isNotEmpty() && !event.rampOnly && !event.ferry && !event.advisory
 
 /** Two reports that start this close to each other are records of the same closure. */
 private const val SAME_CLOSURE_M = 100.0

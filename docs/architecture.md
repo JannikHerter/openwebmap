@@ -293,7 +293,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   the bridge's own carriageway from a road beside it. Open bridges are shown and announced
   as ahead only within 12 m of the route. The voice says "the road is closed" only for a closed
   carriageway the route drives along (`isClosedRoad`), once for all records of it; a slip road, a
-  bridge or an advisory closure keeps the general sentence with its title. The
+  bridge, a suspended ferry or an advisory closure keeps the general sentence with its title. The
   route colours are refreshed every 2 minutes too.
   Only voices the browser marks as local speak (`src/nav/voice.ts`), and Firefox's Speech
   Dispatcher voices on Linux, which it wrongly marks as not local: an online voice would

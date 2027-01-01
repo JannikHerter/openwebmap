@@ -277,10 +277,12 @@ export function shownAhead(ahead: EventAhead[], shape: LngLat[]): EventAhead[] {
 /**
  * Whether the voice may say that the road is closed: the whole carriageway, now, for everyone,
  * and the service named the road (`closedRoads`), so that `routeEventMatcher` has checked that
- * the route drives along it. Not a closed slip road, nor an open bridge: those keep their title.
+ * the route drives along it. Not a closed slip road, an open bridge or a ferry that isn't
+ * running: those keep their title.
  */
 export function isClosedRoad(event: TrafficEvent): boolean {
-  return event.blocking && !!event.closedRoads?.length && !event.rampOnly && !event.advisory;
+  const road = !!event.closedRoads?.length && !event.rampOnly && !event.ferry;
+  return event.blocking && road && !event.advisory;
 }
 
 /** Two reports that start this close to each other are records of the same closure. */

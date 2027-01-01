@@ -261,6 +261,7 @@ class TrafficAheadTest {
         val closure = closed("a", 60, 70)
         assertTrue(isClosedRoad(closure))
         assertFalse(isClosedRoad(closure.copy(rampOnly = true)))
+        assertFalse(isClosedRoad(closure.copy(ferry = true)))
         assertFalse(isClosedRoad(closure.copy(advisory = true)))
         // avoided where possible, or lanes only: the router doesn't close the road
         assertFalse(isClosedRoad(closure.copy(blocking = false, penalized = true)))

@@ -131,6 +131,8 @@ export interface TrafficEvent {
    * Only in full answers, and missing where the closure isn't placed.
    */
   closedRoads?: string[];
+  /** `closedRoads` is a ferry crossing that isn't running, not a road. */
+  ferry?: boolean;
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }
