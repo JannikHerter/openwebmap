@@ -3447,13 +3447,7 @@ details[open] > summary::after {
   }
 
   .directions-panel {
-    max-height: 55%;
-  }
-
-  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
-     the card fits above the route's Start bar */
-  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
-    max-height: 85%;
+    max-height: min(55%, var(--sheet-limit, 100%));
   }
 
   /* --sheet-h = current height of the bottom sheet, --attrib-h that of the map attribution
@@ -4308,7 +4302,7 @@ details[open] > summary::after {
 
 @media (width < 768px) {
   .app {
-    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + var(--legend-gap, 40px));
   }
 
   .radar-bar,
@@ -4323,12 +4317,6 @@ details[open] > summary::after {
   .layer-stack,
   .indoor-levels {
     max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
-  }
-
-  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
-  .view-directions .layer-stack {
-    --legend-top: max(8px, env(safe-area-inset-top));
-    scrollbar-width: thin;
   }
 
   .view-navigating:has(.nav-speed) {

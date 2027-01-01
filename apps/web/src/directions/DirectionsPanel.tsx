@@ -110,6 +110,7 @@ import {
 import { chosenVehicle, useVehicles } from "./vehicles.ts";
 import { isFixed, waitedS } from "./visits.ts";
 import { type LegLabel, Waypoints } from "./Waypoints.tsx";
+import "./mapCredits.css";
 import "./mapLegends.css";
 import "./mapMenu.css";
 import "./refreshRoute.css";

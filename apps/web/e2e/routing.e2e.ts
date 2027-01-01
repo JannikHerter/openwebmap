@@ -104,7 +104,8 @@ test("a route from a shared place fits clear of the directions panel", async ({
     .getByRole("button", { name: "Close" })
     .click();
   const credit = page.locator(".imagery-credit");
-  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
+  const licence = credit.getByRole("link", { name: "CC BY 4.0" });
+  await licence.tap({ trial: true });
   await expect
     .poll(async () => {
       const note = await credit.boundingBox();
@@ -114,12 +115,31 @@ test("a route from a shared place fits clear of the directions panel", async ({
     .toBeGreaterThan(0);
   await expectReachableMarkers(page);
 
+  // Options leaves only a strip of map on a short phone. A tap can hit a link
+  // with half its text above the viewport, so check the whole note too.
+  const viewport = page.viewportSize();
+  const options = page.locator(".options-toggle");
+  await options.tap();
+  await expect(options).toHaveAttribute("aria-expanded", "true");
+  await page.setViewportSize({ width: 320, height: 360 });
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  await licence.tap({ trial: true });
+  const attribution = page.locator(".maplibregl-ctrl-attrib summary");
+  const sources = page.locator(".maplibregl-ctrl-attrib-inner");
+  await attribution.tap();
+  await expect(sources).toBeInViewport({ ratio: 1 });
+  await expect(credit).toBeInViewport({ ratio: 1 });
+  await licence.tap({ trial: true });
+  await attribution.tap();
+  await options.tap();
+  if (viewport) await page.setViewportSize(viewport);
+
   // The trip bar replaces the sheet. Both credits used to sit behind its buttons.
   await page.locator(".start-button").click();
   await expect(page.locator(".nav-footer")).toBeVisible();
-  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
-  await page.locator(".maplibregl-ctrl-attrib summary").click();
-  await page.locator(".maplibregl-ctrl-attrib-inner a").first().click({ trial: true });
+  await licence.tap({ trial: true });
+  await attribution.tap();
+  await sources.locator("a").first().tap({ trial: true });
 });
 
 async function expectReachableMarkers(page: Page) {
