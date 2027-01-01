@@ -175,7 +175,7 @@
   color: #7dd3fc;
 }
 
-.street-stage .photo-nav:disabled {
+.street-stage .photo-nav[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
 }

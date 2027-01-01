@@ -111,10 +111,11 @@ function stubSphere() {
 
 test("the nearest picture opens, and one steps through its sequence", async () => {
   const [first, second] = [link(1), link(2)];
-  const { dialog, inside, asked } = await openViewer([
-    flat(first, { next: second, author: "Test Author" }),
-    flat(second, { prev: first, author: "Second Author" }),
-  ]);
+  const pending = later();
+  const { dialog, inside, asked } = await openViewer(
+    [flat(first, { next: second, author: "Test Author" })],
+    { routes: { [at(second)]: () => pending.promise } },
+  );
   const photo = await inside.findByRole("img", { name: "Street view: Kölner Dom" });
   expect(photo.getAttribute("src")).toBe("/photo-1.jpg");
   expect(asked(STREET)[0]?.search).toBe("?lat=50.941300&lon=6.958300");
@@ -127,11 +128,16 @@ test("the nearest picture opens, and one steps through its sequence", async () =
     "https://example.org/pic",
   );
   const step = (name: string) => inside.getByRole<HTMLButtonElement>("button", { name });
-  expect(step("Previous photo").disabled).toBe(true);
+  expect(step("Previous photo").getAttribute("aria-disabled")).toBe("true");
   await click(step("Next photo"));
+  expect(step("Next photo").getAttribute("aria-disabled")).toBe("true");
+  await click(step("Next photo"));
+  await press("ArrowRight", step("Next photo"));
+  expect(asked(at(second))).toHaveLength(1);
+  await pending.resolve({ picture: flat(second, { prev: first, author: "Second Author" }) });
   await waitFor(() => expect(dialog.textContent).toContain("Second Author"));
-  expect(step("Next photo").disabled).toBe(true);
-  expect(step("Previous photo").disabled).toBe(false);
+  expect(step("Next photo").getAttribute("aria-disabled")).toBe("true");
+  expect(step("Previous photo").getAttribute("aria-disabled")).toBe("false");
   await click(step("Close"));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
@@ -271,9 +277,8 @@ test("without WebGL a 360° picture is shown flat, with buttons to its neighbour
   const { $, inside } = await openViewer([pano(link(1), { next: link(2, 6) })], { webgl: false });
   await waitFor(() => expect($(".street-pano img")?.getAttribute("src")).toBe("/photo-1.jpg"));
   expect($(".street-sphere, .street-arrow")).toBeNull();
-  expect(inside.getByRole<HTMLButtonElement>("button", { name: "Next photo" }).disabled).toBe(
-    false,
-  );
+  const next = inside.getByRole("button", { name: "Next photo" });
+  expect(next.getAttribute("aria-disabled")).toBe("false");
 });
 
 test("a sharp tile the server is too busy for is asked for once more, and nothing is fetched ahead", async () => {

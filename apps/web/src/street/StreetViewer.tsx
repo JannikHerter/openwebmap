@@ -369,8 +369,9 @@ export function StreetViewer({
     return () => document.removeEventListener("keydown", onKey);
   }, [close]);
 
+  // The flat viewer uses aria-disabled so a step doesn't blur the button and lose arrow keys.
   const step = (ref: StreetPictureRef | undefined) => {
-    if (ref) load(pictureUrl(ref));
+    if (ref && status !== "loading") load(pictureUrl(ref));
   };
   /** `bearing`: the direction one walks in, kept until one turns. */
   const walk = (way: Way, bearing: number) => {
@@ -524,7 +525,8 @@ export function StreetViewer({
               type="button"
               className="photo-nav prev"
               aria-label={t("previousPhoto")}
-              disabled={!picture.prev || status === "loading"}
+              aria-disabled={!picture.prev || status === "loading"}
+              tabIndex={picture.prev ? 0 : -1}
               onClick={() => step(picture.prev)}
             >
               <Icon name="chevron-left" />
@@ -533,7 +535,8 @@ export function StreetViewer({
               type="button"
               className="photo-nav next"
               aria-label={t("nextPhoto")}
-              disabled={!picture.next || status === "loading"}
+              aria-disabled={!picture.next || status === "loading"}
+              tabIndex={picture.next ? 0 : -1}
               onClick={() => step(picture.next)}
             >
               <Icon name="chevron-right" />

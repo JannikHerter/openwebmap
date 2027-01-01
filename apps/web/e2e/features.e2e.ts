@@ -434,8 +434,12 @@ test("street photos: a click hits the dots drawn from the search and from the co
   await page.route("**/api/places/v1/street/viewpoints?*", (route) =>
     route.fulfill({ json: { pictures: [searched] } }),
   );
+  const prev = picture(inTile.collection, "7", [11.575, 48.1373], "Earlier");
   await page.route(`**/api/places/v1/street/${inTile.collection}/${inTile.id}`, (route) =>
-    route.fulfill({ json: { picture: inTile } }),
+    route.fulfill({ json: { picture: { ...inTile, prev } } }),
+  );
+  await page.route(`**/api/places/v1/street/${prev.collection}/${prev.id}`, (route) =>
+    route.fulfill({ json: { picture: { ...prev, next: inTile } } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
   await page.waitForFunction(() => Boolean(window.__owmMap));
@@ -458,6 +462,15 @@ test("street photos: a click hits the dots drawn from the search and from the co
     }, lngLat);
     await page.mouse.click(x, y);
     await expect(dialog).toContainText(`© ${author}`);
+    if (author === inTile.author) {
+      // Disabling the focused button, even briefly during a lookup, drops keys on the page.
+      const previous = dialog.getByRole("button", { name: "Previous photo" });
+      await previous.press("Enter");
+      await expect(dialog).toContainText("© Earlier");
+      await expect(previous).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await expect(dialog).toContainText(`© ${author}`);
+    }
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
   }
