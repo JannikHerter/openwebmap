@@ -4,11 +4,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::angle;
 use crate::sorted::Sorted;
+use crate::text;
 
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
 /// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
 /// "official", "latn", "iata", "icao", "joined").
 pub type Names = Sorted<String>;
+
+/// Each name of its own: "Bozen - Bolzano" are two, and so are "Bozen;Bolzano".
+pub(crate) fn single(names: &Names) -> Vec<&str> {
+    let mut out = Vec::new();
+    for mut n in names.values().flat_map(|n| n.split(';')) {
+        while let Some(at) = text::find(n, " - ") {
+            out.push(&n[..at]);
+            n = &n[at + 3..];
+        }
+        out.push(n);
+    }
+    out
+}
 
 /// What is known about a document without reading its details.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -257,6 +271,14 @@ pub struct Meta {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_written_together_are_taken_apart() {
+        for name in ["", "Bozen", "Bozen - Bolzano", "a;b - c;;d-e", " - ", "a - - b", "ä -  - ö - "] {
+            let apart: Vec<&str> = name.split(';').flat_map(|n| n.split(" - ")).collect();
+            assert_eq!(single(&Names::from([("default".to_string(), name.to_string())])), apart, "{name:?}");
+        }
+    }
 
     #[test]
     fn rescoring_terms_add_the_postcode() {

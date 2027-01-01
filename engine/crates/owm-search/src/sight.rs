@@ -13,7 +13,8 @@ impl<'a> Sight<'a> {
     /// Only read a town out of a whole phrase. "of" in a title is still a word in the normal
     /// search. Without "of" only the nouns we can translate tell us where the town ends.
     pub fn read(norm: &'a str) -> Option<Self> {
-        let (name, town) = norm.rsplit_once(" of ").or_else(|| {
+        let of = norm.as_bytes().windows(4).rposition(|w| w == b" of ");
+        let (name, town) = of.map(|at| (&norm[..at], &norm[at + 4..])).or_else(|| {
             ["castle", "tv tower", "television tower"].into_iter().find_map(|name| {
                 let town = norm
                     .strip_suffix(name)

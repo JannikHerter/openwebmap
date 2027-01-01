@@ -2107,7 +2107,7 @@ fn score(
                         vw.housenumber = Some(text::norm_phrase(number));
                         // typed with a Latin letter for the Cyrillic or Greek one
                         if let Some(l) = translit::latin(number, "").map(|l| text::norm_phrase(&l))
-                            && qq.contains(&format!(" {l} "))
+                            && text::find(&qq, &format!(" {l} ")).is_some()
                         {
                             vw.housenumber = Some(l);
                         }
@@ -2725,8 +2725,7 @@ fn find_hn_range(e: &dyn Index, first: u64, count: u32, want: &str) -> Answer<Re
 
 /// This is one of its names (`typed` is folded).
 fn is_name(names: &Names, typed: &str) -> bool {
-    let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - "));
-    names.map(text::norm_phrase).any(|n| n == typed)
+    model::single(names).into_iter().any(|n| text::norm_phrase(n) == typed)
 }
 
 /// The query has one of these names, but with one letter where the name has two of it, or the other way round.
@@ -2737,8 +2736,9 @@ fn is_doubled(names: &Names, query: &str) -> bool {
         format!(" {} ", s.into_iter().collect::<String>())
     };
     let (typed, typed_once) = (format!(" {query} "), once(query));
-    let names = names.values().flat_map(|n| n.split(';')).flat_map(|n| n.split(" - ")).map(text::norm_phrase);
-    names.filter(|n| !n.is_empty()).any(|n| !typed.contains(&format!(" {n} ")) && typed_once.contains(&once(&n)))
+    let has = |query: &str, name: &str| text::find(query, name).is_some();
+    let names = model::single(names).into_iter().map(text::norm_phrase);
+    names.filter(|n| !n.is_empty()).any(|n| !has(&typed, &format!(" {n} ")) && has(&typed_once, &once(&n)))
 }
 
 /// How far a house may be from the village typed with it, in km.
@@ -2927,12 +2927,8 @@ fn names_in_query<'a>(names: impl Iterator<Item = &'a String>, q: &rerank::Query
 
 /// One of a street's names is in the query (normalized, between spaces) as a whole.
 pub(crate) fn whole_name(names: &Names, query: &str) -> bool {
-    names
-        .values()
-        .flat_map(|n| n.split(';'))
-        .flat_map(|n| n.split(" - "))
-        .map(text::norm_phrase)
-        .any(|n| !n.is_empty() && query.contains(&format!(" {n} ")))
+    let mut names = model::single(names).into_iter().map(text::norm_phrase);
+    names.any(|n| !n.is_empty() && text::find(query, &format!(" {n} ")).is_some())
 }
 
 /// What the query names of a result's address.
@@ -2985,7 +2981,7 @@ fn towns_around(
     let mut named: Vec<String> = Vec::new();
     for t in &info.r {
         let pat = format!(" {t} ");
-        let typed = !t.is_empty() && qq.contains(&pat) && !own.contains(&pat);
+        let typed = !t.is_empty() && text::find(&qq, &pat).is_some() && text::find(&own, &pat).is_none();
         if typed && *t != cc && !pc.iter().flatten().any(|pc| pc == t) && !named.contains(t) {
             named.push(t.clone());
         }
