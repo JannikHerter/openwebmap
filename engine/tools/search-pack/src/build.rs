@@ -1906,7 +1906,7 @@ mod tests {
         let dir = packed_of("next-of-a-kind", &places, &[]);
         let e = Engine::open(&dir.join("index")).unwrap();
         let file = Arc::new(std::fs::File::open(dir.join("pack")).unwrap());
-        let few = Limits { near_areas: 2, kind_areas: 0, alone: 0, parts: 0, ..Limits::default() };
+        let few = Limits { near_areas: 4, kind_areas: 0, alone: 0, parts: 0, ..Limits::default() };
         let more = Limits { kind_areas: 64, ..few };
         let ask = |limits: Limits, q: &str| {
             let mut host = Host::open(file.clone(), 1 << 24, limits).unwrap();
@@ -1918,7 +1918,7 @@ mod tests {
             let here = format!("{q}&limit=5&zoom=12&lat=52&lon=13");
             assert!(found(&server::handle_search(&e, &here).unwrap()).contains(&90_080), "{q}");
             assert_eq!((ask(few, &here).0, ask(more, &here).0), (false, true), "{q}");
-            let town = format!("{q}&limit=5&zoom=12&lat=52&lon=16");
+            let town = format!("{q}&limit=5&zoom=12&lat=52&lon=16.04");
             assert_eq!(ask(few, &town), ask(more, &town), "{q}");
         }
         // (the kinds asked for are told apart: nothing of another search is in the answer)
