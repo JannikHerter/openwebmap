@@ -7,7 +7,6 @@
 //! ```
 
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -328,7 +327,8 @@ impl Place {
 #[derive(Default)]
 pub struct Parts {
     names: Vec<Names>,
-    numbers: BTreeMap<Names, u32>,
+    /// their numbers, in the order of the names
+    numbers: Vec<u32>,
 }
 
 impl Parts {
@@ -336,13 +336,15 @@ impl Parts {
         if names.is_empty() {
             return 0;
         }
-        if let Some(n) = self.numbers.get(&names) {
-            return *n;
+        match self.numbers.binary_search_by(|n| self.names[*n as usize - 1].cmp(&names)) {
+            Ok(i) => self.numbers[i],
+            Err(i) => {
+                self.names.push(names);
+                let n = self.names.len() as u32;
+                self.numbers.insert(i, n);
+                n
+            }
         }
-        self.names.push(names.clone());
-        let n = self.names.len() as u32;
-        self.numbers.insert(names, n);
-        n
     }
 
     pub fn get(&self, number: u32) -> Option<&Names> {

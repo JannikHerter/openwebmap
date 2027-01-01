@@ -1,15 +1,14 @@
 //! The records of an index as the ranking sees them, however they are stored.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::angle;
+use crate::sorted::Sorted;
 
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
 /// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
 /// "official", "latn", "iata", "icao", "joined").
-pub type Names = BTreeMap<String, String>;
+pub type Names = Sorted<String>;
 
 /// What is known about a document without reading its details.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -81,8 +80,8 @@ pub struct Info {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pc: Option<String>,
     pub cc: String,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub x: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Names::is_empty")]
+    pub x: Names,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub e: Option<[f64; 4]>,
     /// house numbers: first index in hn.bin and count
@@ -225,7 +224,7 @@ pub struct Meta {
     #[serde(default)]
     pub place_languages: Vec<String>,
     /// country code → names
-    pub countries: BTreeMap<String, Names>,
+    pub countries: Sorted<Names>,
     /// DocRec.country → country code
     pub country_codes: Vec<String>,
     /// Documents and house numbers per country in the same order. Absent on older builds.

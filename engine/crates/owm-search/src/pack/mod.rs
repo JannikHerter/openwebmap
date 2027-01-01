@@ -33,7 +33,6 @@ pub mod tree;
 pub mod words;
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -49,6 +48,7 @@ use crate::map::{HashMap, HashSet};
 use crate::model::{self, Doc, House, Info, Meta, Names, REV_ZOOM, tile};
 use crate::search::{MAX_QUERY_CHARS, MAX_RADIUS_KM, TagFilter, TagKind, Target, dist_km, tags_pass};
 use crate::sort::{sort, sort_by};
+use crate::sorted::Sorted;
 use crate::text;
 use crate::translit;
 use crate::weights::Weights;
@@ -186,7 +186,7 @@ fn read_meta(meta: &[u8]) -> Option<Meta> {
         }
         Some(out)
     };
-    let mut countries = BTreeMap::new();
+    let mut countries = Sorted::new();
     for (cc, n) in v["countries"].as_object()? {
         countries.insert(cc.clone(), names(n)?);
     }
@@ -378,7 +378,7 @@ struct Session {
     meant: HashMap<String, Rc<Vec<(usize, Meant)>>>,
     by_id: HashMap<u32, Rc<Place>>,
     /// first house and number of houses of the streets seen
-    streets: BTreeMap<u64, u32>,
+    streets: HashMap<u64, u32>,
     /// streets around the map that came with their houses, for a question of this pass
     at_hand: HashSet<u32>,
     /// the areas' points and the sheets (false, true) that this pass has counted
