@@ -137,9 +137,14 @@ export function useOldGuide({
     // (the last spot along the route and the moves are keyed by its shape, see `progress`)
   }, [route]);
 
+  // The stops of the route that is driven: a trip asked for anew has fewer, but until its route
+  // is there, the old one goes on with its own (as on Android).
+  const planned = useRef(waypoints);
+  if (routeStatus === "ready") planned.current = waypoints;
+  const plannedTrip = planned.current;
   const stops = useMemo(
-    () => (route && waypoints.length > 2 ? stopPositions(route, waypoints) : []),
-    [route, waypoints],
+    () => (route && plannedTrip.length > 2 ? stopPositions(route, plannedTrip) : []),
+    [route, plannedTrip],
   );
   const progress = useMemo(() => {
     if (!route || !fix) return undefined;
@@ -171,13 +176,24 @@ export function useOldGuide({
         ? firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM, deg)
         : undefined;
     // (the direction decides only near a stop, where the route may turn back, and after a gap)
-    const snap =
+    const ahead =
       last === undefined
-        ? first?.snap
-        : snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, stops, cum, done);
+        ? undefined
+        : snapAhead(
+            route.shape,
+            fix.lngLat,
+            last,
+            OFF_ROUTE_M,
+            deg,
+            stops,
+            cum,
+            done,
+            fix.accuracyM,
+          );
+    const snap = first?.snap ?? ahead;
+    const unsure = first?.unsure ?? ahead?.unsure;
     if (!snap) return undefined;
-    if (snap.distanceM <= OFF_ROUTE_M && precise && !first?.unsure)
-      lastAlong.current.m = snap.alongM;
+    if (snap.distanceM <= OFF_ROUTE_M && precise && !unsure) lastAlong.current.m = snap.alongM;
     const nextIndex = route.maneuvers.findIndex((m) => m.beginShapeIndex > snap.index);
     const next =
       nextIndex >= 0 ? route.maneuvers[nextIndex] : route.maneuvers[route.maneuvers.length - 1];
