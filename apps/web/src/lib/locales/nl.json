@@ -172,6 +172,7 @@
   "website": "Website",
   "phone": "Telefoon",
   "openingHours": "Openingstijden",
+  "hoursMidnight": "middernacht",
   "openNow": "Nu geopend",
   "openAt": "Open om…",
   "openAtTime": "Open {time}",

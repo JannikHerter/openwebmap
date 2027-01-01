@@ -108,6 +108,33 @@ describe("nights past midnight", () => {
   const bar = "Tu-Th 18:00-01:00; Fr-Sa 18:00-02:00";
   const tuesdayOff = "Mo-Su 18:00-02:00; Tu off";
 
+  it.each([
+    ["24/7", "Open 24 hours"],
+    ["18:00-24:00", "6:00 PM–midnight"],
+    ["00:00-23:59 open", "12:00 AM–11:59 PM"],
+    ["00:00-24:00 unknown", "12:00 AM–midnight?"],
+  ])("shows the end of each day for %s", async (value, range) => {
+    const info = await evaluateOpeningHours(value, cologne);
+    expect(info?.week.map((d) => d.ranges)).toEqual(Array(7).fill(range));
+  });
+
+  it.each([
+    ["ar", "06:00 م–منتصف الليل"],
+    ["da", "18.00–24.00"],
+    ["de", "18:00–24:00"],
+  ])("keeps the %s clock through midnight", async (language, range) => {
+    vi.resetModules();
+    vi.stubGlobal("navigator", { languages: [language] });
+    try {
+      const { evaluateOpeningHours } = await import("./openingHours.ts");
+      await (await import("../lib/i18n.ts")).languageReady;
+      const info = await evaluateOpeningHours("18:00-24:00", cologne);
+      expect(info?.week[0]?.ranges).toBe(range);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("belong to the day they begin on, in lists", async () => {
     for (const [value, at, state, next] of [
       [bar, "2027-01-07T19:00", "open", "2027-01-08T01:00"],
@@ -147,7 +174,7 @@ describe("nights past midnight", () => {
       expect(info).toMatchObject({ state: "open", nextChange: new Date("2027-01-08T01:00") });
       // Friday: the end of Thursday's night, and its own until midnight
       expect(info?.week.map((d) => d.ranges.split(", ").length)).toEqual([2, 2, 1, 1, 1, 2, 2]);
-      expect(info?.week[0]?.ranges).toMatch(/^12:00 AM–1:00 AM, 6:00 PM–24:00$/);
+      expect(info?.week[0]?.ranges).toBe("12:00 AM–1:00 AM, 6:00 PM–midnight");
       expect(info?.week[3]?.ranges).toBe("–");
       // Wednesday, after the Tuesday off
       vi.setSystemTime(new Date("2027-01-06T00:30+01:00"));

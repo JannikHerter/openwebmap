@@ -180,6 +180,7 @@
   "website": "الموقع الإلكتروني",
   "phone": "الهاتف",
   "openingHours": "ساعات العمل",
+  "hoursMidnight": "منتصف الليل",
   "openNow": "مفتوح الآن",
   "openAt": "مفتوح في…",
   "openAtTime": "مفتوح {time}",

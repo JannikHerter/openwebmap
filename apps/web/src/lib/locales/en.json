@@ -172,6 +172,7 @@
   "website": "Website",
   "phone": "Phone",
   "openingHours": "Opening hours",
+  "hoursMidnight": "midnight",
   "openNow": "Open now",
   "openAt": "Open at…",
   "openAtTime": "Open {time}",
