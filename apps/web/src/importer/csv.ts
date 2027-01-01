@@ -63,7 +63,10 @@ function findTable(csv: string): Table | undefined {
   const lines = csv.split(/\r\n|\n|\r/, MAX_HEADER_LINE);
   let from = 0;
   for (const line of lines) {
-    for (const separator of [",", ";", "\t"]) {
+    // "WKT;Name" also matches as one WKT column. Try separators in header order,
+    // ignoring quoted cells and hints like "(lat, lon)". Keep single-column files.
+    const separators = line.replace(/"[^"]*"|\([^()]*\)/g, "").replace(/[^,;\t]+/g, "");
+    for (const separator of new Set(separators || ",")) {
       const header = readRows(line, separator)[0] ?? [];
       const columns: Table["columns"] = {};
       for (const [i, cell] of header.entries())

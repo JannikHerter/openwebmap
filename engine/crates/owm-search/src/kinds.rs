@@ -138,6 +138,10 @@ mod tests {
         assert!(has("airport", "aeroway=aerodrome"));
         assert!(has("krankenhaus", "healthcare=hospital"));
         assert!(has("kirche", "amenity=place_of_worship"));
+        // (not only the bus station, whose alias it is in the schema)
+        for word in ["stazione", "estación", "station"] {
+            assert!(has(&text::norm_phrase(word), "railway=station"), "{word}");
+        }
         // several kinds, one of them with the word in two spellings: each tag once
         assert!(has("cafe", "amenity=cafe") && has("cafe", "amenity=pub"));
         for (word, tags) in words() {

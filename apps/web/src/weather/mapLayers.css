@@ -11,6 +11,20 @@
   margin: 0;
 }
 
+.legend-band {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.72em;
+  color: var(--fg-muted);
+}
+
+.legend-band > :nth-child(2) {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+}
+
 .radar-loading {
   color: var(--fg-muted);
 }

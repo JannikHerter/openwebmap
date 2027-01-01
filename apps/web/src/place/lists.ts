@@ -39,8 +39,8 @@ export const listsOf = (p: Pick<SavedPlace, "list" | "moreLists">): string[] => 
   ...new Set([...(p.list ? [p.list] : []), ...(p.moreLists ?? [])]),
 ];
 
-/** The place on exactly these lists. */
-export function withLists(p: SavedPlace, lists: string[]): SavedPlace {
+/** The place (or its imported fields) on exactly these lists. */
+export function withLists<T extends Partial<SavedPlace>>(p: T, lists: string[]) {
   const { list: _list, moreLists: _more, ...rest } = p;
   const [list, ...moreLists] = [...new Set(lists)].slice(0, MAX_LISTS);
   return { ...rest, ...(list ? { list } : {}), ...(moreLists.length ? { moreLists } : {}) };
@@ -67,6 +67,9 @@ export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places:
   );
 }
 
+/** Outside Turkish, lowercasing İ leaves an extra dot above i. Keep all other accents. */
+export const withoutExtraDot = (lower: string): string => lower.replaceAll("i\u0307", "i");
+
 /**
  * The list a typed or imported name means: the one of `names` with the same words, whatever the
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
@@ -83,7 +86,7 @@ export function listFinder(names: string[]): (typed: string) => string | undefin
     if (known.has(name)) return;
     known.add(name);
     const { emoji, text } = splitEmoji(name);
-    const key = text.toLowerCase();
+    const key = withoutExtraDot(text.toLowerCase());
     const same = byText.get(key);
     if (same) same.push({ emoji, name });
     else byText.set(key, [{ emoji, name }]);
@@ -94,7 +97,9 @@ export function listFinder(names: string[]): (typed: string) => string | undefin
     if (!name || known.has(name)) return name || undefined;
     const { emoji, text } = splitEmoji(name);
     const same = text
-      ? byText.get(text.toLowerCase())?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
+      ? byText
+          .get(withoutExtraDot(text.toLowerCase()))
+          ?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
       : undefined;
     if (!same) add(name);
     return same?.name ?? name;
@@ -190,11 +195,19 @@ export function withUndone(
 ): SavedPlace[] {
   const kept = new Map(after.map((p) => [p.id, p]));
   const next = new Map(now.map((p) => [p.id, p]));
+  // Saved again from a link instead of search ("w1" for "W1"). Only a new id can be
+  // a re-save: if both spellings existed before, Undo must bring back the missing one.
+  const was = new Set(before.map((p) => p.id));
+  const osmKey = ({ type, id }: NonNullable<SavedPlace["osm"]>) => `${type}/${id}`;
+  const added = new Map<string, SavedPlace>();
+  for (const p of now) {
+    if (p.osm && !was.has(p.id)) added.set(osmKey(p.osm), p);
+  }
   const labels = new Set(now.flatMap((p) => p.label ?? []));
   const removed: Array<{ at: number; place: SavedPlace }> = [];
   for (const [at, p] of before.entries()) {
-    const current = next.get(p.id);
     const changed = kept.get(p.id);
+    const current = next.get(p.id) ?? (!changed && p.osm ? added.get(osmKey(p.osm)) : undefined);
     if (changed) {
       if (current && changed !== p) {
         const lists = undoLists(listsOf(current), listsOf(p), listsOf(changed));
@@ -206,10 +219,11 @@ export function withUndone(
     const old = label && labels.has(label) ? rest : p;
     if (!current) removed.push({ at, place: old });
     else {
+      if (current.id !== p.id && p.osm) added.delete(osmKey(p.osm));
       const { label: _label, ownLabel: _own, ...unlabelled }: SavedPlace = old;
       const lists = listsOf(current);
       const both = { ...(current.label || current.ownLabel ? unlabelled : old), ...current };
-      next.set(p.id, withLists(both, lists.length ? lists : listsOf(p)));
+      next.set(current.id, withLists(both, lists.length ? lists : listsOf(p)));
     }
   }
   const places = [...next.values()];

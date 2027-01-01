@@ -22,6 +22,7 @@ import { FORECAST_SOURCES, ForecastSource, SKY, temp } from "../weather/Forecast
 import {
   fetchWarnings,
   showOriginal,
+  WARNINGS_REFRESH_MS,
   WarningCredits,
   WarningIssuer,
   WarningNotes,
@@ -63,11 +64,6 @@ const TRAFFIC_REFRESH_MS = 120_000;
  * (max-age 900): a shorter interval would get the same answer.
  */
 const FORECAST_REFRESH_MS = 900_000;
-/**
- * Warnings issued or ended meanwhile: the places service polls DWD every 5 minutes, MeteoAlarm
- * every 4, whose warnings may reach the user ten minutes late at most (its terms).
- */
-const WARNINGS_REFRESH_MS = 240_000;
 
 /** Counts up every `ms` while the page is visible, and when it is shown again. */
 function useRefresh(ms: number): number {

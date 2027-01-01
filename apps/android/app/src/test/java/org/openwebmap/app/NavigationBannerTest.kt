@@ -384,6 +384,20 @@ class NavigationBannerTest {
         assertEquals(0, shown("navEventCard"))
     }
 
+    private fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
+
+    @Test
+    fun losingGpsHidesTheLastSpeedUntilANewPositionArrives() {
+        show()
+        speed("36").assertIsDisplayed()
+        for (problem in GpsProblem.entries) {
+            state = driving.copy(gps = problem)
+            compose.onNodeWithTag("navSpeed").assertDoesNotExist()
+        }
+        state = driving.copy(fix = driving.fix!!.copy(speedMps = 0.0))
+        speed("0").assertIsDisplayed()
+    }
+
     @Test
     fun theSpeedLimitAndTheSpeedAreInTheUnitOfTheSignsAtTheRoad() {
         state = driving.copy(
@@ -392,7 +406,6 @@ class NavigationBannerTest {
             speedLimit = SpeedLimit(known = true, kph = 48),
         )
         show()
-        fun speed(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(hasTestTag("navSpeed")))
         compose.onNodeWithContentDescription("Speed limit 30 mph").assertIsDisplayed()
         speed("mph").assertIsDisplayed()
         speed("49").assertDoesNotExist()

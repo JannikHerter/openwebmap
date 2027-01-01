@@ -40,6 +40,8 @@ const sha = (path: string) => createHash("sha256").update(readFileSync(path)).di
 // the helpers of the script, for the tests' own Python
 const LOAD = `
 import importlib.util, sys
+# Creating __pycache__ changes scripts/data while pnpm check records other tests.
+sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("ov", ${JSON.stringify(SCRIPT)})
 ov = importlib.util.module_from_spec(spec); spec.loader.exec_module(ov)
 `;

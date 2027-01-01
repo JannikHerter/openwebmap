@@ -12,7 +12,9 @@ import java.time.ZoneId
 class NearbyHoursTest {
     @Test
     fun sundayAtThreeUsesThePlacesClockAndNeedsKnownOpeningHours() {
-        val at = NearbyHours.At(LocalDate.of(2026, 7, 5), 3, ZoneId.of("Europe/Berlin")).at()
+        val now = Instant.parse("2026-07-04T20:00:00Z").toEpochMilli()
+        assertEquals(now, NearbyHours.Now.at(now))
+        val at = NearbyHours.At(LocalDate.of(2026, 7, 5), 3, ZoneId.of("Europe/Berlin")).at(now)
         assertEquals(Instant.parse("2026-07-05T01:00:00Z").toEpochMilli(), at)
         val place = Place("1", "Cafe", LngLat(11.57549, 48.13715))
         fun matches(hours: String) = place.copy(tags = mapOf("opening_hours" to hours)).isOpenAt(at)
