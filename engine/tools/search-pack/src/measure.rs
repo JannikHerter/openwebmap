@@ -293,11 +293,14 @@ impl Query {
         let mut out = vec![format!("/api?q={q}&limit=8&lang={lang}&{near}")];
         if n >= 3 {
             let round = |k: &str| self.get(k).parse::<f64>().unwrap_or(0.0);
-            out.push(format!(
-                "/api?q={q}&limit=5&lang={lang}&lon={:.1}&lat={:.1}&zoom=4",
-                round("lon"),
-                round("lat")
-            ));
+            out.push(match std::env::var_os("EXACT") {
+                None => format!(
+                    "/api?q={q}&limit=5&lang={lang}&lon={:.1}&lat={:.1}&zoom=4",
+                    round("lon"),
+                    round("lat")
+                ),
+                _ => format!("/api?q={q}&limit=5&lang={lang}&lon={}&lat={}&zoom=4", self.get("lon"), self.get("lat")),
+            });
             out.push(format!("/api?q={q}&limit=8&lang=default&{near}"));
         }
         if n >= 5 {

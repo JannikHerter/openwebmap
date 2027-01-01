@@ -5,7 +5,7 @@ env: { CARGO_TERM_COLOR: never, GH_TOKEN: "${{ github.token }}", PACK_RUN: "5314
 jobs:
   slots:
     uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
-    with: { jobs: 2, minutes: 40 }
+    with: { jobs: 1, minutes: 40 }
   # the lost ones, and what typing costs: this code next to the one below it
   cost:
     needs: slots
@@ -23,37 +23,17 @@ jobs:
           for i in 0 1 2 3; do gh run download "$PACK_RUN" -n "europe-$i" -D "p$i" & done
           wait; test -x sp
           for i in 0 1 2 3; do cat "p$i/part.$i" >> europe.pack; rm "p$i/part.$i"; done; [ "$(stat -c %s europe.pack)" = 14390271851 ]; df -h . | tail -1
-      - name: What each limit costs
+      - name: What some limits save, and what they lose
         run: |
           set -euo pipefail
-          export NO_DETAILS=1
-          cat trial/set-names.jsonl trial/set-near.jsonl trial/set-far.jsonl > all.jsonl
-          LETTERS=1 ./sp typing --pack europe.pack --queries all.jsonl --every 1 > typing-default.txt 2> letters.tsv
-          one() { ./sp typing --pack europe.pack --queries all.jsonl --every 1 "$@" > "typing$(echo "$*" | tr ' ' '_').txt"; }
+          gh run download 53170594903 -n questions -D q
+          cat trial/set-names.jsonl trial/set-near.jsonl trial/set-far.jsonl > all.jsonl; node trial/ask.mjs q/questions.ndjson > ask.ndjson; wc -l ask.ndjson
+          one() { n="$(echo "$*" | tr -d '-' | tr ' ' '_')"
+            NO_DETAILS=1 EXACT=1 ./sp typing --pack europe.pack --queries all.jsonl --every 1 "$@" > "typing-$n.txt"
+            ./sp answer --pack europe.pack "$@" < ask.ndjson > "a-$n.ndjson"; }
           export -f one
-          printf '%s\n' "--meant-bytes 120000" "--meant-bytes 60000" "--meant 6" "--meant-areas 4" "--typo-areas 1" "--typo-places 24000" "--typing-areas 3" "--named-areas 8" "--towns 1" \
-            "--buckets 2" "--buckets 1" "--near-areas 6" "--near-places 24000" "--together 12000" "--together 48000" "--alone 16000" "--parts 1" "--streets 16" "--like 1" | xargs -P 4 -I{} bash -c 'one {}'
-          node trial/sweep.mjs typing-*.txt; sort -rn letters.tsv | head -40 | cut -c1-400
+          printf '%s\n' "--like 3" "--named-areas 8" "--named-areas 4" "--towns 1" "--towns 1 --named-areas 8" "--towns 1 --named-areas 8 --typing-areas 3 --parts 1" "--near-places 24000" "--buckets 2 --towns 1 --named-areas 8" | xargs -P 4 -I{} bash -c 'one {}'
+          node trial/sweep.mjs typing-*.txt; node trial/quality.mjs q/questions.ndjson a-like_3.ndjson $(ls a-*.ndjson | grep -v a-like_3)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        with: { name: cost, path: "typing*.txt\nletters.tsv" }
-  # questions with their right answers, for trials without a server
-  questions:
-    needs: slots
-    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[1] }}", queue: max }
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: |
-          set -euo pipefail
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /opt/ghc
-          mkdir -p data
-          (cd apps/geocoder && cargo build -q --release --locked && cp target/release/geocoder ../../gc) &
-          (for i in 0 1 2 3 4 5; do curl -sfL --retry 5 "https://github.com/JannikHerter/openwebmap/releases/download/data-europe51-search-20261229/search.tar.zst.00$i"; done | zstd -dc --long=31 | tar -x -C data) &
-          wait; test -x gc
-          ./gc serve --index "$(dirname "$(find data -name docs.bin | head -1)")" --listen 127.0.0.1:2331 --workers 4 2> server.log &
-          scripts/dev/wait-http.sh http://127.0.0.1:2331/status --timeout 300
-          time node trial/europe.mjs http://127.0.0.1:2331 questions 2500; kill %1 || true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: questions, path: questions.ndjson }
+        with: { name: cost, path: "typing*.txt\na-*.ndjson" }
