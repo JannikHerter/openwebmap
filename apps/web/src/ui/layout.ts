@@ -75,7 +75,7 @@ export function underPanel({ x, y }: { x: number; y: number }): boolean {
  * so it is right whatever size the sheet currently has.
  * For fitBounds and cameraForBounds: `fitPadding`.
  */
-export function mapPadding(extra = 40, trip = false): PaddingOptions {
+export function mapPadding(extra = 40, trip = false): Required<PaddingOptions> {
   const rect = panelRect();
   const vh = window.innerHeight;
   // The draggable start marker needs its radius and a gap above the scale.
@@ -121,6 +121,13 @@ export function mapPadding(extra = 40, trip = false): PaddingOptions {
     const minTop = Math.max(PIN_TOP + safeAreaTop(), chipsBottom + 16);
     gap = Math.max(gap, Math.min(rect.top - credit.top + 12, sheetTop - minTop - START_SIZE));
     top = Math.max(minTop, sheetTop - gap - height);
+  }
+  // The key buttons and the pin above its coordinate share the usual 80 px. Allow
+  // for a notch up front so switching on a layer leaves the trip in place. If the
+  // imagery credit needs that space, claim it only for actual keys, open or folded.
+  if (trip && (!credit?.height || document.querySelector(".layer-stack [aria-expanded]"))) {
+    const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
+    top = Math.max(top, Math.min(rowBottom + 40, sheetTop - gap - START_SIZE));
   }
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
@@ -202,10 +209,10 @@ export function fitTrip(
   { margin, ...options }: { duration: number; margin?: number; maxZoom?: number },
 ) {
   const padding = mapPadding(margin, true);
-  padding.top = Math.max(padding.top ?? 0, PIN_TOP);
+  padding.top = Math.max(padding.top, PIN_TOP);
   if (Object.values(map.getPadding()).some(Boolean))
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-  map.fitBounds(bounds, { ...options, padding }, { tripBottom: padding.bottom });
+  map.fitBounds(bounds, { ...options, padding }, { tripPadding: padding });
 }
 
 /** The status bar's height on a phone with a notch (the page uses viewport-fit=cover). */
@@ -223,14 +230,19 @@ function safeAreaTop(): number {
 // The four map overlays share the same sheet and attribution. Measure them once per
 // change and retire the observers when their last subscriber leaves.
 const sheetListeners = new Set<() => void>();
-const creditListeners = new Set<() => void>();
+const tripListeners = new Set<(edge: "top" | "bottom") => void>();
 let stopObserving: (() => void) | undefined;
+
+/** A button may need the top margin even after the satellite note has gone. */
+export function legendMounted(button: HTMLButtonElement | null) {
+  if (button) for (const listener of tripListeners) listener("top");
+}
 
 /** The satellite note appears after a lookup and may wrap differently after a move. */
 export function observeImageryCredit(el: HTMLDivElement | null) {
   if (!el) return;
   const resize = new ResizeObserver(() => {
-    if (isMobile()) for (const listener of creditListeners) listener();
+    for (const listener of tripListeners) listener("bottom");
   });
   resize.observe(el);
   return () => resize.disconnect();
@@ -297,23 +309,23 @@ export function useTripRefit(
   }, [fit, bounds]);
   useSheetHeight(onSheetChange);
 
-  // Listen before the route's first fit. Only a taller note can correct that fit:
-  // zooming out can itself change publishers, and a pan or zoom belongs to the user.
+  // Only check the edge that changed. A shorter note frees space at the top, but
+  // refitting for that alone could change publishers again. A pan cancels either check.
   useLayoutEffect(() => {
     if (!map || view !== "directions") return;
-    let bottom: number | undefined;
-    const moved = (e: { type: string; tripBottom?: number }) => {
-      bottom = e.tripBottom;
+    let last: Required<PaddingOptions> | undefined;
+    const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
+      last = e.tripPadding;
     };
-    const onCredit = () => {
-      if (bottom === undefined || !bounds.current || questionOpen()) return;
-      if ((mapPadding(undefined, true).bottom ?? 0) > bottom) fit(300);
+    const onOverlay = (edge: "top" | "bottom") => {
+      if (!last || !bounds.current || !isMobile() || questionOpen()) return;
+      if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
     };
     map.on("movestart", moved);
-    creditListeners.add(onCredit);
+    tripListeners.add(onOverlay);
     return () => {
       map.off("movestart", moved);
-      creditListeners.delete(onCredit);
+      tripListeners.delete(onOverlay);
     };
   }, [map, view, bounds, fit]);
 }
@@ -342,12 +354,12 @@ function observeSheet() {
       root.style.setProperty("--below-panel", `${below}px`);
       // The scale and the aerial photo publishers share the row above the credits.
       root.style.setProperty("--imagery-h", `${observedImagery?.offsetHeight ?? 0}px`);
-      // Let the map be dragged through the credit unless the list itself needs scrolling.
-      observedImagery?.classList.toggle(
-        "scrollable",
-        observedImagery.scrollHeight > observedImagery.clientHeight,
-      );
     }
+    // Let the map be dragged through the credit unless the list itself needs scrolling.
+    observedImagery?.classList.toggle(
+      "scrollable",
+      observedImagery.scrollHeight > observedImagery.clientHeight,
+    );
     const attribution = attributionHeight();
     root.style.setProperty("--attrib-h", `${attribution}px`);
     // Room for the map buttons between the search bar (and chips) and the sheet. On a short
@@ -360,6 +372,8 @@ function observeSheet() {
       document.querySelector(".search-bar")?.getBoundingClientRect().bottom ?? 0,
       document.querySelector(".search-chips")?.getBoundingClientRect().bottom ?? 0,
     );
+    // The floor picker and the legends beside it share this space with the map buttons.
+    root.style.setProperty("--map-top", `${Math.ceil(top)}px`);
     const room = vh - sheet - attribution - CONTROLS_BOTTOM_GAP - top - 8;
     root.classList.toggle("controls-tight", mobile && room < CONTROLS_FULL_PX);
     root.classList.toggle("controls-min", mobile && room < CONTROLS_TIGHT_PX);

@@ -76,6 +76,7 @@ import org.openwebmap.app.core.api.withFacilities
 import org.openwebmap.app.core.api.SuggestionKey
 import org.openwebmap.app.core.api.PhoneSuggestions
 import org.openwebmap.app.core.api.Departure
+import org.openwebmap.app.core.api.DepartureEstimate
 import org.openwebmap.app.core.api.BoardAnswer
 import org.openwebmap.app.core.api.BoardQuery
 import org.openwebmap.app.core.api.TripStops
@@ -3847,7 +3848,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun roundTrip(km: Int, stopName: String) {
         val start = startPlace() ?: return
         loopBearing = (loopBearing + 137) % 360
-        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing).map { pin(it, stopName) }
+        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing, prefs.value.mode).map { pin(it, stopName) }
         _ui.update { it.copy(from = start, via = stops, to = start, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
         loadRoutes()
     }
@@ -5274,13 +5275,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** One request at a time for the same trip. Give Steps each answer before asking for the next. */
     suspend fun laterDepartures(
-        server: String, options: RouteOptions, departures: List<Long>, nearby: List<Int>, onTime: (Long, Double?) -> Unit,
+        server: String, options: RouteOptions, departures: List<Long>, nearby: List<Int>, onEstimate: (Long, DepartureEstimate) -> Unit,
     ) {
         val points = tripPoints()
         val waitsS = staysS(_ui.value.visits(prefs.value))
         for (at in departures) {
-            val seconds = c.computeForServer(server) { c.router.departureDuration(points, options, at, nearby, waitsS) }
-            onTime(at, seconds)
+            val estimate = c.computeForServer(server) { c.router.departureDuration(points, options, at, nearby, waitsS) }
+            onEstimate(at, estimate)
         }
     }
 

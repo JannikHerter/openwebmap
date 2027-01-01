@@ -176,6 +176,61 @@ test("truck routing waits for valid dimensions and shares the exact decimals", a
   expect(await askedAs(app, "truck")).toContainEqual(size(3.05, 18.25));
 });
 
+test("a wheelchair walk can reach the station beside an escalator and says where to check the entrance", async () => {
+  const app = await openApp(
+    "/?simulate=1&dir=13.41,52.52;13.37,52.525&names=Square|Station&mode=pedestrian&wc=1",
+    {
+      routes: straightRoutes((body) => {
+        const stops = stopsOf(body);
+        if (body.costing !== "pedestrian" || body.directions_type === "none")
+          return { trip: straightTrip(stops) };
+        const nearby = body.locations[1].radius;
+        if (body.exclude_locations && !nearby) return noPath();
+        return {
+          trip: straightTrip(stops, {
+            lines: [
+              [
+                [13.41, 52.52],
+                [13.3701, 52.525],
+                [13.37, nearby ? 52.52496 : 52.52497],
+              ],
+            ],
+            turns: [
+              {
+                type: nearby ? 39 : 41,
+                instruction: nearby ? "Take the elevator." : "Take the escalator.",
+                begin_shape_index: 1,
+                end_shape_index: 2,
+              },
+            ],
+          }),
+        };
+      }),
+    },
+  );
+  await planned(app);
+  screen.getByText(/Check the entrance and floor at Station/);
+  screen.getByText(/^Kerbs, width and slope aren't checked/);
+  expect(screen.queryByText(/^No step-free way found/)).toBeNull();
+  const requests = (await askedRouter(app)).filter((b) => b.costing === "pedestrian");
+  const first = requests.find((b) => b.alternates);
+  const detours = requests.filter((b) => b.exclude_locations);
+  expect(detours).toHaveLength(2);
+  const [excluded, retry] = detours;
+  expect(excluded.locations).toEqual(first.locations);
+  expect(retry.locations).toEqual([first.locations[0], { ...first.locations[1], radius: 5 }]);
+  expect(retry.exclude_locations).toEqual([{ lon: 13.3701, lat: 52.525 }]);
+  expect(retry.exclude_locations).toEqual(excluded.exclude_locations);
+  expect(retry.costing_options.pedestrian).toMatchObject({
+    type: "wheelchair",
+    elevator_penalty: 0,
+  });
+  await click(button("Start"));
+  await waitFor(() =>
+    expect(app.$(".navigation")?.textContent).toContain("Check the entrance and floor at Station"),
+  );
+});
+
 test("a wheelchair walk from a hike's link can still be switched off", async () => {
   const app = await openApp(`${TRIP}&mode=pedestrian&walk=hike&wc=1`, { routes });
   await openOptions(app);

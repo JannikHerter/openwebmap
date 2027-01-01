@@ -612,7 +612,7 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
 test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
   const app = await openPlan((plan) => {
     Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
-  });
+  }, `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`);
   expect(app.pressed()).toEqual([false, false, true]);
   expect(app.row(2).textContent).toContain("Recommended");
   expect(app.asked(PLAN).some((url) => url.searchParams.has("missedChanges"))).toBe(true);

@@ -416,6 +416,7 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="tripStartPast">The suggested start time has passed.</string>
     <string name="onCallBooking">On-call service · Usually needs advance booking</string>
     <string name="checkBooking">Check with the operator whether advance booking is needed</string>
     <string name="riskyChange">Short change in %1$s (%2$s): miss it and you arrive %3$s later.</string>
@@ -666,6 +667,7 @@
     <string name="routeShortHike">The way there may be harder than your hiking limit allows.</string>
     <string name="hikeDifficultyParts">Difficulty (SAC scale)</string>
     <string name="wheelchairSteps">No step-free way found: this route has steps or an escalator.</string>
+    <string name="wheelchairNearbyPath">Check the entrance and floor at %1$s. The route uses a nearby path to avoid steps.</string>
     <string name="wheelchairUnchecked">Kerbs, width and slope aren\'t checked: parts of this way may not be passable in a wheelchair.</string>
     <string name="wheelchairStepsShort">This route has steps or an escalator</string>
     <string name="wheelchairUncheckedShort">Kerbs, width and slope not checked</string>

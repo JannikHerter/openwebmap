@@ -153,6 +153,7 @@ internal data class VTrip(
     val legs: List<VLeg> = emptyList(),
     val summary: VSummary = VSummary(),
     @kotlinx.serialization.Transient val speedIncomplete: Boolean = false,
+    @Transient val wheelchairEnds: List<Int> = emptyList(),
 )
 
 @Serializable
@@ -384,6 +385,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
         timeS = trip.summary.time,
         legTimesS = if (id == "track") listOf(trip.summary.time) else trip.legs.map { leg -> leg.summary?.time?.takeIf { it.isFinite() && it > 0 } },
         speedIncomplete = trip.speedIncomplete,
+        wheelchairEnds = trip.wheelchairEnds,
         hasToll = trip.summary.has_toll,
         hasHighway = trip.summary.has_highway,
         hasFerry = trip.summary.has_ferry,
@@ -451,19 +453,24 @@ fun climb(heights: List<Double>, thresholdM: Double = 3.0): Pair<Int, Int> {
 }
 
 internal fun toElevation(trip: VTrip): ElevationProfile? {
+    val total = trip.summary.length * 1000
+    if (total <= 0) return null
     val distances = ArrayList<Double>()
     val heights = ArrayList<Double>()
     var offset = 0.0
-    for (leg in trip.legs) {
+    for ((index, leg) in trip.legs.withIndex()) {
         val interval = leg.elevation_interval ?: ELEVATION_INTERVAL_M
         val samples = leg.elevation
         // -500 (or less) = no elevation data for that point
         if (samples.isNullOrEmpty() || samples.any { !(it > -400) }) return null
+        // The last sample is at the stop, often less than a full interval away. The trip
+        // total and the individual leg lengths can round separately.
+        val end = if (index == trip.legs.lastIndex) total else minOf(total, offset + (leg.summary?.length ?: 0.0) * 1000)
         samples.forEachIndexed { i, h ->
-            distances += offset + i * interval
+            distances += if (i == samples.lastIndex) end else minOf(end, offset + i * interval)
             heights += h
         }
-        offset += (leg.summary?.length ?: 0.0) * 1000
+        offset = end
     }
     if (heights.size < 2) return null
     // spikes (a bridge over a valley reads as the valley floor) and noise on flat land would
@@ -921,6 +928,30 @@ private fun backgroundSearch(mode: TravelMode, waypoints: List<LngLat>): Backgro
 /** Valhalla maneuver types a wheelchair can't take (elevators, type 39, are fine): steps, escalator. */
 private val STEPS = setOf(40, 41)
 
+/** Only a path right beside the steps. A car's 150 m search could pick a different entrance. */
+private const val STEP_SEARCH_M = 5
+
+/** Radius only adds candidates. Check where each leg really went before dropping the warning. */
+private fun VTrip.reachesSameStops(previous: VTrip, waypoints: List<LngLat>, ends: List<Int>): Boolean {
+    fun same(i: Int, before: LngLat?, after: LngLat?): Boolean {
+        if (before == null || after == null) return false
+        if (i !in ends) return before == after
+        return distanceM(before, after) <= STEP_SEARCH_M && distanceM(waypoints[i], after) <= STEP_SEARCH_M
+    }
+    if (legs.size != waypoints.lastIndex || legs.size != previous.legs.size || tripHasSteps(this)) return false
+    if (summary.length <= 0 || summary.time <= 0) return false
+    return legs.indices.all { i ->
+        val leg = legs[i]
+        val points = leg.points
+        val before = previous.legs[i].points
+        val arrival = leg.maneuvers.lastOrNull()
+        points.size >= 2 && leg.maneuvers.firstOrNull()?.begin_shape_index == 0 &&
+            leg.maneuvers.all { it.type > 0 && it.instruction.isNotEmpty() } &&
+            arrival != null && arrival.type in 4..6 && arrival.begin_shape_index == points.lastIndex &&
+            same(i, before.firstOrNull(), points.first()) && same(i + 1, before.lastOrNull(), points.last())
+    }
+}
+
 /** Valhalla's limit on `exclude_locations` as the web app keeps it. */
 private const val MAX_EXCLUDED = 20
 
@@ -943,6 +974,13 @@ private fun VTrip.plannedLegs(planned: PlannedTime, visits: List<Visit?>): List<
 fun RouteOptions.canCompareDepartures(): Boolean = !avoidPlanned && routeSpeed(TravelMode.CAR) == null
 
 internal fun laterDepartureTimes(fromMs: Long): List<Long> = listOf(30, 60, 120).map { fromMs + it * 60_000L }
+
+/** Only a failed lookup is worth asking for again. */
+sealed interface DepartureEstimate {
+    data class Duration(val seconds: Double) : DepartureEstimate
+    data object Unavailable : DepartureEstimate
+    data object Failed : DepartureEstimate
+}
 
 /**
  * Valhalla reads `date_time` as local time without a zone: at the start for a departure, at the
@@ -1096,6 +1134,8 @@ class Router(
         elevation: Boolean = false,
         /** The stops (their indexes) to put on a road nearby (`NEARBY_M`). */
         nearby: List<Int> = emptyList(),
+        /** A path right beside the steps at these ends ([withoutSteps]). */
+        wheelchairEnds: List<Int> = emptyList(),
         /** Live closures don't stop the route (it still keeps the jams). */
         throughClosures: Boolean = false,
         /** Only walks with at most this many stretches of busy road (`busyRoads`). */
@@ -1143,6 +1183,7 @@ class Router(
                             // drive (Valhalla: within an hour)
                             if (mode == TravelMode.CAR && timed) waitsS.getOrNull(i)?.takeIf { it > 0 }?.let { put("waiting", it) }
                             stopSearch(i in nearby, passing(i))
+                            if (i in wheelchairEnds) put("radius", STEP_SEARCH_M)
                         },
                     )
                 }
@@ -1527,19 +1568,39 @@ class Router(
     private suspend fun withoutSteps(first: VResponse, waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, underway: Boolean = false): VResponse {
         var best = first
         val avoided = ArrayList<ExcludedSpot>()
+        suspend fun ask(ends: List<Int> = emptyList()) = request(
+            waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true, underway = underway,
+            wheelchairEnds = ends, weights = if (ends.isEmpty()) emptyMap() else mapOf("elevator_penalty" to 0.0),
+        )
         repeat(3) {
-            val spots = best.trip?.legs.orEmpty().flatMap { leg ->
+            val trip = best.trip ?: return best
+            val spots = trip.legs.flatMap { leg ->
                 leg.maneuvers.filter { it.type in STEPS }.mapNotNull { leg.points.getOrNull(it.begin_shape_index) }
             }
             if (spots.isEmpty() || avoided.size + spots.size > MAX_EXCLUDED) return best
             avoided += spots.map { ExcludedSpot(it.lon, it.lat) }
             val next = try {
-                // the route shown instead: with its heights
-                request(waypoints, mode, options, live = true, alternates = 0, exclude = avoided, elevation = true, underway = underway)
-            } catch (_: RoutingException) {
-                null
+                ask()
+            } catch (e: RoutingException) {
+                // Excluding the very way the pin snapped to can leave no path. Once, let the
+                // same pin find a path beside it, without penalising lifts over escalators.
+                if (!e.noRoute) return best
+                val ends = buildList {
+                    val start = trip.legs.first()
+                    val end = trip.legs.last()
+                    if (start.points.isNotEmpty() && start.maneuvers.any { it.type in STEPS && it.begin_shape_index == 0 } &&
+                        distanceM(start.points.first(), waypoints.first()) <= STEP_SEARCH_M
+                    ) add(0)
+                    if (end.points.isNotEmpty() && end.maneuvers.any { it.type in STEPS && it.end_shape_index == end.points.lastIndex } &&
+                        distanceM(end.points.last(), waypoints.last()) <= STEP_SEARCH_M
+                    ) add(waypoints.lastIndex)
+                }
+                if (ends.isEmpty()) return best
+                val nearby = routeDetail(best.local) { ask(ends) } ?: return best
+                val detour = nearby.trip?.takeIf { it.reachesSameStops(trip, waypoints, ends) } ?: return best
+                return nearby.copy(trip = detour.copy(wheelchairEnds = ends))
             }
-            if (next?.trip == null) return best
+            if (next.trip == null) return best
             best = next
         }
         return best
@@ -1915,20 +1976,26 @@ class Router(
     }
 
     /**
-     * One summary for Steps. A missing time leaves a gap in the comparison.
+     * One summary for Steps. Keep the router's answer even when it found no route.
      * `nearby`: the selected route's stops on a road nearby, the later trips' too. `waitsS`: the
      * seconds at its stops, not part of the times.
      */
     suspend fun departureDuration(
         waypoints: List<LngLat>, options: RouteOptions, atMs: Long, nearby: List<Int> = emptyList(), waitsS: List<Int> = emptyList(),
-    ): Double? {
+    ): DepartureEstimate {
         require(options.canCompareDepartures())
         return routeDetail {
-            request(
-                waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
-                planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
-            ).takeUnless { it.local }?.trip?.summary?.time
-        }
+            try {
+                val route = request(
+                    waypoints, TravelMode.CAR, options, live = false, alternates = 0, purpose = Purpose.DEPARTURE,
+                    planned = PlannedTime(atMs), nearby = nearby, waitsS = waitsS,
+                )
+                route.takeUnless { it.local }?.trip?.summary?.time?.let { DepartureEstimate.Duration(it) }
+            } catch (e: RoutingException) {
+                if (!e.noRoute && !e.tooFar) throw e
+                DepartureEstimate.Unavailable
+            }
+        } ?: DepartureEstimate.Failed
     }
 
     /**
@@ -2024,9 +2091,8 @@ class Router(
         val mode = best.mode
         if (mode == TravelMode.BIKE && lineLength(waypoints) > FAR_RIDE_M) return@coroutineScope
         val wheelchair = mode == TravelMode.WALK && options.wheelchair
-        // wheelchair: steps the best route couldn't go round (withoutSteps tried); a probe that
-        // doesn't avoid them won't either
-        if (wheelchair && hasSteps(best)) return@coroutineScope
+        // A probe that snaps back to the same steps won't avoid them either.
+        if (wheelchair && (hasSteps(best) || best.wheelchairEnds.isNotEmpty())) return@coroutineScope
         val costing = costingFor(mode, options)
         // the spots, and bike and walking trips weighed another way too
         val asks = exclusionSpots(best, mode = mode).map { listOf(it) to emptyMap<String, Double>() } +

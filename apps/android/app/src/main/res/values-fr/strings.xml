@@ -402,6 +402,7 @@
     <string name="startSimulated">Démarrer (simulé)</string>
     <string name="stayOn">Restez à bord</string>
     <string name="recommendedConnection">Recommandé</string>
+    <string name="tripStartPast">L’heure de départ proposée est passée.</string>
     <string name="onCallBooking">Transport à la demande · Réservation généralement nécessaire</string>
     <string name="checkBooking">Vérifiez auprès du transporteur si vous devez réserver à l’avance</string>
     <string name="riskyChange">Correspondance courte à %1$s (%2$s) : si vous la manquez, vous arrivez %3$s plus tard.</string>
@@ -652,6 +653,7 @@
     <string name="routeShortHike">Le chemin est peut-être plus difficile que votre limite ne le permet.</string>
     <string name="hikeDifficultyParts">Difficulté (échelle CAS)</string>
     <string name="wheelchairSteps">Aucun chemin sans marches trouvé : cet itinéraire comporte des marches ou un escalator.</string>
+    <string name="wheelchairNearbyPath">Vérifiez l’entrée et l’étage à %1$s. L’itinéraire passe par un chemin tout proche pour éviter les marches.</string>
     <string name="wheelchairUnchecked">Les bordures de trottoir, la largeur et la pente ne sont pas vérifiées : certaines parties de cet itinéraire peuvent être impraticables en fauteuil roulant.</string>
     <string name="wheelchairStepsShort">Cet itinéraire comporte des marches ou un escalator</string>
     <string name="wheelchairUncheckedShort">Bordures, largeur, pente non vérifiées</string>

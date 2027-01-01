@@ -198,6 +198,40 @@ test("a kind and a line are asked for: the board then reaches further than the m
   expect(chips()).toHaveLength(5);
 });
 
+test("a bus and tram with the same number are labelled by kind only when offered together", async () => {
+  const { query, texts } = await openStation((url) => {
+    const board = answer(url);
+    // The later bus only appears when asking for buses.
+    if (url.searchParams.get("mode")?.includes("BUS")) {
+      for (const row of board.stopTimes) {
+        if ("displayName" in row && row.displayName === "132") row.displayName = "16";
+      }
+    }
+    return board;
+  });
+  const picker = screen.getByLabelText<HTMLSelectElement>("Line");
+  await click(button("Bus"));
+  await waitFor(() =>
+    expect(texts(".departures option")).toEqual(["All lines", "16", "132", "133"]),
+  );
+  await click(button("Bus"));
+  expect(texts(".departures option")).toEqual([
+    "All lines",
+    "ICE",
+    "S 6",
+    "Tram 16",
+    "Bus 16",
+    "132",
+    "133",
+  ]);
+  await change(picker, "Bus 16");
+  expect(query().mode).toContain("BUS");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Bus 16");
+  await change(picker, "Tram 16");
+  expect(query().mode).toBe("TRAM");
+  expect(picker.options[picker.selectedIndex]?.text).toBe("Tram 16");
+});
+
 test("arrivals say where they come from, and open the stops before this one", async () => {
   const [first] = answer(new URL(`http://x${BOARD}?n=1&time=${NOW}`)).stopTimes;
   const at = (name: string, time: string) => ({

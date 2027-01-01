@@ -110,11 +110,16 @@ Tbilisi and Athens and places on them, simplified, and one of Malta for its abbr
 
 `offline/sights-and-stops.search.sqlite` is made the same way from `offline/sights-and-stops.jsonl` (the same file
 as `apps/geocoder/testdata/sights-and-stops.jsonl` of the geocoder's test `a_sight_before_its_stops_in_the_town_typed`:
-a sight, its stops, and made-up shops and streets in Berlin; box 13,52,14,53).
+a sight, its stops, and made-up shops and streets in Berlin, plus sights and distant places with
+similar names for `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`; box 4,47,22,54).
 
 `offline/towns-and-areas.search.sqlite` is made the same way from `offline/towns-and-areas.jsonl` (the same file as
 `apps/geocoder/testdata/towns-and-areas.jsonl` of the geocoder's test `a_town_before_the_province_of_its_name`:
 towns and the provinces and regions of their names, simplified, and Malta's island, some extents and numbers made up; box 9,35,36,46).
+
+`offline/sight-town.search.sqlite` is made the same way from `apps/geocoder/testdata/sight-town.jsonl`
+for `a_sight_named_with_its_town`. It includes simplified names of sights and made-up namesakes
+in the same town and county. Use `--bbox 3,49,14,53 --region sight-town`.
 
 `offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
 and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same

@@ -67,6 +67,9 @@ export function groupByList(saved: SavedPlace[]): Array<{ list?: string; places:
   );
 }
 
+/** Outside Turkish, lowercasing İ leaves an extra dot above i. Keep all other accents. */
+export const withoutExtraDot = (lower: string): string => lower.replaceAll("i\u0307", "i");
+
 /**
  * The list a typed or imported name means: the one of `names` with the same words, whatever the
  * case ("holiday" is "🏖️ Holiday", but "🎿 Holiday" is another list), else a new one of that name.
@@ -83,7 +86,7 @@ export function listFinder(names: string[]): (typed: string) => string | undefin
     if (known.has(name)) return;
     known.add(name);
     const { emoji, text } = splitEmoji(name);
-    const key = text.toLowerCase();
+    const key = withoutExtraDot(text.toLowerCase());
     const same = byText.get(key);
     if (same) same.push({ emoji, name });
     else byText.set(key, [{ emoji, name }]);
@@ -94,7 +97,9 @@ export function listFinder(names: string[]): (typed: string) => string | undefin
     if (!name || known.has(name)) return name || undefined;
     const { emoji, text } = splitEmoji(name);
     const same = text
-      ? byText.get(text.toLowerCase())?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
+      ? byText
+          .get(withoutExtraDot(text.toLowerCase()))
+          ?.find((n) => !emoji || !n.emoji || emoji === n.emoji)
       : undefined;
     if (!same) add(name);
     return same?.name ?? name;
