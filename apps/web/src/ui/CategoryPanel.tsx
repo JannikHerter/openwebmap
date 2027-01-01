@@ -636,6 +636,7 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    measure,
     options: routeOptions,
   } = useAppState();
   // a list of a kind of place that only the search knows: also after a reload or Back
@@ -1343,11 +1344,14 @@ export function CategoryPanel() {
   }
 
   // result pins with names on the map; click opens the place
+  const measuring = useRef(measure);
+  measuring.current = measure;
   useEffect(() => {
     if (!map) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
+      if (measuring.current) return; // MapInteractions adds a point here
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
