@@ -14,7 +14,9 @@
  *   objects listed as also right (`also`: the same station as a node and a building). A
  *   hand-picked place (`exact`) is only its own object or one listed in `also`.
  * - Postcode: a postcode result (osm_value/type "postcode") of that postcode (upper case, no
- *   spaces) within 5 km.
+ *   spaces) within 5 km. Typed with a place ("35750 Saint-Gonlay"), also the settlement of exactly
+ *   that name with that postcode, within 5 km: it is the place typed, and a postcode's own entry
+ *   may name another of its villages.
  * - category_near: @1 = the first result is the true nearest matching document (same OSM
  *   object, within 15 m of it, or a near-tie of it); @5 = the share of the true 5 nearest found
  *   in the first 10 results.
@@ -187,8 +189,30 @@ export function isPostcode(f: PhotonFeature, e: PostcodeExpect): boolean {
   return got.includes(want) && distTo(f, e.lon, e.lat) <= POSTCODE_RADIUS_M;
 }
 
-export function scorePostcode(features: PhotonFeature[], e: PostcodeExpect): Score {
-  const rank = features.findIndex((f) => isPostcode(f, e));
+/** What people call the place they live in (not a square, a farm or an island with its own postcode). */
+const SETTLEMENTS = new Set(
+  "city town village hamlet municipality borough suburb quarter neighbourhood administrative".split(
+    " ",
+  ),
+);
+
+/** The settlement typed with its postcode: nothing else is in the query. */
+export function isPlaceOfPostcode(f: PhotonFeature, e: PostcodeExpect, typed: string): boolean {
+  const q = f.properties;
+  if (keyGroup(q.osm_key) !== "place" || !SETTLEMENTS.has(q.osm_value ?? "")) return false;
+  if (!q.name || !q.postcode) return false;
+  const want = normalizePostcode(e.postcode);
+  return (
+    normalizePostcode(q.postcode) === want &&
+    [`${e.postcode} ${q.name}`, `${want} ${q.name}`, `${q.name} ${e.postcode}`].some(
+      (whole) => normalizeName(whole) === normalizeName(typed),
+    ) &&
+    distTo(f, e.lon, e.lat) <= POSTCODE_RADIUS_M
+  );
+}
+
+export function scorePostcode(features: PhotonFeature[], e: PostcodeExpect, typed = ""): Score {
+  const rank = features.findIndex((f) => isPostcode(f, e) || isPlaceOfPostcode(f, e, typed));
   return fromRank(rank, features.length === 0);
 }
 
@@ -271,7 +295,7 @@ export function score(q: Query, features: PhotonFeature[]): Score {
     case "item":
       return scoreItem(features, q.expect);
     case "postcode":
-      return scorePostcode(features, q.expect);
+      return scorePostcode(features, q.expect, String(q.params.q ?? ""));
     case "nearby":
       return scoreNearby(features, q.expect, point, [q.params.osm_tag ?? []].flat());
     case "reverse":

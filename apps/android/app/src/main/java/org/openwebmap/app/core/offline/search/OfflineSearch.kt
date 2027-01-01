@@ -971,11 +971,24 @@ class OfflineSearch(val index: RegionIndex) {
             val joined = ctx.sets.nameWord(words.slice(halves).joinToString(""))
             val there = intersectAll(words.filterIndexed { i, _ -> i !in halves }.map { ctx.sets.nameOrCtxOrSame(it) } + listOf(joined))
                 .filterTo(HashSet()) { index.flags(it) and F_POSTCODE != 0 }
+            // ("294 11 Loukov": the postcode names another village, but the house 11 in Loukov has it)
+            val code = listOf(words.slice(halves).joinToString(""))
+            // (not "Loukov 1329, 294 11", where 1329 only looks like a postcode too, nor a street typed with its
+            // postcode: "Dlouhá 110 00")
+            val town = words.filterIndexed { i, _ -> i !in halves }
+            val ofHouse = if (there.isNotEmpty()) emptyList() else hits0.filter {
+                it.target.isHn && it.score == firstHouse && hasPostcode(it, code) && inTown(it, town) &&
+                    normPhrase(index.housenumbers(it.target.doc)[it.target.hn].text) in words.slice(halves)
+            }.map { index.info(it.target.doc)?.countryCode }
             // (several stay in their order)
             var score: Double = firstHouse
-            for (h in hits0.asReversed()) if (!h.target.isHn && h.target.doc in there && h.score <= firstHouse) {
-                score += 0.001
-                h.score = score
+            for (h in hits0.asReversed()) if (!h.target.isHn && h.score <= firstHouse) {
+                val id = h.target.doc
+                // (other countries may have the same number)
+                if (id in there || ofHouse.isNotEmpty() && isPostcode(id, code) && index.info(id)?.countryCode in ofHouse) {
+                    score += 0.001
+                    h.score = score
+                }
             }
             hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
         }
@@ -993,7 +1006,8 @@ class OfflineSearch(val index: RegionIndex) {
             (!strong || first.strong && distantPoint(p, hits.firstOrNull()))
         return Pending(strong, onlyDistant, foundHere, first.calledNear, hits.any { it.target.isHn }, village) { retry, foundStreet, nearVillage, near ->
             val all = if (near.isEmpty()) hits else (hits + near).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
-            typoAndFinish(p, retry, nearVillage, words, ctx, q, readings, house && !foundStreet, seen, bias, short, includes, cells, levels, all, t0, tPools, tScore)
+            val codes = if (house) emptyList() else postcodes.map { words.slice(it).joinToString("") }
+            typoAndFinish(p, retry, nearVillage, words, codes, ctx, q, readings, house && !foundStreet, seen, bias, short, includes, cells, levels, all, t0, tPools, tScore)
         }
     }
 
@@ -1211,6 +1225,8 @@ class OfflineSearch(val index: RegionIndex) {
          */
         doubled: Boolean,
         words: List<String>,
+        /** the postcodes typed (each in one word), when no house number is */
+        postcodes: List<String>,
         ctx: Ctx,
         q: RerankQuery,
         readings: List<Triple<Int, String, List<String>>>,
@@ -1261,7 +1277,7 @@ class OfflineSearch(val index: RegionIndex) {
                 hits = (hits + more).sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
-        val out = finish(p, hits)
+        val out = finish(p, postcodeBeforeItsArea(hits, postcodes))
         trace?.let { t ->
             fun ms(a: Long, b: Long) = "%.1f".format((b - a) / 1e6)
             val end = System.nanoTime()
@@ -1913,6 +1929,53 @@ class OfflineSearch(val index: RegionIndex) {
             addFound(found, near, near.size, 2, true)
         }
         return found
+    }
+
+    /** Whether the house's town, with its quarters, has all of these words in its names (at least one). */
+    private fun inTown(h: Hit, words: List<String>): Boolean {
+        val house = index.housenumbers(h.target.doc)[h.target.hn]
+        // (locality, district, city)
+        val parts = index.info(h.target.doc)?.parts?.take(3).orEmpty() + house.locality + house.district
+        val town = wordSet(parts.filter { it != 0 }.flatMap { index.part(it)?.values.orEmpty() })
+        return words.isNotEmpty() && words.all { it in town }
+    }
+
+    /** Whether a document is one of these postcodes itself (each in one word). */
+    private fun isPostcode(id: Int, postcodes: List<String>): Boolean =
+        index.flags(id) and F_POSTCODE != 0 && index.info(id)?.names?.get("default")?.let { normPostcode(it) in postcodes } == true
+
+    /** The hits with the one at `from` before the one at `to`, with a score that keeps it there. */
+    private fun movedBefore(hits: List<Hit>, from: Int, to: Int): List<Hit> {
+        val hit = hits[from].also { it.score = hits[to].score + 1e-9 }
+        return hits.toMutableList().apply {
+            removeAt(from)
+            add(to, hit)
+        }
+    }
+
+    /**
+     * search.rs `postcode_before_its_area`. "7321 Vejle Kommune": the postcode is the smaller part of it, so it comes
+     * before the whole municipality around it. Not before a town whose own postcode it is, "35750 Saint-Gonlay".
+     */
+    private fun postcodeBeforeItsArea(hits: List<Hit>, postcodes: List<String>): List<Hit> {
+        if (postcodes.isEmpty()) return hits
+        // (the first area without this postcode, and the first postcode in it)
+        var area: Pair<Int, DoubleArray>? = null
+        for ((at, h) in hits.take(20).withIndex()) {
+            if (h.target.isHn) return hits
+            val id = h.target.doc
+            val info = index.info(id) ?: continue
+            val around = area
+            if (around == null) {
+                if (index.flags(id) and F_POSTCODE != 0) return hits
+                val wide = KINDS.getOrNull(index.kind(id)) in listOf("city", "district", "county", "state")
+                val ofIt = info.postcode?.let { normPostcode(it) in postcodes } == true
+                if (wide && !ofIt) area = info.extent?.let { at to it }
+            } else if (nearExtent(around.second, h.lon, h.lat) && isPostcode(id, postcodes)) {
+                return movedBefore(hits, at, around.first)
+            }
+        }
+        return hits
     }
 
     /** A house with one of these postcodes (each in one word; a Dutch one also without its letters). */

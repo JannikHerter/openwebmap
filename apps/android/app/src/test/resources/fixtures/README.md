@@ -104,6 +104,10 @@ from the same dump: the region next to it (box 8,50,10,52).
 the geocoder's test `a_postcode_in_two_halves_before_the_houses_of_its_numbers`: five postcodes and five
 made-up houses, most in Czech towns; box 14,50,15,51).
 
+`offline/postcode-area.search.sqlite` is made the same way from `offline/postcode-area.jsonl` (the dump of
+the geocoder's test `a_postcode_with_a_place_around_it`, moved together: postcodes, areas and made-up houses;
+box 14,50,15,51).
+
 `offline/canton-letters.search.sqlite` is made the same way from `offline/canton-letters.jsonl` (the dump of
 the geocoder's test `letters_of_the_canton_behind_a_town`: streets of Swiss towns, Mauren and a made-up
 German town, numbers made up; box 7,47,12,49).

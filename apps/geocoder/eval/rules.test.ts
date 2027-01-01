@@ -192,6 +192,24 @@ describe("postcode", () => {
     expect(scorePostcode([street, pc], e)).toMatchObject({ rank: 1, at1: 0, at5: 1 });
     expect(scorePostcode([far], e).rank).toBe(-1);
   });
+
+  it("takes the village typed with its postcode, and nothing else there", () => {
+    const e = { kind: "postcode" as const, postcode: "35750", lon: -2.06, lat: 48.11 };
+    const place = (name: string, postcode?: string, key = "place") =>
+      feature(-2.06, 48.12, { osm_key: key, osm_value: "village", name, postcode });
+    const at1 = (f: PhotonFeature, typed: string) => scorePostcode([f], e, typed).at1;
+    expect(at1(place("Saint-Gonlay", "35750"), "35750 Saint-Gonlay")).toBe(1);
+    expect(at1(place("Saint-Gonlay", "35750", "boundary"), "35750 Saint-Gonlay")).toBe(1);
+    // another postcode or none, a village near it, something else of that name, the postcode alone
+    expect(at1(place("Saint-Gonlay", "35360"), "35750 Saint-Gonlay")).toBe(0);
+    const farm = { ...place("Saint-Gonlay", "35750") };
+    farm.properties = { ...farm.properties, osm_value: "farm" };
+    expect(at1(farm, "35750 Saint-Gonlay")).toBe(0);
+    expect(at1(place("Saint-Gonlay"), "35750 Saint-Gonlay")).toBe(0);
+    expect(at1(place("Iffendic", "35750"), "35750 Saint-Gonlay")).toBe(0);
+    expect(at1(place("Saint-Gonlay", "35750", "amenity"), "35750 Saint-Gonlay")).toBe(0);
+    expect(at1(place("Saint-Gonlay", "35750"), "35750")).toBe(0);
+  });
 });
 
 describe("category_near", () => {

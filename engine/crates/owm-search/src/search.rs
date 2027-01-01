@@ -1167,10 +1167,29 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             needs.push(ctx.need(&joined, Part::NameWord));
             needs.extend(ctx.needs(&words[at + n..], Part::Anywhere));
             let there = e.first_k(&Ask { filter: &filter, ..ctx.ask(needs) }, 20)?.ids;
+            // ("294 11 Loukov": the postcode names another village, but the house 11 in Loukov has it)
+            let code = std::slice::from_ref(&joined);
+            let mut of_house = Vec::new();
+            for h in hits.iter().filter(|h| there.is_empty() && h.score == best) {
+                let Target::Hn(i) = h.target else { continue };
+                // (not "Loukov 1329, 294 11", where 1329 only looks like a postcode too)
+                let half = e.house(i)?.is_some_and(|house| words[at..at + n].contains(&text::norm_phrase(&house.number)));
+                // (nor a street typed with its postcode: "Dlouhá 110 00")
+                let town = words[..at].iter().chain(&words[at + n..]);
+                if half && has_postcode(e, h, code)? && in_town(e, i, town)? {
+                    of_house.extend(country_of(e, h)?);
+                }
+            }
             // (several stay in their order)
             let mut score = best;
             for h in hits.iter_mut().rev().filter(|h| h.score <= best) {
-                if matches!(h.target, Target::Doc(id) if there.contains(&id)) {
+                let Target::Doc(id) = h.target else { continue };
+                if there.contains(&id)
+                    || !of_house.is_empty()
+                        && is_postcode(e, id, code)?
+                        // (other countries may have the same number)
+                        && country_of(e, h)?.is_some_and(|cc| of_house.contains(&cc))
+                {
                     score += 0.001;
                     h.score = score;
                 }
@@ -1310,6 +1329,10 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
             hits.extend(more);
             sort_by(&mut hits, |a, b| b.score.total_cmp(&a.score).then(a.target.cmp(&b.target)));
         }
+    }
+    if !house && !postcodes.is_empty() {
+        let typed: Vec<String> = postcodes.iter().map(|&(at, n)| words[at..at + n].concat()).collect();
+        postcode_before_its_area(e, &mut hits, &typed)?;
     }
     finish(e, p, hits)
 }
@@ -2884,6 +2907,76 @@ fn in_quarter(e: &dyn Index, h: &Hit, quarter: &[String]) -> Answer<bool> {
         let words = word_set(n.values());
         quarter.iter().all(|w| words.contains(w))
     }))
+}
+
+/// Whether the house's town, with its quarters, has all of these words in its names (at least one).
+fn in_town<'a>(e: &dyn Index, house: u64, words: impl Iterator<Item = &'a String>) -> Answer<bool> {
+    let (part, district) = e.house_parts(house)?;
+    let mut names: Vec<Names> = [part, district].into_iter().flatten().collect();
+    let street = match e.house(house)? {
+        Some(h) => e.info(h.street)?,
+        None => None,
+    };
+    // (locality, district, city)
+    for id in street.iter().flat_map(|info| &info.a[..3]).filter(|id| **id != 0) {
+        names.extend(e.part(*id)?);
+    }
+    let town = word_set(names.iter().flat_map(|n| n.values()));
+    let mut words = words.peekable();
+    Ok(words.peek().is_some() && words.all(|w| town.contains(w)))
+}
+
+/// The code of the country a hit is in.
+fn country_of(e: &dyn Index, h: &Hit) -> Answer<Option<String>> {
+    let id = match h.target {
+        Target::Doc(id) => Some(id),
+        Target::Hn(i) => e.house(i)?.map(|house| house.street),
+    };
+    Ok(match id {
+        Some(id) => e.info(id)?.map(|info| info.cc),
+        None => None,
+    })
+}
+
+/// Whether a document is one of these postcodes itself (each in one word).
+fn is_postcode(e: &dyn Index, id: u32, postcodes: &[String]) -> Answer<bool> {
+    if !e.doc(id)?.is_some_and(|d| d.flags & model::F_POSTCODE != 0) {
+        return Ok(false);
+    }
+    let name = e.info(id)?.and_then(|info| info.n.get("default").map(|n| text::norm_postcode(n)));
+    Ok(name.is_some_and(|name| postcodes.contains(&name)))
+}
+
+/// Puts the hit at `from` before the one at `to`, with a score that keeps it there.
+fn move_before(hits: &mut [Hit], from: usize, to: usize) {
+    let score = hits[to].score + 1e-9;
+    hits[to..=from].rotate_right(1);
+    hits[to].score = score;
+}
+
+/// "7321 Vejle Kommune": the postcode is the smaller part of it, so it comes before the whole municipality around it.
+/// Not before a town whose own postcode it is, "35750 Saint-Gonlay": that is the place typed.
+fn postcode_before_its_area(e: &dyn Index, hits: &mut [Hit], postcodes: &[String]) -> Answer<()> {
+    // (the first area without this postcode, and the first postcode in it)
+    let mut area = None;
+    for at in 0..hits.len().min(20) {
+        let Target::Doc(id) = hits[at].target else { return Ok(()) };
+        let (Some(d), Some(info)) = (e.doc(id)?, e.info(id)?) else { continue };
+        match area {
+            None if d.flags & model::F_POSTCODE != 0 => return Ok(()),
+            None => {
+                let wide = matches!(model::kind_name(d.kind), "city" | "district" | "county" | "state");
+                let of_it = info.pc.is_some_and(|pc| postcodes.contains(&text::norm_postcode(&pc)));
+                area = Some((at, info.e)).filter(|_| wide && !of_it && info.e.is_some());
+            }
+            Some((to, extent)) if near_extent(extent, hits[at].lon, hits[at].lat) && is_postcode(e, id, postcodes)? => {
+                move_before(hits, at, to);
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// A house with one of these postcodes (each in one word; a Dutch one also without its letters).
