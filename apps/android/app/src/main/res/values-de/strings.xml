@@ -359,6 +359,8 @@
     <string name="routeTimeRestricted">Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.</string>
     <string name="routeTimeRestrictedShort">Teil der Strecke zu dieser Zeit für Autos gesperrt</string>
     <string name="routeTrafficIncomplete">Bei der Berechnung dieser Route fehlten aktuelle Verkehrsdaten. Sie kann über eine gesperrte Straße führen.</string>
+    <string name="routeTrafficIncompleteShort">Sperrungen möglich</string>
+    <string name="routeTrafficIncompleteNav">Sperrungen möglich. Verkehrsdaten lückenhaft.</string>
     <string name="routePassesClosure">Es gibt keinen Weg um eine Straßensperrung herum: Diese Route führt hindurch. Die Straße ist womöglich nicht befahrbar.</string>
     <string name="routePassesClosureShort">Die Route führt durch eine Sperrung</string>
     <string name="routeTooFar">Zu weit für diese Fortbewegungsart (höchstens %1$s Luftlinie). Versuchen Sie eine andere.</string>

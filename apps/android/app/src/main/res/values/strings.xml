@@ -373,6 +373,8 @@
     <string name="routeTimeRestricted">Part of this route is closed to cars at this time (e.g. a pedestrian zone with delivery hours): this is the route outside those hours.</string>
     <string name="routeTimeRestrictedShort">Part of the route is closed to cars at this time</string>
     <string name="routeTrafficIncomplete">Live traffic was incomplete when this route was calculated. It may cross a closed road.</string>
+    <string name="routeTrafficIncompleteShort">Road closures possible</string>
+    <string name="routeTrafficIncompleteNav">Road closures possible. Traffic data incomplete.</string>
     <string name="routePassesClosure">There is no way round a road closure: this route passes it. The road may not be passable.</string>
     <string name="routePassesClosureShort">The route passes a road closure</string>
     <string name="routeTooFar">Too far for this way of travelling (at most %1$s as the crow flies). Try another one.</string>

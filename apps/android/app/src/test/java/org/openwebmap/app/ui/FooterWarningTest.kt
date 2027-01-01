@@ -15,10 +15,14 @@ class FooterWarningTest {
         reports: Int = 0,
         zone: Boolean = false,
         passesClosure: Boolean = false,
+        trafficIncomplete: Boolean = false,
         crossesBorder: Boolean = false,
         wheelchair: Boolean = false,
         motorway: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway)
+    ) = pickFooterWarning(
+        timeRestricted, passesClosure, trafficIncomplete, steps, plannedImpossible, closure,
+        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway,
+    )
 
     @Test
     fun `nothing to say`() {
@@ -34,6 +38,13 @@ class FooterWarningTest {
         assertEquals(FooterKind.STEPS, pick(steps = true, plannedImpossible = true, closure = true))
         assertEquals(FooterKind.PLANNED_IMPOSSIBLE, pick(plannedImpossible = true, closure = true, reports = 2))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, evLoad = Load.DONE, reports = 2))
+    }
+
+    @Test
+    fun `missing traffic gives way to known closures and charging needs`() {
+        assertEquals(FooterKind.CLOSURE, pick(trafficIncomplete = true, closure = true))
+        assertEquals(FooterKind.EV_SUGGESTED, pick(trafficIncomplete = true, evLoad = Load.DONE, evStops = 1))
+        assertEquals(FooterKind.TRAFFIC_INCOMPLETE, pick(trafficIncomplete = true, crossesBorder = true, reports = 1))
     }
 
     @Test

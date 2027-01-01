@@ -359,6 +359,8 @@
     <string name="routeTimeRestricted">Une partie de cet itinéraire est interdite aux voitures à cette heure (p. ex. une zone piétonne avec horaires de livraison) : voici l\'itinéraire en dehors de ces heures.</string>
     <string name="routeTimeRestrictedShort">Partie du trajet interdite aux voitures à cette heure</string>
     <string name="routeTrafficIncomplete">Les données de trafic en direct étaient incomplètes lors du calcul de cet itinéraire. Il peut emprunter une route fermée.</string>
+    <string name="routeTrafficIncompleteShort">Routes fermées possibles</string>
+    <string name="routeTrafficIncompleteNav">Routes fermées possibles. Infos trafic incomplètes.</string>
     <string name="routePassesClosure">Aucun itinéraire ne contourne une route fermée : celui-ci la traverse. La route est peut-être impraticable.</string>
     <string name="routePassesClosureShort">Le trajet traverse une route fermée</string>
     <string name="routeTooFar">Trop loin pour ce mode de déplacement (%1$s à vol d\'oiseau au maximum). Essayez-en un autre.</string>
