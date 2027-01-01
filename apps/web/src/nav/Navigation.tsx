@@ -36,6 +36,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { sideBySideNavigation } from "../ui/layout.ts";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
@@ -595,9 +596,7 @@ function overviewPadding() {
   const banner = document.querySelector(".nav-banner")?.getBoundingClientRect();
   const footer = document.querySelector(".nav-footer")?.getBoundingClientRect();
   const speed = document.querySelector(".nav-speed")?.getBoundingClientRect();
-  const side = matchMedia(
-    "(max-height: 480px) and (orientation: landscape) and (min-width: 541px)",
-  ).matches;
+  const side = sideBySideNavigation();
   const height = window.innerHeight;
   const start = side ? (banner?.width ?? 0) + 40 : 32;
   const end = (document.querySelector(".map-controls")?.getBoundingClientRect().width ?? 0) + 44;

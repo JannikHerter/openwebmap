@@ -31,6 +31,10 @@ const START_SIZE = 18; // .marker.start
 export const desktopQuery = () => window.matchMedia("(min-width: 768px)");
 export const isMobile = () => !desktopQuery().matches;
 
+/** Landscape phones with the turn beside the map and the trip bar opposite it. */
+export const sideBySideNavigation = () =>
+  matchMedia("(max-height: 480px) and (orientation: landscape) and (min-width: 541px)").matches;
+
 function onDesktopChange(changed: () => void) {
   const query = desktopQuery();
   query.addEventListener("change", changed);
