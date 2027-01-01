@@ -163,6 +163,15 @@ is complete, hasn't expired, has started by today and tomorrow where the older f
 at least half the older file's trips on its busiest day of the next two weeks. `FORCE=1` takes a
 file that really shrank.
 
+A new file also waits when it has lost whole days: on three or more of the next 14 it has less than a tenth of the older
+file's trips (of 20 or more), and later days have them again. On 1 January 2027 two of Kraków's files had no trips on any
+working day, 76,455 fewer in two weeks for the one, and as many as before on Sundays, so its busiest day looked right.
+Such a file can be meant (school holidays, a network that closes), so the older one is used for seven days at most, counted from
+the first refused file, and never longer than it lasts itself. The report names the feed, the days and how many trips are missing, and
+calls for a look whatever the feed's size. For a file that our own server hands on, the week is the one on our server. A file that only ends earlier doesn't wait, nor one that lost one or two days.
+The limits come from the imports of 25 December to 1 January: of 2,418 pairs of an older and a newer file only Kraków's
+were caught, also when each of the next 100 days was taken for the day of the import.
+
 **A file that breaks the import** (`import-transit.sh`): MOTIS' log names the feed. Its file of
 the last import comes back, or the feed is left out, and the import runs again, up to 10 times.
 The same file is tried again after a week. A `required` feed without an older file stops the
@@ -177,7 +186,7 @@ monitor alerts) only when a watched feed is missing, has ended or loses most of 
 of its file or before), or was last confirmed longer ago than its `max_age_days` (the Dutch and Pabianice 1; Germany's, Luxembourg's,
 Switzerland's, Finland's and Norway's 3; Sweden's 4; Zagreb's 30, as its server rarely answers GitHub; the others 7), or when more than
 5 % of the feeds and more than three failed at once, or when a feed suddenly has many calls at [stops in a wrong place](transit-timetable.md)
-or night trips in two service days (over 100, and more than twice as many as in the import before). Watched are the `required` ones, those with `max_age_days` (small ones that
+or night trips in two service days (over 100, and more than twice as many as in the import before), or when a new file has lost whole days. Watched are the `required` ones, those with `max_age_days` (small ones that
 matter: a metro counts few trips), every one with 3,000 trips or more on its busiest day, and the only one of a country. Without a look nobody
 notices that a city has no departures any more, and the apps go on saying that they are there. An end is no reason to look when the
 next file is known: Switzerland's and Austria's addresses change with the timetable year, and other publishers have a file
@@ -547,7 +556,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   box) is fine; 1.5 GB (8 and 12 GB boxes) works, a little slower. More on the 16 GB box
   needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
   `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
-- Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
+- Swiss stops get no fare: `fares.rs` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown). The feed also has German stations
   (823 in the 2026 file, 525 in 2027's; UIC numbers 80…, "ch_8014586" is Konstanz) and German
   bus stops (3,754 in 2027's, 8,644 stop ids with their platforms: SLOIDs with the DiDok
@@ -558,7 +567,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   `ch_8014586 → ch_8014558` (other trains there and at Lörrach as DELFI's). A bus stop is there
   twice, DELFI's and the Swiss feed's, a few metres apart: plans from DELFI's (Zell → Schönau,
   bus 7300) used DELFI's buses, the Swiss stop's departure board lists the Swiss copies.
-  `stopCountry` reads both kinds as German (and UIC 84, 88, 82 as NL, BE, LU), so such a ride
+  `country` in `fares.rs` reads both kinds as German (and UIC 84, 82 as NL, LU), so such a ride
   keeps its Deutschlandticket. Likewise 1,739 Austrian bus stops (DiDok 12, Vorarlberg mostly)
   with 9,594 trips, more than Austria's note promises.
   MOTIS takes a transfer row's time for the stop, whatever trips the row names (the smallest
@@ -3203,7 +3212,7 @@ the Dutch per-km fares or the Deutschlandticket's "covered, no price", and needs
 for every change: the client-side rules below do the same without one.
 
 So the apps work out what a connection costs from published rules, as an honest label and
-never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.kt`):
+never a quote (`engine/crates/owm-core/src/fares.rs`, for both apps):
 
 | Where | What the app shows | Rule |
 |---|---|---|
@@ -3211,9 +3220,9 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Berlin, Potsdam, Hamburg, Munich | "€4.00 (Berlin AB)" | As for the Deutschlandticket, and every stop in one of these cities (the district in DELFI's stop id): the single ticket that covers the trip, at its published full adult fare (table below). The note says that a short-trip ticket can be cheaper and that the Deutschlandticket covers it. |
 | Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price elsewhere: the transport associations' fares aren't open data. |
 | Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare (€1.16, €1.21 from 2027; once while changing within 35 min) + €0.20/km (€0.21 from 2027). |
-| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `OWN_FARES` (below), trips across a border, ferries, shared bikes in the trip. |
+| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `own_fare` (below), trips across a border, ferries, shared bikes in the trip. |
 
-- **Lines with fares of their own** (`OWN_FARES`): MOTIS' mode can't tell them apart, so they
+- **Lines with fares of their own** (`own_fare`): MOTIS' mode can't tell them apart, so they
   are listed by agency or line name, per country, and a trip with one gets no label at all.
   - Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
     Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and
@@ -3256,7 +3265,7 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
   districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are
   cheaper; the note says so instead of guessing what counts as one.
-- **Dates:** every price applies from its date (`DE_SINGLES`, `NL_RATES` in `fares.ts`), for
+- **Dates:** every price applies from its date (`DE_SINGLES`, `NL_RATES` in `fares.rs`), for
   trips whose first ride leaves on or after it. German prices stop on 2028-01-01
   (`DE_FARES_UNTIL`), the Dutch estimate on 2027-06-01 when NS' 2026 table runs out
   (`NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a
@@ -3276,16 +3285,16 @@ need zone geometries we don't have.
 
 The fares are hand-made tables with dates. Transport associations publish next year's prices in
 September/October, NS in November/December (for 2027: a new table from 1 June). Each year, in
-`fares.ts` **and** `TransitFares.kt`:
+`engine/crates/owm-core/src/fares.rs` (both apps use it):
 
-1. `DE_SINGLES`: add next year's price of each ticket (a row `["2028-01-01", cents]`) from the
+1. `DE_SINGLES`: add next year's price of each ticket (a row `(day_of(2028, 1, 1), cents)`) from the
    VBB, hvv and MVV price lists, then move `DE_FARES_UNTIL` to the end of that year.
 2. NS: replace `NS_DIMES` with the new "Tarieven Consumenten" table and move `NL_FARES_UNTIL`
    to its end; recheck the fare units against the four Schiphol pairs. `NL_RATES`: add next
    year's national base fare and km rate (the "landelijke tarievenindex").
 3. The Deutschlandticket note has no price, Luxembourg is free: nothing to do.
-4. Update the tables and dates in this section and the tests in `fares.test.ts` /
-   `TransitFaresTest.kt`.
+4. Update the tables and dates in this section and the tests in `fares/tests.rs`
+   (the apps' own have a few prices: `fares.test.ts`, `TransitFaresTest.kt`).
 
 Without upkeep the prices stop showing on their own (see "Dates"), they don't turn wrong.
 

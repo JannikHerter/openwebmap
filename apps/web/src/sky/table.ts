@@ -1,6 +1,8 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { withTimeout } from "../lib/http.ts";
-import { parseSky, SKY_PATH, type SkyTable } from "./sky.ts";
+import type { SkyTable } from "./sky.ts";
+
+const SKY_PATH = "/tiles/sky.json";
 
 /**
  * The kinds of sky, if the server has them: "none" from a server without (the gateway answers
@@ -26,7 +28,9 @@ export function askForSky() {
     .then(async (res) => {
       if (res.status === 204 || res.status === 404) return "none";
       if (!res.ok) throw new Error(`sky: HTTP ${res.status}`);
-      return parseSky(await res.json()) ?? "none";
+      // (the map layers' menu needs this file from the start, what reads the table only now)
+      const [json, { parseSky }] = await Promise.all([res.json(), import("./sky.ts")]);
+      return parseSky(json) ?? "none";
     })
     .catch(() => "failed" as const)
     .then((next) => {

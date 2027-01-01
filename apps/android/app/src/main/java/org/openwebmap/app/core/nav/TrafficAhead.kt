@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.nav
 
+import org.openwebmap.app.core.api.closedStretches
 import org.openwebmap.app.core.api.eventOnRoute
 import org.openwebmap.app.core.geo.LineIndex
 import org.openwebmap.app.core.geo.LngLat
@@ -36,12 +37,17 @@ internal class PlacedEvent(val event: TrafficEvent, val startM: Double, val endM
 
 internal fun placeEvents(events: List<TrafficEvent>, line: LineIndex): List<PlacedEvent> {
     if (events.isEmpty()) return emptyList()
-    return events.mapNotNull { event ->
+    return events.flatMap { event ->
+        // The closed road, where it is known: the publisher's line may be farther off, or run against
+        // the drive. A route can come over it more than once.
+        if (event.closedRoads.isNotEmpty()) {
+            return@flatMap closedStretches(line.shape, event.closedRoads).map { PlacedEvent(event, it.start, it.endInclusive) }
+        }
         // The first point on the route and, only when on it, the last point of the report.
-        val start = event.geometry.points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@mapNotNull null
+        val start = event.geometry.points.firstNotNullOfOrNull { line.near(it, 40.0) } ?: return@flatMap emptyList()
         val last = (event.geometry as? EventGeometry.Line)?.coordinates?.lastOrNull()
         val end = last?.let { line.near(it, 40.0) }
-        PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM))
+        listOf(PlacedEvent(event, start.alongM, max(start.alongM, end?.alongM ?: start.alongM)))
     }
 }
 

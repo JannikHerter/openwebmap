@@ -40,7 +40,6 @@ interface Tile {
   y: number;
   size: number;
   groups: Map<FirstLayer, { extent: number; groups: Group[] }>;
-  labels: Map<FirstLayer, Label[]>;
 }
 
 /** Left, top, right, bottom. */
@@ -94,11 +93,15 @@ function nameOf({ props }: Feature, language: string): string {
 export class Drawing {
   readonly tiles: Tile[] = [];
   private readonly layers: FirstLayer[];
+  private readonly labels = new Map<FirstLayer, Label[]>();
   private readonly language: string;
   private readonly font: string;
 
   constructor(layers: FirstLayer[], language: string, font: string) {
     this.layers = layers;
+    // The last layer in the style places its labels first.
+    for (const layer of layers.filter((l) => l.type === "symbol").reverse())
+      this.labels.set(layer, []);
     this.language = language;
     this.font = font;
   }
@@ -117,7 +120,6 @@ export class Drawing {
       y: y * size,
       size,
       groups: new Map(),
-      labels: new Map(),
     };
     for (const layer of this.layers) {
       const from = source.get(layer.from ?? "");
@@ -127,9 +129,11 @@ export class Drawing {
           (layer.type === "fill" ? f.type === 3 : layer.type === "line" ? f.type > 1 : true) &&
           (!layer.filter || evaluate(layer.filter, filterZoom, f)),
       );
-      if (layer.type === "symbol")
-        tile.labels.set(layer, this.labelsOf(features, layer, tile, from.extent, filterZoom));
-      else
+      const labels = this.labels.get(layer);
+      if (labels) {
+        labels.push(...this.labelsOf(features, layer, tile, from.extent, filterZoom));
+        labels.sort((a, b) => a.order - b.order);
+      } else
         tile.groups.set(layer, {
           extent: from.extent,
           groups: groupsOf(features, layer, filterZoom),
@@ -240,12 +244,8 @@ export class Drawing {
     g.lineJoin = "round";
     g.textBaseline = "alphabetic";
     g.textAlign = "center";
-    // the last layer of the style is placed first
-    for (const layer of this.layers.filter((l) => l.type === "symbol").reverse()) {
+    for (const [layer, labels] of this.labels) {
       if ((layer.minzoom ?? 0) > zoom) continue;
-      const labels = this.tiles
-        .flatMap((tile) => tile.labels.get(layer) ?? [])
-        .sort((a, b) => a.order - b.order);
       for (const { feature, x, y, text } of labels) {
         const at = (name: string, otherwise: unknown) =>
           evaluate(layer.look[name] ?? otherwise, zoom, feature);

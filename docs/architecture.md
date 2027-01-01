@@ -130,7 +130,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   With tertiary roads too, 80 instead of 52 walks asked for a way round, for 7 more that got one.
   The check costs one round trip before the first route shows (1 to 2 kB compressed; the road
   labels then need no request of their own) and on average 3 requests more per walk, most of them for alternatives.
-- **Route alternatives** for cars are mostly our own (`src/directions/alternatives.ts`).
+- **Route alternatives** for cars are mostly our own (`engine/crates/owm-core/src/alternatives.rs`, for both apps).
   Valhalla answers a request with `date_time` (needed for live traffic) with its
   time-dependent one-way A*, which computes no alternates below `max_timedep_distance`
   (500 km); and where it does (bidirectional A*), it only finds ways through the spots where
@@ -169,7 +169,7 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   apps use the quicker of the two times, so a detour around a jam counts too. For any
   other alternative they use only its own time, so a longer drive by itself adds no
   traffic delay. A later update to the road labels leaves the driver's choice alone.
-  `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` compares both on
+  `node apps/web/scripts/alternatives-compare.ts [--mode=bicycle|pedestrian]` shows both on
   a few trips.
 - **Stays at the stops** (`src/directions/visits.ts`, `StopTimes.tsx`): a stop can say how long
   the trip stays, when it leaves at the earliest and when it has to be there. That is `visit` on
@@ -542,6 +542,13 @@ A small Node process, designed to run as a **single instance per routing graph**
    doesn't count as loading any more. Places and transit answer `/v1/sources` in the same shape
    for their feeds; the monitor reads all three and reports a feed that is too old
    ([hosting.md](hosting.md#feeds-that-are-too-old)).
+
+### Feed archive (`apps/archive`)
+
+Records what the feeds say, for weekly patterns ([ADR 0031](decisions/0031-feed-archive.md),
+[format and licences](data-sources/archive.md)). A small Node process that nothing depends on: every 5 minutes it asks the
+traffic service for all speeds and reports, every 2 minutes the transit service for the realtime feeds, and appends the
+differences to files in `data/archive`.
 
 ### Routing: Valhalla
 

@@ -168,7 +168,7 @@ private fun InsideRow(vm: AppViewModel, p: Place, onClick: () -> Unit) {
         onClick = onClick,
         testTag = "insidePlace",
         extra = {
-            p.tags["opening_hours"]?.let { openState(vm, it, zoneAt(p.lngLat)) }?.let { (open, text) ->
+            openState(vm, vm.openingHours(p), zoneAt(p.lngLat))?.let { (open, text) ->
                 Text(
                     text,
                     color = goodOrBad(open),

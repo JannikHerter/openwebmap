@@ -153,7 +153,7 @@ worktree and never changes the main checkout.
 | --- | --- |
 | `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
-| `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
+| `traffic` (match cache), `places-cache`, `archive` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
 
 The links share the data, so a lock taken in one checkout (`traffic.tar.lock`,
@@ -380,7 +380,7 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
-  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
+  `emulator-test.sh phone|phone-13|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
@@ -466,7 +466,7 @@ several of them, and main can't go red because two that are fine alone don't fit
 1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
    or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
    request with a conflict). One that conflicts with another in the train takes the next.
-2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (phone and tablet) if one of the
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (two phones and a tablet) if one of the
    pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
 3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
    gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
@@ -565,10 +565,10 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
   runs on the JVM in the `android` job, in a pull request at a phone's width:
-  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on the merge train and on main. When your change is about the map on a wide screen, run both
-  before you merge by hand:
-  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone with Android 11 in a pull request, also
+  on one with Android 13 and on the tablet on the merge train and on main. When your change is about the map on a wide
+  screen, or about alarms, notifications, services or permissions, run all before you merge by hand:
+  `gh workflow run android-ui.yml --ref <branch>`. If one of main's jobs fails after your
   merge, the fix is yours.
 - **`check`** on a pull request into main leaves out the web unit tests and the web build
   (including the gateway smoke test and bundle sizes) for changes confined to known independent
@@ -786,6 +786,37 @@ container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
+
+### Shared logic (`engine/`)
+
+What both apps work out the same way is moving into Rust, area by area
+([ADR 0025](decisions/0025-shared-logic-in-rust.md)). The web app loads a WebAssembly module per area when it
+first needs it (`apps/web/src/engine/core.ts`), the Android app has one native library (`core/engine/Core.kt`). So far:
+
+- **Opening hours** (`engine/crates/owm-core/src/hours`).
+- **Alternatives to a route** (`engine/crates/owm-core/src/alternatives.rs`): which spots of the best route to
+  exclude when asking the router again, and which answers are a real choice. The apps send the requests (web:
+  `directions/alternatives.ts` and `valhalla.ts`; Android: `core/api/Alternatives.kt` and `Router.kt`).
+- **What a connection by public transport costs** (`engine/crates/owm-core/src/fares.rs`): the rules and price
+  tables of [Fares](data-sources/transit.md#fares-and-every-n-min). The apps hand in the rides, with the country
+  each stop stands in and the length of each ride (web: `transit/fares.ts`; Android: `core/api/TransitFares.kt`).
+
+You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
+`engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
+`~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
+While `pnpm dev:web` runs, saving a Rust file reloads the page.
+
+```bash
+engine/build.sh wasm|host|android <folder>   # what the builds call
+(cd engine && cargo test)                    # its tests, a few seconds; needs rustup
+(cd engine && cargo clippy -p owm-core -p owm-ffi --all-targets -- -D warnings && cargo fmt -p owm-core -p owm-ffi)   # CI's geocoder job checks both
+node scripts/data/holidays.ts                # the holiday calendars, after an update of the opening_hours package
+```
+
+The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
+what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
+each of them is larger than all of the logic. Sine and cosine come from `geo.rs`, not from Rust's library (5 kB of
+the download). Watch the size: `web.core` and `web.plan` in the [budgets](#performance-budgets).
 
 ### The kinds of place the search knows
 
@@ -1302,6 +1333,11 @@ tolerance (2 % of the budget unless the metric sets its own; 0 for counts that s
 change on purpose). Its log and the run's summary list every metric with its value, its
 budget and the change against main's commit the PR builds on (or the nearest one before it
 that has numbers).
+
+The hashes in file names (`main-fZe_qIwK.js`) change with nearly every build, and a file that names
+others then compresses to another size (the page: up to 300 bytes). So the job gives each file a
+hash made from its name before it compresses (`fixedHashes` in `apps/web/scripts/size-metrics.ts`):
+its sizes are a few hundred bytes off what the gateway sends, but change only with the content.
 
 | metric | what |
 |---|---|

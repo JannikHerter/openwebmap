@@ -2,6 +2,7 @@ import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
+import { loadCore } from "../engine/core.ts";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -189,6 +190,12 @@ export function PlaceCard({
   const { lookedUp } = useAppState();
   const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
 
+  // While the lookup runs, fetch what reads the hours: on a slow line they would wait for it after.
+  const mayHaveHours = !!place.osm && (!place.tags || !!place.tags.opening_hours);
+  useEffect(() => {
+    if (mayHaveHours) void loadCore().catch(() => {});
+  }, [mayHaveHours]);
+
   useEffect(() => {
     setOpening(undefined);
     const value = tags.opening_hours;
@@ -205,8 +212,8 @@ export function PlaceCard({
           setOpening(info);
           if (info) stop = onHoursChange([[place.lngLat, info]], refresh);
         })
-        // The parser is a lazily loaded chunk; after a deploy an open tab may not find its old
-        // chunk any more. Then we simply keep showing the raw opening_hours text.
+        // What reads them is loaded on first use; after a deploy an open tab may not find its old
+        // file any more. Then we simply keep showing the raw opening_hours text.
         .catch(() => {});
     void refresh();
     return () => {
@@ -480,7 +487,11 @@ export function PlaceCard({
         <VenueBusyness
           key={`busyness-${venue.type}${venue.id}`}
           osm={venue}
-          hours={tags.opening_hours}
+          hours={
+            tags.opening_hours
+              ? { value: tags.opening_hours, lngLat: place.lngLat, region: place }
+              : undefined
+          }
         />
       ) : null}
       {isFuelStation(place) ? <FuelInfo place={place} /> : null}

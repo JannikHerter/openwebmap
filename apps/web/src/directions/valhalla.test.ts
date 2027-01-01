@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ROAD_ROUTE_LIMIT_M } from "@openwebmap/shared/region";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { loadPlan } from "../engine/core.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import recorded from "./fixtures/alternatives-geisingen-reutlingen.json" with { type: "json" };
 import muenster from "./fixtures/alternatives-muenster-bicycle.json" with { type: "json" };
@@ -36,6 +37,12 @@ import {
  */
 const asksThroughClosures = (init: RequestInit) =>
   String(init.body).includes('"ignore_closures":true');
+vi.mock("../engine/core.ts", async (original) => {
+  const real = await original<typeof import("../engine/core.ts")>();
+  return { ...real, loadPlan: vi.fn(real.loadPlan) };
+});
+// before a test has an answer of its own for every download
+beforeAll(async () => void (await loadPlan()));
 
 describe("truck dimensions", () => {
   const truck = { ...DEFAULT_ROUTE_OPTIONS, vehicle: "truck" as const };
@@ -518,6 +525,49 @@ describe("routes around planned closures", () => {
       expect(found?.departAt).toBe(when.time - (arriveBy ? 600_000 : 0));
     },
   );
+
+  it("keeps a detour from coming back onto the closure from its other end", async () => {
+    // the stop is on the closed road, the way round reaches it from the east
+    const stops: [number, number][] = [
+      [7, 51],
+      [7.05, 51],
+    ];
+    const round: [number, number][] = [
+      [7, 51],
+      [7, 51.01],
+      [7.09, 51.01],
+      [7.09, 51],
+      [7.05, 51],
+    ];
+    const closed: [number, number][] = [
+      [7.02, 51],
+      [7.08, 51],
+    ];
+    const headings: number[][] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes("/events/along?")) {
+        const properties = {
+          id: "both",
+          kind: "closure",
+          active: true,
+          routable: true,
+          closedRoads: [closed, closed.toReversed()].map((r) => encodePolyline(r, 6)),
+        };
+        const geometry = { type: "LineString", coordinates: closed };
+        return Response.json({ features: [{ properties, geometry }] });
+      }
+      if (!url.endsWith("/route")) return Response.json({});
+      const spots = JSON.parse(String(init.body)).exclude_locations ?? [];
+      headings.push(spots.map(({ heading }: { heading: number }) => heading));
+      if (spots.length > 3) return Response.json({ error_code: 442 }, { status: 400 });
+      const summary = { length: 7, time: 600 };
+      const shape = encodePolyline(spots.length ? round : stops, 6);
+      return Response.json({ trip: { legs: [{ summary, shape, maneuvers: [] }], summary } });
+    });
+    const [found] = await fetchRoutes(stops, "auto", options, undefined, when);
+    expect(headings.slice(0, 3)).toEqual([[], [90, 90, 90], [90, 90, 90, 270, 270, 270]]);
+    expect(found?.plannedAvoided).toBe("impossible");
+  });
 
   // Each number is the new closures along that pass. The detours take one minute
   // longer per spot, so the timetable lookup must move with the departure.
@@ -1238,7 +1288,7 @@ describe("fetchRoutes: returning to a mode", () => {
   });
 
   const valid = ["complete", "unnamed", "no other path"];
-  const missing = ["labels", "partial", "probe", "elevation", "instruction"];
+  const missing = ["labels", "partial", "probe", "shared code", "elevation", "instruction"];
   it.each([...valid, ...missing, "aborted", "driving"])(
     "only keeps a complete result after probing for other ways (%s)",
     async (problem) => {
@@ -1265,6 +1315,7 @@ describe("fetchRoutes: returning to a mode", () => {
         return Response.json({ edges: [{ names, length }] });
       });
       const onReusable = vi.fn();
+      if (problem === "shared code") vi.mocked(loadPlan).mockRejectedValueOnce(new TypeError());
       const shown = await fetchRoutes(
         points,
         problem === "driving" ? "auto" : problem === "aborted" ? "bicycle" : "pedestrian",

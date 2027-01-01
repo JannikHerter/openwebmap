@@ -37,8 +37,8 @@ SHARED=(
 # Per worktree, created empty: the traffic service's state (match cache) and the places
 # service's cache. A branch may change what is written there, and the Docker services of
 # the main checkout use theirs. (Created here so a `docker compose up` doesn't make them
-# owned by root.)
-OWN=(traffic places-cache)
+# owned by root.) The feed archive as well: a branch must never write into the real one.
+OWN=(traffic places-cache archive)
 
 note() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }

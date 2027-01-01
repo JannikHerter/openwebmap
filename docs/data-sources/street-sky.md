@@ -11,7 +11,7 @@ and the place card and the routes have no line.
 
 | File | Content |
 |---|---|
-| `/tiles/sky.json` | `version` (1), `levels` (16 heights above the horizon in degrees), `tiles` (the archive's file name), `solid` and `trees` (the kinds of sky: base64, 8 bytes per kind = 16 directions clockwise from north, a level of 4 bits each), `bounds`, `credit` (publisher and licence of the heights) |
+| `/tiles/sky.json` | `version` (1), `levels` (16 heights above the horizon in degrees), `tiles` (the archive's file name), `solid` and `trees` (the kinds of sky: base64, 8 bytes per kind = 16 directions clockwise from north, a level of 4 bits each), `bounds`, `credit` (publishers and licences of all the heights in it), `credits` (optional, the same one by one: `text`, and `tiles`, the zoom 9 tiles "x/y" it has streets in, so a place, a route or a view names only the states with streets in its tiles, which are ~48 km wide; without the list the app shows the whole `credit`) |
 | `/tiles/sky-<build>.pmtiles` | Zoom 14, layer `sky`: stretches of street with `c` (which kind of `solid`), `t` (which kind of `trees`), `s` (−1 left, 1 right pavement; none: the middle), `m` = 1 (a pavement here has its own line, so the middle is only drawn below zoom 16) |
 
 Both belong to one build: the tiles only name kinds by number, so with another build's table they

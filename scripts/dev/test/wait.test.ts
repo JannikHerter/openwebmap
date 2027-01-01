@@ -249,17 +249,12 @@ describe("wait-log.sh", () => {
     expect(r.out).toMatch(/timed out after 2s waiting for .* doesn't exist yet/);
   });
 
+  const waitForNewLine = () =>
+    run("wait-log.sh", [log(), "ready", "--new", "--timeout", "3600", "--interval", "1"]);
+
   it("with --new, reads a log replaced by a new file from its start", async () => {
     writeFileSync(log(), "old\n");
-    const waiting = run("wait-log.sh", [
-      log(),
-      "ready",
-      "--new",
-      "--timeout",
-      "3600",
-      "--interval",
-      "1",
-    ]);
+    const waiting = waitForNewLine();
     await waitForFile(statRan());
     // a new, longer file renamed over the old one (as a job that writes its log atomically)
     writeFileSync(`${log()}.new`, "ready at once\nand more lines after it\n");
@@ -271,17 +266,9 @@ describe("wait-log.sh", () => {
 
   it("with --new, follows a symlinked log to its file", async () => {
     const target = join(tmp, "run-1.log");
-    writeFileSync(target, "x".repeat(200) + "\n");
+    writeFileSync(target, `${"x".repeat(200)}\n`);
     symlinkSync(target, log());
-    const waiting = run("wait-log.sh", [
-      log(),
-      "ready",
-      "--new",
-      "--timeout",
-      "3600",
-      "--interval",
-      "1",
-    ]);
+    const waiting = waitForNewLine();
     await waitForFile(statRan());
     // a new, longer target behind the same link
     writeFileSync(`${target}.new`, `ready from the new run\n${"y".repeat(300)}\n`);
@@ -293,15 +280,7 @@ describe("wait-log.sh", () => {
 
   it("with --new, only counts lines written after the start", async () => {
     writeFileSync(log(), "ready (an earlier run)\n");
-    const waiting = run("wait-log.sh", [
-      log(),
-      "ready",
-      "--new",
-      "--timeout",
-      "3600",
-      "--interval",
-      "1",
-    ]);
+    const waiting = waitForNewLine();
     await waitForFile(statRan());
     appendFileSync(log(), "ready now\n");
     const r = await waiting;
@@ -417,6 +396,9 @@ esac`,
     const unhealthy = await run("wait-stack.sh", ["geocoder"], env());
     expect(unhealthy.code).toBe(2);
     expect(unhealthy.out).toContain("geocoder is unhealthy");
+    // a full archive is for the monitoring, not a reason to roll the stack back
+    ps(row("archive", "running", "Up 2 hours (unhealthy)"));
+    expect((await run("wait-stack.sh", ["archive"], env())).code).toBe(0);
   });
 
   it("keeps waiting through a restart, when the container is exited for a moment", async () => {
