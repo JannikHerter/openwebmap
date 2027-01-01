@@ -1320,12 +1320,12 @@ private val RouteKind.label: Int
     }
 
 @Composable
-private fun RoutesDialog(routes: List<WaymarkedRoute>, onStages: (WaymarkedRoute) -> Unit, onDismiss: () -> Unit) {
+internal fun RoutesDialog(routes: List<WaymarkedRoute>, onStages: (WaymarkedRoute) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.routesHere)) },
         text = {
-            Column(Modifier.testTag("routesHere")) {
+            Column(Modifier.verticalScroll(rememberScrollState()).testTag("routesHere")) {
                 for (r in routes) {
                     // (OSM text: plain text)
                     val kind = stringResource(r.kind.label)
