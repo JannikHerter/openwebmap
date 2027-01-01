@@ -537,6 +537,29 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
   await arrow.tap();
   await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
   await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
+
+  // Keep the whole direction cone on the map when the sidebar becomes a sheet and back.
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => {
+      const here = document.querySelector(".street-marker")?.getBoundingClientRect();
+      const viewer = document.querySelector(".street-dialog")?.getBoundingClientRect();
+      const panel = document.querySelector(".panel")?.getBoundingClientRect();
+      return (
+        here &&
+        viewer &&
+        panel &&
+        here.top >= viewer.bottom &&
+        here.bottom <= innerHeight &&
+        here.left >= 0 &&
+        here.right <= innerWidth &&
+        (here.bottom <= panel.top || here.left >= panel.right)
+      );
+    });
+  }
 });
 
 // The router's services besides /route (sources_to_targets, trace_route, optimized_route,

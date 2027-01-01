@@ -11,7 +11,7 @@ import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
+import { mapPadding, SheetExpanded } from "../ui/layout.ts";
 import { mayFetchAhead, PictureAhead } from "./ahead.ts";
 import type { Rest, View } from "./SphereView.tsx";
 import {
@@ -142,37 +142,47 @@ function useStreetMarker(
         .addTo(map);
     }
     marker.current.setLngLat(at);
-    // the part of the map neither the viewer nor the side panel covers
-    const rect = panel?.getBoundingClientRect();
-    const box = map.getContainer().getBoundingClientRect();
-    const base = mapPadding(40);
-    const padding = {
-      top: base.top ?? 40,
-      bottom: base.bottom ?? 40,
-      left: base.left ?? 40,
-      right: base.right ?? 40,
+    const follow = (duration: number) => {
+      // the part of the map neither the viewer nor the side panel covers
+      const rect = panel?.getBoundingClientRect();
+      const box = map.getContainer().getBoundingClientRect();
+      const padding = mapPadding(40);
+      if (rect && rect.width > 0) {
+        // the viewer leaves most of the map below it (docked at the top) or above it
+        if (box.bottom - rect.bottom >= rect.top - box.top)
+          padding.top = Math.max(padding.top, rect.bottom - box.top + 32);
+        else padding.bottom = Math.max(padding.bottom, box.bottom - rect.top + 32);
+      }
+      const p = map.project(at);
+      const inside =
+        p.x > padding.left &&
+        p.y > padding.top &&
+        p.x < box.width - padding.right &&
+        p.y < box.height - padding.bottom;
+      if (inside) return;
+      // an offset from the map's own (padded) centre, not padding: MapLibre would keep the
+      // padding after the viewer closes
+      const own = map.getPadding();
+      const middle = (from = 0, size: number, to = 0) => (from + size - to) / 2;
+      const offset: [number, number] = [
+        middle(padding.left, box.width, padding.right) - middle(own.left, box.width, own.right),
+        middle(padding.top, box.height, padding.bottom) - middle(own.top, box.height, own.bottom),
+      ];
+      map.easeTo({ center: at, offset, duration });
     };
-    if (rect && rect.width > 0) {
-      // the viewer leaves most of the map below it (docked at the top) or above it
-      if (box.bottom - rect.bottom >= rect.top - box.top)
-        padding.top = Math.max(padding.top, rect.bottom - box.top + 24);
-      else padding.bottom = Math.max(padding.bottom, box.bottom - rect.top + 24);
-    }
-    const p = map.project(at);
-    const inside =
-      p.x > padding.left &&
-      p.y > padding.top &&
-      p.x < box.width - padding.right &&
-      p.y < box.height - padding.bottom;
-    // an offset from the map's own (padded) centre, not padding: MapLibre would keep the
-    // padding after the viewer closes
-    const own = map.getPadding();
-    const middle = (from = 0, size: number, to = 0) => (from + size - to) / 2;
-    const offset: [number, number] = [
-      middle(padding.left, box.width, padding.right) - middle(own.left, box.width, own.right),
-      middle(padding.top, box.height, padding.bottom) - middle(own.top, box.height, own.bottom),
-    ];
-    if (!inside) map.easeTo({ center: at, offset, duration: 400 });
+    follow(400);
+    // MapLibre projects into the new canvas only on its own resize. A drag or zoom
+    // leaves the user in charge of the map until the next picture.
+    const resize = () => follow(0);
+    const moved = (event: maplibregl.MapMovementEvent) => {
+      if (event.originalEvent) map.off("resize", resize);
+    };
+    map.on("resize", resize);
+    map.on("movestart", moved);
+    return () => {
+      map.off("resize", resize);
+      map.off("movestart", moved);
+    };
   }, [map, at, panel]);
   // after the marker is made for a picture, also when the heading stays undefined
   useEffect(() => {
@@ -342,11 +352,12 @@ export function StreetViewer({
     return () => request.current?.abort();
   }, [lngLat, selected, load]);
 
-  // a phone's bottom sheet goes down while the viewer is open: the map shows where one is.
+  // Collapse the phone sheet even when opening on desktop: the window can turn
+  // narrow with the viewer still open. The desktop sidebar stays visible.
   // Was it down before (for a question about a sign), it stays there.
   const setSheet = useContext(SheetExpanded);
   useEffect(() => {
-    if (!isMobile() || document.querySelector(".panel.collapsed")) return;
+    if (document.querySelector(".panel.collapsed")) return;
     setSheet(false);
     return () => setSheet(true);
   }, [setSheet]);

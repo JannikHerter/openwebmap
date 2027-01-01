@@ -11,7 +11,8 @@
   padding: 0;
   width: auto;
   max-width: none;
-  max-height: calc(100dvh - 24px);
+  /* Leave room for the marker and credits, up to a quarter of a short landscape screen. */
+  max-height: calc(100dvh - 12px - min(96px, 25dvh));
   overflow: hidden;
 }
 
@@ -131,6 +132,7 @@
   align-items: center;
   justify-content: center;
   height: min(56dvh, 640px);
+  min-height: 0;
   background: #111;
 }
 
@@ -208,7 +210,6 @@
   .street-stage {
     flex: 1;
     height: auto;
-    min-height: 0;
   }
 }
 
