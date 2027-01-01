@@ -301,10 +301,10 @@ export class OfflineFiles {
         return res;
       },
       end() {},
-    };
+    } as ServerResponse;
     const asked = { method: "HEAD", headers: req.headers };
-    if (recipe) await this.serveRecipe(name, recipe, asked, res as unknown as ServerResponse);
-    else await this.serve(name, asked, res as unknown as ServerResponse);
+    if (recipe) await this.serveRecipe(name, recipe, asked, res);
+    else await this.serve(name, asked, res);
     return { status, headers };
   }
 
