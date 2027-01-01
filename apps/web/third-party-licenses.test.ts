@@ -67,6 +67,7 @@ describe("third-party licences", () => {
     expect(readmeLicense("# lib\n\nno licence here")).toBeUndefined();
   });
 
+  // Reading the licences of opening_hours and its dependencies can also take over 5 s.
   it("adds a notice that is only in a source comment", () => {
     const oh = fileOf("opening_hours", "build/opening_hours.esm.mjs");
     const texts = collectLicenses([oh])
@@ -74,5 +75,5 @@ describe("third-party licences", () => {
       ?.texts.join();
     expect(texts).toContain("GNU LESSER GENERAL PUBLIC LICENSE");
     expect(texts).toContain("© 2012 Dmitry Marakasov");
-  });
+  }, 60_000);
 });

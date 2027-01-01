@@ -9,6 +9,28 @@ import { expect, mapIdle, type Page, test } from "./fixtures.ts";
  * the router and makes of the answers: src/directions/*.app.test.ts, src/nav/*.app.test.ts.
  */
 
+test("live location leaves the Directions header tappable with Options open", {
+  tag: "@phone",
+}, async ({ page }) => {
+  await page.goto("/?live=missing");
+  const banner = page.locator(".live-banner");
+  await expect(banner).toBeVisible();
+  await page.getByRole("button", { name: "Directions", exact: true }).tap();
+  const options = page.locator(".options-toggle");
+  await options.tap();
+  await expect(options).toHaveAttribute("aria-expanded", "true");
+  await banner.getByRole("button", { name: "Close" }).tap({ trial: true });
+
+  const toggle = page.locator(".sheet-toggle");
+  await toggle.tap();
+  await expect(options).toBeHidden();
+  await toggle.tap();
+  await expect(options).toBeVisible();
+  await page.getByRole("button", { name: "Back", exact: true }).tap();
+  await expect(page.locator(".home-panel")).toBeVisible();
+  await expect(banner).toBeVisible();
+});
+
 test("the Start bar leaves room to edit a route in a short sheet", { tag: "@desktop" }, async ({
   page,
 }) => {
@@ -43,6 +65,7 @@ test("a route from a shared place fits clear of the directions panel", async ({
   page,
   context,
   devBuild,
+  isMobile,
 }) => {
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
@@ -59,6 +82,43 @@ test("a route from a shared place fits clear of the directions panel", async ({
   await expect(page.locator(".route-summary")).toBeVisible();
   if (devBuild) await mapIdle(page);
   await expectReachableMarkers(page);
+
+  if (!isMobile) return;
+  // The publishers arrive after the fit. Most of the note lets taps through, so even a
+  // completely covered marker would pass the click check above.
+  await page.route("**/api/places/v1/imagery/**", (route) =>
+    route.request().url().includes("/sources?")
+      ? route.fulfill({
+          json: {
+            minZoom: 5,
+            sources: [{ attribution: "Luftbilder des Landesamts für Geoinformation (CC BY 4.0)" }],
+          },
+        })
+      : route.fulfill({ status: 204 }),
+  );
+  await page.getByRole("button", { name: "Map layers" }).click();
+  await page.getByRole("button", { name: "Satellite", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "Map layers" })
+    .getByRole("button", { name: "Close" })
+    .click();
+  const credit = page.locator(".imagery-credit");
+  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
+  await expect
+    .poll(async () => {
+      const note = await credit.boundingBox();
+      const start = await page.locator(".marker.start").boundingBox();
+      return note && start && note.y - (start.y + start.height);
+    })
+    .toBeGreaterThan(0);
+  await expectReachableMarkers(page);
+
+  // The trip bar replaces the sheet. Both credits used to sit behind its buttons.
+  await page.locator(".start-button").click();
+  await expect(page.locator(".nav-footer")).toBeVisible();
+  await credit.getByRole("link", { name: "CC BY 4.0" }).click({ trial: true });
+  await page.locator(".maplibregl-ctrl-attrib summary").click();
+  await page.locator(".maplibregl-ctrl-attrib-inner a").first().click({ trial: true });
 });
 
 async function expectReachableMarkers(page: Page) {
@@ -126,11 +186,7 @@ test("a previewed turn is clear of the panel, and Back finds its row below late 
   await expect(row).toBeInViewport();
 });
 
-test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
-  page,
-  devBuild,
-}) => {
-  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+async function routeWithStop(page: Page) {
   // The stop is at the midpoint of the recorded route, where its time normally goes.
   await page.route("**/api/route/route", (route) =>
     route.fulfill({ json: { trip: recorded.trip } }),
@@ -141,6 +197,32 @@ test("a stop halfway along a route leaves the travel time visible", { tag: "@des
   await expect(page.locator(".route-summary")).toBeVisible();
   const stop = page.locator(".marker.via");
   await expect(stop).toBeInViewport({ ratio: 1 });
+  return stop;
+}
+
+test("a folded layer legend leaves the stop draggable on a phone", { tag: "@phone" }, async ({
+  page,
+  devBuild,
+}) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.addInitScript(() => {
+    localStorage.setItem("owm:map-layers", JSON.stringify({ hiking: true }));
+    localStorage.setItem("owm:legends-folded", JSON.stringify(["hiking"]));
+  });
+  const stop = await routeWithStop(page);
+  if (devBuild) await mapIdle(page);
+  await page.getByRole("button", { name: /^Show the legend: Hiking routes/ }).tap();
+  await page.getByRole("button", { name: "Hide the legend: Hiking routes" }).tap();
+  await stop.tap({ trial: true });
+  await expectReachableMarkers(page);
+});
+
+test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
+  page,
+  devBuild,
+}) => {
+  test.skip(!devBuild, "needs window.__owmMap of the dev build");
+  const stop = await routeWithStop(page);
   await mapIdle(page);
   const times = await stop.evaluate((el) => {
     const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;

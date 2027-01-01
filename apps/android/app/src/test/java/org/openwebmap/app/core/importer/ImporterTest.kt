@@ -449,6 +449,48 @@ class ImporterTest {
     }
 
     @Test
+    fun `uses the first saved match within 30 m even across a latitude boundary`() {
+        val name = "Café West"
+        val saved = listOf(
+            SavedPlace(Place(id = "far", name = name, lngLat = LngLat(6.5, 50.50027))), // just over 30 m
+            SavedPlace(Place(id = "other", name = "Café East", lngLat = LngLat(6.5, 50.5))),
+            SavedPlace(Place(id = "N7", name = "CAFÉ-WEST", lngLat = LngLat(6.5, 50.500269), osmType = "node", osmId = 7)),
+            SavedPlace(Place(id = "tie", name = name, lngLat = LngLat(6.5, 50.499731))),
+            SavedPlace(Place(id = "closer", name = name, lngLat = LngLat(6.5, 50.5))),
+        )
+        val imported = toSaved(
+            listOf(
+                item(name),
+                item(name).copy(approximate = true),
+                item(name, Extra(osmType = "way", osmId = 8)),
+                item(name, Extra(tags = mapOf("overture:id" to "a1"))),
+            ),
+            saved,
+        )
+        assertEquals(Place(id = "N7", name = name, lngLat = LngLat(6.5, 50.5), osmType = "node", osmId = 7), imported.first().place)
+        assertEquals(listOf("N7", "pin:6.500000,50.500000", "w8", "overture:a1"), imported.map { it.place.id })
+    }
+
+    @Test
+    fun `does not scan every saved place for every pin in a second export`() {
+        fun at(i: Int) = LngLat(6 + (i / 100) / 100.0, 50 + (i % 100) / 1000.0)
+        val stops = List(1500) { SavedPlace(Place(id = "N$it", name = "Water", lngLat = at(it))) }
+        val saved = object : AbstractList<SavedPlace>() {
+            var reads = 0
+            override val size = stops.size
+            override fun get(index: Int) = stops[index].also { reads++ }
+        }
+        toSaved(listOf(item("Water").copy(approximate = true)), saved)
+        assertTrue(saved.reads <= saved.size) // only the names for pin ids
+        saved.reads = 0
+        val pins = List(1000) { ImportItem("Water", at(1000 + it)) }
+        val imported = toSaved(pins, saved)
+        assertEquals("N1000", imported.first().place.id)
+        assertEquals("pin:6.190000,50.099000", imported.last().place.id)
+        assertTrue("saved places read ${saved.reads} times", saved.reads <= 2 * saved.size)
+    }
+
+    @Test
     fun `saves a place next to one of another name at the same spot`() {
         val saved = listOf(SavedPlace(Place(id = "pin:6.500000,50.500000", name = "Muster GmbH", lngLat = LngLat(6.5, 50.5))))
         val work = item("Musterstr. 7", Extra(lists = listOf("L"), label = PlaceLabel.WORK))
