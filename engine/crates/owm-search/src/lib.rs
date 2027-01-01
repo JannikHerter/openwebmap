@@ -9,15 +9,18 @@
 //! with its other questions, so that everything it knows it needs is loaded at once, and is
 //! called again.
 
+mod angle;
 pub mod api;
 pub mod countries;
 pub mod format;
 pub mod index;
 mod json;
+pub mod kinds;
 pub mod model;
+pub mod pack;
 pub mod rerank;
 pub mod search;
-mod sort;
+mod sight;
 pub mod text;
 mod town;
 pub mod translit;
@@ -26,3 +29,4 @@ pub mod weights;
 
 pub use index::{Answer, Index};
 pub use owm_store::Stop;
+use owm_store::{map, sort};

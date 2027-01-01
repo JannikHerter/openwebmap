@@ -10,6 +10,7 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
+import { straightRoutes } from "../test/router.ts";
 
 const OVERLAYS = "owm-overlays";
 const VIEW = "/#map=14/50.94/6.96";
@@ -131,4 +132,23 @@ test("a folded legend's button says that its layer failed", async () => {
   await fail(OVERLAYS);
   expect($(".legend-folded")?.className).toContain("failed");
   expect($(".legend-folded")?.getAttribute("aria-label")).toContain("Can't be loaded right now");
+});
+
+test("a phone trip starts with the map keys folded without changing the saved choice", async () => {
+  await openApp("/?dir=6.96,50.94;6.97,50.95&names=Start|End&mode=pedestrian", {
+    mobile: true,
+    stored: { "map-layers": { hiking: true, contours: true } },
+    routes: straightRoutes(),
+  });
+  const hiking = await screen.findByRole("button", { name: /^Show the legend: Hiking routes/ });
+  expect(button(/^Show the legend: Contour lines/).getAttribute("aria-expanded")).toBe("false");
+  expect(localStorage.getItem("owm:legends-folded")).toBeNull();
+  await click(hiking);
+  expect(card("Hiking routes")).not.toBeNull();
+  expect(card("Contour lines")).toBeNull();
+  await click(button("Hide the legend: Hiking routes"));
+  expect(JSON.parse(localStorage.getItem("owm:legends-folded") ?? "")).toEqual(["hiking"]);
+  await click(button("Back"));
+  await waitFor(() => expect(card("Contour lines")).not.toBeNull());
+  expect(card("Hiking routes")).toBeNull();
 });

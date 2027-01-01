@@ -339,6 +339,36 @@ describe("update-stack.sh", () => {
     expect(running()).toContain(head);
   });
 
+  it("sees an area the maps lack inside the box around the region and its islands", async () => {
+    const header = Buffer.alloc(127);
+    header.write("PMTiles");
+    header[7] = 3;
+    [-30, 30, 20, 55].forEach((deg, i) => {
+      header.writeInt32LE(deg * 1e7, 102 + 4 * i);
+    });
+    for (const f of ["basemap", "terrain"])
+      writeFileSync(join(main, `data/tiles/${f}.pmtiles`), header);
+    write(
+      join(main, "data/tiles/region.json"),
+      '{"bounds":[0,45,20,55],"islands":[[-30,30,-29,31]]}',
+    );
+    write(join(dev, "scripts/data/regions.sh"), 'TILES_BOXES="-2,45,20,55;-30,30,-29,31"\n');
+    write(join(dev, "scripts/data/download-terrain.sh"), "exit 1\n");
+    git(dev, "add", "-A");
+    git(dev, "commit", "-qm", "C");
+    git(dev, "push", "-q", "origin", "HEAD:main");
+    const head = git(dev, "rev-parse", "HEAD");
+    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    writeFileSync(
+      join(tmp, "stub/registry"),
+      images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),
+    );
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    for (const map of ["the basemap", "the terrain"])
+      expect(r.out).toContain(`${map} of the whole region`);
+  });
+
   it("builds the images here when CI hasn't pushed them yet", async () => {
     writeFileSync(join(tmp, "stub/registry"), "");
     // main's build script, a stand-in that "builds" by listing the images

@@ -1,7 +1,7 @@
 //! Photon's requests: the query strings of `/api` and `/reverse`, answered as GeoJSON.
 
 use crate::format;
-use crate::index::{Index, Stop};
+use crate::index::{Answer, Index, Stop};
 use crate::json;
 use crate::model::KINDS;
 use crate::search::{self, ExtraFilter, ReverseParams, SearchParams, TagFilter};
@@ -99,7 +99,7 @@ impl Params {
     }
 
     /// A finite number (Java's Double.parseDouble, as Photon uses, rejects "nan" and "inf").
-    fn float(&self, k: &str) -> Result<Option<f64>, String> {
+    pub fn float(&self, k: &str) -> Result<Option<f64>, String> {
         let Some(v) = self.get(k) else { return Ok(None) };
         let v = json::number(v.trim()).filter(|v| v.is_finite());
         v.map(Some).ok_or_else(|| format!("Invalid value for '{k}' parameter."))
@@ -142,7 +142,9 @@ impl Params {
     pub fn extra(&self) -> Result<Vec<ExtraFilter>, String> {
         self.all("osm_extra")
             .into_iter()
-            .map(|t| ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string()))
+            .map(|t| {
+                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
+            })
             .collect()
     }
 }
@@ -161,6 +163,11 @@ fn parse_bbox(b: &str) -> Result<[f64; 4], String> {
         return Err("Invalid bbox".into());
     }
     Ok([v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])])
+}
+
+/// The point a request is about, if it names one.
+pub fn center(query: &str) -> Option<(f64, f64)> {
+    Params::new(query).lat_lon().ok().flatten()
 }
 
 /// What a `/api` request asks for.
@@ -195,10 +202,10 @@ pub fn search(e: &dyn Index, query: &str) -> Result<String, Error> {
     let sp = search_params(e, &Params::new(query))?;
     let hits = search::search(e, &sp)?;
     let mut answer = format::collection_value(e, &hits, &sp.lang)?;
-    if search::asks_for_kind(e, &sp) {
+    if search::asks_for_kind(e, &sp)?.is_some() {
         answer["kind_word"] = true.into();
     }
-    Ok(answer.to_string())
+    Ok(json::write(&answer))
 }
 
 /// `/reverse`
@@ -208,21 +215,20 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
         return Err("lat and lon are required".into());
     };
     let lang = p.lang(e);
+    let tags = p.tags()?;
     let mut rp = ReverseParams {
         lon,
         lat,
         radius: p.float("radius")?.unwrap_or(1.0).clamp(0.0, search::MAX_RADIUS_KM),
-        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, 50),
-        tags: p.tags()?,
+        limit: p.num::<usize>("limit")?.unwrap_or(1).clamp(1, if tags.is_empty() { 50 } else { 100 }),
+        tags,
         layers: p.layers()?,
-        extra: p
-            .all("osm_extra")
-            .iter()
-            .map(|t| {
-                ExtraFilter::parse(t).ok_or_else(|| "Invalid format for osm_extra parameter.".to_string())
-            })
-            .collect::<Result<_, _>>()?,
+        extra: p.extra()?,
     };
+    if let Some(t) = search::unlisted(e, &rp) {
+        let [k, v] = [&t.key, &t.value].map(|s| s.as_deref().unwrap_or_default());
+        return Err(format!("This index has no list of places with osm_tag {k}:{v}").into());
+    }
     let Some(steps) = p.get("radius_steps") else {
         return Ok(format::collection(e, &search::reverse(e, &rp)?, &lang)?);
     };
@@ -260,6 +266,24 @@ pub fn reverse(e: &dyn Index, query: &str) -> Result<String, Error> {
     let mut answer = format::collection_value(e, &hits, &lang)?;
     answer["radius_km"] = rp.radius.into();
     Ok(json::write(&answer))
+}
+
+/// The HTTP status and body of a request that this crate answers, None for any other path.
+/// (The server's `/brand` and `/along` are none of them: a client without a server answers those
+/// itself, or says that it goes online for them.)
+pub fn route(e: &dyn Index, path: &str, query: &str) -> Answer<Option<(u16, String)>> {
+    let result = match path {
+        "/api" | "/api/" => search(e, query),
+        "/reverse" | "/reverse/" => reverse(e, query),
+        _ => return Ok(None),
+    };
+    match result {
+        Ok(body) => Ok(Some((200, body))),
+        Err(Error::Request(message)) => {
+            Ok(Some((400, json::write(&serde_json::json!({ "message": message })))))
+        }
+        Err(Error::Stop(stop)) => Err(stop),
+    }
 }
 
 #[cfg(test)]

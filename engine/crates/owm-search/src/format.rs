@@ -16,20 +16,26 @@ fn put(m: &mut Map<String, Value>, k: &str, v: Option<&String>) {
     }
 }
 
+fn texts(list: Vec<&str>) -> Value {
+    Value::Array(list.into_iter().map(Value::from).collect())
+}
+
 /// An address's street in the other languages (not its former names): the apps put the house whose
 /// address was typed first, and people type the name on the sign.
 fn street_names(m: &mut Map<String, Value>, street: Option<&Names>, lang: &str) {
     let Some(names) = street else { return };
     let shown = localized(names, lang, false).map(|s| s.as_str());
-    let others: std::collections::BTreeSet<&str> = names
+    let mut others: Vec<&str> = names
         .iter()
         .filter(|(k, _)| *k != "old")
         .flat_map(|(_, n)| n.split(';'))
         .map(str::trim)
         .filter(|n| !n.is_empty() && Some(*n) != shown)
         .collect();
+    crate::sort::sort(&mut others);
+    others.dedup();
     if !others.is_empty() {
-        m.insert("street_names".into(), json!(others));
+        m.insert("street_names".into(), texts(others));
     }
 }
 
@@ -39,7 +45,7 @@ fn other_names(m: &mut Map<String, Value>, names: &Names) {
     let list: Vec<&str> =
         ["short", "official"].iter().filter_map(|k| names.get(*k)).flat_map(|n| n.split(';')).collect();
     if !list.is_empty() {
-        m.insert("other_names".into(), json!(list));
+        m.insert("other_names".into(), texts(list));
     }
 }
 
@@ -79,7 +85,14 @@ pub fn feature(e: &dyn Index, h: &Hit, lang: &str) -> Answer<Value> {
     match h.target {
         Target::Doc(id) => {
             let Some(d) = e.doc(id)? else { return Ok(Value::Null) };
-            let Some(info) = e.info(id)? else { return Ok(Value::Null) };
+            let Some(mut info) = e.info(id)? else { return Ok(Value::Null) };
+            if e.shows_details() {
+                info.x.extend(e.details(id)?);
+            } else if info.o.is_empty() {
+                // its id is one of the details (Overture's): until they are there this tells it apart
+                // from others at the same point. Only for this index, so not to be saved
+                m.insert("pack_id".into(), json!(id));
+            }
             osm(&mut m, &info.o);
             m.insert("osm_key".into(), json!(info.k));
             m.insert("osm_value".into(), json!(info.v));

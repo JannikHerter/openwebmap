@@ -392,7 +392,8 @@ mod tests {
         let named = View { others: vec![norm_phrase("Modern Art Museum")], ..museum() };
         assert!(rerank(&Query::new("art museu"), &named) >= rerank(&Query::new("art museu"), &museum()));
         // the name shown keeps its score when it explains as much
-        let both = View { others: vec![norm_phrase("Avenue Rustaveli Shota")], ..view("Shota Rustaveli Avenue") };
+        let both =
+            View { others: vec![norm_phrase("Avenue Rustaveli Shota")], ..view("Shota Rustaveli Avenue") };
         assert_eq!(rerank(&q, &both), rerank(&q, &shown));
     }
 

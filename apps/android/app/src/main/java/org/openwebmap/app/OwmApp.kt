@@ -56,6 +56,7 @@ import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.PlacesApi
 import org.openwebmap.app.core.api.ChargingApi
+import org.openwebmap.app.core.api.AlongCharging
 import org.openwebmap.app.core.api.ParkingApi
 import org.openwebmap.app.core.live.LiveSharing
 import org.openwebmap.app.data.LivePrefs
@@ -245,10 +246,13 @@ class AppContainer(
         traffic,
         strings::arriveAtStop,
     )
-    val charging = ChargingApi(http)
-    val parking = ParkingApi(http)
+    val charging = ChargingApi(http) { clock() }
+    fun alongCharging(fallbackName: String) =
+        if (offlineActive || searchHttp.answersOnPhone()) null else AlongCharging(charging, fallbackName)
+
+    val parking = ParkingApi(http) { clock() }
     val occupancy = org.openwebmap.app.core.api.OccupancyApi(http)
-    val fuel = org.openwebmap.app.core.api.FuelApi(http)
+    val fuel = org.openwebmap.app.core.api.FuelApi(http) { clock() }
     val lez = org.openwebmap.app.core.api.LezZones(http) { settings.serverUrl }
     val junctions = org.openwebmap.app.core.trip.JunctionNetworks(http) { settings.serverUrl }
     val transit = TransitApi(http) { strings.language }

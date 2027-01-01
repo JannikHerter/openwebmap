@@ -193,7 +193,7 @@ if [[ $MODE == upload ]]; then
   echo "==> $(date -Is) done"
   if [[ -n $stale ]]; then
     # (the monitor gets the last 40 lines)
-    echo "    but these feeds need a look (too old, many failed at once, or realtime against rt_trips, see the report): ${stale:0:1500}" >&2
+    echo "    but these feeds need a look (too old, many failed at once, realtime against rt_trips, or many stops in a wrong place, see the report): ${stale:0:1500}" >&2
     exit 1
   fi
   exit 0

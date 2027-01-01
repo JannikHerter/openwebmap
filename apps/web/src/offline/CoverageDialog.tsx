@@ -2,12 +2,13 @@ import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { isDark } from "../lib/theme.ts";
-import { loadGl } from "../map/gl.ts";
+import { createMap, loadGl } from "../map/gl.ts";
 import { coarserInstead } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, buildStyle, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { Icon } from "../ui/Icon.tsx";
 import "./coverage.css";
 import { type OfflineArea, savedArchive } from "./offline.ts";
+import { glyphRequest } from "./savedMap.ts";
 
 /** Leave the main map's camera, layers and URL alone while inspecting a download. */
 export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: () => void }) {
@@ -30,7 +31,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         base: "map",
         dark: isDark(),
         terrain: false,
-        terrain3d: false,
+        tilted: false,
         lite: true,
       });
       const archives = new Map([
@@ -53,8 +54,9 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
       style.layers = style.layers.filter(
         (layer) => !("source" in layer) || archives.has(layer.source),
       );
-      const map = new gl.Map({
+      const map = createMap({
         container: el,
+        transformRequest: (url, type) => glyphRequest(url, type, true),
         bounds: saved.bbox,
         fitBoundsOptions: { padding: 28 },
         attributionControl: { compact: true },

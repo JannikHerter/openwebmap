@@ -328,6 +328,8 @@ describe("RtRelay", FILES, () => {
     expect(delfi.length).toBe(2);
     expect(((delfi[1] ?? 0) - (delfi[0] ?? 0)) / 1000).toBe(60);
     expect(t.calls[0]?.headers["User-Agent"]).toBe("OpenWebMap-test");
+    // some name their files another type and answer 406 when it isn't accepted
+    expect(t.calls[0]?.headers.Accept).toMatch(/, \*\/\*;q=0\.1$/);
   });
 
   it("keeps serving the last good copy after a 429 and waits longer before the next request", async () => {
@@ -943,6 +945,95 @@ describe("feeds that need a timetable match", FILES, () => {
       expect(left("calls", wrong)).toBe(true);
       expect(left("running", wrong)).toBe(false);
     }
+  });
+
+  it("keeps explicit Moveuskadi predictions but leaves timetable copies and stale trips out", () => {
+    for (const id of ["es-euskadi-euskotren", "es-euskadi-tuvisa"]) {
+      const cfg = { id: `${id}-1`, url: "https://publisher.test/", adapter: "calls" } as const;
+      const timetable: RtIndex = {
+        ...index,
+        trip: () => ({
+          route: "r",
+          days: { "20261204": epoch - 28800 },
+          calls: [
+            [1, "origin", 28740, 28740],
+            [2, "stop", 28800, 28800],
+          ],
+        }),
+      };
+      const trip = (name: string, time: number, ...event: Uint8Array[]) =>
+        pb(2, [
+          pb(1, name),
+          pb(3, [
+            pb(1, [pb(1, id), pb(3, "20261204"), pb(5, "r")]),
+            pb(2, [pb(1, 1), pb(4, "origin"), pb(3, [pb(2, epoch - 60)])]),
+            pb(2, [pb(1, 2), pb(4, "stop"), pb(3, event)]),
+            pb(4, time),
+          ]),
+        ]);
+      const live = trip("live", epoch - 4, pb(1, 90), pb(2, epoch + 90));
+      const onTime = trip("on time", epoch - 4, pb(1, 0));
+      const raw = feedAt(
+        at,
+        live,
+        onTime,
+        trip("schedule", epoch - 1, pb(2, epoch)),
+        trip("stale", epoch - 301, pb(1, 60)),
+      );
+      const { body } = prepareRt(cfg, raw, epoch * 1000, timetable);
+      const expected = (name: string, delay: number) =>
+        pb(2, [
+          pb(1, name),
+          pb(3, [
+            pb(1, [pb(1, id), pb(3, "20261204"), pb(4, 0), pb(5, "r")]),
+            pb(2, [pb(1, 2), pb(4, "stop"), pb(3, [pb(1, delay)])]),
+          ]),
+        ]);
+      expect(body).toEqual(feedAt(at, expected("live", 90), expected("on time", 0)));
+    }
+  });
+
+  it("restores Atoumod call order only when the unique stops agree with the timetable", () => {
+    const cfg = {
+      id: "fr-agregat-normandie-1",
+      url: "https://publisher.test/",
+      adapter: "calls",
+    } as const;
+    const buses: RtIndex = {
+      ...index,
+      trip: () => ({
+        route: "r",
+        days: { "20261204": epoch - 28800 },
+        calls: [
+          [1, "a", 28800, 28800],
+          [2, "b", 29000, 29000],
+          [3, "loop", 29100, 29100],
+          [4, "loop", 29200, 29200],
+        ],
+      }),
+    };
+    const call = (seq: number, stop: string) =>
+      pb(2, [pb(1, seq), pb(4, stop), pb(3, [pb(1, 42)])]);
+    const trip = (id: string, ...calls: Uint8Array[]) =>
+      pb(2, [pb(1, id), pb(3, [pb(1, [pb(1, "t")]), ...calls, pb(4, epoch)])]);
+    const raw = feedAt(
+      at,
+      trip("ok", call(35, "b"), call(28, "a")),
+      trip("reversed", call(28, "b"), call(35, "a")),
+      trip("ambiguous", call(36, "loop")),
+      trip("duplicate", call(28, "a"), call(28, "b")),
+      pb(2, [pb(1, "unstamped"), pb(3, [pb(1, [pb(1, "t")]), call(28, "a")])]),
+    );
+    const expected = pb(2, [
+      pb(1, "ok"),
+      pb(3, [
+        pb(1, [pb(1, "t"), pb(3, "20261204"), pb(4, 0), pb(5, "r")]),
+        call(1, "a"),
+        call(2, "b"),
+      ]),
+    ]);
+    expect(prepareRt(cfg, raw, epoch * 1000, buses).body).toEqual(feedAt(at, expected));
+    expect(prepareRt({ ...cfg, id: "other-1" }, raw, epoch * 1000, buses).body).toEqual(feedAt(at));
   });
 
   it("keeps Renfe's explicit delay without using the observation as the arrival, and only cancels active trips", () => {

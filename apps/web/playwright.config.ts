@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
-import { devUrl } from "./dev-server.ts";
+import { devUrl, previewPort } from "./dev-server.ts";
 import { fullMapStorage } from "./scripts/full-map.ts";
 import { unbundled } from "./scripts/test-bundle.ts";
 
@@ -12,7 +12,11 @@ import { unbundled } from "./scripts/test-bundle.ts";
  *   pnpm --filter @openwebmap/web test:e2e:prod   built app through the gateway on :8080
  *                                                  (run `pnpm --filter @openwebmap/web build` first)
  */
-const baseURL = process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, "");
+// Own the preview process: never reuse another build or point at the shared gateway.
+const preview = process.env.OWM_E2E_PREVIEW === "1";
+const baseURL = preview
+  ? `http://127.0.0.1:${previewPort}`
+  : (process.env.OWM_BASE_URL ?? devUrl.replace(/\/$/, ""));
 const devServer = !process.env.OWM_BASE_URL;
 // Most tests don't draw the map (e2e/fixtures.ts). For those that do (`@draws`): on the GPU
 // where there is one (docs/development.md#shared-machine):
@@ -35,6 +39,9 @@ const workers = workersEnv
 
 export default defineConfig({
   testDir: "e2e",
+  // Vitest walks apps/web during pnpm check. Playwright clears and recreates its
+  // results while it runs, which would invalidate a concurrent check's recording.
+  outputDir: process.env.CI ? "test-results" : "../../data/test-results",
   testMatch: "**/*.e2e.ts",
   timeout: 60_000,
   workers,
@@ -60,17 +67,19 @@ export default defineConfig({
   // after webServer has started (or found) the server: is it this checkout's? And does the
   // Docker stack run old code (a notice)?
   globalSetup: "./e2e/global-setup.ts",
-  ...(devServer
-    ? {
-        webServer: {
-          command: unbundled ? "pnpm dev" : "node scripts/e2e-server.ts",
-          // the bundler's threads are of no use to the server, and starting them costs more CPU
-          // than all else it does (the build itself uses them all, scripts/e2e-server.ts)
-          env: unbundled ? {} : { ROLLDOWN_WORKER_THREADS: "1" },
-          url: devUrl,
-          reuseExistingServer: true,
-          timeout: 180_000,
-        },
-      }
-    : {}),
+  ...(preview
+    ? { webServer: { command: "pnpm preview", url: baseURL, reuseExistingServer: false } }
+    : devServer
+      ? {
+          webServer: {
+            command: unbundled ? "pnpm dev" : "node scripts/e2e-server.ts",
+            // the bundler's threads are of no use to the server, and starting them costs more CPU
+            // than all else it does (the build itself uses them all, scripts/e2e-server.ts)
+            env: unbundled ? {} : { ROLLDOWN_WORKER_THREADS: "1" },
+            url: devUrl,
+            reuseExistingServer: true,
+            timeout: 180_000,
+          },
+        }
+      : {}),
 });
