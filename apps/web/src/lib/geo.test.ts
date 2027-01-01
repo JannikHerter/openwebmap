@@ -1,6 +1,23 @@
 import { EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
-import { type LngLat, snapToLine, snapWithin } from "./geo.ts";
+import { type LngLat, pointAlong, snapToLine, snapWithin } from "./geo.ts";
+
+describe("pointAlong", () => {
+  it("chooses the first segment at a repeated vertex with or without a starting hint", () => {
+    const line: LngLat[] = [
+      [0, 0],
+      [1, 0],
+      [1, 0],
+      [1, 0],
+      [2, 0],
+    ];
+    const cum = [0, 100, 100, 100, 200];
+    expect(pointAlong(line, cum, 100)).toEqual({ point: [1, 0], index: 0 });
+    for (const m of [0, 99, 100, 101, 200, 201]) {
+      expect(pointAlong(line, cum, m)).toEqual(pointAlong(line, cum, m, 0));
+    }
+  });
+});
 
 describe("snapWithin", () => {
   it("finds exactly the same segment, distance and position as scanning the whole line", () => {
