@@ -50,12 +50,16 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPla
 
 enum class SharingLoad { LOADING, READY, ERROR }
 
+/** The last request for earlier or later connections, local to one list. */
+data class TransitPage(val earlier: Boolean, val status: PageStatus)
+
+enum class PageStatus { LOADING, EMPTY, BUSY, TOO_MANY, ERROR }
+
 /** The second list: [plan] has only trips with a shared vehicle, and pages of its own. */
 data class SharedTrips(
     val load: SharingLoad = SharingLoad.LOADING,
     val plan: TransitPlan = TransitPlan(emptyList()),
-    /** Earlier or later ones are being fetched. */
-    val paging: Boolean = false,
+    val page: TransitPage? = null,
     /** Went to this list from the line above the first one, with the panel scrolled so far (px) past that line: Back returns there. */
     val from: Int? = null,
 )

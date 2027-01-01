@@ -14,7 +14,8 @@ import {
   waitFor,
   within,
 } from "../test/app.tsx";
-import { bodyOf, driveRoutes, recorded } from "../test/drive.ts";
+import { bodyOf, driveRoutes } from "../test/drive.ts";
+import { followTrace } from "../test/router.ts";
 
 const fixture = (name: string) =>
   new File([readFileSync(`${import.meta.dirname}/fixtures/${name}`)], name);
@@ -69,6 +70,13 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   ]);
   expect(dialog.textContent).toContain("Google is not asked");
   expect(app.asked("/api/search/*")).toEqual([]);
+  expect(dialog.querySelector("details li, details input")).toBeNull();
+  await click(within(dialog).getByText("2 places"));
+  expect(
+    within(dialog)
+      .getAllByRole("listitem")
+      .map((row) => row.textContent),
+  ).toEqual(["Miradouro Inventado", "Short link"]);
 
   await click(within(dialog).getByRole("button", { name: "Look up positions" }));
   await waitFor(() => expect(heading(dialog)[0]).toBe("2 places ready"));
@@ -153,7 +161,11 @@ test("rough places are imported only if ticked, and lists can be left out", asyn
   expect(button("Import 3 places")).not.toBeNull();
   await tick("Lisbon trip");
   await tick("Road trip");
+  const rough = within(dialog).getByText("1 place only roughly known").closest("section");
+  await click(rough?.querySelector("summary"));
   await tick("Café Beispiel, West");
+  await click(rough?.querySelector("summary"));
+  expect(rough?.querySelector("details input")).toBeNull();
   await click(button("Import 2 places"));
   await screen.findByText("2 places imported.");
   expect(saved()).toMatchObject([
@@ -172,10 +184,10 @@ test("cancelling saves nothing, and a file without places says so", async () => 
   await screen.findByText("No new places found in this file.");
 });
 
-test("says when the search can't be reached, and imports what there is", async () => {
+test("when lookup fails, Select all includes rough places beyond the first page", async () => {
   const file = "Title,Note,URL\n".concat(
     ...Array.from(
-      { length: 5 },
+      { length: 60 },
       (_, i) =>
         `P${i},,https://www.google.com/maps/place/P${i}/data=!1s0xd19000000000001:0x${i + 1}\n`,
     ),
@@ -187,7 +199,20 @@ test("says when the search can't be reached, and imports what there is", async (
   await click(within(dialog).getByRole("button", { name: "Look up positions" }));
   await screen.findByText("The search can’t be reached at the moment.");
   await click(within(dialog).getByRole("checkbox", { name: "Select all" }));
-  expect(button("Import 5 places")).not.toBeNull();
+  expect(button("Import 60 places")).not.toBeNull();
+  expect(dialog.querySelector("details input")).toBeNull();
+  await click(within(dialog).getByText("60 places"));
+  expect(dialog.querySelectorAll("details input")).toHaveLength(50);
+  await click(button("Show more (10)"));
+  const next = within(dialog).getByRole<HTMLInputElement>("checkbox", { name: "P50" });
+  expect(document.activeElement).toBe(next);
+  expect(next.checked).toBe(true);
+  await click(next);
+  await click(button("Import 59 places"));
+  await screen.findByText("59 places imported.");
+  const names = saved().map((place) => place.name);
+  expect(names).toHaveLength(59);
+  expect(names).not.toContain("P50");
 });
 
 test("an imported place becomes the one of the index when its card opens", async () => {
@@ -213,7 +238,7 @@ test("an imported place becomes the one of the index when its card opens", async
 test("a GPX without places offers its tracks and routes only the one chosen", async () => {
   const trace = "/api/route/trace_route";
   const { asked, requests, $ } = await pick([sharedFile("two-tracks.gpx")], {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
   const preview = await screen.findByRole("region", { name: "Original GPX track" });
   expect(asked(trace)).toEqual([]);
@@ -303,7 +328,7 @@ test("Takeout preview, cancel, storage failure and retry preserve earlier places
 test("Trip tools lets the user choose the first GPX track without joining it to the second", async () => {
   const trace = "/api/route/trace_route";
   const { $, requests, asked } = await openApp("/?dir=;&mode=bicycle", {
-    routes: { ...driveRoutes, [trace]: { trip: recorded.trip } },
+    routes: { ...driveRoutes, [trace]: followTrace() },
   });
   await click(button("Trip tools"));
   const file = $('.trip-tools input[type="file"]') as HTMLInputElement;

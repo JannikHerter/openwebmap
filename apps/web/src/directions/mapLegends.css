@@ -1,0 +1,16 @@
+@media (width < 768px) {
+  /* When only buttons remain, use the space above the trip. The row and
+     the 40px destination pin share the usual 80px top margin (mapPadding). */
+  .view-directions .layer-stack:not(:has(.radar-bar)) {
+    --legend-top: max(4px, env(safe-area-inset-top));
+    inset-block: var(--legend-top) auto;
+    justify-content: flex-start;
+    flex-wrap: nowrap;
+  }
+
+  .view-directions .legend-folded {
+    flex: none;
+    width: 36px;
+    height: 36px;
+  }
+}

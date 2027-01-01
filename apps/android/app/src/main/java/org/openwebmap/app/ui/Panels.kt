@@ -62,6 +62,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -118,6 +120,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
 import org.openwebmap.app.core.outing.isTourGoal
+import org.openwebmap.app.core.api.DepartureEstimate
 import org.openwebmap.app.core.api.RowMedia
 import org.openwebmap.app.core.api.canCompareDepartures
 import org.openwebmap.app.core.api.feedSourceOf
@@ -126,6 +129,7 @@ import org.openwebmap.app.core.api.forCard
 import org.openwebmap.app.core.api.osmKey
 import org.openwebmap.app.core.api.isFuelStation
 import org.openwebmap.app.core.api.isTransitStop
+import org.openwebmap.app.core.api.laterDepartureTimes
 import org.openwebmap.app.core.api.staysS
 import org.openwebmap.app.core.api.withoutNumber
 import org.openwebmap.app.core.geo.LngLat
@@ -152,6 +156,7 @@ import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.hasChargerData
 import org.openwebmap.app.core.model.rowMediaWanted
 import org.openwebmap.app.core.nav.PARKED_ID
+import org.openwebmap.app.core.nav.destinationGapM
 import org.openwebmap.app.core.place.AdmissionFee
 import org.openwebmap.app.core.place.admission
 import org.openwebmap.app.core.place.cardAddress
@@ -177,6 +182,7 @@ import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
 import org.openwebmap.app.location.ageMs
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import org.openwebmap.app.core.model.calledBy
+import org.openwebmap.app.core.model.findSaved
 import org.openwebmap.app.core.text.spokenNames
 import org.openwebmap.app.core.text.namesInBothScripts
 
@@ -214,7 +220,7 @@ internal fun PanelContent(
         Panel.RENTALS -> RentalsPanel(vm, ui)
         Panel.STEPS -> steps?.let { StepsPanel(vm, it, ui, prefs, legLabels(ui, vm.strings)) }
         Panel.TRANSIT_TRIP -> ui.itinerary?.let { trip ->
-            key(trip) { TransitTripPanel(vm, trip, ui, prefs.regionalOnly) }
+            key(trip) { TransitTripPanel(vm, trip, ui, tripPrefs(ui, prefs).regionalOnly) }
         }
         Panel.EVENT -> ui.event?.let { EventPanel(vm, it, ui.eventLoad) }
         Panel.SAVED -> SavedPanel(vm, saved, prefs.serverUrl)
@@ -563,7 +569,9 @@ private fun SearchPanel(vm: AppViewModel, ui: UiState, saved: Places, fix: Fix?)
                         StatusRow(ui.failed(R.string.searchError), onRetry = { vm.onQueryChange(ui.query) })
                         if (ui.searchNeedsRegion) OfflineMapsLink(vm)
                     }
-                    ui.searchLoad == Load.DONE && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.noResults)) }
+                    ui.searchLoad == Load.DONE && ui.results.isEmpty() && own.isEmpty() && category == null -> item {
+                        StatusRow(stringResource(R.string.noResults))
+                    }
                     ui.searchLoad == Load.LOADING && ui.results.isEmpty() -> item { StatusRow(stringResource(R.string.searching), loading = true) }
                 }
                 if (ui.resultsFromPhone && ui.searchLoad == Load.DONE) item(key = "offlineHint") { OfflineHint() }
@@ -679,7 +687,7 @@ private fun PlacePanel(
     val serverUrl = prefs.serverUrl
     val locale = Locale.forLanguageTag(vm.strings.locale)
     val language = vm.strings.language
-    val entry = remember(saved.saved, place.id) { saved.saved.firstOrNull { it.place.id == place.id } }
+    val entry = remember(saved.saved, place) { findSaved(saved.saved, place) }
     val contact = extras?.media?.contact
     Column(Modifier.verticalScroll(rememberScrollState()).testTag("placePanel")) {
         PanelHeader(if (place.isPin) stringResource(R.string.droppedPin) else place.name, onBack = { vm.back() }) {
@@ -735,7 +743,7 @@ private fun PlacePanel(
         // "Hike up here": the Tours proposed to this goal (another card's are not shown here)
         if (tour != null) DesignTourCard(vm, tour)
         // the lists and a private note, once it is saved (web: SavedDetails)
-        if (entry != null) SavedDetails(vm, place, entry, saved.saved)
+        if (entry != null) SavedDetails(vm, entry, saved.saved)
         if (nearbyChips) {
             SectionTitle(nearbyTitle(place))
             ShortcutChips(vm, saved, near = place, withSearch = true, onMap = false)
@@ -843,14 +851,17 @@ private fun PlacePanel(
         var boardNow by remember { mutableLongStateOf(vm.now()) }
         if (extras != null && isTransitStop(place)) key(place.id, serverUrl) { DepartureBoard(vm, place, serverUrl) }
         // Refresh live readings only while their card is visible.
+        val refreshMs = if (isChargingStation(place)) CHARGING_REFRESH_MS else PARKING_REFRESH_MS
         if (extras != null && (isChargingStation(place) || isCarPark(place) || isFuelStation(place) || osmKey(place) != null)) {
             val owner = LocalLifecycleOwner.current
-            LaunchedEffect(place.id, owner, osmKey(place)) {
+            LaunchedEffect(place.id, owner, osmKey(place), refreshMs) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) {
+                        // Coming back to the app can be the first tick in hours. Age the card before waiting for the network.
+                        boardNow = vm.now()
                         vm.refreshLive(place)
                         boardNow = vm.now()
-                        delay(if (isChargingStation(place)) CHARGING_REFRESH_MS else PARKING_REFRESH_MS)
+                        delay(refreshMs)
                     }
                 }
             }
@@ -860,17 +871,19 @@ private fun PlacePanel(
             HorizontalDivider(Modifier.padding(top = 12.dp))
             VenueBusyness(it, boardNow)
         }
+        // A routine refresh can take a moment. After a missed one, wait for an answer to say "now" again.
+        val stale = extras?.live?.requestedAtMs?.let { boardNow - it >= 2 * refreshMs } ?: true
         extras?.live?.charger?.let { loc ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ChargingInfo(loc, extras.live.chargerFetched, boardNow)
+            ChargingInfo(loc, extras.live.chargerFetched, boardNow, stale)
         }
         extras?.live?.parking?.takeIf { freeLabel(it) != null }?.let { site ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            ParkingInfo(site, boardNow, extras.live.parkingTypical)
+            ParkingInfo(site, boardNow, extras.live.parkingTypical, stale)
         }
         extras?.live?.takeIf { it.fuel?.prices.orEmpty().isNotEmpty() || it.fuelMax != null }?.let { live ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
-            FuelInfo(vm, live.fuel, live.fuelSource, live.fuelMax, boardNow, locale)
+            FuelInfo(vm, live.fuel, live.fuelSource, live.fuelMax, boardNow, locale, stale)
         }
         extras?.media?.takeIf { it.photos.isNotEmpty() || it.description != null || it.travel != null }?.let { media ->
             HorizontalDivider(Modifier.padding(top = 12.dp))
@@ -885,6 +898,7 @@ private fun PlacePanel(
             LaunchedEffect(place.id, place.lngLat, extras.server, owner) {
                 owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     launch { vm.followPlaceForecast(place, extras.server) }
+                    launch { vm.followPlaceAir(place, extras.server) }
                     // An hour can end while the same forecast is still cached.
                     while (true) {
                         at = vm.now()
@@ -1390,7 +1404,22 @@ internal class StepsState(val route: Route) {
     /** When the selected drive leaves, once its comparison with later departures was opened. */
     var departure by mutableStateOf<Long?>(null)
     var comparing by mutableStateOf(false)
-    var later by mutableStateOf<Map<Long, Double?>?>(null)
+
+    /** A missing key is still loading. Keep each answer at its original departure time. */
+    val later = mutableStateMapOf<Long, DepartureEstimate>()
+    var attempt by mutableIntStateOf(0)
+        private set
+
+    val canRetry: Boolean get() {
+        val start = departure ?: return false
+        return later.containsValue(DepartureEstimate.Failed) && laterDepartureTimes(start).all { it in later }
+    }
+
+    fun retryFailed() {
+        if (!canRetry) return
+        later.entries.removeAll { it.value == DepartureEstimate.Failed }
+        attempt++
+    }
 }
 
 /** The server to ask for later departures of the selected drive; null where they can't be compared. */
@@ -1398,7 +1427,7 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
     val route = ui.route ?: return null
     return ui.routeServer?.takeIf {
         it == prefs.serverUrl && !ui.offline && ui.routeLoad == RouteLoad.READY && ui.activeTrack == null &&
-            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure &&
+            route.mode.motorised && !route.onPhone && !route.timeRestricted && !route.passesClosure && !route.trafficIncomplete &&
             (ui.linkOptions ?: prefs.routing).canCompareDepartures() && ui.via.none { it.visit?.isFixed == true }
     }
 }
@@ -1408,8 +1437,12 @@ private fun departureServer(ui: UiState, prefs: Prefs): String? {
 internal fun LoadLaterDepartures(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: Prefs) {
     val server = departureServer(ui, prefs) ?: return
     val departure = steps.departure ?: return
-    if (steps.later == null) LaunchedEffect(steps, server, departure) {
-        steps.later = vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, departure, ui.route?.nearbyStops ?: steps.route.nearbyStops)
+    LaunchedEffect(steps, server, departure, steps.attempt) {
+        // Coming back online can restart the effect. Keep the rows already answered.
+        val pending = laterDepartureTimes(departure).filterNot { it in steps.later }
+        vm.laterDepartures(server, ui.linkOptions ?: prefs.routing, pending, ui.route?.nearbyStops ?: steps.route.nearbyStops) { at, estimate ->
+            steps.later[at] = estimate
+        }
     }
 }
 
@@ -1421,6 +1454,13 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
     val photos = !ui.offline && prefs.serverUrl.isNotEmpty()
     // The same roads and turns, with the times as they are now.
     val drive = ui.route ?: route
+    val endNote = route.destinationGapM(ui.to)?.let { stringResource(R.string.routeEndsShort, displayDistance(it, locale)) }
+    fun stepInstruction(index: Int): String {
+        val m = route.maneuvers[index]
+        if (index == route.maneuvers.lastIndex && m.isArrival && endNote != null) return endNote
+        return tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+    }
+
     val index = steps.index
     val step = steps.step
     val at = steps.point
@@ -1441,10 +1481,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OwmIcon(maneuverIcon(step.type, step.driveOnLeft), null, size = 40.dp, tint = MaterialTheme.colorScheme.primary)
                 Column(Modifier.weight(1f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        tidyInstruction(withOneLanguage(step.instruction, step.streetNames, strings.language), strings.language),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    Text(stepInstruction(index), style = MaterialTheme.typography.titleMedium)
                     if (step.lengthM > 0) Text(
                         stringResource(R.string.stepLength, displayDistance(step.lengthM, locale)),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
@@ -1469,6 +1506,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                         stringResource(R.string.compareDepartures), steps.comparing,
                         onClick = {
                             if (steps.departure == null) steps.departure = drive.departAt ?: System.currentTimeMillis()
+                            if (!steps.comparing) steps.retryFailed()
                             steps.comparing = !steps.comparing
                         },
                         modifier = Modifier.testTag("compareDepartures"),
@@ -1478,9 +1516,13 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                     if (steps.comparing && start != null) {
                         val later = steps.later
                         val stayS = staysS(ui.visits(prefs)).sum()
-                        DepartureRow(drive, start, drive.timeS, strings, stayS, selected = true)
-                        if (later == null) StatusRow(stringResource(R.string.loading), loading = true)
-                        else for ((departure, seconds) in later) DepartureRow(drive, departure, seconds, strings, stayS)
+                        DepartureRow(drive, start, DepartureEstimate.Duration(drive.timeS), strings, stayS, selected = true)
+                        for (at in laterDepartureTimes(start)) {
+                            DepartureRow(drive, at, later[at], strings, stayS)
+                        }
+                        if (steps.canRetry) TextButton(onClick = steps::retryFailed) {
+                            Text(stringResource(R.string.tryAgain))
+                        }
                         Text(
                             stringResource(R.string.departureEstimatesNote), Modifier.padding(vertical = 8.dp),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1501,7 +1543,7 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
                 ) {
                     OwmIcon(maneuverIcon(m.type, m.driveOnLeft), null, size = 26.dp)
                     val leg = if (m.isArrival) legs.getOrNull((m.stop ?: legs.size) - 1) else null
-                    val instruction = tidyInstruction(withOneLanguage(m.instruction, m.streetNames, strings.language), strings.language)
+                    val instruction = stepInstruction(i)
                     Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                         Text(if (leg == null) instruction else "${instruction.removeSuffix(".")} · ${leg.destination}")
                         leg?.durationFrom?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge) }
@@ -1516,14 +1558,25 @@ private fun StepsPanel(vm: AppViewModel, steps: StepsState, ui: UiState, prefs: 
 }
 
 @Composable
-private fun DepartureRow(route: Route, at: Long, seconds: Double?, strings: AppStrings, stayS: Int, selected: Boolean = false) {
+private fun DepartureRow(
+    route: Route, at: Long, estimate: DepartureEstimate?, strings: AppStrings, stayS: Int, selected: Boolean = false,
+) {
     val context = LocalContext.current
     val color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     Row(Modifier.fillMaxWidth().padding(vertical = 5.dp).semantics(mergeDescendants = true) {}) {
+        val seconds = (estimate as? DepartureEstimate.Duration)?.seconds
         val span = if (seconds == null) stringResource(R.string.departAt, localClock(context, at, route.startZone))
         else clockSpan(context, at, route.startZone, at + ((seconds + stayS) * 1000).toLong(), route.endZone)
         Text(span, Modifier.weight(1f), color = color)
-        Text(seconds?.let { formatDuration(it, strings) } ?: stringResource(R.string.noDepartureEstimate), color = color, fontWeight = FontWeight.Medium)
+        val duration = when (estimate) {
+            null -> stringResource(R.string.loading)
+            DepartureEstimate.Unavailable -> stringResource(R.string.noDepartureEstimate)
+            DepartureEstimate.Failed -> stringResource(R.string.stateFailed)
+            is DepartureEstimate.Duration -> formatDuration(estimate.seconds, strings)
+        }
+        // A long translated error must leave room for the departure time.
+        val width = if (estimate == DepartureEstimate.Failed) Modifier.weight(1.5f) else Modifier
+        Text(duration, width, color = color, fontWeight = FontWeight.Medium, textAlign = TextAlign.End)
     }
 }
 
