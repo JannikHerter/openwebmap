@@ -117,7 +117,6 @@ export interface MotisLeg {
   tripTo?: Pick<MotisPlace, "name">;
   routeColor?: string;
   routeTextColor?: string;
-  routeType?: number;
   agencyName?: string;
   tripId?: string;
   routeLongName?: string;
@@ -219,9 +218,6 @@ export interface MotisStopTime {
 export interface MotisStopTimesResponse {
   stopTimes: MotisStopTime[];
   noTimetable?: NoTimetable;
-  place: MotisPlace;
-  previousPageCursor?: string;
-  nextPageCursor?: string;
 }
 
 // ---- App model -------------------------------------------------------------------------
@@ -372,6 +368,10 @@ export interface Chances {
 export interface TripChances {
   chances?: Chances;
   recommended?: boolean;
+}
+
+export function firstTransit(it: TransitItinerary): TransitLeg | undefined {
+  return it.legs.find((l) => l.kind === "transit");
 }
 
 export interface TransitPlan {
@@ -773,7 +773,7 @@ export function parsePlan(res: MotisPlanResponse): TransitPlan {
   const plan: TransitPlan = {
     itineraries: trips
       // only itineraries that use transit; walking the whole way is `walk`
-      .filter((it) => it.legs.some((l) => l.kind === "transit"))
+      .filter(firstTransit)
       .map(
         (it): TransitItinerary =>
           res.chancesId ? { ...it, chances: { asked: res.chancesId } } : it,

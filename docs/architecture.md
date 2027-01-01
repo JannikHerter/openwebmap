@@ -287,6 +287,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   alternatives) is compared with the rest of the route, and a way that is clearly faster
   (≥ 3 min and ≥ 10 % of the remaining time, beyond what an alternative the driver chose
   cost, and not ≥ 90 % the same roads) replaces it with a spoken notice; no tap needed.
+  While both still go over the same road, the notice has a button back to the old route
+  (`src/nav/oldRoute.ts`, docs/android.md).
   With a closure ahead (not one we are in) any route that doesn't run along it is taken,
   also in the last 5 km; for an open bridge (a point) that means not passing the spot where
   the current route comes closest to it, so the router, which knows the closed edges, tells

@@ -201,7 +201,7 @@ class LiveSharing(
                 while (true) {
                     delay(STILL_RESEND_MS)
                     val f = lastFix
-                    if (f != null && (last == null || nowMs() - last!!.third >= STILL_RESEND_MS)) send(f, force = true)
+                    if (f != null && (last == null || nowMs() - last.third >= STILL_RESEND_MS)) send(f, force = true)
                 }
             }
             launch {

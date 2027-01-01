@@ -126,15 +126,6 @@ fun spread(list: List<TourStartDto>, carPark: Boolean, unnamed: String): List<To
     return out
 }
 
-/** A request that may fail without failing the design (a cancelled one still cancels it). */
-private suspend fun <T> orNull(block: suspend () -> T): T? = try {
-    block()
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e
-} catch (_: Exception) {
-    null
-}
-
 /** The requests that decide failed: the caller says so, not "none found". */
 class DesignFailed : Exception("no plan")
 
@@ -152,12 +143,12 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
     val hikeOptions = input.options.copy(walkType = WalkType.HIKE, wheelchair = false)
     // DIN 33466 for the hike start → goal → end, else the flat estimate
     suspend fun din(a: TourEnd, b: TourEnd): Double =
-        orNull { deps.hike(listOf(a.place.lngLat, input.goal.lngLat, b.place.lngLat), hikeOptions) }
+        optionalRequest { deps.hike(listOf(a.place.lngLat, input.goal.lngLat, b.place.lngLat), hikeOptions) }
             ?.let { tourDuration(it).first } ?: (a.hikeS + b.hikeS)
 
     if (input.approach == ApproachMode.CAR) {
         val parks = spread(found.carParks, true, unnamed)
-        val drives = parks.map { p -> async { orNull { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
+        val drives = parks.map { p -> async { optionalRequest { deps.drive(input.home, p.place.lngLat) } } }.awaitAll()
         if (parks.isNotEmpty() && drives.all { it == null }) throw DesignFailed()
         // every car park (four at most) with the hike's DIN time: the order is exact
         val suggestions = parks.zip(drives).mapNotNull { (p, d) -> d?.let { p to it } }.map { (p, d) ->
@@ -176,7 +167,7 @@ suspend fun designTour(input: DesignInput, deps: DesignDeps, unnamed: String, no
         TransitQuery(from, to, at, by, regionalOnly = input.regionalOnly, filters = input.options.transitFilters)
     // null: failed; an empty answer: no itinerary
     suspend fun ask(q: TransitQuery): Result<TransitItinerary?> =
-        orNull { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())
+        optionalRequest { Result.success(bestItinerary(deps.plan(q).itineraries, q.arriveBy)) } ?: Result.failure(DesignFailed())
     val ms = { s: Double -> (s * 1000).toLong() }
 
     val stops = spread(found.stops, false, unnamed)

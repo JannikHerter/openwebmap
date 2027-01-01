@@ -66,6 +66,7 @@ interface Trip {
 /** On the way, 200 m from its start, with the rules shared with the Android app. */
 async function drive(stops: number[] = [], { query = "", now, choose, goal = 1500 }: Trip = {}) {
   const asked: number[][] = [];
+  const headings: unknown[] = [];
   const answers: Array<ReturnType<typeof later<unknown>>> = [];
   let driving = false;
   const points = [0, ...stops, goal].map((m) => at(m).join(",")).join(";");
@@ -88,6 +89,7 @@ async function drive(stops: number[] = [], { query = "", now, choose, goal = 150
               ...(choose && { alternates: [{ trip: slower() }] }),
             };
           asked.push(metres);
+          headings.push(locations[0].heading);
           const answer = later<unknown>();
           answers.push(answer);
           return answer.promise;
@@ -118,16 +120,18 @@ async function drive(stops: number[] = [], { query = "", now, choose, goal = 150
   await waitFor(() => expect($(".nav-main")?.textContent).toContain("Turn at 500."));
   driving = true;
   const status = () => $(".nav-status")?.textContent;
-  return { ...app, go, asked, answers, status, routes };
+  return { ...app, go, asked, headings, answers, status, routes };
 }
 
 test("driving back along the route asks for a new one", async () => {
-  const { go, asked, status } = await drive();
+  const { go, asked, headings, status } = await drive();
   await go([190, 180, 170, 160], 0, 270);
   expect(asked).toEqual([]);
   await go([150], 0, 270);
   await waitFor(() => expect(asked).not.toHaveLength(0));
   expect(asked[0]?.[0]).toBe(150);
+  // one that goes on the way the car drives now, if there is one
+  expect(new Set(headings)).toEqual(new Set([270]));
   expect(status()).toBeTruthy();
 });
 
