@@ -6,6 +6,7 @@ import { SAVED_LAYER, savedAt } from "../place/savedOnMap.ts";
 import { tidyName } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
+import { pickedReport } from "../traffic/TrafficLayer.tsx";
 import { isMobile, mapPadding } from "../ui/layout.ts";
 import { preloadShortcuts, ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { occluded, POI_LAYERS } from "./basemap/pois.ts";
@@ -382,6 +383,8 @@ export function MapKeyboard() {
           return;
         }
         focusCard.current = item.kind !== "event" ? Date.now() : 0;
+        // A number chooses the announced icon, even over a report picked in the list.
+        pickedReport.delete(map);
         fireAt(map, "click", point);
         if (returnIfPopup(map)) focusCard.current = 0;
         return;

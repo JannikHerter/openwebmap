@@ -15,7 +15,7 @@ import { mapPadding } from "../ui/layout.ts";
 import { eventTitle } from "./labels.ts";
 import { fetchSources } from "./panelApi.ts";
 import { useTraffic } from "./shown.ts";
-import { FLOW_COLORS } from "./TrafficLayer.tsx";
+import { FLOW_COLORS, pickedReport } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
 const NAMES: Partial<Record<SourceId, MessageKey>> = {
@@ -236,6 +236,9 @@ function AreaReports() {
                         zoom: Math.max(14, map.getZoom()),
                         padding: mapPadding(),
                       });
+                      // Keep the pick if the list closes, until the next camera move.
+                      pickedReport.set(map, e.id);
+                      map.once("movestart", () => pickedReport.delete(map));
                     }}
                   >
                     <Icon
