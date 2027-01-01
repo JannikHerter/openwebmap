@@ -38,6 +38,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.RetainedEffect
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,9 +56,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.NOTE_MAX
 import org.openwebmap.app.core.api.NOTE_MIN
@@ -284,12 +286,13 @@ private fun reviewMeta(r: PlaceReview, locale: Locale): String {
 @Composable
 fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse?, done: Int?, server: String) {
     val locale = LocalConfiguration.current.locales[0]
+    // A pending post closes these same forms even if Android recreated the activity meanwhile.
     // null: not writing; 0: writing; 1–5: started by tapping that many stars
-    var writing by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
-    // the review of this phone in the form instead (a ReviewEdit as JSON: it survives turning the phone)
-    var editing by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
-    val edit = remember(editing) { editing?.let { Json.decodeFromString<ReviewEdit>(it) } }
-    val ownKeys by produceState(emptySet<String>(), data) { value = vm.ownReviewKeys().kids }
+    var writing by retain(place.id) { mutableStateOf<Int?>(null) }
+    var editing by retain(place.id) { mutableStateOf<ReviewEdit?>(null) }
+    val edit = editing
+    // Keep an edit in the first three while the phone's keys load again.
+    val ownKeys by produceState(setOfNotNull(edit?.review?.kid), data) { value = vm.ownReviewKeys().kids }
     fun closeForms() {
         writing = null
         editing = null
@@ -367,7 +370,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse?, 
                             true
                         }
                     } else if (id != null && kid != null && kid in ownKeys) {
-                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = Json.encodeToString(it) }) { closeForms() }
+                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = it }) { closeForms() }
                     }
                 }
             }
@@ -413,16 +416,19 @@ private fun ReviewForm(
     publish: suspend (ReviewChange) -> Boolean,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val scope = rememberCoroutineScope()
-    var stars by rememberSaveable(about) { mutableStateOf(original?.rating?.let(::filledStars) ?: initialStars) }
-    var opinion by rememberSaveable(about) { mutableStateOf(original?.opinion.orEmpty()) }
+    // Keep the original request and its result through a configuration change. Leaving the
+    // form for good (including Cancel) still cancels it.
+    val scope = retain(about) { MainScope() }
+    RetainedEffect(scope) { onRetire { scope.cancel() } }
+    var stars by retain(about) { mutableStateOf(original?.rating?.let(::filledStars) ?: initialStars) }
+    var opinion by retain(about) { mutableStateOf(original?.opinion.orEmpty()) }
     // the name last used, for a new review; an edit keeps the one the review has
-    var nickname by rememberSaveable(about) { mutableStateOf(original?.nickname ?: lastNickname) }
+    var nickname by retain(about) { mutableStateOf(original?.nickname ?: lastNickname) }
     // (a review written with another app may have longer ones)
     val maxOpinion = maxOf(MAX_OPINION, original?.opinion.orEmpty().length)
     val maxNickname = maxOf(MAX_NICKNAME, original?.nickname.orEmpty().length)
     // idle, sending, failed, empty
-    var state by rememberSaveable(about) { mutableStateOf("idle") }
+    var state by retain(about) { mutableStateOf("idle") }
     Column(Modifier.padding(top = 8.dp).testTag("reviewForm")) {
         Text(stringResource(R.string.reviewRating), style = MaterialTheme.typography.labelLarge)
         Row {
@@ -483,8 +489,9 @@ private fun ReviewForm(
                         state = "empty"
                         return@Button
                     }
+                    val change = ReviewChange(stars, opinion, nickname)
                     state = "sending"
-                    scope.launch { if (!publish(ReviewChange(stars, opinion, nickname))) state = "failed" }
+                    scope.launch { if (!publish(change)) state = "failed" }
                 },
                 enabled = state != "sending",
                 modifier = Modifier.testTag("reviewPublish"),

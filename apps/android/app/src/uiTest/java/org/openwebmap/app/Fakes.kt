@@ -91,7 +91,7 @@ class FakeHttp(private val context: Context) : Http {
 
     /** Takes a signed review (its JWT), an edit or a deletion; false refuses it. Never sent to Mangrove. */
     @Volatile
-    var onReview: (String) -> Boolean = { false }
+    var onReview: suspend (String) -> Boolean = { false }
 
     /** The weather service's answer about warnings; without one there are none. */
     @Volatile

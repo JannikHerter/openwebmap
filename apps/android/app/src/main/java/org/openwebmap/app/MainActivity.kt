@@ -22,6 +22,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +33,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlinx.coroutines.Dispatchers
@@ -272,7 +275,12 @@ class MainActivity : ComponentActivity() {
             val prefs by vm.screenPrefs.collectAsStateWithLifecycle()
             val nav = vm.nav.collectAsStateWithLifecycle()
             val navigating by remember(nav) { derivedStateOf { nav.value != null } }
-            val feature by remember { folds }.collectAsStateWithLifecycle(initialValue = null)
+            // Start in the same pane after recreation. A frame without the hinge would discard
+            // the old panel's retained state (including a review being published).
+            var feature by retain { mutableStateOf<FoldingFeature?>(null) }
+            androidx.compose.runtime.LaunchedEffect(folds) {
+                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { folds.collect { feature = it } }
+            }
             // whenever another server is set (and at the start, like onStart)
             androidx.compose.runtime.LaunchedEffect(prefs.serverUrl) { checkLocalNetwork() }
             val density = LocalDensity.current.density

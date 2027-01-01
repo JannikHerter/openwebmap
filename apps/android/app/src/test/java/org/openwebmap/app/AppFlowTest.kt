@@ -477,7 +477,7 @@ open class AppFlowTest : AppTest() {
         last.assertDoesNotExist()
     }
 
-    /** The places service's side of a signed review, edit or deletion, with one of someone else's at the place. */
+    /** The places service's side of a signed review, edit or deletion, alongside other people's reviews. */
     private class ReviewDesk(private val http: FakeHttp) {
         val sent = java.util.concurrent.CopyOnWriteArrayList<org.json.JSONObject>()
         private var mine: org.json.JSONObject? = null
@@ -505,7 +505,8 @@ open class AppFlowTest : AppTest() {
 
         private fun publish() {
             val other = """{"rating":100,"opinion":"Not mine.","id":"${"c".repeat(86)}","kid":"another","photos":[{"url":"/api/places/v1/image/panorama","label":"The nave"}]}"""
-            val all = listOfNotNull(other, mine?.toString())
+            // The phone's own review is outside the first three until the app puts it first.
+            val all = listOfNotNull(other, """{"rating":50}""", """{"rating":75}""", mine?.toString())
             http.reviews = """{"count":${all.size},"source":"Mangrove Reviews","license":"CC BY 4.0","reviews":[${all.joinToString(",")}]}"""
         }
     }
@@ -572,6 +573,58 @@ open class AppFlowTest : AppTest() {
         assertEquals("urn:maresi:$id" to "delete", desk.sent.last().let { it.getString("sub") to it.getString("action") })
         waitForText("Not mine.")
         compose.onNodeWithText("Worth the climb.").assertDoesNotExist()
+    }
+
+    @Test
+    fun aReviewInFlightSurvivesActivityRecreation() {
+        val http = fakeHttp()
+        val desk = ReviewDesk(http)
+        val accept = http.onReview
+        var attempts = 0
+        fun publishAcrossRecreation(success: Boolean) {
+            val response = CompletableDeferred<Boolean>()
+            val started = CompletableDeferred<Unit>()
+            http.onReview = { jwt ->
+                attempts++
+                started.complete(Unit)
+                response.await() && accept(jwt)
+            }
+            tap("reviewPublish")
+            compose.waitUntil(10_000) { started.isCompleted }
+            // Android recreates the activity on a system night mode change.
+            scenario!!.recreate()
+            waitForTag("reviewForm")
+            scrollToInSheet("reviewPublish").assertIsNotEnabled()
+            response.complete(success)
+        }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.showPlace(Place("museum", "Museum", COLOGNE, category = "tourism=museum"), lookupAddress = false) }
+        tap("writeReview")
+        tap("reviewStar4")
+        enterText("reviewOpinion", "Quiet courtyard.")
+        enterText("reviewNickname", "Kim")
+        publishAcrossRecreation(success = false)
+        waitForText(app.getString(R.string.reviewFailed))
+        compose.onNodeWithTag("reviewStar4").assertIsSelected()
+        compose.onNodeWithTag("reviewOpinion").assertTextContains("Quiet courtyard.")
+        compose.onNodeWithTag("reviewNickname").assertTextContains("Kim")
+        scrollToInSheet("reviewPublish").assertIsEnabled()
+        assertEquals(1, attempts)
+        publishAcrossRecreation(success = true)
+        waitForText(app.getString(R.string.reviewThanks))
+        waitForText("Quiet courtyard.")
+        compose.onNodeWithTag("reviewForm").assertDoesNotExist()
+        assertEquals(2, attempts)
+        assertEquals("Quiet courtyard.", desk.sent.single().getString("opinion"))
+
+        tap("reviewEdit")
+        enterText("reviewOpinion", "Sunny courtyard.", replace = true)
+        publishAcrossRecreation(success = true)
+        waitForText(app.getString(R.string.reviewChanged))
+        waitForText("Sunny courtyard.")
+        compose.onNodeWithTag("reviewForm").assertDoesNotExist()
+        assertEquals(3, attempts)
     }
 
     @Test
