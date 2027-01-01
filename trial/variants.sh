@@ -16,18 +16,4 @@ one() { # NAME RUSTFLAGS CONFIG…
 }
 P='profile.wasm.package'
 one base "" &
-one all-z "" 'profile.wasm.opt-level="z"' &
-one inline-0 "-Cllvm-args=-inline-threshold=0" &
 one inline-10 "-Cllvm-args=-inline-threshold=10" & wait
-one inline-25 "-Cllvm-args=-inline-threshold=25" &
-one inline-60 "-Cllvm-args=-inline-threshold=60" &
-one z-others "" "$P.miniz_oxide.opt-level=\"z\"" "$P.owm-store.opt-level=\"z\"" &
-one z-search "" "$P.owm-search.opt-level=\"z\"" & wait
-one no-loop-vec "-Cllvm-args=-vectorize-loops=false -Cllvm-args=-vectorize-slp=false" &
-one paths "--remap-path-prefix=$PWD/../..=e --remap-path-prefix=$HOME/.cargo/registry/src=r" &
-one merge "-Cllvm-args=-enable-merge-functions -Cllvm-args=-mergefunc-use-aliases" &
-one features "-Ctarget-feature=+nontrapping-fptoint,+sign-ext,+bulk-memory,+mutable-globals" & wait
-one tail "-Cllvm-args=-hoist-common-insts=true -Cllvm-args=-sink-common-insts=true" &
-one o2 "" 'profile.wasm.opt-level=2' &
-one inline-25-z "-Cllvm-args=-inline-threshold=25" 'profile.wasm.opt-level="z"' &
-one gvn "-Cllvm-args=-enable-gvn-hoist -Cllvm-args=-enable-gvn-sink" & wait
