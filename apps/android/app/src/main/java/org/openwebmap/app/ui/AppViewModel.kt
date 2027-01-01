@@ -3865,7 +3865,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun roundTrip(km: Int, stopName: String) {
         val start = startPlace() ?: return
         val loopBearing = (_ui.value.loopBearing + 137) % 360
-        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing, prefs.value.mode).map { pin(it, stopName) }
+        val stops = roundTripPoints(start.lngLat, km * 1000.0, loopBearing, prefs.value.mode).map {
+            // Keep the pin flag so toReach skips these points even though they have a label.
+            pin(it, stopName).copy(isPin = true)
+        }
         _ui.update { it.copy(from = start, via = stops, to = start, loopBearing = loopBearing, track = null, meeting = emptyList(), meetingLoad = Load.IDLE) }
         loadRoutes()
     }

@@ -36,6 +36,17 @@ class ModeTimesTest : ViewModelTestBase() {
     }
 
     @Test
+    fun `a loop checks its ends and chosen stops but skips the generated points`() {
+        val start = Place("start", "Start", LngLat(6.9583, 50.9413))
+        val label = app.getString(R.string.roundTripPoint)
+        vm.openDirections(from = start)
+        vm.roundTrip(25, label)
+        vm.pickStop(1)
+        vm.choose(to.copy(name = label))
+        assertEquals(listOf(start.lngLat, null, to.lngLat, null, start.lngLat), vm.ui.value.stopsToReach(label))
+    }
+
+    @Test
     fun `the full route and a full failure both win over late estimates without reloading the other tabs`() {
         val held = CompletableDeferred<Unit>()
         val estimate = ok(fixture("route/koeln-bike.json"))
