@@ -240,7 +240,8 @@ impl Reader {
         self.directory(at, len as usize)
     }
 
-    fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
+    /// The directory at a place in the archive: the header's root, or a leaf that an entry points to.
+    pub fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
         parse_directory(&gunzip(&self.bytes(at, len)?)?)
     }
 }
