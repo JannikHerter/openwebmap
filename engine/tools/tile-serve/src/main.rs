@@ -1,6 +1,6 @@
 //! Map and terrain tiles by name, from ordinary archives and from our packed ones, which the apps can't read:
 //!   tile-serve serve <address:port> <layer>=<file>... [--origin <url>] [--threads n] [--gzip n]
-//!                    [--webp <quality>,<method> | --png <level>]
+//!                    [--webp <quality>,<method> | --png <level>] [--keep <folder>,<MB>]
 //!   tile-serve measure <file> [<archive whose tiles to take>] [<tiles per zoom>]
 //!   tile-serve replay <file> <list>          unpacks the tiles of a list, lines of "zoom/x/y"
 //! An experiment: nothing uses it yet.
@@ -9,6 +9,7 @@ mod http;
 mod layer;
 mod measure;
 mod png;
+mod shelf;
 
 use layer::{Effort, Image, Layer, Layers};
 use openwebmap_tiles::convert::Result;
@@ -16,7 +17,7 @@ use std::path::Path;
 
 const USAGE: &str =
     "usage: tile-serve serve <address:port> <layer>=<file>... [--origin <url>] [--threads <n>]
-                        [--gzip <1-12>] [--webp <quality>,<method> | --png <1-12>]
+                        [--gzip <1-12>] [--webp <quality>,<method> | --png <1-12>] [--keep <folder>,<MB>]
        tile-serve measure <file> [<archive whose tiles to take> [<tiles per zoom>]]
        tile-serve replay <file> <list of zoom/x/y>";
 
@@ -51,7 +52,7 @@ fn run() -> Result<()> {
         ["serve", listen, rest @ ..] => {
             let effort = Effort { gzip: 1, image: Image::Png { level: 4 } };
             let (listen, origin) = (listen.to_string(), format!("http://{listen}"));
-            let mut options = http::Options { listen, origin, threads: 2, effort };
+            let mut options = http::Options { listen, origin, threads: 2, effort, shelf: None };
             let mut layers = Layers::new();
             let mut rest = rest.iter();
             while let Some(&arg) = rest.next() {
@@ -68,6 +69,12 @@ fn run() -> Result<()> {
                     "--threads" => options.threads = number(value)?.into(),
                     "--gzip" => options.effort.gzip = number(value)?,
                     "--png" => options.effort.image = Image::Png { level: number(value)? },
+                    // finished terrain tiles, up to this size
+                    "--keep" => {
+                        let (folder, limit) = value.rsplit_once(',').ok_or(USAGE)?;
+                        let limit = limit.parse::<u64>().map_err(|_| USAGE)? << 20;
+                        options.shelf = Some(shelf::Shelf::open(Path::new(folder), limit)?);
+                    }
                     "--webp" => {
                         let (quality, method) = value.split_once(',').ok_or(USAGE)?;
                         options.effort.image =

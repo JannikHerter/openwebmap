@@ -1,9 +1,12 @@
 //! The HTTP server: behind a gateway, as the geocoder's, and only what tiles need.
 //!   GET /tiles/<layer>.json                  where the tiles of the present build are (TileJSON)
 //!   GET /tiles/<layer>/<build>/<z>/<x>/<y>   a tile; 204 where there is none
+//! An app that was open while the build changed goes on asking for the old one: it gets the present tiles, which no
+//! cache may keep under that address.
 //! A fixed number of threads makes tiles, and requests wait for one: so the memory has a limit.
 
 use crate::layer::{Answer, Effort, Layers, Worker};
+use crate::shelf::Shelf;
 use openwebmap_tiles::convert::Result;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -17,6 +20,8 @@ pub struct Options {
     pub origin: String,
     pub threads: usize,
     pub effort: Effort,
+    /// Keeps finished terrain tiles.
+    pub shelf: Option<Shelf>,
 }
 
 type Place = (u8, u32, u32);
@@ -41,7 +46,7 @@ pub fn serve(layers: &Layers, options: &Options) -> Result<()> {
     eprintln!("listening on {}, {} threads", options.listen, options.threads);
     std::thread::scope(|s| {
         for queue in queues {
-            s.spawn(|| work(layers, queue, options.effort));
+            s.spawn(|| work(layers, queue, options));
         }
         for stream in listener.incoming() {
             let Ok(stream) = stream else {
@@ -64,13 +69,40 @@ pub fn serve(layers: &Layers, options: &Options) -> Result<()> {
     Ok(())
 }
 
-fn work(layers: &Layers, queue: Receiver<Job>, effort: Effort) {
+/// A finished tile, and where it belongs.
+fn kept(layers: &Layers, options: &Options, layer: &str, place: Place) -> Option<(String, Option<Answer>)> {
+    let name = layers.get(layer)?.shelf_name(place, options.effort)?;
+    let bytes = options.shelf.as_ref()?.get(&name);
+    let answer = |bytes| Answer { bytes, kind: options.effort.image.kind(), gzip: false };
+    Some((name, bytes.map(answer)))
+}
+
+fn work(layers: &Layers, queue: Receiver<Job>, options: &Options) {
     let mut workers: HashMap<&str, Worker> = HashMap::new();
     for job in queue {
         let Some((name, layer)) = layers.get_key_value(&job.layer) else { continue };
+        // (made since it was asked for: two people who look at the same place at the same time)
+        let (place, tile) = match kept(layers, options, &job.layer, job.place) {
+            Some((place, tile)) => (Some(place), tile),
+            None => (None, None),
+        };
+        if tile.is_some() {
+            let _ = job.answer.send(Ok(tile));
+            continue;
+        }
         let worker = workers.entry(name).or_insert_with(|| layer.worker());
+        let tile = worker.tile(job.place, options.effort);
+        let keep = match (&options.shelf, place, &tile) {
+            (Some(shelf), Some(place), Ok(Some(tile))) => Some((shelf, place, tile.bytes.clone())),
+            _ => None,
+        };
         // (who asked may be gone)
-        let _ = job.answer.send(worker.tile(job.place, effort));
+        let _ = job.answer.send(tile);
+        if let Some((shelf, place, bytes)) = keep
+            && let Err(e) = shelf.put(&place, &bytes)
+        {
+            eprintln!("can't keep {place}: {e}");
+        }
     }
 }
 
@@ -147,12 +179,21 @@ fn answer(target: &str, layers: &Layers, options: &Options, jobs: &[SyncSender<J
     let (Ok(z), Ok(x), Ok(y)) = (z.parse::<u8>(), x.parse::<u32>(), y.parse::<u32>()) else {
         return response(404, "", b"");
     };
-    // another build's tiles must not get into a cache under this name
-    let Some(layer) = layers.get(name).filter(|l| l.build == build) else {
-        return response(404, "Cache-Control: no-store\r\n", b"");
-    };
+    let Some(layer) = layers.get(name) else { return response(404, "", b"") };
     if z > layer.zooms.1 || u64::from(x.max(y)) >> z > 0 {
         return response(404, "", b"");
+    }
+    let keep = match layer.build == build {
+        true => "Cache-Control: public, max-age=31536000, immutable\r\n",
+        false => "Cache-Control: no-store\r\n",
+    };
+    let found = |tile: Answer| {
+        let gzip = if tile.gzip { "Content-Encoding: gzip\r\n" } else { "" };
+        response(200, &format!("Content-Type: {}\r\n{gzip}{keep}", tile.kind), &tile.bytes)
+    };
+    // (without waiting for a thread that makes others)
+    if let Some((_, Some(tile))) = kept(layers, options, name, (z, x, y)) {
+        return found(tile);
     }
     let (sender, receiver) = channel();
     let job = Job { layer: name.to_string(), place: (z, x, y), answer: sender };
@@ -162,13 +203,9 @@ fn answer(target: &str, layers: &Layers, options: &Options, jobs: &[SyncSender<J
             return response(503, "Cache-Control: no-store\r\nRetry-After: 1\r\n", b"");
         }
     }
-    const FOR_GOOD: &str = "Cache-Control: public, max-age=31536000, immutable\r\n";
     match receiver.recv() {
-        Ok(Ok(Some(tile))) => {
-            let gzip = if tile.gzip { "Content-Encoding: gzip\r\n" } else { "" };
-            response(200, &format!("Content-Type: {}\r\n{gzip}{FOR_GOOD}", tile.kind), &tile.bytes)
-        }
-        Ok(Ok(None)) => response(204, FOR_GOOD, b""),
+        Ok(Ok(Some(tile))) => found(tile),
+        Ok(Ok(None)) => response(204, keep, b""),
         Ok(Err(e)) => {
             eprintln!("{name}/{z}/{x}/{y}: {e}");
             response(500, "Cache-Control: no-store\r\n", b"")

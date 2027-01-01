@@ -30,6 +30,15 @@ pub struct Effort {
     pub image: Image,
 }
 
+impl Image {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Image::WebP { .. } => "image/webp",
+            Image::Png { .. } => "image/png",
+        }
+    }
+}
+
 /// A tile as it goes to the app.
 #[derive(Debug, PartialEq)]
 pub struct Answer {
@@ -66,7 +75,7 @@ const DIRECTORIES: usize = 64;
 const BLOCKS: usize = 8 << 20;
 
 /// FNV-1a.
-fn hash(bytes: &[u8]) -> u64 {
+pub fn hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
 }
 
@@ -152,6 +161,16 @@ impl Layer {
             Source::Heights { .. } if z > 0 => tile_id(z - 1, x / 2, y / 2),
             _ => tile_id(z, x, y),
         }
+    }
+
+    /// Where a finished tile belongs on the shelf; `None` for a layer whose tiles are made as fast as read.
+    pub fn shelf_name(&self, (z, x, y): (u8, u32, u32), effort: Effort) -> Option<String> {
+        let Source::Heights { .. } = self.source else { return None };
+        let image = match effort.image {
+            Image::WebP { quality, method } => format!("webp-{quality}-{method}"),
+            Image::Png { level } => format!("png-{level}"),
+        };
+        Some(format!("{}-{image}/{z}/{x}/{y}", self.build))
     }
 
     pub fn worker(&self) -> Worker<'_> {
@@ -253,15 +272,15 @@ pub fn pack(raw: Raw, effort: Effort) -> Result<Answer> {
         Raw::Map(mvt) => {
             Answer { bytes: gzip(&mvt, effort.gzip)?, kind: "application/vnd.mapbox-vector-tile", gzip: true }
         }
-        Raw::Terrain(rgb) => match effort.image {
-            Image::WebP { quality, method } => {
-                let bytes = terrain::image(&rgb, SIZE as i32, SIZE as i32, quality.into(), method.into())?;
-                Answer { bytes, kind: "image/webp", gzip: false }
-            }
-            Image::Png { level } => {
-                Answer { bytes: png::encode(&rgb, SIZE, level.into())?, kind: "image/png", gzip: false }
-            }
-        },
+        Raw::Terrain(rgb) => {
+            let bytes = match effort.image {
+                Image::WebP { quality, method } => {
+                    terrain::image(&rgb, SIZE as i32, SIZE as i32, quality.into(), method.into())?
+                }
+                Image::Png { level } => png::encode(&rgb, SIZE, level.into())?,
+            };
+            Answer { bytes, kind: effort.image.kind(), gzip: false }
+        }
     })
 }
 
