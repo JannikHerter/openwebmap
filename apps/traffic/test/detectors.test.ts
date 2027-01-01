@@ -2,7 +2,7 @@ import type { Position } from "@openwebmap/shared";
 import { distanceM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import type { MatchRequest } from "../src/matcher.ts";
-import { cutLine, pointAt, pointCount } from "../src/polyline.ts";
+import { cutLine, toPositions } from "../src/polyline.ts";
 import {
   chainDirection,
   chainHeadings,
@@ -187,7 +187,8 @@ describe("detectorSnapshot", () => {
     expect([...snapshot.edgeSpeeds.keys()].sort()).toEqual([100, 101, 102, 105, 106, 107]);
     const after = snapshot.flow.find((f) => f.id === "cita-flow:a>b:from");
     if (!after) throw new Error("no detector segment");
-    const end = pointAt(after.coords, pointCount(after.coords) - 1);
+    const end = toPositions(after.coords.subarray(-2))[0];
+    if (!end) throw new Error("empty detector segment");
     expect(distanceM(end, at(REACH_M))).toBeLessThan(1);
   });
 

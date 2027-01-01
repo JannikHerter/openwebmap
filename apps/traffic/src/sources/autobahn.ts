@@ -15,7 +15,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
   type TrafficSource,
@@ -37,7 +37,6 @@ type Service = "warning" | "closure" | "roadworks";
 export interface AutobahnItem {
   identifier: string;
   display_type: string;
-  isBlocked?: string;
   future?: boolean;
   title?: string;
   subtitle?: string;
@@ -200,7 +199,7 @@ export function createAutobahnSource(includeInrix = INRIX_ALLOWED): TrafficSourc
     const events: TrafficEvent[] = [];
     const now = ctx.now();
     let failed = 0;
-    await mapConcurrent(roads, 4, async (road) => {
+    await forEachConcurrent(roads, 4, async (road) => {
       const key = `${road}/${service}`;
       try {
         const data = await getJson<Record<string, AutobahnItem[]>>(
@@ -272,7 +271,7 @@ async function applyToRouting(
   let matchErrors = 0;
   const compactFlow = flowCompactor();
   let lastError = "";
-  await mapConcurrent(relevant, 4, async (event) => {
+  await forEachConcurrent(relevant, 4, async (event) => {
     const coords = thinLine((event.geometry as LineStringGeometry).coordinates, 15);
     const expectedLengthM = lineLengthM(coords);
     let match: Awaited<ReturnType<typeof ctx.matcher.match>>;

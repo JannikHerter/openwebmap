@@ -6,7 +6,7 @@ import { PENALTY_SPEED_KPH } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
-  mapConcurrent,
+  forEachConcurrent,
   reportTime,
   type SourceSnapshot,
   type TrafficSource,
@@ -152,7 +152,7 @@ export async function placeBridges(
   snapshot: SourceSnapshot,
 ): Promise<number> {
   let errors = 0;
-  await mapConcurrent(openings, 4, async ({ event, point }) => {
+  await forEachConcurrent(openings, 4, async ({ event, point }) => {
     let edges: LocatedEdge[];
     try {
       edges = bridgeEdges(await locator.locate(point, LOCATE_RADIUS_M));

@@ -1,12 +1,9 @@
-import { bboxOfCoordinates, type Position } from "@openwebmap/shared";
+import type { Position } from "@openwebmap/shared";
 import { describe, expect, it } from "vitest";
 import {
   CoordPool,
   coordsBBox,
-  coordsLengthM,
   lineLengthM,
-  pointAt,
-  pointCount,
   type StoredCoords,
   sameCoords,
   thinCoords,
@@ -69,8 +66,8 @@ describe("compact lines", () => {
     const long = Array.from({ length: 10_000 }, (_, i): Position => [i / 1e6, -45]);
     const packed = pool.add(long);
     const full = pool.add([...long, [7, 52.1111111]]);
-    expect(pointAt(packed, pointCount(packed) - 1)).toEqual(long.at(-1));
-    expect(pointAt(full, pointCount(full) - 1)).toEqual([7, 52.1111111]);
+    expect(toPositions(packed.subarray(-2))[0]).toEqual(long.at(-1));
+    expect(toPositions(full.subarray(-2))[0]).toEqual([7, 52.1111111]);
     expect(toPositions(first)).toStrictEqual(line);
     expect(toPositions(second)).toStrictEqual(precise);
     const exact = toCoords(line);
@@ -104,8 +101,14 @@ describe("compact lines", () => {
     const pool = new CoordPool();
     const check = (line: Position[], c: StoredCoords) => {
       expect(toPositions(c)).toStrictEqual(line);
-      expect(coordsBBox(c)).toEqual(bboxOfCoordinates(line));
-      expect(coordsLengthM(c)).toBe(lineLengthM(line));
+      const xs = line.map(([x]) => x);
+      const ys = line.map(([, y]) => y);
+      expect(coordsBBox(c)).toEqual([
+        Math.min(...xs),
+        Math.min(...ys),
+        Math.max(...xs),
+        Math.max(...ys),
+      ]);
       for (const minM of [0, 10, 40, 150, 300])
         expect(thinCoords(c, minM, round4)).toEqual(
           (minM > 0 ? thinLine(line, minM) : line).map(([x, y]) => round4(x, y)),

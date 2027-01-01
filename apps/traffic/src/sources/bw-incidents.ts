@@ -1,5 +1,5 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
-import { SUBTYPE_FIELDS } from "../datex3.ts";
+import { inPeriods, SUBTYPE_FIELDS } from "../datex3.ts";
 import {
   child,
   childrenNamed,
@@ -12,7 +12,7 @@ import {
   type XmlNode,
 } from "../xml.ts";
 import { LMS_CAUSES, lmsKind, lmsText, lmsTrust, oneLaneAlternating, rampText } from "./lms.ts";
-import { BLOCKING_TYPES, inPeriods } from "./ndw-closures.ts";
+import { BLOCKING_TYPES } from "./ndw-closures.ts";
 import { applyItems, type Classified, jamSpeedKph } from "./situations.ts";
 import { reportTime, type SourceSnapshot, type TrafficSource } from "./types.ts";
 
@@ -108,7 +108,8 @@ function period(record: XmlNode): { startsAt?: string; endsAt?: string } {
   return { ...(startsAt ? { startsAt } : {}), ...(endsAt ? { endsAt } : {}) };
 }
 
-const inForce = (r: XmlNode, now: number) => inPeriods(child(r, "validity"), now);
+const inForce = (r: XmlNode, now: number) =>
+  inPeriods(child(child(r, "validity"), "validityTimeSpecification"), now);
 
 /** One `situation` → one report, with the lines to close or slow down. Pure, unit-tested. */
 export function parseBwIncident(situation: XmlNode, now: number): Classified | undefined {
@@ -130,8 +131,19 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
   // one lane closed, traffic taking turns through the other: works in the way, the road open
   const alternating = closing.length > 0 && oneLaneAlternating(raw);
   const closures = alternating ? [] : closing;
-  const affecting = closures.length ? closures : jams;
-  const shown = [...affecting, ...records].map(lineOf).find((l) => l.length >= 2);
+  const affecting = new Set(closures.length ? closures : jams);
+  const allLines: Position[][] = [];
+  const lines: Position[][] = [];
+  let fallback: Position[] | undefined;
+  for (const record of records) {
+    const line = lineOf(record);
+    if (!line.length) continue;
+    fallback ??= line;
+    if (!affecting.has(record)) continue;
+    allLines.push(line);
+    if (inForce(record, now)) lines.push(line);
+  }
+  const shown = allLines[0] ?? fallback;
   const point = pointOf(lead);
   if (!shown && !point) return undefined;
   const { startsAt, endsAt } = period(lead);
@@ -161,11 +173,6 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
   if (startsAt) event.startsAt = startsAt;
   if (endsAt) event.endsAt = endsAt;
 
-  // the directions in force now, each record's line in its own direction
-  const lines = affecting
-    .filter((r) => inForce(r, now))
-    .map(lineOf)
-    .filter((l) => l.length >= 2);
   const rampOnly = rampText(text.description);
   if (rampOnly) event.rampOnly = true;
 
@@ -181,11 +188,11 @@ export function parseBwIncident(situation: XmlNode, now: number): Classified | u
     const closes = lines.length > 0;
     event.blocking = closes && trust === "hard";
     if (closes && trust === "soft") event.penalized = true;
-    if (trust === "hard" && closures.some((r) => lineOf(r).length >= 2)) event.routable = true;
+    if (trust === "hard" && allLines.length) event.routable = true;
     return {
       event,
       lines,
-      allLines: affecting.map(lineOf).filter((l) => l.length >= 2),
+      allLines,
       rampOnly,
       oneWay: true,
       ...(closes ? { closure: trust } : {}),

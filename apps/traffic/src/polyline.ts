@@ -173,15 +173,7 @@ export function toPositions(coords: StoredCoords): Position[] {
   return out;
 }
 
-export const pointCount = (coords: StoredCoords) => coords.length / 2;
-
-/** Point `i` of a compact line. */
-export function pointAt(coords: StoredCoords, i: number): Position {
-  const d = scale(coords);
-  return [(coords[2 * i] as number) / d, (coords[2 * i + 1] as number) / d];
-}
-
-/** Same as `bboxOfCoordinates(toPositions(coords))`. */
+/** Extent of the compact line without unpacking the points. */
 export function coordsBBox(coords: StoredCoords): [number, number, number, number] {
   let w = Number.POSITIVE_INFINITY;
   let s = Number.POSITIVE_INFINITY;
@@ -197,20 +189,6 @@ export function coordsBBox(coords: StoredCoords): [number, number, number, numbe
   }
   const d = scale(coords);
   return [w / d, s / d, e / d, n / d];
-}
-
-/** Total length in metres, like `lineLengthM`. */
-export function coordsLengthM(coords: StoredCoords): number {
-  const d = scale(coords);
-  let total = 0;
-  for (let i = 2; i < coords.length; i += 2)
-    total += distanceLonLatM(
-      (coords[i - 2] as number) / d,
-      (coords[i - 1] as number) / d,
-      (coords[i] as number) / d,
-      (coords[i + 1] as number) / d,
-    );
-  return total;
 }
 
 /** Whether two lines have the same points (as JSON would compare them). */

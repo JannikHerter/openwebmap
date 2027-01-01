@@ -6,7 +6,7 @@ import { cutLine, lineLengthM } from "../polyline.ts";
 import { localParts } from "../schedule.ts";
 import { applyItems, type Classified } from "./situations.ts";
 import {
-  mapConcurrent,
+  forEachConcurrent,
   reportTime,
   type SourceContext,
   type SourceSnapshot,
@@ -87,7 +87,6 @@ export interface RoadWorkPhase {
   workingHours?: Array<{ weekday: string; startTime: string; endTime: string }>;
   comment?: string | null;
   timeAndDuration?: TimeAndDuration;
-  workTypes?: Array<{ type: string; description?: string }>;
   restrictions?: Array<{ type: string; restriction?: { name?: string; description?: string } }>;
 }
 
@@ -485,7 +484,7 @@ export async function digitrafficSnapshot(
     ctx,
     "digitraffic",
   );
-  await mapConcurrent(atPoint, 4, async ({ event, at }) => {
+  await forEachConcurrent(atPoint, 4, async ({ event, at }) => {
     if (!at) return;
     let edges: number[] = [];
     try {

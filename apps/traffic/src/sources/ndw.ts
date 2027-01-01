@@ -21,7 +21,7 @@ import {
   type EdgeSpeed,
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
   type TrafficSource,
@@ -284,7 +284,7 @@ async function withMatches<M extends { siteId: string }, S>(
 ): Promise<void> {
   let budget = MATCH_BUDGET_PER_POLL;
   let errors = 0;
-  await mapConcurrent(measurements, 8, async (m) => {
+  await forEachConcurrent(measurements, 8, async (m) => {
     const site = sites.get(m.siteId);
     if (!site) return;
     let match = matcher.cached(site);

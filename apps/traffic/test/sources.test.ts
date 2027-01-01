@@ -257,6 +257,29 @@ describe("closureEdges (two-way streets)", () => {
     return { closure, closureEdges };
   }
 
+  it("counts overlapping reports and preserves a hard closure with one-way scheduled placement", async () => {
+    const { applyClosures } = await import("../src/sources/ndw-closures.ts");
+    const { closure: hard } = await closureFor();
+    const { closure: soft } = await closureFor(false, false);
+    const later = {
+      ...hard,
+      event: { ...hard.event, id: "later", routable: true, active: false, blocking: false },
+    };
+    const matcher = fakeMatcher([edge(1, 100)], [edge(21, 200)]);
+    const snapshot = await applyClosures(
+      [hard, soft, later],
+      { matcher, log: () => {} },
+      "bw-roadworks",
+      { oneWay: true },
+    );
+    expect(matcher.calls).toEqual(["forward", "forward", "forward"]);
+    expect(snapshot.matchedCount).toBe(2);
+    expect(snapshot.itemCount).toBe(3);
+    expect(snapshot.edgeSpeeds.get(1)?.closed).toBe(true);
+    expect(snapshot.edgeSpeeds.size).toBe(1);
+    expect(snapshot.events[2]?.closedRoads).toHaveLength(1);
+  });
+
   it("closes both directions of a two-way street (same OSM ways)", async () => {
     const { closure, closureEdges } = await closureFor();
     const m = fakeMatcher([edge(1, 100), edge(2, 101)], [edge(11, 101), edge(12, 100)]);
@@ -283,7 +306,6 @@ describe("closureEdges (two-way streets)", () => {
     const { closure, closureEdges } = await closureFor();
     const r = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
     expect([...r.edges.keys()]).toEqual([1]);
-    expect(r.applied).toBe(true);
   });
 
   it("closes only what lies on a line without a driving direction (maxSnapM)", async () => {
@@ -332,14 +354,12 @@ describe("closureEdges (two-way streets)", () => {
     const { closure, closureEdges } = await closureFor(true);
     const none = await closureEdges(closure, fakeMatcher([edge(1, 100)], undefined));
     expect(none.edges.size).toBe(0);
-    expect(none.applied).toBe(false);
     expect(closure.event).not.toHaveProperty("closedRoads");
     const ramp = await closureEdges(
       closure,
       fakeMatcher([edge(1, 100), edge(2, 101, "ramp")], undefined),
     );
     expect([...ramp.edges.keys()]).toEqual([2]);
-    expect(ramp.applied).toBe(true);
   });
 
   it("finds the road of a closure that is only scheduled", async () => {

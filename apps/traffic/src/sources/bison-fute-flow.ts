@@ -18,7 +18,7 @@ import { addSlowEdge, MAX_VALUE_AGE_MS } from "./detectors.ts";
 import {
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceContext,
   type SourceSnapshot,
   type TrafficSource,
@@ -130,7 +130,7 @@ export async function qtvSnapshot(
       : [];
   });
   snapshot.itemCount = measured.length;
-  await mapConcurrent(measured, 4, async ({ id, stretch, speedKph, measuredAt }) => {
+  await forEachConcurrent(measured, 4, async ({ id, stretch, speedKph, measuredAt }) => {
     const match = await matcher.place(stretch).catch(() => {
       snapshot.errors++;
       return undefined;

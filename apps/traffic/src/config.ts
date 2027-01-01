@@ -51,5 +51,3 @@ export const config = {
     "OpenWebMap traffic collector (+https://github.com/JannikHerter/openwebmap)",
   ),
 };
-
-export type Config = typeof config;

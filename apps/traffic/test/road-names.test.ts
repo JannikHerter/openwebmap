@@ -99,20 +99,20 @@ describe("closureEdges with the road's name", () => {
   it("closes nothing on another road, and asks for names only where the feed has one", async () => {
     const other = matcher({ names: ["Ziegenberg"] });
     const event = closure({ text: "Dresdner Straße" });
-    const { edges, applied } = await closureEdges(event, other, { maxSnapM: 12 });
-    expect([edges.size, applied, event.event.closedRoads]).toEqual([0, false, undefined]);
+    const { edges } = await closureEdges(event, other, { maxSnapM: 12 });
+    expect([edges.size, event.event.closedRoads]).toEqual([0, undefined]);
     expect(other.asked).toEqual([{ names: true }, { names: true }]);
 
     const plain = matcher({});
-    expect((await closureEdges(closure(), plain, { maxSnapM: 12 })).applied).toBe(true);
+    expect((await closureEdges(closure(), plain, { maxSnapM: 12 })).edges.size).toBeGreaterThan(0);
     expect(plain.asked).toEqual([undefined, undefined]);
   });
 
   it("doesn't go by the number of a slip road, which can be either road's", async () => {
     const ramp = matcher({ names: ["B 294"], use: "ramp" });
-    expect((await closureEdges(closure({ number: "B3" }), ramp)).applied).toBe(true);
-    expect((await closureEdges(closure({ number: "B294" }), ramp)).applied).toBe(true);
+    expect((await closureEdges(closure({ number: "B3" }), ramp)).edges.size).toBeGreaterThan(0);
+    expect((await closureEdges(closure({ number: "B294" }), ramp)).edges.size).toBeGreaterThan(0);
     const road = matcher({ names: ["B 294"], use: "road" });
-    expect((await closureEdges(closure({ number: "B3" }), road)).applied).toBe(false);
+    expect((await closureEdges(closure({ number: "B3" }), road)).edges.size).toBe(0);
   });
 });

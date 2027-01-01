@@ -19,7 +19,7 @@ import { fetchDigitraffic } from "./digitraffic.ts";
 import {
   emptySnapshot,
   flowCompactor,
-  mapConcurrent,
+  forEachConcurrent,
   type SourceSnapshot,
   type TrafficSource,
 } from "./types.ts";
@@ -230,7 +230,7 @@ export async function tmsSnapshot(
   };
 
   const byId = new Map(directions.map((d) => [d.id, d]));
-  await mapConcurrent(linkDetectors(directions), 8, async (link) => {
+  await forEachConcurrent(linkDetectors(directions), 8, async (link) => {
     const from = byId.get(link.from.id);
     const to = byId.get(link.to.id);
     if (!from || !to || !(isCurrent(from, now) || isCurrent(to, now))) return;
@@ -245,7 +245,7 @@ export async function tmsSnapshot(
       snapshot.matchErrors++;
     }
   });
-  await mapConcurrent(current, 8, async (d) => {
+  await forEachConcurrent(current, 8, async (d) => {
     if (drawn.has(d.id)) return;
     try {
       const edge = stationEdge(d, await matcher.locate(d.position, SNAP_M));

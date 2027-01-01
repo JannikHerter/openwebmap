@@ -4,7 +4,7 @@ import type { Matcher } from "../matcher.ts";
 import { distanceToLineM, lineLengthM } from "../polyline.ts";
 import { connectedParts, type MatchResult } from "../valhalla.ts";
 import { addSlowEdge } from "./detectors.ts";
-import { emptySnapshot, flowCompactor, mapConcurrent, type TrafficSource } from "./types.ts";
+import { emptySnapshot, flowCompactor, forEachConcurrent, type TrafficSource } from "./types.ts";
 
 const URL =
   "https://ogckart-sn1.atlas.vegvesen.no/datex_3_1/ows?service=WFS&version=1.0.0&request=GetFeature&typeName=datex_3_1%3ATravelTimeSimple_v2&outputFormat=application%2Fjson";
@@ -131,7 +131,7 @@ export async function vegvesenSnapshot(times: TravelTime[], matcher: Pick<Matche
     compact = flowCompactor();
   snapshot.itemCount = times.length;
   let errors = 0;
-  await mapConcurrent(times, 4, async (t) => {
+  await forEachConcurrent(times, 4, async (t) => {
     const match = await matcher
       .match({ coords: t.coords, expectedLengthM: t.lengthM, options: { searchRadiusM: 20 } })
       .catch(() => {
