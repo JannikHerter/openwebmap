@@ -18,10 +18,10 @@ import {
   formatDateTimeAt,
   formatDecimal,
   formatDuration,
-  formatSpan,
   formatTimeAt,
   sameDay,
 } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { direction, locale, type MessageKey, speechLanguage, t, tn } from "../lib/i18n.ts";
 import { bothScripts } from "../lib/latin.ts";
@@ -1170,11 +1170,9 @@ export function DirectionsPanel() {
   const [startZone, endZone] = [shape?.[0], shape?.at(-1)].map((p) =>
     p ? zoneAt(p) : REGION_TIME_ZONE,
   ) as [string, string];
-  /** The day too when a stay moves the arrival to another one. */
-  const arrivalTime = (at: number) =>
-    stayS && !sameDay([departure, startZone], [at, endZone])
-      ? formatDateTimeAt(at, endZone)
-      : formatTimeAt(at, endZone);
+  const overnight = arrival !== undefined && !sameDay([departure, startZone], [arrival, endZone]);
+  // Dated times need room to wrap beside Start, even with alternatives.
+  const compact = routes.length > 1 && !overnight;
 
   // the car tab says what drives: "Truck" with truck routing on
   const modeLabel = (mode: TravelMode, label: (typeof MODES)[number]["label"]) => {
@@ -1394,24 +1392,30 @@ export function DirectionsPanel() {
           <StickySummary>
             <div className="route-summary-text">
               {/* several routes: the list above says it on screen; a printout has no list */}
-              <span className={`route-summary-main${routes.length > 1 ? " print-only" : ""}`}>
+              <span className={`route-summary-main${compact ? " print-only" : ""}`}>
                 <strong>{formatDuration(route.timeS)}</strong>
                 <span className="muted">{formatDistance(route.lengthM)}</span>
               </span>
               {arrival ? (
-                <span className={routes.length === 1 ? "muted" : "route-summary-main one-line"}>
+                <span className={compact ? "route-summary-main one-line" : "muted"}>
                   <span>
                     {route.departAt === undefined
-                      ? t("arriveAround", { time: arrivalTime(arrival) })
-                      : stayS
-                        ? `${formatTimeAt(route.departAt, startZone)} – ${arrivalTime(arrival)}`
-                        : formatSpan([route.departAt, startZone], [arrival, endZone], "–")}
+                      ? t("arriveAround", {
+                          time: overnight
+                            ? formatDateTimeAt(arrival, endZone)
+                            : formatTimeAt(arrival, endZone),
+                        })
+                      : formatSpan(
+                          [route.departAt, startZone],
+                          [arrival, endZone],
+                          stayS || overnight ? " – " : "–",
+                        )}
                     {stayS >= 60 ? ` · ${t("atStops", { duration: formatDuration(stayS) })}` : null}
                   </span>
                   {/* several routes, the list scrolled away: which one Start is for. Drawn
                       before the time, left out where both don't fit on the line (the bar
                       mustn't change height when it sticks) */}
-                  {routes.length > 1 ? (
+                  {compact ? (
                     <span className="stuck-only">
                       {formatDuration(route.timeS)} <span aria-hidden>·</span>
                     </span>

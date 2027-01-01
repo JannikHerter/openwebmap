@@ -1,4 +1,5 @@
-import { formatDate, formatSpan } from "../lib/format.ts";
+import { formatDate } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { useCountryAt } from "../lib/region.ts";

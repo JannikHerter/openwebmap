@@ -1281,11 +1281,13 @@ open class AppFlowTest : AppTest() {
         val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto"
         launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
         waitForTag("route-0")
-        compose.onNodeWithTag("routeSummary").assert(hasText(at("12:18"), substring = true))
+        // As in the comparison rows below, the clock keeps AM/PM with the time.
+        fun arrival(utc: String) = hasText(at(utc).replace(' ', '\u00a0'), substring = true)
+        compose.onNodeWithTag("routeSummary").assert(arrival("12:18"))
         clock("12:13")
         shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(1))
         for (tag in listOf("routeSummary", "routeClock")) {
-            compose.onNodeWithTag(tag).assert(hasText(at("12:19"), substring = true))
+            compose.onNodeWithTag(tag).assert(arrival("12:19"))
         }
 
         tap("stepsButton")
@@ -1386,6 +1388,18 @@ open class AppFlowTest : AppTest() {
         compose.waitUntil(10_000) { plans.any { it["arriveBy"] == "true" } }
         val arrival = tomorrow.toLocalDate().atTime(10, 35).atZone(java.time.ZoneId.of("Europe/Paris"))
         assertEquals(arrival.toInstant().toString(), plans.last { it["arriveBy"] == "true" }["time"])
+    }
+
+    @Test
+    @RecordedOnly("the recorded 402-second drive crosses midnight without a stay")
+    fun overnightArrivalDayInTheRouteAndFooter() {
+        // Tuesday 23:57 in Cologne to Wednesday 00:03, over New Year.
+        val trip = "https://openwebmap.org/?dir=;6.9399,50.9362&names=|Rudolfplatz&mode=auto&at=2030-12-31T22:57:00Z"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
+        waitForTag("routeSummary")
+        val day = java.time.DayOfWeek.WEDNESDAY.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())
+        compose.onNodeWithTag("routeClock", useUnmergedTree = true).assertTextContains(day, substring = true)
+        compose.onNodeWithTag("routeSummary").assertTextContains(day, substring = true)
     }
 
     @Test

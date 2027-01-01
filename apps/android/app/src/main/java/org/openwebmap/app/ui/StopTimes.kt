@@ -44,6 +44,7 @@ import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.MAX_STAY_MIN
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.text.AppStrings
@@ -79,10 +80,10 @@ internal fun List<StopTime>?.stayedS(): Int = this?.let(::waits)?.sum() ?: 0
 /** "10:25" on the clock there, with the day when it isn't the one of `day`. */
 private fun clock(context: Context, at: Long, zone: ZoneId, day: Long) = clockSpan(context, at, zone, now = day)
 
-/** When a route arrives, with the day when a stay moves it to another one. */
-internal fun arrivalClock(context: Context, times: List<StopTime>?, otherwise: Long, zone: ZoneId): String {
-    val arrival = times?.lastOrNull()?.arrive ?: otherwise
-    return if (times.stayedS() == 0) localClock(context, arrival, zone) else clock(context, arrival, zone, times!!.first().leave)
+/** The arrival alone, relative to the day at the start of the trip. */
+internal fun arrivalClock(context: Context, route: Route, times: List<StopTime>?, departure: Long): String {
+    val arrival = times?.lastOrNull()?.arrive ?: departure + (route.timeS * 1000).toLong()
+    return clockSpan(context, arrival, route.endZone, now = times?.firstOrNull()?.leave ?: departure, nowZone = route.startZone)
 }
 
 /**

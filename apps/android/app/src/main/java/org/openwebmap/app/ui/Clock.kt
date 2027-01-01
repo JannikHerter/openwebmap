@@ -62,21 +62,25 @@ internal fun localDateTime(context: Context, at: Long, flags: Int, zone: ZoneId?
 /**
  * "17:50 – 18:26", with the day in front when it is not today's ("Mon 05:57 – 08:42"): the
  * next connection from a village may be the day after tomorrow's. Each end on the clock of its
- * place: `from` at the start, `to` at the end.
+ * place: `from` at the start, `to` at the end. Show the arrival day if it differs from departure.
  */
-internal fun clockSpan(context: Context, start: Long, from: ZoneId, end: Long? = null, to: ZoneId = from, now: Long = System.currentTimeMillis()): String {
-    // Keep a 12-hour clock's AM/PM with its time when the heading wraps.
-    fun time(at: Long, zone: ZoneId) = clockTime(context, at, zone).replace(' ', '\u00a0')
-    val times = time(start, from) + (end?.let { " – ${time(it, to)}" } ?: "")
-    val span = marked(context, times, isElsewhere(start, from) || (end != null && isElsewhere(end, to)))
-    fun day(at: Long) = Instant.ofEpochMilli(at).atZone(from).toLocalDate()
-    if (day(start) == day(now)) return span
-    // further than a week away the weekday alone would be the wrong one's
-    val far = abs(start - now) > 6 * 24 * 3_600_000L
-    if (far) return "${mediumDate(context, start, from)} $span"
-    val weekday = Calendar.getInstance(TimeZone.getTimeZone(from)).apply { timeInMillis = start }
-        .getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault()).orEmpty()
-    return "$weekday $span"
+internal fun clockSpan(
+    context: Context, start: Long, from: ZoneId, end: Long? = null, to: ZoneId = from,
+    now: Long = System.currentTimeMillis(), nowZone: ZoneId = from,
+): String {
+    fun day(at: Long, zone: ZoneId) = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
+    fun time(at: Long, zone: ZoneId, reference: Long, referenceZone: ZoneId): String {
+        // Keep a 12-hour clock's AM/PM with its time when the heading wraps.
+        val clock = clockTime(context, at, zone).replace(' ', '\u00a0')
+        if (day(at, zone) == day(reference, referenceZone)) return clock
+        // Further than a week away the weekday alone would be the wrong one's.
+        if (abs(at - reference) > 6 * 24 * 3_600_000L) return "${mediumDate(context, at, zone)} $clock"
+        val weekday = Calendar.getInstance(TimeZone.getTimeZone(zone)).apply { timeInMillis = at }
+            .getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, Locale.getDefault()).orEmpty()
+        return "$weekday $clock"
+    }
+    val times = time(start, from, now, nowZone) + (end?.let { " – ${time(it, to, start, from)}" } ?: "")
+    return marked(context, times, isElsewhere(start, from) || (end != null && isElsewhere(end, to)))
 }
 
 /** When a connection leaves and arrives, each on the clock there. */
