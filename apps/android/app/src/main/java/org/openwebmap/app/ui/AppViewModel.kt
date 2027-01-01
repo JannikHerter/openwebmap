@@ -5351,7 +5351,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun startAlong(search: AlongSearch?) {
         alongJob?.cancel()
-        val route = _ui.value.route
+        val state = _ui.value
+        val route = state.route
         _ui.update { it.copy(along = search.takeIf { route != null }) }
         if (search == null || route == null) return
         val server = c.settings.serverUrl
@@ -5376,7 +5377,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // (the phone's own router has no answer to this)
                 if (route.onPhone) return@launch
                 c.computeForServer(server) {
-                    findDetours(c.router, route, found.places, options) { id, seconds -> show { it.copy(detours = it.detours + (id to seconds)) } }
+                    findDetours(c.router, route, found.places, options, alternative = state.selectedRoute != 0) { id, seconds ->
+                        show { it.copy(detours = it.detours + (id to seconds)) }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

@@ -118,7 +118,7 @@ function controllerOf() {
 /** "Fuel / charging / food along the route", a chain or a name. Each result can be a stop. */
 export function AlongRoute({ route }: { route: Route }) {
   const { formatDistance } = useDistances();
-  const { mode, waypoints, options } = useAppState();
+  const { mode, waypoints, options, selectedRoute } = useAppState();
   const dispatch = useDispatch();
   const [text, setText] = useState("");
   /** A chip, or what was typed and sent. */
@@ -159,7 +159,7 @@ export function AlongRoute({ route }: { route: Route }) {
         const tell = (id: string, seconds: number | null) =>
           setDetours((known) => new Map(known).set(id, seconds));
         void findDetours(
-          { shape, maneuvers },
+          { shape, maneuvers, alternative: selectedRoute !== 0 },
           result.places,
           { mode, options, live },
           tell,
@@ -171,7 +171,7 @@ export function AlongRoute({ route }: { route: Route }) {
       },
     );
     return abort;
-  }, [asked, shape, maneuvers, mode, options, live, kinds]);
+  }, [asked, shape, maneuvers, mode, options, live, selectedRoute, kinds]);
 
   const full = waypoints.length >= MAX_WAYPOINTS;
   const addStop = (p: AlongPlace) => {

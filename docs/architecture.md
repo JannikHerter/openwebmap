@@ -965,8 +965,10 @@ uses. Android Auto searches the next 100 km first and only searches farther to f
 
 What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
 15 km before a group of places to them and on to a point 15 km after them (less on foot and by
-bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
-except to the few places (a tenth of the motorway service areas) the matrix finds no way to.
+bike), minus the way without a stop. On walks up to 5 km the matrix uses the start and destination
+of the walk, or the stops either side of the group. A stop can change the street for the rest
+of the walk. Only the few places the matrix finds no way to (a tenth of the motorway service areas)
+need a separate route.
 
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no
