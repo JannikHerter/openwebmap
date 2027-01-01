@@ -358,7 +358,7 @@ describe("update-stack.sh", () => {
     git(dev, "commit", "-qm", "C");
     git(dev, "push", "-q", "origin", "HEAD:main");
     const head = git(dev, "rev-parse", "HEAD");
-    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
     writeFileSync(
       join(tmp, "stub/registry"),
       images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),
