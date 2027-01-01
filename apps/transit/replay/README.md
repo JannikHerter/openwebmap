@@ -1,0 +1,196 @@
+# Replay: would backup plans have helped?
+
+Sends travellers through days that really happened, once per way of planning, and counts the minutes. It decides whether
+OpenWebMap should answer with a strategy ("take the 9:04, if you miss Hanover the 10:31 still works") instead of one
+connection. Research code: nothing here runs on the server or in an app.
+
+## The verdict (25 December 2026)
+
+**Yes, in both countries.** On sealed days, trips with a change:
+
+| | | Best simple rule | `strategy` | Better by (95 % interval) | `foresight` |
+|---|---|---|---|---|---|
+| Switzerland, 1,317 trips on 22 days | minutes later than the timetable | 7.1 (`guess`) | **4.4** | 2.7 (2.0 to 3.5) | 0.7 |
+| | at most 5 minutes late | 73.8 % (`roomy`) | **80.5 %** | 6.7 points (5.2 to 8.3) | 87.3 % |
+| Germany, trains, 2,784 trips on 28 days | minutes later than the timetable | 32.5 (`guess`) | **27.7** | 4.8 (3.4 to 6.2) | 19.5 |
+| | at most 5 minutes late | 42.1 % (`roomy`) | **46.2 %** | 4.1 points (3.1 to 5.1) | 52.2 % |
+
+- Against following the connection that arrives first (`today`) it is 10.1 to 4.4 minutes in Switzerland and 40.0 to 27.7 in Germany. That isn't what the service
+  recommends since #800, which weighs arrival, travel time, changes and missed changes: that was not measured.
+- "95 % sure to be there by" was true for 97.6 % (Switzerland, named for 99 % of the trips) and 94.3 % (Germany, 94 %). That time is
+  28 and 66 minutes after the timetable's arrival, in the middle.
+- It arrives earlier than `guess` on 17 and 15 % of the trips, later on 4 and 5 %. On most trips there is nothing to win.
+- `guess` is the same search with a rough guess instead of measured delays, so 2.7 and 4.8 minutes are what **measuring** wins. The search with the guess alone
+  already loses 3.0 minutes less (1.9 to 4.2) than the best traveller that needs no measurement in Switzerland (`today`), and 2.9 less (1.5 to 4.2) in
+  Germany (`naive`), where it isn't on time more often: that much a country without measured delays may win. (`live` knows the usual delays.)
+  `borrowed` is no better than `guess`.
+- Switzerland before and after the new timetable of 13 December: 2.7 minutes won both times, with delays learned in November.
+- Cancellations known 2 hours before instead of 10 minutes (2 to 4 and 14 to 16 December, 357 trips): 7.1 minutes for the best simple rule (`guess`),
+  3.8 for `strategy`, 3.3 better (1.3 to 5.6); at most 5 minutes late 73.7 % (`roomy` 0.25) and 79.3 %. So the gain doesn't hang on when we assume that
+  a cancellation is announced.
+- Hardly any question had a trip without a change (19), so this says nothing about those.
+
+**Checked again after a review (26 December 2026).** The same questions with the corrected program: with closures known beforehand every row of `guess`, `strategy` and `foresight` is the same as before (all of Germany, and
+Switzerland to 10 December), so the tables stand. New is what the review asked for:
+
+- **If nobody knows in the morning that a line will be closed** (`FORESEEN=0`; the tables assume that everybody does, which is so for 2 to 8 % of the cancelled stretches of a day): `strategy` wins
+  5.2 minutes in Germany (3.6 to 6.8; 27.9 against 33.1) and 2.6 in Switzerland (1.8 to 3.4; 4.6 against 7.2). "95 %" was true for 94.2 and 97.9 %. So the gain doesn't come from knowing the closures.
+- **Only trips on which every time that counts was reported** (`SEEN=1`): 5.2 minutes in Germany (2,782 of 2,784 trips) and 2.7 in Switzerland (1,295 of 1,317), without knowing the closures either. When the first report of a vehicle comes at a later stop, the stops before it get that delay too; that
+  is so for 0.15 to 0.22 % of the Swiss stops, and never in Germany.
+- Who gave up isn't there, whatever time was named. That was counted as an arrival at 6:00 before; no share changes by it.
+
+What it can't tell: German days have trains only, and a German train nobody reported can't be told from a punctual one, so it counts as on time (Swiss trips without a report are
+left out). What was announced when isn't in the data (see the rules below for what we assumed).
+
+| | Switzerland: minutes late | worst tenth | at most 5 late | Germany: minutes late | worst tenth | at most 5 late |
+|---|---|---|---|---|---|---|
+| `foresight` | 0.7 | 25.8 | 87.3 % | 19.5 | 127.2 | 52.2 % |
+| **`strategy`** | 4.4 | 42.7 | 80.5 % | 27.7 | 164.3 | 46.2 % |
+| `guess` | 7.1 | 50.8 | 72.5 % | 32.5 | 176.7 | 41.7 % |
+| `borrowed` | 7.3 | 53.0 | 72.6 % | 32.4 | 178.9 | 41.9 % |
+| `roomy` 0.1 | 8.0 | 57.8 | 73.8 % | 33.7 | 184.7 | 42.1 % |
+| `roomy` 0.25 | 8.4 | 62.0 | 73.8 % | 35.2 | 192.2 | 41.3 % |
+| `roomy` 0.5 | 8.9 | 63.6 | 71.4 % | 35.6 | 195.4 | 41.3 % |
+| `wary` with `roomy` 0.1 | 8.0 | 56.4 | 73.4 % | 33.7 | 184.7 | 42.1 % |
+| `wary` | 8.2 | 57.3 | 72.8 % | 33.3 | 180.7 | 42.0 % |
+| `live` | 8.3 | 58.7 | 73.1 % | 33.3 | 180.7 | 42.0 % |
+| `today` | 10.1 | 60.3 | 67.3 % | 40.0 | 211.2 | 37.8 % |
+| `today_wary` | 10.2 | 60.5 | 66.7 % | 40.0 | 211.2 | 37.8 % |
+| `naive` | 10.4 | 66.6 | 68.6 % | 35.3 | 191.9 | 41.6 % |
+| `buffer` 2 | 11.8 | 73.5 | 65.5 % | 35.4 | 186.0 | 39.3 % |
+| `buffer` 5 | 20.0 | 114.6 | 52.6 % | 38.8 | 195.8 | 36.7 % |
+
+## The rules, written down before the first result (2026-12-24)
+
+**Days.** The test days stay closed until the method is fixed on the others. A result on them counts once: whatever is changed
+after looking at it must be tested on days nobody has looked at yet.
+
+| | Learn delays | Try things out | Sealed |
+|---|---|---|---|
+| Switzerland, all public transport | 4 to 22 November 2026 | 23 to 30 November | 1 to 23 December (new timetable from the 13th, shown apart too) |
+| Germany, trains | 1 to 24 October 2026 | 26 to 31 October | November, without the 11th (looked at in earlier research) |
+
+**Questions.** Two places, drawn by how many departures they have, 5 to 150 km apart in a straight line (Germany: the timetable's trip
+takes 1 to 6 hours), leaving between 6:00 and 21:00 at a random minute. Main result: trips on which the timetable's best
+connection has two rides or more. The same questions for every traveller.
+
+**Travellers.** All walk equally fast, need the same time to change, and know the same at each minute: where each vehicle was last seen
+and how late. Nobody knows a delay before it has happened.
+
+| | |
+|---|---|
+| `timetable` | what the timetable promises (not a traveller) |
+| `today` | follows the connection that arrives first by the timetable and today's delays, looks for a new one when it no longer works |
+| `live` | **the rival**: at every stop and every few minutes takes the connection that arrives first as things stand. Each vehicle is foreseen as late as such vehicles usually are by then, given how late it is now. Of two ways that arrive at the same time it takes the one with more time to change |
+| `naive` | the same with "as late as it is now" as the forecast |
+| `buffer` | simple rule: like `live`, with extra minutes at each change (2 or 5) |
+| `roomy` | simple rule: like `live`, but a minute missing to ten minutes of time at a change counts as 0.1, 0.25 or 0.5 minutes |
+| `wary` | simple rule: like `live`, but counts on no vehicle of a line whose last known run was cancelled, where most of the later ones don't come either; also with 0.1 of `roomy` (`wary1`), and `today` with the same rule (`today_wary`) |
+| `guess` | simple rule: weighs missed changes with one fixed guess of delays, the one in the transit service since #800 |
+| `strategy` | weighs missed changes with the delays learned before |
+| `borrowed` | `guess` with what is learned about cancelled lines: for countries where no delays were ever measured |
+| `foresight` | knows the whole day beforehand: nobody can be quicker |
+
+**Marks.** Minutes later than the timetable, on average and for the worst tenth; share that arrives at most 5 minutes after the
+timetable's arrival; whether "95 % sure by 13:50" is true 95 % of the time. Differences come with an interval from drawing
+whole days again, because trips of one day share their disruptions.
+
+**The idea is dead in this form if**, on the sealed Swiss days, `strategy` wins back less than 2 of the about 7 minutes between
+`live` and `foresight` **and** is on time less than 5 points more often than `live`; or if `buffer`, `roomy` or `guess` do as well (within 0.3
+minutes and 1 point). Then the simple rule is what we ship.
+
+**Made stricter on 24 December, on the try-out days, before opening a sealed one:** `live` loses to `today` there, because it runs after
+every small gain. So the strategy has to beat the *best* of `today`, `naive`, `live`, `buffer` and `roomy`, chosen on the try-out days, by the
+same margins. On the same days we saw that a cancelled train is a strong sign for the next one of its line (Swiss regional
+express: 5 % are cancelled, but 80 % after a cancelled one). The strategy learns that, so the simple rules got it too (`wary`), and count
+as rivals like the others.
+
+## Frozen on 24 December 2026, 20:30, and reopened at 21:30, before opening a sealed day
+
+A review before the final test found four things that would have made it worthless. No sealed day had been read. Corrected since:
+
+- Swiss trains cancelled on a part of their way were taken for cancelled altogether (200 to 550 a day).
+- Works that close a line all day were "announced" ten minutes before each train, so `guess` stood in Solothurn for twelve hours. Now everybody knows in
+  the morning of a stretch on which nothing of a line runs all day (4 runs or more, all cancelled). This helps those who believe the timetable most.
+  A train that is cut short on its way is announced ten minutes before that, not before it starts.
+- The simple travellers didn't see changes that work only by their own forecast.
+- The score compared with `live` instead of `guess`, and hid how often no time could be named for "95 % sure".
+
+**The table below is from before these corrections.** It stays here to show how much they matter.
+
+
+The program is the one of the commit that adds this section. On the try-out days, trips with a change, minutes later than the timetable and
+share at most 5 minutes late:
+
+| | | `foresight` | `today` | `live` | `wary` | `guess` | `borrowed` | `strategy` | "95 %" was true |
+|---|---|---|---|---|---|---|---|---|---|
+| Switzerland | questions the mistakes were found on (557 trips) | 4.3, 77 % | 16.7, 57 % | 19.6, 60 % | 16.2, 59 % | 16.0, 63 % | 12.2, 63 % | **8.3, 70 %** | 97.4 % |
+| | new questions (559) | 2.1, 81 % | 14.0, 61 % | 17.7, 62 % | 15.1, 61 % | 14.5, 64 % | 9.1, 64 % | **6.4, 73 %** | 97.3 % |
+| | cancellations known 2 hours before, not 10 minutes (180) | -0.8, 83 % | 11.0, 63 % | 11.7, 63 % | 11.7, 63 % | 7.7, 68 % | 7.8, 68 % | **5.5, 73 %** | 97.8 % |
+| Germany | questions the mistakes were found on (491) | 17.5, 49 % | 35.9, 34 % | 36.1, 36 % | 36.1, 36 % | 32.3, 38 % | 31.3, 38 % | **25.0, 43 %** | 95.3 % |
+| | new questions (497) | 21.1, 50 % | 42.5, 34 % | 39.2, 36 % | 39.2, 36 % | 35.5, 37 % | 35.5, 37 % | **28.8, 44 %** | 95.0 % |
+| | cancellations known 2 hours before (497) | 21.1, 50 % | 41.2, 34 % | 38.9, 36 % | 38.9, 36 % | 35.3, 37 % | 35.8, 37 % | **29.4, 44 %** | 94.5 % |
+
+So:
+
+- **The rival is `guess`**, in both countries: over both sets of questions no simple rule loses fewer minutes or is on time more often.
+- **Alive** if on the sealed Swiss days `strategy` wins at least 2 minutes against `guess`, or is on time at least 5 points more often, **and** no simple
+  rule comes within 0.3 minutes and 1 point of it. Germany is judged the same way, for itself.
+- `borrowed` is the same search without measured delays. If it does as well as `strategy` (0.3 minutes and 1 point), the measured curves aren't worth
+  their upkeep, and we ship `borrowed`.
+- "95 % sure" may be shown if it is true for 93 % or more of the sealed trips.
+- Also reported, whatever they say: every traveller, each country, Switzerland before and from 13 December, the worst tenth, trips without a change, and Switzerland with cancellations known 2
+  hours before, because much of the Swiss gain comes from not trusting a line in trouble before anybody says so.
+- Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November
+  without the 11th).
+
+## Frozen for good on 24 December 2026, 22:43, before opening a sealed day
+
+The program is the one of the commit that adds this section. The try-out days once more with the corrections (seed 2), trips with a change,
+minutes later than the timetable and share at most 5 minutes late:
+
+| | `foresight` | `today` | `live` | `roomy` (0.25) | `wary` | `guess` | `borrowed` | `strategy` | "95 %" was true |
+|---|---|---|---|---|---|---|---|---|---|
+| Switzerland, 557 trips | 3.0, 85 % | 17.3, 61 % | 12.0, 70 % | 12.2, 70 % | 11.4, 70 % | 10.6, 67 % | 10.6, 67 % | **6.9, 75 %** | 96.7 % (named for 98 % of the trips) |
+| Germany, 497 trips | 21.1, 50 % | 43.3, 34 % | 38.6, 37 % | 40.7, 37 % | 38.6, 37 % | 36.1, 37 % | 36.1, 37 % | **30.0, 44 %** | 94.6 % (94 %) |
+
+These rules replace the ones above:
+
+- **The rival is whichever simple rule turns out best on the sealed days**, for minutes and for punctuality apart: of `today`, `today_wary`, `naive`, `live`,
+  `buffer`, `roomy`, `wary`, `guess`. That is harder than one chosen before.
+- **Alive** if `strategy` loses at least 2 minutes less than the best of them, or is on time at least 5 points more often than the best of them. Switzerland and Germany are
+  judged each for itself. The verdict is on the average; if the interval reaches below 0 it is called unproven.
+- `borrowed`: the measured delays are worth their upkeep only if `strategy` beats it by more than 0.3 minutes or 1 point.
+- "95 % sure" may be shown if it is true for at least 93 % of the trips it is named for, and it is named for at least 90 %. Where it can't be named, the app must not say it.
+- Reported whatever they say: every traveller, the worst tenth, trips without a change, Switzerland before and from 13 December, and Switzerland with cancellations
+  known 2 hours before.
+- Sealed questions: seed 3; 60 a day in Switzerland (1 to 22 December; the 23rd only gives the morning after), 100 in Germany (1 to 29 November without the 11th).
+
+## Data
+
+- Switzerland: [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2), source: opentransportdata.swiss
+  ([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). The portal keeps the
+  last 50 days. Older months are only in an archive whose `robots.txt` forbids scripts, so we don't fetch those.
+- Germany: [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data) by Piet Brömmel, from Deutsche Bahn's timetable API,
+  CC BY 4.0. Trains only.
+
+Both are turned into the same small files, one per day, by `data/`. They aren't in the repository.
+
+## Run it
+
+```bash
+rust() { docker run --rm -v "$PWD":/w -w /w rust:1-slim-bookworm "$@"; }     # in this folder; no CI job runs the tests
+rust cargo test --release && rust cargo build --release
+
+data/swiss_days.sh <days>                                     # what the portal still has, 10 s between two days
+python data/german_month.py <data-YYYY-MM.parquet> <days>/<YYYY-MM>    # needs duckdb; a folder per month: a file also has the end of the day before
+
+r=target/release/transit-replay                               # needs zstd; about 1.3 GB of memory a Swiss day
+$r learn  <model> <ch|de> <folder with GTFS stops and transfers|-> <days…>
+$r replay <model> <ch|de> <GTFS|-> <questions a day> <seed> <days…>  > rows.tsv   # the last day only gives the morning after
+python3 score.py rows.tsv [<first day> <last day>]            # RIVAL=roomy1 compares with that one instead of guess
+```
+
+`ONLY=21,36` replays single questions, `LAPS=1` tells the trips, `LAPS=2` each decision, `NOTICE=120` announces cancellations 2 hours
+before. Trace a few trips before believing an average: that found most mistakes here. The runs above were made on GitHub's
+runners: 80 Swiss questions take about 10 minutes there, 100 German ones 2.
