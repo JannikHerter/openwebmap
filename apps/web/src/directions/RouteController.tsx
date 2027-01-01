@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { loadPlan } from "../engine/core.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
 import {
@@ -131,6 +132,8 @@ export function RouteController() {
       TripTime | null,
     ];
     if (m === "transit") {
+      // what the connections cost comes from there (transit/fares.ts): together with them, not after
+      loadPlan().catch(() => {});
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
       const load = (plan: TransitPlan, sharing?: "loading") =>
@@ -139,6 +142,7 @@ export function RouteController() {
           requestedAt,
           itineraries: withWalk(plan),
           cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+          noTimetable: plan.noTimetable,
           sharing,
         });
       let listed = false;

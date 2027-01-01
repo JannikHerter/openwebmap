@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { evaluateOpeningHours, evaluateOpenStates, placeHours } from "./openingHours.ts";
+import { evaluateOpeningHours, evaluateOpenStates, placeHours, placeNow } from "./openingHours.ts";
 
 const hours = "Mo-Su 09:00-18:00; PH off";
 const amsterdam: [number, number] = [4.9041, 52.3676];
@@ -244,4 +244,22 @@ describe("opening hours where no holidays are known", () => {
     // at sea, or without the borders: no country
     expect(await state([4, 56], at)).toBe("open");
   });
+});
+
+it("knows the clock of a place to the second, also around the change to summer time", () => {
+  // (Lord Howe Island moves it by half an hour, Nepal is 5:45 ahead)
+  const zones = ["Europe/Berlin", "Atlantic/Azores", "Australia/Lord_Howe", "Asia/Kathmandu"];
+  for (const timeZone of zones) {
+    const format = new Intl.DateTimeFormat("sv-SE", {
+      timeZone,
+      dateStyle: "short",
+      timeStyle: "medium",
+    });
+    const at: number[] = [];
+    for (const day of ["2027-03-28", "2027-04-04", "2027-10-31", "2027-10-03", "2027-07-01"])
+      for (let s = -36_000; s < 36_000; s += 451) at.push(Date.parse(day) + s * 1000);
+    // ("2027-03-28 03:00:07", read as a local time)
+    const clock = (t: number) => new Date(format.format(t).replace(" ", "T")).getTime();
+    expect(at.map((t) => placeNow(t, timeZone).getTime())).toEqual(at.map(clock));
+  }
 });

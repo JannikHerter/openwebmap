@@ -7,6 +7,7 @@ import org.openwebmap.app.core.engine.Writer
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.decodePolyline
+import org.openwebmap.app.core.geo.lineLength
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Maneuver
@@ -49,6 +50,9 @@ class DriveAnswer(
     val ahead: EventAhead?,
     val events: List<DriveEvent>,
 )
+
+/** Not the departure nor a stop. */
+internal val Maneuver.isTurn: Boolean get() = beginShapeIndex > 0 && stop == null
 
 enum class OtherWay { NO, FASTER, CLOSURE }
 
@@ -114,6 +118,10 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     /** Where along the route the car was last for sure: not where out and back look the same. */
     private var alongM: Double? = null
+
+    /** Where along the route the turn before maneuver [turnOf] is. */
+    private var turnM = 0.0
+    private var turnOf = -1
     private var kept: KeptCore? = KeptCore.open("drive", Writer().apply {
         u8(if (waypoints.firstOrNull()?.isMyLocation == true) 1 else 0)
         route(route, waypoints)
@@ -146,6 +154,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         this.waypoints = waypoints
         reports = emptyList()
         reached = 0
+        turnOf = -1
         fromHere = true
         alongM = 0.0
         val answer = ask(3) {
@@ -206,6 +215,17 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         kept = null
     }
 
+    /** Along the route since the turn before the next one; that one's place is only worked out once. */
+    private fun sinceTurnM(next: Int, snap: Snap): Double {
+        val turn = route.maneuvers.getOrNull(next - 1)?.takeIf(Maneuver::isTurn) ?: return Double.POSITIVE_INFINITY
+        if (turnOf != next) {
+            turnOf = next
+            val from = turn.beginShapeIndex.coerceAtMost(snap.index)
+            turnM = snap.alongM - lineLength(route.shape.subList(from, snap.index + 1) + snap.point)
+        }
+        return snap.alongM - turnM
+    }
+
     private fun answer(r: Reader): DriveAnswer {
         reached = r.i32()
         alongM = r.f64().takeUnless(Double::isNaN)
@@ -223,6 +243,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
                 remainingM = r.f64(),
                 remainingS = r.f64(),
                 bearingDeg = r.f64(),
+                sinceTurnM = sinceTurnM(next, snap),
             )
             val report = reports.getOrNull(r.i32())
             val aheadM = r.f64()

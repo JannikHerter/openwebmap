@@ -120,6 +120,8 @@ data class Progress(
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
+    /** Along the route since the start of the previous turn, excluding the departure. */
+    val sinceTurnM: Double = Double.POSITIVE_INFINITY,
 ) {
     val onRoute: Boolean get() = snap.distanceM <= OFF_ROUTE_M
 }
@@ -266,7 +268,7 @@ data class NavState(
         }
 }
 
-private fun Route.destinationGapM(destination: Place?): Double? {
+internal fun Route.destinationGapM(destination: Place?): Double? {
     val end = shape.lastOrNull() ?: return null
     return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
 }

@@ -8,6 +8,7 @@
 .saved-panel {
   display: grid;
   gap: 8px;
+  overflow-wrap: anywhere;
 }
 
 .saved-panel h2 {

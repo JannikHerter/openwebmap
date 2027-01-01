@@ -83,6 +83,20 @@ class AlongRouteScreenTest : CarTest() {
     }
 
     @Test
+    fun `a charging station missing from the index has a row and a credit in the car`() {
+        show(MainScreen(env))
+        startTrip()
+        http.nearbyAnswer = """{"features":[]}"""
+        http.chargersAlong = true
+        val places = show(AlongPlacesScreen(env, Category.CHARGING))
+        idle(500)
+        val row = (places.onGetTemplate() as ListTemplate).rows().single()
+        assertTrue(row.title.toString().startsWith("Charger "))
+        assertTrue(row.texts[1].toString().contains("Bundesnetzagentur"))
+        assertEquals(1, http.requests.count { it.startsWith("GET /api/places/v1/charging/along") })
+    }
+
+    @Test
     fun `a place passed while the list was open is not added, the list is asked again`() {
         show(MainScreen(env))
         startTrip()

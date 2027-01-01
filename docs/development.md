@@ -969,8 +969,8 @@ timed. The page's clock, its network and its processor are simulated: an answer 
 is due, a frame is drawn, a key is pressed. After each of these the tool waits until every
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
-clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day, as compressed as the gateway
+clock of their own, as they run side by side on a real device. Waiting for a CPU doesn't count
+towards that clock. The answers of the backend are recorded for a day, as compressed as the gateway
 sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
 
@@ -988,6 +988,18 @@ things, because what that is worth depends on the place.
 `.git/owm-cache`. A result is used again only for the same build, recorded answers, scenario,
 device, tool, browser, fonts, kernel and CPU. So after a change only your build is measured
 again. `--fresh` measures everything, `--record` asks the backend again.
+
+**Checking repeatability.** Give the same build twice with `--fresh`, for example
+`pnpm --filter @openwebmap/web speed apps/web/dist apps/web/dist --fresh --only=load --rounds=3`.
+Without `--fresh` identical files skip the run. With it, both sides run as usual. A change that
+would count as slower or faster between builds fails this A/A check. The script exits with 2
+for a failed or inconclusive check, 0 when the deciding metrics agree. Neither side replaces a
+kept result. Use `--json=<file>` to keep the raw rounds.
+
+On a heavily loaded machine the browser can do different work in the two runs. For example,
+the HTTP cache ages in real time, so a response can expire before a reload just a few simulated
+seconds later. If the check fails, verify an apparent change between builds again when the
+machine is quieter.
 
 **A flow of your own** exports a function that gets the session (`simulate.ts`) and names what to
 measure. `map` is the map in every expression:

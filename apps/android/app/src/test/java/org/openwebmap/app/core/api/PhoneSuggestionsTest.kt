@@ -171,5 +171,9 @@ class PhoneSuggestionsTest {
         val station = dom.copy(name = "Cologne Central", tags = mapOf("name" to "Köln Hauptbahnhof"), address = "Trankgasse 11")
         assertEquals(listOf(station), stillMatching(listOf(dom, station), "Koln Hbf Trank"))
         assertTrue(stillMatching(listOf(station), "Köln Hbf 2").isEmpty())
+        val hbf = Place("2", "Dresden Hbf", center, category = "railway=station")
+        for (typed in listOf("Dresden Hauptb", "Dresden Hb", "Dresden Hbf")) {
+            assertEquals(listOf(hbf), stillMatching(listOf(hbf), typed))
+        }
     }
 }

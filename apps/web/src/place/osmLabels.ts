@@ -1012,6 +1012,13 @@ export function kindLabel(category: string | undefined): string | undefined {
   return humanize(value);
 }
 
+const SERVES_FOOD = /^amenity=(restaurant|cafe|fast_food|bar|pub|biergarten|ice_cream|food_court)$/;
+
+/** Restaurants, cafés, bars and the like: the places a menu link belongs to. */
+export function servesFood(category: string | undefined): boolean {
+  return !!category && SERVES_FOOD.test(category);
+}
+
 /** "regional;german" → "Regional, Deutsch" */
 export function cuisineLabel(cuisine: string | undefined): string | undefined {
   if (!cuisine) return undefined;

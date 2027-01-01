@@ -11,8 +11,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { flushSync } from "react-dom";
+import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -25,6 +27,7 @@ import {
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
+import { TooManyRequests } from "../lib/http.ts";
 import { language, t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
@@ -52,10 +55,11 @@ import {
   type VehicleKind,
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import { askPage, cursorsOf, pagedTrip } from "./pages.ts";
+import { askPage, cursorsOf, pagedTrip, sharedPage } from "./pages.ts";
 import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
 import { sharingCredits, transitCredits } from "./sources.ts";
 import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import "./paging.css";
 import "./sharing.css";
 
 export const VEHICLE_ICON: Record<VehicleKind, string> = {
@@ -490,12 +494,14 @@ function IfMissed({
 function ItineraryOption({
   itinerary,
   fare,
+  recommended,
   everyMin,
   selected,
   onSelect,
 }: {
   itinerary: TransitItinerary;
   fare: Fare | undefined;
+  recommended: boolean;
   /** How often this connection runs (frequency.ts). */
   everyMin: number | undefined;
   selected: boolean;
@@ -519,9 +525,7 @@ function ItineraryOption({
     >
       <span className="itinerary-times">
         {formatSpan(...endsOf(itinerary, zoneAt))}
-        {itinerary.recommended ? (
-          <span className="recommended">{t("recommendedConnection")}</span>
-        ) : null}
+        {recommended ? <span className="recommended">{t("recommendedConnection")}</span> : null}
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
@@ -1147,37 +1151,50 @@ export function TransitAttribution({
   );
 }
 
+function pageFailure(err: unknown) {
+  if (err instanceof TransitError && err.noRoute) return "transitPageEmpty";
+  if (err instanceof TransitError && err.busy) return "transitBusy";
+  if (err instanceof TooManyRequests) return "tooManyRequests";
+  return navigator.onLine ? "transitPageError" : "routeOffline";
+}
+
 /** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
 function usePaging(theirs: boolean) {
   const state = useAppState();
   const cursors = cursorsOf(state, theirs);
   const dispatch = useDispatch();
-  const [busy, setBusy] = useState<TransitPage | undefined>();
+  const [paging, setPaging] = useState<{
+    page: TransitPage;
+    message?: ReturnType<typeof pageFailure>;
+  }>();
   const trip = pagedTrip(state);
   const request = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     void trip;
     return () => {
       request.current?.abort();
-      setBusy(undefined);
+      setPaging(undefined);
     };
   }, [trip]);
-  const load = (page: TransitPage) => {
+  const load = async (page: TransitPage) => {
     if (!cursors?.[page]) return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setBusy(page);
-    askPage(state, page, theirs, controller.signal)
-      .then((loaded) => {
-        if (loaded && !controller.signal.aborted) dispatch(loaded);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (request.current === controller) setBusy(undefined);
-      });
+    setPaging({ page });
+    try {
+      const loaded = await askPage(state, page, theirs, controller.signal);
+      if (controller.signal.aborted) return;
+      if (loaded) dispatch(loaded);
+      // An empty or overlapping page may still advance its cursor.
+      const known = new Set(state.itineraries.map((it) => it.id));
+      const empty = loaded?.itineraries.every((it) => known.has(it.id));
+      setPaging(empty ? { page, message: "transitPageEmpty" } : undefined);
+    } catch (err) {
+      if (!controller.signal.aborted) setPaging({ page, message: pageFailure(err) });
+    }
   };
-  return { busy, load, cursors };
+  return { paging, load, cursors };
 }
 
 /** On demand only. The original plan and its selected route stay intact underneath. */
@@ -1227,6 +1244,35 @@ export function RentalResults() {
   );
 }
 
+/** Keep the whole minute shown for the start of the walk, including any live delay.
+ * The passenger may already be travelling. Only retire the recommendation. */
+function usePastStart(start: number | undefined) {
+  const until = start === undefined ? undefined : start - (start % 60_000) + 60_000;
+  const watch = useCallback(
+    (update: () => void) => {
+      if (until === undefined) return () => {};
+      let timer: ReturnType<typeof setTimeout>;
+      const check = () => {
+        clearTimeout(timer);
+        if (document.hidden) return;
+        const left = until - Date.now();
+        if (left > 0) timer = setTimeout(check, Math.min(left, 86_400_000));
+        update();
+      };
+      check();
+      document.addEventListener("visibilitychange", check);
+      window.addEventListener("pageshow", check);
+      return () => {
+        clearTimeout(timer);
+        document.removeEventListener("visibilitychange", check);
+        window.removeEventListener("pageshow", check);
+      };
+    },
+    [until],
+  );
+  return useSyncExternalStore(watch, () => until !== undefined && Date.now() >= until);
+}
+
 /** One list of connections, with those before and after them a tap away. */
 function Connections({
   groups,
@@ -1248,32 +1294,47 @@ function Connections({
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
-  const { rentals } = useAppState();
+  const { rentals, transitTime, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
-  const { busy, load, cursors: pages } = usePaging(theirs);
+  const { paging, load, cursors: pages } = usePaging(theirs);
+  const { refresh, locating } = useRefreshRoute();
+  const suggested =
+    rentals || transitTime.time !== undefined
+      ? undefined
+      : groups.find(({ trip }) => trip.recommended);
+  const past = usePastStart(suggested?.trip.start) ? suggested : undefined;
   const cursors = rentals ? undefined : pages;
   // Then every day's connections get its date. (Not for what the other list has: these stay put.)
   const showDates = groups.some(isOtherDay);
   // A day is the one at the place where a connection leaves.
   const departures = groups.map(({ trip }) => endsOf(trip, zoneAt)[0]);
-  const more = (page: "earlier" | "later") =>
-    cursors?.[page] ? (
-      <button
-        type="button"
-        className="link-button"
-        disabled={busy !== undefined}
-        onClick={() => load(page)}
-      >
-        {t(
-          busy === page
-            ? "routing"
-            : page === "earlier"
-              ? "earlierConnections"
-              : "laterConnections",
-        )}
-      </button>
-    ) : null;
+  const more = (page: TransitPage) => {
+    const message = paging?.page === page ? paging.message : undefined;
+    if (!cursors?.[page] && !message) return null;
+    const busy = paging && !paging.message;
+    const empty = message === "transitPageEmpty";
+    return (
+      <div className="transit-page" ref={message ? revealPageNotice : undefined}>
+        {cursors?.[page] ? (
+          <button type="button" className="link-button" disabled={busy} onClick={() => load(page)}>
+            {t(
+              busy && paging.page === page
+                ? "routing"
+                : page === "earlier"
+                  ? "earlierConnections"
+                  : "laterConnections",
+            )}
+          </button>
+        ) : null}
+        {message ? (
+          <span className={empty ? "muted" : "status error"} role={empty ? "status" : "alert"}>
+            {t(message)}
+          </span>
+        ) : null}
+      </div>
+    );
+  };
   return (
     <>
       {more("earlier")}
@@ -1289,6 +1350,7 @@ function Connections({
               <ItineraryOption
                 itinerary={group.trip}
                 fare={fareOf(group.trip)}
+                recommended={!!group.trip.recommended && group !== past}
                 everyMin={group.departures.length > 1 ? undefined : every.get(group.trip.id)}
                 selected={group === current}
                 onSelect={(e) => {
@@ -1297,6 +1359,19 @@ function Connections({
                 }}
               />
               <JourneyDepartures group={group} />
+              {group === past ? (
+                <div role="status">
+                  {t("tripStartPast")}{" "}
+                  <button
+                    type="button"
+                    className="link-button"
+                    disabled={locating || routeStatus === "loading"}
+                    onClick={refresh}
+                  >
+                    {t("tripSearchAgain")}
+                  </button>
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -1381,13 +1456,23 @@ function SharingLine({
           <Icon name="arrow-down" />
         </button>
       ) : (
-        <p>{body(texts[sharing?.status ?? "ready"])}</p>
+        <p>{body(sharedPage(sharing) ? texts.loading : texts[sharing?.status ?? "ready"])}</p>
       )}
     </div>
   );
 }
 
 const panelOf = (el: Element) => el.closest(".panel-body");
+
+/** A notice can wrap below the button at the bottom of a phone's sheet. Leave readers who moved on alone. */
+function revealPageNotice(row: HTMLDivElement | null) {
+  const panel = row && panelOf(row);
+  if (!panel) return;
+  const { top, bottom } = row.getBoundingClientRect();
+  const view = panel.getBoundingClientRect();
+  if (top >= view.top && top < view.bottom && bottom > view.bottom)
+    panel.scrollTop += bottom - view.bottom;
+}
 
 /** How far under the top of the panel something is now. */
 const belowTop = (el: Element) =>

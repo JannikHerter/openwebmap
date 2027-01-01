@@ -118,6 +118,8 @@ pub struct Line {
     pub metres: Vec<f64>,
     /// west, south, east, north of `BLOCK` stretches each
     boxes: Vec<[f64; 4]>,
+    /// The same of `BLOCK` boxes each: a trip across Europe has 2,000 of them.
+    areas: Vec<[f64; 4]>,
 }
 
 const BLOCK: usize = 32;
@@ -141,16 +143,18 @@ impl Line {
             before = Some((p, cosine));
             metres.push(sum);
         }
-        let boxes = (0..shape.len().saturating_sub(1))
+        let nothing = [180.0, 90.0, -180.0, -90.0];
+        let both =
+            |a: [f64; 4], b: &[f64; 4]| [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])];
+        let boxes: Vec<[f64; 4]> = (0..shape.len().saturating_sub(1))
             .step_by(BLOCK)
             .map(|first| {
                 let part = &shape[first..shape.len().min(first + BLOCK + 1)];
-                part.iter().fold([180.0, 90.0, -180.0, -90.0], |b: [f64; 4], p| {
-                    [b[0].min(p.lon), b[1].min(p.lat), b[2].max(p.lon), b[3].max(p.lat)]
-                })
+                part.iter().fold(nothing, |b, p| both(b, &[p.lon, p.lat, p.lon, p.lat]))
             })
             .collect();
-        Line { shape, metres, boxes }
+        let areas = boxes.chunks(BLOCK).map(|part| part.iter().fold(nothing, both)).collect();
+        Line { shape, metres, boxes, areas }
     }
 
     pub fn length_m(&self) -> f64 {
@@ -188,12 +192,22 @@ impl Line {
         let flat = Flat::around(p);
         let first = if from_m > 0.0 { self.stretch_at(from_m) } else { 0 };
         let mut best: Option<(usize, f64, f64, (f64, f64))> = None;
-        for (block, b) in self.boxes.iter().enumerate().skip(first / BLOCK) {
-            // (a little room for rounding at the edge of a box)
-            let radius = best.map_or(max_m, |(_, d, ..)| d) + SAME_M;
+        let far = |b: &[f64; 4], radius: f64| {
             let (west, south) = flat.of(LngLat { lon: b[0], lat: b[1] });
             let (east, north) = flat.of(LngLat { lon: b[2], lat: b[3] });
-            if west > radius || south > radius || east < -radius || north < -radius {
+            west > radius || south > radius || east < -radius || north < -radius
+        };
+        let mut next = first / BLOCK;
+        while let Some(b) = self.boxes.get(next) {
+            let block = next;
+            // (a little room for rounding at the edge of a box)
+            let radius = best.map_or(max_m, |(_, d, ..)| d) + SAME_M;
+            if block.is_multiple_of(BLOCK) && far(&self.areas[block / BLOCK], radius) {
+                next += BLOCK;
+                continue;
+            }
+            next += 1;
+            if far(b, radius) {
                 continue;
             }
             for i in first.max(block * BLOCK)..((block + 1) * BLOCK).min(end) {
