@@ -1422,6 +1422,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopPreview() {
+        roadTraces.clear()
         modeComparison = null
         routeJob?.cancel()
         optimizeJob?.cancel()
@@ -2264,21 +2265,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- what a route is made of (web: RoadBreakdown.tsx, lez/RouteZones.tsx) -----------------
 
-    /** Of the last car route: its chart and the plan for an electric car want the same answer. */
-    private class Traced(val line: List<LngLat>, val stops: List<Int>, val server: String, val answer: Deferred<RoadBreakdown?>)
-    private var traced: Traced? = null
+    private data class RoadTrace(
+        val line: IdentityKey<List<LngLat>>,
+        val stops: List<Int>,
+        val costing: String,
+        val hikeDifficulty: Int?,
+        val server: String,
+    )
+
+    private class Traced(val answer: Deferred<RoadBreakdown?>) {
+        var readers = 0
+    }
+
+    // Only the choices of this preview. Late labels and travel times keep the same geometry.
+    private val roadTraces = mutableMapOf<RoadTrace, Traced>()
 
     /** Road types, surfaces, heights and traffic lights of a route; null offline or when unknown. */
     suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
-        if (route.mode != TravelMode.CAR) return traceRoads(route, server, hikeDifficulty)
-        val stops = stopShapeIndices(route.maneuvers)
-        val asked = traced?.takeIf { it.line === route.shape && it.stops == stops && it.server == server && !it.answer.isCancelled }
-            ?: Traced(route.shape, stops, server, viewModelScope.async { traceRoads(route, server) }).also {
-                traced?.answer?.cancel()
-                traced = it
+        val preview = _ui.value
+        if (preview.routeLoad != RouteLoad.READY || preview.routeServer != server || preview.route?.shape !== route.shape) return null
+        c.ensureServer(server)
+        val key = RoadTrace(IdentityKey(route.shape), stopShapeIndices(route.maneuvers), route.costing, hikeDifficulty, server)
+        val trace = roadTraces.getOrPut(key) {
+            Traced(viewModelScope.async { traceRoads(route, server, hikeDifficulty) })
+        }
+        // The chart and an electric car's plan can be waiting together. Cancel only when both leave.
+        trace.readers++
+        var result: RoadBreakdown? = null
+        try {
+            result = trace.answer.await()
+            return result
+        } finally {
+            trace.readers--
+            if (trace.readers == 0 && result?.roads?.any { it.meters > 0 } != true) {
+                roadTraces.remove(key, trace)
+                trace.answer.cancel()
             }
-        // (no answer: the next one to ask tries again)
-        return asked.answer.await().also { if (it == null && traced === asked) traced = null }
+        }
     }
 
     private suspend fun traceRoads(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
@@ -5441,6 +5464,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun requestRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false, junctionRoute: Route? = null) {
+        roadTraces.clear()
         val s = _ui.value
         if (s.meeting?.load == Load.LOADING && s.meetingShown(prefs.value) == null) {
             meetingJob?.cancel()
