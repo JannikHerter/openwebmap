@@ -877,6 +877,36 @@ class NavigationSessionTest {
         assertEquals(2, voice.texts.size)
     }
 
+    @Test
+    fun `a tunnel trace after the last fix lets the map ride to the exit without advancing guidance`() = navTest {
+        val entry = cum.indexOfFirst { it > 500 }
+        val bend = cum.indexOfFirst { it > 600 }
+        val exit = cum.indexOfFirst { it > 900 }
+        http.on("/api/route/trace_attributes") { request ->
+            if ("edge.tunnel" !in request.body!!) return@on null
+            ok("""{"shape":${request.json["encoded_polyline"]},"edges":[
+                {"begin_shape_index":$entry,"end_shape_index":$bend,"tunnel":true,"speed_limit":36},
+                {"begin_shape_index":$bend,"end_shape_index":$exit,"tunnel":true}]}""")
+        }
+        session.start(route, trip, RouteOptions())
+        val last = fix(onRoute(cum[entry] - 10)).copy(speedMps = 20.0)
+        session.onFix(last)
+        val before = state.progress
+        assertNull(state.tunnelRide)
+        advance(60_000)
+        assertEquals(GpsProblem.WAITING, state.gps)
+        assertEquals(before, state.progress)
+        assertEquals(TunnelRide(cum[exit], 10.0), state.tunnelRide)
+        session.onFix(last.copy(speedMps = null))
+        assertEquals(10.0, state.tunnelRide?.speedMps)
+        session.onFix(fix(onRoute(cum[bend] + 10)).copy(speedMps = 5.0))
+        assertEquals(TunnelRide(cum[exit], 5.0), state.tunnelRide)
+        session.onFix(last.copy(speedMps = 0.0))
+        assertNull(state.tunnelRide)
+        session.onFix(fix(onRoute(cum[exit] + 50)))
+        assertNull(state.tunnelRide)
+    }
+
     // ---- what the route says about itself ----
 
     @Test

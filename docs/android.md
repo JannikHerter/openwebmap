@@ -64,7 +64,13 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **The vehicle is shown where it is now** (`map/RidePath.kt`). Positions come about once a second,
   and each is already a little old. From the last one the vehicle goes on along the route as fast as it was, getting
   faster or slower as before, and turns with the road. If the next position says otherwise, the difference
-  goes away within a second or two, without a jump. Without a new position it stops after two seconds. After hard
+  goes away within a second or two, without a jump. Without a new position it normally stops after two seconds.
+  On a drive into a mapped tunnel the phone, Android Auto and web map follow the route up to the exit.
+  The last fix must be in the tunnel or within two seconds of the entrance (at least 15 m of leeway).
+  The estimate uses the last speed, capped by the lowest posted limit ahead in the tunnel, or the limit
+  alone if speed is unknown. A stopped car stays put. Only the map moves. The GPS warning, guidance
+  and arrival still depend on real positions.
+  After hard
   braking it stands a few metres too far ahead (up to 9 m in an emergency stop from 50 km/h) and
   waits there: it doesn't drive backwards. Whoever misses a turn sees the vehicle turn
   for two to four seconds: the first positions past the corner still look like the turn (`MissedTurn`).

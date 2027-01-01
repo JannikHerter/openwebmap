@@ -414,6 +414,9 @@ data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngL
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
 data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
 
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+data class TunnelEdge(val fromM: Double, val toM: Double, val kph: Int?)
+
 /**
  * A lane before a maneuver (Valhalla's OSRM-format `intersections[].lanes`; web:
  * directions/routeDetails.ts `Lane`). `indications`: "left", "straight", "slight right" …
