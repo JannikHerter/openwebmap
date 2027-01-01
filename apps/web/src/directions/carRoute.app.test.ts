@@ -141,6 +141,37 @@ test("a dropped pin routes before its address arrives and keeps a new edit", asy
   expect(drive.count("main")).toBe(1);
 });
 
+test("the mode tabs distinguish partial trips from completed ones, even after switching", async () => {
+  const start: LngLat = [7, 51];
+  const stop: LngLat = [7.05, 51];
+  const end: LngLat = [7.1, 51];
+  const { $ } = await openApp(`/?dir=${start};${stop};${end}&mode=pedestrian`, {
+    routes: straightRoutes((body) => {
+      // The car misses the stop by 330 m. The bike preview stops short, but its full route
+      // gets there. Walking gets within 110 m of every point.
+      const via: LngLat = [7.05, body.costing === "auto" ? 51.003 : 51.001];
+      const to: LngLat = body.costing === "bicycle" && body.directions_type ? [7.1, 51.003] : end;
+      const trip = straightTrip([start, via, to], { summary: { time: 600 } });
+      if (!body.directions_type) return { trip };
+      // The previews have lines but no arrival instructions.
+      return { trip: { ...trip, legs: trip.legs.map(({ shape }) => ({ shape })) } };
+    }),
+  });
+  const time = (mode: string) => $(`[data-mode="${mode}"] .mode-time`)?.textContent;
+  await waitFor(() => expect(time("pedestrian")).toBe("10 min"));
+  await waitFor(() => expect(time("auto")).toBe("Part way"));
+  await waitFor(() => expect(time("bicycle")).toBe("Part way"));
+  expect($(".route-ends-short")).toBeNull();
+  await click($("[data-mode=auto]"));
+  await waitFor(() => expect($(".route-ends-short")?.textContent).toContain("from stop 1"));
+  await click($("[data-mode=bicycle]"));
+  await waitFor(() => expect(time("bicycle")).toBe("10 min"));
+  await click($("[data-mode=pedestrian]"));
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(time("auto")).toBe("Part way");
+  expect(time("bicycle")).toBe("10 min");
+});
+
 test("the selected route starts first and only what a change affects is asked again", async () => {
   const drive = recordDrive();
   const { asked, count } = drive;

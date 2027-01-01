@@ -578,6 +578,20 @@ private:
 
 // ---------------------------------------------------------------- one metric
 
+// --check opens the files as requests do, once with a cancellation and then one after
+// another. Count the tiles read for this check alone, across all the metrics.
+class CheckReader final : public GraphReader {
+public:
+  using GraphReader::GraphReader;
+
+  graph_tile_ptr GetGraphTile(const GraphId& id) override {
+    ++reads;
+    return GraphReader::GetGraphTile(id);
+  }
+
+  size_t reads = 0;
+};
+
 class Builder {
 public:
   Builder(const Metric& metric,
@@ -589,7 +603,7 @@ public:
         start_(std::chrono::steady_clock::now()) {
   }
 
-  void Build(const std::string& directory, bool check) {
+  void Build(const std::string& directory, CheckReader* check) {
     const auto path = directory + "/" + metric_.name + ".bounds";
     auto network = ReadNetwork();
     Network whole;
@@ -605,7 +619,7 @@ public:
     }
     Write(path, blocks);
     if (check) {
-      Check(directory, whole);
+      Check(directory, whole, *check);
     }
   }
 
@@ -922,8 +936,23 @@ private:
   // The least costs to a place are right if and only if no road leads to a vertex with less left
   // than that (they are bounds) and from every vertex one leads on with exactly that (they are
   // tight).
-  void Check(const std::string& directory, const Network& network) const {
-    const auto file = LowerBoundsFile::Get(directory, metric_.source, *readers_[0]);
+  void Check(const std::string& directory, const Network& network, CheckReader& reader) const {
+    if (!reader.reads) {
+      struct Cancelled {};
+      const std::function<void()> cancel = [&]() {
+        if (reader.reads) {
+          throw Cancelled{};
+        }
+      };
+      try {
+        LowerBoundsFile::Get(directory, metric_.source, reader, &cancel);
+        Fail("a cancelled request finished checking the graph");
+      } catch (const Cancelled&) {}
+    }
+    const auto file = LowerBoundsFile::Get(directory, metric_.source, reader);
+    if (reader.reads != nodes_.tiles.size()) {
+      Fail("the files should check the graph once between them");
+    }
     if (!file) {
       Fail("the file can't be used");
     }
@@ -953,7 +982,16 @@ private:
         cost[v] = bounds.Get(node[v]);
         reached += std::isfinite(cost[v]);
       }
+      // Pair the searches. At this end the estimate for the other search must give the whole
+      // cost between the ends (zero if disconnected). Elsewhere it must never be too high.
+      const auto other_end = ends[e ^ 1];
+      LowerBounds other;
+      other.Init({file}, !to, {{node[other_end], 0.f}});
+      const auto between = bounds.Between(other);
+      wrong += bounds.Opposite(node[ends[e]], between) !=
+               (std::isfinite(cost[other_end]) ? cost[other_end] : 0.);
       for (uint32_t v = 0; v < vertex_count_; ++v) {
+        wrong += bounds.Opposite(node[v], between) > other.Get(node[v]);
         for (auto k = network.first[v]; k < network.first[v + 1]; ++k) {
           const auto& arc = network.arcs[k];
           if (arc.head == kNone) {
@@ -1027,8 +1065,9 @@ int main(int argc, char** argv) {
     }
   }
   const auto nodes = ReadNodes(readers, metrics);
+  auto check_reader = check ? std::make_unique<CheckReader>(mjolnir) : nullptr;
   for (size_t m = 0; m < metrics.size(); ++m) {
     Builder(metrics[m], readers, nodes, nodes.edges[m], nodes.used[m])
-        .Build(scratch_directory, check);
+        .Build(scratch_directory, check_reader.get());
   }
 }

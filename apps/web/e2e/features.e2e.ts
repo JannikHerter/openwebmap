@@ -675,10 +675,9 @@ async function checkMapButtons(page: Page, count: number) {
   }
 }
 
-test("short windows keep the map buttons clear of the categories", { tag: "@desktop" }, async ({
-  page,
-  devBuild,
-}) => {
+test("short windows keep the map buttons clear of the categories, legends and credits", {
+  tag: "@desktop",
+}, async ({ page, devBuild }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
   await page.setViewportSize({ width: 1024, height: 300 });
   await page.goto("/");
@@ -686,8 +685,20 @@ test("short windows keep the map buttons clear of the categories", { tag: "@desk
   await page.setViewportSize({ width: 854, height: 240 });
   await page.getByRole("button", { name: "Map layers" }).click();
   await page.getByRole("button", { name: "Air quality", exact: true }).click();
+  await page.getByRole("button", { name: "Weather warnings", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".air-legend")).toBeVisible();
+  // Both layers add credits even when there are no readings or warnings in view.
+  const credits = page.locator(".maplibregl-ctrl-attrib");
+  await expect(credits).toContainText("MeteoAlarm");
+  await credits.getByRole("link", { name: "sources" }).click({ trial: true });
+  await page.getByRole("button", { name: "Hide the legend: Air quality" }).click({ trial: true });
+  const scale = await page.locator(".maplibregl-ctrl-scale").boundingBox();
+  const legends = await page.locator(".layer-stack").boundingBox();
+  const attribution = await credits.boundingBox();
+  if (!scale || !legends || !attribution) throw new Error("Missing map scale, legends or credits");
+  expect(legends.y + legends.height).toBeLessThanOrEqual(scale.y);
+  expect(scale.y + scale.height).toBeLessThanOrEqual(attribution.y);
   await checkMapButtons(page, 6);
   // Below the sidebar breakpoint the phone layout keeps Layers and Locate.
   await page.setViewportSize({ width: 767, height: 300 });

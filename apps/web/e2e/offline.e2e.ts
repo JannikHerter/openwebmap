@@ -62,7 +62,13 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
   await cdp.send("Network.clearBrowserCache");
   const canvas = page.locator("canvas.maplibregl-canvas");
   const notice = page.locator(".offline-notice");
-  // The browser says it is online, but no page and no tile gets through. The service worker's
+  // Leave one range uncached, like a script first seen at street zoom. MapLibre waits
+  // for it before drawing even the roads and buildings of the tile.
+  const glyphs = "/map-assets/fonts/Noto%20Sans%20Medium/0-255.pbf";
+  await page.evaluate(async (url) => {
+    for (const name of await caches.keys()) await (await caches.open(name)).delete(url);
+  }, glyphs);
+  // The browser says it is online, but no page, tile or missing font gets through. The worker's
   // requests stay open until the saved map has been drawn, then the same ones are answered.
   let release = () => {};
   const stuck = new Promise<void>((resolve) => {
@@ -70,7 +76,7 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
   });
   const waiting = new Set<string>();
   await context.route(
-    (url) => url.pathname === "/" || url.pathname.endsWith(".pmtiles"),
+    (url) => url.pathname === "/" || url.pathname.endsWith(".pmtiles") || url.pathname === glyphs,
     async (route) => {
       waiting.add(new URL(route.request().url()).pathname);
       await stuck;
@@ -82,7 +88,7 @@ test("a save goes on after the page was closed; the area opens on a stuck connec
     expect(await page.evaluate(() => navigator.onLine)).toBe(true);
     await expect(notice).toContainText("Showing a saved map", { timeout: 20_000 });
     await drawn(page);
-    expect([...waiting]).toEqual(expect.arrayContaining(["/", "/tiles/basemap.pmtiles"]));
+    expect([...waiting]).toEqual(expect.arrayContaining(["/", "/tiles/basemap.pmtiles", glyphs]));
   } finally {
     release();
     await context.unrouteAll({ behavior: "wait" });

@@ -75,6 +75,22 @@ test("the own label is a shortcut on the home screen and finds the place", async
   expect((await option(/Kölner Dom/)).textContent).toContain("👵 Granny");
 });
 
+test("typing istanbul finds every place on the İstanbul list", async () => {
+  const mine = places(4, "⭐ İstanbul");
+  await openApp("/", { stored: { language: "tr", saved: mine } });
+  await fill(box("Yer ve adres ara"), "istanbul");
+  await option(/P3/);
+});
+
+test("typing istanbul on a second place reuses İstanbul", async () => {
+  await openApp(DOM, { stored: { language: "tr", saved: places(1, "İstanbul") } });
+  await click(button("Kaydet"));
+  await click(button("Yeni liste"));
+  await fill(screen.getByRole("textbox", { name: "Yeni liste" }), "istanbul");
+  await press("Enter");
+  expect(summary()).toEqual(["Kölner Dom | İstanbul", "P0 | İstanbul"]);
+});
+
 test("the search offers a place on several lists once, and leaves room for others", async () => {
   const [first, ...others] = places(3, "Food");
   const mine = [{ ...first, moreLists: ["Köln", "Berlin"] }, ...others];
