@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { licenseParts } from "@openwebmap/shared/licenses";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   type Coverage,
@@ -33,7 +34,6 @@ import {
 import { TileCache } from "../src/imagery-cache.ts";
 import { SharedWork } from "../src/imagery-queue.ts";
 import { decodeJpeg } from "../src/jpeg-decode.ts";
-import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng, isPng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp, type ImageryDeps } from "../src/server.ts";

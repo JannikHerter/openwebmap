@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PlaceMediaResponse } from "@openwebmap/shared";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RateLimiter } from "../src/limits.ts";
 import {
   cachedSearch,
   clearSearchCache,

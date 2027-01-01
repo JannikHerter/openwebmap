@@ -10,7 +10,7 @@ import type {
   StreetViewpointsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
+import { clientKey, type RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -34,16 +34,13 @@ import {
   WORLDCOVER,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
-import { defaultLimits, type RateLimiter } from "./limits.ts";
-import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
-import type { OfflineFiles } from "./offline-files.ts";
-
-export { clientKey, isPrivateAddress };
-
+import { defaultLimits } from "./limits.ts";
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { OccupancyStore } from "./occupancy/store.ts";
+import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
+import type { OfflineFiles } from "./offline-files.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
@@ -213,14 +210,15 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of [
+  const writePaths = [
     "/v1/notes",
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/live",
     "/v1/live/*",
     "/v1/fuel/complaints",
-  ])
+  ];
+  for (const path of writePaths)
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -232,14 +230,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of [
-    "/v1/notes",
-    "/v1/reviews",
-    "/v1/reviews/summary",
-    "/v1/live",
-    "/v1/live/*",
-    "/v1/fuel/complaints",
-  ])
+  for (const path of writePaths)
     app.use(
       path,
       bodyLimit({
