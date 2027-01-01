@@ -44,8 +44,6 @@ import org.openwebmap.app.core.api.line
 import org.openwebmap.app.core.api.sharingOf
 import org.openwebmap.app.core.api.rentalKind
 import org.openwebmap.app.core.api.RentalKind
-import android.content.Intent
-import androidx.core.net.toUri
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -816,7 +814,7 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
                 ).joinToString(" · "),
             )
             leg.rentalUrl?.let { url ->
-                TextButton(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) } }, contentPadding = PaddingValues(0.dp)) {
+                TextButton(onClick = { openPage(context, url) }, contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.rentOpen))
                 }
             }

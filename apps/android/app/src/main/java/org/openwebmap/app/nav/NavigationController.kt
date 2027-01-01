@@ -73,9 +73,6 @@ class NavigationController(
     /** A live location share runs: it needs the positions with the app in the background too. */
     private val liveSharing = MutableStateFlow(false)
 
-    /** Whether the service shows the share (no trip under way). */
-    val sharingLive: StateFlow<Boolean> get() = liveSharing
-
     fun setLiveSharing(on: Boolean) {
         liveSharing.value = on
     }

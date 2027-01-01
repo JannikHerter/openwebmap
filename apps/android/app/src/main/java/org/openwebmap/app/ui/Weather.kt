@@ -402,7 +402,7 @@ internal fun RadarBar(radar: RadarUi, state: LayerState?, onPick: (String) -> Un
 }
 
 /**
- * The publisher and its licence of a warning (web: `warningSource`); null for one this app
+ * The publisher and its licence of a warning (web: WeatherWarnings.tsx `sourceLine`), or null for one this app
  * doesn't know (the service sends only those of [WARNING_SOURCES]).
  */
 @StringRes

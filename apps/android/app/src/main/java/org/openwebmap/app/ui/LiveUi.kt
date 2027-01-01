@@ -1,6 +1,5 @@
 package org.openwebmap.app.ui
 
-import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -143,10 +142,7 @@ private fun LiveShareCard(vm: AppViewModel, share: LiveShareState) {
                     )
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(
-                            onClick = {
-                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share.url)
-                                context.startActivity(Intent.createChooser(send, null))
-                            },
+                            onClick = { context.shareText(share.url) },
                             modifier = Modifier.testTag("liveSendLink"),
                         ) {
                             OwmIcon(R.drawable.ic_share, null, size = 18.dp)

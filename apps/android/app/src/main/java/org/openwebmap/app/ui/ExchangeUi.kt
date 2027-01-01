@@ -1,7 +1,6 @@
 package org.openwebmap.app.ui
 
 import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,8 +51,7 @@ fun DataSettings(vm: AppViewModel) {
     var message by rememberSaveable { mutableStateOf<String?>(null) }
     val date = LocalDate.now().toString()
 
-    fun write(uri: Uri?, text: String) {
-        if (uri == null) return
+    fun write(uri: Uri, text: String) {
         scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 try {
@@ -67,8 +65,12 @@ fun DataSettings(vm: AppViewModel) {
             if (!ok) message = resources.getString(R.string.exportFailed)
         }
     }
-    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { write(it, toGeoJSON(vm.places.value.saved)) }
-    val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { write(it, toGPX(vm.places.value.saved)) }
+    val geojson = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/geo+json")) { uri ->
+        if (uri != null) write(uri, toGeoJSON(vm.places.value.saved))
+    }
+    val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
+        if (uri != null) write(uri, toGPX(vm.places.value.saved))
+    }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.importFiles { uris.map { pickedFile(context.applicationContext.contentResolver, it) } }
     }
@@ -87,8 +89,7 @@ fun DataSettings(vm: AppViewModel) {
                 if (link == null) {
                     message = resources.getString(R.string.transferTooLong)
                 } else {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-                    context.startActivity(Intent.createChooser(send, null))
+                    context.shareText(link)
                 }
             },
             enabled = saved.isNotEmpty() && prefs.serverUrl.isNotEmpty(),

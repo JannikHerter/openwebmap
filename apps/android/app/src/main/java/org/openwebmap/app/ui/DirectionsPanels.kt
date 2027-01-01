@@ -3,7 +3,6 @@ package org.openwebmap.app.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
-import android.content.Intent
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -738,7 +737,7 @@ internal val CarFuel.label: Int
 private enum class OptionField { HEIGHT, WEIGHT, EV_RANGE, SPEED }
 
 /**
- * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsForm`): the vehicle and what
+ * The options of the tab (web: DirectionsPanel.tsx `RouteOptionsFields`): the vehicle and what
  * it avoids by car (truck height and weight, fuel-saving for cars and motorcycles), the kind
  * of bike, a route for a wheelchair on foot and ferries for all.
  */
@@ -2003,8 +2002,8 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
     val gpx = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
-        val text = vm.tripGpx()
-        if (uri == null || text == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = vm.tripGpx() ?: return@rememberLauncherForActivityResult
         scope.launch {
             failed = !withContext(Dispatchers.IO) {
                 runCatching { context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } != null }.getOrDefault(false)
@@ -2015,10 +2014,7 @@ private fun RouteActions(vm: AppViewModel, ui: UiState, mode: TravelMode, enable
     FlowRow(Modifier.padding(horizontal = 8.dp)) {
         if (link != null) {
             TextButton(
-                onClick = {
-                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-                    context.startActivity(Intent.createChooser(send, null))
-                },
+                onClick = { context.shareText(link) },
                 enabled = enabled,
                 modifier = Modifier.testTag("shareTrip"),
             ) {

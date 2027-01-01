@@ -1,6 +1,5 @@
 package org.openwebmap.app.ui
 
-import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,7 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.net.toUri
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.StreetPicture
 import java.time.OffsetDateTime
@@ -100,7 +98,7 @@ fun StreetViewer(vm: AppViewModel, street: StreetUi) {
                         Text(
                             licensed((if (credit.isNotEmpty()) "© $credit · " else "") + picture.source),
                             Modifier.clickable(role = Role.Button) {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, picture.sourceUrl.toUri())) }
+                                openPage(context, picture.sourceUrl)
                             }.testTag("streetCredit"),
                             color = Color(0xFF7DD3FC),
                             style = MaterialTheme.typography.bodySmall,
