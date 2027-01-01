@@ -730,7 +730,6 @@
     <string name="tripCostSaved">Je prijs is van %1$s.</string>
     <string name="tripCostOnDevice">Je prijs blijft op dit apparaat.</string>
     <string name="tripCostHint">Laat leeg om de gepubliceerde prijs rond het vertrekpunt te gebruiken, als die er is.</string>
-    <string name="switchToRoute">Kies de route van %1$s</string>
     <string name="lessLitres">≈ %1$s l minder</string>
     <string name="lessKwh">≈ %1$s kWh minder</string>
     <string name="driveFaster">%1$d min sneller</string>

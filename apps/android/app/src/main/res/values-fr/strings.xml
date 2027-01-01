@@ -730,7 +730,6 @@
     <string name="tripCostSaved">Votre prix date du %1$s.</string>
     <string name="tripCostOnDevice">Votre prix reste sur cet appareil.</string>
     <string name="tripCostHint">Laissez vide pour utiliser le prix publié autour du départ, s’il y en a un.</string>
-    <string name="switchToRoute">Choisir le trajet de %1$s</string>
     <string name="lessLitres">≈ %1$s l de moins</string>
     <string name="lessKwh">≈ %1$s kWh de moins</string>
     <string name="driveFaster">%1$d min de moins</string>

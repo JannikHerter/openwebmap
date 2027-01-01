@@ -1299,7 +1299,7 @@ private fun energyNumber(tenths: Int, electric: Boolean, locale: Locale) =
     String.format(locale, if (electric && tenths % 10 == 0) "%.0f" else "%.1f", tenths / 10.0)
 
 @Composable
-private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, locale: Locale, onClick: () -> Unit) {
+private fun energySavingText(saving: EnergySaving, electric: Boolean, locale: Locale): String {
     val amount = energyNumber(saving.tenthsLess, electric, locale)
     val less = stringResource(if (electric) R.string.lessKwh else R.string.lessLitres, amount)
     val time = when {
@@ -1307,13 +1307,7 @@ private fun EnergySwitch(saving: EnergySaving, route: Route, electric: Boolean, 
         saving.minutesExtra > 0 -> stringResource(R.string.driveSlower, saving.minutesExtra)
         else -> stringResource(R.string.sameDriveTime)
     }
-    OutlinedButton(onClick, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("energySwitch")) {
-        OwmIcon(R.drawable.ic_eco, null, size = 20.dp)
-        Column(Modifier.padding(start = 8.dp)) {
-            Text(stringResource(R.string.switchToRoute, displayDistance(route.lengthM, locale)))
-            Text("$less · $time", style = MaterialTheme.typography.bodyMedium)
-        }
-    }
+    return "$less · $time"
 }
 
 @Composable
@@ -1353,11 +1347,9 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                 estimate = energy?.tenths?.get(i)?.let {
                     stringResource(if (options.electric) R.string.energyKwh else R.string.energyLitres, energyNumber(it, options.electric, locale))
                 },
+                saving = energy?.saving?.takeIf { it.index == i }?.let { energySavingText(it, options.electric, locale) },
                 departure = route.departAt ?: departure, times = times.takeIf { ui.via.isNotEmpty() },
             ) { vm.selectRoute(i) }
-        }
-        energy?.saving?.let { saving ->
-            EnergySwitch(saving, ui.routes[saving.index], options.electric, locale) { vm.selectRoute(saving.index) }
         }
         if (withOuting(ui, prefs)) OutingCard(vm, ui)
         ui.route?.takeIf { it.mode == TravelMode.CAR && !ui.offline }?.let { route ->
@@ -1559,6 +1551,7 @@ private fun RouteCard(
     enabled: Boolean,
     traffic: TrafficSummary?,
     estimate: String?,
+    saving: String?,
     departure: Long?,
     /** When it is at its stops, on a trip with stops. */
     times: List<StopTime>?,
@@ -1614,6 +1607,12 @@ private fun RouteCard(
                 if (route.crossesBorder) add(stringResource(R.string.routeCrossesBorder))
             }
             if (notes.isNotEmpty()) Text(notes.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (saving != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OwmIcon(R.drawable.ic_eco, null, size = 16.dp, tint = MaterialTheme.colorScheme.primary)
+                    Text(saving, Modifier.padding(start = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                }
+            }
             if (route.timeRestricted) {
                 Text(
                     stringResource(R.string.routeTimeRestricted),
