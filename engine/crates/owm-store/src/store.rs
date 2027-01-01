@@ -84,14 +84,14 @@ pub struct Store {
     most: usize,
     /// jobs begun so far
     clock: Cell<u64>,
-    /// the jobs that aren't over
-    running: RefCell<BTreeSet<u64>>,
-    /// missing since the last `take_wants`
-    wants: RefCell<BTreeSet<Range>>,
+    /// the jobs that aren't over, ascending
+    running: RefCell<Vec<u64>>,
+    /// missing since the last `take_wants`, ascending. (No sets: their code is large, the lists are short)
+    wants: RefCell<Vec<Range>>,
     /// asked for and not provided yet
     asked: RefCell<HashMap<Range, What>>,
     /// loaded, but not what their checksum says
-    damaged: RefCell<BTreeSet<Range>>,
+    damaged: RefCell<Vec<Range>>,
 }
 
 impl Store {
@@ -127,14 +127,14 @@ impl Store {
     /// damaged may be loaded again.
     pub fn begin(&self) -> u64 {
         self.clock.set(self.clock.get() + 1);
-        self.running.borrow_mut().insert(self.clock.get());
+        self.running.borrow_mut().push(self.clock.get());
         self.damaged.borrow_mut().clear();
         self.clock.get()
     }
 
     /// The job of this `begin` is over.
     pub fn end(&self, job: u64) {
-        self.running.borrow_mut().remove(&job);
+        self.running.borrow_mut().retain(|j| *j != job);
         self.shrink();
     }
 
@@ -146,7 +146,7 @@ impl Store {
     /// The ranges missed since the last call, in the order of the file. One may be on its way
     /// for another job: the host loads it once.
     pub fn take_wants(&self) -> Vec<Range> {
-        self.wants.take().into_iter().collect()
+        self.wants.take()
     }
 
     /// Takes loaded bytes of a pack: a wanted range or a larger one that covers several.
@@ -159,7 +159,7 @@ impl Store {
             self.asked.borrow_mut().remove(&r);
             let at = (r.offset - offset) as usize;
             if self.take_in(r, what, &bytes[at..at + r.len]).is_none() {
-                self.damaged.borrow_mut().insert(r);
+                self.damaged.borrow_mut().push(r);
             }
         }
     }
@@ -253,7 +253,10 @@ impl Store {
         if !inside || self.damaged.borrow().contains(&range) {
             return Stop::Damaged;
         }
-        self.wants.borrow_mut().insert(range);
+        let mut wants = self.wants.borrow_mut();
+        if let Err(at) = wants.binary_search(&range) {
+            wants.insert(at, range);
+        }
         self.asked.borrow_mut().insert(range, what);
         Stop::Miss
     }
@@ -449,7 +452,7 @@ impl Store {
         let used = self.clock.get();
         let whole = Kept { data: new.clone(), what, against: Some(crc), applied: true, used };
         if self.keep((id, e.offset), whole).is_none() {
-            self.damaged.borrow_mut().insert(Range { pack: id, offset: e.offset, len: e.len });
+            self.damaged.borrow_mut().push(Range { pack: id, offset: e.offset, len: e.len });
             return Err(Stop::Damaged);
         }
         Ok(new)

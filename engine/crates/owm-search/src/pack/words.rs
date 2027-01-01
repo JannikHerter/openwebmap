@@ -17,7 +17,8 @@ pub struct Word {
     pub places: u32,
     /// number of an area, and about how many of the places are there (a power of 2), ascending
     pub areas: Vec<(u32, u8)>,
-    /// it has more areas than these (a country, a state)
+    /// it has more areas than these: the ones with the most places if at least half are there (London),
+    /// and else none (a state, or a word of streets only)
     pub cut: bool,
 }
 
