@@ -32,7 +32,9 @@ jobs:
       - run: |
           mkdir -p streets pack
           for s in nordrhein-westfalen sachsen-anhalt hamburg; do
-            (curl -sSfL --retry 3 -o $s.osm.pbf https://download.geofabrik.de/europe/germany/$s-latest.osm.pbf && python "$TOOLS/streets.py" $s.osm.pbf streets/$s 32 && rm $s.osm.pbf) & p="$p $!"
+            # one after the other, and patiently: on 1 January the server refused all three at once
+            curl -sSfL --retry 10 --retry-delay 30 --retry-all-errors -o $s.osm.pbf https://download.geofabrik.de/europe/germany/$s-latest.osm.pbf
+            (python "$TOOLS/streets.py" $s.osm.pbf streets/$s 32 && rm $s.osm.pbf) & p="$p $!"
           done
           for j in $p; do wait $j; done
           for s in niedersachsen hessen rheinland-pfalz; do
