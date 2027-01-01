@@ -116,16 +116,19 @@ impl Report {
 /// The stretches of the route on the closed roads, each in the road's direction, in order. Closer
 /// together than `SHARED_M` they are one.
 fn closed_stretches(route: &Line, roads: &[Vec<LngLat>]) -> Vec<(f64, f64)> {
-    let mut all: Vec<_> = roads.iter().flat_map(|road| driven_along(route, road)).collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0));
-    all.dedup_by(|next, last| {
-        let joins = next.0 <= last.1 + SHARED_M;
-        if joins {
-            last.1 = last.1.max(next.1);
+    // (sorted while inserting: the library's sort alone is 3 kB in the browser)
+    let mut all: Vec<(f64, f64)> = Vec::new();
+    for stretch in roads.iter().flat_map(|road| driven_along(route, road)) {
+        all.insert(all.partition_point(|a| a.0 <= stretch.0), stretch);
+    }
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (start_m, end_m) in all {
+        match out.last_mut() {
+            Some(last) if start_m <= last.1 + SHARED_M => last.1 = last.1.max(end_m),
+            _ => out.push((start_m, end_m)),
         }
-        joins
-    });
-    all
+    }
+    out
 }
 
 fn runs_along(points: &[LngLat], line: &Line) -> bool {
