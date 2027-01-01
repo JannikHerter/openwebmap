@@ -1,8 +1,9 @@
 //! Finished tiles on the disk, for those that are dear to make (terrain: about a tenth of a second).
 //!
 //! Two folders, `new` and `old`, each at most half of the limit. Tiles go into `new`, and one that is asked for
-//! again moves there from `old`. When `new` is full, `old` is thrown away and `new` becomes `old`. So what nobody
-//! asked for in a while goes, without a list of all tiles in memory or a write for each one that is read.
+//! again moves there from `old`. When `new` has no room for one more, `old` is thrown away and `new` becomes
+//! `old`. So what nobody asked for in a while goes, without a list of all tiles in memory or a write for each one
+//! that is read.
 //! A tile's folder has the build in its name: those of a build that is gone go the same way.
 
 use crate::layer::hash;
@@ -85,7 +86,10 @@ impl Shelf {
             return None;
         }
         if old {
-            let _ = self.place(&self.folder.join(OLD).join(name), name, bytes.len() as u64);
+            // (out of `old` first, which may have to go to make room)
+            let file = self.work();
+            let _ = fs::rename(self.folder.join(OLD).join(name), &file)
+                .and_then(|()| self.place(&file, name, bytes.len() as u64));
         }
         bytes.truncate(end);
         Some(bytes)
@@ -107,11 +111,7 @@ impl Shelf {
         let mut gone = None;
         {
             let mut filled = self.filled.lock().unwrap();
-            let goal = new.join(name);
-            fs::create_dir_all(goal.parent().unwrap_or(&new))?;
-            fs::rename(file, goal)?;
-            *filled += blocks(length);
-            if *filled > self.half {
+            if *filled > 0 && *filled + blocks(length) > self.half {
                 if old.exists() {
                     let work = self.work();
                     fs::rename(&old, &work)?;
@@ -120,6 +120,10 @@ impl Shelf {
                 fs::rename(&new, &old)?;
                 *filled = 0;
             }
+            let goal = new.join(name);
+            fs::create_dir_all(goal.parent().unwrap_or(&new))?;
+            fs::rename(file, goal)?;
+            *filled += blocks(length);
         }
         // (without the lock: it may be a hundred thousand files)
         gone.map_or(Ok(()), fs::remove_dir_all)
@@ -153,10 +157,13 @@ mod tests {
         for i in 0..200u32 {
             shelf.put(&format!("a/{i}"), &i.to_le_bytes()).unwrap();
             assert_eq!(shelf.get("a/0"), Some(0u32.to_le_bytes().to_vec()), "after {i}");
-            // (one file more than the limit for a moment, in each of the two)
-            assert!(size(&folder.0).unwrap() <= limit + 2 * 4096, "after {i}");
+            assert!(size(&folder.0).unwrap() <= limit, "after {i}");
         }
         assert_eq!(shelf.get("a/1"), None);
+        // a restart keeps both halves
+        let before = size(&folder.0).unwrap();
+        let shelf = Shelf::open(&folder.0, limit).unwrap();
+        assert_eq!(size(&folder.0).unwrap(), before);
         assert_eq!(shelf.get("a/199"), Some(199u32.to_le_bytes().to_vec()));
     }
 

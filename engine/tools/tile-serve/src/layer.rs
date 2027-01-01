@@ -71,6 +71,8 @@ struct Archive {
 
 /// Leaf directories to keep (4,000 to 16,000 tiles each).
 const DIRECTORIES: usize = 64;
+/// More than the root of any pack has.
+const ROOT: u64 = 64 << 20;
 /// Blocks of heights in memory, for each thread.
 const BLOCKS: usize = 8 << 20;
 
@@ -128,7 +130,8 @@ impl Layer {
             file.read_exact_at(&mut end, length.checked_sub(TRAILER as u64).ok_or("the pack is too short")?)?;
             let root = Trailer::parse(&end).ok_or("neither an archive nor a pack")?.root;
             // the root has a checksum of every directory, which have those of the blocks
-            let size = length.checked_sub(root).ok_or("the pack's root is past its end")?;
+            let size =
+                length.checked_sub(root).filter(|s| *s <= ROOT).ok_or("a damaged pack: no root there")?;
             let mut bytes = vec![0; size as usize];
             file.read_exact_at(&mut bytes, root)?;
             let build = format!("{:016x}", hash(&bytes));
