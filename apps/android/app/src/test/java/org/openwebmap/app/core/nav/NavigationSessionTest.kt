@@ -946,6 +946,31 @@ open class NavigationSessionTest {
     // ---- what the route says about itself ----
 
     @Test
+    fun `the sign and speed switch together when a new limit starts on the crossing edge`() = navTest {
+        // Strabane to Lifford, laid along the test route. The country changes at the far node.
+        http.on("/api/route/trace_attributes") { request ->
+            val attributes = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
+            if ("edge.speed_limit" !in attributes) return@on null
+            assertTrue("node.admin_index" in attributes)
+            assertTrue("admin.country_code" in attributes)
+            ok(
+                """{"admins":[{"country_code":"GB"},{"country_code":"IE"}],"edges":[
+                    {"length":1.463,"speed_limit":48,"end_node":{"admin_index":0}},
+                    {"length":0.067,"speed_limit":50,"end_node":{"admin_index":1}},
+                    {"length":0.615,"speed_limit":50,"end_node":{"admin_index":1}}]}""",
+            )
+        }
+        session.start(route.copy(mph = listOf(0 until cum.indexOfFirst { it >= 1525 })), trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(1430.0)))
+        assertTrue(state.mph)
+        assertEquals(48, state.speedLimit?.kph)
+        session.onFix(fix(onRoute(1490.0)))
+        assertFalse(state.mph)
+        assertEquals(50, state.speedLimit?.kph)
+    }
+
+    @Test
     fun `a speed limit arriving after a fix uses the latest position without waiting for another fix`() = navTest {
         session.start(route, trip, RouteOptions())
         session.onFix(fix(onRoute(6_800.0)))

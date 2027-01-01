@@ -693,6 +693,9 @@ internal fun congestionLevel(currentKph: Double, normalKph: Double): CongestionL
 internal data class VSpeeds(val current_flow: Double? = null, val no_flow: Double? = null)
 
 @Serializable
+internal data class VEndNode(val admin_index: Int? = null)
+
+@Serializable
 internal data class VEdge(
     val tunnel: Boolean? = null,
     val names: List<String>? = null,
@@ -702,6 +705,7 @@ internal data class VEdge(
     val speeds_non_faded: VSpeeds? = null,
     /** km/h, or "unlimited" */
     val speed_limit: JsonElement? = null,
+    val end_node: VEndNode? = null,
     val use: String? = null,
     val road_class: String? = null,
     val sidewalk: String? = null,
@@ -724,7 +728,7 @@ internal data class VMatrix(
 )
 
 @Serializable
-internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null)
+internal data class VTrace(val shape: String? = null, val edges: List<VEdge>? = null, val admins: List<VAdmin> = emptyList())
 
 // The decoder accepts quoted numbers and booleans. Check the JSON types before
 // trusting a turn's position or telling the driver which lanes lead on. One step that
@@ -844,34 +848,51 @@ private fun VEdge.limitKph(): Int? =
     (speed_limit as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it > 0 && it < 200 }?.roundToInt()
 
 /** Converts trace_attributes edges into speed-limit spans (metres along the route). */
-internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double): List<SpeedLimitSpan> {
+internal fun speedLimitSpans(edges: List<VEdge>, offsetM: Double, admins: List<VAdmin> = emptyList()): List<SpeedLimitSpan> {
+    val units = admins.map { admin -> admin.country_code.takeIf { it.isNotBlank() }?.let { signsInMph(it.lowercase()) } }
+    fun atEnd(i: Int) = edges.getOrNull(i)?.end_node?.admin_index?.let { units.getOrNull(it) }
     val spans = ArrayList<SpeedLimitSpan>()
     var along = offsetM
-    for (e in edges) {
+    for ((i, e) in edges.withIndex()) {
         val len = (e.length ?: 0.0) * 1000
         val raw = e.speed_limit as? JsonPrimitive
         val unlimited = raw?.isString == true && raw.content == "unlimited"
         val kph = e.limitKph()
+        val from = along
+        along += len
         if (unlimited || kph != null) {
+            // An admin crossing is an entire edge. Use the side whose limit continues over it.
+            // If both or neither match, omit the sign. Missing node countries use the route.
+            val before = atEnd(i - 1)
+            val after = atEnd(i)
+            val mph = when {
+                before == null || after == null -> null
+                before == after -> before
+                else -> {
+                    val sameBefore = raw == edges[i - 1].speed_limit
+                    val sameAfter = raw == edges.getOrNull(i + 1)?.speed_limit
+                    if (sameBefore == sameAfter) continue
+                    if (sameBefore) before else after
+                }
+            }
             val last = spans.lastOrNull()
             // merge consecutive edges with the same limit
-            if (last != null && last.kph == kph && abs(last.toM - along) < 1) {
-                spans[spans.size - 1] = last.copy(toM = along + len)
+            if (last != null && last.kph == kph && last.mph == mph && abs(last.toM - from) < 1) {
+                spans[spans.size - 1] = last.copy(toM = along)
             } else {
-                spans += SpeedLimitSpan(along, along + len, kph)
+                spans += SpeedLimitSpan(from, along, kph, mph)
             }
         }
-        along += len
     }
     return spans
 }
 
 /** Speed limit at a position; `known` false where the map has no limit for the road. */
-data class SpeedLimit(val known: Boolean, val kph: Int?)
+data class SpeedLimit(val known: Boolean, val kph: Int?, val mph: Boolean? = null)
 
 fun speedLimitAt(spans: List<SpeedLimitSpan>, alongM: Double): SpeedLimit {
     val span = spans.firstOrNull { alongM >= it.fromM && alongM < it.toM }
-    return SpeedLimit(span != null, span?.kph)
+    return SpeedLimit(span != null, span?.kph, span?.mph)
 }
 
 /**
@@ -2719,6 +2740,7 @@ class Router(
     suspend fun speedLimits(route: Route, onLimits: ((List<SpeedLimitSpan>, List<TunnelEdge>) -> Unit)? = null): List<SpeedLimitSpan> {
         val out = ArrayList<SpeedLimitSpan>()
         val tunnels = ArrayList<TunnelEdge>()
+        val mixed = route.mph.isNotEmpty() && route.mph.sumOf { it.last + 1 - it.first } < route.shape.lastIndex
         var offset = 0.0
         val chunks = chunkShape(route.shape)
         for ((i, points) in chunks.withIndex()) {
@@ -2729,14 +2751,17 @@ class Router(
                         put("encoded_polyline", encodePolyline(points, 6))
                         put("shape_match", "walk_or_snap")
                         put("costing", route.costing)
-                        filters("edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape")
+                        filters(
+                            "edge.speed_limit", "edge.length", "edge.tunnel", "edge.begin_shape_index", "edge.end_shape_index", "shape",
+                            *(if (mixed) arrayOf("node.admin_index", "admin.country_code") else emptyArray()),
+                        )
                     },
                 )
             } catch (_: ApiException) {
                 null
             }
             currentCoroutineContext().ensureActive()
-            val spans = speedLimitSpans(data?.edges.orEmpty(), offset)
+            val spans = speedLimitSpans(data?.edges.orEmpty(), offset, data?.admins.orEmpty())
             out += spans
             val added = data?.tunnels(points, offset).orEmpty()
             tunnels += added

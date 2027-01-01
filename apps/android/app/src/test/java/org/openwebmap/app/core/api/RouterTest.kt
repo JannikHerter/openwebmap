@@ -3105,6 +3105,20 @@ class RouterTest {
     }
 
     @Test
+    fun `a crossing can keep the earlier unit, with no sign when both sides or neither match`() {
+        val admins = listOf(VAdmin("IE"), VAdmin("GB"))
+        fun crossing(limit: Int, after: Int): SpeedLimit {
+            val edges = listOf(50, limit, after).mapIndexed { i, kph ->
+                VEdge(length = 0.111, speed_limit = JsonPrimitive(kph), end_node = VEndNode(if (i == 0) 0 else 1))
+            }
+            return speedLimitAt(speedLimitSpans(edges, 0.0, admins), 170.0)
+        }
+        assertEquals(SpeedLimit(known = true, kph = 50, mph = false), crossing(50, 48))
+        assertFalse(crossing(60, 48).known)
+        assertFalse(crossing(50, 50).known)
+    }
+
+    @Test
     fun `takes no limit from a value that can't be one`() {
         val spans = speedLimitSpans(
             listOf(

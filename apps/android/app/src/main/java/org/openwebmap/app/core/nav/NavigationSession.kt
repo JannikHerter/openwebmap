@@ -261,7 +261,7 @@ data class NavState(
     fun arrivesAt(now: Long): Long = if (arrived) now else timesAhead(now).last().arrive
 
     /** The signs here say miles per hour. */
-    val mph: Boolean get() = progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true
+    val mph: Boolean get() = speedLimit?.mph ?: (progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true)
 
     /** Typing on the phone requires a current, stationary fix. Unknown speed is not zero. */
     val canSearchStops: Boolean

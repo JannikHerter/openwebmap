@@ -1062,7 +1062,7 @@ function Drive({
       map.off("resize", resize);
     };
   }, [map, shape, cameraMode, destination, arrived]);
-  const limit =
+  const sign =
     details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
       ? speedLimitAt(details.speedLimits, progress.snap.alongM)
       : undefined;
@@ -1293,9 +1293,9 @@ function Drive({
 
       {!arrived && live ? (
         <SpeedDisplay
-          limit={limit}
+          limit={sign?.limit}
           speedMps={fix?.speedMps}
-          mph={!!progress && mphAt(route?.mph, progress.snap.index)}
+          mph={sign?.mph ?? (!!progress && mphAt(route?.mph, progress.snap.index))}
         />
       ) : null}
 
