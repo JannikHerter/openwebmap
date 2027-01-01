@@ -1,7 +1,7 @@
 //! Traffic reports on the route: where they are, and which are still ahead.
 
 use super::route::point;
-use crate::geo::{Line, LngLat, angle_between, bearing_deg, between};
+use crate::geo::{Line, LngLat, Snap, angle_between, bearing_deg, between};
 use crate::wire::Reader;
 
 /// This close to the route a report is on it.
@@ -18,6 +18,8 @@ const POINT_SHOWN_M: f64 = 12.0;
 const SAME_ROAD_M: f64 = 3.0;
 /// On the closed road for this long, or for half of a shorter one: not where two roads fork.
 const SHARED_M: f64 = 50.0;
+/// How far past the turn into a closed road its direction is looked at again.
+const PAST_TURN_M: f64 = 100.0;
 /// The route is looked at every so far.
 const SHARED_STEP_M: f64 = 5.0;
 /// More than `SAME_ROAD_M`, in degrees.
@@ -34,8 +36,6 @@ pub struct Report {
     pub closed: bool,
     /// An open bridge and the like: one spot, not a stretch.
     pub is_point: bool,
-    /// Of both directions, though its line is drawn in one.
-    pub both: bool,
     pub points: Vec<LngLat>,
     /// The road it closes, each directed stretch in the road network's own shape, where the traffic
     /// service says so. `points` is the publisher's line, often as near to an open road beside it.
@@ -58,7 +58,7 @@ pub fn read(request: &mut Reader, line: &Line) -> Option<Vec<Report>> {
     let all = request.list(|r| {
         let (id, flags, points) = (r.text()?.to_string(), r.u8()?, r.list(point)?);
         let closed_roads = r.list(|r| r.list(point))?;
-        let [blocking, closed, is_point, both] = [1, 2, 4, 8].map(|bit| flags & bit != 0);
+        let [blocking, closed, is_point] = [1, 2, 4].map(|bit| flags & bit != 0);
         index += 1;
         let report = Report {
             index: index - 1,
@@ -66,7 +66,6 @@ pub fn read(request: &mut Reader, line: &Line) -> Option<Vec<Report>> {
             blocking,
             closed,
             is_point,
-            both,
             points,
             closed_roads,
             start_m: 0.0,
@@ -83,24 +82,23 @@ impl Report {
     /// known. The publisher's line may be farther off, or run against the drive.
     fn placed(mut self, line: &Line) -> Vec<Report> {
         if !self.closed_roads.is_empty() {
+            self.sure = self.surely_on(line);
             let stretches = closed_stretches(line, &self.closed_roads).into_iter();
             return stretches.map(|(start_m, end_m)| Report { start_m, end_m, ..self.clone() }).collect();
         }
         let Some(start) = self.points.iter().find_map(|&p| line.near(p, ON_ROUTE_M)) else {
             return Vec::new();
         };
-        let end = if self.both {
-            self.points.iter().rev().find_map(|&p| line.near(p, ON_ROUTE_M))
-        } else {
-            self.points
-                .last()
-                .and_then(|&p| line.near(p, ON_ROUTE_M))
-                .filter(|end| end.along_m > start.along_m)
-        };
+        let end = self.points.last().and_then(|&p| line.near(p, ON_ROUTE_M));
         let end_m = end.map_or(start.along_m, |end| end.along_m);
-        (self.start_m, self.end_m) = (start.along_m.min(end_m), start.along_m.max(end_m));
-        self.sure = !(self.is_point && self.blocking) || start.distance_m <= POINT_SHOWN_M;
+        (self.start_m, self.end_m) = (start.along_m, start.along_m.max(end_m));
+        self.sure = self.surely_on(line);
         vec![self]
+    }
+
+    fn surely_on(&self, line: &Line) -> bool {
+        let near = || self.points.iter().any(|&p| line.near(p, POINT_SHOWN_M).is_some());
+        !(self.is_point && self.blocking) || near()
     }
 
     /// Whether it lies on a line and holds for its direction. Where the traffic service names the closed
@@ -111,8 +109,7 @@ impl Report {
         if !self.closed_roads.is_empty() {
             return self.closed_roads.iter().any(|road| !driven_along(line, road).is_empty());
         }
-        let back = || self.points.iter().rev().copied().collect::<Vec<_>>();
-        runs_along(&self.points, line) || self.both && runs_along(&back(), line)
+        runs_along(&self.points, line)
     }
 }
 
@@ -141,9 +138,18 @@ fn runs_along(points: &[LngLat], line: &Line) -> bool {
     }
     // only the first and last points on the line determine the direction
     let Some(last) = points[i + 1..].iter().rev().find_map(near) else { return false };
-    let own = bearing_deg(points[i], points[i + 1]);
-    let road = bearing_deg(line.shape[first.index], line.shape[first.index + 1]);
-    last.along_m > first.along_m && angle_between(own, road) < 60.0
+    let same_way = |own: f64, at: Snap| {
+        angle_between(own, bearing_deg(line.shape[at.index], line.shape[at.index + 1])) < 60.0
+    };
+    // a closure can begin where the route turns into its road: the direction a little further on counts too
+    let past_turn = || {
+        let rest = Line::new(points[i..].to_vec());
+        let p = (rest.length_m() >= PAST_TURN_M).then(|| rest.point_at(PAST_TURN_M))?;
+        let k = rest.stretch_at(PAST_TURN_M);
+        Some(same_way(bearing_deg(rest.shape[k], rest.shape[k + 1]), near(&p)?))
+    };
+    last.along_m > first.along_m
+        && (same_way(bearing_deg(points[i], points[i + 1]), first) || past_turn() == Some(true))
 }
 
 /// Where the route drives along a closed road, in its direction: from and to, in metres along the route.

@@ -541,6 +541,10 @@ fn the_last_metres_to_a_stop_counted_early_are_not_the_wrong_way() {
     let turned: Vec<_> = every(10, 800, 890).map(|m| (m, 90.0)).collect();
     let back: Vec<_> = every(20, 800, 980).map(|m| (1780.0 - m, 270.0)).chain(turned).collect();
     assert!(to_stop(-3000.0, &back).contains(&wrong));
+    // … and also when that is on the last metres to the stop: it has been there
+    let back = every(10, 850, 1000).map(|m| (1850.0 - m, 270.0));
+    let onwards = [865.0, 875.0, 885.0, 895.0, 905.0].map(|m| (m, 90.0));
+    assert!(to_stop(-3000.0, &back.chain(onwards).collect::<Vec<_>>()).contains(&wrong));
     // a road straight on past the stop, and turned round on it
     let round = [1040.0, 1080.0, 1120.0].map(|m| (m, 90.0));
     let round = round.into_iter().chain([1110.0, 1095.0, 1080.0, 1065.0, 1050.0].map(|m| (m, 270.0)));
@@ -622,7 +626,6 @@ fn report(index: usize, points: Vec<LngLat>, flags: u8, closed_roads: &[Vec<LngL
 
 const BLOCKING: u8 = 1;
 const POINT: u8 = 4;
-const BOTH: u8 = 8;
 
 /// Reports: points along the road (east, north), flags.
 fn on(line: &Line, all: &[(&[(f64, f64)], u8)]) -> Vec<Report> {
@@ -656,17 +659,6 @@ fn reports_ahead_come_nearest_first_and_go_when_they_are_behind() {
     let partial: &[_] = &[(2800.0, 41.0), (3500.0, 39.0), (4200.0, 41.0)];
     near(ahead(&[(partial, 0)], 0.0)[0].1, 3500.0);
     assert_eq!(ahead(&[(partial, 0)], 3800.0), []);
-}
-
-#[test]
-fn a_closure_of_both_directions_counts_whichever_way_it_is_drawn() {
-    let against: &[_] = &[(6300.0, 0.0), (5600.0, 0.0)];
-    near(ahead(&[(against, BOTH)], 3500.0)[0].1, 2100.0);
-    assert_eq!(ahead(&[(against, BOTH)], 6000.0), [(0, 0.0)]);
-    assert_eq!(ahead(&[(against, BOTH)], 6400.0), []);
-    let line = Line::new(road(&[0.0, 50_000.0]));
-    assert!(!on(&line, &[(against, 0)])[0].is_along(&line));
-    assert!(on(&line, &[(against, BOTH)])[0].is_along(&line));
 }
 
 #[test]
@@ -745,6 +737,30 @@ fn a_report_is_where_the_closed_road_is_however_its_line_is_drawn() {
 }
 
 #[test]
+fn a_closure_that_begins_where_the_route_turns_into_its_road_is_on_it() {
+    let route = Line::new([(0.0, 0.0), (0.0, 1000.0), (900.0, 1000.0)].map(|(e, n)| at(e, n)).to_vec());
+    let along = |drawn: &[(f64, f64)]| on(&route, &[(drawn, BLOCKING)])[0].is_along(&route);
+    assert!(along(&[(0.0, 1000.0), (700.0, 1000.0)]));
+    assert!(!along(&[(700.0, 1000.0), (0.0, 1000.0)]));
+    // too short to tell: 50 m into the street on the other side
+    assert!(!along(&[(0.0, 1000.0), (-50.0, 1000.0)]));
+}
+
+#[test]
+fn a_closed_spot_beside_the_road_stays_unsure_where_the_closed_road_is_known() {
+    // a ferry that doesn't run, reported 17 m beside its line
+    let route = Line::new(road(&[0.0, 5000.0]));
+    let ferry = |north_m| {
+        let crossing = road(&[2000.0, 3000.0]);
+        let request =
+            [&1_i32.to_le_bytes()[..], &report(0, vec![at(2500.0, north_m)], BLOCKING | POINT, &[crossing])];
+        reports::read(&mut Reader(&request.concat()), &route).unwrap()[0].sure
+    };
+    assert!(!ferry(17.0));
+    assert!(ferry(5.0));
+}
+
+#[test]
 fn a_report_is_announced_once_when_it_is_near_and_no_turn_is() {
     let mut d = drive();
     let jam: &[_] = &[(1500.0, 0.0), (1800.0, 0.0)];
@@ -801,9 +817,8 @@ fn a_way_round_a_closure_is_told_from_one_through_it() {
     };
     assert!(avoids(&[(closure, BLOCKING)], &around, true));
     assert!(!avoids(&[(closure, BLOCKING)], &road, true));
-    // the other carriageway's, unless it is of both directions
+    // the other carriageway's
     assert!(avoids(&[(opposite, BLOCKING)], &road, true));
-    assert!(!avoids(&[(opposite, BLOCKING | BOTH)], &road, true));
     // an open bridge 15 m from our road, our other carriageway's or another road's: the router tells
     let bridge: &[_] = &[(7070.0, 15.0)];
     assert!(avoids(&[(bridge, BLOCKING | POINT)], &around, true));

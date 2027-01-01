@@ -195,6 +195,8 @@ struct OnRoute {
     /// How many of the stops are reached. Reached stays reached, also after turning round, and a stop
     /// told as reached is not driven back to.
     reached: usize,
+    /// … and how many it has surely driven on from, not only been counted early at.
+    left: usize,
     arrived: bool,
     off_route: u32,
     wrong_way: u32,
@@ -250,6 +252,7 @@ impl OnRoute {
             arrived: false,
             off_route: 0,
             wrong_way: 0,
+            left: 0,
             rejoin: None,
             reports: Vec::new(),
             asked: None,
@@ -296,6 +299,11 @@ impl OnRoute {
             snap,
         });
         self.progress
+    }
+
+    /// Where the last stop it has reached is, along the route.
+    fn last_stop_m(&self) -> Option<f64> {
+        *self.stops.get(self.reached.checked_sub(1)?)?
     }
 
     /// The stops reached with this position, in order: those the car got to on the route (only while it
@@ -544,6 +552,10 @@ impl Drive {
         }
         let reached_before = self.on.reached;
         self.on.reached = self.on.stops_reached(&fix, &p, p.on_route() && !asking, self.from_here);
+        let on_from = |stop: f64| p.snap.along_m - stop > SNAP_BACK_M;
+        if p.on_route() && fix.precise() && self.on.last_stop_m().is_some_and(on_from) {
+            self.on.left = self.on.reached;
+        }
         let stops = (reached_before + 1..=self.on.reached).map(Event::Stop);
         if !asking && self.on.arrives(&fix, &p) {
             // a stop reached with this same position first
@@ -579,8 +591,7 @@ impl Drive {
         // position still lies on the route, and its next turn is now behind the car.
         // (Not on the last metres to a stop that a vague position counted as reached early: the car's
         // place is never before such a stop, so it may be on the way back from it already.)
-        let stop_m = on.reached.checked_sub(1).and_then(|n| *on.stops.get(n)?);
-        let stop_m = stop_m.filter(|stop| (p.snap.along_m - stop).abs() <= SNAP_BACK_M);
+        let stop_m = on.last_stop_m().filter(|_| on.left < on.reached);
         let against = p.on_route()
             && fix.heading().is_some_and(|h| {
                 angle_between(h, p.bearing) > WRONG_WAY_DEG
