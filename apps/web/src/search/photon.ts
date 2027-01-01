@@ -228,6 +228,25 @@ function wholeWord(text: string, q: string): boolean {
   return false;
 }
 
+/** Allow one spelling difference ("Cruyff" / "Cruijff"). Keep short qualifiers and numbers exact. */
+function closeSpelling(typed: string[], name: string[]): boolean {
+  if (!typed.length || typed.length !== name.length) return false;
+  let changed = false;
+  for (const [i, a] of typed.entries()) {
+    const b = name[i] ?? "";
+    if (a === b) continue;
+    const n = Math.min(a.length, b.length);
+    if (changed || n < 5 || /\p{N}/u.test(a + b)) return false;
+    let start = 0;
+    while (start < n && a[start] === b[start]) start++;
+    let end = 0;
+    while (start + end < n && a.at(-1 - end) === b.at(-1 - end)) end++;
+    if (Math.max(a.length, b.length) - start - end > 2) return false;
+    changed = true;
+  }
+  return true;
+}
+
 /**
  * Combines location-biased results (what's near the map view) with results of the same query
  * without bias. The bias is strong when zoomed in, so typing "Amsterdam" in Berlin would
@@ -815,7 +834,34 @@ export function mergeResults(
     : ranked;
   const first = ofBrand(landmark) ? undefined : landmark;
   const after = ofBrand(fallback) ? undefined : fallback;
-  const local = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  const merged = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  // On a city map the geocoder's first hit can be a landmark whose spelling differs
+  // or whose town is part of the query. A literal match far away needn't be better.
+  function keepsLead(here: Place, away: Place): boolean {
+    if (here.id === away.id || !view || view.radiusKm > AROUND_KM || kind || brand.length)
+      return false;
+    if (!here.tags?.wikidata || part(here) || isSettlement(here) || !near(here) || near(away))
+      return false;
+    // A street can be a sight too, but only by its exact name and with no other global winner.
+    if (isStreet(here))
+      return normalize(here.name) === q && (!global.length || global[0]?.id === here.id);
+    // Keep an explicit request for another landmark. A shared word or town alone isn't enough.
+    if (away.tags?.wikidata && hasWord(away)) return false;
+    const matches = (name: string, city?: string) => {
+      const label = brandWords(name);
+      return (
+        closeSpelling(chainWords, label) ||
+        (!!city && closeSpelling(chainWords, [...label, ...brandWords(city)]))
+      );
+    };
+    const own = native.find((p) => p.id === here.id);
+    return (
+      matches(here.name, here.city) ||
+      matches(own?.name ?? here.localName ?? here.name, own?.city ?? here.city)
+    );
+  }
+  const here = biased[0];
+  const local = here && merged[0] && keepsLead(here, merged[0]) ? [here, ...merged] : merged;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
