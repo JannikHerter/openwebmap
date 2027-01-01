@@ -233,18 +233,30 @@ test("a printed route has a picture of the map and the turns, no controls", {
 
 test("place card: send to phone fits the whole QR code on a short screen", {
   tag: "@desktop",
-}, async ({ page }) => {
+}, async ({ page, context }) => {
   await page.setViewportSize({ width: 568, height: 240 });
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
-  await page.getByRole("button", { name: "Send to phone" }).click();
+  const send = page.getByRole("button", { name: "Send to phone" });
   const dialog = page.getByRole("dialog", { name: "Send to phone" });
   const code = dialog.getByRole("img", { name: "QR code with the link" });
+  const close = dialog.getByRole("button", { name: "Close" });
+  // Some browsers remember a failed module import even after reconnecting in the same tab.
+  await send.waitFor();
+  await context.setOffline(true);
+  await send.click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t show the QR code");
+  await expect(code).toHaveCount(0);
+  await expect(dialog).not.toContainText("Scan the code");
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await context.setOffline(false);
+  await send.click();
   await expect(code.locator("path")).toBeAttached();
+  await expect(dialog).toContainText("Scan the code");
   // A clipped SVG still counts as visible. Check before any click can scroll the dialog.
   await expect(code).toBeInViewport({ ratio: 1 });
   const box = await code.boundingBox();
   expect(box?.width).toBe(box?.height);
-  const close = dialog.getByRole("button", { name: "Close" });
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.click();
   await expect(dialog).toBeHidden();

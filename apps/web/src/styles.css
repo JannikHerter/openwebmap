@@ -3835,8 +3835,13 @@ details[open] > summary::after {
 }
 
 .qr-code {
-  width: 240px;
-  max-width: 100%;
+  /* Center the loading message in the square allotted to the code. */
+  display: grid;
+  place-items: center;
+  inline-size: 240px;
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  margin-inline: auto;
   /* white quiet zone also in dark mode: scanners need it */
   border-radius: 8px;
 }

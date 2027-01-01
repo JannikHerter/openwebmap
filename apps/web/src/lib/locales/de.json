@@ -930,6 +930,7 @@
   "sendToPhone": "Aufs Handy senden",
   "sendToPhoneHint": "Scannen Sie den Code mit der Handykamera, um dies auf dem Handy zu öffnen. Dabei wird nichts über einen Server geschickt.",
   "qrCode": "QR-Code mit dem Link",
+  "qrFailed": "Der QR-Code konnte nicht angezeigt werden.",
   "shareAlternativeHint": "Link und QR-Code speichern diese Alternative nicht. Die Route wird anhand Ihrer Stopps neu berechnet. Für den genauen Verlauf senden Sie die GPX-Datei.",
   "shareAlternativeLocationHint": "Link und QR-Code lassen Ihren Standort frei und speichern diese Alternative nicht. Die GPX-Datei enthält den Routenverlauf und Ihren genauen Standort.",
   "shareTrackHint": "Link und QR-Code enthalten den Track nicht. Die Route wird von Start bis Ziel neu berechnet. Für den genauen Verlauf senden Sie die GPX-Datei.",

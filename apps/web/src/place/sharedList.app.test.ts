@@ -61,7 +61,7 @@ test("a list is shared by link, shown on the map and saved as a copy", async () 
   expect(dialog.el.textContent).toContain("Home and work are left out.");
   // short: a QR code; notes only when asked
   const withoutNotes = await dialog.link();
-  dialog.getByRole("img", { name: /^QR code/ });
+  await dialog.findByRole("img", { name: /^QR code/ });
   await click(dialog.getByRole("checkbox", { name: "Include my notes" }));
   const link = await dialog.link(withoutNotes);
   expect(link).toMatch(/#list=.+/);
