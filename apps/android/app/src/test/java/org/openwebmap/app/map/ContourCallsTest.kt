@@ -17,6 +17,9 @@ import org.openwebmap.app.core.contours.ContourTiles
 import org.openwebmap.app.core.contours.DemSource
 import org.openwebmap.app.core.contours.DemTile
 import org.openwebmap.app.core.contours.contourVectorTile
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.NamedTiles
+import org.openwebmap.app.core.geo.setServedRegion
 import java.io.IOException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -65,6 +68,21 @@ class ContourCallsTest {
         val none = ContourCalls(OkHttpClient()) { DemSource { _, _, _ -> null } }.newCall(request).start().get(10, TimeUnit.SECONDS)
         assertEquals(204, none.code)
         assertEquals(0, none.body!!.bytes().size)
+    }
+
+    @Test
+    fun `another build of the terrain is read anew`() {
+        val builds = mutableListOf<String?>()
+        val calls = ContourCalls(OkHttpClient()) { named -> builds += named?.path; slope }
+        try {
+            for (path in listOf(null, null, "/tiles/terrain/1", "/tiles/terrain/2")) {
+                setServedRegion(BUILT_IN_REGION.copy(tiles = path?.let { mapOf("terrain" to NamedTiles(it, 0, 12)) }.orEmpty()))
+                assertEquals(200, calls.newCall(request).start().get(10, TimeUnit.SECONDS).code)
+            }
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
+        }
+        assertEquals(listOf(null, "/tiles/terrain/1", "/tiles/terrain/2"), builds)
     }
 
     @Test

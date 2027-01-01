@@ -23,6 +23,7 @@ pub struct Shelf {
     names: AtomicU64,
 }
 
+const OWN: &str = "tile-serve-kept";
 const NEW: &str = "new";
 const OLD: &str = "old";
 /// What is being written or thrown away.
@@ -50,15 +51,22 @@ fn size(folder: &Path) -> std::io::Result<u64> {
 }
 
 impl Shelf {
-    /// A folder of its own: what is in its `work` is deleted.
+    /// Everything is in a folder of its own inside `folder`, which may have other things.
     pub fn open(folder: &Path, limit: u64) -> Result<Shelf> {
+        let (folder, half) = (folder.join(OWN), limit / 2);
         let work = folder.join(WORK);
         if work.exists() {
             fs::remove_dir_all(&work)?;
         }
         fs::create_dir_all(&work)?;
+        // (too large after a start with a smaller limit)
+        for age in [NEW, OLD].map(|a| folder.join(a)) {
+            if size(&age)? > half {
+                fs::remove_dir_all(age)?;
+            }
+        }
         let filled = Mutex::new(size(&folder.join(NEW))?);
-        Ok(Shelf { folder: folder.to_path_buf(), half: limit / 2, filled, names: AtomicU64::new(0) })
+        Ok(Shelf { folder, half, filled, names: AtomicU64::new(0) })
     }
 
     fn work(&self) -> PathBuf {
@@ -158,15 +166,22 @@ mod tests {
         let shelf = Shelf::open(&folder.0, 1 << 20).unwrap();
         shelf.put("a/1", b"one").unwrap();
         shelf.put("a/2", b"two").unwrap();
-        fs::write(folder.0.join("work/half"), b"written").unwrap();
+        fs::write(shelf.folder.join("work/half"), b"written").unwrap();
+        fs::write(shelf.folder.join("new/a/2"), b"").unwrap();
+        // (not ours)
+        fs::create_dir(folder.0.join("work")).unwrap();
+        fs::create_dir(folder.0.join("old")).unwrap();
         drop(shelf);
-        fs::write(folder.0.join("new/a/2"), b"").unwrap();
         let shelf = Shelf::open(&folder.0, 1 << 20).unwrap();
         assert_eq!(*shelf.filled.lock().unwrap(), 4096);
         assert_eq!(shelf.get("a/1").as_deref(), Some(&b"one"[..]));
         assert_eq!(shelf.get("a/2"), None);
         shelf.put("a/2", b"two").unwrap();
         assert_eq!(shelf.get("a/2").as_deref(), Some(&b"two"[..]));
-        assert!(!folder.0.join("work/half").exists());
+        assert!(!shelf.folder.join("work/half").exists());
+        // less room than it has
+        let shelf = Shelf::open(&folder.0, 4096).unwrap();
+        assert_eq!(shelf.get("a/1"), None);
+        assert!(folder.0.join("work").exists() && folder.0.join("old").exists());
     }
 }

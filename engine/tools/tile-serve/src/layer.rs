@@ -128,7 +128,8 @@ impl Layer {
             file.read_exact_at(&mut end, length.checked_sub(TRAILER as u64).ok_or("the pack is too short")?)?;
             let root = Trailer::parse(&end).ok_or("neither an archive nor a pack")?.root;
             // the root has a checksum of every directory, which have those of the blocks
-            let mut bytes = vec![0; (length - root) as usize];
+            let size = length.checked_sub(root).ok_or("the pack's root is past its end")?;
+            let mut bytes = vec![0; size as usize];
             file.read_exact_at(&mut bytes, root)?;
             let build = format!("{:016x}", hash(&bytes));
             let source = Source::Heights { file, length, root };
@@ -142,11 +143,9 @@ impl Layer {
             true => tables::beside(path, &reader)?,
             false => vec![],
         };
-        // (sizes of all tiles are in the directories, their bytes aren't: enough to tell two builds apart)
-        let root = reader.directory(h.root().0, h.root().1 as usize)?;
-        let mut all = h.0.to_vec();
-        all.extend(format!("{root:?}").bytes());
-        all.extend(reader.metadata()?);
+        // (nothing in an archive tells its tiles' content, and reading all of it takes too long: so its length and
+        // when it was written. A copy with another date is another build, which only costs the caches)
+        let all = [&h.0[..], reader.identity.as_bytes()].concat();
         let archive = Archive { reader, directories: Mutex::default() };
         let source = match tables.is_empty() {
             true => Source::Archive(archive),

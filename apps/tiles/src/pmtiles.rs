@@ -135,7 +135,7 @@ impl Reader {
         let header = Header::check(h).map_err(|e| format!("{}: {e}", path.display()))?;
         let (at, len) = header.data();
         let m = file.metadata()?;
-        if at + len > m.len() {
+        if at.checked_add(len).is_none_or(|end| end > m.len()) {
             return Err(format!("{}: truncated", path.display()).into());
         }
         let identity = format!("{} bytes, {}.{}", m.len(), m.mtime(), m.mtime_nsec());
@@ -223,6 +223,11 @@ impl Reader {
     fn bytes(&self, at: u64, len: usize) -> Result<Vec<u8>> {
         match &self.store {
             Store::File(file) => {
+                // (before there is memory for it: a damaged archive can ask for any length)
+                let all = file.metadata()?.len();
+                if at.checked_add(len as u64).is_none_or(|end| end > all) {
+                    return Err("past the end of the archive".into());
+                }
                 let mut buf = vec![0; len];
                 file.read_exact_at(&mut buf, at)?;
                 Ok(buf)

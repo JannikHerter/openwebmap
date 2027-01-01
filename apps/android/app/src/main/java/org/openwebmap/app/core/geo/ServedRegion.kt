@@ -40,7 +40,8 @@ data class ServedRegion(
 /**
  * Tiles with an address each, `<path>/<z>/<x>/<y>`. The path names the build, so a tile never
  * changes and may be kept for good. It is how an app gets tiles that the server stores packed
- * (engine/tools/tile-serve).
+ * (engine/tools/tile-serve). The server needs the archive as well: the 3D view, offline regions and
+ * older apps read it.
  */
 data class NamedTiles(val path: String, val minZoom: Int, val maxZoom: Int)
 
@@ -92,12 +93,15 @@ fun parseRegion(text: String): ServedRegion? {
     return ServedRegion(file.countries.toSet(), bounds, file.roadLimitM, islands, tiles)
 }
 
-/** A style that asks `origin` for the tiles by name where it can, and reads the other layers' archives. */
-fun styleWithNamedTiles(style: String, origin: String, tiles: Map<String, NamedTiles>): String =
+/**
+ * A style that asks `origin` for the tiles by name where it can, and reads the other layers' archives.
+ * `again`: what "Try again" adds to the addresses of all but the base map.
+ */
+fun styleWithNamedTiles(style: String, origin: String, tiles: Map<String, NamedTiles>, again: String = ""): String =
     tiles.entries.fold(style) { json, (layer, t) ->
         json.replace(
             """"url":"pmtiles://$origin/tiles/$layer.pmtiles"""",
-            """"tiles":["$origin${t.path}/{z}/{x}/{y}"],"minzoom":${t.minZoom},"maxzoom":${t.maxZoom}""",
+            """"tiles":["$origin${t.path}/{z}/{x}/{y}${if (layer == "basemap" || again.isEmpty()) "" else "?$again"}"],"minzoom":${t.minZoom},"maxzoom":${t.maxZoom}""",
         )
     }
 

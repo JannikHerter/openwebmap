@@ -763,7 +763,7 @@ class MapController(
                 json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/overlays.pmtiles", "pmtiles://file://$pois")
             }
         }
-        json = styleWithNamedTiles(json, STYLE_ORIGIN, servedRegion.value.tiles)
+        json = styleWithNamedTiles(json, STYLE_ORIGIN, servedRegion.value.tiles, again)
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
         return if (serverUrl.isNotEmpty()) withArchiveTokens(json) { archives.token(it) + if (it.endsWith("/basemap.pmtiles")) "" else again } else json

@@ -4,6 +4,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
@@ -87,6 +88,10 @@ class RegionStoreTest {
             """{"a":{"tiles":["https://s/tiles/basemap/1a2b/{z}/{x}/{y}"],"minzoom":0,"maxzoom":15},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}""",
             styleWithNamedTiles(style, "https://s", region.tiles),
         )
+        // "Try again" asks at a new address, but not for the base map
+        val terrain = mapOf("terrain" to NamedTiles("/tiles/terrain/3c", 0, 12), "basemap" to NamedTiles("/tiles/basemap/1a2b", 0, 15))
+        val again = styleWithNamedTiles(style, "https://s", terrain, "&again=1")
+        assertTrue("/tiles/terrain/3c/{z}/{x}/{y}?&again=1\"" in again && "/tiles/basemap/1a2b/{z}/{x}/{y}\"" in again)
         assertEquals(more, parseRegion(answer.body))
     }
 }
