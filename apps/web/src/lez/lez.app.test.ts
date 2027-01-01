@@ -76,3 +76,29 @@ test("a car route names the low-emission zones on it, a truck's the ones for goo
   // the file is loaded once
   expect(asked("/tiles/lez.geojson")).toHaveLength(1);
 });
+
+test.each([
+  ["HTTP 503", new Response(null, { status: 503 })],
+  ["an invalid zone file", { features: {} }],
+])("a vehicle change checks the zones again after %s", async (_, failure) => {
+  const recovered = {
+    type: "FeatureCollection",
+    features: [
+      zone({ name: "ZE Centrum", kind: "zero_emission", vehicles: "goods", source: "ndw" }),
+    ],
+  };
+  let requests = 0;
+  const { $ } = await openApp(DRIVE, {
+    routes: {
+      ...driveRoutes,
+      "/tiles/lez.geojson": () => (++requests === 1 ? failure : recovered),
+    },
+  });
+  await waitFor(() => expect(requests).toBe(1));
+  await click($(".options-toggle"));
+  expect(screen.queryByRole("list", { name: "Low-emission zones" })).toBeNull();
+  await change(screen.getByLabelText("Vehicle"), "Truck / large camper");
+  const notices = await screen.findByRole("list", { name: "Low-emission zones" });
+  expect(notices.textContent).toContain("ZE Centrum");
+  expect(requests).toBe(2);
+});

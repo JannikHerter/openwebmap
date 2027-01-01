@@ -7,8 +7,12 @@ let zones: Promise<LezFeature[]> | undefined;
 
 export function loadZones(): Promise<LezFeature[]> {
   zones ??= fetch("/tiles/lez.geojson")
-    .then((r) => (r.ok ? (r.json() as Promise<{ features: LezFeature[] }>) : { features: [] }))
-    .then((fc) => fc.features)
+    .then(async (response) => {
+      if (!response.ok) throw new Error(response.statusText);
+      const { features } = (await response.json()) as { features: LezFeature[] };
+      if (!Array.isArray(features)) throw new Error("Missing zone features");
+      return features;
+    })
     .catch(() => {
       zones = undefined; // try again next time
       return [];
