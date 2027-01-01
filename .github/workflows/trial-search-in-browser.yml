@@ -22,12 +22,18 @@ jobs:
         shell: bash -o pipefail {0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: modules, path: out }
+      # the checks beside each other, each with its own output
       - run: |
           cd engine
-          cargo fmt -p owm-ffi --check || bad=1
-          for f in route search; do cargo clippy --locked -p owm-ffi --no-deps --all-targets --features $f -- -D warnings 2>&1 | tail -30 || bad=1; done
-          cargo test --locked -p owm-ffi --features route,search 2>&1 | grep -E "^test |test result|error|panicked" || bad=1
-          cargo test --locked -p owm-search --all-features 2>&1 | grep -E "test result|error|panicked|FAILED" || bad=1
-          (cd tools/search-pack && cargo test --locked --release 2>&1 | grep -E "test result|error|panicked|FAILED") || bad=1
-          [ -z "$bad" ]
-        shell: bash -o pipefail {0}
+          check() { local n=$1; shift; (set -o pipefail; "$@" 2>&1 | { grep -vE "^ *(Compiling|Downloaded|Downloading|Checking|Fresh)|\\.\\.\\. ok$" || true; } | tail -60) >"$RUNNER_TEMP/$n" && echo "ok $n" || { echo "FAILED $n"; touch "$RUNNER_TEMP/bad"; }; }
+          check fmt cargo fmt -p owm-ffi -p owm-store --check
+          export CARGO_BUILD_JOBS=2
+          (for f in route search; do check clippy-$f cargo clippy --locked -p owm-ffi --no-deps --all-targets --features $f --target-dir target/clippy -- -D warnings; done
+           check clippy-small cargo clippy --locked -p owm-search -p owm-store --no-deps --all-targets --all-features --target-dir target/clippy
+           check test-ffi cargo test --locked -p owm-ffi --features route,search
+           check test-search cargo test --locked -p owm-search -p owm-store --all-features) &
+          (cd tools/search-pack; check test-pack cargo test --locked --release) &
+          wait
+          for f in fmt clippy-route clippy-search clippy-small test-ffi test-search test-pack; do echo "::group::$f"; cat "$RUNNER_TEMP/$f"; echo "::endgroup::"; done
+          [ ! -e "$RUNNER_TEMP/bad" ]
+        shell: bash {0}
