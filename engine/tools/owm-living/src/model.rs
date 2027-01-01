@@ -107,4 +107,12 @@ impl Object {
             Object::Relation(r) => ObjId { kind: Kind::Relation, id: r.id },
         }
     }
+
+    pub fn version(&self) -> u32 {
+        match self {
+            Object::Node(n) => n.version,
+            Object::Way(w) => w.version,
+            Object::Relation(r) => r.version,
+        }
+    }
 }

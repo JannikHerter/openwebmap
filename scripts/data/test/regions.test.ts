@@ -45,6 +45,23 @@ describe("regions.sh", () => {
     });
   });
 
+  it("gives the search the overseas areas of the served countries, in files named after their extracts", () => {
+    const overseas = (countries: string) => {
+      const print = `source "$1"; printf '%s\\n' "\${SEARCH_EXTRACTS[@]%% *}" - "\${SEARCH_FILES[@]}"`;
+      const env = { ...process.env, OWM_COUNTRIES: countries };
+      const out = execFileSync("bash", ["-euc", print, "bash", REGIONS], { encoding: "utf8", env });
+      return out.split("-\n").map((part) => part.trim().split("\n"));
+    };
+    expect(overseas("de be")).toEqual([[""], [""]]);
+    const [[...extracts] = [], files = []] = overseas("nl");
+    expect(extracts).toEqual(["central-america"]);
+    expect(files).toEqual([1, 2, 3].map((i) => `central-america-${i}.osm.pbf`));
+    const [french = [], more = []] = overseas("fr nl");
+    expect(french).toHaveLength(9);
+    expect(new Set(more).size).toBe(11);
+    expect(more).toContain("reunion.osm.pbf");
+  });
+
   it("closes ferries between served countries only, and refuses a pair it doesn't know", () => {
     const closed = (countries: string, pairs?: string) => {
       const env: NodeJS.ProcessEnv = { ...process.env, OWM_COUNTRIES: countries };

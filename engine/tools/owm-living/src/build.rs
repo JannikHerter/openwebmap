@@ -265,11 +265,11 @@ impl Ways {
     }
 }
 
-/// Builds the store in `dir`, which must be empty, from a PBF file. The caller commits, after `places::build`.
+/// Builds the store in `dir`, which must be empty, from one or several PBF files. The caller commits, after `places::build`.
 /// `memory`: about how many bytes to use, for sorting and for the ways whose nodes are looked up together (with twice as
 /// much the positions are read half as often). What finds a node's position comes on top, less than half a byte for each.
-pub fn build(pbf_file: &Path, dir: &Path, memory: usize) -> io::Result<Kv> {
-    build_from(|wanted, each| pbf::read(pbf_file, wanted, each), dir, memory)
+pub fn build(pbf_files: &[&Path], dir: &Path, memory: usize) -> io::Result<Kv> {
+    build_from(|wanted, each| pbf::read_all(pbf_files, wanted, each), dir, memory)
 }
 
 /// `read` gives every object of the wanted kinds, by id, each time it is asked.

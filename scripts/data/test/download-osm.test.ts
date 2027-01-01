@@ -31,6 +31,7 @@ function run(env: Record<string, string> = {}, countries = "a b", target = "osm"
     `GEOFABRIK_EXTRACTS=(${countries})\nCOUNTRY_RELATIONS=()
 CLOSED_LINES=(\${LINES_OF:-}) CLOSED_STAMP="\${PAIRS:-}\${LINES_OF:-}"
 country_extract() { [[ $1 == zz ]] || echo "europe/\${1:1}"; }
+SEARCH_EXTRACTS=("europe/c/island -" "far/away \${BOXES:-1,2,3,4;5,6,7,8}")
 CLOSED_FERRY_PAIRS=(\${PAIRS:-}) CLOSED_FERRY_EXTRACTS=(\${PAIRS:+\${PAIR_IN:-europe/a europe/b}})\n`,
   );
   return spawnSync("bash", [join(root, "scripts/data/download.sh"), target], {
@@ -97,6 +98,12 @@ if [[ $* == *"osmium removeid"* ]]; then
   done
   ids=" $(sort -u "$out/ids" | xargs)"
   echo "$(<"$dir/$name") without$ids" >"$out/$name"
+  exit
+fi
+if [[ $* == *"osmium extract"* ]]; then
+  [[ $* != *" -b \${NO_BOX:-none} "* ]] || exit 1
+  while [[ $1 != -b ]]; do [[ $1 != *:/osm ]] || dir=\${1%:/osm}; shift; done
+  echo "$2 of $(<"$dir/\${3#/osm/}")" >"$dir/$(basename "$9")"
   exit
 fi
 if [[ $* != *"osmium merge"* ]]; then
@@ -296,5 +303,37 @@ esac
     expect(run(compact).status).toBe(0);
     expect(contents(region)).toBe(`new-${first}\nnew-${second}\n`);
     expect(contents("downloads")).toBe(`${first}\n${second}\n${first}\n${second}\n`);
+  });
+});
+
+describe("download.sh overseas", () => {
+  it("gets the islands once, and only the boxes of a large file", () => {
+    const get = (env = {}) => {
+      const r = run(env, "a b", "overseas");
+      expect(r.status, r.stderr).toBe(0);
+      return readdirSync(path("osm/overseas")).sort();
+    };
+    const files = ["away-1.osm.pbf", "away-2.osm.pbf", "away.boxes", "island.osm.pbf"];
+    expect(get()).toEqual(files);
+    expect(contents("downloads")).toBe("island.osm.pbf\naway.all\n");
+    expect(contents("osm/overseas/away-2.osm.pbf")).toBe("5,6,7,8 of away.all\n");
+    // (fresh: neither again)
+    expect(get()).toEqual(files);
+    expect(contents("downloads")).toBe("island.osm.pbf\naway.all\n");
+    // another box in regions.sh: the large file again
+    get({ BOXES: "1,2,3,4;5,6,7,9" });
+    expect(contents("downloads")).toBe("island.osm.pbf\naway.all\naway.all\n");
+    expect(contents("osm/overseas/away-2.osm.pbf")).toBe("5,6,7,9 of away.all\n");
+  });
+
+  it("cuts all boxes again after a run that stopped between them", () => {
+    expect(run({}, "a b", "overseas").status).toBe(0);
+    const other = { BOXES: "1,2,3,5;5,6,7,9" };
+    expect(run({ ...other, NO_BOX: "5,6,7,9" }, "a b", "overseas").status).not.toBe(0);
+    // (the first box is the new one by now, the second still the old one: back to the old boxes, neither is taken for
+    // what it was)
+    expect(run({}, "a b", "overseas").status).toBe(0);
+    expect(contents("osm/overseas/away-1.osm.pbf")).toBe("1,2,3,4 of away.all\n");
+    expect(contents("osm/overseas/away-2.osm.pbf")).toBe("5,6,7,8 of away.all\n");
   });
 });

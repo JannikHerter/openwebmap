@@ -31,10 +31,9 @@ curl -LO https://download.geofabrik.de/europe/monaco-261225.osm.pbf -LO https://
 # all of OSM's changes up to this time are in an extract. It has to be the same for all of them: 2026-12-25T21:21:35Z
 osmium fileinfo -g header.option.osmosis_replication_timestamp liechtenstein-261225.osm.pbf
 osmium fileinfo -g header.option.osmosis_replication_timestamp monaco-261225.osm.pbf
-osmium merge -o map.osm.pbf liechtenstein-261225.osm.pbf monaco-261225.osm.pbf
 cat liechtenstein.poly monaco.poly > map.poly
-# 2. the store. It is at sequence 0: the merged file doesn't say any more which changes are in it
-owm-living build map.osm.pbf store
+# 2. the store (512: MB for sorting). It is at sequence 0: each country's files have numbers of their own
+owm-living build liechtenstein-261225.osm.pbf store 512 monaco-261225.osm.pbf
 owm-living tiles store base.pmtiles
 # 3. the planet's last minute that isn't later than that time: 7430858
 curl -L https://planet.openstreetmap.org/replication/minute/007/430/858.state.txt

@@ -582,7 +582,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
   x64: the server is x64, and Android's build tools have no arm64 version for Linux.
 - **`images`** waits for no other job on a pull request, and builds only the images whose
-  inputs it changes (what their Dockerfile copies, read from it). On main `publish-images`
+  inputs it changes (what their Dockerfile copies, read from it). Only there it also builds the one for the search's
+  own records, which is never pushed: the data script builds it where it runs. On main `publish-images`
   builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
   layers main's last run left in the registry (`<service>:buildcache`,
   `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies
@@ -669,7 +670,8 @@ Valhalla image, which is compiled first if anything in it changed (about ten min
 **The search's records from our own computation** instead of the Photon dumps (a trial, not used in production):
 `scripts/data/build-search-records.sh` makes them from `data/valhalla/region.osm.pbf` with our own address rules
 ([engine/tools/owm-places](../engine/tools/owm-places/README.md)) and Wikipedia's page views (QRank, CC0, 126 MB, fetched once a
-month), then
+month). The overseas areas of France and the Netherlands aren't on our map, but the search has always had them: the script
+downloads their extracts too (`SEARCH_TABLE` in `regions.sh`, about 1 GB, kept in `data/osm/overseas`). Then
 `GEOCODER_RECORDS=own scripts/data/import-geocoder.sh` builds the index from them. With `GEOCODER_RECORDS=own`
 `update-region.sh` does both. Leave the variable out to go back to the dumps.
 

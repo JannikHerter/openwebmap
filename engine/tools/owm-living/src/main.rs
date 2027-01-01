@@ -17,7 +17,9 @@ use owm_living::{far, places, pmtiles, tiles};
 
 const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
-  build <file.osm.pbf> <store> [<MB>]      a new store (more memory for sorting: a little faster)
+  build <file.osm.pbf> <store> [<MB> [<more.osm.pbf>…]]
+                                           a new store (more memory for sorting: a little faster). Several files count as
+                                           one: what is in more than one of them is taken once, in its newest version
   apply <store> <sequence.osc.gz>…         take the change files that follow, in this order, one version each
   fork <store> <new store> <sequence>      a second store that starts as the first one: for the planet's minutely changes, with
                                            the sequence of the last one the first store has for sure
@@ -41,8 +43,12 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["build", pbf, dir] => run_build(pbf, dir, MEMORY),
-        ["build", pbf, dir, mb] => run_build(pbf, dir, mb.parse().unwrap_or(512).max(16) << 20),
+        ["build", pbf, dir] => run_build(&[pbf], dir, MEMORY),
+        ["build", pbf, dir, mb, ref more @ ..] => match mb.parse::<usize>() {
+            Ok(mb) => run_build(&[&[pbf], more].concat(), dir, mb.max(16) << 20),
+            // (a file there would be left out)
+            Err(_) => Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a number of MB: {mb}"))),
+        },
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
         ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
@@ -82,9 +88,10 @@ fn peak_memory() -> Option<u64> {
     Some(line.trim().split(' ').next()?.parse::<u64>().ok()? / 1000)
 }
 
-fn run_build(pbf: &str, dir: &str, memory: usize) -> io::Result<bool> {
+fn run_build(pbfs: &[&str], dir: &str, memory: usize) -> io::Result<bool> {
     let start = Instant::now();
-    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), memory)? };
+    let pbfs: Vec<&Path> = pbfs.iter().map(Path::new).collect();
+    let mut store = Store { kv: build(&pbfs, Path::new(dir), memory)? };
     places::build(&mut store)?;
     store.kv.commit()?;
     println!("built in {:.1} s", start.elapsed().as_secs_f64());
