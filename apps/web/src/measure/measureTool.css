@@ -138,9 +138,9 @@ body:has(.measure-bar) .offline-notice {
       flex: 1 0 clamp(0px, 100% - var(--attrib-h, 34px) - 15rem, 4rem);
     }
 
-    /* A fitted trip needs room for its draggable pins below the toolbar. */
+    /* A fitted trip can need more room for its pins. Keep the space to aim, too. */
     &:has(.marker.start, .marker.end)::before {
-      flex-basis: clamp(0px, 100% - 23rem, 8rem);
+      min-block-size: clamp(0px, 100% - 23rem, 8rem);
     }
 
     & > .imagery-credit {
@@ -155,6 +155,11 @@ body:has(.measure-bar) .offline-notice {
 
     /* Landscape or the keyboard open: keep the reading and actions in reach. */
     @media (height < 400px) {
+      /* Without the hint, both pins fit on a 320px-high phone. */
+      &:has(.marker.start, .marker.end)::before {
+        min-block-size: clamp(0px, 100% - var(--attrib-h, 34px) - 14rem, 5rem);
+      }
+
       & > .measure-bar {
         padding-block: 4px;
         gap: 4px;
