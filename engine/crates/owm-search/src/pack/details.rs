@@ -8,15 +8,15 @@
 
 use owm_store::{Link, Reader};
 
-use super::place::{Shared, names};
+use super::place::{Shared, keyed, names};
 use crate::model::Names;
 
 /// Ids of a block. One is loaded for each place that is shown.
 pub const IN_BLOCK: u32 = 32;
 
 /// The block of a place that has any, by its number after the area's first one. `list`: where the list
-/// was, the blocks follow it.
-pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
+/// was, the blocks follow it. `end`: where the area's last block ends (what is behind it is another area's).
+pub fn link(bytes: &[u8], list: Link, number: u32, end: u64) -> Option<Link> {
     let mut r = Reader(bytes);
     let mut at = list.at.checked_add(list.len as u64)?;
     let block = (number / IN_BLOCK) as usize;
@@ -24,7 +24,7 @@ pub fn link(bytes: &[u8], list: Link, number: u32) -> Option<Link> {
         // (a length of 0: no place there has any)
         let len: u32 = r.varint()?.try_into().ok()?;
         if i == block {
-            return (len > 0).then_some(Link { at, len });
+            return (len > 0 && at.checked_add(len as u64)? <= end).then_some(Link { at, len });
         }
         at = at.checked_add(len as u64)?;
     }
@@ -36,7 +36,7 @@ pub fn tags(bytes: &[u8], number: u32, shared: &Shared) -> Option<Names> {
     let mut r = Reader(bytes);
     let n = r.count().filter(|n| *n <= IN_BLOCK as usize)?;
     for i in r.take(n)? {
-        let tags = names(&mut r, &shared.extra_keys)?;
+        let tags = names(&keyed(&mut r, shared.extra_keys.len())?, &shared.extra_keys)?;
         if *i as u32 == number % IN_BLOCK {
             return Some(tags);
         }

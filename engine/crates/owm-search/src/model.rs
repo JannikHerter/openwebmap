@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::angle;
+
 /// Localized names: "default", a language code, or one of Photon's extra name kinds
 /// ("alt", "int", "loc", "old", "reg", "housename"), or one of ours that are never shown ("short",
 /// "official", "latn", "iata", "icao", "joined").
@@ -110,9 +112,13 @@ fn is_zero(v: &u32) -> bool {
 /// called like its county: `terms.bin` has it twice.
 pub fn rescoring_terms(terms: Vec<String>, postcode: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(terms.len() + 2);
-    let pc = postcode.map(|pc| [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)]);
-    out.extend(pc.into_iter().flatten().filter(|t| !t.is_empty()));
-    out.dedup();
+    if let Some(pc) = postcode {
+        for t in [crate::text::norm_phrase(pc), crate::text::norm_postcode(pc)] {
+            if !t.is_empty() && out.last() != Some(&t) {
+                out.push(t);
+            }
+        }
+    }
     let n = out.len();
     for t in terms {
         // (one of them may be there twice, as in the file)
@@ -196,7 +202,7 @@ pub fn tile(lon: f64, lat: f64, z: u32) -> (u32, u32) {
     let n = (1u64 << z) as f64;
     let lat = lat.clamp(-85.0511, 85.0511);
     let x = ((lon + 180.0) / 360.0 * n).floor().max(0.0).min(n - 1.0);
-    let y = ((1.0 - lat.to_radians().tan().asinh() / std::f64::consts::PI) / 2.0 * n)
+    let y = ((1.0 - angle::mercator(lat.to_radians()) / std::f64::consts::PI) / 2.0 * n)
         .floor()
         .max(0.0)
         .min(n - 1.0);

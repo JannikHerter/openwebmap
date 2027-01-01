@@ -395,6 +395,10 @@ impl Index for Ahead<'_> {
         Ok(ids)
     }
 
+    fn kind_of(&self, norm: &str) -> Answer<Option<String>> {
+        self.e.kind_of(norm)
+    }
+
     fn frequency(&self, field: Field, word: &str) -> Answer<f64> {
         self.e.frequency(field, word)
     }

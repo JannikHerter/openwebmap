@@ -22,6 +22,14 @@ pub struct Word {
     pub cut: bool,
 }
 
+impl Word {
+    /// Bytes it takes in memory, about, with what counts who holds it.
+    pub fn memory(&self) -> usize {
+        let areas = self.areas.len() * size_of::<(u32, u8)>();
+        size_of::<Word>() + 3 * size_of::<usize>() + self.word.len() + areas
+    }
+}
+
 pub fn parse(bytes: &[u8]) -> Option<Vec<Word>> {
     let mut r = Reader(bytes);
     let mut out: Vec<Word> = Vec::new();

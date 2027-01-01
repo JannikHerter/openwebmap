@@ -4,54 +4,64 @@
 //! ("bar"). Most are from iD's tagging schema: Copyright (c) iD Contributors, ISC License
 //! (packages/shared/src/place-kinds.LICENSE.md).
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use crate::search::{TagFilter, TagKind};
 use crate::text;
 
-/// The OSM tags (key, value) of a kind of place.
-pub type Tags = Vec<(&'static str, &'static str)>;
-
-/// The kind of place that the whole query (`text::norm_phrase`) is the word for, if it is one.
-pub fn of(norm: &str) -> Option<&'static Tags> {
-    static WORDS: OnceLock<HashMap<String, Tags>> = OnceLock::new();
-    let words = WORDS.get_or_init(|| {
-        let mut found: HashMap<String, Tags> = HashMap::new();
+/// The words, as `text::norm_phrase` writes them, and each one's kinds of place: OSM tags as in
+/// "amenity=cafe,shop=coffee".
+pub fn words() -> &'static BTreeMap<String, String> {
+    static WORDS: OnceLock<BTreeMap<String, String>> = OnceLock::new();
+    WORDS.get_or_init(|| {
+        let mut found: BTreeMap<String, String> = BTreeMap::new();
         for (tags, words) in include_str!("kinds.txt").lines().filter_map(|line| line.split_once('\t')) {
             for word in words.split('|') {
                 // (one word can be several kinds', and two spellings one word here: "cafe", "café")
                 let of_word = found.entry(text::norm_phrase(word)).or_default();
-                of_word.extend(tags.split(',').filter_map(|tag| tag.split_once('=')));
+                for tag in tags.split(',') {
+                    if !of_word.split(',').any(|t| t == tag) {
+                        let comma = if of_word.is_empty() { "" } else { "," };
+                        *of_word += &[comma, tag].concat();
+                    }
+                }
             }
         }
-        for tags in found.values_mut() {
-            tags.sort_unstable();
-            tags.dedup();
-        }
         found
-    });
-    words.get(norm)
+    })
+}
+
+/// The tags of the kind of place that the whole query (`text::norm_phrase`) is the word for, if it is
+/// one: what the server's index says (`Index::kind_of`). A pack has the words in blocks of its own, so
+/// that no device loads all of them.
+pub fn of(norm: &str) -> Option<String> {
+    words().get(norm).cloned()
+}
+
+/// Those tags, each as key and value.
+fn each(tags: &str) -> impl Iterator<Item = (&str, &str)> {
+    tags.split(',').filter_map(|tag| tag.split_once('='))
 }
 
 /// Whether a place tagged so is of that kind: a building of it too ("building=school"; not every
 /// building because of "harbour=yes").
-pub fn is_one(tags: &Tags, k: &str, v: &str) -> bool {
-    tags.iter().any(|&(key, value)| value == v && (key == k || k == "building" && v != "yes"))
+pub fn is_one(tags: &str, k: &str, v: &str) -> bool {
+    each(tags).any(|(key, value)| value == v && (key == k || k == "building" && v != "yes"))
 }
 
 /// The tag filters for the places of that kind, as `is_one` tells them.
-pub fn filters(tags: &Tags) -> Vec<TagFilter> {
-    let buildings = tags.iter().filter(|(_, v)| *v != "yes").map(|&(_, v)| ("building", v));
-    let mut all: Tags = tags.iter().copied().chain(buildings).collect();
-    all.sort_unstable();
-    all.dedup();
-    let filter = |(k, v): (&str, &str)| TagFilter {
-        kind: TagKind::Include,
-        key: Some(k.to_string()),
-        value: Some(v.to_string()),
-    };
-    all.into_iter().map(filter).collect()
+pub fn filters(tags: &str) -> Vec<TagFilter> {
+    let mut all: Vec<TagFilter> = Vec::new();
+    for (k, v) in each(tags) {
+        for k in [k, "building"] {
+            let filter = TagFilter { kind: TagKind::Include, key: Some(k.into()), value: Some(v.into()) };
+            if is_one(tags, k, v) && !all.contains(&filter) {
+                all.push(filter);
+            }
+        }
+    }
+    all
 }
 
 /// Something every town has, where the next one is as good as a well-known one: a shop, a doctor, a town
@@ -124,26 +134,34 @@ mod tests {
 
     #[test]
     fn their_tags() {
-        assert!(of("airport").unwrap().contains(&("aeroway", "aerodrome")));
-        assert!(of("krankenhaus").unwrap().contains(&("healthcare", "hospital")));
-        assert!(of("kirche").unwrap().contains(&("amenity", "place_of_worship")));
+        let has = |word: &str, tag: &str| of(word).unwrap().split(',').any(|t| t == tag);
+        assert!(has("airport", "aeroway=aerodrome"));
+        assert!(has("krankenhaus", "healthcare=hospital"));
+        assert!(has("kirche", "amenity=place_of_worship"));
         // (not only the bus station, whose alias it is in the schema)
         for word in ["stazione", "estación", "station"] {
-            assert!(of(&text::norm_phrase(word)).unwrap().contains(&("railway", "station")), "{word}");
+            assert!(has(&text::norm_phrase(word), "railway=station"), "{word}");
         }
-        let school = of("school").unwrap();
+        // several kinds, one of them with the word in two spellings: each tag once
+        assert!(has("cafe", "amenity=cafe") && has("cafe", "amenity=pub"));
+        for (word, tags) in words() {
+            let mut each: Vec<&str> = tags.split(',').collect();
+            each.sort_unstable();
+            assert!(each.is_sorted_by(|a, b| a < b), "{word}: {tags}");
+        }
+        let school = &of("school").unwrap();
         assert!(is_one(school, "amenity", "school") && is_one(school, "building", "school"));
         assert!(!is_one(school, "highway", "school") && !is_one(school, "building", "yes"));
         for (k, v) in [("amenity", "school"), ("building", "school"), ("highway", "school"), ("building", "yes")] {
             assert_eq!(crate::search::tags_pass(&filters(school), k, v), is_one(school, k, v), "{k}={v}");
         }
-        let harbour = of("hafen").unwrap();
+        let harbour = &of("hafen").unwrap();
         for (k, v, one) in [("harbour", "yes", true), ("building", "yes", false), ("leisure", "marina", true)] {
             assert_eq!((is_one(harbour, k, v), crate::search::tags_pass(&filters(harbour), k, v)), (one, one), "{k}={v}");
         }
         // three words that are one here, each tag once
-        let opera = of("opera").unwrap();
-        assert_eq!((opera.len(), filters(opera).len()), (4, 6), "{opera:?}");
+        let opera = &of("opera").unwrap();
+        assert_eq!((each(opera).count(), filters(opera).len()), (4, 6), "{opera:?}");
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
+use crate::angle::{cos, sin};
 use crate::countries::{self, NUMBER_SUFFIXES, Rewrite, Rules, Words, is_hn_word, is_number_pair};
 use crate::index::{Answer, Ask, Cells, Field, Filter, First, Index, Need, Part, Pool, Stop, Typo, Typos};
 use crate::kinds;
@@ -204,7 +205,9 @@ pub fn dist_km(lon1: f64, lat1: f64, lon2: f64, lat2: f64) -> f64 {
     let (p1, p2) = (lat1.to_radians(), lat2.to_radians());
     let dlat = (lat2 - lat1).to_radians() / 2.0;
     let dlon = (lon2 - lon1).to_radians() / 2.0;
-    let a = dlat.sin().powi(2) + p1.cos() * p2.cos() * dlon.sin().powi(2);
+    let a = sin(dlat).powi(2) + cos(p1) * cos(p2) * sin(dlon).powi(2);
+    // (rounding makes it a bit more than 1 for points on opposite sides of the earth)
+    let a = a.min(1.0);
     2.0 * 6371.0 * a.sqrt().atan2((1.0 - a).sqrt())
 }
 
@@ -639,7 +642,7 @@ fn add(found: &mut HashMap<u32, Found>, ids: Vec<u32>, rank: u8, hn: bool) {
 /// the next coarser one.
 fn local_levels(lat: f64, zoom: i32) -> Vec<u32> {
     let radius = 2.2f64.powi(18 - zoom) * 0.1;
-    let size = |z: u32| 40075.0 * lat.to_radians().cos() / (1u64 << z) as f64;
+    let size = |z: u32| 40075.0 * cos(lat.to_radians()) / (1u64 << z) as f64;
     let mut levels: Vec<u32> = model::CELL_LEVELS.to_vec();
     levels.reverse();
     // a 3×3 block reaches at least one cell beyond the point's own: half the radius is enough
@@ -784,9 +787,9 @@ fn gather(
     // pubs among them, would crowd out the castle in the next town
     // (with "only these tags" asked for, they are the filter already)
     let any_tag = ctx.filter.tags.iter().all(|t| t.kind == TagKind::Exclude);
-    if let Some(tags) = asks_for_kind(e, p).filter(|_| any_tag) {
+    if let Some(tags) = g.missing.now(asks_for_kind(e, p))?.flatten().filter(|_| any_tag) {
         let mut filter = ctx.filter.clone();
-        filter.tags.extend(kinds::filters(tags));
+        filter.tags.extend(kinds::filters(&tags));
         let ask = Ask { filter: &filter, ..ctx.ask(ctx.needs(words, Part::NamePrefix)) };
         g.run(ask, 2, k_global / 2, k_local)?;
     }
@@ -862,8 +865,8 @@ fn gather(
 /// `Err(Stop::Miss)`: some of the index has to be loaded first, then call again.
 /// The whole query is the word for a kind of place ("kino"), so the ones around come first. The apps
 /// are told (`kind_word`): they put the best-known place anywhere before other answers.
-pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Option<&'static kinds::Tags> {
-    kinds::of(&text::norm_phrase(&p.q)).filter(|_| e.weights().far_kind > 0.0)
+pub fn asks_for_kind(e: &dyn Index, p: &SearchParams) -> Answer<Option<String>> {
+    if e.weights().far_kind > 0.0 { e.kind_of(&text::norm_phrase(&p.q)) } else { Ok(None) }
 }
 
 /// One more bounded lookup for a sight named with its town. Its own city has to be that
@@ -923,6 +926,8 @@ pub fn search(e: &dyn Index, p: &SearchParams) -> Answer<Vec<Hit>> {
     };
     let last_partial = !raw.ends_with(' ');
     let missing = Missing::default();
+    // (the ranking needs it: with the first blocks, not after the last)
+    missing.now(asks_for_kind(e, p))?;
     let home = match p.bias {
         Some((lon, lat)) => missing.now(e.country_at(lon, lat))?.flatten(),
         None => None,
@@ -1322,7 +1327,7 @@ fn nearby_spelling(ctx: &Ctx, p: &SearchParams, q: &rerank::Query, hits: &[Hit])
     }
     let e = ctx.e;
     let letters = q.norm.chars().filter(|c| c.is_alphabetic()).count();
-    if letters < 8 || q.norm.contains(char::is_numeric) || asks_for_kind(e, p).is_some() {
+    if letters < 8 || q.norm.contains(char::is_numeric) || asks_for_kind(e, p)?.is_some() {
         return Ok(None);
     }
     // Leave a town, street or well-known destination in first place. A weak match in the
@@ -1776,7 +1781,7 @@ fn score(
     let home_cc = ctx.home;
     // "kino", "hastane": one around the map, not the memorial or the suburb called just that (as
     // typed: "Hotel, Alemania" is also searched as "hotel", in Germany)
-    let kind_tags = asks_for_kind(e, p);
+    let kind_tags = asks_for_kind(e, p)?;
     // km from the map's centre, and whether it is in another country (nothing if we don't know
     // ours, at sea: only a kind of place is one around there too)
     let place = |d: &Doc, lon: f64, lat: f64| -> (f64, bool) {
@@ -1842,14 +1847,14 @@ fn score(
         // (a village called like it isn't meant because its article is read a lot: Piscina, "swimming pool")
         let small = k == "place" && !matches!(v, "city" | "town" | "county" | "state" | "region" | "country" | "island");
         let imp = if small { 0.0 } else { imp };
-        match kind_tags {
+        match &kind_tags {
             Some(tags) if !kinds::is_one(tags, k, v) => less * (1.0 - ramp(imp, w.known, w.known_by)),
             _ => 0.0,
         }
     };
     // one of the kind counts as called just that, whatever its name
     let one_of_kind = |(k, v): (&str, &str)| {
-        w.kind_name > 0.0 && !fuzzy && kind_tags.is_some_and(|tags| kinds::is_one(tags, k, v))
+        w.kind_name > 0.0 && !fuzzy && kind_tags.as_ref().is_some_and(|tags| kinds::is_one(tags, k, v))
     };
     let kind_imp = |(k, v): (&str, &str)| if one_of_kind((k, v)) && kinds::everyday(k, v) { w.kind_imp } else { 1.0 };
     // Pre-selection without the documents' details (which query found it, importance, location):
@@ -2115,10 +2120,7 @@ fn score(
                         let hparts = <[_; 2]>::from(missing.now(e.house_parts(i))?.unwrap_or_default());
                         let around = towns_around(e, &missing, &info, q, &street_name, &mut part_cache)?;
                         let hcity = if city_named(e, &missing, &info, q, &street_name, &mut part_cache)?
-                            || hparts
-                                .iter()
-                                .flatten()
-                                .any(|n| names_in_query(n.values(), q, &street_name))
+                            || hparts.iter().flatten().any(|n| names_in_query(n.values(), q, &street_name))
                         {
                             Some(Named::Town)
                         } else if around.is_empty() {
@@ -2152,7 +2154,15 @@ fn score(
                                 - w.sel_rerank * less
                                 - w.sel_factor * border(place(&d, hlon, hlat), hlon, hlat, himp),
                             called: rr,
-                            less: less + far_typed(place(&d, hlon, hlat).0, Town::No, true, hcity.is_some(), rr, himp),
+                            less: less
+                                + far_typed(
+                                    place(&d, hlon, hlat).0,
+                                    Town::No,
+                                    true,
+                                    hcity.is_some(),
+                                    rr,
+                                    himp,
+                                ),
                             all: true,
                             sure: rr,
                             street: None,
@@ -2240,7 +2250,9 @@ fn score(
         let town = match (k, v) {
             _ if fuzzy => Town::No,
             ("place", "city" | "town") if rr >= 0.95 => Town::Called,
-            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => Town::Begun,
+            ("place", "city" | "town") if vw.name.as_ref().is_some_and(|n| n.starts_with(&q.norm)) => {
+                Town::Begun
+            }
             _ => Town::No,
         };
         // (a town shown by that name isn't too much either: near, and a larger one at home when asked for
@@ -2404,7 +2416,10 @@ fn score(
     // decides, not importance. Not a sight and the stops named after it
     if w.city_group > 0.0 {
         let mut best: HashMap<(String, String), f64> = HashMap::new();
-        for c in cands.iter().filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty()) {
+        for c in cands
+            .iter()
+            .filter(|c| c.city.is_some() && matches!(c.target, Target::Doc(_)) && !c.key.is_empty())
+        {
             let e = best.entry((c.key.clone(), c.what.clone())).or_insert(0.0);
             *e = e.max(c.imp);
         }
@@ -2798,8 +2813,9 @@ fn near_village(
                         }
                     }
                     for cells in blocks {
-                        let words = ctx.needs(street, Part::NamePrefix);
-                        let ask = Ask { streets: true, filter: &streets, cells: Some(cells), ..ctx.ask(words) };
+                        let ask = ctx.ask(ctx.needs(street, Part::NamePrefix));
+                        let (filter, cells) = (&streets, Some(cells));
+                        let ask = Ask { streets: true, number: hn, filter, cells, ..ask };
                         for id in missing.now(e.first_k(&ask, w.k_local))?.unwrap_or_default().ids {
                             // (exactly this street: its houses don't have to be looked for else)
                             if missing.now(e.info(id))?.flatten().is_some_and(|info| is_name(&info.n, &name)) {
@@ -2857,7 +2873,8 @@ fn near_village(
                     .map(|(km, here, mut h)| {
                         let score = best - w.split - 0.05 * km - (most - here);
                         if let Some(d) = &mut h.debug {
-                            d.push_str(&format!("; {km:.1} km from {:?}: {:+.3}", village.join(" "), score - h.score));
+                            let (km, more) = (thousandths(km), thousandths(score - h.score));
+                            d.push_str(&format!("; {km} km from {}: {more}", village.join(" ")));
                         }
                         h.score = score;
                         h
@@ -2971,18 +2988,26 @@ fn towns_around(
         }
     }
     let twice = |t: &String| info.r.iter().filter(|x| *x == t).count() > 1;
+    // (`wide`: the municipality may have this name too)
+    let without = |named: &mut Vec<String>, name: &str, wide: bool| {
+        let name = text::norm_phrase(name);
+        named.retain(|t| *t != name || wide && twice(t));
+    };
+    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
+        if named.is_empty() {
+            return Ok(named);
+        }
+        for name in part_names(e, missing, cache, *id)? {
+            without(&mut named, name, i >= 3);
+        }
+    }
+    // (last: a country has many names, and there is seldom something left)
     if !named.is_empty()
         && let Some(names) = e.country_names(&cc)
     {
-        named.retain(|t| twice(t) || !names.values().any(|n| text::norm_phrase(n) == *t));
-    }
-    for (i, id) in info.a.iter().enumerate().filter(|(_, id)| **id != 0) {
-        if named.is_empty() {
-            break;
+        for name in names.values() {
+            without(&mut named, name, true);
         }
-        let county = i >= 3;
-        let names = part_names(e, missing, cache, *id)?;
-        named.retain(|t| county && twice(t) || !names.iter().any(|n| text::norm_phrase(n) == *t));
     }
     Ok(named)
 }
@@ -3063,7 +3088,7 @@ fn sort_of(key: &str, value: &str) -> String {
 pub(crate) fn near_extent(e: Option<[f64; 4]>, lon: f64, lat: f64) -> bool {
     e.is_some_and(|[w, n, e, s]| {
         let g = 0.002;
-        let gx = g / lat.to_radians().cos().max(0.1);
+        let gx = g / cos(lat.to_radians()).max(0.1);
         lon >= w - gx && lon <= e + gx && lat >= s - g && lat <= n + g
     })
 }
@@ -3291,7 +3316,7 @@ pub fn reverse(e: &dyn Index, p: &ReverseParams) -> Answer<Vec<Hit>> {
     let (cx, cy) = model::tile(p.lon, p.lat, z);
     // cell size at this latitude (km), for the nearest-first ring order
     // (tiles end at 85.05°: nearer the poles cos(lat) would give thousands of rings)
-    let cell_km = 40075.0 * p.lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
+    let cell_km = 40075.0 * cos(p.lat.clamp(-85.05, 85.05).to_radians()) / (1u64 << z) as f64;
     let rings = ((radius / cell_km).ceil() as i64 + 1).min(MAX_RINGS);
     let mut scanned = 0usize;
     let mut best: TopK<(Target, f64, f64)> = TopK::new(p.limit);
@@ -3400,7 +3425,7 @@ const MAX_SCAN: usize = 300_000;
 /// Cells for a tag query around a point: the finest level whose 3×3 block, or 5×5 block, covers
 /// the radius (so 25 km stays on z10 instead of jumping to the much larger z7 cells).
 fn tag_cells(lon: f64, lat: f64, radius: f64) -> Cells {
-    let size = |z: u32| 40075.0 * lat.clamp(-85.05, 85.05).to_radians().cos() / (1u64 << z) as f64;
+    let size = |z: u32| 40075.0 * cos(lat.clamp(-85.05, 85.05).to_radians()) / (1u64 << z) as f64;
     for z in model::CELL_LEVELS.iter().rev().copied() {
         if size(z) >= radius {
             return Cells::around(lon, lat, z, 1);
@@ -3459,6 +3484,17 @@ pub const MAX_QUERY_WORDS: usize = 20;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_distance_is_always_a_number() {
+        for lat in -90..=90 {
+            for lon in -180..=180 {
+                let (lon, lat) = (lon as f64 + 0.1234567, lat as f64 * 0.9999999);
+                let km = dist_km(lon, lat, lon - 180.0, -lat);
+                assert!((km - std::f64::consts::PI * 6371.0).abs() < 0.001, "{lon} {lat}: {km}");
+            }
+        }
+    }
 
     #[test]
     fn a_typo_is_corrected_by_one_name_of_a_place() {

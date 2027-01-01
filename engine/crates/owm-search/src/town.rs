@@ -44,13 +44,10 @@ impl Parts {
         Ok(())
     }
 
-    /// The town's words, and those of its quarters.
-    fn own(&self, a: &[u32; 5]) -> impl Iterator<Item = &HashSet<String>> {
-        a[..=CITY].iter().filter_map(|id| self.0.get(id)).collect::<Vec<_>>().into_iter()
-    }
-
-    fn town(&self, a: &[u32; 5]) -> impl Iterator<Item = &HashSet<String>> {
-        self.0.get(&a[CITY]).into_iter()
+    /// A street's or house's own words, then those of some parts of its address.
+    fn with<'a>(&'a self, mut own: Vec<&'a HashSet<String>>, a: &[u32]) -> Vec<&'a HashSet<String>> {
+        own.extend(a.iter().filter_map(|id| self.0.get(id)));
+        own
     }
 }
 
@@ -58,7 +55,7 @@ fn word_set<'a>(names: impl Iterator<Item = &'a String>) -> HashSet<String> {
     names.flat_map(|n| text::words(n)).collect()
 }
 
-fn level<'a>(word: &str, own: impl Iterator<Item = &'a HashSet<String>>) -> Level {
+fn level(word: &str, own: &[&HashSet<String>]) -> Level {
     let mut best = Level::None;
     // (the 8 of "3 Maja 8" isn't the start of the postcode 804)
     let number = word.bytes().all(|b| b.is_ascii_digit());
@@ -242,9 +239,9 @@ impl Found {
     }
 
     /// `level` of a word of the query, in any way to write it.
-    fn level<'a, I: Iterator<Item = &'a HashSet<String>>>(&self, word: &str, own: impl Fn() -> I) -> Level {
-        let same = others(&self.same, word).iter().map(|w| level(w, own())).max();
-        level(word, own()).max(same.unwrap_or(Level::None))
+    fn level(&self, word: &str, own: &[&HashSet<String>]) -> Level {
+        let same = others(&self.same, word).iter().map(|w| level(w, own)).max();
+        level(word, own).max(same.unwrap_or(Level::None))
     }
 
     /// Per name of a street, what it has besides the words of a reading and short ones like articles: nothing of
@@ -274,11 +271,10 @@ impl Found {
         let parts: HashSet<String> =
             parts.iter().flatten().flat_map(|n| town_words(n, &self.words)).collect();
         let around: HashSet<String> = around.iter().flat_map(|n| text::words(n)).collect();
-        let own = || self.parts.own(&info.a).chain([name, &parts]);
-        let in_town = |w: &String| self.level(w, own) == Level::Word;
-        let there = whole && self.words[reading].iter().all(in_town);
-        let or_around = |w: &String| self.level(w, || own().chain([&around]));
-        let levels: Vec<Level> = self.words[reading].iter().map(or_around).collect();
+        let mut own = self.parts.with(vec![name, &parts], &info.a[..=CITY]);
+        let there = whole && self.words[reading].iter().all(|w| self.level(w, &own) == Level::Word);
+        own.push(&around);
+        let levels: Vec<Level> = self.words[reading].iter().map(|w| self.level(w, &own)).collect();
         self.there = there;
         let postcode = postcode.or_else(|| info.pc.clone());
         let names = today(&info.n);
@@ -321,11 +317,12 @@ impl Found {
                 info.r.iter().flat_map(|t| t.split(' ')).map(str::to_string).collect();
             // by the town's name, not by that of a quarter: a hamlet called like a district isn't what
             // the district is named after
-            let by_town = |w: &str| self.level(w, || self.parts.town(&info.a).chain([&name]));
-            let own = || self.parts.own(&info.a).chain([&name]);
+            let town = self.parts.with(vec![&name], &info.a[CITY..=CITY]);
+            let by_town = |w: &str| self.level(w, &town);
+            let own = self.parts.with(vec![&name], &info.a[..=CITY]);
             let explained = |words: &[String]| -> Vec<Level> {
-                let one = |w: &String| match self.level(w, own) {
-                    Level::None if self.level(w, || [&wide].into_iter()) != Level::None => Level::Wide,
+                let one = |w: &String| match self.level(w, &own) {
+                    Level::None if self.level(w, &[&wide]) != Level::None => Level::Wide,
                     l => l,
                 };
                 words.iter().map(one).collect()
@@ -371,7 +368,7 @@ impl Found {
                     || contested.len() == words.len()
                     || contested.iter().any(|w| by_town(w) == Level::None)
                     // ("Põhja pst 27a" on Põhja puiestee, not Kolde pst in the same town)
-                    || contested.iter().all(|w| self.level(w, || self.parts.town(&info.a)) == Level::None)
+                    || contested.iter().all(|w| self.level(w, &town[1..]) == Level::None)
                 {
                     continue;
                 }
@@ -397,7 +394,7 @@ impl Found {
                 }
                 if (has_postcode(&h.postcode) && !has_postcode(&info.pc))
                     || !may_have
-                    || self.district_typed(e, h, &contested, own)?
+                    || self.district_typed(e, h, &contested, &own)?
                 {
                     continue;
                 }
@@ -441,12 +438,12 @@ impl Found {
 
     /// The query has the whole name of the house's county or state ("Landkreis Tübingen", "Uppsala
     /// län"), which is more than the town's.
-    fn district_typed<'a, I: Iterator<Item = &'a HashSet<String>>>(
+    fn district_typed(
         &self,
         e: &dyn Index,
         h: &House,
         contested: &[&String],
-        town: impl Fn() -> I,
+        town: &[&HashSet<String>],
     ) -> Answer<bool> {
         let Some(info) = e.info(h.street)? else { return Ok(false) };
         for id in info.a[3..].iter().filter(|id| **id != 0) {
@@ -454,7 +451,7 @@ impl Found {
                 let words: Vec<String> = text::norm_phrase(name).split(' ').map(str::to_string).collect();
                 if words.iter().all(|w| self.words[h.reading].contains(w))
                     && contested.iter().any(|w| words.contains(w))
-                    && words.iter().any(|w| self.level(w, &town) != Level::Word)
+                    && words.iter().any(|w| self.level(w, town) != Level::Word)
                 {
                     return Ok(true);
                 }
