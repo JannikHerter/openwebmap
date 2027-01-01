@@ -46,6 +46,11 @@ mod small {
             self.0.is_empty()
         }
 
+        #[cfg(test)]
+        pub fn capacity(&self) -> usize {
+            self.0.capacity()
+        }
+
         /// Where a key stands, or where it belongs.
         #[inline(never)]
         fn find(&self, key: &str) -> Result<usize, usize> {
@@ -148,6 +153,8 @@ mod small {
                     }
                     same
                 });
+                // (thousands of one key must not keep their memory)
+                self.0.shrink_to_fit();
             }
         }
     }
@@ -250,7 +257,7 @@ mod tests {
         }
     }
 
-    /// In the worst order: each inserted alone would move all before it.
+    /// Descending keys, each twice: inserted alone, each new one would move all before it.
     #[test]
     fn many_at_once() {
         let list = || (0..100_000).rev().map(|i| (format!("{:05}", i / 2), i));
@@ -259,6 +266,12 @@ mod tests {
         a.extend(list().skip(7).map(|(k, v)| (k[1..].to_string(), v)));
         b.extend(list().skip(7).map(|(k, v)| (k[1..].to_string(), v)));
         assert!(a.into_iter().eq(b));
+    }
+
+    #[test]
+    fn one_key_many_times_keeps_no_memory() {
+        let a: Sorted<i32> = (0..100_000).map(|i| ("name".to_string(), i)).collect();
+        assert!(a.len() == 1 && a["name"] == 99_999 && a.capacity() < 100, "{}", a.capacity());
     }
 
     #[test]
