@@ -962,6 +962,23 @@ class OfflineSearch(val index: RegionIndex) {
                 hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
             }
         }
+        // "407 11 Děčín": both numbers are the postcode's. In that town it comes before the houses 407 and 11
+        // (not in a further town of the postcode, as on the server: a region has only its first)
+        val halves = postcodes.firstOrNull { it.first < it.last }.takeIf { !house }
+        val firstHouse = hits0.firstOrNull { it.target.isHn }?.score
+        if (halves != null && firstHouse != null) {
+            // (written in one word, as its document has it too: "00-110" has both halves of "110 00")
+            val joined = ctx.sets.nameWord(words.slice(halves).joinToString(""))
+            val there = intersectAll(words.filterIndexed { i, _ -> i !in halves }.map { ctx.sets.nameOrCtxOrSame(it) } + listOf(joined))
+                .filterTo(HashSet()) { index.flags(it) and F_POSTCODE != 0 }
+            // (several stay in their order)
+            var score: Double = firstHouse
+            for (h in hits0.asReversed()) if (!h.target.isHn && h.target.doc in there && h.score <= firstHouse) {
+                score += 0.001
+                h.score = score
+            }
+            hits0 = hits0.sortedWith(compareByDescending<Hit> { it.score }.thenBy { it.target })
+        }
         val tScore = System.nanoTime()
         val hits = hits0
         // a village the address doesn't know ("Hendolfstraat 15 Steenhuffel", in Londerzeel): the house near it
