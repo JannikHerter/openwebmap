@@ -83,11 +83,17 @@ interface Change {
 }
 
 const chanceOf = (c: Change) => lateChance(c.arriving.mode, c.slackMin);
-/** Only wheelchair plans get walk warnings from `withoutSteps`. */
-export const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
-const canSuggest = (it: MotisItinerary) =>
-  stepFree(it) && !it.legs.some((l) => l.cancelled === true);
+const runs = (it: MotisItinerary) => !it.legs.some((l) => l.cancelled === true);
 const isRide = (l: MotisLeg) => !!l.tripId;
+
+/** Only wheelchair plans get walk warnings from `withoutSteps`. Known steps are worse than
+ * an unchecked walk when deciding which trips with extra changes to leave out. */
+function walkWarning(it: MotisItinerary) {
+  if (it.legs.some((l) => l.steps)) return 2;
+  return it.legs.some((l) => l.stepsUnchecked) ? 1 : 0;
+}
+
+export const stepFree = (it: MotisItinerary) => walkWarning(it) === 0;
 
 export function changesOf(it: MotisItinerary): Change[] {
   const out: Change[] = [];
@@ -342,7 +348,11 @@ export function withoutPointlessChanges(weighed: Weighed[]): Weighed[] {
           Math.max(0, ms(b.it.startTime) - ms(a.it.startTime)) +
           Math.max(0, ms(a.it.endTime) - ms(b.it.endTime));
         return (
-          fewer > 0 && canSuggest(a.it) && a.lossMin <= b.lossMin && longer / MIN <= fewer * worth
+          fewer > 0 &&
+          a.lossMin <= b.lossMin &&
+          longer / MIN <= fewer * worth &&
+          runs(a.it) &&
+          walkWarning(a.it) <= walkWarning(b.it)
         );
       }),
   );
@@ -415,7 +425,7 @@ export async function suggest(
 ): Promise<MotisItinerary[]> {
   const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
-  const usable = kept.filter(({ it }) => canSuggest(it));
+  const usable = kept.filter(({ it }) => runs(it) && stepFree(it));
   const best = Math.min(...usable.map((w) => w.cost));
   const top = o.firstPage && kept.length > 1 ? usable.find((w) => w.cost === best) : undefined;
   return kept.map((w) => ({

@@ -296,10 +296,15 @@ describe("the suggested connection", () => {
   });
 
   it("keeps the warnings but recommends neither steps nor an unchecked walk", async () => {
+    const walk = leg("WALK", "START", 0, "A", 2);
     const early = trip(["S 5", "A", 2, "B", 12]);
-    early.legs.unshift({ ...leg("WALK", "START", 0, "A", 2), steps: true });
-    early.startTime = at(0);
-    early.duration += 120;
+    const change = trip(["S 1", "A", 2, "X", 5], ["S 2", "X", 10, "B", 13]);
+    for (const it of [early, change]) {
+      it.legs.unshift({ ...walk });
+      it.startTime = walk.startTime;
+      it.duration += walk.duration;
+    }
+    early.legs[0] = { ...walk, steps: true };
     const later = trip(["RE 1", "A", 39, "B", 51]);
     expect((await run([early, later])).recommended).toEqual(["RE 1"]);
 
@@ -311,9 +316,12 @@ describe("the suggested connection", () => {
     expect(out[0]?.legs[0]?.steps).toBe(true);
     expect(out[1]?.legs.at(-1)?.stepsUnchecked).toBe(true);
 
-    // The faster direct train mustn't eliminate the only usable trip for changing trains.
-    const change = trip(["S 1", "A", 0, "X", 4], ["S 2", "X", 10, "B", 13]);
+    // Keep the transfer if its walk is better, but skip it for the same stairs.
     expect((await run([early, change])).recommended).toEqual(["S 1", "S 2"]);
+    change.legs[0] = { ...walk, stepsUnchecked: true };
+    expect((await run([early, change])).out).toHaveLength(2);
+    change.legs[0] = { ...walk, steps: true };
+    expect((await run([early, change])).out).toHaveLength(1);
   });
 
   it("comes without the trips that change more often for next to nothing", async () => {

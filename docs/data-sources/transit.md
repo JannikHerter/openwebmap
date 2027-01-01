@@ -2775,6 +2775,8 @@ happens when a change fails. The connection list of both apps therefore asks wit
   Such a walk also can't suppress a recommendation for another trip, even if it goes the whole way.
 - **leaves out trips** with more changes that save next to nothing: another trip with fewer
   changes and no more risk leaves and arrives within half of what the changes are worth.
+  In a step-free search the simpler trip can't have a worse walk warning. Known steps or
+  an escalator count as worse than an unchecked walk.
 
 **How often a change fails is a guess** (`lateChance`), from the class of the arriving train and
 the minutes left after the walk to the platform. We have no delays of German trains. Deutsche
