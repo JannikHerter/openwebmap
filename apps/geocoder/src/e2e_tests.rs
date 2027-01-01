@@ -1108,7 +1108,7 @@ fn a_dash_after_the_house_number() {
     let lines = [
         r#"{"type":"NominatimDumpFile","content":{"version":"0.1.0","generator":"fixture","database_version":"5.1.0","data_timestamp":"2026-11-01T00:00:00+00:00"}}"#.to_string(),
         r#"{"type":"CountryInfo","content":[{"country_code":"nl","name":{"name":"Nederland"}},{"country_code":"de","name":{"name":"Deutschland"}},{"country_code":"fr","name":{"name":"France"}}]}"#.to_string(),
-        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW"]),
+        street(10, "nl", [4.64, 52.38], "Hoofdstraat", "Haarlem", &["13", "13-A", "13-ZW", "13-AE", "13-OE2", "13-UE", "13AE"]),
         street(20, "nl", [5.12, 52.09], "Hoofdstraat", "Utrecht", &["13", "13-ZW", "15-HS"]),
         street(30, "de", [6.96, 50.94], "Hauptstraße", "Köln", &["5"]),
         street(40, "de", [7.10, 50.73], "Hauptstraße", "Bonn", &["5", "9"]),
@@ -1130,6 +1130,13 @@ fn a_dash_after_the_house_number() {
     build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     for (q, houses) in [
+        ("Hoofdstraat+13-A,+Haarlem", vec![12]),
+        ("Hoofdstraat+13-ae,+Haarlem", vec![14]),
+        ("Hoofdstraat+13-OE2,+Haarlem", vec![15]),
+        ("Hoofdstraat+13-UE,+Haarlem", vec![16]),
+        ("Hoofdstraat+13AE,+Haarlem", vec![17]),
+        ("Hoofdstraat+nr.+13-AE,+Haarlem", vec![14]),
+        ("Hauptstraße+5-Koeln", vec![31]),
         ("Hoofdstraat+13-ZW,+Haarlem", vec![13]),
         ("Hoofdstraat+13+Haarlem", vec![11]),
         // the town, also with a typo, and not the same number elsewhere
@@ -2040,6 +2047,53 @@ fn ids(e: &Engine, query: &str) -> Vec<u64> {
     features(e, query, false).iter().filter_map(|f| f["properties"]["osm_id"].as_u64()).collect()
 }
 
+/// "Pisa" is the city, not the middle of the province around it, and neither hides the other. A place that is on
+/// the map twice stays one result, and a region comes before a hamlet called like it.
+#[test]
+fn a_town_before_the_province_of_its_name() {
+    let dir = TempDir::new("towns-and-areas");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/towns-and-areas.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    // 1 the province, 2 the city, 3 its municipality once more; 4 a province, 5 the node of its city, a "district"
+    // to Photon; 6 a region, 7 a village called so; 8 a city's own county, 9 the city;
+    // 10 a region, 11 a village in it, as much less important as (12 a province) 13 its town; 14 a country,
+    // 15 its island
+    for at in ["", "&lat=43.77&lon=11.25&zoom=4", "&lat=43.77&lon=11.25&zoom=12", "&lat=43.47&lon=10.68&zoom=12&location_bias_scale=0.3"] {
+        assert_eq!(ids(&e, &format!("q=Pisa{at}")), [2, 1], "{at}");
+        assert_eq!(ids(&e, &format!("q=Konya{at}")), [5, 4], "{at}");
+        assert_eq!(ids(&e, &format!("q=Toscana{at}")), [6, 7], "{at}");
+        assert_eq!(ids(&e, &format!("q=Trieste{at}")), [9], "{at}");
+        assert_eq!(ids(&e, &format!("q=Molise{at}")), [10, 11], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernia{at}")), [13, 12], "{at}");
+        assert_eq!(ids(&e, &format!("q=Isernua{at}")), [13, 12], "a typo, {at}");
+        assert_eq!(ids(&e, &format!("q=Malta{at}")), [14], "{at}");
+    }
+    assert_eq!(ids(&e, "q=Pisa&layer=county"), [1]);
+}
+
+#[test]
+fn distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same() {
+    let dir = TempDir::new("nearby-sight");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let search = |q: &str, at: &str| ids(&e, &format!("q={q}&lang=en&location_bias_scale=0.3{at}"));
+    let berlin = "&lon=13.405&lat=52.52&zoom=14";
+    let q = "checkpoint+charly";
+    assert_eq!(search(q, berlin), [10, 11]);
+    assert_eq!(search("Zugspite", "&lon=10.99&lat=47.48&zoom=14"), [12, 13]);
+    // A weak hit nearby (Minister … in the Europaviertel) doesn't answer "mini europa".
+    assert_eq!(search("mini+europa", "&lon=4.352&lat=50.847&zoom=14"), [14, 15, 16]);
+    // The shop is the likely destination from Hamburg, on a wider map or with more words.
+    for at in ["", "&lon=9.99&lat=53.55&zoom=14", "&lon=13.405&lat=52.52&zoom=8"] {
+        assert_eq!(search(q, at), [11], "{at}");
+    }
+    assert_eq!(search("checkpoint+charly+hamburg", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&osm_tag=shop", berlin), [11]);
+    assert_eq!(search("checkpoint+charly&layer=house", berlin), [11]);
+}
+
 /// With the town's name too, a sight comes before the nearer stops of the same name; of a chain's
 /// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]
@@ -2061,6 +2115,32 @@ fn a_sight_before_its_stops_in_the_town_typed() {
     assert!(at(2) < at(9), "{found:?}");
     assert_eq!(first("Aldi Berlin", near), 4);
     assert_eq!(first("Hauptstraße Berlin", near), 6);
+}
+
+/// A visitor may name the town even when it is only in the sight's address, or translate the
+/// noun when the map has no such English name. A castle elsewhere in the county still matches
+/// the words as typed, but the castle of the town comes first.
+#[test]
+fn a_sight_named_with_its_town() {
+    let dir = TempDir::new("sight-town");
+    let opts = options(&dir);
+    build::build(include_str!("../testdata/sight-town.jsonl").as_bytes(), &opts).unwrap();
+    let e = Engine::open(&opts.out).unwrap();
+    let find = |q: &str| ids(&e, &format!("q={}&lang=en", q.replace(' ', "+")));
+    for (q, id) in [
+        ("Belfry of Bruges", 1),
+        ("Royal Palace of Brussels", 2),
+        ("Royal Palace of Laeken", 3),
+        ("Berlin TV Tower", 4),
+        ("Vianden Castle", 5),
+        ("Castle of Vianden", 5),
+    ] {
+        assert_eq!(find(q).first(), Some(&id), "{q}");
+    }
+    // Neither the café nor the viewpoint, the namesake outside town or another castle in town.
+    assert_eq!(find("Vianden Castle"), [5, 6]);
+    assert!(!find("Belfry of Brussels").contains(&1));
+    assert!(!find("Belfry of Bruges&bbox=4,50,5,51").contains(&1));
 }
 
 /// A place is found by its abbreviation and its official name, and shown with its name.
@@ -2163,6 +2243,23 @@ fn places_of_other_countries() {
     assert_eq!(ids(&e, &format!("q=Europaschule{}", at(koeln, 4)))[0], 6);
 }
 
+/// Dozens of better-known towns that begin with the word don't push out the one castle.
+#[test]
+fn towns_that_begin_with_a_kind_of_place() {
+    let places: Vec<_> = (0..60)
+        .map(|i| {
+            let at = (12.0 + (i % 10) as f64 * 0.05, 45.0 + (i / 10) as f64 * 0.05);
+            dumped("it", 1 + i, "place=town", 0.35, &format!("Castelletto {i}"), at)
+        })
+        .collect();
+    // … however far it is, if it is no farther than they are
+    for (name, at) in [("castel-near", (12.2, 41.2)), ("castel-far", (12.2, 45.6))] {
+        let castle = dumped("it", 100, "historic=castle", 0.0, "Castel Monte", at);
+        let (_dir, e) = index_of(name, places.iter().cloned().chain([castle]).collect());
+        assert_eq!(ids(&e, "q=castel&lon=12.0&lat=41.1&zoom=16&location_bias_scale=0.3&limit=5")[0], 100, "{name}");
+    }
+}
+
 /// In the country and zoomed in, the nearest of what was typed is beyond the next towns: it still
 /// comes before places hundreds of kilometres away of just that name, or whose name begins so.
 #[test]
@@ -2196,13 +2293,44 @@ fn the_nearest_in_the_country() {
     places.push(dumped("de", 502, "historic=memorial", 0.1, "Kino", (14.18, 51.12)));
     places.push(dumped("sk", 503, "place=suburb", 0.2, "Kino", (17.11, 48.15)));
     // a town called like a kind of place, farther than one of the kind, and a well-known one of a kind
-    places.push(dumped("cz", 504, "place=town", 0.3, "Radnice", (13.61, 49.86)));
+    places.push(dumped("cz", 504, "place=town", 0.45, "Radnice", (13.61, 49.86)));
     places.push(dumped("de", 505, "amenity=townhall", 0.0, "Radnice", (8.4, 49.0)));
+    places.push(dumped("cz", 515, "amenity=townhall", 0.0, "Radnice", (14.0, 50.6)));
     places.push(dumped("pl", 506, "amenity=library", 0.7, "Biblioteka Narodowa", (21.0, 52.21)));
     places.push(dumped("de", 507, "amenity=library", 0.0, "Biblioteka Ulm", (9.99, 48.4)));
     // a well-known town whose name begins so
     places.push(dumped("be", 508, "place=city", 0.6, "Bergen", (3.95, 50.45)));
     places.push(dumped("de", 509, "tourism=hotel", 0.0, "Berge Hotel", (8.0, 49.0)));
+    // one of a kind, and what is only named after it: more of that, nearer or by just the word
+    places.push(dumped("de", 510, "aeroway=aerodrome", 0.3, "Laupheim Airport", (9.6, 48.2)));
+    places.push(dumped("de", 518, "aeroway=terminal", 0.0, "Airport", (9.598, 48.199)));
+    places.push(dumped("de", 511, "amenity=pub", 0.0, "Airport Tavern", (9.58, 48.2)));
+    places.extend((0..70).map(|i| {
+        let at = (9.55 + i as f64 * 0.001, 48.2);
+        dumped("de", 520 + i, "highway=bus_stop", 0.0, &format!("Airport (Stance {i})"), at)
+    }));
+    places.push(dumped("de", 516, "amenity=hospital", 0.0, "Krankenhaus Stockach", (9.01, 47.85)));
+    places.push(dumped("de", 517, "amenity=hospital", 0.0, "SRH Krankenhaus Sigmaringen", (9.22, 48.09)));
+    places.push(dumped("de", 512, "highway=bus_stop", 0.0, "Kirche", (9.58, 48.21)));
+    places.push(dumped("de", 513, "amenity=place_of_worship", 0.0, "Heilig-Kreuz-Kirche", (9.6, 48.21)));
+    places.push(dumped("de", 514, "place=town", 0.4, "Kirchen (Sieg)", (7.88, 50.81)));
+    // the airport here isn't called "Flughafen", only its terminal is
+    places.push(dumped("de", 590, "aeroway=aerodrome", 0.4, "Albrecht-Dürer-Airport Nürnberg", (11.078, 49.498)));
+    places.push(dumped("de", 591, "aeroway=terminal", 0.0, "Flughafen-Terminal", (11.079, 49.495)));
+    places.push(dumped("de", 592, "aeroway=aerodrome", 0.55, "Flughafen München", (11.79, 48.35)));
+    // streets that begin so or have the word, better known than the castle here, the best known castle,
+    // a village whose article is read a lot
+    places.extend((0..130).map(|i| {
+        let at = (9.45 + (i % 13) as f64 * 0.005, 48.13 + (i / 13) as f64 * 0.005);
+        let name = if i % 2 == 0 { format!("Burgweg {i}") } else { format!("An der Burg {i}") };
+        dumped("de", 600 + i, "highway=residential", 0.05, &name, at)
+    }));
+    places.push(dumped("de", 731, "historic=castle", 0.0, "Burg Derneck", (9.4, 48.33)));
+    places.push(dumped("de", 732, "historic=castle", 0.46, "Burg Eltz", (7.34, 50.21)));
+    places.push(dumped("de", 733, "place=village", 0.55, "Burg", (7.13, 50.09)));
+    // the bakery around the corner, and one with an article
+    places.push(dumped("de", 734, "shop=bakery", 0.0, "Zöttl Bäckerei", (11.5755, 48.1363)));
+    places.push(dumped("de", 735, "shop=bakery", 0.14, "Müller Café & Bäckerei", (11.5352, 48.198)));
     let (_dir, e) = index_of("country", places);
     for zoom in [14, 16] {
         let at = format!("&lon=9.47&lat=48.15&zoom={zoom}&location_bias_scale=0.3&limit=8");
@@ -2219,17 +2347,35 @@ fn the_nearest_in_the_country() {
         cinemas[..2].sort_unstable();
         assert_eq!(cinemas[..2], [500, 501], "zoom {zoom}");
         assert_eq!(ids(&e, &format!("q=biblioteka{at}"))[0], 507, "zoom {zoom}");
-        // unless a town is called so
-        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 504, "zoom {zoom}");
+        // … and not a town abroad that is called so, only one in the map's own country
+        assert_eq!(ids(&e, &format!("q=radnice{at}"))[0], 505, "zoom {zoom}");
+        let prague = format!("&lon=14.4&lat=50.1&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=radnice{prague}"))[0], 504, "zoom {zoom}");
         // … or may still be being typed
         assert_eq!(ids(&e, &format!("q=berge{at}"))[0], 508, "zoom {zoom}");
+        // one of the kind before what is only called so
+        assert_eq!(ids(&e, &format!("q=airport{at}"))[0], 510, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=kirche{at}"))[0], 513, "zoom {zoom}");
+        let nuremberg = format!("&lon=11.077&lat=49.452&zoom={zoom}&location_bias_scale=0.3&limit=8");
+        assert_eq!(ids(&e, &format!("q=flughafen{nuremberg}"))[0], 591, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}"))[0], 731, "zoom {zoom}");
+        assert_eq!(ids(&e, &format!("q=burg{at}&osm_tag=!shop"))[0], 731, "zoom {zoom}");
+        // … from 200 km away both castles, the streets are as far
+        let south = format!("&lon=9.47&lat=46.5&zoom={zoom}&location_bias_scale=0.3&limit=5");
+        let mut castles = ids(&e, &format!("q=burg{south}"));
+        castles[..2].sort_unstable();
+        assert_eq!(castles[..2], [731, 732], "zoom {zoom}");
+        // the nearer one of the kind, wherever the word is in its name
+        assert_eq!(ids(&e, &format!("q=krankenhaus{at}"))[..2], [517, 516], "zoom {zoom}");
     }
+    // … also with the whole town in view
+    assert_eq!(ids(&e, "q=bäckerei&lon=11.576&lat=48.137&zoom=12&location_bias_scale=0.3&limit=8")[..2], [734, 735]);
     // the apps are told that it is a kind of place, in any spelling the ranking knows
     let told = |q: &str| {
         let answer = server::handle_search(&e, &format!("q={q}&lat=48.1&lon=9.5&zoom=16")).unwrap();
         serde_json::from_str::<Value>(&answer).unwrap()["kind_word"].clone()
     };
-    for q in ["kino", "Kino.", "biblioteka", "Baeckerei"] {
+    for q in ["kino", "Kino.", "biblioteka", "Baeckerei", "kirche"] {
         assert_eq!(told(q), Value::Bool(true), "{q}");
     }
     for q in ["kin", "Kino Saulgau", "hno", "Berge Sigmaringen"] {
@@ -2583,6 +2729,22 @@ fn out_of_time_between_two_rounds() {
     let filter = Filter::default();
     let ask = Ask { words: words.to_vec(), one_in_name: false, cells: None, country: None, streets: false, filter: &filter };
     ahead::tests::keeps_what_it_found_directly(&e, &ask, (13.4, 52.5));
+}
+
+#[test]
+fn nearby_can_ask_for_the_next_fifty_places() {
+    let pharmacies = (1..=101)
+        .map(|id| dumped("de", id, "amenity=pharmacy", 0.1, &format!("Pharmacy {id}"), (9.0, 48.0 + id as f64 / 10000.0)))
+        .collect();
+    let (_dir, e) = index_of("nearby-limit", pharmacies);
+    let near = |params: &str| features(&e, &format!("lon=9&lat=48&radius=2&{params}"), true);
+    let first = near("osm_tag=amenity:pharmacy&limit=50");
+    let more = near("osm_tag=amenity:pharmacy&limit=101");
+    assert_eq!(first.len(), 50);
+    assert_eq!(more.len(), 100);
+    assert_eq!(first, more[..50]);
+    assert_eq!(more[50]["properties"]["osm_id"], 51);
+    assert_eq!(near("limit=101").len(), 50);
 }
 
 #[test]

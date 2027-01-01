@@ -112,6 +112,11 @@ const NOTHING: Routes = {
   "/api/search/*": { type: "FeatureCollection", features: [] },
   // a server with older tiles: the region the app was built with
   "/tiles/region.json": () => new Response(null, { status: 204 }),
+  // Traffic is on by default: down, it would put its own notice with a "Try again" on the page,
+  // 300 ms after the map, so before or after a test's click.
+  "/api/traffic/v1/flow/shapes": { epoch: "", precision: 5, sources: [], features: [] },
+  "/api/traffic/v1/flow/speeds": { epoch: "", speeds: [], measuredAt: {} },
+  "/api/traffic/v1/events": { type: "FeatureCollection", features: [] },
 };
 
 export interface AppOptions {
@@ -120,8 +125,8 @@ export interface AppOptions {
   routes?: Routes;
   /** The phone's layout (what the app decides from the width, not CSS). */
   mobile?: boolean;
-  /** Where the device is; "denied" refuses, `null` never answers. Default: Berlin. */
-  position?: [number, number] | "denied" | null;
+  /** Where the device is, a browser error, or `null` for no answer. Default: Berlin. */
+  position?: [number, number] | "denied" | "unavailable" | "timeout" | null;
   /** Starts a clock at this time, which `tick()` moves: for delays and dates. */
   now?: number | string;
   /** The device's time zone ("Europe/Berlin"). Default: the machine's. */
@@ -318,7 +323,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
 const matches = (pattern: string, path: string) =>
   pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
 
-/** The device's position: `move` is a new fix, "denied" a refusal, null none at all. */
+/** The device's position: `move` sends a new fix or error to all watches. */
 function stubDevice(start: AppOptions["position"]) {
   let now = start;
   let accuracy: Partial<GeolocationCoordinates> | undefined;
@@ -330,13 +335,14 @@ function stubDevice(start: AppOptions["position"]) {
   >();
   const listen = (success: PositionCallback, failure?: PositionErrorCallback | null) => {
     return (at: AppOptions["position"], fixed?: GeolocationPosition) => {
-      if (at === "denied")
+      if (typeof at === "string")
         failure?.({
-          code: 1,
+          code: { denied: 1, unavailable: 2, timeout: 3 }[at],
           PERMISSION_DENIED: 1,
+          POSITION_UNAVAILABLE: 2,
           TIMEOUT: 3,
           message: "",
-        } as GeolocationPositionError);
+        });
       else if (at) success(fixed ?? fix(at, accuracy));
     };
   };
@@ -365,7 +371,7 @@ function stubDevice(start: AppOptions["position"]) {
       act(async () => {
         now = at;
         accuracy = coords;
-        const fixed = at && at !== "denied" ? fix(at, coords) : undefined;
+        const fixed = Array.isArray(at) ? fix(at, coords) : undefined;
         for (const tell of [...watches.values()]) tell(at, fixed);
       }),
   };

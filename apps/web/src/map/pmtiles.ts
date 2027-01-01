@@ -357,6 +357,7 @@ export async function prepareDirectory(url: string, [lon, lat]: [number, number]
 
 export interface TileData {
   data: Uint8Array | null;
+  saved?: boolean;
   cacheControl?: string | undefined;
   expires?: string | undefined;
 }
@@ -450,6 +451,7 @@ export class SharedTiles {
   }
 
   private remember(key: string, tile: TileData) {
+    if (tile.saved) return; // the next view should try the live version again
     // no tile there (sparse overlays; empty data for a vector archive, null for a raster one):
     // the archive's directory answers that without a request
     const size = tile.data?.byteLength ?? 0;
@@ -476,20 +478,29 @@ function copy(tile: TileData): TileData {
 const TILE_URL = /^pmtiles:\/\/(.+)\/\d+\/\d+\/\d+$/;
 
 /**
- * Loads src/offline/savedTiles.ts, set by gl.ts: an import() here would pull Vite's preload
+ * Set by savedMap.ts: an import() here would pull Vite's preload
  * helper into this file, which needs `document` and breaks the startup worker (startup.ts).
  */
-let loadSavedTiles = async (): Promise<typeof import("../offline/savedTiles.ts") | undefined> =>
-  undefined;
-export function setSavedTiles(load: typeof loadSavedTiles) {
-  loadSavedTiles = load;
+interface SavedTiles {
+  load: () => Promise<typeof import("../offline/savedTiles.ts")>;
+  available: (archive: string) => boolean;
+  used: (archive: string) => void;
+}
+let savedTiles: SavedTiles | undefined;
+export function setSavedTiles(saved: SavedTiles) {
+  savedTiles = saved;
 }
 
 async function savedTile(url: string, signal: AbortSignal): Promise<TileData | undefined> {
-  const saved = await loadSavedTiles().catch(() => undefined);
+  const saved = await savedTiles?.load().catch(() => undefined);
   signal.throwIfAborted();
-  return saved?.savedTile(url, signal);
+  const tile = await saved?.savedTile(url, signal);
+  return tile && { ...tile, saved: true };
 }
+
+// Like STALL_MS in sw.js, but for the whole tile. A directory can hang as easily as the
+// tile itself. A miss in the saved areas must leave even a very slow live read alone.
+export const STALL_MS = 1000;
 
 const tiles = new SharedTiles(
   async (url, signal) => {
@@ -498,24 +509,38 @@ const tiles = new SharedTiles(
     if (archive) pmtilesArchive(archive);
     const controller = new AbortController();
     signal.addEventListener("abort", () => controller.abort(), { once: true });
-    const tile = await pmtilesProtocol
-      .tilev4({ url, type: "arrayBuffer" }, controller)
-      .catch(async (error: unknown) => {
-        const saved = signal.aborted ? undefined : await savedTile(url, signal);
+    let lookup: Promise<TileData | undefined> | undefined;
+    const local = () => (lookup ??= savedTile(url, signal));
+    const live = pmtilesProtocol.tilev4({ url, type: "arrayBuffer" }, controller).then(
+      async (tile): Promise<TileData> => {
+        const data = tile.data instanceof Uint8Array ? tile.data : null;
+        // the version the worker picked may be from before the map covered this place
+        if (navigator.onLine === false && (!data?.byteLength || isCoarserTile(data))) {
+          const saved = await local();
+          if (saved) return saved;
+        }
+        return { data, cacheControl: tile.cacheControl, expires: tile.expires };
+      },
+      async (error: unknown) => {
+        const saved = controller.signal.aborted ? undefined : await local();
         if (!saved) throw error;
         return saved;
+      },
+    );
+    let first: TileData | undefined;
+    if (archive && savedTiles?.available(archive)) {
+      let timer: ReturnType<typeof setTimeout>;
+      const alternate = new Promise<TileData | undefined>((resolve) => {
+        timer = setTimeout(() => resolve(local()), STALL_MS);
       });
-    // the version the worker picked may be from before the map covered this place
-    const bytes = tile.data as Uint8Array | null;
-    if (navigator.onLine === false && (!bytes?.byteLength || isCoarserTile(bytes))) {
-      const saved = await savedTile(url, signal);
-      if (saved) return saved;
+      first = await Promise.race([live, alternate]).finally(() => clearTimeout(timer));
     }
-    return {
-      data: tile.data instanceof Uint8Array ? tile.data : null,
-      cacheControl: tile.cacheControl,
-      expires: tile.expires,
-    };
+    const tile = first ?? (await live);
+    if (archive && tile.saved && !signal.aborted) {
+      controller.abort();
+      savedTiles?.used(archive);
+    }
+    return tile;
     // decompressed, a city's vector tiles are ~0.1–0.3 MB each
   },
   24 * 1024 * 1024,

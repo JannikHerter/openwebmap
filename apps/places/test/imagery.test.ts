@@ -133,6 +133,75 @@ describe("tile → source", () => {
       expect(tileLayers(sources, ...tileAt(lon, lat, 18))).toEqual([]);
   });
 
+  it("credits only the reviewed Norwegian survey and skips its blank edges", () => {
+    const [layer] = tileLayers(sources, 16, 34769, 19301);
+    if (!layer) throw new Error("Missing Dikeveien");
+    const { source } = layer;
+    expect(source.id).toBe("no-dik-2026");
+    expect(sourcesInView(sources, [10.99, 59.25, 10.99, 59.25], 18)).toEqual([source]);
+    expect(
+      licenseParts(source.attribution)
+        .filter((p) => typeof p !== "string")
+        .map((p) => p.url),
+    ).toEqual([source.url, source.licenseUrl]);
+    expect(tileLayers(sources, 16, 34768, 19299)).toEqual([]); // empty inside the raster
+    expect(tileLayers(sources, 17, 69529, 38589)).toEqual([]); // outside the raster (404)
+    expect(tileLayers(sources, 19, 34766 * 8, 19302 * 8)).toEqual([]); // empty crop
+    expect(tileLayers(sources, 19, 34766 * 8 + 7, 19302 * 8 + 7)).toHaveLength(1);
+  });
+
+  it("limits the Icelandic drone tiles to individual survey masks, below newer imagery", () => {
+    for (const [x, y, id, raster, date] of [
+      [
+        58949,
+        33515,
+        "is-aku-2021",
+        "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+        "10–30 Aug 2021, Svarmi",
+      ],
+      [
+        57611,
+        34016,
+        "is-bud-2022",
+        "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+        "1 Jun 2022",
+      ],
+      [
+        57642,
+        33495,
+        "is-hol-2022",
+        "663421596049ef00013b827a/0/663421596049ef00013b827b",
+        "6 Jul 2022",
+      ],
+    ] as const) {
+      const [layer] = tileLayers(sources, 17, x, y);
+      if (!layer) throw new Error(id);
+      const { source } = layer;
+      expect(source.id).toBe(id);
+      expect(upstreamUrl(source, 17, x, y)).toBe(
+        `https://tiles.openaerialmap.org/${raster}/17/${x}/${y}`,
+      );
+      const [lon, lat] = tileCenter(17, x, y).map((v) => Number(v.toFixed(2))) as [number, number];
+      expect(sourcesInView(sources, [lon, lat, lon, lat], 16)).toEqual([source]);
+      expect(source.attribution).toContain(date);
+      expect(
+        licenseParts(source.attribution)
+          .filter((p) => typeof p !== "string")
+          .map((p) => p.url),
+      ).toEqual([source.url, source.licenseUrl]);
+    }
+    expect(tileLayers(sources, 12, 1841, 1047)[0]?.transparent).toBe(true);
+    expect(tileLayers(sources, 14, 7364, 4194)).toEqual([]); // inside the extent but empty
+    expect(tileLayers(sources, 17, 57605, 34016)).toEqual([]); // just west of the raster (404)
+    expect(tileLayers(sources, 19, 230465, 136038)).toEqual([]); // inside bbox, outside rotated raster (404)
+    expect(tileLayers(sources, 19, 235797, 134215)).toEqual([]); // beyond Akureyri’s curved southern edge
+    const overlap = resolveSources(IMAGERY_SOURCES, {
+      ...coverage,
+      IS: coverage["IS-AKU-2021"] ?? [],
+    });
+    expect(tileLayers(overlap, 17, 58949, 33515).at(-1)?.source.id).toBe("is-2025");
+  });
+
   it("prefers city states over the state around them", () => {
     expect(pick(13.405, 52.52)).toBe("de-be"); // Berlin, inside Brandenburg's outline
     expect(pick(13.064, 52.396)).toBe("de-bb"); // Potsdam
@@ -219,6 +288,21 @@ describe("tile → layers", () => {
     ]);
     expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, true)).toEqual([WORLDCOVER]);
     expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14)).toEqual([]);
+  });
+
+  it("includes WorldCover tiles that reach Armenia or Georgia even from across the border", () => {
+    for (const z of [8, 9, 10, 11]) {
+      // Both eastern tips lie in tiles centred beyond the served region at z8.
+      expect(layers(46.62, 39.23, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(46.73, 41.28, z)).toEqual(["s2-2021 (transparent)"]);
+      expect(layers(42.73, 43.04, z)).toEqual(["s2-2021 (transparent)"]); // Mestia
+      expect(layers(46.5, 40.3, z)).toEqual([]); // between the two eastern tips
+    }
+    for (const z of [7, 12]) expect(layers(46.34, 39.51, z)).toEqual([]); // Goris
+    const view: [number, number, number, number] = [46.33, 39.5, 46.35, 39.52];
+    expect(sourcesInView(sources, view, 9)).toEqual([WORLDCOVER]);
+    expect(sourcesInView(sources, view, 11)).toEqual([]);
+    expect(sourcesInView(sources, view, 11, true)).toEqual([WORLDCOVER]);
   });
 
   it("inside one publisher's area: its tile as it is", () => {
@@ -671,6 +755,115 @@ describe("tile cache", () => {
     return encodePng({ width: side, height: side, data });
   };
 
+  it("colours a 3D tile once from the same photo as the satellite map", {
+    timeout: 60_000,
+  }, async () => {
+    const fetchPhoto = vi.fn(async () => image(photo));
+    const store = cache(fetchPhoto, { dir: mkdtempSync(join(dir, "ground-")) });
+    const tiles = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles: store },
+    });
+    const url = `/v1/imagery/${tileAt(4.9, 52.37, 17).join("/")}`;
+    const ground = () => tiles.request(`${url}?ground=1`);
+    const [a, b] = await Promise.all([ground(), ground()]);
+    expect(a.headers.get("x-imagery-source")).toBe("nl");
+    const bytes = new Uint8Array(await a.arrayBuffer());
+    const { data } = decodePng(bytes, 128);
+    // The red and green quarters stay distinct even with the smaller palette.
+    expect(data[0]).toBeGreaterThan(data[1] as number);
+    expect(data[127 * 4 + 1]).toBeGreaterThan(data[127 * 4] as number);
+    expect(new Uint8Array(await b.arrayBuffer())).toEqual(bytes);
+    const original = await tiles.request(url);
+    expect(original.headers.get("content-type")).toBe("image/jpeg");
+    expect(Buffer.from(await original.arrayBuffer())).toEqual(photo);
+    const get = vi.spyOn(store, "get");
+    expect(new Uint8Array(await (await ground()).arrayBuffer())).toEqual(bytes);
+    expect(get).not.toHaveBeenCalled();
+    expect(fetchPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one 10 m mosaic tile outside photo coverage, for ground colour only", {
+    timeout: 60_000,
+  }, async () => {
+    const urls: string[] = [];
+    const tiles = cache(
+      async (url) => {
+        urls.push(String(url));
+        return image(strip(256));
+      },
+      { dir: mkdtempSync(join(dir, "mosaic-")) },
+    );
+    const app = createApp({
+      userAgent: "test",
+      secret: "test",
+      publicPrefix: "/api/places",
+      images: new ImageCache(dir, 1024, "test"),
+      imagery: { sources, tiles },
+    });
+    const [z, x, y] = tileAt(-0.12, 51.5, 17);
+    const url = (col: number) => `/v1/imagery/${z}/${col}/${y}`;
+    expect((await app.request(url(x))).headers.get("x-imagery-source")).toBe("none");
+    for (const col of [x, x ^ 1]) {
+      const r = await app.request(`${url(col)}?ground=1`);
+      expect(r.headers.get("x-imagery-source")).toBe("eu-s2");
+      const { data } = decodePng(new Uint8Array(await r.arrayBuffer()), 16);
+      expect(data[0]).toBeGreaterThan(75);
+      // Draw the field but never use such a coarse pixel to infer a tree or a roof.
+      expect(data[3]).toBeGreaterThan(0);
+      expect(data[3]).toBeLessThan(240);
+    }
+    expect(urls).toEqual([upstreamUrl(OVERVIEW_SOURCE, 14, x >> 3, y >> 3, true)]);
+    const credits = await app.request(
+      "/v1/imagery/sources?bbox=-0.13,51.48,-0.1,51.52&zoom=14&ground=1",
+    );
+    expect(await credits.json()).toMatchObject({ sources: [{ id: "eu-s2" }] });
+    expect(sourcesInView(sources, [43.34, 38.47, 43.4, 38.52], 14, false, true)).toEqual([
+      WORLDCOVER,
+    ]);
+    expect(
+      sourcesInView(sources, [9.17, 48.77, 9.18, 48.78], 14, false, true).map((s) => s.id),
+    ).toEqual(["de-bw"]);
+    // This border tile draws Austrian colour even if rounding the view
+    // places it just outside Austria. Older clients round to the nearest 0.01°.
+    expect(tileLayers(sources, 17, 71537, 45729, true)[0]?.source.id).toBe("at");
+    expect(
+      sourcesInView(sources, [16.48, 47.69, 16.49, 47.69], 14, false, true).map((s) => s.id),
+    ).toContain("at");
+  });
+
+  it("leaves empty ground clear and keeps the colour at a partial edge", async () => {
+    const c = cache(async () => image(strip(1)));
+    const r = await c.getStacked([{ source: nl, transparent: true }], 17, 15, 47, undefined, true);
+    if (r.status !== "ok") throw new Error(r.status);
+    const { data } = decodePng(r.tile.body, 128);
+    expect(data[3]).toBe(255);
+    expect(data[0]).toBeGreaterThan(75);
+    expect(data[7]).toBe(0);
+  });
+
+  it("can still colour the ground where the browser alone reads the photo", async () => {
+    const progressive = readFileSync(join(import.meta.dirname, "fixtures/jpeg/progressive.jpg"));
+    const c = cache(async () => image(progressive));
+    const layer = { source: nl, transparent: false };
+    const r = await c.getStacked([layer], 15, 24, 48, undefined, true);
+    const tile = { contentType: "image/jpeg", body: progressive };
+    expect(r).toMatchObject({ status: "ok", drawn: ["nl"], tile });
+    // At a border the adjacent country's tile can be fully transparent.
+    const neighbour = { source: italy(2024), transparent: true };
+    const border = cache(async () => image(strip(0)));
+    const both = await border.getStacked([layer, neighbour], 15, 24, 48, undefined, true);
+    expect(both).toMatchObject({
+      status: "ok",
+      complete: true,
+      drawn: [neighbour.source.id, "nl"],
+      tile,
+    });
+  });
+
   it("further in than a publisher goes, cuts its last zoom's tile, asked for once", async () => {
     const urls: string[] = [];
     const c = cache(
@@ -697,6 +890,52 @@ describe("tile cache", () => {
       [0, 0, 1],
       [1, 1, 0],
     ]);
+  });
+
+  it("crops at z16 and counts CDN and disk age against the same hour", async () => {
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 11, 28));
+    try {
+      const urls: string[] = [];
+      const tiles = cache(
+        async (url) => {
+          urls.push(String(url));
+          if (urls.length > 1) return new Response(null, { status: 503 });
+          const r = image(strip(256));
+          r.headers.set("cache-control", "public, max-age=3600");
+          r.headers.set("date", new Date(Date.now()).toUTCString());
+          r.headers.set("age", "1200");
+          return r;
+        },
+        { ttlMs: 86400000 },
+      );
+      const api = createApp({
+        userAgent: "test",
+        secret: "s",
+        publicPrefix: "/api/places",
+        images: new ImageCache(dir, 1024, "test"),
+        imagery: { sources, tiles },
+      });
+      const path = "/v1/imagery/19/278154/154410";
+      const r = await api.request(path);
+      expect(r.headers.get("cache-control")).toBe("public, max-age=2400");
+      expect(decodePng(Buffer.from(await r.arrayBuffer()), 32).width).toBe(32);
+      // The tilted map shares the original but mustn't keep the reduced colours past its expiry.
+      const ground = "/v1/imagery/16/34769/19301?ground=1";
+      const reduced = await api.request(ground);
+      expect(reduced.status).toBe(200);
+      expect(reduced.headers.get("cache-control")).toBe("no-store");
+      now.mockReturnValue(Date.now() + 2399000);
+      expect((await api.request(path)).headers.get("cache-control")).toBe("public, max-age=1");
+      expect(urls).toEqual([
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/16/34769/19301",
+      ]);
+      now.mockReturnValue(Date.now() + 1000);
+      expect((await api.request(path)).status).toBe(503); // never fall back to the stale parent
+      expect(urls).toHaveLength(2);
+      expect((await api.request(ground)).status).toBe(503);
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it("cuts a transparent tile too", async () => {
@@ -772,6 +1011,41 @@ describe("tile cache", () => {
     expect(running).toBe(2);
     release();
     expect((await all).every((r) => r.status === "ok")).toBe(true);
+  });
+
+  it("shares one budget across Iceland’s national service and OpenAerialMap surveys", async () => {
+    const group = IMAGERY_SOURCES.filter((s) => s.id.startsWith("is-") || s.id === "no-dik-2026");
+    expect(group).toHaveLength(5);
+    for (const source of group) expect(source.limits?.ratePerSecond).toBe(4);
+    // No waiting or refill. One view can use all three slots, and all five
+    // sources together still spend just one burst.
+    const national = group.find((s) => s.id === "is-2025");
+    if (!national) throw new Error("Missing Icelandic imagery");
+    for (const batch of [group, [national, national, national]]) {
+      let started = 0;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const c = cache(
+        async () => {
+          if (++started === 3) release();
+          await held;
+          return image(photo);
+        },
+        {
+          dir: mkdtempSync(join(dir, "iceland-")),
+          concurrency: 6,
+          burst: 3,
+          now: () => 0,
+          maxWaitMs: 0,
+        },
+      );
+      const results = await Promise.all(
+        batch.map((source, x) => c.get(source, 17, x, 0).finally(release)),
+      );
+      expect(results.filter((r) => r.status === "ok")).toHaveLength(3);
+    }
   });
 
   it("a source that fails doesn't pause the others of its server", async () => {
@@ -989,6 +1263,13 @@ describe("imagery HTTP API", () => {
     // kept: no publisher asked again
     const fetched = urls.length;
     expect((await get(z, x, y)).headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    expect(urls).toHaveLength(fetched);
+
+    const reduced = await stacking.request(`/v1/imagery/${z}/${x}/${y}?ground=1`);
+    expect(reduced.headers.get("x-imagery-source")).toBe("de-bw,de-by");
+    const colours = decodePng(new Uint8Array(await reduced.arrayBuffer()), 128);
+    expect(colours.data[0]).toBeLessThan(25);
+    expect(colours.data[127 * 4]).toBeGreaterThan(180);
     expect(urls).toHaveLength(fetched);
 
     // one publisher down: the other's photos for now, the whole tile again soon

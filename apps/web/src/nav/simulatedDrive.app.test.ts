@@ -39,22 +39,17 @@ async function drive(seconds: number) {
   for (let i = 0; i < seconds; i++) await tick(1_000);
 }
 
-/** The points of a GeoJSON source that is one line. */
-const points = (map: { getSource(id: string): unknown }, id: string) =>
-  (map.getSource(id) as { data?: { geometry?: { coordinates: LngLat[] } } }).data?.geometry
-    ?.coordinates;
-
 test("the trip stays in the URL while driving, the way driven is grey, and Back ends both", async () => {
   const { $, map } = await simulate();
   await drive(5);
   expect(new URL(location.href).searchParams.get("dir")).toBe(DIR);
   expect($(".nav-position")).not.toBeNull();
   // from the start of the route up to the car
-  const driven = points(map, "owm-route-traveled") ?? [];
+  const driven = map.data("owm-route-traveled")[0]?.geometry.coordinates ?? [];
   expect(driven.length).toBeGreaterThan(1);
   expect(driven[0]).toEqual(shape[0]);
   await drive(5);
-  const further = points(map, "owm-route-traveled") ?? [];
+  const further = map.data("owm-route-traveled")[0]?.geometry.coordinates ?? [];
   const last = further.at(-1) as LngLat;
   expect(distanceM(last, driven.at(-1) as LngLat)).toBeGreaterThan(100);
   // Both grey fills cover both casings at the join, above the route and its traffic.
@@ -73,7 +68,7 @@ test("the trip stays in the URL while driving, the way driven is grey, and Back 
   expect($(".navigation")).toBeNull();
   expect($(".nav-position")).toBeNull();
   expect($(".route-summary")).not.toBeNull();
-  expect(points(map, "owm-route-traveled")).toBeUndefined();
+  expect(map.data("owm-route-traveled")).toEqual([]);
 });
 
 test("the marker on the map is the vehicle", async () => {
