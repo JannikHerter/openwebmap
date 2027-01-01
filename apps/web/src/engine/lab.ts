@@ -205,7 +205,7 @@ gl.addProtocol("pmtiles", pmtilesTile);
 const [west = 0, south = 0, east = 0, north = 0] = box;
 const map = new gl.Map({
   container: "map",
-  style: buildStyle({ dark: false, base: "map", terrain: false, terrain3d: false }),
+  style: buildStyle({ dark: false, base: "map", terrain: false, tilted: false }),
   bounds: [west, south, east, north],
 });
 await map.once("load");
@@ -343,11 +343,17 @@ const asked = params
 if (asked?.[0] && asked[1]) {
   const [from, to] = asked;
   const found = await route(from, to);
-  const all = new gl.LngLatBounds(from, from).extend(to);
-  for (const p of found?.line ?? []) all.extend(p);
+  const all = [from, to, ...(found?.line ?? [])];
+  const lons = all.map(([lon]) => lon);
+  const lats = all.map(([, lat]) => lat);
+  const southWest: Point = [Math.min(...lons), Math.min(...lats)];
+  const northEast: Point = [Math.max(...lons), Math.max(...lats)];
   // beside the panel
   const left = Math.min(panel.offsetWidth + 60, window.innerWidth / 2);
-  map.fitBounds(all, { padding: { top: 60, right: 60, bottom: 60, left }, animate: false });
+  map.fitBounds([southWest, northEast], {
+    padding: { top: 60, right: 60, bottom: 60, left },
+    animate: false,
+  });
 }
 // ?times=4.35,50.85
 const center = params.get("times")?.split(",").map(Number) as Point | undefined;

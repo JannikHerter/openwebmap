@@ -1159,6 +1159,32 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `a failed update shows no progress for a replacement listed before Stop`() = runTest {
+        val store = store()
+        store.start(koeln)
+        advanceUntilIdle()
+        serveRebuilt()
+        files.cutAfter = 3
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(rebuilt))) }
+        store.startNewest(rebuilt)
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(3L, store.begun.value[koeln.id])
+
+        // Reopen Offline maps with the error still showing, then dismiss it.
+        val replacement = rebuilt.copy(built = "20261212T100000Z")
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(listOf(replacement))) }
+        assertEquals(listOf(replacement), store.available())
+        advanceUntilIdle()
+        store.cancel()
+        advanceUntilIdle()
+        assertNull(store.begun.value[koeln.id])
+        assertFalse(File(store.mapFile(rebuilt).path + ".part").exists())
+        assertEquals(listOf(koeln), store.installed.value)
+        assertEquals("map!!", store.mapFile(koeln).readText())
+    }
+
+    @Test
     fun `an update that was begun can be thrown away without the region that is there`() = runTest {
         val store = store()
         store.start(koeln)

@@ -61,7 +61,7 @@ import { HomePanel } from "./ui/HomePanel.tsx";
 import { Icon } from "./ui/Icon.tsx";
 import { InLayerStack, LayerStack } from "./ui/LayerLegend.tsx";
 import { ImageryCredit } from "./ui/LayersPanel.tsx";
-import { isMobile, SheetExpanded } from "./ui/layout.ts";
+import { isMobile, SheetExpanded, useIsMobile } from "./ui/layout.ts";
 import { MapControls } from "./ui/MapControls.tsx";
 import { nearbyTitle } from "./ui/nearbyTitle.ts";
 import { useSheetSwipe } from "./ui/sheetSwipe.ts";
@@ -618,7 +618,9 @@ function PlaceView({ place, terminalPicker }: { place: Place; terminalPicker: Te
 function Panel({
   expanded,
   setExpanded,
+  sheetRef,
 }: {
+  sheetRef: React.Ref<HTMLElement>;
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
@@ -655,7 +657,7 @@ function Panel({
   if (view === "directions") {
     return (
       <>
-        <main className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+        <main ref={sheetRef} className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
           <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
             <button
               type="button"
@@ -784,6 +786,10 @@ export function App() {
   const [driving3d, setDriving3d] = useState(false);
   const traffic = useTraffic();
   const watchingLive = useViewingLive();
+  // Options can raise the sheet into the live banner. Move just the banner there,
+  // leaving the viewer mounted and the measuring tool's own layout alone.
+  const [liveSheet, setLiveSheet] = useState<HTMLElement | null>(null);
+  const mobile = useIsMobile();
   const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
@@ -856,7 +862,7 @@ export function App() {
           </ErrorBoundary>
           <LayerStack />
           <RoutePopups />
-          <LiveViewer />
+          <LiveViewer sheet={liveSheet} />
           <TransferImport />
           <SavedNotice />
           {tripImport ? <DirectionsImport trip={tripImport} /> : null}
@@ -864,7 +870,11 @@ export function App() {
           <RouteController />
           {/* inside MapView so panels can use the map (search bias, nearby categories) */}
           <RefreshRouteProvider>
-            <Panel expanded={expanded} setExpanded={setExpanded} />
+            <Panel
+              expanded={expanded}
+              setExpanded={setExpanded}
+              sheetRef={mobile && watchingLive && !measure ? setLiveSheet : null}
+            />
           </RefreshRouteProvider>
           <UrlSync />
           <PreloadViews />

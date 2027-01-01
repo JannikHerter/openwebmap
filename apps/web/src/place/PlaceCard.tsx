@@ -2,6 +2,7 @@ import type { PlaceDescription } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
 import { ChargingInfo, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { AddStopButton, useAddStop } from "../directions/AddStop.tsx";
+import { loadCore } from "../engine/core.ts";
 import { FuelInfo } from "../fuel/FuelInfo.tsx";
 import { isFuelStation } from "../fuel/fuel.ts";
 import { language, t } from "../lib/i18n.ts";
@@ -44,7 +45,7 @@ import { PlaceTime } from "./PlaceTime.tsx";
 import { Pronunciation } from "./Pronunciation.tsx";
 import { hotelStarsLabel } from "./ratings.ts";
 import { SavedDetails } from "./SavedDetails.tsx";
-import { type SavedPlace, withSaved } from "./saved.ts";
+import { findSaved, type SavedPlace, withSaved } from "./saved.ts";
 import { changeWithUndo, useSaved } from "./savedStore.ts";
 import { foreignLanguageName } from "./textLanguage.ts";
 import { VenueBusyness } from "./VenueBusyness.tsx";
@@ -179,7 +180,8 @@ export function PlaceCard({
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
   }, [place.id]);
-  const isSaved = saved.some((p) => p.id === place.id);
+  const mine = findSaved(saved, place);
+  const isSaved = !!mine;
   const tags = place.tags ?? {};
   const change = opening && nextChangeText(opening);
   const website = tags.website ?? tags["contact:website"];
@@ -187,6 +189,12 @@ export function PlaceCard({
   // A shared link has no public hours until its OSM lookup finishes.
   const { lookedUp } = useAppState();
   const venue = place.tags || lookedUp === place.id ? place.osm : undefined;
+
+  // While the lookup runs, fetch what reads the hours: on a slow line they would wait for it after.
+  const mayHaveHours = !!place.osm && (!place.tags || !!place.tags.opening_hours);
+  useEffect(() => {
+    if (mayHaveHours) void loadCore().catch(() => {});
+  }, [mayHaveHours]);
 
   useEffect(() => {
     setOpening(undefined);
@@ -353,11 +361,13 @@ export function PlaceCard({
           className={`action${isSaved ? " active" : ""}`}
           aria-pressed={isSaved}
           onClick={() => {
-            const mine = saved.find((p) => p.id === place.id);
-            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== place.id);
-            if (!mine) setSaved((prev) => withSaved(prev, place));
+            if (!mine) {
+              setSaved((prev) => withSaved(prev, place));
+              return;
+            }
+            const remove = (prev: SavedPlace[]) => prev.filter((p) => p.id !== mine.id);
             // its lists, note and label go with it: more than the star can bring back
-            else if (mine.list || mine.note || mine.label || mine.ownLabel)
+            if (mine.list || mine.note || mine.label || mine.ownLabel)
               changeWithUndo(t("placeRemoved", { name: place.name }), remove);
             else setSaved(remove);
           }}
@@ -407,7 +417,7 @@ export function PlaceCard({
 
       {tour ? <DesignTour goal={place} onClose={() => setTourTo(undefined)} /> : null}
 
-      {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} />}
+      {place.isMyLocation ? null : <SavedDetails key={place.id} place={place} entry={mine} />}
 
       {qr ? <QrDialog url={shareUrl(place)} onClose={() => setQr(false)} /> : null}
       {embed ? (
@@ -426,7 +436,7 @@ export function PlaceCard({
       ) : null}
 
       {isTransitStop(place) ? (
-        <Departures key={`board-${place.lngLat}`} lngLat={place.lngLat} cardName={place.name} />
+        <Departures key={`board-${place.id}-${place.lngLat}`} place={place} />
       ) : null}
 
       {/* (SavedDetails, its sibling, has the bare id as key) */}
