@@ -4331,6 +4331,20 @@ details[open] > summary::after {
     max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
+  /* The area card can wrap or grow when its weather details open. */
+  .view-home:has(.area-card) .layer-stack {
+    --legend-top: calc(var(--map-top, 128px) + 8px);
+  }
+
+  /* In landscape let the home panel scroll, leaving a 56px legend row and an 8px gap.
+     The floor picker reserves more room. Search results can extend past the panel. */
+  .view-home:has(.area-card):not(:has(.indoor-levels, .place-results:not(.inline)))
+    .layer-stack:has(.radar-bar, .legend-folded)
+    ~ .home-panel {
+    max-block-size: calc(100dvh - var(--legend-bottom) - 64px);
+    overflow: auto;
+  }
+
   .view-navigating:has(.nav-speed) {
     --speed-clearance: calc(var(--nav-speed-bottom) + var(--nav-speed-size) + 8px);
   }
@@ -4724,32 +4738,6 @@ details[open] > summary::after {
 
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
-}
-
-.air-scale {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72em;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.air-scale li {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.air-swatch {
-  height: 8px;
-  border-radius: 4px;
-  /* the light levels need an edge on a light bar, very poor on a dark one */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
 .air-note {

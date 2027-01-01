@@ -36,6 +36,33 @@
   line-height: 1.2;
 }
 
+/* The stepped scale in the air quality and weather warning legends. */
+.air-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.72em;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.air-scale li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.air-swatch {
+  height: 8px;
+  border-radius: 4px;
+  /* the light levels need an edge on a light bar, very poor on a dark one */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
 /* Leave the route and radar slider visible together. Keep the reading time and stale
    reading warning, even when the general coverage explanation gives way. */
 @media (width < 768px) {

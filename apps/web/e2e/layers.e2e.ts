@@ -402,6 +402,12 @@ test("on a phone, popups stay on the screen and above map buttons and legends", 
   await page.addInitScript(() =>
     localStorage.setItem("owm:map-layers", JSON.stringify({ indoor: true })),
   );
+  await page.route("**/api/search/reverse?*", (route) =>
+    route.fulfill({ json: { features: [{ properties: { city: "Cologne" } }] } }),
+  );
+  await page.route("**/api/places/v1/warnings?*", (route) =>
+    route.fulfill({ json: { warnings: [], coverage: ["covered"] } }),
+  );
   await mockTrafficEvent(page, {
     id: "autobahn:e2e-long",
     geometry: {
@@ -521,6 +527,32 @@ test("on a phone, popups stay on the screen and above map buttons and legends", 
     await page.locator(".maplibregl-popup-close-button").click();
     await expect(page.locator(".maplibregl-popup")).toHaveCount(0);
   }
+
+  // The sources make the legend scroll. Even at the top its Hide button used to open
+  // the traffic report in the area card instead.
+  await page.setViewportSize({ width: 360, height: 568 });
+  const now = new Date().toISOString();
+  const checked = { dwd: now, meteoalarm: now, anm: now };
+  await page.route("**/api/places/v1/warnings/map?*", (route) =>
+    route.fulfill({ json: { shapes: [], warnings: [], gaps: [], checked } }),
+  );
+  await openLayers(page);
+  await picker(page).getByRole("button", { name: "Indoor maps" }).tap();
+  await picker(page).getByRole("button", { name: "Weather warnings" }).tap();
+  await closeLayers(page);
+  await page.getByText("Sources and age").tap();
+  await expect(page.locator(".warnings-sources")).toContainText("MeteoAlarm");
+  await page.locator(".area-weather").tap();
+  await expect(page.locator(".area-credit").first()).toBeVisible();
+  const hide = page.getByRole("button", { name: "Hide the legend: Weather warnings" });
+  await hide.tap({ trial: true });
+  // Rotated with the details still open, the area card must leave a row for the legend.
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(hide).toBeInViewport({ ratio: 1 });
+  await hide.tap();
+  await expect(
+    page.getByRole("button", { name: "Show the legend: Weather warnings" }),
+  ).toBeVisible();
 });
 
 test("on a phone, a long press on the map opens its menu, and lifting the finger keeps it", {
