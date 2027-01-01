@@ -2,7 +2,6 @@
    first.e2e.ts compares the two. */
 #first {
   --bg: #ffffff;
-  --hover: #eef2f7;
   --fg: #111827;
   --muted: #6b7280;
   --accent: #15803d;
@@ -20,7 +19,6 @@
 }
 [data-theme="dark"] #first {
   --bg: #1b1f24;
-  --hover: #2b323a;
   --fg: #e5e7eb;
   --muted: #9ca3af;
   --accent: #22c55e;

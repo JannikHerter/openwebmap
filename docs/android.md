@@ -32,9 +32,9 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   rerouting or to the live-traffic checks belongs in both; the unit tests are ports of the
   web tests and tell a port that drifted.
 - **Car alternatives are our own.** Valhalla answers one route when a departure time is sent
-  (`date_time`), which both apps do for live traffic; `core/api/Alternatives.kt` (a port of the
-  web app's `directions/alternatives.ts`, see [architecture.md](architecture.md)) asks again
-  with a spot of the best route excluded. The phone adds them to the list when they arrive;
+  (`date_time`), which both apps do for live traffic; `Router.moreAlternatives` asks again with a
+  spot of the best route excluded. Which spots, and which answers are a real choice, is decided in Rust for
+  both apps ([shared logic](development.md#shared-logic-engine)). The phone adds them to the list when they arrive;
   the car screen waits for them (rows added later would count as another step of the task).
   A car trip planned ahead asks them at that time, as its route; none when its planned
   closures are avoided, nor for a followed track or with charging stops (two points only).
@@ -149,6 +149,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   out or goes off the route and gets a new route to the stop. That can send a driver
   back to a stop visited entirely without a position, on a loop or on a shared road.
   The same in the web app.
+- **After kilometres without a position** (more than 2 km along the route: a tunnel, the
+  browser in the background) several parts of the route can fit about equally well. The car is
+  on the first one ahead of its last spot, so not beyond a stop it may not have got to, unless
+  it drives along a later one: then it was at the stop meanwhile, and the stop counts as
+  reached. Until its direction shows which one, that is a guess, and the next position is
+  matched from the last spot before the gap again. The same in the web app.
 - **A faster way** found while driving is only taken while the car has a position, is on the
   stretch both routes share, onwards from the car, and the turn-off is at least as far ahead
   as a turn is first told (400 m, or 25 s of driving): time to hear of the change and to

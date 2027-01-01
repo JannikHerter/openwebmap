@@ -1,6 +1,7 @@
 import type {
   SignAnswer,
   SignAnswered,
+  SignBelow,
   SignCheck,
   SignChecks as SignList,
   StreetPicture,
@@ -44,6 +45,11 @@ const ROAD = "owm-sign-road";
 const NUMBER_ZOOM = 12;
 const SIGN_ZOOM = 17;
 
+const BELOW: Array<[SignBelow, MessageKey]> = [
+  ["nothing", "signBelowNothing"],
+  ["limits", "signBelowLimits"],
+  ["other", "signBelowOther"],
+];
 const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
 
 /**
@@ -215,10 +221,10 @@ export function SignChecks() {
     const now = value ? new Map([...said, [from.id, value]]) : said;
     setCurrent(nearestOpen(signs ?? [], now, from.lngLat, new Set(seen.map((d) => d.sign.id))));
   };
-  const answer = (sign: SignCheck, value: SignAnswer, by: SignAnswered["by"]) => {
+  const answer = (sign: SignCheck, value: SignAnswer, how: Pick<SignAnswered, "by" | "below">) => {
     const { id, way, name, sign: kph, lngLat, heading } = sign;
     const on = new Date().toISOString().slice(0, 10);
-    const given = { id, way, name, sign: kph, lngLat, heading, answer: value, by, on };
+    const given = { id, way, name, sign: kph, lngLat, heading, answer: value, ...how, on };
     keep(signs ?? [], sign, given);
     goOn(sign, given);
   };
@@ -265,7 +271,7 @@ export function SignChecks() {
         photosOpen={photos}
         onPhotos={setPhotos}
         warning={warning}
-        onAnswer={(value, by) => answer(current, value, by)}
+        onAnswer={(value, how) => answer(current, value, how)}
         onClose={() => setCurrent(undefined)}
       >
         <button type="button" className="link-button" onClick={() => goOn(current)}>
@@ -370,7 +376,7 @@ function SignCard({
   photosOpen: boolean;
   warning: React.ReactNode;
   onPhotos: (open: boolean) => void;
-  onAnswer: (answer: SignAnswer, by: SignAnswered["by"]) => void;
+  onAnswer: (answer: SignAnswer, how: Pick<SignAnswered, "by" | "below">) => void;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -379,8 +385,10 @@ function SignCard({
   /** Yes and No need something to go by: the photo on the screen, or a person who knows. */
   const [photoSeen, setPhotoSeen] = useState(false);
   const [knows, setKnows] = useState(false);
-  const by = photoSeen ? "photo" : "place";
   const blind = !photoSeen && !knows;
+  /** Yes needs a look below the sign too: a panel with hours is easy to miss. */
+  const [below, setBelow] = useState<SignBelow>();
+  const how = { by: photoSeen ? ("photo" as const) : ("place" as const), ...(below && { below }) };
 
   // to the sign, in the part of the map that the card and the panel leave
   useEffect(() => {
@@ -458,18 +466,6 @@ function SignCard({
             </button>
           </div>
         </div>
-        <p className="sign-question">
-          <strong>
-            {t(
-              state === "confirmed"
-                ? "signConfirmed"
-                : state === "said"
-                  ? "signSaid"
-                  : "signQuestion",
-            )}
-          </strong>{" "}
-          <span className="muted">{t("signLook")}</span>
-        </p>
         {photoSeen ? null : (
           <label className="sign-knows">
             <input
@@ -480,12 +476,38 @@ function SignCard({
             {t("signKnows")}
           </label>
         )}
+        <fieldset className="sign-below" disabled={blind}>
+          <legend>{t("signBelow")}</legend>
+          {BELOW.map(([value, text]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="sign-below"
+                checked={below === value}
+                onChange={() => setBelow(value)}
+              />
+              {t(text)}
+            </label>
+          ))}
+        </fieldset>
+        <p className="sign-question">
+          <strong>
+            {t(
+              state === "confirmed"
+                ? "signConfirmed"
+                : state === "said"
+                  ? "signSaid"
+                  : "signQuestion",
+            )}
+          </strong>{" "}
+          <span className="muted">{t(below === "limits" ? "signBelowNo" : "signLook")}</span>
+        </p>
         <div className="sign-answers">
           <button
             type="button"
             className="action primary"
-            disabled={blind}
-            onClick={() => onAnswer("right", by)}
+            disabled={blind || !below || below === "limits"}
+            onClick={() => onAnswer("right", how)}
           >
             {t("signYes")}
           </button>
@@ -493,11 +515,11 @@ function SignCard({
             type="button"
             className="action"
             disabled={blind}
-            onClick={() => onAnswer("wrong", by)}
+            onClick={() => onAnswer("wrong", how)}
           >
             {t("signNo")}
           </button>
-          <button type="button" className="action" onClick={() => onAnswer("unclear", by)}>
+          <button type="button" className="action" onClick={() => onAnswer("unclear", how)}>
             {t("signUnclear")}
           </button>
         </div>

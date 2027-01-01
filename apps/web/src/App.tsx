@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { loadPlan } from "./engine/core.ts";
 import { takeOverSearch } from "./first/handover.ts";
 import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
@@ -70,10 +71,11 @@ import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
-const DirectionsPanel = lazyNamed(
-  () => import("./directions/DirectionsPanel.tsx"),
-  "DirectionsPanel",
-);
+const DirectionsPanel = lazyNamed(() => {
+  // its rules for trips, so that they are there before the first route is
+  loadPlan().catch(() => {});
+  return import("./directions/DirectionsPanel.tsx");
+}, "DirectionsPanel");
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
 const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
