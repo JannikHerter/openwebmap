@@ -1,25 +1,32 @@
 import { expect, it } from "vitest";
-import { walkingCandidates, walkingChanges } from "../walking-access.ts";
+import { walkingChanges } from "../walking-access.ts";
 
 const way = "w1 v3 dV c0 t2014-01-03T11:23:29Z i0 u Thighway=track,access=agricultural Nn1,n2,n3";
 const route = "r12 Ttype=route,route=hiking,osmc:symbol=blue:white:blue_dot Mw1@backward";
 const nodes = ["n1 T x9.33 y48.04", "n2 T x9.331 y48.04", "n3 T x9.332 y48.04"];
 
-async function changes(line: string, relation = route, points = nodes) {
-  return walkingChanges(await walkingCandidates([line, relation]), points);
+async function changes(line: string, points = nodes) {
+  return walkingChanges([...points, line]);
 }
 
-it("only adds foot=yes to a marked walk, keeping metadata, node order and vehicle rules", async () => {
+it("allows walking on unmarked German tracks and paths, keeping node order and vehicle rules", async () => {
   for (const w of [
     way,
+    way.replace("agricultural", "forestry;agricultural"),
+    way.replace("agricultural", "agricultural,traffic_sign=DE:250"),
     way.replace("track", "path").replace("agricultural", "forestry,bicycle=no"),
     way.replace("agricultural", "agricultural;forestry,motor_vehicle=private,name=A%20%B"),
   ]) {
-    expect(await changes(w)).toEqual([w.replace(" N", ",foot=yes N")]);
+    expect(await changes(w)).toEqual([w.replace(" N", ",wheelchair=no,foot=yes N")]);
   }
-  expect(
-    await changes(way, route.replace("hiking", "foot").replace("@backward", "@")),
-  ).toHaveLength(1);
+  expect(await walkingChanges([...nodes, way, route])).toEqual(await changes(way));
+});
+
+it("preserves mapped wheelchair access without inferring it from a walking exception", async () => {
+  for (const access of ["yes", "limited", "no"]) {
+    const mapped = way.replace(" N", `,wheelchair=${access} N`);
+    expect(await changes(mapped)).toEqual([mapped.replace(" N", ",foot=yes N")]);
+  }
 });
 
 it("doesn't let mountain bike difficulty open a newly walkable path to bicycles", async () => {
@@ -30,32 +37,13 @@ it("doesn't let mountain bike difficulty open a newly walkable path to bicycles"
     "mtb:description=A%20%B",
   ]) {
     const rated = path.replace("Thighway", `T${tag},highway`);
-    expect(await changes(rated)).toEqual([path.replace(" N", ",foot=yes N")]);
-    const existing = rated.replace(" N", ",bicycle=yes N");
-    expect(await changes(existing)).toEqual([existing.replace(" N", ",foot=yes N")]);
-  }
-});
-
-it("requires a marked walk or a vehicle restriction on the way itself", async () => {
-  for (const r of [
-    "",
-    route.replace("hiking", "bicycle"),
-    route.replace("osmc:symbol", "name"),
-    route.replace("@backward", "@alternative"),
-    route.replace("hiking", "hiking,state=proposed"),
-    route.replace("hiking", "hiking,trailblazed=no"),
-  ]) {
-    expect(await changes(way, r)).toEqual([]);
-  }
-  for (const sign of ["DE:250%2c%1026-36", "DE:260;DE:1026-38"]) {
-    expect(await changes(way.replace(" N", `,traffic_sign=${sign} N`), "")).toHaveLength(1);
-    expect(
-      await changes(
-        way,
-        "",
-        nodes.map((n) => n.replace(" T ", ` Ttraffic_sign=${sign} `)),
-      ),
-    ).toEqual([]);
+    expect(await changes(rated)).toEqual([path.replace(" N", ",wheelchair=no,foot=yes N")]);
+    for (const mode of ["bicycle=yes", "motorcar=destination", "emergency=yes"]) {
+      const existing = rated.replace(" N", `,${mode} N`);
+      expect(await changes(existing)).toEqual([
+        existing.replace(" N", ",wheelchair=no,foot=yes N"),
+      ]);
+    }
   }
 });
 
@@ -66,6 +54,16 @@ it("leaves explicit rules, conflicting signs, non-tracks and other access values
     "foot=private",
     "foot:forward=no",
     "foot:conditional=no",
+    "pedestrian=no",
+    "hiking=no",
+    "informal=yes",
+    "obstacle=vegetation",
+    "oneway:foot=yes",
+    "service=driveway",
+    "indoor=yes",
+    "military=range",
+    "ford=yes",
+    "seasonal=yes",
     "access:conditional=no",
     "barrier=gate",
     "smoothness=impassable",
@@ -87,17 +85,15 @@ it("leaves explicit rules, conflicting signs, non-tracks and other access values
   }
 });
 
-it("keeps a marked walk through vehicle barriers, leaving each node's own rules intact", async () => {
+it("allows walks through vehicle barriers, leaving each node's own rules intact", async () => {
   for (const tag of ["barrier=lift_gate", "barrier=bollard", "barrier=cycle_barrier,foot=yes"]) {
     expect(
       await changes(
         way,
-        route.replace("hiking", "hiking,foot=designated"),
         nodes.map((n) => n.replace("n2 T ", `n2 T${tag} `)),
       ),
-    ).toEqual([way.replace(" N", ",foot=yes N")]);
+    ).toEqual([way.replace(" N", ",wheelchair=no,foot=yes N")]);
   }
-  expect(await changes(way, route.replace("hiking", "hiking,foot=no"))).toEqual([]);
 });
 
 it("checks intermediate nodes too, including gates, pedestrian bans and country borders", async () => {
@@ -112,16 +108,14 @@ it("checks intermediate nodes too, including gates, pedestrian bans and country 
     expect(
       await changes(
         way,
-        route,
         nodes.map((n) => n.replace("n2 T ", `n2 T${tag} `)),
       ),
     ).toEqual([]);
   }
-  expect(await changes(way, route, nodes.slice(1))).toEqual([]);
+  expect(await changes(way, nodes.slice(1))).toEqual([]);
   expect(
     await changes(
       way,
-      route,
       nodes.map((n) => n.replace("x9.331", "x2")),
     ),
   ).toEqual([]);

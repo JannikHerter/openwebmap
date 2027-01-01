@@ -77,14 +77,9 @@ if [[ $* == *"osmium fileinfo"* ]]; then
   done
   exit
 fi
-if [[ $* == *"osmium tags-filter -R /in.osm.pbf"* || $* == *"osmium getid -i /out/nodes.ids"* ]]; then
+if [[ $* == *"osmium tags-filter /in.osm.pbf"* ]]; then
   for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
-  if [[ $* == *"tags-filter"* ]]; then
-    echo "w1 Thighway=track,access=agricultural,traffic_sign=DE:250 Nn1,n2" >"$out/ways.opl"
-  else
-    [[ $(cat "$out/nodes.ids" | xargs) == 'n1 n2' ]] || exit 1
-    printf 'n1 T x9 y48\\nn2 T x9.01 y48\\n' >"$out/nodes.opl"
-  fi
+  printf 'n1 T x9 y48\\nn2 T x9.01 y48\\nw1 Thighway=track,access=agricultural Nn1,n2\\n' >"$out/ways.opl"
   exit
 fi
 if [[ $* == *"osmium export"* ]]; then
@@ -139,7 +134,7 @@ describe("download.sh osm", () => {
     for (const countries of ["europe/germany", "a europe/germany"]) {
       const r = run({}, countries);
       expect(r.status, r.stderr).toBe(0);
-      expect(contents(region)).toContain("traffic_sign=DE:250,foot=yes Nn1,n2");
+      expect(contents(region)).toContain("access=agricultural,wheelchair=no,foot=yes Nn1,n2");
       expect(contents(`osm/${germany}`)).toBe(`${germany}\n`);
       expect(run({}, countries, "merge").stdout).toContain("up to date");
     }

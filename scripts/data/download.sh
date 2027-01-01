@@ -351,18 +351,14 @@ without_closed() {
 }
 
 # Derive foot exceptions from this snapshot, including any closures applied above.
-# Only read nodes for supported ways, not the entire country's hiking network.
+# Keep the referenced nodes so the filter can check borders and barriers.
 walking_access() {
   local file=$1 work=$2 script="$ROOT/scripts/data/walking-access.ts"
   mkdir -p "$work"
   osmium_run -v "$file:/in.osm.pbf:ro" -v "$work:/out" -- \
-    osmium tags-filter -R /in.osm.pbf r/route=hiking,foot \
+    osmium tags-filter /in.osm.pbf \
       'w/access=agricultural,forestry,agricultural;forestry,forestry;agricultural' -o /out/ways.opl
-  node "$script" "$work/ways.opl" --ids "$work/nodes.ids"
-  [[ -s $work/nodes.ids ]] || return 0
-  osmium_run -v "$file:/in.osm.pbf:ro" -v "$work:/out" -- \
-    osmium getid -i /out/nodes.ids /in.osm.pbf -o /out/nodes.opl
-  node "$script" "$work/ways.opl" "$work/nodes.opl" "$work/walking.opl"
+  node "$script" "$work/ways.opl" "$work/walking.opl"
 }
 
 # Valhalla should be built from a single extract (separate extracts break routing across
