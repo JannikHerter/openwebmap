@@ -1437,7 +1437,7 @@
     <string name="trafficAdvisory">Recommandation, pas une obligation</string>
     <string name="penalizedRoute">Fermeture de longue durée signalée – les itinéraires évitent cette route si possible</string>
     <string name="notPlacedRoute">Pas encore placé sur le réseau routier – les itinéraires peuvent encore emprunter cette route</string>
-    <string name="usesMotorwayAnyway">Cet itinéraire passe quand même par une autoroute – il n\'y a pas d\'alternative raisonnable.</string>
+    <string name="routeUsesMotorway">Cet itinéraire emprunte une autoroute.</string>
     <string name="causeMaintenance">Entretien de la route</string>
     <string name="causeConstruction">Travaux</string>
     <string name="causeAccident">Accident</string>

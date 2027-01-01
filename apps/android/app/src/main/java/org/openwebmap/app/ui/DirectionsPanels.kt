@@ -1404,11 +1404,10 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            // Valhalla takes "avoid" as a strong preference, not a ban (web: DirectionsPanel.tsx)
-            if (route.mode == TravelMode.CAR && o.avoidHighways && route.hasHighway) {
+            if (route.usesMotorwayDespitePreference(o)) {
                 Text(
-                    stringResource(R.string.usesMotorwayAnyway),
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("usesMotorwayAnyway"),
+                    stringResource(R.string.routeUsesMotorway),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeUsesMotorway"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1914,6 +1913,10 @@ private fun avoidedClosureText(event: TrafficEvent): String {
     return "$label · ${stringResource(causeLabel(cause))}"
 }
 
+// Valhalla takes "avoid" as a preference (web: DirectionsPanel.tsx).
+private fun Route.usesMotorwayDespitePreference(options: RouteOptions) =
+    mode == TravelMode.CAR && options.avoidHighways && hasHighway
+
 /** One line of the footer: shown short, said in full. */
 private data class FooterNote(val icon: Int, val text: String, val said: String, val serious: Boolean)
 
@@ -1943,6 +1946,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         zone = zone != null,
         crossesBorder = route.crossesBorder,
         wheelchairWalk = wheelchairWalk,
+        motorway = route.usesMotorwayDespitePreference(prefs.routing),
     )
     @Composable
     fun same(text: Int, icon: Int = R.drawable.ic_warning, serious: Boolean = false) =
@@ -1966,6 +1970,7 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
             R.drawable.ic_warning, stringResource(R.string.wheelchairUncheckedShort), stringResource(R.string.wheelchairUnchecked), serious = false,
         )
         FooterKind.BORDER -> same(R.string.routeCrossesBorder)
+        FooterKind.MOTORWAY -> same(R.string.routeUsesMotorway)
         FooterKind.EV_NO_CHARGER -> FooterNote(
             R.drawable.ic_charging, stringResource(R.string.evNoChargerShort), stringResource(R.string.evNoCharger), serious = true,
         )

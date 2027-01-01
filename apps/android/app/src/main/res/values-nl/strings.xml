@@ -1429,7 +1429,7 @@
     <string name="trafficAdvisory">Advies, niet verplicht</string>
     <string name="penalizedRoute">Langdurige afsluitingsmelding – de routeplanning vermijdt deze weg waar mogelijk</string>
     <string name="notPlacedRoute">Nog niet aan het wegennet gekoppeld – routes kunnen deze weg nog gebruiken</string>
-    <string name="usesMotorwayAnyway">Deze route gebruikt toch een snelweg – er is geen redelijk alternatief.</string>
+    <string name="routeUsesMotorway">Deze route gaat over een snelweg.</string>
     <string name="causeMaintenance">Wegonderhoud</string>
     <string name="causeConstruction">Werkzaamheden</string>
     <string name="causeAccident">Ongeval</string>

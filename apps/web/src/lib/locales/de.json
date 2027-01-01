@@ -54,7 +54,7 @@
   "avoidTolls": "Maut vermeiden",
   "avoidHighways": "Autobahnen möglichst meiden",
   "avoidFerries": "Fähren vermeiden",
-  "usesMotorwayAnyway": "Diese Route nutzt trotzdem eine Autobahn – es gibt keine sinnvolle Alternative.",
+  "routeUsesMotorway": "Diese Route führt über eine Autobahn.",
   "routeTimeRestricted": "Ein Teil der Strecke ist zu dieser Zeit für Autos gesperrt (z. B. eine Fußgängerzone mit Lieferzeiten): Dies ist die Route außerhalb dieser Zeiten.",
   "routeTrafficIncomplete": "Bei der Berechnung dieser Route fehlten aktuelle Verkehrsdaten. Sie kann über eine gesperrte Straße führen.",
   "routePassesClosure": "Es gibt keinen Weg um eine Straßensperrung herum: Diese Route führt hindurch. Die Straße ist womöglich nicht befahrbar.",

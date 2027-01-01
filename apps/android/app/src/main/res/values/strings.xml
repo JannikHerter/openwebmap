@@ -1445,7 +1445,7 @@
     <string name="trafficAdvisory">Advisory, not mandatory</string>
     <string name="penalizedRoute">Long-term closure report – routing avoids this road where possible</string>
     <string name="notPlacedRoute">Not placed on the road network yet – routes may still use this road</string>
-    <string name="usesMotorwayAnyway">This route still uses a motorway – there is no reasonable alternative.</string>
+    <string name="routeUsesMotorway">This route uses a motorway.</string>
     <string name="causeMaintenance">Road maintenance</string>
     <string name="causeConstruction">Construction work</string>
     <string name="causeAccident">Accident</string>

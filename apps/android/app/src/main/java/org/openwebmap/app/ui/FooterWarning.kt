@@ -29,6 +29,9 @@ internal enum class FooterKind {
     /** A national border on the way. */
     BORDER,
 
+    /** A motorway despite the preference to avoid them. */
+    MOTORWAY,
+
     /** Traffic reports near the route (planned works for a trip planned ahead). */
     REPORTS,
 
@@ -59,6 +62,7 @@ internal fun pickFooterWarning(
     zone: Boolean,
     crossesBorder: Boolean,
     wheelchairWalk: Boolean,
+    motorway: Boolean,
 ): FooterKind? = when {
     timeRestricted -> FooterKind.TIME_RESTRICTED
     passesClosure -> FooterKind.PASSES_CLOSURE
@@ -69,6 +73,7 @@ internal fun pickFooterWarning(
     evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
     evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
     crossesBorder -> FooterKind.BORDER
+    motorway -> FooterKind.MOTORWAY
     reports > 0 -> FooterKind.REPORTS
     evLoad == Load.LOADING -> FooterKind.EV_CHECKING
     evLoad == Load.ERROR -> FooterKind.EV_UNAVAILABLE

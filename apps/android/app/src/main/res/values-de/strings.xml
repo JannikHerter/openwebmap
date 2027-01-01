@@ -1429,7 +1429,7 @@
     <string name="trafficAdvisory">Empfehlung, nicht verpflichtend</string>
     <string name="penalizedRoute">Langfristige Sperrmeldung – die Routenplanung meidet diese Straße wenn möglich</string>
     <string name="notPlacedRoute">Noch nicht dem Straßennetz zugeordnet – Routen können diese Straße noch nutzen</string>
-    <string name="usesMotorwayAnyway">Diese Route nutzt trotzdem eine Autobahn – es gibt keine sinnvolle Alternative.</string>
+    <string name="routeUsesMotorway">Diese Route führt über eine Autobahn.</string>
     <string name="causeMaintenance">Straßenunterhaltung</string>
     <string name="causeConstruction">Bauarbeiten</string>
     <string name="causeAccident">Unfall</string>

@@ -526,7 +526,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   line for what may stop the route, the most pressing of: a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
   route, that a wheelchair walk's kerbs, width and slope aren't checked,
-  an electric car's charging (no charger, or the stops suggested), traffic reports or
+  an electric car's charging (no charger, or the stops suggested), a border crossing,
+  a motorway despite the preference to avoid them, traffic reports or
   planned works, the charger lookup on its way or failed, else a low-emission zone;
   `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away

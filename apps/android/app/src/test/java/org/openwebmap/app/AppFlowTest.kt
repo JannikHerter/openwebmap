@@ -1462,6 +1462,20 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aMotorwayDespiteThePreferenceIsVisibleBesideStart() {
+        fakeHttp().routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        app.container.settings.update { it.copy(simulate = true) }
+        val link = "https://openwebmap.org/?dir=6.918302,50.951226;6.773406,51.227679&mode=auto&avoid=highways"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        compose.onNodeWithTag("startButton").assertIsDisplayed().assertIsEnabled()
+        val message = app.getString(R.string.routeUsesMotorway)
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(message)).assertIsDisplayed()
+        saveScreen("route-motorway")
+        scrollToInSheet("routeUsesMotorway").assert(hasText(message))
+    }
+
+    @Test
     fun aWheelchairWalkSaysBesideStartWhatIsNotChecked() {
         // (the same trip without steps: the recorded walk has some, and the footer would say those)
         fakeHttp().routeFixture = "route/koeln-bike.json"
