@@ -62,6 +62,36 @@ test("the Start bar leaves room to edit a route in a short sheet", { tag: "@desk
   await expect(transit).toBeInViewport();
 });
 
+test("the offline notice leaves the expanded Directions header in reach", {
+  tag: "@phone",
+}, async ({ page, context, devBuild }) => {
+  test.skip(!devBuild, "needs mapIdle before going offline");
+  await page.goto("/#map=12/50.94/6.96");
+  await page.getByRole("button", { name: "Directions", exact: true }).tap();
+  const options = page.locator(".options-toggle");
+  await options.tap();
+  await expect(options).toHaveAttribute("aria-expanded", "true");
+  await mapIdle(page);
+  await context.setOffline(true);
+  const notice = page.locator(".offline-notice");
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await expect(page.locator(".map-failed")).toHaveCount(0);
+  const header = page.locator(".panel-header");
+  const toggle = header.locator(".sheet-toggle");
+  await toggle.tap();
+  await expect(options).toBeHidden();
+  // Growing the folded sheet would zoom a panned map back out to the whole trip.
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  expect(await notice.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
+    await page.locator(".directions-panel").evaluate((el) => el.getBoundingClientRect().top),
+  );
+
+  await toggle.tap();
+  await expect(options).toBeVisible();
+  await header.getByRole("button", { name: "Back" }).tap();
+  await expect(page.locator(".home-panel")).toBeVisible();
+});
+
 test("a route from a shared place fits clear of the directions panel", async ({
   page,
   context,

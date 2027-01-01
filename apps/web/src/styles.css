@@ -4100,6 +4100,13 @@ details[open] > summary::after {
   font-size: 0.9em;
 }
 
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .offline-notice {
+  position: static;
+  transform: none;
+  overflow-y: auto;
+}
+
 /* a place that couldn't be saved, or that the browser may delete */
 .saved-notice {
   position: absolute;

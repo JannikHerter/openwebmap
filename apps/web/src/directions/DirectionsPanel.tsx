@@ -113,6 +113,7 @@ import { type LegLabel, Waypoints } from "./Waypoints.tsx";
 import "./mapCredits.css";
 import "./mapLegends.css";
 import "./mapMenu.css";
+import "./offlineNotice.css";
 import "./refreshRoute.css";
 
 /** The quickest of a list of connections (seconds), if any. */
