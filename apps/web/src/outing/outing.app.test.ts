@@ -224,6 +224,7 @@ test("sharing a hike explains how the GPX file keeps the path between the stops"
   const link = await navigator.clipboard.readText();
   await click(button("Send to phone"));
   const dialog = screen.getByRole("dialog", { name: "Send to phone" });
+  await within(dialog).findByRole("img", { name: "QR code with the link" });
   expect(dialog.dataset.url).toBe(link);
   expect(dialog.textContent).toMatch(hint);
 
