@@ -201,7 +201,7 @@ test("? lists the shortcuts and / goes to the search, from the map only", async 
   expect($("dialog")).toBeNull();
   await press("?", canvas);
   const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-  expect(within(dialog).getByRole("row", { name: /1 – 9.*numbered place/ })).toBeTruthy();
+  expect(await within(dialog).findByRole("row", { name: /1 – 9.*numbered place/ })).toBeTruthy();
   await click(within(dialog).getByRole("button", { name: "Close" }));
   await press("/", canvas);
   await focused(() => box("Search places and addresses"));

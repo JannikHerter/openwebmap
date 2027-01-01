@@ -7,7 +7,7 @@ import { tidyName } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { isMobile, mapPadding } from "../ui/layout.ts";
-import { ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
+import { preloadShortcuts, ShortcutsDialog } from "../ui/ShortcutsDialog.tsx";
 import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { OVERLAY_LAYERS, poiAt } from "./MapInteractions.tsx";
@@ -296,6 +296,7 @@ export function MapKeyboard() {
     let moved = false;
     const onFocus = () => {
       if (!canvas.matches(":focus-visible")) return;
+      void preloadShortcuts();
       setActive(true);
       // badges for the map as it is now (it may have moved by mouse meanwhile), the words
       // after the instructions, which the screen reader reads first
