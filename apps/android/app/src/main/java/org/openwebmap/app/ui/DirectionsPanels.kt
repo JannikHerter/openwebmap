@@ -175,6 +175,7 @@ import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.eventCause
 import org.openwebmap.app.core.text.eventTitle
 import org.openwebmap.app.core.text.formatDuration
+import org.openwebmap.app.core.text.formatFuelEstimate
 import org.openwebmap.app.data.Prefs
 import org.openwebmap.app.map.Sketch
 
@@ -989,8 +990,8 @@ private fun EnergyLine(route: Route, fuel: CarFuel, locale: Locale, cost: @Compo
         CarFuel.DIESEL -> R.string.energyDiesel
         CarFuel.HYBRID -> R.string.energyHybrid
     }
-    val amount = String.format(locale, "%.1f", e.amount)
-    EnergyText(stringResource(label, amount, Math.round(e.co2Kg ?: 0.0).toString())) { cost(Span(e.amount, e.amount), amount) }
+    val (amount, co2) = formatFuelEstimate(e.amount, e.co2Kg ?: 0.0, locale)
+    EnergyText(stringResource(label, amount, co2)) { cost(Span(e.amount, e.amount), amount) }
 }
 
 /** "≈ 17–23 kWh" for the selected route of an electric car. */

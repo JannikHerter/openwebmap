@@ -30,6 +30,13 @@ class WordingTest {
     fun restore() = Locale.setDefault(systemLocale)
 
     @Test
+    fun `short drives keep the first significant digit of litres and kilograms`() {
+        assertEquals("0.2" to "0.4", formatFuelEstimate(0.175, 0.403, Locale.US))
+        assertEquals("0,02" to "0,05", formatFuelEstimate(0.0234, 0.054, Locale.GERMANY))
+        assertEquals("2,4" to "6", formatFuelEstimate(2.42, 5.59, Locale.GERMANY))
+    }
+
+    @Test
     fun `the ruler measures to the metre or foot`() {
         val km = DistanceUnits.KILOMETRES
         assertEquals("250 m", formatMeasuredDistance(249.6, Locale.ENGLISH, km))
