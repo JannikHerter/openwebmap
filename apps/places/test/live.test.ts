@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveShares, type LiveSnapshot } from "../src/live.ts";
 import { NoteLimiter } from "../src/notes.ts";
 import { clientKey, createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const blob = { iv: "A".repeat(16), data: "B".repeat(40) };
 
@@ -51,9 +52,7 @@ describe("LiveShares", () => {
 
 function relay(shares: LiveShares) {
   return createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {} as never,
     live: { shares, limiter: new NoteLimiter(2, 100) },
   });
