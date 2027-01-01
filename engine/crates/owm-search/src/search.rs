@@ -1330,7 +1330,7 @@ fn nearby_spelling(ctx: &Ctx, p: &SearchParams, q: &rerank::Query, hits: &[Hit])
     }
     let e = ctx.e;
     let letters = q.norm.chars().filter(|c| c.is_alphabetic()).count();
-    if letters < 8 || q.norm.contains(char::is_numeric) || asks_for_kind(e, p).is_some() {
+    if letters < 8 || q.norm.contains(char::is_numeric) || asks_for_kind(e, p)?.is_some() {
         return Ok(None);
     }
     // Leave a town, street or well-known destination in first place. A weak match in the
