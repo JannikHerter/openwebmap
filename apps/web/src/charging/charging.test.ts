@@ -85,6 +85,22 @@ describe("charging helpers", () => {
     expect(availability(loc("b", [0, 0]))).toBeUndefined();
   });
 
+  it("requires a live count for every matching group and ignores unknowns on other plugs or speeds", () => {
+    const station: ChargeLocation = {
+      ...loc("mixed", [0, 0]),
+      connectors: [
+        { plug: "type2", powerKw: 22, dc: false, total: 3, available: 2 },
+        { plug: "ccs", powerKw: 24, dc: true, total: 1 },
+        { plug: "ccs", powerKw: 50, dc: true, total: 1, available: 0 },
+      ],
+    };
+    expect(availability(station)).toBeUndefined();
+    expect(availability(station, new Set(["ccs"]))).toBeUndefined();
+    expect(availability(station, new Set(["chademo"]))).toBeUndefined();
+    expect(availability(station, new Set(["ccs", "fast"]))).toEqual({ free: 0, total: 1 });
+    expect(availability(station, new Set(["type2"]))).toEqual({ free: 2, total: 3 });
+  });
+
   it("builds a box around a point", () => {
     const [w, s, e, n] = boxAround([4.9, 52.37], 150);
     expect(e - w).toBeCloseTo(0.0044, 3);

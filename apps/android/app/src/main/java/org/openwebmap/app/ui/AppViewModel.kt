@@ -532,7 +532,7 @@ data class UiState(
     /** A wide parking search also uses stored counts on refresh, even if its rows cluster together. */
     val categoryParkingCachedOnly: Boolean = false,
     /** Live counts of the list's charging stations and car parks, by place id. */
-    val categoryLive: Map<String, LiveCount> = emptyMap(),
+    val categoryLive: CategoryLive = CategoryLive(),
     /** Open-review summaries of the list's places, by id (only those with reviews). */
     val categoryRatings: Map<String, ReviewSummary> = emptyMap(),
     /** The list's gas stations: each one's price of the fuel the list shows, or the country's cap. */
@@ -772,6 +772,23 @@ data class LiveViewUi(
 
 /** Starting a share: what went wrong, if anything. */
 enum class LiveStart { IDLE, STARTING, FAILED, NO_LOCATION }
+
+/** Keep the connector groups so switching plugs updates the badge without another request. */
+data class CategoryLive(
+    val parking: Map<String, LiveCount> = emptyMap(),
+    val charging: Map<String, ChargeLocation> = emptyMap(),
+) {
+    fun counts(filters: Set<ChargerFilter>): Map<String, LiveCount> {
+        if (charging.isEmpty()) return parking
+        return buildMap {
+            putAll(parking)
+            for ((id, loc) in charging) {
+                val a = availability(loc, filters) ?: continue
+                put(id, LiveCount(a.free, a.total, parking = false, source = loc.source))
+            }
+        }
+    }
+}
 
 /**
  * "2 of 4 free" at a charging station or a car park (`total` null: a car park that counts no
@@ -1316,7 +1333,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // its categories as they were then (one added in the area belongs to the area)
             _ui.update {
                 it.copy(
-                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false,
+                    near = place, categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false,
                     chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(), nearbyFilters = emptySet(),
                 )
             }
@@ -1352,7 +1369,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
                 Panel.TRANSIT_TRIP -> next.copy(itinerary = null)
                 Panel.RENTALS -> next.copy(rentals = null, rentalLoad = Load.IDLE)
-                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
+                Panel.CATEGORY -> next.copy(categories = emptyList(), categoryPlaces = emptyList(), categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), chargerFilters = emptySet(), nearbyHours = null, categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = false, nearbyAsk = null)
                 Panel.EVENT -> next.copy(event = null)
                 Panel.SEARCH -> next.copy(query = "", results = emptyList(), searchLoad = Load.IDLE, sharedDirections = null)
                 Panel.REACH -> next.copy(reach = null)
@@ -2657,7 +2674,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _ui.update {
             it.copy(
                 categories = categories, categoryPlaces = emptyList(), categoryLoad = Load.LOADING, near = near,
-                categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
+                categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, nearbyFilters = emptySet(), nearestFirst = nearest,
                 nearbyAsk = ask, nearbyHours = when {
                     ask == null -> it.nearbyHours
                     Filter.OPEN in ask.filters -> NearbyHours.Now
@@ -2724,7 +2741,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (Panel.CATEGORY !in stack || categories.isEmpty() || (categoryLoad == Load.DONE && categoryFromPhone)) return this
         return copy(
             categoryLoad = Load.ERROR, categoryPlaces = emptyList(), categoryFromPhone = false,
-            categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
+            categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
             categoryAt = null, searchNeedsRegion = false,
         )
     }
@@ -2736,7 +2753,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val categories = if (category in s.categories) s.categories - category else s.categories + category
         _ui.update {
             it.copy(
-                categories = categories, categoryPlaces = emptyList(), categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
+                categories = categories, categoryPlaces = emptyList(), categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(),
                 categoryLoad = if (categories.isEmpty()) Load.DONE else Load.LOADING,
                 chargerFilters = if (Category.CHARGING in categories) it.chargerFilters else emptySet(),
                 // the chips are made from the categories' places: other categories, other chips
@@ -2765,7 +2782,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // (the first search of the area remembers the place; a second one keeps it)
         s.near?.let { areaFrom = it to s.categories }
         // around the map's middle now, not the place the list was opened from (Google does the same)
-        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = emptyMap(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, near = null) }
+        _ui.update { it.copy(categoryPlaces = emptyList(), categoryLoad = Load.LOADING, categoryLive = CategoryLive(), categoryRatings = emptyMap(), categoryFuel = emptyMap(), categoryMoved = false, near = null) }
         // (the view stays as the user put it)
         loadCategory(s.categories, null, center, viewZoom, fit = false)
     }
@@ -3026,7 +3043,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 list.maxOf { it.lngLat.lon } + pad, list.maxOf { it.lngLat.lat } + pad,
             )
         }
-        val live = HashMap<String, LiveCount>()
+        val parking = HashMap<String, LiveCount>()
+        val charging = HashMap<String, ChargeLocation>()
         if (chargers.isNotEmpty()) {
             val response = try {
                 c.charging.inBox(boxOf(chargers))
@@ -3041,12 +3059,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             for (p in chargers) {
                 val loc = locationFor(locations, p)
                 if (loc == null) {
-                    if (keepLast) _ui.value.categoryLive[p.id]?.takeUnless { it.parking }?.let { live[p.id] = it }
+                    if (keepLast) _ui.value.categoryLive.charging[p.id]?.let { charging[p.id] = it }
                     continue
                 }
                 // a status not reported for a day isn't shown as live (the card says how old it is)
-                val a = if (freshStatus(loc)) availability(loc) else null
-                if (a != null) live[p.id] = LiveCount(a.free, a.total, parking = false, source = loc.source)
+                if (freshStatus(loc)) charging[p.id] = loc
             }
         }
         if (parks.isNotEmpty()) {
@@ -3059,7 +3076,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             for ((id, site) in assignSites(parks.map { ParkSpot(it.id, it.name, it.lngLat) }, sites)) {
                 freeLabel(site)?.let {
-                    live[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site), standardSpacesFor = site.standardSpacesFor)
+                    parking[id] = LiveCount(it.free, it.total, parking = true, source = parkingCredit(site), standardSpacesFor = site.standardSpacesFor)
                 }
             }
         }
@@ -3093,7 +3110,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = live, categoryFuel = fuel) else it }
+        _ui.update { if (it.categoryPlaces === places || it.categoryPlaces == places) it.copy(categoryLive = CategoryLive(parking, charging), categoryFuel = fuel) else it }
     }
 
     /** When the list's live counts were last asked for. */

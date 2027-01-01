@@ -1096,6 +1096,7 @@ internal fun UiState.rememberCategoryBase(vm: AppViewModel): List<Place> {
 private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: String) {
     val base = ui.rememberCategoryBase(vm)
     val shown = ui.categoryShown(base)
+    val live = remember(ui.categoryLive, ui.chargerFilters) { ui.categoryLive.counts(ui.chargerFilters) }
     val locale = Locale.forLanguageTag(vm.strings.locale)
     // the live counts and prices asked again every two minutes while the list is looked at
     val owner = LocalLifecycleOwner.current
@@ -1175,7 +1176,7 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
                             if (ui.nearbyHours !is NearbyHours.At && place.facility?.report?.working != false) openState(vm, vm.openingHours(place), zoneAt(place.lngLat))?.let { (open, text) ->
                                 Text(text, style = MaterialTheme.typography.bodyMedium, color = goodOrBad(open))
                             }
-                            ui.categoryLive[place.id]?.let { LiveBadge(it) }
+                            live[place.id]?.let { LiveBadge(it) }
                             ResultRating(ui.categoryRatings[place.id])
                             ui.categoryFuel[place.id]?.let { FuelPriceBadge(it, locale) }
                         },
@@ -1192,11 +1193,11 @@ private fun CategoryPanel(vm: AppViewModel, ui: UiState, fix: Fix?, server: Stri
             }
             val fuelSources = shown.mapNotNull { ui.categoryFuel[it.id]?.source }.distinct()
             if (fuelSources.isNotEmpty()) item(key = "fuelSource") { FuelListSource(fuelSources) }
-            val parkingCredits = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> c.parking }?.source }.distinct()
+            val parkingCredits = shown.mapNotNull { live[it.id]?.takeIf { c -> c.parking }?.source }.distinct()
             if (parkingCredits.isNotEmpty()) item(key = "parkingSource") { ParkingListSource(parkingCredits) }
             // the charging counts and the feeds' own stations name their publishers once (the
             // BFE's terms ask for it), also without a live count
-            val chargingSources = shown.mapNotNull { ui.categoryLive[it.id]?.takeIf { c -> !c.parking }?.source } +
+            val chargingSources = shown.mapNotNull { live[it.id]?.takeIf { c -> !c.parking }?.source } +
                 shown.mapNotNull { feedSourceOf(it.id) }
             if (chargingSources.isNotEmpty()) item(key = "chargingSource") { ChargingListSource(chargingSources) }
         }

@@ -2350,6 +2350,24 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("mixed station with only Type 2 connectors free")
+    fun theChargingListCountsOnlyTheSelectedPlugs() {
+        fakeHttp().chargingReply = {
+            HttpResponse(200, """{"locations":[{"id":"1","name":"Station","lngLat":[6.9583,50.9413],
+                "source":"ocpdb","connectors":[{"plug":"type2","powerKw":22,"total":3,"available":2},
+                {"plug":"ccs","powerKw":50,"dc":true,"total":1,"available":0}]}]}""")
+        }
+        launch()
+        val model = vm()
+        compose.runOnIdle { model.openCategory(org.openwebmap.app.core.model.Category.CHARGING, Place("center", "Dom", COLOGNE)) }
+        waitForText(app.getString(R.string.chargingFree, "2", "4"))
+        tap("charger_ccs")
+        waitForText(app.getString(R.string.chargingBusy, "1"))
+        tap("charger_ccs")
+        waitForText(app.getString(R.string.chargingFree, "2", "4"))
+    }
+
+    @Test
     @RecordedOnly("holds the charging reply while returning to the station")
     fun returningToAChargerAgesTheCountBeforeTheReply() {
         val station = Place("N1", "Dom", COLOGNE, category = "amenity=charging_station")
