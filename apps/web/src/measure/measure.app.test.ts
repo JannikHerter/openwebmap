@@ -123,3 +123,26 @@ test("moving the map previews the total to the target, and the point keeps it", 
   expect(total()).toBe(aimed);
   expect(map.data("owm-measure")).toHaveLength(3);
 });
+
+test("Backspace and Escape in a saved place's note leave the measurement alone", async () => {
+  const place = {
+    id: "pin:6.958300,50.941300",
+    name: "Dom",
+    lngLat: [6.9583, 50.9413],
+    note: "Meet here",
+  };
+  const { map, $ } = await openApp("/?place=6.958300,50.941300&name=Dom", {
+    stored: { saved: [place] },
+  });
+  await act(async () => map.pointer("contextmenu", [6.9583, 50.9413]));
+  await click(button("Measure distance"));
+  await act(async () => map.pointer("click", [6.9673, 50.9413]));
+  const total = () => $(".measure-total")?.textContent;
+  expect(total()).toBe("631 m");
+
+  await click(screen.getByRole("textbox", { name: "Note" }));
+  await press("Backspace");
+  expect(total()).toBe("631 m");
+  await press("Escape");
+  expect(total()).toBe("631 m");
+});
