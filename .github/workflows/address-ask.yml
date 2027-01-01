@@ -1,0 +1,68 @@
+name: Trial - the same indexes, two searches
+# The two indexes of run INDEX_RUN (the dumps' and our records') are asked the same questions by two versions of the search.
+on:
+  push:
+    branches: [t3/address-reference]
+    paths: [.github/workflows/address-ask.yml]
+permissions:
+  contents: read
+  actions: read
+env:
+  asked: 1
+  INDEX_RUN: '52623758642'
+  OLD: ff7122942d862aeb1577404dbc3b11254cced844
+  NEW: 9c507ba2a5296c31c00783d6f449a5a481d52cf2
+  GH_TOKEN: ${{ github.token }}
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 1, minutes: 60 }
+  ask:
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup; df -h /; free -g
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.NEW }}", fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - name: Both searches, and the indexes
+        run: |
+          set -o pipefail; mkdir -p out index q
+          for i in dump ours; do
+            gh run download "$INDEX_RUN" --repo "$GITHUB_REPOSITORY" -n "final-index-$i" -D "index/$i" &
+            gh run download "$INDEX_RUN" --repo "$GITHUB_REPOSITORY" -n "final-questions-$i" -D "q/$i" &
+          done
+          for v in new old; do
+            [ $v = new ] || git checkout -q "$OLD" -- apps/geocoder/src engine/crates
+            (cd apps/geocoder && cargo build --release --locked 2>&1 | tail -1); cp apps/geocoder/target/release/geocoder geocoder-$v
+          done
+          git checkout -q "$NEW" -- apps/geocoder/src engine/crates; wait; du -sh index/*; find q -name '*.jsonl' | xargs wc -l
+      - name: Ask
+        run: |
+          set -o pipefail; engines=(); port=2401
+          for i in dump ours; do for v in old new; do
+            ./geocoder-$v serve --index "index/$i" --listen "127.0.0.1:$port" > "out/$i-$v.log" 2>&1 &
+            curl -fsS --retry 90 --retry-delay 1 --retry-all-errors "http://127.0.0.1:$port/status"; echo
+            engines+=(--engine "$i-$v=http://127.0.0.1:$port"); port=$((port + 1))
+          done; done
+          for q in q/*/questions/*.jsonl; do s=$(basename "$q" .jsonl); echo "== $s"; node apps/geocoder/eval/run.ts --queries "$q" "${engines[@]}" --by-country --out "out/$s-report.json"; done | tee out/eval.txt
+          while read -r q; do for port in 2401 2402 2403 2404; do echo "== $port $q"; curl -fsSG "http://127.0.0.1:$port/api" --data-urlencode "q=$q" -d limit=6 -d debug=1 -d lang=de; echo; done; done > out/debug.txt <<'Q'
+          st. Lorenzen im Lesachtal 71, Sankt Lorenzen im Lesachtal
+          St. Lorenzen im Lesachtal 71
+          st. Martin 84, St. Martin
+          St. Martin 84
+          7321 Vejle Kommune
+          1552 Københavns Kommune
+          294 11 Loukov
+          294 11
+          35750 Saint-Gonlay
+          4222 Langenstein
+          Basilique Nationale du Sacré-Cœur
+          Pobreska cesta 18, Maribor
+          Q
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: address-ask, path: out/, retention-days: 14 }
