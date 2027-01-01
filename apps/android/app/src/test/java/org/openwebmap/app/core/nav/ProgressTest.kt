@@ -392,6 +392,27 @@ class ProgressTest {
     }
 
     @Test
+    fun `it does not go back to a street the route used before a stop it has reached`() {
+        // 3 km east, 500 m north and back west to the stop, then on north
+        fun xy(x: Int, y: Int) = LngLat(13 + x / 68_457.0, 52 + y / 111_195.0)
+        val route = listOf(xy(0, 0), xy(3000, 0), xy(3000, 500), xy(1000, 500), xy(1000, 4000))
+        val stop = cumulative(route)[3]
+        // a wrong turn after the stop, onto the street of the way there
+        fun wrong(reached: Int) = snapAhead(route, xy(700, 0), stop + 200, 50.0, 90.0, listOf(stop), reached = reached)!!
+        // off the route, for a new one to what is still ahead
+        assertTrue(wrong(1).distanceM > 50)
+        assertTrue(wrong(1).alongM > stop - 100)
+        // (without a stop in between it is a way back like any other)
+        assertEquals(700.0, wrong(0).alongM, 1.0)
+        // nor little by little: turned round after it, and back the way it came
+        var snap = snapAhead(route, xy(1000, 520), stop, 50.0, 0.0, listOf(stop), reached = 1)!!
+        for (x in 1020..1200 step 20) snap = snapAhead(route, xy(x, 500), snap.alongM, 50.0, 90.0, listOf(stop), reached = 1)!!
+        assertEquals(200.0, snap.distanceM, 1.0)
+        // (at the stop, but on the way on from it: what comes next isn't the stop)
+        assertEquals(3, snap.index)
+    }
+
+    @Test
     fun `searches the whole route when nothing near the last spot fits`() {
         assertEquals(0, snapAhead(outAndBack, LngLat(13.005, 52.0), 2700.0, 50.0)?.index)
     }

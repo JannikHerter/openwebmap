@@ -10,6 +10,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
+import { loadChances } from "../transit/chances.ts";
 import {
   optionsQuery,
   planInSteps,
@@ -18,6 +19,7 @@ import {
   withWalk,
 } from "../transit/motis.ts";
 import { useSharedPages } from "../transit/pages.ts";
+import { usesSharing } from "../transit/preferences.ts";
 import { routeChoices } from "./alternatives.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import {
@@ -133,7 +135,7 @@ export function RouteController() {
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
-      const load = (plan: TransitPlan, sharing?: "loading") =>
+      const load = (plan: TransitPlan, sharing?: "loading") => {
         commit({
           type: "itinerariesLoaded",
           requestedAt,
@@ -142,6 +144,8 @@ export function RouteController() {
           noTimetable: plan.noTimetable,
           sharing,
         });
+        void loadChances(plan, commit, controller.signal);
+      };
       let listed = false;
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planInSteps(
@@ -150,6 +154,7 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           missedChanges: true,
+          chances: opts.chances,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },
@@ -159,7 +164,12 @@ export function RouteController() {
           load(plan, "loading");
         },
       )
-        .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
+        .then((plan) => {
+          if (!listed) return load(plan);
+          commit({ type: "sharingLoaded", plan });
+          // (the others have theirs from the first answer)
+          if (plan.itineraries.some(usesSharing)) void loadChances(plan, commit, controller.signal);
+        })
         // (the trips on the screen are right without the shared vehicles)
         .catch((err) => (listed ? commit({ type: "sharingLoaded" }) : failed(err)));
     } else if (track) {

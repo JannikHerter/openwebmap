@@ -294,6 +294,22 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
   return parts.length ? parts : [match.shape];
 }
 
+export const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
+
+/**
+ * Whether a closure on `edges` is one of a slip road (`TrafficEvent.rampOnly`): more than half of
+ * its length. Few feeds say so, and a line drawn for a ramp may begin on the road it leaves.
+ */
+export function mostlyRamps(edges: readonly MatchedEdge[]): boolean {
+  let ramps = 0;
+  let total = 0;
+  for (const e of edges) {
+    total += e.lengthM;
+    if (isRamp(e)) ramps += e.lengthM;
+  }
+  return ramps > total / 2;
+}
+
 /** The stretches of `edges` (some of the match's), as `TrafficEvent.closedRoads` has them. */
 export function closedRoadsOf(match: MatchResult, edges: readonly MatchedEdge[]): string[] {
   const drawn = edges.filter((e) => e.endShapeIndex > e.beginShapeIndex);

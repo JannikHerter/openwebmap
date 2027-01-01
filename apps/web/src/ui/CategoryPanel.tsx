@@ -72,7 +72,7 @@ import { onHoursChange } from "../place/currentHours.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
-import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
+import { evaluateOpenStates, type OpenState, placesWithHours } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
 import {
@@ -183,17 +183,7 @@ function openStatesOf(
   onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
-    places
-      .filter((p) => p.tags?.opening_hours)
-      .map((p) => ({
-        id: p.id,
-        value: p.tags?.opening_hours ?? "",
-        lngLat: p.lngLat,
-        region: {
-          ...(p.country ? { country: p.country } : {}),
-          ...(p.state ? { state: p.state } : {}),
-        },
-      })),
+    placesWithHours(places),
     at === undefined ? undefined : new Date(at),
     onPending,
   );

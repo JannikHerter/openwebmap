@@ -3889,6 +3889,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadRoutes()
     }
 
+    fun setChances(on: Boolean) {
+        c.settings.update { it.copy(chances = on) }
+        loadRoutes()
+    }
+
     fun setFewerTransfers(on: Boolean) {
         c.settings.update { it.copy(fewerTransfers = on) }
         _ui.update { it.copy(transitSearch = it.transitSearch?.copy(fewerTransfers = on)) }
@@ -4930,10 +4935,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val cursor = shown.cursor(earlier) ?: return
         val server = s.routeServer ?: return
         val query = transitQuery(transitFrom ?: return, s.to?.lngLat ?: return, s, routing, cursor)
-        fun show(status: PageStatus?, plan: TransitPlan = shown) {
+        // (the plan on the screen by then: how sure its arrivals are may have come meanwhile)
+        fun show(status: PageStatus?, change: (TransitPlan) -> TransitPlan = { it }) {
             val page = status?.let { TransitPage(earlier, it) }
-            if (shared) updateSharing { it.copy(page = page, plan = plan) }
-            else _ui.update { it.copy(transitSearch = it.transitSearch?.copy(page = page, plan = plan)) }
+            if (shared) updateSharing { it.copy(page = page, plan = change(it.plan)) }
+            else _ui.update { it.copy(transitSearch = it.transitSearch?.let { now -> now.copy(page = page, plan = change(now.plan)) }) }
         }
         show(PageStatus.LOADING)
         val answer = try {
@@ -4947,8 +4953,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else -> PageStatus.ERROR
             })
         }
-        val merged = shown.withPage(if (shared) sharedTripsOf(answer) else answer, earlier)
-        show(if (merged.itineraries.size == shown.itineraries.size) PageStatus.EMPTY else null, merged)
+        val found = if (shared) sharedTripsOf(answer) else answer
+        val isEmpty = shown.withPage(found, earlier).itineraries.size == shown.itineraries.size
+        show(if (isEmpty) PageStatus.EMPTY else null) { it.withPage(found, earlier) }
+        loadChances(found)
         if (!shared && search.sharing != null) followWithSharing(earlier)
     }
 
@@ -4956,7 +4964,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         TransitQuery(
             start, to, s.tripTime, s.arriveBy, cursor, wheelchair = options.wheelchair, sharing = options.sharing,
             regionalOnly = options.regionalOnly, bike = options.bikeOnBoard, parkRide = options.parkRide,
-            filters = options.transitFilters, quick = quick, missedChanges = !quick,
+            filters = options.transitFilters, quick = quick, missedChanges = !quick, chances = !quick && prefs.value.chances,
         )
 
     /** The requested start (position or chosen place), even when there was no connection. */
@@ -4967,6 +4975,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The router was asked first: this only says why it has no way. */
     private fun noRoute(outside: OutsideRegion?) = if (outside != null) RouteLoad.OUTSIDE_REGION else RouteLoad.NO_ROUTE
+
+    /** How sure the arrivals are, once the connections of [plan] are on the screen, in either list: nobody waits for that. */
+    private fun loadChances(plan: TransitPlan) {
+        val asked = plan.chances ?: return
+        val server = _ui.value.routeServer ?: return
+        viewModelScope.launch {
+            val trips = try {
+                c.computeForServer(server) { c.transit.chances(asked) }
+            } catch (_: TransitException) {
+                emptyMap() // (the connections are as useful as before)
+            }
+            val before = _ui.value.defaultTrip?.id
+            _ui.update {
+                val search = it.transitSearch ?: return@update it
+                val now = search.withChances(asked, trips)
+                // (the open one stays open)
+                val open = it.itinerary?.let { trip -> (now.plan.itineraries + now.sharing?.plan?.itineraries.orEmpty()).find { i -> i.id == trip.id } ?: trip }
+                it.copy(transitSearch = now, itinerary = open)
+            }
+            // the map shows the connection suggested now, if it still shows the connections
+            val s = _ui.value
+            if (s.besideCard.panel == Panel.DIRECTIONS && s.itinerary == null && s.defaultTrip?.id != before) fitTransit()
+        }
+    }
 
     private suspend fun loadTransit(start: LngLat, to: Place, s: UiState, options: RouteOptions, server: String) {
         transitFrom = start
@@ -4984,6 +5016,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             if (found) fitTransit()
+            loadChances(plan)
         }
         try {
             val plan = c.computeForServer(server) {
@@ -4999,6 +5032,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // the trips on the screen stay as they are, and so does the map
             val shared = sharedTripsOf(plan)
             updateSharing { it.copy(load = SharingLoad.READY, plan = shared) }
+            loadChances(shared)
             val quickest = quickestS(shared) ?: return
             _ui.update {
                 val best = minOf(quickest, it.modeTimes[TRANSIT_TAB]?.seconds ?: quickest)
@@ -5702,6 +5736,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun foldLegend(id: String, folded: Boolean) =
         c.settings.update { it.copy(foldedLegends = if (folded) it.foldedLegends + id else it.foldedLegends - id) }
     fun setSimulate(simulate: Boolean) = c.settings.update { it.copy(simulate = simulate) }
+    fun setSharedNavigationRules(shared: Boolean) = c.settings.update { it.copy(sharedNavigationRules = shared) }
     fun setRememberRecent(on: Boolean) = c.settings.update { it.copy(rememberRecent = on) }
 
     fun setGuidanceVoice(name: String?) = c.settings.update { it.copy(guidanceVoice = name) }

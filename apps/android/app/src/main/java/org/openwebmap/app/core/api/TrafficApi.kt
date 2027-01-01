@@ -137,6 +137,7 @@ internal fun parseEvent(feature: JsonElement): TrafficEvent? {
         maxSpeedKph = (p["maxSpeedKph"] as? JsonPrimitive)?.doubleOrNull?.roundToInt(),
         advisory = p.bool("advisory"),
         closedRoads = (p["closedRoads"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+        ferry = p.bool("ferry"),
     )
 }
 

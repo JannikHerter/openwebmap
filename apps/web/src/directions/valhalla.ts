@@ -89,6 +89,11 @@ export interface RouteOptions {
    * by public transport; docs/data-sources/transit.md#park-and-ride.
    */
   parkRide: boolean;
+  /**
+   * Public transport: say how sure the arrival is (docs/data-sources/transit.md, "Chances"). Never
+   * part of shared links.
+   */
+  chances: boolean;
   /** Car: range of an electric car on a full battery in km (0 = not electric). */
   evRangeKm: number;
   /** Percent in its battery at the start: today's, so not remembered (`storeRouteOptions`). */
@@ -171,6 +176,7 @@ export const DEFAULT_ROUTE_OPTIONS: RouteOptions = {
   excludedModes: [],
   bikeOnBoard: false,
   parkRide: false,
+  chances: false,
   evRangeKm: 0,
   evStartPct: 100,
   evReservePct: 20,

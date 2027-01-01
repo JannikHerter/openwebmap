@@ -45,10 +45,6 @@
   color: var(--fg-muted);
 }
 
-.warnings-sources summary {
-  cursor: pointer;
-}
-
 .warnings-sources p {
   margin: 4px 0 0;
 }

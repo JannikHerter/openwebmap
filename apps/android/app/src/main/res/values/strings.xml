@@ -130,6 +130,7 @@
     <string name="close">Close</string>
     <string name="closedAhead">Road closed ahead: new route</string>
     <string name="closedAheadSpoken">The road ahead is closed. Taking another route.</string>
+    <string name="closureAheadSpoken">Closure ahead. Taking another route.</string>
     <string name="closedNow">Closed</string>
     <string name="legalNotice">Legal notice</string>
     <string name="legalNoticePath">/legal-notice</string>
@@ -416,6 +417,17 @@
     <string name="startSimulated">Start (simulated)</string>
     <string name="stayOn">Stay on board</string>
     <string name="recommendedConnection">Recommended</string>
+    <string name="chancesAsked">Working out how sure the arrival is …</string>
+    <string name="chancesSure">95%% sure by %1$s</string>
+    <string name="chancesUnsure">50%% sure by %1$s, but it can get much later</string>
+    <string name="chancesInTime">%1$s%% sure to be in time</string>
+    <string name="chancesGuess">Probably there by %1$s (a guess)</string>
+    <string name="chancesGuessOpen">It can get much later (a guess)</string>
+    <string name="chancesGuessInTime">Probably in time (a guess)</string>
+    <string name="chancesGuessLate">May not be in time (a guess)</string>
+    <string name="chancesGuessNote">Not all delays on this trip, or on the ways to go on when a change fails, have been measured. So this is a guess, without a percentage.</string>
+    <string name="chancesNote">There by %1$s in half of the cases, by %2$s in 95 of 100. Missed changes are included, with the next best way on.</string>
+    <string name="chancesNoneInTime">None of these is sure enough to be in time. Look at earlier ones.</string>
     <string name="tripStartPast">The suggested start time has passed.</string>
     <string name="onCallBooking">On-call service · Usually needs advance booking</string>
     <string name="checkBooking">Check with the operator whether advance booking is needed</string>
@@ -444,6 +456,8 @@
     <string name="regionalOnly">Regional only</string>
     <string name="fewerTransfers">Fewer transfers</string>
     <string name="regionalOnlyNote">No ICE, IC/EC, night trains or long-distance buses, e.g. for the Deutschlandticket. Which trains count comes from the timetables: check your ticket\'s conditions.</string>
+    <string name="transitChances">Show how sure the arrival is</string>
+    <string name="transitChancesNote">The time by which you are there in 95 of 100 cases, whatever happens to your changes, where delays have been measured: so far for Germany\'s trains and in Switzerland. Elsewhere it is a guess, without a percentage. A trial: tell us if it is wrong.</string>
     <string name="steps">Steps</string>
     <string name="previewStep">Preview on map</string>
     <string name="stepNumber">Step %1$d of %2$d</string>
@@ -506,6 +520,8 @@
     <string name="toRoute">Make your way to the route on the map.</string>
     <string name="towards">to %1$s</string>
     <string name="traffic">Traffic</string>
+    <string name="roadClosedAhead">In %1$s the road is closed.</string>
+    <string name="roadClosedAheadOn">In %1$s the road is closed: %2$s.</string>
     <string name="trafficAhead">Traffic report ahead in %1$s: %2$s.</string>
     <string name="trafficDelay">%1$s min slower due to traffic</string>
     <string name="trafficEventGone">This report has ended or could not be loaded.</string>

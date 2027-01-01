@@ -2335,6 +2335,8 @@ question without them first, then the whole one. The service knows nothing of it
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
 - **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
   the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
+- **How sure an arrival is** ([Chances](#chances), off by default) each list asks for with its own answer's id: the first at once, without
+  waiting for shared vehicles, the second only if it has trips. Those cost MOTIS a second search, over the whole answer. The second list's chances never move the first one's suggestion.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
@@ -2893,7 +2895,7 @@ trip in 1 of 30 regional plans.
 
 ## Chances
 
-`chances=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+`chances=true` (ours, `apps/transit/src/strategy`; the apps ask for it with the option "Show how sure the arrival is", which is off by default) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
 one gets there on each connection of that plan, in its order:
 
 ```json
@@ -2928,6 +2930,10 @@ Delays and cancellations come together. Where another train hadn't run in the ho
 four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
 the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
 is ever above 97 %. With that, "95 % sure by" was true for 95.1 % of the recommended trips in Germany and 94.6 % in Switzerland (there with a range of 91.4 to 97.1 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays), and as often for somebody who has only the app to go by. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 97). The opened trip says it in
+a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
+away and the connections stay.
 
 What it can't say: tickets for one train only
 aren't known; a change that the timetable allows in less time to some trips only (`short-transfers.ts`) counts as possible for

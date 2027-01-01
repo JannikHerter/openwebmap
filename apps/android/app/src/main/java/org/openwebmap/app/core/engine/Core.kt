@@ -34,6 +34,27 @@ internal class Library {
     }
 }
 
+/**
+ * Something that stays in the shared logic between questions (`keep` in engine/crates/owm-ffi/src/kept.rs:
+ * a trip being driven). For one thread at a time.
+ */
+class KeptCore private constructor(private var handle: Int) {
+    /** Null after a mistake in it that is caught there: it is gone then, open another. */
+    fun ask(request: Writer): Reader? = library.use { Native.ask(handle, request.bytes()) }?.let(::Reader)
+
+    fun close() {
+        Native.drop(handle)
+        // (another may get the number)
+        handle = 0
+    }
+
+    companion object {
+        /** Null for a request it can't read, and where the library can't be loaded. */
+        fun open(kind: String, request: Writer): KeptCore? =
+            library.use { Native.keep(kind.encodeToByteArray(), request.bytes()) }?.takeIf { it != 0 }?.let(::KeptCore)
+    }
+}
+
 /*
  * How requests and answers are written: values one after the other, little-endian, texts and lists
  * with their length in front. The same few lines are in engine/crates/owm-core/src/wire.rs and

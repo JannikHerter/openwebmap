@@ -88,6 +88,37 @@ function later() {
   return { reply, promise, answer: (plan: object) => resolve(plan) };
 }
 
+test("each list says how sure its arrivals are, the first without waiting for the other", async () => {
+  const { reply, answer } = later();
+  const chances = (min: number) => ({
+    trips: connections.itineraries.map(({ endTime }) => {
+      const sure = new Date(Date.parse(endTime) + min * 60_000).toISOString();
+      return { chances: { likely: endTime, sure } };
+    }),
+  });
+  const app = await openTrip(
+    SHARING,
+    (url) => {
+      const plan = reply(url);
+      return plan === connections ? { ...connections, chancesId: "first" } : plan;
+    },
+    {
+      now: NOW,
+      stored: { "route-options": { sharing: true, chances: true } },
+      routes: {
+        "/api/transit/v6/chances": (_request: Request, url: URL) =>
+          chances(url.searchParams.get("id") === "first" ? 9 : 20),
+      },
+    },
+  );
+  const sure = () => app.lists().map((rows) => rows.map((r) => /95% sure by/.test(r.textContent)));
+  await waitFor(() => expect(sure()).toEqual([[true, true, true]]));
+  const before = app.lists()[0]?.map((r) => r.textContent);
+  answer({ ...withBikes(), chancesId: "with-bikes" });
+  await waitFor(() => expect(sure()).toEqual([Array(3).fill(true), Array(3).fill(true)]));
+  expect(app.lists()[0]?.map((r) => r.textContent)).toEqual(before);
+});
+
 test("the trips without shared bikes come first, and those with them in a list of their own", async () => {
   const { reply, answer } = later();
   const app = await openTrip(SHARING, reply, { now: NOW });

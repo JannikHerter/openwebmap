@@ -406,6 +406,8 @@ data class TrafficEvent(
     val advisory: Boolean = false,
     /** The road it closes, each directed stretch as a polyline6 (`packages/shared` `TrafficEvent.closedRoads`). */
     val closedRoads: List<String> = emptyList(),
+    /** [closedRoads] is a ferry crossing that isn't running, not a road. */
+    val ferry: Boolean = false,
 )
 
 /** How busy a stretch of a car route is now (for colouring the route line). */

@@ -116,6 +116,7 @@
     <string name="close">Schließen</string>
     <string name="closedAhead">Straße voraus gesperrt: neue Route</string>
     <string name="closedAheadSpoken">Die Straße voraus ist gesperrt. Neue Route.</string>
+    <string name="closureAheadSpoken">Sperrung voraus. Neue Route.</string>
     <string name="closedNow">Geschlossen</string>
     <string name="legalNotice">Impressum</string>
     <string name="legalNoticePath">/impressum</string>
@@ -402,6 +403,17 @@
     <string name="startSimulated">Start (simuliert)</string>
     <string name="stayOn">Sitzen bleiben</string>
     <string name="recommendedConnection">Empfohlen</string>
+    <string name="chancesAsked">Wie sicher ist die Ankunft? Wird berechnet …</string>
+    <string name="chancesSure">Zu 95 %% bis %1$s da</string>
+    <string name="chancesUnsure">Zu 50 %% bis %1$s da, es kann aber viel später werden</string>
+    <string name="chancesInTime">Zu %1$s %% pünktlich da</string>
+    <string name="chancesGuess">Wahrscheinlich bis %1$s da (geschätzt)</string>
+    <string name="chancesGuessOpen">Es kann viel später werden (geschätzt)</string>
+    <string name="chancesGuessInTime">Wahrscheinlich pünktlich da (geschätzt)</string>
+    <string name="chancesGuessLate">Vielleicht nicht pünktlich da (geschätzt)</string>
+    <string name="chancesGuessNote">Nicht alle Verspätungen auf dieser Fahrt und auf den Wegen weiter, wenn ein Umstieg nicht klappt, sind gemessen. Deshalb ist das eine Schätzung ohne Prozentzahl.</string>
+    <string name="chancesNote">In der Hälfte der Fälle sind Sie bis %1$s da, in 95 von 100 bis %2$s. Verpasste Umstiege sind eingerechnet, mit dem nächstbesten Weg danach.</string>
+    <string name="chancesNoneInTime">Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.</string>
     <string name="tripStartPast">Die vorgeschlagene Startzeit ist vorbei.</string>
     <string name="onCallBooking">Rufverkehr · Meist ist eine Voranmeldung nötig</string>
     <string name="checkBooking">Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist</string>
@@ -430,6 +442,8 @@
     <string name="regionalOnly">Nur Nahverkehr</string>
     <string name="fewerTransfers">Weniger Umstiege</string>
     <string name="regionalOnlyNote">Ohne ICE, IC/EC, Nachtzüge und Fernbusse, z. B. für das Deutschlandticket. Welche Züge dazu zählen, steht in den Fahrplandaten: bitte die Bedingungen des Tickets prüfen.</string>
+    <string name="transitChances">Zeigen, wie sicher die Ankunft ist</string>
+    <string name="transitChancesNote">Die Uhrzeit, zu der Sie in 95 von 100 Fällen da sind, egal was mit Ihren Umstiegen passiert, wo Verspätungen gemessen sind: bisher für Züge in Deutschland und in der Schweiz. Anderswo ist es eine Schätzung ohne Prozentzahl. Ein Versuch: Sagen Sie uns, wenn es nicht stimmt.</string>
     <string name="steps">Schritte</string>
     <string name="previewStep">Auf der Karte ansehen</string>
     <string name="stepNumber">Schritt %1$d von %2$d</string>
@@ -492,6 +506,8 @@
     <string name="toRoute">Begeben Sie sich zur Route auf der Karte.</string>
     <string name="towards">Richtung %1$s</string>
     <string name="traffic">Verkehr</string>
+    <string name="roadClosedAhead">In %1$s ist die Straße gesperrt.</string>
+    <string name="roadClosedAheadOn">In %1$s ist die Straße gesperrt: %2$s.</string>
     <string name="trafficAhead">In %1$s Verkehrsmeldung: %2$s.</string>
     <string name="trafficDelay">%1$s Min. langsamer wegen Verkehr</string>
     <string name="trafficEventGone">Diese Meldung ist beendet oder konnte nicht geladen werden.</string>

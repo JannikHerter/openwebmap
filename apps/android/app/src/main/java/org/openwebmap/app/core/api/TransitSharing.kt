@@ -68,8 +68,11 @@ data class SharedTrips(
  * The trips with shared vehicles of the whole answer. Its others are left out: the planner drops
  * a walk to a stop when a bike gets there sooner, so they are fewer than the first list has.
  */
-fun sharedTripsOf(plan: TransitPlan) =
-    TransitPlan(plan.itineraries.filter { it.usesSharing }, earlierCursor = plan.earlierCursor, laterCursor = plan.laterCursor)
+fun sharedTripsOf(plan: TransitPlan): TransitPlan {
+    val trips = plan.itineraries.filter { it.usesSharing }
+    // (without any nobody asks how sure they are)
+    return TransitPlan(trips, earlierCursor = plan.earlierCursor, laterCursor = plan.laterCursor, chances = plan.chances.takeIf { trips.isNotEmpty() })
+}
 
 fun TransitPlan.cursor(earlier: Boolean) = if (earlier) earlierCursor else laterCursor
 

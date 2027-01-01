@@ -121,8 +121,7 @@ async function shoot(
   await page
     .waitForFunction(
       () => {
-        const map = (window as { __owmMap?: { loaded(): boolean; areTilesLoaded(): boolean } })
-          .__owmMap;
+        const map = window.__owmMap;
         return map?.loaded() && map.areTilesLoaded();
       },
       undefined,

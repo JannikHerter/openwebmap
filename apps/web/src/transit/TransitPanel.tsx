@@ -32,6 +32,9 @@ import { language, t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
+  isWalkAsQuick,
+  knownChances,
+  SURE,
   type TransitPage,
   type TransitTime,
   transitOrder,
@@ -41,6 +44,7 @@ import {
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal, SheetExpanded } from "../ui/layout.ts";
+import { loadChances } from "./chances.ts";
 import { deutschlandticketCovers, type Fare, useFares } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
@@ -411,6 +415,62 @@ function RiskyChange({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
+/** How sure the arrival is, in one line of the list: the time to rely on, or the chance to be in time. */
+function Arrival({ itinerary }: { itinerary: TransitItinerary }) {
+  const zoneAt = useZoneAt();
+  const { chances } = itinerary;
+  if (!chances) return null;
+  if ("asked" in chances) return <span className="itinerary-meta muted">{t("chancesAsked")}</span>;
+  const { sure, inTime, guessed } = chances;
+  if (inTime !== undefined) {
+    // (a percentage only from delays that were measured)
+    const text = guessed
+      ? t(inTime >= SURE ? "chancesGuessInTime" : "chancesGuessLate")
+      : t("chancesInTime", { percent: percentOf(inTime) });
+    return inTime >= SURE ? (
+      <span className="itinerary-meta">{text}</span>
+    ) : (
+      <span className="leg-alert">
+        <Icon name="warning" size={14} />
+        <span>{text}</span>
+      </span>
+    );
+  }
+  const [, end] = endsOf(itinerary, zoneAt);
+  const time = (at: number) => journeyTime([at, end[1]], end);
+  return (
+    <span className="itinerary-meta">
+      {sure
+        ? t(guessed ? "chancesGuess" : "chancesSure", { time: time(sure) })
+        : guessed
+          ? t("chancesGuessOpen")
+          : t("chancesUnsure", { time: time(chances.likely) })}
+    </span>
+  );
+}
+
+/** Nothing is ever 100 % sure. */
+const percentOf = (chance: number) => Math.min(99, Math.round(chance * 100));
+
+/** The same in the opened trip, in full. */
+function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
+  const zoneAt = useZoneAt();
+  const chances = knownChances(itinerary);
+  if (!chances) return null;
+  const [, end] = endsOf(itinerary, zoneAt);
+  const time = (at: number) => journeyTime([at, end[1]], end);
+  const { likely, sure, guessed } = chances;
+  return (
+    <p className="fare-note muted small">
+      {guessed
+        ? t("chancesGuessNote")
+        : sure
+          ? t("chancesNote", { likely: time(likely), sure: time(sure) })
+          : t("chancesUnsure", { time: time(likely) })}
+    </p>
+  );
+}
+
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 function IfMissed({
   itinerary,
@@ -536,6 +596,7 @@ function ItineraryOption({
         </span>
       ) : null}
       <WalkWarnings itinerary={itinerary} />
+      <Arrival itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
       {/* (a ride's own are with it: here only what may keep one from boarding or getting off) */}
       <NoticeLine
@@ -650,6 +711,7 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
   const zoneAt = useZoneAt();
   const { departures, index, trip } = group;
   const ride = departures.find((d) => d.index === index)?.ride;
+  const past = useSuggestionPast(departures.find((d) => d.trip.recommended)?.trip);
   if (!ride || departures.length < 2) return null;
   return (
     <>
@@ -720,7 +782,14 @@ function JourneyDepartures({ group, compact }: { group: Connection; compact?: bo
                       .map((time) => journeyTime(time, endsOf(trip, zoneAt)[0]))
                       .join(" – "),
                   })}
+                  {choice.recommended && !past ? (
+                    <>
+                      {" "}
+                      <span className="recommended">{t("recommendedConnection")}</span>
+                    </>
+                  ) : null}
                 </span>
+                <Arrival itinerary={choice} />
               </button>
             ))}
           </div>
@@ -972,6 +1041,15 @@ export function TransitOptions() {
         {t("transitRegional")}
       </label>
       {options.regionalOnly ? <p className="dialog-note">{t("transitRegionalNote")}</p> : null}
+      <label className="check-row">
+        <input
+          type="checkbox"
+          checked={options.chances}
+          onChange={(e) => dispatch({ type: "setOptions", options: { chances: e.target.checked } })}
+        />
+        {t("transitChances")}
+      </label>
+      {options.chances ? <p className="dialog-note">{t("transitChancesNote")}</p> : null}
     </>
   );
 }
@@ -1183,12 +1261,16 @@ function usePaging(theirs: boolean) {
     request.current = controller;
     setPaging({ page });
     try {
-      const loaded = await askPage(state, page, theirs, controller.signal);
+      const found = await askPage(state, page, theirs, controller.signal);
       if (controller.signal.aborted) return;
-      if (loaded) dispatch(loaded);
+      if (found) {
+        dispatch(found.loaded);
+        // (not with this request's signal: another page may be loaded meanwhile)
+        void loadChances(found, dispatch);
+      }
       // An empty or overlapping page may still advance its cursor.
       const known = new Set(state.itineraries.map((it) => it.id));
-      const empty = loaded?.itineraries.every((it) => known.has(it.id));
+      const empty = found?.loaded.itineraries.every((it) => known.has(it.id));
       setPaging(empty ? { page, message: "transitPageEmpty" } : undefined);
     } catch (err) {
       if (!controller.signal.aborted) setPaging({ page, message: pageFailure(err) });
@@ -1273,6 +1355,12 @@ function usePastStart(start: number | undefined) {
   return useSyncExternalStore(watch, () => until !== undefined && Date.now() >= until);
 }
 
+/** Whether the suggested trip has started without them, for who wants to leave now. */
+function useSuggestionPast(suggested: TransitItinerary | undefined) {
+  const { rentals, transitTime } = useAppState();
+  return usePastStart(rentals || transitTime.time !== undefined ? undefined : suggested?.start);
+}
+
 /** One list of connections, with those before and after them a tap away. */
 function Connections({
   groups,
@@ -1294,16 +1382,13 @@ function Connections({
   /** The list with shared vehicles, below the others. */
   theirs?: boolean;
 }) {
-  const { rentals, transitTime, routeStatus } = useAppState();
+  const { rentals, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
   const { paging, load, cursors: pages } = usePaging(theirs);
   const { refresh, locating } = useRefreshRoute();
-  const suggested =
-    rentals || transitTime.time !== undefined
-      ? undefined
-      : groups.find(({ trip }) => trip.recommended);
-  const past = usePastStart(suggested?.trip.start) ? suggested : undefined;
+  const suggested = groups.find(({ trip }) => trip.recommended);
+  const past = useSuggestionPast(suggested?.trip) ? suggested : undefined;
   const cursors = rentals ? undefined : pages;
   // Then every day's connections get its date. (Not for what the other list has: these stay put.)
   const showDates = groups.some(isOtherDay);
@@ -1588,6 +1673,15 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
   // (of the first list: what comes later with shared vehicles doesn't take the note away)
   const modesMissing =
     !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
+  // (of the first list too, right above its button for earlier ones)
+  const first = others.map(([, it]) => it);
+  const inTime = first.flatMap((it) => knownChances(it)?.inTime ?? []);
+  const noneInTime =
+    state.transitCursors?.earlier !== undefined &&
+    !first.some((it) => it.chances && !knownChances(it)) &&
+    inTime.length > 0 &&
+    Math.max(...inTime) < SURE &&
+    !isWalkAsQuick(first);
   const list = { current, fareOf, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
   const fare = selected && fareOf(selected);
   // Below the list the trip is in: a list that comes later is under them.
@@ -1607,6 +1701,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           </div>
           {current ? <JourneyDepartures group={current} compact /> : null}
         </div>
+        <ArrivalNote itinerary={selected} />
         {fare ? (
           <p className="fare-note muted small">
             <strong>{fareLabel(fare)}</strong> · {fareNote(fare)}
@@ -1632,6 +1727,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           {modesMissing ? (
             <p role="status">{t(sharing ? "transitModesUnshared" : "transitModesUnavailable")}</p>
           ) : null}
+          {noneInTime ? <p role="status">{t("chancesNoneInTime")}</p> : null}
           <Connections {...list} groups={lists[0]} />
           {theirs ? null : details}
         </>
