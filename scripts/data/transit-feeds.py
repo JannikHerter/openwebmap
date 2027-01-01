@@ -843,9 +843,13 @@ def follows(feed, st, day):
     return (full - thin).days <= 3
 
 
+LOST = re.compile(r"file: lost \d+ trips .*? until (\d{4}-\d\d-\d\d)")
+
+
 def lost(st):
-    """Whether the feed's older file is used because its new one has lost days."""
-    return st.get("error", "").startswith("file: lost ")
+    """What is said of a feed whose older file is used because its new one has lost days (here, or on our
+    server, which hands the older one on), or None."""
+    return next((said for said in (st.get("error", ""), *st.get("notes", [])) if LOST.match(said)), None)
 
 
 def halved(was, now):
@@ -855,11 +859,15 @@ def halved(was, now):
 
 def lost_days(new, old, day):
     """The days on which a new file (its check's result) has hardly any of the old one's trips, if they are
-    LOST_DAYS or more. Only those before a day with at least half of them: a file that (nearly) ends earlier isn't
+    LOST_DAYS or more. Only those before a day that has them again: a file that (nearly) ends earlier isn't
     wrong, its publisher renews it earlier (some have a few trips for a year, and the city's for some weeks)."""
-    days = [day + dt.timedelta(days=i) for i in range(HORIZON)]
-    good = max((d for d in days if trips_on(old, d) >= 20 and trips_on(new, d) >= trips_on(old, d) / 2), default=day)
-    gone = [d for d in days[:COMPARE_DAYS] if d < good and trips_on(old, d) >= 20 and trips_on(new, d) < trips_on(old, d) / 10]
+    gone = [d for d in (day + dt.timedelta(days=i) for i in range(COMPARE_DAYS))
+            if trips_on(old, d) >= 20 and trips_on(new, d) < trips_on(old, d) / 10]
+    # (at least half of that day's, and more than such a rest)
+    rest = max((trips_on(old, d) for d in gone), default=0) / 10
+    again = max((d for d in (day + dt.timedelta(days=i) for i in range(HORIZON))
+                 if trips_on(old, d) >= 20 and trips_on(new, d) >= max(rest, trips_on(old, d) / 2)), default=day)
+    gone = [d for d in gone if d < again]
     return gone if len(gone) >= LOST_DAYS else []
 
 
@@ -882,8 +890,8 @@ def refuse(new, old, day, since=None):
     gone = lost_days(new, old, day)
     if gone and day < until:
         fewer = sum(trips_on(old, d) - trips_on(new, d) for d in gone)
-        return (f"lost {fewer} trips on {len(gone)} of the next {COMPARE_DAYS} days: {', '.join(d.isoformat() for d in gone)}. "
-                f"The older file is used until {until} at the latest")
+        return (f"lost {fewer} trips on {len(gone)} of the next {COMPARE_DAYS} days, the older file is used until {until} at the latest: "
+                + ", ".join(d.isoformat() for d in gone))
     return None
 
 
@@ -1260,6 +1268,8 @@ def put(part, path, old, good, new, said):
     if os.path.exists(path) and (old.get("imported") or not old):
         os.replace(path, path + ".prev")
         new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", "unjoined", *noted(good))}
+        if "lost" in old:  # (if the new one breaks the import: it has waited)
+            new["prev"]["lost"] = old["lost"]
     elif "prev" in old:
         new["prev"] = old["prev"]
     os.replace(part, path)
@@ -1321,6 +1331,9 @@ def fetch_from(address, feed, old, seconds, checks):
             now = min(now, confirmed[0])
         if served:  # (what our server saw when it made the file: Romania's converter)
             notes = {"notes": handed_on(headers)}
+            # (its new file waits there: when it comes, it doesn't wait here again)
+            if waits := lost(notes):
+                notes["lost"] = (dt.date.fromisoformat(LOST.match(waits)[1]) - dt.timedelta(days=LOST_WAIT_DAYS)).isoformat()
         if notes:
             missing = [note for note in notes["notes"] if note.startswith("left out ")]
             if missing and os.path.exists(part) and os.path.getsize(part):
@@ -1331,6 +1344,8 @@ def fetch_from(address, feed, old, seconds, checks):
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
         good = {k: v for k, v in old.items() if k not in ("error", "next", "away", "lost")}
+        if "notes" in good:  # (our server's word, and the publisher may have been asked now)
+            good["notes"] = [note for note in good["notes"] if not LOST.match(note)]
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {status} without a file")
@@ -1355,6 +1370,13 @@ def fetch_from(address, feed, old, seconds, checks):
         else:
             not_again(old.get("broken"), digest)
             stats = checked(part, checks)
+            # (a file that stays the same for months was counted then, and only HORIZON days from there)
+            if "trips" in before and "single" not in old and os.path.exists(path) \
+                    and (today() - dt.date.fromisoformat(before["from"])).days > HORIZON - 3 * COMPARE_DAYS:
+                try:
+                    before = {**before, **checked(path, checks)}
+                except Refused:  # (none of its days is left, for one)
+                    pass
             since = dt.date.fromisoformat(old["lost"]) if "lost" in old else None
             why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today(), since)
             if why:
@@ -1516,7 +1538,7 @@ def serve():
     state = load_state()
     for f in feeds:
         fid, st, how = f["id"], state.get(f["id"], {}), PASSED_ON[f["licence"]]
-        seen = [*([st["error"]] if lost(st) else []), *st.get("notes", [])]
+        seen = [*filter(None, [lost(st)]), *st.get("notes", [])]
         src, part = zip_of(fid), os.path.join(public, f"{fid}.part")
         if not os.path.exists(src) or "sha256" not in st:
             continue
@@ -1549,7 +1571,7 @@ def serve():
                 "fileOf": st["date"], "confirmed": st["checked"],
                 # (the import's report names them: nobody reads this server's log)
                 # (short: they go into a header. A company that is missing first: the import keeps its older file then)
-                **({"notes": [n[:150] for n in sorted(seen, key=lambda n: not n.startswith("left out "))[:5]]}
+                **({"notes": [n[:300 if LOST.match(n) else 150] for n in sorted(seen, key=lambda n: not n.startswith("left out "))[:5]]}
                    if seen else {}),
             }
             # (after each feed: one that takes all the time or memory doesn't stop the others')

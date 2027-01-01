@@ -597,8 +597,8 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     // as many trips as before on the other days: its busiest day is no reason
     files["/a.zip"] = { body: week(0, 60, 40) };
     const why =
-      "file: lost 1000 trips on 10 of the next 14 days: 2026-12-24, 2026-12-25, 2026-12-28, 2026-12-29, 2026-12-30, 2026-12-31, " +
-      "2027-01-01, 2027-01-04, 2027-01-05, 2027-01-06. The older file is used until 2026-12-31 at the latest";
+      "file: lost 1000 trips on 10 of the next 14 days, the older file is used until 2026-12-31 at the latest: 2026-12-24, 2026-12-25, " +
+      "2026-12-28, 2026-12-29, 2026-12-30, 2026-12-31, 2027-01-01, 2027-01-04, 2027-01-05, 2027-01-06";
     expect((await on("2026-12-24")).out).toContain(`a: FAILED: ${why}`);
     expect(readFileSync(zipPath("a")).equals(good)).toBe(true);
     const report = (env = {}) => run(["report"], { OWM_TODAY: "2026-12-24", ...env });
@@ -613,8 +613,10 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     expect((await on("2026-12-28")).out).toContain("is used until 2026-12-31 at the latest");
     delete files["/a.zip"];
     expect((await on("2026-12-29")).out).toContain("a: FAILED: download");
+    files["/a.zip"] = { body: week(8, 60, 41) };
+    expect((await on("2026-12-30")).out).toContain("is used until 2026-12-31 at the latest");
     files["/a.zip"] = { body: week(10, 60, 42) };
-    expect((await on("2026-12-29")).out).toContain("a: new,"); // (a tenth is left)
+    expect((await on("2026-12-30")).out).toContain("a: new,"); // (a tenth is left)
     expect(state().a.lost).toBeUndefined();
 
     // the other feed's publisher means it
@@ -623,7 +625,22 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     expect((await on("2027-01-05")).out).toContain("b: FAILED: file: lost");
     expect((await on("2027-01-06")).out).toContain("b: new,");
     expect(state().b.lost).toBeUndefined();
-    expect(state().b.prev.lost).toBeUndefined();
+    // it breaks the import: the next one like it has waited already
+    await run(["broken", "b", "why"], { OWM_TODAY: "2027-01-06" });
+    expect(state().b.last_day).toBe("2027-03-01");
+    expect((await on("2027-01-07")).out).toContain("still the file that broke the import");
+    files["/b.zip"] = { body: week(1, 60, 40) };
+    expect((await on("2027-01-07")).out).toContain("b: new,");
+  });
+
+  it("counts an older file again that has stayed the same for months", async () => {
+    list({ id: "a" });
+    files["/a.zip"] = { body: week(100, 60, 40, { to: "20271201" }) };
+    await run(["download"]);
+    // (115 of its 120 counted days are over)
+    files["/a.zip"] = { body: week(0, 60, 40, { to: "20271201" }) };
+    const { out } = await run(["download"], { OWM_TODAY: "2027-04-17" });
+    expect(out).toContain("a: FAILED: file: lost 1000 trips on 10 of the next 14 days");
   });
 
   it("begins the week anew once the publisher had the older file again", async () => {
@@ -648,9 +665,9 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
       },
     });
     const good = week(100, 60, 40, { rest: 4 });
-    const takes = async (body: Buffer, env = {}) => {
+    const takes = async (body: Buffer, env = {}, older = good) => {
       rmSync(feedDir(), { recursive: true, force: true });
-      files["/a.zip"] = { body: good };
+      files["/a.zip"] = { body: older };
       await run(["download"]);
       files["/a.zip"] = { body };
       const { out } = await run(["download"], env);
@@ -666,6 +683,9 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
     expect(await takes(three, { FORCE: "1" })).toBe(true);
     // most of it only until the 27th, a few trips for a year
     expect(await takes(week(100, 60, 40, { to: "20261227", rest: 4 }))).toBe(true);
+    // also when those few are enough trips to be compared
+    const main = (to: string) => week(300, 300, 300, { to, rest: 25 });
+    expect(await takes(main("20261227"), {}, main("20270301"))).toBe(true);
     // a longer gap than the two weeks that are compared
     const gap = Array.from({ length: 20 }, (_, i) =>
       new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10).replaceAll("-", ""),
@@ -1343,19 +1363,45 @@ describe("transit-feeds.py serve", { timeout: 60_000 }, () => {
     expect(entry("b").made).not.toBe(made);
   });
 
-  it("says with the older file it hands on that the new one has lost days", async () => {
-    list({ id: "a", ...whole });
-    files["/a.zip"] = { body: week(100, 60, 40) };
-    await run(["serve"]);
+  it("says with the older file it hands on that the new one has lost days, which then waits only here", async () => {
+    // (a small feed that isn't watched)
+    const feeds = [
+      { id: "a", ...whole },
+      { id: "b", ...whole },
+    ];
+    const [good, bad] = [week(100, 60, 40), week(0, 60, 40)];
+    const env = { TRANSIT_SERVED_FROM: `${host}/served` };
+    const url = `${host}/a.zip`;
+    /** A day on our server, and then the import's download of what it hands on. */
+    const day = async (body: Buffer, OWM_TODAY: string) => {
+      list(...feeds);
+      files["/a.zip"] = files["/b.zip"] = { body };
+      await run(["serve"], { OWM_TODAY });
+      const { notes, sha256 } = entry("a");
+      files["/served/a.zip"] = { body: file("a"), etag: `"${sha256}"`, source: url, notes };
+      // (the publisher doesn't answer the import)
+      files["/a.zip"] = { body: Buffer.from(""), status: 403 };
+      return (await run(["download", "a"], { ...env, OWM_TODAY })).out;
+    };
+    expect(await day(good, "2026-12-23")).toContain("a: new,");
     expect(entry("a").notes).toBeUndefined();
-    files["/a.zip"] = { body: week(0, 60, 40) };
-    await run(["serve"]);
-    expect(file("a")).toEqual(week(100, 60, 40));
+    expect(await day(bad, "2026-12-24")).toContain("a: not modified");
+    expect(file("a")).toEqual(good);
     expect(entry("a").notes).toEqual([
-      expect.stringMatching(/^file: lost 1000 trips on 10 of .*-12-23/),
+      expect.stringMatching(/^file: lost 1000 trips on 10 of .* until 2026-12-31 .* 2027-01-06$/),
     ]);
-    files["/a.zip"] = { body: week(100, 60, 40) };
-    await run(["serve"]);
+    const report = await run(["report"], { OWM_TODAY: "2026-12-24" });
+    expect(report.code).toBe(1);
+    expect(report.out).toMatch(/\*\*Look at:\*\* a /);
+    expect(report.out).toContain(entry("a").notes[0]);
+    // the import missed some days: the week is our server's
+    expect(await day(bad, "2026-12-30")).toContain("a: not modified");
+    delete files["/served/a.zip"];
+    await run(["download", "a"], { ...env, OWM_TODAY: "2026-12-30" });
+    expect(state().a.lost).toBe("2026-12-24");
+    expect(await day(bad, "2026-12-31")).toContain("a: new,");
+    expect(state().a).not.toHaveProperty("lost");
+    expect(state().a.notes).toEqual([]);
     expect(entry("a").notes).toBeUndefined();
   });
 

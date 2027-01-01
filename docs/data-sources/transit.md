@@ -168,7 +168,7 @@ file's trips (of 20 or more), and later days have them again. On 1 January 2027 
 working day, 76,455 fewer in two weeks for the one, and as many as before on Sundays, so its busiest day looked right.
 Such a file can be meant (school holidays, a network that closes), so the older one is used for seven days at most, counted from
 the first refused file, and never longer than it lasts itself. The report names the feed, the days and how many trips are missing, and
-calls for a look whatever the feed's size. A file that only ends earlier doesn't wait, nor one that lost one or two days.
+calls for a look whatever the feed's size. For a file that our own server hands on, the week is the one on our server. A file that only ends earlier doesn't wait, nor one that lost one or two days.
 The limits come from the imports of 25 December to 1 January: of 2,418 pairs of an older and a newer file only Kraków's
 were caught, also when each of the next 100 days was taken for the day of the import.
 
