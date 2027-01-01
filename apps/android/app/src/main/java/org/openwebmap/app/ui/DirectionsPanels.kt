@@ -1208,7 +1208,7 @@ private fun ModeTabs(prefs: Prefs, ui: UiState, strings: AppStrings, onMode: (Tr
         if (comparing && time.missed.any { it == 0 || stops.getOrNull(it) != null }) return partWay
         return formatDuration(time.seconds, strings)
     }
-    // Reserve the line as soon as the comparison starts. Keep pending times out of TalkBack.
+    // Reserve both lines while estimates load so a wrapped time doesn't move the tabs. Keep pending times out of TalkBack.
     val pending = if (comparing) "" else null
     // the brand's green, as everything chosen in the app (routes, chips, switches)
     val colors = SegmentedButtonDefaults.colors(
@@ -1260,7 +1260,7 @@ internal fun ModeLabel(icon: Int, name: String, chosen: Boolean, time: String?) 
             // four names don't fit a phone's width: the icons tell the others apart
             if (chosen) Text(name, Modifier.padding(start = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+        if (time != null) Text(time, style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, minLines = 2)
     }
 }
 

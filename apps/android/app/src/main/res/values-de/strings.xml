@@ -693,7 +693,7 @@
     <string name="sacPartT3">T3 oder schwerer</string>
     <string name="hardestPath">Schwierigster Weg: %1$s</string>
     <string name="noGradedPaths">Keine bewerteten Bergwege</string>
-    <string name="modePartWay">Teilroute</string>
+    <string name="modePartWay">Nur teils</string>
     <string name="routeEndsShort">Die Route endet mit %1$s Abstand zum Ziel.</string>
     <string name="routeStartsFar">Die Route beginnt %1$s von deinem Start entfernt.</string>
     <string name="routeMissesStop">Die Route kommt nur bis %1$s an Zwischenziel %2$d heran.</string>

@@ -4718,12 +4718,14 @@ open class AppFlowTest : AppTest() {
         val http = fakeHttp()
         http.routesHeld = routes
         http.bikeEstimateHeld = bike
-        app.container.settings.update { it.copy(transit = true) }
+        http.routeFixture = "route/zuerich-bregenz.json"
         try {
-            launch()
+            val trip = "https://openwebmap.org/?dir=8.5402,47.3782;9.7394332,47.5020688&mode=transit"
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse(trip)).setClass(app, MainActivity::class.java))
             val vm = vm()
-            scenario!!.onActivity { vm.directionsTo(Place("test", "Rudolfplatz", TRAM_STOP)) }
             waitForTag("itinerary-0")
+            // The drive takes 1 h 37 min, two lines in the side panel.
+            resizeMap(600, 960)
             val carTab = scrollToInSheet("mode-CAR")
             val bikeTab = compose.onNodeWithTag("mode-BIKE")
             fun bounds() = listOf(carTab, bikeTab).map { it.assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
