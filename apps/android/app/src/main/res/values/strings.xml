@@ -1049,8 +1049,8 @@
     <string name="importHint">From Google Maps, choose “Saved” and “Maps (your places)” at takeout.google.com, then pick the ZIP file here. Files from other apps work too: KML, KMZ, GPX, GeoJSON, or CSV with coordinates.</string>
     <string name="importReading">Reading the file…</string>
     <plurals name="importReady">
-        <item quantity="one">%d place ready</item>
-        <item quantity="other">%d places ready</item>
+        <item quantity="one">%d entry with coordinates</item>
+        <item quantity="other">%d entries with coordinates</item>
     </plurals>
     <plurals name="importRough">
         <item quantity="one">%d place only roughly known</item>
@@ -1084,6 +1084,7 @@
         <item quantity="one">%d place imported.</item>
         <item quantity="other">%d places imported.</item>
     </plurals>
+    <string name="importAlreadySaved">All selected places are already saved.</string>
     <string name="importNone">No new places found in this file.</string>
     <string name="importFull">Your saved places are full (%1$s at most): %2$s imported, %3$s didn\'t fit.</string>
     <string name="transferTitle">Places from another device</string>

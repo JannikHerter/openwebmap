@@ -1034,8 +1034,8 @@
     <string name="importHint">Uit Google Maps: kies op takeout.google.com ‘Opgeslagen’ en ‘Maps (je plaatsen)’ en open het ZIP-bestand hier. Bestanden van andere apps werken ook: KML, KMZ, GPX, GeoJSON of CSV met coördinaten.</string>
     <string name="importReading">Bestand wordt gelezen…</string>
     <plurals name="importReady">
-        <item quantity="one">%d plaats klaar</item>
-        <item quantity="other">%d plaatsen klaar</item>
+        <item quantity="one">%d vermelding met coördinaten</item>
+        <item quantity="other">%d vermeldingen met coördinaten</item>
     </plurals>
     <plurals name="importRough">
         <item quantity="one">%d plaats alleen ongeveer bekend</item>
@@ -1069,6 +1069,7 @@
         <item quantity="one">%d plaats geïmporteerd.</item>
         <item quantity="other">%d plaatsen geïmporteerd.</item>
     </plurals>
+    <string name="importAlreadySaved">Alle geselecteerde plaatsen zijn al opgeslagen.</string>
     <string name="importNone">Geen nieuwe plaatsen gevonden in dit bestand.</string>
     <string name="importFull">Je bewaarde plaatsen zijn vol (maximaal %1$s): %2$s geïmporteerd, %3$s pasten niet meer.</string>
     <string name="transferTitle">Plekken van een ander apparaat</string>

@@ -1034,8 +1034,8 @@
     <string name="importHint">Aus Google Maps: Wählen Sie auf takeout.google.com „Gespeichert“ und „Maps (Meine Orte)“ und öffnen Sie die ZIP-Datei hier. Auch Dateien anderer Apps gehen: KML, KMZ, GPX, GeoJSON oder CSV mit Koordinaten.</string>
     <string name="importReading">Datei wird gelesen …</string>
     <plurals name="importReady">
-        <item quantity="one">%d Ort bereit</item>
-        <item quantity="other">%d Orte bereit</item>
+        <item quantity="one">%d Eintrag mit Koordinaten</item>
+        <item quantity="other">%d Einträge mit Koordinaten</item>
     </plurals>
     <plurals name="importRough">
         <item quantity="one">%d Ort nur ungefähr bekannt</item>
@@ -1069,6 +1069,7 @@
         <item quantity="one">%d Ort importiert.</item>
         <item quantity="other">%d Orte importiert.</item>
     </plurals>
+    <string name="importAlreadySaved">Alle ausgewählten Orte sind bereits gespeichert.</string>
     <string name="importNone">In dieser Datei wurden keine neuen Orte gefunden.</string>
     <string name="importFull">Ihre gespeicherten Orte sind voll (höchstens %1$s): %2$s importiert, %3$s passten nicht mehr.</string>
     <string name="transferTitle">Orte von einem anderen Gerät</string>

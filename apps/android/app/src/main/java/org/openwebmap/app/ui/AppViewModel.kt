@@ -3455,8 +3455,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What saving the review would save. Not on the main thread: that can be thousands of places. */
     suspend fun importChoice(review: ImportReview, saved: List<SavedPlace>, roughAddress: String): ImportChoice = withContext(c.compute) {
-        val chosen = review.chosen(saved, roughAddress)
-        ImportChoice(review, saved, chosen, mergePlaces(saved, chosen).skipped)
+        ImportChoice(review, saved, roughAddress)
     }
 
     fun closeImport() {

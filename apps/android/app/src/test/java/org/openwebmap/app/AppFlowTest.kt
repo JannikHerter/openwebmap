@@ -3661,7 +3661,7 @@ open class AppFlowTest : AppTest() {
         fun pick() {
             pickDocument("importPlaces", "takeout.zip")
             waitForTag("importDialog")
-            waitForText(app.resources.getQuantityString(R.plurals.importSave, 2, 2))
+            waitForText(app.resources.getQuantityString(R.plurals.importSave, 1, 1))
             assertTrue(app.container.places.places.value.saved.isEmpty())
         }
         pick()
@@ -3674,6 +3674,10 @@ open class AppFlowTest : AppTest() {
         assertEquals("Café", saved.place.name)
         assertEquals("Ausflüge", saved.list)
         assertEquals(LngLat(7.0, 50.0), saved.place.lngLat)
+
+        pickDocument("importPlaces", "takeout.zip")
+        waitForText(app.getString(R.string.importAlreadySaved))
+        compose.onNodeWithTag("importSave").assertIsNotEnabled()
     }
 
     @Test

@@ -1034,9 +1034,9 @@
     <string name="importHint">Depuis Google Maps : sur takeout.google.com, choisissez « Enregistré » et « Maps (vos adresses) », puis ouvrez le fichier ZIP ici. Les fichiers d’autres applications fonctionnent aussi : KML, KMZ, GPX, GeoJSON ou CSV avec coordonnées.</string>
     <string name="importReading">Lecture du fichier…</string>
     <plurals name="importReady">
-        <item quantity="one">%d lieu prêt</item>
-        <item quantity="many">%d lieux prêts</item>
-        <item quantity="other">%d lieux prêts</item>
+        <item quantity="one">%d entrée avec coordonnées</item>
+        <item quantity="many">%d entrées avec coordonnées</item>
+        <item quantity="other">%d entrées avec coordonnées</item>
     </plurals>
     <plurals name="importRough">
         <item quantity="one">%d lieu connu seulement à peu près</item>
@@ -1075,6 +1075,7 @@
         <item quantity="many">%d lieux importés.</item>
         <item quantity="other">%d lieux importés.</item>
     </plurals>
+    <string name="importAlreadySaved">Tous les lieux sélectionnés sont déjà enregistrés.</string>
     <string name="importNone">Aucun nouveau lieu trouvé dans ce fichier.</string>
     <string name="importFull">Vos lieux enregistrés sont pleins (%1$s au maximum) : %2$s importés, %3$s n\'ont plus de place.</string>
     <string name="transferTitle">Lieux d\'un autre appareil</string>
