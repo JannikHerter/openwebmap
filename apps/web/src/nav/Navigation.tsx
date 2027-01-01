@@ -1010,23 +1010,25 @@ function Drive({
 
   const next = progress?.next;
   const zoneAt = useZoneAt();
+  const estimating = !arrived && progress !== undefined;
   // on the clock of the destination: a drive to Finland arrives on Finnish time
   // with the stays at the stops ahead
-  const times = progress
+  const times = estimating
     ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, guide.reached(), Date.now())
     : [];
   const etaMs = times.at(-1)?.arrive ?? 0;
   // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
   // While rerouting the waypoints may already be shorter than the route we still show.
-  const chargingMin = charging
-    ? waypoints
-        .slice(1 - times.length, -1)
-        .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
-    : 0;
-  const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
-  const etaTime = progress ? formatTime(etaMs, etaZone) : "";
+  const chargingMin =
+    estimating && charging
+      ? waypoints
+          .slice(1 - times.length, -1)
+          .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
+      : 0;
+  const etaZone = estimating && destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
+  const etaTime = estimating ? formatTime(etaMs, etaZone) : "";
   const eta =
-    progress && etaZone && isElsewhere(etaMs, etaZone) ? (
+    etaZone && isElsewhere(etaMs, etaZone) ? (
       <>
         {etaTime} <small>{t("localTimeLabel")}</small>
       </>
@@ -1298,7 +1300,7 @@ function Drive({
       ) : null}
 
       <div className="nav-footer">
-        {arrived && endsShort ? null : progress ? (
+        {arrived ? null : progress ? (
           <div className="nav-eta">
             <strong>{eta}</strong>
             <span>
