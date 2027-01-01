@@ -451,11 +451,38 @@ open class NavigationSessionTest {
         assertEquals("9 Std. 20 Min.", formatDuration(state.remainingS, german))
         for (i in 1..6) {
             session.onFix(fix(shape[i]))
-            session.onFix(fix(shape[i]))
+            session.onFix(fix(onRoute(line[i] + 100, drive)))
             assertEquals(minutes.drop(i).sum() * 60.0, state.remainingS - state.progress!!.remainingS, 0.01)
         }
         session.start(drive, points, RouteOptions())
         assertEquals(drive.timeS, state.remainingS, 0.01)
+    }
+
+    @Test
+    fun `a reached charger stays in the forecast until the break ends or the car leaves`() = navTest {
+        val charger = start.copy(name = "Charger", lngLat = onRoute(1_500.0), plannedChargingMinutes = 10)
+        session.start(route, listOf(start, charger, goal), RouteOptions(evRangeKm = 4))
+        fun checkCharge(seconds: Int) {
+            val driving = state.progress!!.remainingS
+            assertEquals(driving + seconds, state.remainingAt(now()), 0.01)
+            assertEquals(driving + seconds, (state.arrivesAt(now()) - now()) / 1000.0, 0.01)
+        }
+        session.onFix(fix(onRoute(1_470.0)))
+        assertEquals(0, state.stopsAhead)
+        checkCharge(600)
+        advance(5_000)
+        val parked = fix(charger.lngLat).copy(speedMps = 0.0)
+        session.onFix(parked)
+        checkCharge(600)
+        advance(300_000)
+        checkCharge(300) // no new fix while parked
+        session.onFix(parked)
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        assertTrue(session.addStop(start.copy(name = "Shop", lngLat = onRoute(5_000.0))))
+        checkCharge(300)
+        advance(301_000)
+        session.onFix(parked.copy(accuracyM = 100.0))
+        checkCharge(0)
     }
 
     @Test
@@ -476,7 +503,9 @@ open class NavigationSessionTest {
         session.onFix(fix(onRoute(3_000.0)))
         assertEquals(300.0, state.remainingS - state.progress!!.remainingS, 0.01)
         session.onFix(fix(onRoute(5_000.0)))
-        session.onFix(fix(onRoute(4_900.0)))
+        assertEquals(300.0, state.remainingS - state.progress!!.remainingS, 0.01)
+        session.onFix(fix(onRoute(5_100.0)))
+        session.onFix(fix(onRoute(5_000.0)))
         assertEquals(state.progress!!.remainingS, state.remainingS, 0.01)
     }
 
