@@ -1932,14 +1932,15 @@ mod tests {
         for (q, i) in &asks {
             let has = |answer: &str| found(answer).contains(&(90_000 + *i as u64));
             assert!(has(&server::handle_search(&e, q.split_once('?').unwrap().1).unwrap()), "{q}");
-            let (answer, _) = ask(more, q);
+            let (answer, (.., work)) = ask(more, q);
             assert!(has(&answer) && !has(&ask(few, q).0), "{q}");
             // whatever arrives first, and if all is there
             for slow in [None, Some(false), Some(true)] {
                 let mut host = Host::open(file.clone(), 1 << 24, more).unwrap();
                 host.slow = slow;
                 for _ in 0..2 {
-                    assert_eq!(host.round(std::slice::from_ref(q)).unwrap().0[0].1, answer, "{q} {slow:?}");
+                    let (answers, t) = host.round(std::slice::from_ref(q)).unwrap();
+                    assert_eq!((&answers[0].1, t.work), (&answer, work), "{q} {slow:?}");
                 }
             }
         }
