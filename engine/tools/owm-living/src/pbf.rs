@@ -72,7 +72,8 @@ pub fn read(path: &Path, wanted: &[Kind], mut each: impl FnMut(Object)) -> io::R
 }
 
 /// The same for several files as if they were one: an object that more than one of them has comes once, in its newest
-/// version. The sequence is theirs if they all have the same, or else unknown.
+/// version. The sequence of several files is unknown, 0: Geofabrik counts each extract's changes by itself, so two with the
+/// same number have nothing to do with each other.
 pub fn read_all(files: &[&Path], wanted: &[Kind], each: impl FnMut(Object)) -> io::Result<Header> {
     match files {
         [one] => read(one, wanted, each),
@@ -93,14 +94,14 @@ fn together(
             let reader = threads.spawn(move || {
                 let mut some = Vec::new();
                 // (nobody takes them any more only if the other side has panicked)
-                let header = read(i, &mut |o| {
+                read(i, &mut |o| {
                     some.push(o);
                     if some.len() == 1000 {
                         send.send(std::mem::take(&mut some)).ok();
                     }
                 })?;
                 send.send(some).ok();
-                Ok(header)
+                io::Result::Ok(())
             });
             (objects.into_iter().flatten().peekable(), reader)
         };
@@ -111,9 +112,10 @@ fn together(
             each(same.reduce(|a, b| if b.version() > a.version() { b } else { a }).unwrap());
         }
         // (a file that broke off has only ended early up to here)
-        let headers = readers.into_iter().map(|r| r.join().unwrap()).collect::<io::Result<Vec<_>>>()?;
-        let sequence = headers.first().map_or(0, |h| h.sequence);
-        Ok(Header { sequence: if headers.iter().all(|h| h.sequence == sequence) { sequence } else { 0 } })
+        for reader in readers {
+            reader.join().unwrap()?;
+        }
+        Ok(Header { sequence: 0 })
     })
 }
 
@@ -358,11 +360,12 @@ mod tests {
     fn several_files_are_read_as_one() {
         let node = |id, version| Object::Node(Node { id, version, pos: Pos { lon: version as i32, lat: 0 }, tags: Tags::default() });
         let way = |id, version| Object::Way(Way { id, version, tags: Tags::default(), nodes: Vec::new() });
-        let all = |files: &[(u64, Vec<Object>)], broken: Option<usize>| {
+        let all = |files: &[Vec<Object>], broken: Option<usize>| {
             let mut out = Vec::new();
             let read = |i: usize, each: &mut dyn FnMut(Object)| {
-                files[i].1.iter().cloned().for_each(each);
-                if broken == Some(i) { Err(super::broken("this one")) } else { Ok(Header { sequence: files[i].0 }) }
+                files[i].iter().cloned().for_each(each);
+                // (the same number by chance)
+                if broken == Some(i) { Err(super::broken("this one")) } else { Ok(Header { sequence: 8 }) }
             };
             together(files.len(), read, |o| out.push(o)).map(|header| (header.sequence, out))
         };
@@ -372,14 +375,12 @@ mod tests {
         let mut expected = many.clone();
         expected[7] = node(7, 3);
         expected.splice(10_000.., [node(20_000, 1), way(1, 4), way(2, 1)]);
-        let files = [(8, few), (8, many), (8, Vec::new())];
+        let files = [few, many, Vec::new()];
         let (sequence, out) = all(&files, None).unwrap();
         assert!(out == expected);
-        assert_eq!(sequence, 8);
+        assert_eq!(sequence, 0);
         for i in 0..3 {
             assert!(all(&files, Some(i)).is_err());
         }
-        let [a, b, _] = files;
-        assert_eq!(all(&[a, (9, b.1)], None).unwrap().0, 0);
     }
 }

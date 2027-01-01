@@ -166,8 +166,9 @@ it("takes the overseas areas with the region, but not with a file of its own", a
   expect(overseas()).toEqual(files.map((f) => `/overseas/${f}`));
   expect(asked()).toContain(`${dir}:/overseas:ro`);
 
-  await run([], { OWM_COUNTRIES: "nl", RECORDS_OVERSEAS: "none" });
+  const none = { OWM_COUNTRIES: "nl", RECORDS_OVERSEAS: "none" };
+  expect(await run([], none)).toMatchObject({ code: 0 });
   expect(overseas()).toEqual([]);
-  await run([], { OWM_COUNTRIES: "de" });
+  expect(await run([], { OWM_COUNTRIES: "de" })).toMatchObject({ code: 0 });
   expect(overseas()).toEqual([]);
 });

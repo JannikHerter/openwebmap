@@ -196,6 +196,7 @@ download_overseas() {
       continue
     fi
     download_extract "$extract" "$file.all"
+    rm -f "$file.boxes" # (until all are cut)
     i=0
     for box in "${boxes[@]}"; do
       i=$((i + 1))

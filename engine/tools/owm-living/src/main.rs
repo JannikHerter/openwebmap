@@ -44,9 +44,11 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
         ["build", pbf, dir] => run_build(&[pbf], dir, MEMORY),
-        ["build", pbf, dir, mb, ref more @ ..] => {
-            run_build(&[&[pbf], more].concat(), dir, mb.parse().unwrap_or(512).max(16) << 20)
-        }
+        ["build", pbf, dir, mb, ref more @ ..] => match mb.parse::<usize>() {
+            Ok(mb) => run_build(&[&[pbf], more].concat(), dir, mb.max(16) << 20),
+            // (a file there would be left out)
+            Err(_) => Err(io::Error::new(io::ErrorKind::InvalidInput, format!("not a number of MB: {mb}"))),
+        },
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
         ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
