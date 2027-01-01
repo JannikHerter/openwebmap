@@ -582,7 +582,8 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
   x64: the server is x64, and Android's build tools have no arm64 version for Linux.
 - **`images`** waits for no other job on a pull request, and builds only the images whose
-  inputs it changes (what their Dockerfile copies, read from it). On main `publish-images`
+  inputs it changes (what their Dockerfile copies, read from it), and the one for the search's own records, which is
+  built where it runs and never pushed. On main `publish-images`
   builds, checks and pushes all of them after `check` and `geocoder` passed. Both reuse the
   layers main's last run left in the registry (`<service>:buildcache`,
   `scripts/ci/build-images.sh`), so unchanged steps, compiling the geocoder's dependencies

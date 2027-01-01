@@ -34,6 +34,9 @@ IMAGES=( # service, Dockerfile, build context, what else is checked with it
   "tiles infra/tiles/Dockerfile apps/tiles"
   "gateway infra/gateway/Dockerfile . scripts/ci/smoke-gateway.sh"
 )
+# Nobody pulls this one (scripts/data/build-search-records.sh builds it where it runs): only a pull request that
+# changes something in it builds it, to see that it can be built.
+[[ ${BUILDX:-} != 1 || -n $PUSH ]] || IMAGES+=("records infra/records/Dockerfile .")
 labels=(--label "org.opencontainers.image.revision=$TAG")
 [[ -z ${SOURCE_URL:-} ]] || labels+=(--label "org.opencontainers.image.source=$SOURCE_URL")
 

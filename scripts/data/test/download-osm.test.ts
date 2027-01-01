@@ -101,6 +101,7 @@ if [[ $* == *"osmium removeid"* ]]; then
   exit
 fi
 if [[ $* == *"osmium extract"* ]]; then
+  [[ $* != *" -b \${NO_BOX:-none} "* ]] || exit 1
   while [[ $1 != -b ]]; do [[ $1 != *:/osm ]] || dir=\${1%:/osm}; shift; done
   echo "$2 of $(<"$dir/\${3#/osm/}")" >"$dir/$(basename "$9")"
   exit
@@ -323,5 +324,16 @@ describe("download.sh overseas", () => {
     get({ BOXES: "1,2,3,4;5,6,7,9" });
     expect(contents("downloads")).toBe("island.osm.pbf\naway.all\naway.all\n");
     expect(contents("osm/overseas/away-2.osm.pbf")).toBe("5,6,7,9 of away.all\n");
+  });
+
+  it("cuts all boxes again after a run that stopped between them", () => {
+    expect(run({}, "a b", "overseas").status).toBe(0);
+    const other = { BOXES: "1,2,3,5;5,6,7,9" };
+    expect(run({ ...other, NO_BOX: "5,6,7,9" }, "a b", "overseas").status).not.toBe(0);
+    // (the first box is the new one by now, the second still the old one: back to the old boxes, neither is taken for
+    // what it was)
+    expect(run({}, "a b", "overseas").status).toBe(0);
+    expect(contents("osm/overseas/away-1.osm.pbf")).toBe("1,2,3,4 of away.all\n");
+    expect(contents("osm/overseas/away-2.osm.pbf")).toBe("5,6,7,8 of away.all\n");
   });
 });

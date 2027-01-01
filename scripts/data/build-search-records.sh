@@ -60,7 +60,7 @@ elif [[ -z $(find "$views" -mtime -30 2>/dev/null) ]]; then
     exit 1
   fi
 fi
-docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" "$ROOT/engine" >/dev/null
+docker build -q -t openwebmap/records:local -f "$ROOT/infra/records/Dockerfile" "$ROOT" >/dev/null
 rm -rf "$out/store"
 start=$(date +%s)
 docker run --rm --init -e TINI_KILL_PROCESS_GROUP=1 --name "$name" --network none --cpu-shares 128 --memory "${RECORDS_MEMORY:-12g}" \

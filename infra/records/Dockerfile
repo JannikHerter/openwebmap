@@ -1,12 +1,14 @@
 # The search's records from OSM (engine/tools/owm-places and owm-living, Rust): scripts/data/build-search-records.sh runs it.
-#   docker build -f infra/records/Dockerfile engine
+#   docker build -f infra/records/Dockerfile .
 FROM rust:1-slim-bookworm AS build
 WORKDIR /src
 # keep the build from taking every core and a lot of RAM
 ENV CARGO_BUILD_JOBS=4
-COPY . .
-RUN cargo build --release --locked -p owm-living -p owm-places \
-  && cp target/release/owm-living target/release/owm-places /usr/local/bin/
+# (Cargo reads all of the workspace, and a tool in there builds on apps/tiles)
+COPY engine engine
+COPY apps/tiles apps/tiles
+RUN cargo build --release --locked --manifest-path engine/Cargo.toml -p owm-living -p owm-places \
+  && cp engine/target/release/owm-living engine/target/release/owm-places /usr/local/bin/
 
 FROM debian:trixie-slim
 # osmium says how old an extract is
