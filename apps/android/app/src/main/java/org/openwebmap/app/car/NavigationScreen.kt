@@ -102,7 +102,7 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
         // a list (a search along the route).
         lifecycleScope.launch {
             lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                env.drives.map { it?.question }.distinctUntilChanged().collect(::ask)
+                env.drives.map { it?.question }.distinctUntilChanged().collect { ask(it) }
             }
         }
         // what the line beside the arrival says can change while the car stands still
