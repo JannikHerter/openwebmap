@@ -58,7 +58,7 @@ function placeParts(at: Date | number, timeZone: string) {
 }
 
 const QUARTER_MS = 15 * 60_000;
-/** Milliseconds ahead of UTC, by the quarter of an hour: clocks only change between two of them. */
+/** Milliseconds ahead of UTC, by the quarter of an hour: the clocks of our time only change between two of them. */
 const offsets = new Map<string, number>();
 
 /** As asking Intl each time, which takes longer than everything else here together. */

@@ -107,10 +107,15 @@ export class Module {
       return result;
     };
 
-    const misunderstood = () => new Error("the shared code doesn't understand the request");
+    const understood = <T>(answer: T | undefined): T => {
+      if (!answer) throw new Error("the shared code doesn't understand the request");
+      return answer;
+    };
 
-    const answer = (done: number, desk: number): Reader => {
-      if (!done) throw misunderstood();
+    /** (A question it doesn't understand throws only after its memory is given back: whoever still has
+     * this module can go on with it.) */
+    const answer = (done: number, desk: number): Reader | undefined => {
+      if (!done) return undefined;
       look();
       const at = view.getUint32(desk, true);
       const size = view.getUint32(desk + 4, true);
@@ -134,22 +139,27 @@ export class Module {
       call: (kind, request) =>
         guarded(() => {
           const name = nameOf(kind);
-          return send(name, request, (desk, at) =>
-            answer(wasm.owm_call(desk + 8, name.length, at, request.length, desk), desk),
+          return understood(
+            send(name, request, (desk, at) =>
+              answer(wasm.owm_call(desk + 8, name.length, at, request.length, desk), desk),
+            ),
           );
         }),
       keep: (kind, request) =>
         guarded(() => {
           const name = nameOf(kind);
-          const handle = send(name, request, (desk, at) =>
-            wasm.owm_keep(desk + 8, name.length, at, request.length),
+          const handle = understood(
+            send(name, request, (desk, at) =>
+              wasm.owm_keep(desk + 8, name.length, at, request.length),
+            ),
           );
-          if (!handle) throw misunderstood();
           return {
             ask: (request) =>
               guarded(() =>
-                send(NO_NAME, request, (desk, at) =>
-                  answer(wasm.owm_ask(handle, at, request.length, desk), desk),
+                understood(
+                  send(NO_NAME, request, (desk, at) =>
+                    answer(wasm.owm_ask(handle, at, request.length, desk), desk),
+                  ),
                 ),
               ),
             // (after a panic the module is gone, and what it kept with it)
