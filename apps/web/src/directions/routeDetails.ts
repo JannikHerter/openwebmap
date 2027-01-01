@@ -114,6 +114,10 @@ function signUnits(edges: Edges, admins: NonNullable<TraceAttributes["admins"]>)
   });
 }
 
+function isNumericLimit(value: number | string | undefined): value is number {
+  return typeof value === "number" && value > 0 && value < 200;
+}
+
 /** Converts trace_attributes edges into speed-limit spans (metres along the chunk). */
 export function speedLimitSpans(
   edges: Edges,
@@ -126,12 +130,7 @@ export function speedLimitSpans(
     const mph = units?.[i];
     const len = (e.length ?? 0) * 1000;
     const raw = e.speed_limit;
-    const limit =
-      raw === "unlimited"
-        ? "none"
-        : typeof raw === "number" && raw > 0 && raw < 200
-          ? raw
-          : undefined;
+    const limit = raw === "unlimited" ? "none" : isNumericLimit(raw) ? raw : undefined;
     if (limit !== undefined && mph !== null) {
       const last = spans[spans.length - 1];
       // merge consecutive edges with the same limit
@@ -234,9 +233,7 @@ async function roadDetailsOf(
           units?.[i] !== null &&
           previous !== undefined &&
           previous !== e.speed_limit &&
-          typeof e.speed_limit === "number" &&
-          e.speed_limit > 0 &&
-          e.speed_limit < 200
+          isNumericLimit(e.speed_limit)
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
