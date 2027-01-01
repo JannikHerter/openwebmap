@@ -1098,6 +1098,16 @@ open class AppFlowTest : AppTest() {
     fun largeLegendsStayClearOfThePlacePanel() {
         app.container.settings.update { it.copy(radar = true, layers = it.layers.copy(air = true)) }
         launch()
+        // Equal columns used to leave the last letter of “Moderate” on its own line.
+        for (scale in listOf(1f, 1.5f)) {
+            resizeMap(320, 640, fontScale = scale)
+            val label = scrollToInSheet(hasText(app.getString(R.string.airModerate))).fetchSemanticsNode()
+            val layouts = mutableListOf<TextLayoutResult>()
+            label.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            assertEquals(1, layouts.single().lineCount)
+            assertFalse(layouts.single().hasVisualOverflow)
+        }
+
         val vm = vm()
         scenario!!.onActivity { vm.onMapLongPress(COLOGNE) }
         waitForTag("placePanel")
