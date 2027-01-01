@@ -1393,7 +1393,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun stopPreview() {
-        clearRoadTraces()
+        roadTraces.clear()
         modeComparison = null
         routeJob?.cancel()
         transitPages.coroutineContext.cancelChildren()
@@ -2248,12 +2248,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // Only the choices of this preview. Late labels and travel times keep the same geometry.
     private val roadTraces = mutableMapOf<RoadTrace, Traced>()
-
-    private fun clearRoadTraces() {
-        val old = roadTraces.values.toList()
-        roadTraces.clear()
-        old.forEach { it.answer.cancel() }
-    }
 
     /** Road types, surfaces, heights and traffic lights of a route; null offline or when unknown. */
     suspend fun roadBreakdown(route: Route, server: String, hikeDifficulty: Int? = null): RoadBreakdown? {
@@ -5406,7 +5400,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun requestRoutes(keepShown: Boolean = false, refreshLocation: Boolean = false, junctionRoute: Route? = null) {
-        clearRoadTraces()
+        roadTraces.clear()
         val s = _ui.value
         val destination = s.to ?: return
         val server = c.settings.serverUrl
