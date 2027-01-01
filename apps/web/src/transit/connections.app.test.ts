@@ -1,6 +1,16 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
-import { type App, button, click, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
+import {
+  type App,
+  button,
+  click,
+  later,
+  openApp,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import intercity from "./fixtures/plan-amsterdam-utrecht.json" with { type: "json" };
 import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
@@ -17,7 +27,10 @@ async function openPlan(
 ) {
   const plan = structuredClone(connections);
   change(plan);
-  const app = await openApp(url, { routes: { ...driveRoutes, [PLAN]: plan } });
+  const app = await openApp(url, {
+    now: "2026-11-20T17:45:00Z",
+    routes: { ...driveRoutes, [PLAN]: plan },
+  });
   const { $$ } = app;
   const rows = () => $$(".itinerary-option");
   await waitFor(() => expect(rows()).toHaveLength(3));
@@ -107,7 +120,8 @@ test("trips using a preferred mode come first, also after a reload", async () =>
   const metroTrip = (plan: typeof connections) => {
     Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "SUBWAY", displayName: "U5" });
   };
-  const first = await openPlan(metroTrip);
+  const url = `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`;
+  const first = await openPlan(metroTrip, url);
   const line = (n: number) => first.row(n).querySelector(".line-chip")?.textContent;
   expect(line(0)).toBe("RB 48");
   const before = first.asked(PLAN).length;
@@ -127,13 +141,35 @@ test("trips using a preferred mode come first, also after a reload", async () =>
 
   const plan = structuredClone(connections);
   metroTrip(plan);
-  const again = await openApp(KOELN_DUESSELDORF, {
+  const again = await openApp(url, {
     keepStorage: true,
     routes: { ...driveRoutes, [PLAN]: plan },
   });
   await waitFor(() => expect(again.$(".itinerary-option .line-chip")?.textContent).toBe("U 5"));
   expect(again.$(".itinerary-option")?.getAttribute("aria-pressed")).toBe("true");
 });
+
+test.each(["ODM", "FLEX"])(
+  "booking is visible before choosing a trip with mode %s",
+  async (mode) => {
+    const { row, pressed } = await openPlan((plan) => {
+      Object.assign(leg(plan.itineraries[0]?.legs, 3), { mode });
+      Object.assign(plan.itineraries[1] ?? {}, { recommended: true });
+      Object.assign(leg(plan.itineraries[1]?.legs, 1), { mode: "BUS", headsign: "Alt-Tegel" });
+      Object.assign(leg(plan.itineraries[2]?.legs, 1), {
+        mode: "BUS",
+        routeLongName: "Rufbus A26",
+      });
+    });
+    // The two direct buses share both stops. A name alone should neither hide the
+    // ordinary bus in a departure picker nor count as a confirmed on-call service.
+    expect(pressed()).toEqual([false, true, false]);
+    expect(button(/On-call service · Usually needs advance booking/)).toBe(row(0));
+    expect(row(1).textContent).not.toContain("booking");
+    expect(button(/Check with the operator whether advance booking is needed/)).toBe(row(2));
+    expect(row(2).textContent).not.toContain("On-call service");
+  },
+);
 
 test("a seat forecast stays with its departure when switching connections", async () => {
   // As in the Android UI test, give just the first ride a synthetic forecast.
@@ -234,6 +270,87 @@ test("removing a skipped stop keeps the chosen transit connection", async () => 
   await waitFor(() => expect($$(".waypoint")).toHaveLength(2));
   expect(pressed()).toEqual([false, true, false]);
   expect(asked(PLAN)).toHaveLength(before);
+});
+
+test.each([
+  ["Earlier", connections.previousPageCursor, 19, /Many trips are being planned/],
+  ["Later", connections.nextPageCursor, 21, /Couldn’t load more connections/],
+] as const)(
+  "%s can be retried without losing the selected train",
+  async (direction, cursor, day, reason) => {
+    const held = later<void>();
+    const pages: string[] = [];
+    const plan = async (_: Request, { searchParams }: URL) => {
+      const page = searchParams.get("pageCursor");
+      if (!page) return connections;
+      pages.push(page);
+      if (pages.length === 1) {
+        await held.promise;
+        if (direction === "Earlier") return new Response("", { status: 503 });
+        throw new DOMException("Timed out", "TimeoutError");
+      }
+      return JSON.parse(JSON.stringify(connections).replaceAll("2026-11-20T", `2026-11-${day}T`));
+    };
+    const { $, $$ } = await openApp(KOELN_DUESSELDORF, {
+      routes: { ...driveRoutes, [PLAN]: plan },
+    });
+    const more = () => button(`${direction} connections`);
+    const selected = () => $('.itinerary-option[aria-pressed="true"]')?.textContent;
+    await waitFor(() => expect($$(".itinerary-option")).toHaveLength(3));
+    await click($$(".itinerary-option")[1]);
+    const chosen = selected();
+    expect(chosen).toContain("ICE 104");
+    await click(more());
+    await waitFor(() => expect(pages).toEqual([cursor]));
+    expect(button("Finding routes…").hasAttribute("disabled")).toBe(true);
+    expect(selected()).toBe(chosen);
+    await held.resolve();
+    expect($('[role="alert"]')?.textContent).toMatch(reason);
+    expect($$(".itinerary-option")).toHaveLength(3);
+    expect(selected()).toBe(chosen);
+    await click(more());
+    await waitFor(() => expect($$(".itinerary-option")).toHaveLength(6));
+    expect(pages).toEqual([cursor, cursor]);
+    expect($('[role="alert"]')).toBeNull();
+    expect(selected()).toBe(chosen);
+  },
+);
+
+test("a page with no new trains can still lead to another time range", async () => {
+  const plan = (_: Request, { searchParams }: URL) => {
+    const page = searchParams.get("pageCursor");
+    if (!page) return connections;
+    if (page === connections.nextPageCursor) return { ...connections, nextPageCursor: "next" };
+    return { itineraries: [], direct: [] };
+  };
+  const { $, asked } = await openApp(KOELN_DUESSELDORF, {
+    routes: { ...driveRoutes, [PLAN]: plan },
+  });
+  await click(await screen.findByText("Later connections"));
+  expect(await screen.findByText(/No new connections/)).toBeTruthy();
+  await click(button("Later connections"));
+  expect(asked(PLAN).at(-1)?.searchParams.get("pageCursor")).toBe("next");
+  expect(await screen.findByText(/No new connections/)).toBeTruthy();
+  expect(screen.queryByText("Later connections")).toBeNull();
+  expect(button("Earlier connections").hasAttribute("disabled")).toBe(false);
+  expect($('[role="alert"]')).toBeNull();
+});
+
+test("refreshing during a page request drops the old request without an error", async () => {
+  const held = later();
+  const plan = (_: Request, at: URL) =>
+    at.searchParams.has("pageCursor") ? held.promise : connections;
+  const { $, requests } = await openApp(KOELN_DUESSELDORF, {
+    routes: { ...driveRoutes, [PLAN]: plan },
+  });
+  await click(await screen.findByText("Earlier connections"));
+  const request = requests.find((r) => r.url.includes("pageCursor"));
+  expect(request?.signal.aborted).toBe(false);
+  await click(button("Refresh route"));
+  await waitFor(() => expect(request?.signal.aborted).toBe(true));
+  await held.resolve(new Response("", { status: 503 }));
+  await waitFor(() => expect(button("Earlier connections").hasAttribute("disabled")).toBe(false));
+  expect($('[role="alert"]')).toBeNull();
 });
 
 test("the walk is shown when there is no connection, with later ones a tap away", async () => {
@@ -498,7 +615,7 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
 test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {
   const app = await openPlan((plan) => {
     Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
-  });
+  }, `${KOELN_DUESSELDORF}&at=2026-11-20T17:45:00Z`);
   expect(app.pressed()).toEqual([false, false, true]);
   expect(app.row(2).textContent).toContain("Recommended");
   expect(app.asked(PLAN).some((url) => url.searchParams.has("missedChanges"))).toBe(true);

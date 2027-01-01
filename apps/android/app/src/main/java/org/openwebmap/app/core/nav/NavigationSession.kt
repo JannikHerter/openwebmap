@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.ApiException
 import org.openwebmap.app.core.api.AlongPlace
+import org.openwebmap.app.core.api.MISSED_STOP_M
 import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.RoutingException
 import org.openwebmap.app.core.api.SpeedLimit
@@ -44,6 +45,7 @@ import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SpeedLimitSpan
+import org.openwebmap.app.core.model.TunnelEdge
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.text.latinText
 import org.openwebmap.app.core.text.AppStrings
@@ -117,7 +119,7 @@ private const val JUMP_M = 100.0
 private const val NOTICE_SPEECH_MS = 8_000L
 private const val ARRIVAL_M = 25.0
 
-/** How far from the destination itself a fix may be to count as arrived. */
+/** How far from the end of the route a fix may be to count as arrived. */
 private const val ARRIVAL_RADIUS_M = 50.0
 
 /** Fixes vaguer than this never announce arrival. */
@@ -169,6 +171,8 @@ data class Progress(
     val remainingS: Double,
     /** Direction of the route at the position. */
     val bearingDeg: Double,
+    /** Along the route since the start of the previous turn, excluding the departure. */
+    val sinceTurnM: Double = Double.POSITIVE_INFINITY,
 ) {
     val onRoute: Boolean get() = snap.distanceM <= OFF_ROUTE_M
 }
@@ -213,19 +217,39 @@ data class Simulation(
     val speedup: Double = 4.0,
 )
 
+/** Drawing only. Never count an estimated position towards turns, reroutes or arrival. */
+data class TunnelRide(val exitM: Double, val speedMps: Double)
+
+/** The last position can be just short of the portal. Follow only connected
+ * edges at the entry speed capped by the lowest limit ahead (web: ride.ts). */
+internal fun tunnelRide(edges: List<TunnelEdge>, alongM: Double, speedMps: Double?): TunnelRide? {
+    if (speedMps != null && speedMps < 2) return null
+    var exitM = alongM
+    var speed = speedMps ?: Double.POSITIVE_INFINITY
+    for (edge in edges) {
+        if (edge.toM <= exitM) continue
+        val gap = if (exitM == alongM) max(15.0, 2 * (speedMps ?: 0.0)) else 1.0
+        if (edge.fromM > exitM + gap) break
+        exitM = edge.toM
+        if (edge.kph != null) speed = min(speed, edge.kph / 3.6)
+    }
+    return if (exitM > alongM && speed.isFinite()) TunnelRide(exitM, speed) else null
+}
+
 data class NavState(
     val route: Route,
     val waypoints: List<Place>,
     val options: RouteOptions,
     val fix: Fix? = null,
     val progress: Progress? = null,
-    /** Stays set once the destination was reached, until navigation is ended. */
+    /** Stays set once the end of the route was reached, until navigation is ended. */
     val arrived: Boolean = false,
     val status: RouteStatus = RouteStatus.READY,
     val gps: GpsProblem? = null,
     val voiceMode: VoiceMode = VoiceMode.FULL,
     /** The limit at the current position, as soon as its part of the route is known. */
     val speedLimit: SpeedLimit? = null,
+    val tunnels: List<TunnelEdge> = emptyList(),
     /**
      * The lanes before the next maneuver, where some are wrong for it (motorised modes, within
      * `LANES_SHOWN_M` of it, while following the route; web: Navigation.tsx `lanes`).
@@ -247,6 +271,8 @@ data class NavState(
     val toTrip: Boolean = false,
     /** How many of the stops are still to come. */
     val stopsAhead: Int = max(0, waypoints.size - 2),
+    /** The steps shown and spoken. Keep the route itself for the lookups tied to it. */
+    val maneuvers: List<Maneuver> = route.maneuvers,
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
@@ -278,6 +304,13 @@ data class NavState(
         get() = route.mode.motorised && !arrived && status == RouteStatus.READY && gps == null &&
             progress?.onRoute == true && fix?.speedMps?.let { it in 0.0..0.5 } == true
 
+    val tunnelRide: TunnelRide?
+        get() {
+            if (simulated || arrived || status != RouteStatus.READY || (gps != null && gps != GpsProblem.WAITING)) return null
+            if (progress?.onRoute != true || fix == null || (fix.accuracyM ?: 0.0) >= OFF_ROUTE_M) return null
+            return tunnelRide(tunnels, progress.snap.alongM, fix.speedMps)
+        }
+
     val turnShown: TurnShown
         get() = when {
             arrived || status != RouteStatus.READY || progress?.next == null -> TurnShown.NONE
@@ -298,13 +331,36 @@ data class NavState(
 
     val destination: Place? get() = waypoints.lastOrNull()
 
+    /** Straight line left at the end of guidance, with the same threshold as in planning. */
+    val destinationGapM: Double? get() = route.destinationGapM(destination)
+
     /** Which side the destination is on, from Valhalla's arrival maneuver. */
     val arrivalSide: Side?
-        get() = when (route.maneuvers.lastOrNull()?.type) {
+        get() = when (maneuvers.lastOrNull()?.type) {
             5 -> Side.RIGHT
             6 -> Side.LEFT
             else -> null
         }
+}
+
+internal fun Route.destinationGapM(destination: Place?): Double? {
+    val end = shape.lastOrNull() ?: return null
+    return destination?.let { distanceM(end, it.lngLat) }?.takeIf { it >= MISSED_STOP_M }
+}
+
+// The router's last turn can already say "You have arrived" or name a side of the road.
+// Give the phone, notification, car and voice the same neutral step on approach.
+private fun Route.guidanceSteps(destination: Place?, strings: AppStrings): List<Maneuver> {
+    val last = maneuvers.lastOrNull() ?: return maneuvers
+    if (!last.isArrival || destinationGapM(destination) == null) return maneuvers
+    return maneuvers.mapIndexed { i, step ->
+        when (i) {
+            // The previous spoken prompt can already include "Then you will arrive".
+            maneuvers.lastIndex - 1 -> step.copy(verbalPre = step.verbalAlert)
+            maneuvers.lastIndex -> step.copy(type = 4, instruction = strings.routeEnd, verbalPre = null, verbalAlert = null)
+            else -> step
+        }
+    }
 }
 
 enum class Side { LEFT, RIGHT }
@@ -472,7 +528,10 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
-        _state.value = NavState(route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null)
+        _state.value = NavState(
+            route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null,
+            maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
+        )
         sessionJob = scope.launch {
             launch { watchGps() }
             if (simulation != null) launch { simulate(simulation) }
@@ -551,14 +610,14 @@ class NavigationSession(
         routeJob = if (!route.mode.motorised) null else scope.launch {
             launch {
                 try {
-                    router.speedLimits(route) { limits ->
+                    router.speedLimits(route) { limits, tunnels ->
                         val s = _state.value ?: return@speedLimits
                         if (s.route !== route) return@speedLimits
                         speedLimits = limits
                         // The fix may have come first. Use its snap without counting it again
                         // towards a reroute or repeating a spoken instruction.
                         val limit = s.limitAt(s.progress)
-                        if (limit?.known == true && limit != s.speedLimit) _state.value = s.copy(speedLimit = limit)
+                        _state.value = s.copy(speedLimit = limit?.takeIf { it.known } ?: s.speedLimit, tunnels = tunnels)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -661,7 +720,7 @@ class NavigationSession(
             _state.value = s
             return
         }
-        val progress = progressAt(route, fix)
+        val progress = progressAt(s, fix)
         if (!trafficKnown()) {
             // offline: of the reports and the jams heard of, only what still holds, from this
             // position on (not only from the next look in two minutes)
@@ -725,7 +784,10 @@ class NavigationSession(
             // a stop reached with this same fix first; and nothing said is cut off by the
             // arrival (a "stop reached" of a fix before may still be spoken)
             announceStops(route, trip, reachedBefore, reachedStops)
-            say(strings.arrived, interrupt = false)
+            val message = s.destinationGapM?.let {
+                strings.routeEndsShort(strings.spokenDistance(distanceReading(it, strings.distanceUnits)))
+            } ?: strings.arrived
+            say(message, interrupt = false)
             return
         }
         _state.value = s
@@ -864,7 +926,9 @@ class NavigationSession(
 
     private fun here(at: LngLat) = Place(id = "my-location", name = strings.myLocation, lngLat = at, isMyLocation = true)
 
-    private fun progressAt(route: Route, fix: Fix): Progress? {
+    private fun progressAt(state: NavState, fix: Fix): Progress? {
+        val route = state.route
+        val maneuvers = state.maneuvers
         // the direction the car moves: the device's, else from where it was
         // (a jump, after a gap in the positions, says little of it; nor a move within the
         // position's error: drift while standing)
@@ -881,15 +945,15 @@ class NavigationSession(
         val last = lastAlong
         val deg = heading(fix) ?: movedDeg
         val first = if (last == null) firstSnap(route.shape, fix.lngLat, OFF_ROUTE_M, fix.accuracyM ?: 0.0, deg) else null
-        // (the direction decides only near a stop, where the route may turn back)
+        // (the direction decides only near a stop, where the route may turn back, and after a gap)
         val snap = first?.snap
             ?: snapAhead(route.shape, fix.lngLat, last, OFF_ROUTE_M, deg, turnsAlongM = stops, metres = cum, reached = reachedStops)
             ?: return null
         if (snap.distanceM <= OFF_ROUTE_M && precise && first?.unsure != true) lastAlong = snap.alongM
         val total = cum.lastOrNull() ?: 0.0
-        val nextIndex = route.maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
-        val next = if (nextIndex >= 0) route.maneuvers[nextIndex] else route.maneuvers.lastOrNull()
-        val after = if (nextIndex >= 0) route.maneuvers.getOrNull(nextIndex + 1) else null
+        val nextIndex = maneuvers.indexOfFirst { it.beginShapeIndex > snap.index }
+        val next = if (nextIndex >= 0) maneuvers[nextIndex] else maneuvers.lastOrNull()
+        val after = if (nextIndex >= 0) maneuvers.getOrNull(nextIndex + 1) else null
         val distanceToNext = next?.let { max(0.0, (cum.getOrNull(it.beginShapeIndex) ?: total) - snap.alongM) } ?: 0.0
         val remainingM = max(0.0, total - snap.alongM)
         val a = route.shape[snap.index]
@@ -903,6 +967,8 @@ class NavigationSession(
             remainingM = remainingM,
             remainingS = remainingTime(route, nextIndex, distanceToNext, remainingM, total),
             bearingDeg = bearingDeg(a, b),
+            sinceTurnM = maneuvers.getOrNull(nextIndex - 1)?.takeIf { it.beginShapeIndex > 0 && it.stop == null }
+                ?.let { cum.getOrNull(it.beginShapeIndex) }?.let { snap.alongM - it } ?: Double.POSITIVE_INFINITY,
         )
     }
 
@@ -1088,24 +1154,27 @@ class NavigationSession(
         // the fastest way now: an earlier choice of an alternative no longer holds it back
         chosenGapS = 0.0
         choseAlternative = false
-        _state.value = s.copy(
+        val next = s.copy(
             route = route,
+            maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
             waypoints = waypoints,
             stopsAhead = max(0, waypoints.size - 2),
             status = RouteStatus.READY,
             progress = null,
             ahead = null,
             speedLimit = null,
+            tunnels = emptyList(),
             lanes = null,
             congestion = emptyList(),
         )
+        _state.value = next
         beginRoute()
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
         // the way back beyond a stop when the car drove on away from it meanwhile.
         lastAlong = 0.0
         // where we are on the new route, without waiting for the next fix
         s.fix?.let { fix ->
-            val progress = progressAt(route, fix)
+            val progress = progressAt(next, fix)
             _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
         }
     }
@@ -1202,7 +1271,8 @@ class NavigationSession(
                 // no way round (or the bridge is beside our road): faster by the times, if at all.
                 // Not by the phone's own router's times (the server gave no answer): it knows
                 // no traffic, so its way only looks faster than ours with the jams of now
-                remainingS != null && !candidate.onPhone && !candidate.speedIncomplete -> worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
+                remainingS != null && !candidate.onPhone && !candidate.speedIncomplete && !candidate.trafficIncomplete ->
+                    worthSwitching(remainingS, remainingShape, candidate.timeS, candidate.shape, chosenGapS)
                 else -> null
             }
             if (saving == null) continue

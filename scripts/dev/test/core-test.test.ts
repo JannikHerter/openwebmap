@@ -14,8 +14,12 @@ afterEach(() => {
 
 /** A checkout with one class of core/ and its test, and stand-ins for the JDK's tools. */
 function checkout(java: string) {
-  const root = mkdtempSync(join(tmpdir(), "owm-core-"));
-  folders.push(root);
+  const repository = mkdtempSync(join(tmpdir(), "owm-core-"));
+  folders.push(repository);
+  const root = join(repository, "apps/android");
+  // (the shared logic in Rust: nothing to build)
+  mkdirSync(join(repository, "engine"));
+  writeFileSync(join(repository, "engine/build.sh"), "#!/bin/bash\n", { mode: 0o755 });
   execFileSync("git", ["init", "-q", root]);
   for (const dir of ["scripts", "gradle", main, `${tests}/core`, `${tests}/testing`]) {
     mkdirSync(join(root, dir), { recursive: true });
@@ -59,6 +63,8 @@ function checkout(java: string) {
         ...process.env,
         PATH: `${root}:${process.env.PATH}`,
         GRADLE_USER_HOME: root,
+        // The compiler's cleanup scans TMPDIR. Keep other worktrees' files out of the recording.
+        TMPDIR: root,
         OWM_HEAVY_LOCKED: "1",
         OWM_CORE_TEST_FULL: "",
         ...env,

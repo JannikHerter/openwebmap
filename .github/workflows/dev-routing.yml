@@ -17,7 +17,9 @@ on:
       - scripts/data/build-routing-valhalla.sh
       - scripts/data/valhalla-build/**
       - infra/valhalla/**
+      - scripts/ci/expansion.ts
       - scripts/ci/router-work.ts
+      - scripts/ci/truck-bounds.ts
 permissions:
   contents: read
   actions: read
@@ -61,7 +63,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: valhalla-build.tar.zst
-          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch') }}
+          key: valhalla-build-${{ hashFiles('infra/valhalla/Dockerfile', 'scripts/data/build-routing-valhalla.sh', 'scripts/data/valhalla-build/Dockerfile', 'scripts/data/valhalla-build/*.patch', 'scripts/data/valhalla-build/*.bin') }}
       - name: Load or compile Valhalla
         run: |
           if [[ -s valhalla-build.tar.zst ]]; then
@@ -85,13 +87,13 @@ jobs:
           du -h valhalla_tiles.tar traffic.tar
           for file in valhalla.json admins.sqlite timezones.sqlite; do test -s "$file"; done
           ls -l lower-bounds
-          test "$(ls lower-bounds/*.bounds | wc -l)" = 5
+          test "$(ls lower-bounds/*.bounds | wc -l)" = 6
       - name: Compare the lower bounds with the graph (ADR 0023)
         run: |
           mkdir check
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD/data/valhalla-next:/custom_files:ro" -v "$PWD/check:/check" \
             --entrypoint valhalla_build_lower_bounds "$(docker compose -f infra/docker-compose.yml config --images valhalla)" \
-            --check /custom_files/valhalla.json /check 4 road bicycle-city
+            --check /custom_files/valhalla.json /check 4 truck road bicycle-city
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: routing-${{ env.COUNTRY }}
@@ -123,3 +125,28 @@ jobs:
             "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
           scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
           node scripts/ci/router-work.ts http://127.0.0.1:8002 49.6116,6.1319 49.6095,5.99
+      - name: Trucks have lower bounds of their own, and a graph without them still works
+        if: env.COUNTRY == 'luxembourg'
+        run: |
+          # (valhalla-limits.sh sets this on a server, at the graph's swap)
+          python3 -I - data/valhalla-next/valhalla.json <<'PY'
+          import json, sys
+          c = json.load(open(sys.argv[1]))
+          c["thor"]["lower_bounds"] = {"directory": "/custom_files/lower-bounds"}
+          json.dump(c, open(sys.argv[1], "w"))
+          PY
+          cp -r data/valhalla-next without
+          rm without/lower-bounds/truck.bounds
+          # (after the copy: at its start the router rewrites valhalla.json)
+          docker restart router
+          docker run -d --name without --user "$(id -u):$(id -g)" -p 127.0.0.1:8003:8002 -v "$PWD/without:/custom_files" \
+            -e use_tiles_ignore_pbf=True -e build_elevation=False -e use_default_speeds_config=False -e traffic_name=traffic \
+            "$(docker compose -f infra/docker-compose.yml config --images valhalla)"
+          scripts/dev/wait-http.sh http://127.0.0.1:8002/status --timeout 300 || { docker logs router; exit 1; }
+          scripts/dev/wait-http.sh http://127.0.0.1:8003/status --timeout 300 || { docker logs without; exit 1; }
+          node scripts/ci/truck-bounds.ts http://127.0.0.1:8002 http://127.0.0.1:8003 \
+            50.1210,6.0010 49.4810,6.0870 50.0100,6.0000 49.5080,6.0170 \
+            49.9700,5.9300 49.8080,6.4200 50.1000,6.0100 49.5400,5.8900
+          docker logs router 2>&1 | grep "Lower bounds .*/truck.bounds: .* vertices"
+          docker logs without 2>&1 | grep "No lower bounds, .*/truck.bounds"
+          docker logs without 2>&1 | grep "Lower bounds .*/road.bounds: .* vertices"

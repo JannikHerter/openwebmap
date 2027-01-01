@@ -1,6 +1,9 @@
+import groovy.json.JsonSlurper
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Properties
 import java.util.zip.ZipFile
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -56,14 +59,37 @@ val terrainRenderer = configurations.create("terrainRenderer") { isTransitive = 
 
 abstract class TerrainAssets : DefaultTask() {
     @get:Classpath abstract val renderer: ConfigurableFileCollection
+    @get:InputFile @get:PathSensitive(PathSensitivity.NONE) abstract val changes: RegularFileProperty
     @get:OutputDirectory abstract val output: DirectoryProperty
 
     @TaskAction fun extract() {
         val dir = output.dir("terrain").get().asFile.apply { mkdirs() }
+        // The web exporter records just the inserted strings and the ranges
+        // to retain. Check both ends, including the exact upstream package.
+        val edits = JsonSlurper().parse(changes.get().asFile, "UTF-8") as Map<*, *>
+        fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         ZipFile(renderer.singleFile).use { jar ->
             for (file in listOf("dist/maplibre-gl.mjs", "dist/maplibre-gl-worker.mjs", "LICENSE.txt")) {
                 val entry = jar.entries().asSequence().single { it.name.endsWith("/$file") }
-                jar.getInputStream(entry).use { input -> dir.resolve(file.substringAfterLast('/')).outputStream().use { input.copyTo(it) } }
+                val name = file.substringAfterLast('/')
+                val source = jar.getInputStream(entry).use { it.readBytes() }
+                val out = dir.resolve(name)
+                if (name == "LICENSE.txt") {
+                    out.writeBytes(source)
+                    continue
+                }
+                val change = edits[name] as Map<*, *>
+                check(hash(source) == change["source"]) { "MapLibre GL JS changed. Align the web and Android versions and export-native-style again." }
+                val original = source.decodeToString()
+                val code = buildString {
+                    for (edit in change["edits"] as List<*>) when (edit) {
+                        is String -> append(edit)
+                        is List<*> -> append(original, edit[0] as Int, edit[1] as Int)
+                        else -> error("Invalid renderer edit")
+                    }
+                }.encodeToByteArray()
+                check(hash(code) == change["result"]) { "Inconsistent terrain renderer, run export-native-style" }
+                out.writeBytes(code)
             }
         }
     }
@@ -110,8 +136,47 @@ abstract class FittingTranslations : DefaultTask() {
     }
 }
 
+/**
+ * The logic shared with the web app, in Rust: engine/build.sh compiles it, or takes what it has
+ * compiled of these sources before. Without Rust on this computer it does so in Docker.
+ */
+abstract class EngineLibrary @Inject constructor(private val processes: ExecOperations) : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sources: ConfigurableFileCollection
+    @get:Internal abstract val script: RegularFileProperty
+    /** "android" or "host" */
+    @get:Input abstract val target: Property<String>
+    @get:Internal abstract val ndk: DirectoryProperty
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction fun build() {
+        processes.exec {
+            commandLine(script.get().asFile.path, target.get(), output.get().asFile.path)
+            ndk.orNull?.let { environment("ANDROID_NDK_HOME", it.asFile.path) }
+        }
+    }
+}
+
+val engine = rootProject.layout.projectDirectory.dir("../../engine")
+fun EngineLibrary.from(kind: String) {
+    script = engine.file("build.sh")
+    sources.from(engine.files("build.sh", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"), engine.dir("crates"))
+    target = kind
+}
+val hostEngine = tasks.register<EngineLibrary>("hostEngine") {
+    from("host")
+    output = layout.buildDirectory.dir("engine/host")
+}
+
 androidComponents.onVariants { variant ->
-    val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") { renderer.from(terrainRenderer) }
+    val native = tasks.register<EngineLibrary>("${variant.name}Engine") {
+        from("android")
+        ndk = androidComponents.sdkComponents.ndkDirectory
+    }
+    variant.sources.jniLibs?.addGeneratedSourceDirectory(native, EngineLibrary::output)
+    val assets = tasks.register<TerrainAssets>("${variant.name}TerrainAssets") {
+        renderer.from(terrainRenderer)
+        changes.set(layout.projectDirectory.file("terrain.json"))
+    }
     variant.sources.assets?.addGeneratedSourceDirectory(assets, TerrainAssets::output)
     val fitting = tasks.register<FittingTranslations>("${variant.name}Translations") {
         english = file("src/main/res/values/strings.xml")
@@ -227,6 +292,11 @@ android {
             isIncludeAndroidResources = true
             all {
                 // the recorded answers that the UI tests here share with those on a device
+                it.dependsOn(hostEngine)
+                it.inputs.dir(hostEngine.flatMap { task -> task.output }).withPropertyName("engine").withPathSensitivity(PathSensitivity.NONE)
+                it.systemProperty("java.library.path", layout.buildDirectory.dir("engine/host").get().asFile.path)
+                // (a library belongs to one class loader, and Robolectric makes its own)
+                it.systemProperty("org.robolectric.packagesToNotAcquire", "org.openwebmap.app.core.engine.Native")
                 it.inputs.dir("src/androidTest/assets").withPropertyName("recordedAnswers").withPathSensitivity(PathSensitivity.RELATIVE)
                 if (providers.gradleProperty("owm.quick").isPresent) it.filter.excludeTestsMatching("*.AppFlowTabletTest")
                 // Three processes at a time: a fourth only adds another start of Robolectric
@@ -250,7 +320,7 @@ android {
  * The licences of the libraries in the APK (Settings → Open-source licences): AboutLibraries
  * reads them from the libraries' Maven metadata at build time and puts them into the APK as
  * res/raw/aboutlibraries.json; nothing of it runs in the app. The licence texts come from
- * aboutlibraries/licenses (SPDX's texts) instead of the network, so every build has them. A
+ * aboutlibraries/licenses (upstream notices, see docs/android.md) instead of the network. A
  * library under another licence fails the build: add its text there and its id below. Code of
  * other projects ported into ours (no Maven library) is listed in aboutlibraries/libraries.
  */

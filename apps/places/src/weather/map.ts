@@ -2,6 +2,7 @@ import {
   type MapWarning,
   type Position,
   WARNINGS_MAP_PRECISION,
+  type WarningCoverage,
   type WarningGap,
   type WarningSeverity,
   type WarningShape,
@@ -125,24 +126,27 @@ function gapShape(country: string): WarningShape {
   return shape;
 }
 
+/** Same feed checks for the map and point queries. A supplement alone never covers a country. */
+export function warningCoverage(feeds: MapFeed[], now: number): WarningCoverage {
+  if (!feeds.length) return "none";
+  if (feeds.every((f) => f.source === "anm" || f.source === "dhmz")) return "areas";
+  if (feeds.some((f) => f.checked === undefined || now - f.checked > OLD_MS[f.source]))
+    return "old";
+  if (feeds.some((f) => f.missing)) return "areas";
+  return feeds.some((f) => f.coast) ? "coast" : "covered";
+}
+
 /** The countries whose warnings the map can't show, or not all of them, and why. */
 function gapsOf({ feeds, countries, coast }: MapInput, now: number): WarningGap[] {
-  const why = (country: string): WarningGap["why"] | undefined => {
-    const feed = countries.includes(country) ? feeds.filter((f) => f.country === country) : [];
-    if (!feed.length) return "none";
-    // A supplemental feed must never hide a gap in the main one.
-    if (feed.every((f) => f.source === "anm" || f.source === "dhmz")) return "areas";
-    if (feed.some((f) => f.checked === undefined || now - f.checked > OLD_MS[f.source]))
-      return "old";
-    if (feed.some((f) => f.missing || (f.coast && !coast))) return "areas";
-    return feed.some((f) => f.coast) ? "coast" : undefined;
-  };
   // (also the neighbours we don't serve: nothing drawn there says nothing either)
   return (
     [...new Set([...countries, ...KNOWN_COUNTRIES])]
-      .flatMap((country) => {
-        const reason = why(country);
-        return reason ? [{ country, why: reason, shape: gapShape(country) }] : [];
+      .flatMap((country): WarningGap[] => {
+        const local = countries.includes(country) ? feeds.filter((f) => f.country === country) : [];
+        const reason = warningCoverage(local, now);
+        if (reason === "covered") return [];
+        const why = reason === "coast" && !coast ? "areas" : reason;
+        return [{ country, why, shape: gapShape(country) }];
       })
       // the large ones first, as a legend has room for a few names (more border: larger)
       .sort((a, b) => JSON.stringify(b.shape).length - JSON.stringify(a.shape).length)

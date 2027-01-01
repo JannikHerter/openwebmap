@@ -1744,10 +1744,18 @@ describe("image cache downloads", () => {
     const ign = "https://panoramax.ign.fr/api/pictures/1/sd.jpg";
     const storage =
       "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/1/sd.jpg";
+    const tile = storage.replace(
+      "1/sd.jpg",
+      "e1/40/83/d7/8149-49d9-858c-285b5514ace1/tiles/4_1.jpg",
+    );
+    const binary = (bytes: number[]) =>
+      new Response(new Uint8Array(bytes), { headers: { "content-type": "binary/octet-stream" } });
     const answers = new Map<string, () => Response>([
       [ign, () => Response.redirect(storage)],
       [storage, () => png(12)],
-      ["https://upload.wikimedia.org/other.png", () => Response.redirect(storage)],
+      [tile, () => binary([0xff, 0xd8, 0xff, 0xe0])],
+      [tile.replace("4_1.jpg", "4_2.jpg"), () => binary([1, 2, 3])],
+      ["https://upload.wikimedia.org/other.png", () => Response.redirect(tile)],
       ["https://upload.wikimedia.org/a.png", () => png(10)],
       [
         "https://upload.wikimedia.org/moved.png",
@@ -1765,6 +1773,8 @@ describe("image cache downloads", () => {
       const cache = new ImageCache(dir, 1e9, "test");
       expect((await cache.get(ign))?.body.length).toBe(12);
       expect(await cache.get(storage)).toBeUndefined();
+      expect((await cache.get(tile))?.contentType).toBe("image/jpeg");
+      expect(await cache.get(tile.replace("4_1.jpg", "4_2.jpg"))).toBeUndefined();
       expect(await cache.get("https://upload.wikimedia.org/other.png")).toBeUndefined();
       expect((await cache.get("https://upload.wikimedia.org/a.png"))?.body.length).toBe(10);
       expect(await cache.get("https://upload.wikimedia.org/moved.png")).toBeUndefined();

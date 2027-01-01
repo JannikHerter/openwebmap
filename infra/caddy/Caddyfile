@@ -83,6 +83,29 @@ http://:8004 {
 			max_size 64KiB
 		}
 		import limit /route/{path.file} X-Question {http.request.body_base64}
+		# Take the writer's view before a live search. A poll that lands while Valhalla
+		# works is too late. Send no coordinates, and keep routing even without traffic.
+		@live path /api/route/route
+		reverse_proxy @live {$TRAFFIC_UPSTREAM} 127.0.0.1:8004 {
+			method GET
+			rewrite /routing-traffic?
+			header_up -*
+			lb_policy first
+			lb_try_duration 1s
+			lb_try_interval 10ms
+			fail_duration 5s
+			transport http {
+				dial_timeout 300ms
+				response_header_timeout 500ms
+			}
+			@known status 204
+			handle_response @known {
+				header X-Owm-Traffic-Missing {rp.header.X-Owm-Traffic-Missing}
+			}
+			handle_response {
+				header X-Owm-Traffic-Missing *
+			}
+		}
 	}
 }
 # … or, along a line that is known already, in the length of the line. Only as long as the question
@@ -172,6 +195,7 @@ http://:8080 {$OWM_SITE} {
 	header @tls Strict-Transport-Security "max-age=604800"
 	# The browser enforces what the app promises: no third-party requests at all, and no
 	# embedding (e.g. to trick someone into "Start sharing"). Blob workers: maplibre-contour.
+	# 'wasm-unsafe-eval' lets WebAssembly run (src/engine), not eval().
 	# (path_regexp, not path: `path` ignores case, but the files on disk don't, so /EMBED
 	# would get the embed's header on the app that try_files falls back to)
 	@framingDenied not path_regexp ^/embed(\.html)?$
@@ -179,7 +203,7 @@ http://:8080 {$OWM_SITE} {
 		# The page's own inline scripts (the start map, apps/web/src/first) by their hashes, which
 		# the web build writes next to it. Without that file they don't run and the app starts
 		# without the start map.
-		Content-Security-Policy "default-src 'self'; script-src 'self' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' {file./srv/web/first-csp.txt}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 		X-Frame-Options DENY
 	}
 	# The map other websites embed (apps/web/embed.html, src/embed/params.ts): any site may
@@ -439,17 +463,19 @@ http://:8080 {$OWM_SITE} {
 		# the region (region_json in scripts/data/regions.sh): asked for at every start, and a data
 		# build can add countries. A server with older tiles has none: not an error, the apps
 		# then use the region they were built with
-		@region path /region.json /sky.json
+		# The speed limits to check (apps/signs) likewise: asked for when the layer picker opens, and
+		# a server without the list doesn't offer that layer.
+		@region path /region.json /sky.json /speed-signs.json
 		header @region Cache-Control "no-cache"
 		# … and the kinds of sky for sun and shade on the streets: without them the web app
 		# doesn't offer that layer
 		@noRegion {
-			path /region.json /sky.json
+			path /region.json /sky.json /speed-signs.json
 			not file
 		}
 		respond @noRegion 204
 		@tiles {
-			not path /region.json /sky.json /offline/regions.json
+			not path /region.json /sky.json /speed-signs.json /offline/regions.json
 			not path_regexp ^/offline/corridor/[^/]+\.json$
 		}
 		header @tiles Cache-Control "public, max-age=86400"

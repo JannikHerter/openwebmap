@@ -2,7 +2,7 @@ import { Worker } from "node:worker_threads";
 import type { AirQuality, AirStation } from "@openwebmap/shared";
 import { feedOf } from "../feeds.ts";
 import { readCapped } from "../proxy.ts";
-import { inBounds, region, servedCountries } from "../region.ts";
+import { inRegion, servedCountries } from "../region.ts";
 import { EEA_COUNTRIES } from "./eea-stations.ts";
 import { MAX_AGE_MS, nearestAir, PHENOMENA, POLL_MS } from "./hourly.ts";
 
@@ -108,12 +108,11 @@ export class EeaStore {
 
   recent(): AirStation[] {
     const now = this.now();
-    const bounds = region();
     const countries = new Set(servedCountries());
     return this.stations.filter(
       (s) =>
         countries.has(s.id.slice(4, 6).toLowerCase()) &&
-        inBounds(bounds, s.lat, s.lon) &&
+        inRegion(s.lat, s.lon) &&
         now - Date.parse(s.measuredAt) <= MAX_AGE_MS,
     );
   }

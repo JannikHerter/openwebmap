@@ -1,10 +1,12 @@
 import { mkdirSync } from "node:fs";
-import { opendir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { opendir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { groundColours } from "./ground.ts";
 import {
   HISTORIC_SOURCES,
   IMAGERY_SOURCES,
   type ImagerySource,
+  MOSAIC_MAX_ZOOM,
   TILE_SIZE,
   type TileLayer,
   upstreamUrl,
@@ -29,8 +31,7 @@ import {
  *   refetched, and served stale if the publisher is down.
  * - The cache is size-limited, all publishers together; the least recently written tiles go
  *   first. More publishers make it fuller, not larger.
- * - Per publisher (its server, which several sources can share; then each leaves two of the
- *   slots to the others): at most `concurrency` requests at a time and `ratePerSecond` on average
+ * - Per publisher (a server, or an explicit group including mirrors): at most `concurrency` requests at a time and `ratePerSecond` on average
  *   (token bucket, bursts up to `burst`). Requests wait up to 10 s for a slot (a map view
  *   loads ~30 tiles at once); beyond that, or with `maxQueue` waiting, we answer 503, so a
  *   client scraping through us can't turn into a flood on the publisher's WMS.
@@ -54,7 +55,7 @@ export interface ImageryTile {
 
 export type FetchResult =
   /** `stale`: an outdated copy, as the publisher failed. */
-  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean }
+  | { status: "ok"; tile: ImageryTile; cached: boolean; stale?: boolean; expiresAt?: number }
   | { status: "busy" }
   | { status: "error" };
 
@@ -123,6 +124,23 @@ const HOUR_MS = 3_600_000;
 /** After an image we couldn't cut, a publisher is asked for single tiles for this long. */
 const SINGLE_TILES_MS = 10 * 60_000;
 
+// Only opt in for simple public XYZ responses. Unknown directives or a shorter
+// lifetime mean no storage. Count time already spent in the publisher's CDN.
+function originTime(headers: Headers, requested: number, maxAgeS: number): number {
+  const match = /^public,\s*max-age=(\d+)$/i.exec(headers.get("cache-control") ?? "");
+  const age = Number(headers.get("age") ?? 0);
+  const date = Date.parse(headers.get("date") ?? "");
+  if (
+    !match ||
+    Number(match[1]) < maxAgeS ||
+    !Number.isSafeInteger(age) ||
+    age < 0 ||
+    !Number.isFinite(date)
+  )
+    return 0;
+  return Math.min(date, requested - age * 1000);
+}
+
 const hostOf = ({ upstream }: ImagerySource) =>
   new URL(upstream.kind === "wms" ? upstream.url : upstream.template).host;
 
@@ -133,7 +151,7 @@ const SHARED_HOSTS = new Set(
 
 export class TileCache {
   private readonly opts: Required<TileCacheOptions>;
-  /** By the publisher's host. */
+  /** By publisher group or host. */
   private readonly queues = new Map<string, PublisherQueue<WantedTile>>();
   /** Until when a publisher is asked for single tiles only, by source. */
   private readonly singleUntil = new Map<string, number>();
@@ -187,16 +205,23 @@ export class TileCache {
     }
     const clear = transparent && (source.upstream.kind === "wms" || !!source.upstream.collar);
     const key = `${source.id}/${clear ? "t" : ""}${z}-${x}-${y}`;
+    const maxAgeS = source.upstream.kind === "wmts" ? source.upstream.maxAgeS : undefined;
     const cached = await this.read(key);
-    if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs) {
-      return { status: "ok", tile: cached.tile, cached: true };
+    const ttl = Math.min(this.opts.ttlMs, (maxAgeS ?? Infinity) * 1000);
+    if (cached && this.opts.now() - cached.mtimeMs < ttl) {
+      return {
+        status: "ok",
+        tile: cached.tile,
+        cached: true,
+        expiresAt: maxAgeS === undefined ? undefined : cached.mtimeMs + ttl,
+      };
     }
     const result = await this.tiles.join(key, signal, () =>
       this.want({ source, z, x, y, clear, key }),
     );
     if (!result) return { status: "busy" };
     // the publisher is busy or down: an outdated tile is better than none
-    if (result.status !== "ok" && cached)
+    if (maxAgeS === undefined && result.status !== "ok" && cached)
       return { status: "ok", tile: cached.tile, cached: true, stale: true };
     return result;
   }
@@ -213,10 +238,15 @@ export class TileCache {
     x: number,
     y: number,
     signal?: AbortSignal,
+    ground = false,
   ): Promise<StackedResult> {
     const ids = layers.map((l) => l.source.id).reverse();
-    const key = `stacked/${ids.join("+")}-${z}-${x}-${y}`;
-    const cached = await this.read(key);
+    const key = `${ground ? "ground" : "stacked"}/${ids.join("+")}-${z}-${x}-${y}`;
+    // A composite must never outlive a part with its own expiry.
+    const ephemeral = layers.some(
+      ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
+    );
+    const cached = ephemeral ? undefined : await this.read(key);
     if (cached && this.opts.now() - cached.mtimeMs < this.opts.ttlMs)
       return { status: "ok", tile: cached.tile, drawn: ids, complete: true };
     const result = await this.stacks.join(key, signal, () => {
@@ -225,7 +255,10 @@ export class TileCache {
         gone.abort();
         return true;
       };
-      return { result: this.stack(key, layers, z, x, y, gone.signal), leave };
+      return {
+        result: this.stack(ephemeral ? undefined : key, layers, z, x, y, gone.signal, ground),
+        leave,
+      };
     });
     if (!result) return { status: "busy" };
     // outdated: served, but asked for again soon (as incomplete)
@@ -235,12 +268,13 @@ export class TileCache {
   }
 
   private async stack(
-    key: string,
+    key: string | undefined,
     layers: TileLayer[],
     z: number,
     x: number,
     y: number,
     signal: AbortSignal,
+    ground: boolean,
   ): Promise<StackedResult> {
     const results = await Promise.all(
       layers.map((l) => this.get(l.source, z, x, y, l.transparent, signal)),
@@ -260,8 +294,13 @@ export class TileCache {
         if (covered) {
           // nothing below a JPEG shows: it has no transparent parts
         } else if (tile.contentType === "image/jpeg") {
-          // (with nothing above it, it stays as it is)
-          if (tiles.length > 0) images.push(decodeJpeg(tile.body, TILE_SIZE));
+          // A single photo on the satellite map stays as it is.
+          if (ground || tiles.length > 0) {
+            const image = decodeJpeg(tile.body, TILE_SIZE);
+            if (image.width !== image.height || image.width % 2)
+              throw new Error(`unexpected tile size ${image.width}×${image.height}`);
+            images.push(image);
+          }
           tiles.push(tile);
           covered = true;
         } else {
@@ -273,6 +312,17 @@ export class TileCache {
         }
         drawn.push(source.id);
       } catch (err) {
+        // A single photo may be in a format the browser can draw but the
+        // reducer can't read (e.g. progressive JPEG). Keep the original.
+        if (
+          ground &&
+          (layers.length === 1 || (!tiles.length && r.tile.contentType === "image/jpeg"))
+        ) {
+          drawn.push(source.id);
+          tiles.push(r.tile);
+          covered = true;
+          continue;
+        }
         console.warn(`imagery ${source.id} ${z}/${x}/${y}: ${(err as Error).message}`);
       }
     }
@@ -280,8 +330,21 @@ export class TileCache {
     // an outdated part isn't kept either: it would stay for another TTL
     const complete =
       drawn.length === layers.length && results.every((r) => r.status === "ok" && !r.stale);
-    const tile = tiles.length === 1 && tiles[0] ? tiles[0] : stacked(images);
-    if (complete) await this.store(key, EXT[tile.contentType] ?? "", tile.body);
+    // A ground tile uses the same upstream responses, queue, disk budget and
+    // expiration as the photos. Only its first request needs to reduce them.
+    const tile =
+      ground && images.length
+        ? {
+            body: await groundColours(
+              stacked(images),
+              layers[0]?.source.maxZoom === MOSAIC_MAX_ZOOM,
+            ),
+            contentType: "image/png",
+          }
+        : tiles.length === 1 && tiles[0]
+          ? tiles[0]
+          : { body: encodePng(stacked(images)), contentType: "image/png" };
+    if (complete && key) await this.store(key, EXT[tile.contentType] ?? "", tile.body);
     return { status: "ok", tile, drawn, complete };
   }
 
@@ -301,7 +364,7 @@ export class TileCache {
   private queue(source: ImagerySource): PublisherQueue<WantedTile> {
     const { limits } = source;
     // by server, not by source: Italy's three years come from one
-    const host = hostOf(source);
+    const host = limits?.group ?? hostOf(source);
     let queue = this.queues.get(host);
     if (!queue) {
       const { ratePerSecond, burst } = this.opts;
@@ -309,7 +372,9 @@ export class TileCache {
       queue = new PublisherQueue({
         ...this.opts,
         concurrency,
-        perService: SHARED_HOSTS.has(host) ? Math.max(1, concurrency - 2) : concurrency,
+        // A small group spanning mirrors needs all three slots to load one view.
+        perService:
+          !limits?.group && SHARED_HOSTS.has(host) ? Math.max(1, concurrency - 2) : concurrency,
         ...(limits && {
           ratePerSecond: Math.min(ratePerSecond, limits.ratePerSecond),
           burst: Math.min(burst, limits.ratePerSecond * 4),
@@ -348,8 +413,19 @@ export class TileCache {
     const [{ x, y }] = tiles as [WantedTile];
     let ok = false;
     try {
-      let image = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
-      if (image && clear) image = withoutCollar(source, image);
+      const maxAgeS = source.upstream.kind === "wmts" ? source.upstream.maxAgeS : undefined;
+      const requested = this.opts.now();
+      const response = await this.download(upstreamUrl(source, z, x, y, clear, cols, rows));
+      let image = response?.tile;
+      const since =
+        maxAgeS !== undefined && response
+          ? originTime(response.headers, requested, maxAgeS)
+          : undefined;
+      const expiresAt =
+        maxAgeS === undefined
+          ? undefined
+          : (since ?? 0) + Math.min(this.opts.ttlMs, maxAgeS * 1000);
+      if (image) image = trimTile(source, image, clear);
       ok = image !== undefined;
       const images = tiles.length === 1 ? [image] : this.cut(source, image, cols, rows);
       await Promise.all(
@@ -359,9 +435,12 @@ export class TileCache {
           if (!part && tiles.length > 1) return void this.waitAndFetch(t);
           if (!part) return t.answer({ status: "error" });
           // one that further zooms couldn't be cut from isn't kept: the next may be right again
-          if (z !== source.maxZoom || canBeCut(source, part))
-            await this.store(t.key, EXT[part.contentType] ?? "", part.body);
-          t.answer({ status: "ok", tile: part, cached: false });
+          if (
+            (expiresAt === undefined || expiresAt > this.opts.now()) &&
+            (z !== source.maxZoom || canBeCut(source, part))
+          )
+            await this.store(t.key, EXT[part.contentType] ?? "", part.body, since);
+          t.answer({ status: "ok", tile: part, cached: false, expiresAt });
         }),
       );
     } catch {
@@ -375,8 +454,13 @@ export class TileCache {
   private takeBlock(queue: PublisherQueue<WantedTile>, tile: WantedTile): Block {
     const { source, z, clear } = tile;
     let block: Block = { cols: 1, rows: 1, tiles: [tile] };
-    const { blocksFrom = Infinity } = source.upstream.kind === "wms" ? source.upstream : {};
-    if (clear || z < blocksFrom || this.opts.now() < (this.singleUntil.get(source.id) ?? 0))
+    const { blocksFrom = Infinity, gutter } = source.upstream.kind === "wms" ? source.upstream : {};
+    if (
+      clear ||
+      gutter ||
+      z < blocksFrom ||
+      this.opts.now() < (this.singleUntil.get(source.id) ?? 0)
+    )
       return block;
     queue.take((waiting, most) => {
       const near = waiting.filter((t) => t.source === source && t.z === z && !t.clear);
@@ -402,7 +486,9 @@ export class TileCache {
     }
   }
 
-  private async download(url: string): Promise<ImageryTile | undefined> {
+  private async download(
+    url: string,
+  ): Promise<{ tile: ImageryTile; headers: Headers } | undefined> {
     try {
       const res = await this.opts.fetch(url, {
         headers: { "user-agent": this.opts.userAgent },
@@ -414,14 +500,14 @@ export class TileCache {
       if (body.length === 0 || body.length > 4 * 1024 * 1024) return undefined;
       // Poland's WMTS labels even its transparent coastal PNGs as JPEG. Keep their alpha
       // when stacking and choose the right extension for subsequent cache hits.
-      if (contentType === "image/jpeg" && isPng(body)) return { body, contentType: "image/png" };
-      return { body, contentType };
+      const type = contentType === "image/jpeg" && isPng(body) ? "image/png" : contentType;
+      return { tile: { body, contentType: type }, headers: res.headers };
     } catch {
       return undefined;
     }
   }
 
-  private async store(key: string, ext: string, body: Buffer): Promise<void> {
+  private async store(key: string, ext: string, body: Buffer, since?: number): Promise<void> {
     const file = join(this.opts.dir, `${key}.${ext}`);
     mkdirSync(join(file, ".."), { recursive: true });
     const write = ++this.writes;
@@ -429,6 +515,7 @@ export class TileCache {
     const tmp = `${file}.${process.pid}.${write}.tmp`;
     try {
       await writeFile(tmp, body);
+      if (since !== undefined) await utimes(tmp, new Date(since), new Date(since));
       await rename(tmp, file);
       this.used += onDisk(body.length);
       // a tile stored before in another format would shadow this one
@@ -494,16 +581,24 @@ export class TileCache {
   }
 }
 
-/** A transparent tile without what its publisher paints around the photos (`collar`). */
-function withoutCollar(source: ImagerySource, tile: ImageryTile): ImageryTile | undefined {
-  const colour = source.upstream.collar;
-  if (!colour) return tile;
+/** Trim the extra pixels requested around a tile and clear padding outside the survey. */
+function trimTile(
+  source: ImagerySource,
+  tile: ImageryTile,
+  clear: boolean,
+): ImageryTile | undefined {
+  const gutter = source.upstream.kind === "wms" ? (source.upstream.gutter ?? 0) : 0;
+  const colour = clear && source.upstream.collar;
+  if (!colour && !gutter) return tile;
   try {
+    const size = TILE_SIZE + 2 * gutter;
     const image =
-      tile.contentType === "image/jpeg"
-        ? decodeJpeg(tile.body, TILE_SIZE)
-        : decodePng(tile.body, TILE_SIZE);
-    return clearCollar(image, colour) ? { body: encodePng(image), contentType: "image/png" } : tile;
+      tile.contentType === "image/jpeg" ? decodeJpeg(tile.body, size) : decodePng(tile.body, size);
+    // Clear first so even a narrow strip at the tile edge can reach a solid square.
+    const changed = colour && clearCollar(image, colour);
+    if (!changed && !gutter) return tile;
+    const pixels = gutter ? crop(image, gutter, gutter, TILE_SIZE) : image;
+    return { body: encodePng(pixels), contentType: "image/png" };
   } catch (err) {
     console.warn(`imagery ${source.id}: ${(err as Error).message}`);
     return undefined;
@@ -541,11 +636,12 @@ const isEmpty = ({ data }: Rgba) => {
 };
 
 /** The images on top of each other (the first is the top one), in the size of the largest. */
-function stacked(images: Rgba[]): ImageryTile {
+function stacked(images: Rgba[]): Rgba {
+  if (images.length === 1 && images[0]) return images[0];
   const side = Math.max(1, ...images.map((image) => image.width));
   const layers = images.map((image) => (image.width === side ? image : enlarge(image, side)));
   layers.push({ width: side, height: side, data: new Uint8Array(side * side * 4) });
-  return { body: encodePng(stack(layers.reverse())), contentType: "image/png" };
+  return stack(layers.reverse());
 }
 
 /** What a file takes up on the disk: whole blocks, so small tiles count too. */

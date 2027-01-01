@@ -105,6 +105,31 @@ describe("parseStreetItem", () => {
     expect(parseStreetItem(item, proxied)?.tiles).toBeUndefined();
   });
 
+  it("loads the sign and panel at full resolution on IGN's direct storage URLs", () => {
+    const root =
+      "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e1/40/83/d7/8149-49d9-858c-285b5514ace1";
+    const ign = {
+      ...item,
+      properties: {
+        ...item.properties,
+        license: "etalab-2.0",
+        "tiles:tile_matrix_sets": {
+          geovisio: { tileMatrix: [{ matrixWidth: 16, matrixHeight: 8 }] },
+        },
+      },
+      assets: { sd: { href: `${root}/sd.jpg` } },
+      asset_templates: { tiles: { href: `${root}/tiles/{TileCol}_{TileRow}.jpg` } },
+    };
+    expect(parseStreetItem(ign, proxied)).toMatchObject({
+      url: proxied(ign.assets.sd.href),
+      tiles: { cols: 16, rows: 8 },
+      license: "etalab-2.0",
+    });
+    expect(tileSource(ign, 15, 7)).toBe(`${root}/tiles/15_7.jpg`);
+    expect(allowedSource(`${root}/hd.jpg`)).toBe(false);
+    expect(allowedSource(ign.assets.sd.href.replace("/derivates/", "/main-pictures/"))).toBe(false);
+  });
+
   it("ignores malformed neighbour ids", () => {
     const p = parseStreetItem({ ...item, links: [{ rel: "next", id: "../../admin" }] }, proxied);
     expect(p?.next).toBeUndefined();

@@ -1,11 +1,21 @@
 import type { TrafficEvent } from "@openwebmap/shared";
+import type { Route } from "../directions/valhalla.ts";
 import { distanceM, type LngLat, snapToLine, snapWithin } from "../lib/geo.ts";
-import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import { closedStretches, routeEventMatcher } from "../traffic/routeEvents.ts";
 
 /**
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
  * route the router picks now (with the traffic of now) is worth switching to.
  */
+
+/** Keep the strongest warning visible for as long as we follow these directions. */
+export function routeWarning(
+  route: Pick<Route, "timeRestricted" | "passesClosure" | "trafficIncomplete"> | null | undefined,
+) {
+  if (route?.timeRestricted) return "routeTimeRestricted";
+  if (route?.passesClosure) return "routePassesClosure";
+  if (route?.trafficIncomplete) return "routeTrafficIncomplete";
+}
 
 /** Reports further ahead than this aren't shown yet. */
 export const AHEAD_MAX_M = 30_000;
@@ -41,6 +51,13 @@ export function positionEvents(events: TrafficEvent[], shape: LngLat[]): Positio
   const near = snapWithin(shape, 40);
   const out: PositionedEvent[] = [];
   for (const event of events) {
+    // the closed road, where it is known: the publisher's line may be farther off, or run against
+    // the drive. A route can come over it more than once.
+    if (event.closedRoads?.length) {
+      for (const stretch of closedStretches(shape, event.closedRoads))
+        out.push({ event, ...stretch });
+      continue;
+    }
     const start = startAlong(event, near);
     if (start === undefined) continue;
     let end = start;

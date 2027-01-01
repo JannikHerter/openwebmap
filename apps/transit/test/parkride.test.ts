@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import type { StationExits } from "../src/exits.ts";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   type CarPark,
@@ -136,6 +137,33 @@ describe("park and ride", () => {
     expect(Date.parse(walk.startTime) - Date.parse(drive.endTime)).toBe(PARK_S * 1000);
     // the trip starts with the drive
     expect(res.itineraries[0]?.startTime).toBe(drive.startTime);
+  });
+
+  it("counts the way inside the station", async () => {
+    const { deps, P } = setup();
+    const start = async (stationExits?: StationExits) =>
+      parkRideSide({ ...deps, stationExits }, O, 1800);
+    const exits = new Map([["st", [{ ...offset(P, 0, 300), in: 180 }]]]);
+    const before = (await start())?.offsets[0]?.duration ?? Number.NaN;
+    // (the cache is for one set of car parks, and a service has one set of exits)
+    deps.carParks = setup().deps.carParks;
+    expect((await start(exits))?.offsets[0]?.duration).toBe(before + 180);
+    const side = await start(exits);
+    const time = "2026-12-02T07:30:00Z";
+    const legs = await side?.legsFor({
+      mode: "CAR",
+      from: { name: "START", ...O },
+      to: { name: "Station", stopId: "st", ...offset(P, 0, 300) },
+      duration: 0,
+      startTime: time,
+      endTime: time,
+      scheduledStartTime: time,
+      scheduledEndTime: time,
+      realTime: false,
+      legGeometry: { points: "", precision: 6, length: 0 },
+    });
+    // (the exit is at the platform: 180 s instead of none)
+    expect(legs?.[1]?.duration).toBeCloseTo(300 / 1.2 + 180, -1);
   });
 
   it("shares the same drive and walk between departures of one plan, keeping their times", async () => {

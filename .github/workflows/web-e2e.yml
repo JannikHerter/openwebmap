@@ -1,4 +1,4 @@
-# The whole web e2e suite (desktop + mobile), split over 3 runners, against this
+# The whole web e2e suite (desktop + mobile), three test shards and a production build, against this
 # commit's app with openwebmap.org as its backend: the stack's ~100 GB of data don't fit a
 # hosted runner. So a test that needs a backend change of the same PR fails here until that
 # change is deployed. Writes are intercepted by the tests; the proxy refuses the ones that
@@ -19,6 +19,7 @@ on:
     paths: &paths
       - apps/web/**
       - packages/shared/**
+      - engine/**
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -62,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ["1/3", "2/3", "3/3", production]
     env:
       OWM_GATEWAY: https://openwebmap.org
     steps:
@@ -73,6 +74,9 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
+        with:
+          for: web
       # Without `--with-deps` (~10 s): the runner image has the browser's libraries, it adds
       # fonts. And only the headless Chromium, the one the tests start.
       - run: pnpm --filter @openwebmap/web exec playwright install --only-shell chromium
@@ -96,13 +100,26 @@ jobs:
           fc-match sans-serif | grep 'Noto Sans'
       # --fully-parallel: shards split by test, not by file (features.e2e.ts alone is a third).
       # A retry records a trace: every failure has one in the report.
-      - run: |
-          pnpm --filter @openwebmap/web test:e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }} --fully-parallel \
-            --retries=1 --trace=on-first-retry --reporter=blob,line
+      - if: matrix.shard != 'production'
+        run: |
+          pnpm --filter @openwebmap/web test:e2e --shard=${{ matrix.shard }} --fully-parallel \
+            --grep-invert @production --retries=1 --trace=on-first-retry --reporter=blob,line
+      - name: Test loading and saved maps on this commit's production build
+        if: matrix.shard == 'production'
+        env:
+          OWM_E2E_PREVIEW: "1"
+          PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/production.json
+        run: |
+          pnpm --filter @openwebmap/web build
+          pnpm --filter @openwebmap/web test:e2e --grep @production \
+            --retries=1 --trace=on-first-retry --reporter=blob,line,json
+          # Playwright succeeds even if every test skips. Two loading tests on both
+          # layouts and two desktop saved-map tests must actually run.
+          jq -e '.stats | .skipped == 0 and (.expected + .flaky >= 6)' apps/web/test-results/production.json
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-e2e-blob-${{ matrix.shard }}
+          name: web-e2e-blob-${{ strategy.job-index }}
           path: apps/web/blob-report
           retention-days: 1
 

@@ -29,7 +29,7 @@ import {
 import type { SnapshotFlow, SourceSnapshot, TrafficSource } from "./sources/types.ts";
 
 /** An event as the state keeps it: its geometry compact (see `Coords`). */
-interface StoredEvent {
+export interface StoredEvent {
   /** Everything but the geometry, in the event's key order: the GeoJSON `properties`. */
   props: Omit<TrafficEvent, "geometry">;
   point: boolean;
@@ -103,6 +103,12 @@ function geometryOf(e: StoredEvent): TrafficEvent["geometry"] {
     ? { type: "Point", coordinates: [e.coords[0] as number, e.coords[1] as number] }
     : { type: "LineString", coordinates: toPositions(e.coords) };
 }
+
+/** The event as its source gave it. */
+export const fullEvent = (e: StoredEvent): TrafficEvent => ({
+  ...e.props,
+  geometry: geometryOf(e),
+});
 
 /** Valhalla road classes from most to least important. */
 const ROAD_CLASS_RANK: Record<string, number> = {
@@ -315,6 +321,17 @@ export class TrafficState {
     return false;
   }
 
+  /** Like loading(), but a successful poll must also have reached the router. */
+  routingLoading(missing: readonly string[]): string[] {
+    const countries = new Set<string>();
+    for (const id of missing) {
+      const s = this.sources.get(id);
+      if (s && (!s.polled || s.snapshotAt !== undefined))
+        countries.add(s.status.country.toLowerCase());
+    }
+    return [...countries];
+  }
+
   update(id: string, snapshot: SourceSnapshot, at: number): void {
     const s = this.sources.get(id);
     if (!s) return;
@@ -411,6 +428,15 @@ export class TrafficState {
       }
     }
     return expired;
+  }
+
+  /** All a source reports now, for the archive; undefined without a (fresh) snapshot. */
+  snapshot(
+    id: string,
+  ): { at: number; flow: readonly SnapshotFlow[]; events: readonly StoredEvent[] } | undefined {
+    const s = this.sources.get(id);
+    if (s?.snapshotAt === undefined) return undefined;
+    return { at: s.snapshotAt, flow: s.flow, events: s.events };
   }
 
   statuses(): SourceStatus[] {

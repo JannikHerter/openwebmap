@@ -1,5 +1,16 @@
 # Fixtures of the Android unit tests
 
+The [offline replays](../../../../../../../docs/development.md#replaying-a-closure-missed-train-import-or-drive)
+also use four made-up inputs shared with the web tests.
+
+- `two-tracks.gpx` has two independent tracks and no waypoints. The points are synthetic test coordinates.
+- `takeout.zip` is a synthetic DEFLATE archive. `Takeout/Saved/Ausflüge.csv` is UTF-8 with a BOM
+  and CRLF, two identical Café pins and a malformed link. `Takeout/Photos/ignore.txt` is unrelated.
+- `route/missed-turn.csv` is seconds since entering overview, longitude, latitude. The last fix
+  is the start of the recorded reroute below.
+- `transit/updates.json` changes the first ride of the recorded plan below, once a minute.
+  The timestamps and trip ids anchor the simulation to that timetable.
+
 Real answers of a local OpenWebMap stack (gateway on `localhost:8080`), recorded on 2026-11-27
 with `curl` and trimmed to the fields the app reads (plus a few it must ignore). The requests
 are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like all JSON here.
@@ -35,6 +46,7 @@ are the ones the app sends (`core/api`). Formatted with Biome (`pnpm fix`), like
 `androidTest/assets/fixtures/transit-plan.json` adds both `"steps": true` and an example
 `nearbyExit` to the last walk of the first Köln → Düsseldorf connection to check that the
 exit hint leaves the warning visible. The service omits exit hints on step-free plans.
+The first walk has `"stepsUnchecked": true` so the card must distinguish the two warnings.
 The connection's first train has a synthetic second-class forecast to test its placement
 (real forecasts are available in Switzerland only).
 
@@ -46,7 +58,8 @@ walks from [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 
 `offline/route.pmtiles.base64` combines excerpts from OpenWebMap's
 `/tiles/offline/corridor/20499b179c1f53b7/` files `h1xa.pmtiles` and `hasy.pmtiles`.
-It keeps the geometry, kind and name of München and Frankfurt am Main at zoom 9,
+It keeps the geometry, kind and name of München and Frankfurt am Main at zoom 9
+(including München's `name:en` and `name:it` from basemap tile 9/272/177),
 their main stations, Marienplatz and a hotel by Frankfurt station at zoom 14.
 © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
 ([ODbL](https://opendatacommons.org/licenses/odbl/1-0/)).
@@ -74,6 +87,23 @@ geocoder's test `the_nearest_in_the_country`), with `--bbox 3,35,25,55 --region 
 the geocoder's test `a_street_without_the_number_in_the_town_typed`: Tübingen and a village of its
 district with streets of the same names, numbers made up; box 8.8,48.4,9.2,48.7).
 
+`offline/number-addition.search.sqlite` is made the same way from `offline/number-addition.jsonl` (the
+dump of the geocoder's test `a_dash_after_the_house_number`: streets of the same names in two towns,
+numbers made up; box 2,48,8,53).
+
+`offline/municipality.search.sqlite` is made the same way from `offline/municipality.jsonl` (the dump of
+the geocoder's test `the_municipality_of_a_village_is_typed`: villages and towns of Belgium with made-up
+streets; box 3,50,6,51.5).
+
+`offline/near-village.search.sqlite` is made the same way from `offline/near-village.jsonl` (the dump of
+the geocoder's test `addresses_with_a_village_the_address_does_not_have`: villages, their
+towns and the next ones with made-up streets; box 2,50,8,52), and `offline/near-village-2.search.sqlite`
+from the same dump: the region next to it (box 8,50,10,52).
+
+`offline/postcode-halves.search.sqlite` is made the same way from `offline/postcode-halves.jsonl` (the dump of
+the geocoder's test `a_postcode_in_two_halves_before_the_houses_of_its_numbers`: five postcodes and five
+made-up houses, most in Czech towns; box 14,50,15,51).
+
 `offline/canton-letters.search.sqlite` is made the same way from `offline/canton-letters.jsonl` (the dump of
 the geocoder's test `letters_of_the_canton_behind_a_town`: streets of Swiss towns, Mauren and a made-up
 German town, numbers made up; box 7,47,12,49).
@@ -84,7 +114,16 @@ Tbilisi and Athens and places on them, simplified, and one of Malta for its abbr
 
 `offline/sights-and-stops.search.sqlite` is made the same way from `offline/sights-and-stops.jsonl` (the same file
 as `apps/geocoder/testdata/sights-and-stops.jsonl` of the geocoder's test `a_sight_before_its_stops_in_the_town_typed`:
-a sight, its stops, and made-up shops and streets in Berlin; box 13,52,14,53).
+a sight, its stops, and made-up shops and streets in Berlin, plus sights and distant places with
+similar names for `distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same`; box 4,47,22,54).
+
+`offline/towns-and-areas.search.sqlite` is made the same way from `offline/towns-and-areas.jsonl` (the same file as
+`apps/geocoder/testdata/towns-and-areas.jsonl` of the geocoder's test `a_town_before_the_province_of_its_name`:
+towns and the provinces and regions of their names, simplified, and Malta's island, some extents and numbers made up; box 9,35,36,46).
+
+`offline/sight-town.search.sqlite` is made the same way from `apps/geocoder/testdata/sight-town.jsonl`
+for `a_sight_named_with_its_town`. It includes simplified names of sights and made-up namesakes
+in the same town and county. Use `--bbox 3,49,14,53 --region sight-town`.
 
 `offline/only-houses.search.sqlite` is made the same way from `offline/only-houses.jsonl` (Tübingen
 and 40 villages from the dump of the geocoder's test `only_houses_asked_for`: a street of the same

@@ -3,6 +3,7 @@ import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
 import { type App, box, button, click, openApp, option, screen, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
+import { askedRouter } from "../test/router.ts";
 
 /** Valhalla has one route. Around one of its spots there is another: the Holzelfinger Steige. */
 const withAlternative = {
@@ -42,6 +43,53 @@ test("sharing an alternative from Your location explains what GPX discloses", as
   expect(described("Share")).toMatch(
     /leave your location blank.*GPX file includes this path and your precise location/,
   );
+});
+
+async function refreshingDrive() {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    position: START,
+    routes: withAlternative,
+    stored: { "pinned-routes": [new URLSearchParams(DRIVE.slice(1)).toString()] },
+  });
+  await click(box("Start"));
+  await click(await option("Your location"));
+  await alternatives(app);
+  await app.device.move(null);
+  await click(button("Refresh route"));
+  expect(button("Refresh route").getAttribute("aria-busy")).toBe("true");
+  return app;
+}
+
+test.each(["fix", "denied"] as const)(
+  "a late refresh cannot reset the alternative on a pinned drive (%s)",
+  async (reply) => {
+    const app = await refreshingDrive();
+    // The pinned trip starts at the same coordinates, but has no GPS stop.
+    await click(button("Back"));
+    await click(button("Reutlingen Car · Geisingen"));
+    await click((await alternatives(app))[1]);
+    const selected = () => app.$$(".route-option")[1]?.getAttribute("aria-pressed");
+    const drives = async () =>
+      (await askedRouter(app)).filter((b) => b.costing === "auto" && b.alternates).length;
+    const before = await drives();
+    expect(selected()).toBe("true");
+    await app.device.move(reply === "fix" ? [9.403, 48.235] : reply);
+    expect(selected()).toBe("true");
+    expect(await drives()).toBe(before);
+  },
+);
+
+test("starting navigation keeps the chosen route when a pending refresh gets its fix", async () => {
+  const app = await refreshingDrive();
+  await click(app.$$(".route-option")[1]);
+  await click(button("Start"));
+  await waitFor(() => expect(app.$(".navigation")).not.toBeNull());
+  const before = app.asked("/api/route/route").length;
+  await app.device.move(START);
+  await waitFor(() => expect(app.$(".nav-distance")).not.toBeNull());
+  expect(app.asked("/api/route/route")).toHaveLength(before);
+  await click(button("End"));
+  expect(app.$$(".route-option")[1]?.getAttribute("aria-pressed")).toBe("true");
 });
 
 test("the border notice beside Start follows the selected route", async () => {
