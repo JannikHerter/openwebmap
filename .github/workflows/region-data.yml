@@ -76,6 +76,7 @@ on:
       - scripts/data/region-plan.sh
       - scripts/data/region-release.py
       - scripts/data/transit-carparks.py
+      - scripts/data/transit-entrances.py
 
 permissions:
   contents: read
@@ -292,9 +293,9 @@ jobs:
               m boundaries scripts/data/build-overlays.sh boundaries
               keep tiles/boundaries.pmtiles ;;
             small)
-              m "indoor, junctions, car parks" scripts/data/build-overlays.sh indoor junctions carparks
+              m "indoor, junctions, car parks, metro entrances" scripts/data/build-overlays.sh indoor junctions carparks entrances
               m "low-emission zones" scripts/data/download.sh lez
-              keep overlays/{indoor,junctions}.mbtiles tiles/{junctions-cycling,junctions-hiking,carparks}.json \
+              keep overlays/{indoor,junctions}.mbtiles tiles/{junctions-cycling,junctions-hiking,carparks,subway-entrances}.json \
                 tiles/lez.geojson tiles/lez.geojson.br
               [[ ! -d data/tiles/junctions ]] || keep tiles/junctions ;;
             places)
