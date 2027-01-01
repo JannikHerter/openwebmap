@@ -263,6 +263,11 @@
     <string name="offlineBegunElsewhere">%1$s gedownload van een andere server</string>
     <string name="offlineBegunOnly">%1$s gedownload</string>
     <string name="offlineBegunTitle">Begonnen downloads</string>
+    <string name="offlineCountries">Downloaden per land</string>
+    <string name="offlineCountrySize">Regio’s: %1$d · %2$s</string>
+    <string name="offlineQueued">In wachtrij</string>
+    <string name="offlineQueue">In wachtrij: %1$d</string>
+    <string name="offlineStopAll">Alles stoppen</string>
     <string name="offlineCancel">Stoppen</string>
     <string name="offlineContinue">Doorgaan</string>
     <string name="offlineDelete">%1$s verwijderen</string>

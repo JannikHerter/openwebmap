@@ -1843,11 +1843,24 @@ holds for these updates too, but a blocked or stopped check says nothing and wai
 next one. A rollback or a build that would remove search or extra POIs needs a manual update.
 Interrupted transfers can resume on the next check or by hand.
 
-A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
-foreground service of type `dataSync`, runs while it does (started by the tap on the app's
-screen; without it Android freezes the process soon after the app leaves the screen). Its
-notification shows the progress and a "Stop"; when the download arrives or fails, a
-notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+**Manual downloads** run in tap order. Tap more regions, updates or selected areas while a
+download is running. Expand the queue to remove a waiting region. Stop skips the current
+region, and Stop all clears the queue. A transfer failure, Wi-Fi restriction or lack of space
+pauses the queue. With regions waiting, another download tap resumes the queue, giving
+a new choice priority if storage ran out. With nothing waiting, tap the failed region to
+retry it or choose a different one. Changing the server drops its waiting requests.
+
+Download by country adds all offered regions of a split country except those installed,
+downloading or waiting. The size is the sum of their installed sizes. Regions stay separate,
+so an offline route still has to fit in one region. The catalogue names whole countries
+only. After changing `scripts/data/offline-regions.tsv`, run
+`node apps/android/scripts/offline-countries.ts` to update the groups, including islands
+and regions shared by several countries.
+
+`offline/OfflineDownloadService`, a foreground service of type `dataSync`, keeps the queue
+running with the app in the background. The first tap starts it. Its notification shows
+progress for the current region, the number waiting and a stop action for the whole queue.
+The queue lives in the app process. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
 the download goes on only while the app is open. If Android ends the process anyway, what
 arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
 be declared (App content → Foreground service types), as for `location`.

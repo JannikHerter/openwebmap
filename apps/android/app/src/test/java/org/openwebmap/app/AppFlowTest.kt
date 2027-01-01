@@ -158,6 +158,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openwebmap.app.core.api.FileDownloads
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
@@ -6600,6 +6601,55 @@ open class AppFlowTest : AppTest() {
         pressBack()
         waitForTag("offlinePanel")
         assertTrue(app.container.offline.installed.value.isEmpty())
+    }
+
+    @Test
+    fun aCountryQueuesItsMissingRegionsAlongsideOtherDownloads() {
+        val map = OfflineRegion("bayern", "Bayern", listOf(8.9, 47.2, 13.9, 50.6), 5, 7, "1")
+        val regions = listOf(map, map.copy(id = "hessen", name = "Hessen"), map.copy(id = "belgie", country = "be"))
+        val recorded = fakeHttp()
+        val gate = CompletableDeferred<Unit>()
+        val server = object : Http by recorded, FileDownloads {
+            override suspend fun getFromServer(path: String, query: List<Pair<String, String>>, server: String, preferAsync: Boolean) =
+                if (path == "/tiles/offline/regions.json") HttpResponse(200, encodeRegions(regions)) else recorded.get(path, query)
+
+            override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
+                gate.await()
+                to.writeBytes(ByteArray(bytes.toInt()))
+                return true
+            }
+
+            override suspend fun downloadPacked(path: String, to: File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit) =
+                download(path, to, bytes, server, onProgress)
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            app.containerOverride = AppContainer(
+                app, server, FakeLocation(COLOGNE), onlineOverride = true, offlineDirOverride = File(app.cacheDir, "country-test"),
+            ).also { it.askForNotifications = false }
+        }
+        try {
+            launch()
+            compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+            tap("openOffline")
+            waitForTag("downloadCountry-de")
+            tap("download-belgie")
+            tap("downloadCountry-de")
+            waitForTag("offlineQueue")
+            tap("offlineQueue")
+            waitForTag("queued-bayern")
+            waitForTag("queued-hessen")
+            assertEquals(0, shown("downloadCountry-de"))
+            scrollToInSheet("queued-hessen")
+            saveScreen("offline-queue")
+            tap("removeQueued-hessen")
+            waitForTag("downloadCountry-de")
+            gate.complete(Unit)
+            waitForTag("installed-bayern")
+            waitForTag("installed-belgie")
+            assertEquals(0, shown("installed-hessen"))
+        } finally {
+            gate.complete(Unit)
+        }
     }
 
     @Test

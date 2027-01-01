@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
@@ -41,14 +43,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.api.countryName
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.offline.AREA_KEEP_MS
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.core.offline.RouteArea
+import org.openwebmap.app.core.offline.offlineCountries
 import org.openwebmap.app.core.offline.offlineRegionName
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.data.scheduled
 
 /** The regions on this phone and the ones to be had: download, update, delete. */
 @Composable
@@ -61,7 +66,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val begun by vm.offlineBegun.collectAsStateWithLifecycle()
     val begunElsewhere by vm.offlineBegunElsewhere.collectAsStateWithLifecycle()
     fun size(bytes: Long): String = Formatter.formatShortFileSize(context, bytes)
-    val canStart = download == null || download?.problem != null
+    val queued = download?.queued.orEmpty()
     @Composable
     fun downloadName(id: String, offered: OfflineRegion? = null): String {
         val saved = installed.firstOrNull { it.id == id }
@@ -96,12 +101,12 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         // A download can be tapped far down the list. Show the reason it stopped beside the switch.
         val controls = remember { BringIntoViewRequester() }
         val scope = rememberCoroutineScope()
-        fun start(region: OfflineRegion) {
-            // Tapping the same blocked region again leaves the state unchanged.
-            if (download?.problem == OfflineDownload.Problem.WIFI_REQUIRED && download?.region == region) {
+        fun start(regions: List<OfflineRegion>) {
+            // More taps on a blocked queue can leave the same region at its head.
+            if (download?.problem == OfflineDownload.Problem.WIFI_REQUIRED) {
                 scope.launch { controls.bringIntoView() }
             }
-            vm.downloadRegion(region)
+            vm.downloadRegions(regions)
         }
         Column(Modifier.bringIntoViewRequester(controls)) {
             SwitchRow(
@@ -119,7 +124,26 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             }
         }
 
-        TextButton(onClick = { vm.pickOfflineArea() }, Modifier.padding(horizontal = 8.dp).testTag("pickOfflineArea"), enabled = canStart && !ui.offline && prefs.serverUrl.isNotEmpty()) {
+        if (queued.isNotEmpty()) {
+            var expanded by rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { expanded = !expanded }, Modifier.testTag("offlineQueue")) {
+                    Text(stringResource(R.string.offlineQueue, queued.size))
+                    OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(if (expanded) 180f else 0f))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = vm::cancelDownloads) { Text(stringResource(R.string.offlineStopAll)) }
+            }
+            if (expanded) for (region in queued) key(region.id) {
+                RegionRow(downloadName(region.id, region), size(region.bytes), "queued-${region.id}") {
+                    TextButton(onClick = { vm.removeQueued(region.id) }, Modifier.testTag("removeQueued-${region.id}")) {
+                        Text(stringResource(R.string.offlineCancel))
+                    }
+                }
+            }
+        }
+
+        TextButton(onClick = { vm.pickOfflineArea() }, Modifier.padding(horizontal = 8.dp).testTag("pickOfflineArea"), enabled = !ui.offline && prefs.serverUrl.isNotEmpty()) {
             OwmIcon(R.drawable.ic_download, null)
             Text(stringResource(R.string.offlinePickArea), Modifier.padding(start = 8.dp))
         }
@@ -146,10 +170,9 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
             RegionRow(
                 name, detail, "installed-${region.id}", original = defaultName, onShow = if (canShow) ({ viewing = it }) else null,
                 below = {
-                    // one download at a time (a failed one that still shows is none)
-                    if (newer != null && (download == null || download?.problem != null)) {
+                    if (newer != null && !download.scheduled(region.id)) {
                         // a button's own minimum width would centre a short word: out of line with the name
-                        TextButton(onClick = { start(newer) }, Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(0.dp)) {
+                        TextButton(onClick = { start(listOf(newer)) }, Modifier.widthIn(min = 1.dp), contentPadding = PaddingValues(0.dp)) {
                             Text(stringResource(R.string.offlineUpdate))
                         }
                     }
@@ -168,7 +191,7 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         // downloads that were stopped or cut off (a new region, or the update of one that is
         // on the phone): what is there of each, to go on from or to throw away. From what is
         // on the phone, so also without the server's list.
-        val stopped = begun.filterKeys { it != download?.region?.id }
+        val stopped = begun.filterKeys { it != download?.region?.id && !download.scheduled(it) }
         if (stopped.isNotEmpty() || begunElsewhere.isNotEmpty()) {
             Title(stringResource(R.string.offlineBegunTitle))
             // begun from another server: taking room, not to be continued from this one
@@ -191,10 +214,30 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                     }
                     if (box != null || offered != null) {
                         TextButton(
-                            onClick = { if (box != null) vm.pickOfflineArea(box) else if (offered != null) start(offered) },
+                            onClick = { if (box != null) vm.pickOfflineArea(box) else if (offered != null) start(listOf(offered)) },
                             Modifier.testTag("continue-$id"),
-                            enabled = canStart && (box == null || !ui.offline),
+                            enabled = box == null || !ui.offline,
                         ) { Text(stringResource(R.string.offlineContinue)) }
+                    }
+                }
+            }
+        }
+
+        if (available != null && ui.offlineLoad != Load.LOADING) {
+            val offered = available.associateBy { it.id }
+            val saved = installed.associateBy { it.id }
+            var heading = false
+            for ((code, ids) in offlineCountries) {
+                val regions = ids.mapNotNull(offered::get)
+                if (regions.size < 2) continue
+                val missing = regions.filter { it.id !in saved && !download.scheduled(it.id) }
+                if (missing.isEmpty()) continue
+                if (!heading) Title(stringResource(R.string.offlineCountries))
+                heading = true
+                val bytes = missing.sumOf { it.bytes }
+                RegionRow(countryName(code.uppercase(), language), stringResource(R.string.offlineCountrySize, missing.size, size(bytes)), "country-$code") {
+                    TextButton(onClick = { start(missing) }, Modifier.testTag("downloadCountry-$code")) {
+                        Text(stringResource(R.string.offlineDownload))
                     }
                 }
             }
@@ -214,11 +257,12 @@ internal fun OfflinePanel(vm: AppViewModel, ui: UiState, prefs: Prefs) {
                 for (region in available.filter { r -> installed.none { it.id == r.id } && r.id !in stopped }) {
                     RegionRow(region.displayName(language), size(region.bytes), "available-${region.id}") {
                         TextButton(
-                            onClick = { start(region) },
+                            onClick = { start(listOf(region)) },
                             Modifier.testTag("download-${region.id}"),
-                            // one at a time
-                            enabled = download == null || download?.problem != null,
-                        ) { Text(stringResource(R.string.offlineDownload)) }
+                            enabled = !download.scheduled(region.id),
+                        ) {
+                            Text(stringResource(if (queued.any { it.id == region.id }) R.string.offlineQueued else R.string.offlineDownload))
+                        }
                     }
                 }
                 Text(
@@ -365,7 +409,7 @@ private fun DownloadRow(download: OfflineDownload, name: String, size: (Long) ->
                     color = if (download.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (download.problem == OfflineDownload.Problem.FAILED) TextButton(onClick = onRetry) { Text(stringResource(R.string.offlineDownload)) }
+            if (download.problem == OfflineDownload.Problem.FAILED || download.problem == OfflineDownload.Problem.NO_SPACE) TextButton(onClick = onRetry) { Text(stringResource(R.string.offlineDownload)) }
             TextButton(onClick = onCancel) { Text(stringResource(R.string.offlineCancel)) }
         }
         if (download.problem == null) {

@@ -277,6 +277,11 @@
     <string name="offlineBegunElsewhere">%1$s downloaded from another server</string>
     <string name="offlineBegunOnly">%1$s downloaded</string>
     <string name="offlineBegunTitle">Begun downloads</string>
+    <string name="offlineCountries">Download by country</string>
+    <string name="offlineCountrySize">Regions: %1$d · %2$s</string>
+    <string name="offlineQueued">Queued</string>
+    <string name="offlineQueue">Queued: %1$d</string>
+    <string name="offlineStopAll">Stop all</string>
     <string name="offlineCancel">Stop</string>
     <string name="offlineContinue">Continue</string>
     <string name="offlineDelete">Delete %1$s</string>

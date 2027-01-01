@@ -349,6 +349,7 @@ import org.openwebmap.app.core.api.openPrice
 import org.openwebmap.app.data.Accent
 import org.openwebmap.app.data.BaseLayer
 import org.openwebmap.app.data.Prefs
+import org.openwebmap.app.data.scheduled
 import org.openwebmap.app.location.ageMs
 import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
 import org.openwebmap.app.location.ROUTE_START_MAX_AGE_MS
@@ -4480,14 +4481,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshOffer() {
         val at = viewCenter
         val installed = c.offline.installed.value.map { it.id }.toSet()
-        val loading = c.offline.download.value?.takeIf { it.problem == null }?.region?.id
+        val download = c.offline.download.value
         // the region of the place is the smallest whose box holds it (the boxes overlap: Bayern's
         // reaches Reutlingen); on the phone already, or closed, there is nothing to offer here
         val here = if (at == null || viewZoom < OFFER_MIN_ZOOM) null
         else (_ui.value.offlineAvailable.orEmpty() + c.offline.installed.value)
             .filter { it.contains(at) }
             .minByOrNull { r -> r.bounds?.let { (it.east - it.west) * (it.north - it.south) } ?: Double.MAX_VALUE }
-        val offer = here?.takeIf { it.id !in installed && it.id != loading && it.id !in offersClosed && it.id !in offeredBefore }
+        val offer = here?.takeIf { it.id !in installed && !download.scheduled(it.id) && it.id !in offersClosed && it.id !in offeredBefore }
         _ui.update { if (it.offlineOffer == offer) it else it.copy(offlineOffer = offer) }
     }
 
@@ -4783,13 +4784,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * Downloads a region: the build the server has now, whatever the list on the screen says
      * (it may have been built anew since the list was read; a build's files are its own).
      */
-    fun downloadRegion(region: OfflineRegion) {
+    fun downloadRegion(region: OfflineRegion) = downloadRegions(listOf(region))
+
+    fun downloadRegions(regions: List<OfflineRegion>) {
         val asked = ++offlineListAsked
         val server = c.settings.serverUrl
-        c.offline.startNewest(region) { list -> viewModelScope.launch { showOfflineList(asked, list, server) } }
+        c.offline.startNewest(regions) { list -> viewModelScope.launch { showOfflineList(asked, list, server) } }
     }
 
     fun cancelDownload() = c.offline.cancel()
+    fun removeQueued(id: String) = c.offline.removeQueued(id)
+    fun cancelDownloads() = c.offline.cancelAll()
     suspend fun renameOfflineMap(region: OfflineRegion, name: String): Boolean =
         if (region.isArea) c.routeAreas.rename(region, name) else c.offline.rename(region.id, name)
 
