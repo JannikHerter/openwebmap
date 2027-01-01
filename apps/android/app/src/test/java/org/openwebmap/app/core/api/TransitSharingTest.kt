@@ -138,6 +138,22 @@ class TransitSharingTest {
     }
 
     @Test
+    fun `each list gets its own answer to how sure it is, and the second leaves the first one's suggestion`() {
+        fun asked(trips: List<TransitItinerary>, id: String) = trips.map { it.copy(chancesAsked = id) } to ChancesToAsk(id, trips.map { it.id })
+        fun answer(trips: List<TransitItinerary>, vararg inTime: Double) = trips.zip(inTime.toList()).associate { (trip, chance) -> trip.id to TripChances(Chances(trip.end, inTime = chance), false) }
+        val (first, ofFirst) = asked(plan.itineraries, "c1")
+        val (bikes, ofBikes) = asked(shared.itineraries, "with-bikes")
+        val search = search(bikes).copy(plan = plan.copy(itineraries = first, chances = ofFirst))
+        val known = search.withChances(ofFirst, answer(first, 0.5, 0.97, 0.4)).withChances(ofBikes, answer(bikes, 0.99, 0.99, 0.99))
+        assertEquals(listOf(0.5, 0.97, 0.4), known.plan.itineraries.map { it.chances?.inTime })
+        assertEquals(listOf(0.99, 0.99, 0.99), known.sharing!!.plan.itineraries.map { it.chances?.inTime })
+        assertEquals(first[1].id, known.suggested?.id)
+        assertTrue(known.sharing!!.plan.itineraries.none { it.recommended })
+        // nobody asks for a list without trips
+        assertNull(sharedTripsOf(plan.copy(chances = ofFirst)).chances)
+    }
+
+    @Test
     fun `the line says how much sooner one is there, with the delays known by now`() {
         assertNull(search(emptyList()).sharingSummary())
         assertNull(search(emptyList()).copy(sharing = null).sharingSummary())

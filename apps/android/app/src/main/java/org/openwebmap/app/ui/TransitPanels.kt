@@ -90,6 +90,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
@@ -106,6 +107,7 @@ import org.openwebmap.app.core.api.FailureKind
 import org.openwebmap.app.core.api.LegKind
 import org.openwebmap.app.core.api.LiveTrip
 import org.openwebmap.app.core.api.SeatForecast
+import org.openwebmap.app.core.api.SURE
 import org.openwebmap.app.core.api.TransitItinerary
 import org.openwebmap.app.core.api.TransitLeg
 import org.openwebmap.app.core.api.TransitNotice
@@ -236,6 +238,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         }
         // also next to a walk that is all there is: a bus may run later
         val pages = plan.itineraries.isNotEmpty() || plan.walk != null
+        if (plan.noneInTime) StatusRow(stringResource(R.string.chancesNoneInTime))
         Connections(vm, ui, plan, "itinerary", pages, search?.page, vm::moreTransit)
         plan.walk?.let { walk ->
             Row(
@@ -482,7 +485,7 @@ private fun ItineraryCard(
     val itinerary = ui.transitSearch?.live(found)?.trip ?: found
     // Keep the whole minute shown for the start of the walk, including any live delay.
     // The passenger may already be travelling. Only retire the recommendation.
-    val past = itinerary.recommended && ui.tripTime == null && ui.panel != Panel.RENTALS && itinerary.start < vm.openingTime()
+    val past = itinerary.recommended && vm.isPast(ui, itinerary)
     fun duration(seconds: Double) = formatDuration(seconds, vm.strings)
     val context = LocalContext.current
     val first = itinerary.legs.firstOrNull { it.kind == LegKind.TRANSIT }
@@ -559,12 +562,13 @@ private fun ItineraryCard(
                     color = MaterialTheme.colorScheme.tertiary,
                 )
             }
+            Arrival(itinerary)
             RiskyChange(itinerary, ::duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
             NoticeLine(itinerary.legs.flatMap { it.from.notices + it.to.notices }, Modifier.padding(top = 6.dp))
             if (group.size > 1) {
                 HorizontalDivider(Modifier.padding(top = 8.dp))
-                DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary)
+                DeparturePicker(vm, ui, group, found)
             }
         }
     }
@@ -597,10 +601,15 @@ private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modif
     }
 }
 
+/** Whether its start has passed, for who wants to leave now: then it is no recommendation any more. */
+@Composable
+private fun AppViewModel.isPast(ui: UiState, trip: TransitItinerary) =
+    ui.tripTime == null && ui.panel != Panel.RENTALS && trip.start < openingTime()
+
 /** Times here are for boarding, not for starting the walk. Keep the selected trip in view
  * when switching again, even after paging through several hours of connections. */
 @Composable
-private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItinerary, deadline: Long?, choose: (TransitItinerary) -> Unit) {
+private fun DeparturePicker(vm: AppViewModel, ui: UiState, group: List<TransitItinerary>, selected: TransitItinerary) {
     val context = LocalContext.current
     var open by remember(group, selected) { mutableStateOf(false) }
     val departures = remember(group) {
@@ -608,7 +617,7 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
     }
     val index = departures.indexOfFirst { it.first == selected }
     val ride = departures[index].second
-    val arriveBy = deadline?.takeIf { selected.end <= it }
+    val arriveBy = ui.arrivalDeadline?.takeIf { selected.end <= it }
     val options = if (arriveBy != null) departures.take(index + 1).filter { it.first.end <= arriveBy } else departures.drop(index)
     val preview = (if (arriveBy != null) options.takeLast(3) else options.take(3)).map { it.second }
     Column(Modifier.fillMaxWidth().testTag("journeyDepartures").clickable(role = Role.Button) { open = true }.padding(vertical = 8.dp)) {
@@ -642,7 +651,7 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
                         Column(
                             Modifier.fillMaxWidth().testTag("journeyDeparture-$i").selectable(current, role = Role.RadioButton) {
                                 open = false
-                                choose(trip)
+                                vm.showItinerary(trip)
                             }.padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -657,6 +666,10 @@ private fun DeparturePicker(group: List<TransitItinerary>, selected: TransitItin
                                 Text(platformText(leg.vehicle, it, leg.from.trackChanged), color = if (leg.from.trackChanged) MaterialTheme.colorScheme.error else Color.Unspecified)
                             }
                             Text(stringResource(R.string.journeyTimes, clockSpan(context, trip)), style = MaterialTheme.typography.bodySmall)
+                            if (trip.recommended && !vm.isPast(ui, trip)) {
+                                Text(stringResource(R.string.recommendedConnection), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Arrival(trip)
                         }
                     }
                     HorizontalDivider()
@@ -733,6 +746,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },
         )
+        ArrivalNote(itinerary)
         val fare = remember(itinerary) { itineraryFare(itinerary) }
         fare?.let {
             Text(
@@ -744,7 +758,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
         }
         val group = (ui.transit?.groups.orEmpty() + ui.transitSearch?.sharedResults?.groups.orEmpty()).find { found in it }
         if (group != null && group.size > 1) {
-            Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(group, found, ui.arrivalDeadline, vm::showItinerary) }
+            Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(vm, ui, group, found) }
         }
         val localTicket = regionalOnly && deutschlandticketCovers(fare)
         itinerary.legs.forEachIndexed { i, leg ->
@@ -849,6 +863,59 @@ private fun StreetLeg(leg: TransitLeg, duration: (Double) -> String, locale: Loc
             }
         }
     }
+}
+
+/** A time near the trip's arrival, on the clock there. */
+@Composable
+private fun TransitItinerary.atArrival(at: Long): String =
+    clockSpan(LocalContext.current, at, zoneAt(legs.last().to.lngLat), now = end)
+
+/** How sure the arrival is, in one line of the list: the time to rely on, or the chance to be in time. */
+@Composable
+private fun Arrival(itinerary: TransitItinerary) {
+    val chances = itinerary.chances
+    if (chances == null && itinerary.chancesAsked == null) return
+    val inTime = chances?.inTime
+    val sure = chances?.sure
+    val text = when {
+        chances == null -> stringResource(R.string.chancesAsked)
+        // (a percentage only from delays that were measured)
+        chances.guessed && inTime != null -> stringResource(if (inTime >= SURE) R.string.chancesGuessInTime else R.string.chancesGuessLate)
+        chances.guessed -> sure?.let { stringResource(R.string.chancesGuess, itinerary.atArrival(it)) } ?: stringResource(R.string.chancesGuessOpen)
+        // (nothing is ever 100 % sure)
+        inTime != null -> stringResource(R.string.chancesInTime, (inTime * 100).roundToInt().coerceAtMost(99).toString())
+        sure != null -> stringResource(R.string.chancesSure, itinerary.atArrival(sure))
+        else -> stringResource(R.string.chancesUnsure, itinerary.atArrival(chances.likely))
+    }
+    val color = when {
+        chances == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        inTime != null && inTime < SURE -> MaterialTheme.colorScheme.tertiary
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    Text(
+        text,
+        Modifier.padding(top = 6.dp).testTag("arrivalChances"),
+        style = MaterialTheme.typography.bodyMedium,
+        color = color,
+    )
+}
+
+/** The same in the opened trip, in full. */
+@Composable
+private fun ArrivalNote(itinerary: TransitItinerary) {
+    val chances = itinerary.chances ?: return
+    val likely = itinerary.atArrival(chances.likely)
+    val note = when {
+        chances.guessed -> stringResource(R.string.chancesGuessNote)
+        chances.sure != null -> stringResource(R.string.chancesNote, likely, itinerary.atArrival(chances.sure))
+        else -> stringResource(R.string.chancesUnsure, likely)
+    }
+    Text(
+        note,
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp).testTag("arrivalNote"),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** Seconds a trip arrives later when it goes on by another one (null: there is none). */

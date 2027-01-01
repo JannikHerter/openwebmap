@@ -4415,6 +4415,7 @@ open class AppFlowTest : AppTest() {
     fun switchingDeparturesReplacesTheWalkAndRideTogether() {
         fakeHttp().transitPlan = "transit-berlin.json"
         launch()
+        app.container.settings.update { it.copy(chances = true) }
         searchAndChoose("Rudolfplatz")
         tap("directionsButton")
         waitForTag("route-0")
@@ -4429,7 +4430,21 @@ open class AppFlowTest : AppTest() {
         tap("journeyDepartures")
         waitForTag("journeyDeparture-1")
         compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        // how sure each of them is, the suggested one, and no percentage for a guess
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.recommendedConnection))
+        compose.onNodeWithTag("journeyDeparture-0").assertTextContains(app.getString(R.string.chancesSure, "").trim(), substring = true)
+        compose.onNodeWithTag("journeyDeparture-1").assertTextContains(app.getString(R.string.chancesGuess, "|").substringAfter("|").trim(), substring = true)
         saveScreen("transit-departures")
+        // like in the list: a trip that has started without them isn't the one to take
+        scenario!!.moveToState(Lifecycle.State.CREATED)
+        val before = app.container.clock
+        app.container.clock = { java.time.Instant.parse("2026-12-20T09:42:00Z").toEpochMilli() }
+        scenario!!.moveToState(Lifecycle.State.RESUMED)
+        compose.waitUntil(5_000) {
+            compose.onAllNodes(hasTestTag("journeyDeparture-0") and hasText(app.getString(R.string.recommendedConnection))).fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithTag("journeyDeparture-0").assertIsSelected()
+        app.container.clock = before
         tap("journeyDeparture-1")
         compose.waitUntil(5_000) { shown("journeyDeparture-1") == 0 }
         waitForText("Tropical Islands")
@@ -4583,6 +4598,31 @@ open class AppFlowTest : AppTest() {
         compose.onNodeWithTag("itinerary-later").assertDoesNotExist()
         compose.onNodeWithTag("itinerary-earlier").assertIsEnabled()
         compose.onNodeWithTag("itinerary-5").assertExists()
+    }
+
+    @Test
+    fun howSureAnArrivalIsStaysWhenItComesWhileAPageLoads() {
+        val http = fakeHttp()
+        val chances = CompletableDeferred<Unit>()
+        val page = CompletableDeferred<Unit>()
+        http.chancesHeld = chances
+        http.pageHeld = page
+        app.container.settings.update { it.copy(chances = true) }
+        launch()
+        val model = vm()
+        scenario!!.onActivity {
+            model.openDirections(Place("koeln", "Köln Hbf", LngLat(6.9583, 50.9430)), Place("duesseldorf", "Düsseldorf Hbf", LngLat(6.7942, 51.2199)))
+        }
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-1")
+        http.changePlan = { it.replace("2026-11-20T", "2026-11-19T") }
+        tap("itinerary-earlier")
+        compose.waitUntil(5_000) { http.planQueries.any { "pageCursor" in it } }
+        chances.complete(Unit)
+        waitForText(app.getString(R.string.chancesSure, "").trim())
+        page.complete(Unit)
+        waitForTag("itinerary-5")
+        assertNotNull(model.ui.value.transit!!.itineraries[3].chances)
     }
 
     @Test
@@ -4961,6 +5001,24 @@ open class AppFlowTest : AppTest() {
         waitForTag("itinerary-0")
         tap("regionalOnly")
         compose.waitUntil(5_000) { !app.container.settings.prefs.value.regionalOnly }
+        // how sure the arrival is: asked for only when wanted, one line in the list, a sentence in the trip
+        assertNull(fakeHttp().planQueries.last()["chances"])
+        val beforeChances = fakeHttp().planQueries.size
+        tap("chances")
+        compose.waitUntil(10_000) { fakeHttp().planQueries.drop(beforeChances).any { it["chances"] == "true" } }
+        val sure = app.getString(R.string.chancesSure, "").trim()
+        waitForText(sure)
+        compose.onNodeWithTag("itinerary-0").assertTextContains(sure, substring = true)
+        scrollToInSheet("itinerary-0")
+        saveScreen("transit-chances")
+        tap("itinerary-0")
+        waitForTag("arrivalNote")
+        saveScreen("transit-chances-trip")
+        pressBack()
+        waitForTag("itinerary-0")
+        tap("optionsChip")
+        tap("chances")
+        compose.waitUntil(5_000) { !app.container.settings.prefs.value.chances }
         // a bike along: only trips that carry bikes, and how that is known said below
         val beforeBike = fakeHttp().planQueries.size
         tap("bikeOnBoard")

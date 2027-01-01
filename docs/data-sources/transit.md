@@ -2335,6 +2335,8 @@ question without them first, then the whole one. The service knows nothing of it
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
 - **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
   the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
+- **How sure an arrival is** ([Chances](#chances), off by default) each list asks for with its own answer's id: the first at once, without
+  waiting for shared vehicles, the second only if it has trips. Those cost MOTIS a second search, over the whole answer. The second list's chances never move the first one's suggestion.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
@@ -2893,7 +2895,7 @@ trip in 1 of 30 regional plans.
 
 ## Chances
 
-`chances=true` (ours, `apps/transit/src/strategy`; no app asks for it yet) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+`chances=true` (ours, `apps/transit/src/strategy`; the apps ask for it with the option "Show how sure the arrival is", which is off by default) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
 one gets there on each connection of that plan, in its order:
 
 ```json
@@ -2923,6 +2925,10 @@ It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/
 timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the chances kept 80 % (68 to 94) of what looking at all vehicles wins in the replay of
 real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 99). The opened trip says it in
+a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
+away and the connections stay.
 
 What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
 aren't known; a change that the timetable allows in less time to some trips only (`short-transfers.ts`) counts as possible for

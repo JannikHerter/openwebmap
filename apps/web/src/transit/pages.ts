@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { type Action, type AppState, routeRequestKey, type TransitPage } from "../state.tsx";
+import { loadChances } from "./chances.ts";
 import { optionsQuery, planTransit, TransitError } from "./motis.ts";
 import { usesSharing } from "./preferences.ts";
 
@@ -32,6 +33,7 @@ export async function askPage(
       arriveBy: transitTime.arriveBy,
       cursor,
       missedChanges: true,
+      chances: options.chances,
       ...(transitTime.time !== undefined ? { time: transitTime.time } : {}),
       ...optionsQuery(options),
       // (of two lists the first has none)
@@ -39,13 +41,17 @@ export async function askPage(
     },
     signal,
   );
+  const itineraries = shared ? plan.itineraries.filter(usesSharing) : plan.itineraries;
   return {
-    type: "itinerariesLoaded",
-    itineraries: shared ? plan.itineraries.filter(usesSharing) : plan.itineraries,
-    cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
-    page,
-    sharing: shared ? "page" : undefined,
-  } satisfies Action;
+    loaded: {
+      type: "itinerariesLoaded",
+      itineraries,
+      cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
+      page,
+      sharing: shared ? "page" : undefined,
+    } satisfies Action,
+    ...(itineraries.length ? { chances: plan.chances } : {}),
+  };
 }
 
 /** When the second list is empty, the page it is still checking for shared vehicles. */
@@ -69,17 +75,17 @@ export function useSharedPages(state: AppState, dispatch: (action: Action) => vo
     if (!asked || !trip) return;
     const { page } = asked;
     const controller = new AbortController();
-    askPage(latest.current, page, true, controller.signal)
-      .catch(
-        (err): Action => ({
-          type: "sharedPageFailed",
-          page,
-          noRoute: err instanceof TransitError && err.noRoute,
-        }),
-      )
-      .then((loaded) => {
-        if (!controller.signal.aborted) dispatch(loaded ?? { type: "sharedPageFailed", page });
-      });
+    askPage(latest.current, page, true, controller.signal).then(
+      (found) => {
+        if (controller.signal.aborted) return;
+        dispatch(found?.loaded ?? { type: "sharedPageFailed", page });
+        if (found) void loadChances(found, dispatch);
+      },
+      (err) => {
+        const noRoute = err instanceof TransitError && err.noRoute;
+        if (!controller.signal.aborted) dispatch({ type: "sharedPageFailed", page, noRoute });
+      },
+    );
     return () => controller.abort();
   }, [asked, trip, dispatch]);
 }

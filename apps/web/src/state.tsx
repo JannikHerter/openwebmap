@@ -18,7 +18,13 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, TransitPlan, VehicleKind } from "./transit/motis.ts";
+import type {
+  Chances,
+  TransitItinerary,
+  TransitPlan,
+  TripChances,
+  VehicleKind,
+} from "./transit/motis.ts";
 import {
   storedModes,
   usesPreferredMode,
@@ -220,6 +226,8 @@ export interface AppState {
   /** A local view of the file, before asking for directions. */
   gpxPreview?: GpxTrack[];
   selectedRoute: number;
+  /** Somebody has picked it, be it the suggested one: nothing else is selected by itself then. */
+  isRouteChosen?: boolean;
   routeStatus: RouteStatus;
   /** With "error": the server has had enough of this connection for now, and nothing is broken. */
   tooManyRequests?: boolean;
@@ -428,6 +436,8 @@ export type Action =
       /** The trips with shared vehicles are still to come. With `page`: it is one of theirs. */
       sharing?: "loading" | "page" | undefined;
     }
+  /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
+  | { type: "chancesLoaded"; asked: string; trips: Map<string, TripChances> }
   /** The whole plan after the trips without shared vehicles. None: it failed. */
   | { type: "sharingLoaded"; plan?: TransitPlan }
   | { type: "showSharing"; from: number }
@@ -563,7 +573,14 @@ function clearRoutes(state: AppState): AppState {
     takenRoute: _taken,
     ...rest
   } = state;
-  return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
+  return {
+    ...rest,
+    routes: [],
+    itineraries: [],
+    selectedRoute: 0,
+    isRouteChosen: false,
+    routeStatus: "idle",
+  };
 }
 
 /**
@@ -607,6 +624,7 @@ export function routeRequestKey(state: AppState): string {
           excludedModes: options.excludedModes,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
+          chances: options.chances,
         }
       : street,
     mode === "transit"
@@ -1352,6 +1370,41 @@ export function reducer(state: AppState, action: Action): AppState {
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
     }
+    case "chancesLoaded": {
+      const suggests = [...action.trips.values()].some((c) => c.recommended);
+      // (not the same train of a search with another time, or one with the option off)
+      const isAsked = ({ chances }: TransitItinerary) =>
+        !!chances && "asked" in chances && chances.asked === action.asked;
+      // (what is known live goes by the trips' objects: those with nothing new stay the same ones)
+      if (!state.itineraries.some(isAsked)) return state;
+      const itineraries = state.itineraries.map((it) => {
+        if (!isAsked(it)) return it;
+        const { chances: _asked, recommended: before, ...trip } = it;
+        const { chances, recommended = false } = action.trips.get(it.id) ?? {};
+        return {
+          ...trip,
+          ...(chances ? { chances } : {}),
+          ...((suggests ? recommended : before) ? { recommended: true } : {}),
+        };
+      });
+      // the list with shared vehicles comes later and leaves the first one's suggestion alone
+      const isOther = (it: TransitItinerary) => !!state.sharing && usesSharing(it);
+      const first = state.itineraries.filter((it) => !isOther(it));
+      const answered = itineraries.filter((it) => !isOther(it));
+      const next = {
+        ...state,
+        itineraries: [
+          ...(first.some(isAsked) ? suggestInTime(answered) : answered),
+          ...itineraries.filter(isOther),
+        ],
+      };
+      // the selection follows to the trip suggested now, but not from one somebody has chosen, or
+      // may be reading by the time of a second page, nor from or to one with a shared vehicle
+      const isFirst = first.some(isAsked) && !first.some(knownChances);
+      const selected = state.itineraries[state.selectedRoute];
+      const follows = isFirst && !state.isRouteChosen && !(selected && isOther(selected));
+      return follows ? selectTransitDefault(next, true) : next;
+    }
     case "sharingLoaded": {
       const { plan } = action;
       if (!plan) return { ...state, sharing: { status: "error" } };
@@ -1396,7 +1449,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...clearRoutes(state), transitTime: action.time }
         : { ...state, transitTime: action.time };
     case "selectRoute":
-      return { ...state, selectedRoute: action.index };
+      return { ...state, selectedRoute: action.index, isRouteChosen: true };
     case "pickOnMap":
       if (action.index === undefined) {
         const { picking: _picking, ...rest } = state;
@@ -1472,11 +1525,12 @@ export function reducer(state: AppState, action: Action): AppState {
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip with this device's personal speeds.
+      // Back restores the trip with this device's personal speeds, and whether to show how sure an
+      // arrival is applies to every trip.
       const device = state.beforeTour?.options ?? state.options;
-      const { speeds, carFuel } = device;
+      const { speeds, carFuel, chances } = device;
       const tour = action.snapshot.beforeTour;
-      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds };
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, chances };
       // The engine chosen for a link's car can differ from our own vehicle's.
       if (!tour?.linked || !device.ownVehicle) planned.carFuel = carFuel;
       // A reloaded trip can still be ours. Use later edits to that same vehicle.
@@ -1510,7 +1564,7 @@ export function reducer(state: AppState, action: Action): AppState {
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
       if (tour) {
-        const before = { ...tour.options, speeds, carFuel };
+        const before = { ...tour.options, speeds, carFuel, chances };
         // Back to a link may follow another edit. Keep the current defaults for the next trip.
         next.beforeTour = {
           ...tour,
@@ -1552,12 +1606,12 @@ function byTransfers(state: AppState) {
     (state.transitTime.arriveBy ? j - i : i - j);
 }
 
-function selectTransitDefault(state: AppState): AppState {
+function selectTransitDefault(state: AppState, onlyFirst = false): AppState {
   const all = transitOrder(state);
   // From the first list, unless only trips with shared vehicles use a preferred mode.
   const rows = state.sharing ? all.filter(([, it]) => !usesSharing(it)) : all;
   const prefers = ([, it]: (typeof all)[number]) => usesPreferredMode(it, state);
-  const preferred = rows.some(prefers) ? rows.filter(prefers) : all.filter(prefers);
+  const preferred = (onlyFirst || rows.some(prefers) ? rows : all).filter(prefers);
   const choices = preferred.length ? preferred : rows;
   // The one the service suggests. Else (an older one) "arrive by" selects the last connection.
   // With "fewer transfers" on, the latest of the equally simple trips is already at the top.
@@ -1566,7 +1620,40 @@ function selectTransitDefault(state: AppState): AppState {
     ? undefined
     : choices.find(([, it]) => it.recommended && !it.cancelled);
   const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
-  return { ...state, selectedRoute: choice?.[0] ?? 0 };
+  return { ...state, selectedRoute: choice?.[0] ?? 0, isRouteChosen: false };
+}
+
+/** What counts as sure. */
+export const SURE = 0.95;
+
+/** How sure the arrival is, once it is known. */
+export const knownChances = ({ chances }: TransitItinerary): Chances | undefined =>
+  chances && !("asked" in chances) ? chances : undefined;
+
+/** Walking the whole way is in the list (`withWalk`) and takes no longer than any connection. */
+export function isWalkAsQuick(all: TransitItinerary[]): boolean {
+  const walk = all.find(({ legs }) => legs.every((l) => l.kind === "walk"));
+  return walk !== undefined && all.every((it) => it.durationS >= walk.durationS);
+}
+
+/**
+ * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
+ * surest, of all pages (the service, which has the same rule, only knows the first).
+ */
+function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
+  const chance = (it: TransitItinerary) => (it.cancelled ? 0 : (knownChances(it)?.inTime ?? 0));
+  // (nor does it suggest one where walking is as quick)
+  if (isWalkAsQuick(all) || !all.some((it) => chance(it) > 0)) return all;
+  const sure = all.filter((it) => chance(it) >= SURE);
+  const [top] = sure.length
+    ? sure.sort((a, b) => b.start - a.start)
+    : all.toSorted((a, b) => chance(b) - chance(a) || b.start - a.start);
+  return all.map((it) => {
+    const isTop = it.id === top?.id;
+    if (isTop === !!it.recommended) return it;
+    const { recommended: _before, ...trip } = it;
+    return isTop ? { ...trip, recommended: true } : trip;
+  });
 }
 
 /** One page less to be looked at for shared vehicles. */
@@ -1580,6 +1667,11 @@ function withoutPage(sharing: NonNullable<AppState["sharing"]>, page: TransitPag
 /** Itineraries of two pages, without duplicates, sorted by departure. */
 function mergeItineraries(a: TransitItinerary[], b: TransitItinerary[]): TransitItinerary[] {
   const byId = new Map([...a, ...b].map((i) => [i.id, i]));
+  // (those of a page there may be no answer for)
+  for (const it of a) {
+    const [chances, again] = [knownChances(it), byId.get(it.id)];
+    if (chances && again) byId.set(it.id, { ...again, chances });
+  }
   return [...byId.values()].sort((x, y) => x.start - y.start || x.end - y.end);
 }
 
