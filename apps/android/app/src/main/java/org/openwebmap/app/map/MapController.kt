@@ -424,7 +424,7 @@ internal fun NavState.rideView(takenMs: Long, missedTurn: MissedTurn, northUp: B
     return RideView(
         if (snap == null && fix != null) fix.lngLat else at,
         course?.takeIf { snap == null } ?: progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-        camera.zoom, camera.tilt, snap, takenMs, speed, course,
+        camera.zoom, camera.tilt, snap, takenMs, speed, course, tunnelRide.takeIf { snap != null },
     )
 }
 

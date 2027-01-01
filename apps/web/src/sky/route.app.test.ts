@@ -49,5 +49,5 @@ test.each([
   const options = () => [...document.querySelectorAll(".route-option")].map((o) => o.textContent);
   await waitFor(() => expect(options()[0]).toContain("If it's clear: about 100 % in the sun"));
   expect(options()[1]).toContain(`If it's clear: ${trees}`);
-  expect(app.$(".panel")?.textContent).toContain("Heights: Geobasis NRW");
+  expect(app.$(".panel")?.textContent).toMatch(/Heights: Geobasis NRW \(dl-de\/zero-2-0\)(?!;)/);
 });

@@ -219,6 +219,11 @@ TABLES = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
 HORIZON = 120
 # the days on which a new file is compared with the one before
 COMPARE_DAYS = 14
+# a new file with less than a tenth of the older one's trips on this many of them has lost those days: on
+# 1 January 2027 two files of a city had no working days any more, and as many trips as before on Sundays
+LOST_DAYS = 3
+# and it waits for a better one at most this long: perhaps the publisher means it (school holidays)
+LOST_WAIT_DAYS = 7
 # a file that broke the import is tried again after this long (MOTIS may have been updated)
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
@@ -243,6 +248,10 @@ class Bad(Exception):
 
 class Refused(Bad):
     """The server gave a file, but it can't be used."""
+
+
+class Lost(Refused):
+    """A new file without the trips of several days: the older one is used for LOST_WAIT_DAYS at most."""
 
 
 class Waits(Bad):
@@ -834,13 +843,45 @@ def follows(feed, st, day):
     return (full - thin).days <= 3
 
 
+def lost_until(said):
+    """The day until which an older file is used because the new one has lost days, from what was said then
+    (refuse), or None: of something else that was said, or of nothing."""
+    found = re.match(r"file: lost \d+ trips .*? until (\d{4}-\d\d-\d\d)", said or "")
+    try:
+        return found and dt.date.fromisoformat(found[1])
+    except ValueError:
+        return None
+
+
+def lost(st):
+    """What was said of a feed whose older file is used because its new one has lost days, or None. It stays when
+    the publisher is away for a day."""
+    until = lost_until(st.get("lost"))
+    return st["lost"] if until and today() < until else None
+
+
 def halved(was, now):
     # (a handful of trips halves easily)
     return was >= 20 and now < was / 2
 
 
-def refuse(new, old, day):
-    """Why a new file (its check's result) mustn't replace the old one, or None."""
+def lost_days(new, old, day):
+    """The days on which a new file (its check's result) has hardly any of the old one's trips, if they are
+    LOST_DAYS or more. Only those before a day that has them again: a file that (nearly) ends earlier isn't
+    wrong, its publisher renews it earlier (some have a few trips for a year, and the city's for some weeks)."""
+    gone = [d for d in (day + dt.timedelta(days=i) for i in range(COMPARE_DAYS))
+            if trips_on(old, d) >= 20 and trips_on(new, d) < trips_on(old, d) / 10]
+    # (at least half of that day's, and more than such a rest)
+    rest = max((trips_on(old, d) for d in gone), default=0) / 10
+    again = max((d for d in (day + dt.timedelta(days=i) for i in range(HORIZON))
+                 if trips_on(old, d) >= 20 and trips_on(new, d) >= max(rest, trips_on(old, d) / 2)), default=day)
+    gone = [d for d in gone if d < again]
+    return gone if len(gone) >= LOST_DAYS else []
+
+
+def refuse(new, old, day, until=None):
+    """Why a new file (its check's result) mustn't replace the old one, or None. `until`: how long at most one waits
+    that has lost days, when the feed's wait has begun already."""
     if new["last_day"] < day.isoformat():
         return f"expired on {new['last_day']}"
     if not old or old["last_day"] < day.isoformat() or os.environ.get("FORCE") == "1":
@@ -853,6 +894,12 @@ def refuse(new, old, day):
     was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
     if halved(was, now):
         return f"collapsed: {now} trips on its busiest day of the next {COMPARE_DAYS}, {was} before"
+    until = min(until or dt.date.max, day + dt.timedelta(days=LOST_WAIT_DAYS))
+    gone = lost_days(new, old, day)
+    if gone and day < until:
+        fewer = sum(trips_on(old, d) - trips_on(new, d) for d in gone)
+        return (f"lost {fewer} trips on {len(gone)} of the next {COMPARE_DAYS} days, the older file is used until {until} at the latest: "
+                + ", ".join(d.isoformat() for d in gone))
     return None
 
 
@@ -1229,6 +1276,8 @@ def put(part, path, old, good, new, said):
     if os.path.exists(path) and (old.get("imported") or not old):
         os.replace(path, path + ".prev")
         new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", "unjoined", *noted(good))}
+        if "lost" in old:  # (if the new one breaks the import: it has waited)
+            new["prev"]["lost"] = old["lost"]
     elif "prev" in old:
         new["prev"] = old["prev"]
     os.replace(part, path)
@@ -1289,7 +1338,11 @@ def fetch_from(address, feed, old, seconds, checks):
         if served and confirmed:
             now = min(now, confirmed[0])
         if served:  # (what our server saw when it made the file: Romania's converter)
-            notes = {"notes": handed_on(headers)}
+            said_there = handed_on(headers)
+            notes = {"notes": [note for note in said_there if not lost_until(note)]}
+            # (its new file waits there)
+            if waits := next(filter(lost_until, said_there), None):
+                notes["lost"] = waits
         if notes:
             missing = [note for note in notes["notes"] if note.startswith("left out ")]
             if missing and os.path.exists(part) and os.path.getsize(part):
@@ -1299,7 +1352,7 @@ def fetch_from(address, feed, old, seconds, checks):
             if xml and missing:
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
-        good = {k: v for k, v in old.items() if k not in ("error", "next", "away")}
+        good = {k: v for k, v in old.items() if k not in ("error", "next", "away", "lost")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {status} without a file")
@@ -1324,9 +1377,19 @@ def fetch_from(address, feed, old, seconds, checks):
         else:
             not_again(old.get("broken"), digest)
             stats = checked(part, checks)
-            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today())
+            # (a file that stays the same for months was counted then, and only HORIZON days from there)
+            if "trips" in before and "single" not in old and os.path.exists(path) \
+                    and (today() - dt.date.fromisoformat(before["from"])).days > HORIZON - 3 * COMPARE_DAYS:
+                try:
+                    before = {**before, **checked(path, checks)}
+                except Refused as e:  # (then there is nothing to keep)
+                    before, said = {}, f"{said}\n        the older one isn't good any more: {e}"
+            # (our server has compared it with the one before, and let it wait there)
+            until = today() if served else lost_until(old.get("lost"))
+            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today(), until)
             if why:
-                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
+                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else (
+                    Lost if why.startswith("lost ") else Refused)(f"file: {why}")
         if later:
             # They are an extra: whatever is wrong with them or with the joined file, today's comes in alone
             where["source"] = url.split(" ")[0].rsplit("#", 1)[0]
@@ -1399,6 +1462,8 @@ def download_feeds(feeds):
                 # (kept while the publisher is away, not when it has another file now: see follows)
                 if isinstance(e, Refused):
                     new.pop("next", None)
+                if isinstance(e, Lost):
+                    new["lost"] = new["error"]
                 if isinstance(e, Waits):
                     new["next"] = {"starts": e.stats["first_day"], "departs": departs(e.stats), "full": starts_fully(e.stats, alone(old)),
                                    "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
@@ -1481,6 +1546,8 @@ def serve():
     state = load_state()
     for f in feeds:
         fid, st, how = f["id"], state.get(f["id"], {}), PASSED_ON[f["licence"]]
+        # (what was lost also when the publisher is away since, or the wait is over: the import may ask the publisher)
+        seen = [*filter(None, [st.get("lost")]), *st.get("notes", [])]
         src, part = zip_of(fid), os.path.join(public, f"{fid}.part")
         if not os.path.exists(src) or "sha256" not in st:
             continue
@@ -1513,8 +1580,8 @@ def serve():
                 "fileOf": st["date"], "confirmed": st["checked"],
                 # (the import's report names them: nobody reads this server's log)
                 # (short: they go into a header. A company that is missing first: the import keeps its older file then)
-                **({"notes": [n[:150] for n in sorted(st["notes"], key=lambda n: not n.startswith("left out "))[:5]]}
-                   if st.get("notes") else {}),
+                **({"notes": [n[:300 if lost_until(n) else 150] for n in sorted(seen, key=lambda n: not n.startswith("left out "))[:5]]}
+                   if seen else {}),
             }
             # (after each feed: one that takes all the time or memory doesn't stop the others')
             write_list()
@@ -1879,7 +1946,7 @@ def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
     is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
     than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days, or
-    one suddenly has many stops in a wrong place. With `out` also writes, next to the import's data:
+    one suddenly has many stops in a wrong place, or a new file has lost several days' trips. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
@@ -1900,11 +1967,14 @@ def report(out):
         ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
         fading = there and not ended and not quiet and runs_out(st, day) is not None
-        look_at = watched(f, feeds, st)
+        look_at, waits = watched(f, feeds, st), lost(st) if there else None
         # (a next file that came lately says as much as this one confirmed again)
         heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
         if look_at and (not there or ended or ending or fading or notes
                         or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
+            look.append(fid)
+        # (whatever its size: a trip to work that isn't there any more, and the older file stays only some days)
+        elif waits and os.environ.get("TRANSIT_TRIAL") != "1":
             look.append(fid)
         if names_trips(f, state):
             named.append(fid)
@@ -1917,9 +1987,9 @@ def report(out):
         # A trial import has yesterday's files, and asked nobody)
         silent = f.get("fetch") and there and not st.get("error") and st.get("checked") and os.environ.get("TRANSIT_TRIAL") != "1" and (
             dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(st["checked"]) > dt.timedelta(days=1))
-        if st.get("error") or silent or not there or ended or (ending or fading) and look_at or notes:
+        if st.get("error") or silent or not there or ended or (ending or fading) and look_at or notes or waits:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = [st.get("error"),
+            why = [st.get("error"), waits if waits != st.get("error") else None,
                    f"the publisher hasn't confirmed it to our server since {st['checked'][:16].replace('T', ' ')} UTC (its last day: {last})" if silent else None,
                    f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None, *notes]
             why = "; ".join(w for w in why if w) or "not downloaded"
@@ -1974,7 +2044,7 @@ def report(out):
         look += [fid for fid in dict.fromkeys(j[0] for j in jumped) if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
-        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched, or a new file that has lost days)\n")
     for fid in named:
         text += (f"\n**{fid}: its realtime names a trip**, against `rt_trips` in transit-feeds.jsonl. Its trips aren't merged any more, "
                  f"which takes more memory. Take that field out ({state[fid]['rt_names_trips']}).\n")

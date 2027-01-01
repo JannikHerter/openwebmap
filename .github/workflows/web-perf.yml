@@ -17,6 +17,7 @@ on:
     paths:
       - apps/web/**
       - packages/shared/**
+      - engine/**
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
@@ -75,6 +76,9 @@ jobs:
           echo "a=$a" >>"$GITHUB_OUTPUT"
           echo "A (main): $a, B: $(git rev-parse HEAD)${AA:+ (A/A: B is A again)}"
       - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/engine
+        with:
+          for: web
       - name: Build B
         if: ${{ !env.AA }}
         run: pnpm --filter @openwebmap/web build && mv apps/web/dist "$RUNNER_TEMP/dist-b"

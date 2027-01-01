@@ -32,7 +32,15 @@ export interface Lane {
   driveOnLeft?: boolean;
 }
 
+/** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
+export interface TunnelEdge {
+  fromM: number;
+  toM: number;
+  kph?: number;
+}
+
 export interface RouteDetails {
+  tunnels: TunnelEdge[];
   speedLimits: SpeedLimitSpan[];
   streets: Street[];
   /** Lanes before a maneuver, by maneuver index (only where some lanes are wrong). */
@@ -65,6 +73,7 @@ interface TraceAttributes {
   shape?: string;
   edges?: Array<{
     speed_limit?: number | string;
+    tunnel?: boolean;
     begin_shape_index?: number;
     end_shape_index?: number;
     lane_count?: number;
@@ -118,12 +127,12 @@ export function traceDistances(points: LngLat[], matched: LngLat[]) {
   return distances;
 }
 
-type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets">;
+type RoadDetails = Pick<RouteDetails, "speedLimits" | "streets" | "tunnels">;
 
 async function roadDetailsOf(
   route: RouteTrace,
   signal?: AbortSignal,
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RoadDetails> {
   const cum = cumulative(route.shape);
   // Start all lookups together. Read them in route order: matched edges can extend
@@ -140,6 +149,7 @@ async function roadDetailsOf(
         filters: {
           attributes: [
             "edge.speed_limit",
+            "edge.tunnel",
             "edge.length",
             "edge.traffic_signal",
             "edge.lane_count",
@@ -159,6 +169,7 @@ async function roadDetailsOf(
     ).catch(() => undefined);
     const offset = cum[start] ?? 0;
     const streets: Street[] = [];
+    const tunnels: TunnelEdge[] = [];
     const distances =
       data?.shape === encoded
         ? cumulative(points)
@@ -169,6 +180,14 @@ async function roadDetailsOf(
         const from = distances[e.begin_shape_index ?? -1];
         const to = distances[e.end_shape_index ?? -1];
         if (from === undefined || to === undefined || to <= from) continue;
+        if (e.tunnel === true) {
+          const kph = e.speed_limit;
+          tunnels.push({
+            fromM: offset + from,
+            toM: offset + to,
+            ...(typeof kph === "number" && kph > 0 && kph < 200 && { kph }),
+          });
+        }
         const lanes =
           e.traversability === "forward" && !e.internal_intersection && !e.roundabout
             ? (e.lane_count ?? 0)
@@ -200,18 +219,20 @@ async function roadDetailsOf(
           });
       }
     }
-    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets };
+    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets, tunnels };
   });
   let limits: SpeedLimitSpan[] = [];
+  let tunnels: TunnelEdge[] = [];
   const streets: Street[] = [];
   for (const part of parts) {
     const piece = await part;
     streets.push(...piece.streets);
-    if (!piece.speedLimits.length) continue;
+    if (!piece.speedLimits.length && !piece.tunnels.length) continue;
+    tunnels = tunnels.concat(piece.tunnels);
     limits = limits.concat(piece.speedLimits);
-    if (!signal?.aborted) onLimits?.(limits);
+    if (!signal?.aborted) onLimits?.(limits, tunnels);
   }
-  return { speedLimits: limits, streets };
+  return { speedLimits: limits, streets, tunnels };
 }
 
 interface OsrmTrace {
@@ -279,10 +300,14 @@ export async function fetchRouteDetails(
   route: RouteTrace,
   signal?: AbortSignal,
   /** Each known prefix, while further pieces or the lanes may still be on their way. */
-  onLimits?: (limits: SpeedLimitSpan[]) => void,
+  onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RouteDetails> {
   const [roads, lanes] = await Promise.all([
-    roadDetailsOf(route, signal, onLimits).catch(() => ({ speedLimits: [], streets: [] })),
+    roadDetailsOf(route, signal, onLimits).catch(() => ({
+      speedLimits: [],
+      streets: [],
+      tunnels: [],
+    })),
     lanesOf(route, signal).catch(() => new Map<number, Lane[]>()),
   ]);
   return { ...roads, lanes };
