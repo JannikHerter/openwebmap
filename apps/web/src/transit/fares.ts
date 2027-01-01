@@ -30,10 +30,30 @@ export function itineraryFare(
 ): Fare | undefined {
   // a shared bike or scooter costs money of its own: no "free"
   if (it.legs.some((l) => l.kind === "rental")) return undefined;
+  // Dutch ids don't say the country: no use in asking without it
+  for (const look of it.legs[0]?.to.stopId?.startsWith("nl_") ? LOOKS.slice(1) : LOOKS) {
+    const fare = ask(core, it, countryAt, look);
+    if (fare !== "more") return fare;
+  }
+  return undefined;
+}
+
+/**
+ * What takes longer than the rules themselves is only worked out when they need it: where a stop is (most
+ * ids say so), then the length of the rides (only Dutch prices go by it).
+ */
+const LOOKS = ["ids", "places", "lengths"] as const;
+
+function ask(
+  core: Core,
+  it: TransitItinerary,
+  countryAt: CountryAt | undefined,
+  look: (typeof LOOKS)[number],
+): Fare | "more" | undefined {
   const w = new Writer();
   const stop = ({ stopId, lngLat }: TransitStop) => {
     w.text(stopId ?? "");
-    w.text(countryAt?.(lngLat) ?? "");
+    w.text(look === "ids" ? "?" : (countryAt?.(lngLat) ?? ""));
   };
   w.list(
     it.legs.filter((l) => l.kind === "transit"),
@@ -43,7 +63,7 @@ export function itineraryFare(
       w.text(l.line ?? "");
       w.f64(l.start);
       w.f64(l.end);
-      w.f64(lineLength(l.shape) / 1000);
+      w.f64(look === "lengths" ? lineLength(l.shape) / 1000 : Number.NaN);
       stop(l.from);
       stop(l.to);
     },
@@ -55,6 +75,7 @@ export function itineraryFare(
   if (kind === 2) return { kind: "deutschlandticket" };
   if (kind === 3) return { kind: "estimate", cents };
   if (kind === 4) return { kind: "single", cents, ticket: r.text() };
+  if (kind === 5) return "more";
   return undefined;
 }
 

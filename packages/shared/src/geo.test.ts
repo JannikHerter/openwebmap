@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { distanceLonLatM, distanceM } from "./geo.ts";
+import { distanceLonLatM, distanceM, lineLengthM } from "./geo.ts";
 
 describe("distanceM", () => {
   it("≈ 111 km per degree of latitude", () => {
@@ -16,4 +16,16 @@ describe("distanceM", () => {
   it("gives the same result with and without arrays, to the last bit", () => {
     expect(distanceLonLatM(6.1, 51.2, 6.3, 51.25)).toBe(distanceM([6.1, 51.2], [6.3, 51.25]));
   });
+});
+
+it("a line is as long as its stretches, to the last bit", () => {
+  const line = Array.from({ length: 50 }, (_, i): [number, number] => [
+    6 + Math.sin(i) / 7,
+    51 + i * 0.013,
+  ]);
+  for (let n = 0; n <= line.length; n++) {
+    const part = line.slice(0, n);
+    const sum = part.reduce((sum, p, i) => sum + distanceM(part[i - 1] ?? p, p), 0);
+    expect(lineLengthM(part)).toBe(sum);
+  }
 });
