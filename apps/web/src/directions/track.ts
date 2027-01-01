@@ -1,6 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
 import { MAX_GAP_M } from "./trace.ts";
+import { joinTrips } from "./trackParts.ts";
 import type { ValhallaTrip } from "./valhalla.ts";
 
 const MAX_TRACK_POINTS = 1500;
@@ -67,14 +68,5 @@ export async function connectTrace(
     previous = trip;
   }
   if (straight.length) return;
-  return {
-    legs: trips.flatMap((t) => t.legs),
-    summary: {
-      length: trips.reduce((n, t) => n + t.summary.length, 0),
-      time: trips.reduce((n, t) => n + t.summary.time, 0),
-      has_toll: trips.some((t) => t.summary.has_toll),
-      has_highway: trips.some((t) => t.summary.has_highway),
-      has_ferry: trips.some((t) => t.summary.has_ferry),
-    },
-  };
+  return joinTrips(trips);
 }

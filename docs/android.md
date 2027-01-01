@@ -341,8 +341,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
-  Knotenpunkte, using the same [local or full file](data-sources/map-layers.md) as the web app, routed junction to junction and
-  then followed like a track), a fair place to meet for the trip's places (cafés and
+  Knotenpunkte, using the same [junction files](data-sources/map-layers.md) as the web app,
+  with directions through each number from `Router.junctionRoute`), a fair place to meet for the trip's places (cafés and
   restaurants around the middle, ranked by the longest trip of anyone: the router's
   `sources_to_targets`; numbered on the map as in the list; kept with the places and the mode they
   were found for, as the web app's `key`, so a moved pin or another mode hides them) and following a GPX file (`Router.trackRoute`, map matching).

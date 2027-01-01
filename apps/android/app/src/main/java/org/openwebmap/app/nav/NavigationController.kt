@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.FollowedTrack
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -42,7 +43,7 @@ import org.openwebmap.app.location.ageMs
 class PhonePlan(
     val from: Place?, val via: List<Place>, val to: Place,
     val routes: List<Route>, val selectedRoute: Int, val routesFrom: LngLat?, val routeServer: String?,
-    val linkOptions: RouteOptions?, val linkFuel: CarFuel?, val tripOnly: Boolean, val track: List<LngLat>?,
+    val linkOptions: RouteOptions?, val linkFuel: CarFuel?, val tripOnly: Boolean, val track: FollowedTrack?,
     val tripTime: Long?, val arriveBy: Boolean, val outing: OutingSettings?,
 )
 

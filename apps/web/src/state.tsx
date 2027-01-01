@@ -118,6 +118,8 @@ export interface Report {
 export interface FollowedTrack {
   points: LngLat[];
   stageName?: string;
+  /** These points are the requested junctions, in order, rather than a recorded line. */
+  junctions?: true;
 }
 
 export interface AppState {
@@ -223,8 +225,8 @@ export interface AppState {
   /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
   routeAttempt?: number;
   /**
-   * The request key (`routeRequestKey`) of routes that came in ready-made (navigation took a
-   * faster way it had already looked up): the router isn't asked again for them.
+   * The request key (`routeRequestKey`) of a junction trip or a faster way in navigation.
+   * Both come with directions, so the router isn't asked again.
    */
   takenRoute?: string;
   /** Track to follow while its ends match the trip (see `activeTrack`). */
@@ -370,8 +372,14 @@ export type Action =
   | { type: "setWaypoints"; waypoints: Array<Place | null> }
   /** Apply a drag or optimised order to the same trip, including any newly named pins. */
   | { type: "reorderWaypoints"; order: number[]; basedOn: string }
-  /** Follow an imported GPX track between its two ends instead of routing freely. */
-  | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
+  /** Junction trips already have directions when the plan is accepted. */
+  | {
+      type: "setTrack";
+      track: LngLat[];
+      waypoints: Place[];
+      basedOn?: string;
+      junctionRoute?: Route;
+    }
   | { type: "previewGpx"; tracks: GpxTrack[] }
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
@@ -504,16 +512,17 @@ const TRACK_KEY = "owm:track";
 export function restoredTrack(): FollowedTrack | undefined {
   try {
     const raw = JSON.parse(sessionStorage.getItem(TRACK_KEY) ?? "null") as
-      | { points?: unknown; stageName?: unknown }
+      | { points?: unknown; stageName?: unknown; junctions?: unknown }
       | unknown[]
       | null;
     // Older tabs stored the points alone.
-    const { points, stageName } = Array.isArray(raw) ? { points: raw } : (raw ?? {});
+    const { points, stageName, junctions } = Array.isArray(raw) ? { points: raw } : (raw ?? {});
     if (!Array.isArray(points) || points.length < 2) return undefined;
     const ok = points.every(
       (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number"),
     );
     if (!ok) return undefined;
+    if (junctions === true) return { points, junctions };
     return { points, ...(typeof stageName === "string" ? { stageName } : {}) };
   } catch {
     return undefined;
@@ -543,17 +552,18 @@ export function isLoop(waypoints: Array<Place | null>): boolean {
 }
 
 /** The track, as long as the trip still runs between its two ends. */
-export function activeTrack(state: AppState): LngLat[] | undefined {
-  const track = state.track?.points;
-  const { waypoints } = state;
+export function activeTrack(state: AppState): FollowedTrack | undefined {
+  const { track, waypoints } = state;
   if (!track || waypoints.length !== 2) return undefined;
+  const { points } = track;
   // On reload the directions URL has six decimals, but the stored track keeps full precision.
   const same = (stop: LngLat | undefined, end: LngLat | undefined) =>
     !!stop &&
     !!end &&
     ((stop[0] === end[0] && stop[1] === end[1]) ||
       (stop[0] === Number(end[0].toFixed(6)) && stop[1] === Number(end[1].toFixed(6))));
-  return same(waypoints[0]?.lngLat, track[0]) && same(waypoints[1]?.lngLat, track[track.length - 1])
+  return same(waypoints[0]?.lngLat, points[0]) &&
+    same(waypoints[1]?.lngLat, points[points.length - 1])
     ? track
     : undefined;
 }
@@ -1103,6 +1113,11 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       const { picking: _picking, ...rest } = clearRoutes(state);
+      if (action.junctionRoute)
+        return reducer(
+          { ...rest, view: "directions", track: { points: action.track, junctions: true } },
+          { type: "takeRoute", waypoints: action.waypoints, route: action.junctionRoute },
+        );
       return {
         ...rest,
         view: "directions",

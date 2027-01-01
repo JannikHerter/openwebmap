@@ -883,6 +883,8 @@ async function request(
     underway?: boolean | undefined;
     /** The first and the last waypoint are points of a route (`tripTime`), not stops. */
     alongRoute?: boolean;
+    /** Keep the turn at each numbered junction in one continuous leg. */
+    via?: (trip: ValhallaTrip) => void;
   } = {},
 ): Promise<ValhallaResponse> {
   const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
@@ -913,7 +915,7 @@ async function request(
       // stops are stops: a leg ends there (with its own arrival step), and turning round is
       // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
       // "break_through" makes the leg but forbids the U-turn
-      type: "break",
+      type: extra.via && i > 0 && i < waypoints.length - 1 ? "via" : "break",
       // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
@@ -995,7 +997,7 @@ async function request(
     signal?.throwIfAborted();
     return { ...(detour ?? through), passesClosure: true };
   };
-  if (data.error_code === 442 && mode === "auto") {
+  if (data.error_code === 442 && mode === "auto" && !extra.via) {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
         ...extra,
@@ -1045,7 +1047,9 @@ async function request(
     const missing = res.headers.get("X-Owm-Traffic-Missing");
     if (missing && missing !== "none") data.missingTraffic = missing.split(",");
   }
-  const missed = missedBy(waypoints, data.trip);
+  // Check every answer, including a walk around a busy road, before choosing it.
+  extra.via?.(data.trip);
+  const missed = extra.via ? [] : missedBy(waypoints, data.trip);
   data.trip.gapsM = missed;
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
@@ -1281,6 +1285,23 @@ async function unreachableStops(
     if (fewer.length && (await found(fewer))) stops = fewer;
   }
   return stops;
+}
+
+/** A via allows a U-turn and keeps its instruction. Matching the line as a track can cut it off. */
+export async function fetchJunctionRoute(
+  points: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<Route> {
+  const { junctionTrip } = await import("../trip/junctionRoute.ts");
+  const trip = await junctionTrip(points, (part, via) =>
+    request(part, mode, options, false, "single", signal, undefined, [], false, false, {
+      via,
+      elevation: true,
+    }),
+  );
+  return toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
 }
 
 /** Roads along an imported track (map matching). Long tracks are thinned for the request. */

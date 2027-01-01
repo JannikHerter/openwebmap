@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import {
+  fetchJunctionRoute,
+  type RouteOptions,
+  RoutingError,
+  type StreetMode,
+} from "../directions/valhalla.ts";
 import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";
-import { type LngLat, lineLength } from "../lib/geo.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -270,13 +275,9 @@ function FollowTrack() {
   );
 }
 
-/** Valhalla's service_limits allow 10 locations per bike or walking route. */
-const LOCATIONS_PER_REQUEST = 10;
-
 /**
  * A bike or walking trip by junction numbers (fietsknooppunten, wandelknooppunten,
- * Knotenpunkte): routed junction to junction and then followed like a GPX track, so it can
- * have more junctions than a trip has stops.
+ * Knotenpunkte). Only the ends are stops, so there can be up to 40 junctions.
  */
 function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const { formatDistance } = useDistances();
@@ -321,29 +322,28 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
             ? t("junctionNotNear", { n: found.missing, after: found.after })
             : t("junctionNotFound", { n: found.missing }),
         );
-      // junction to junction, at most 10 per request (each request starts where one ended)
-      const parts: LngLat[][] = [];
-      for (let i = 0; i < found.points.length - 1; i += LOCATIONS_PER_REQUEST - 1)
-        parts.push(found.points.slice(i, i + LOCATIONS_PER_REQUEST));
-      const routes = await Promise.all(parts.map((pts) => fetchLiveRoute(pts, mode, options)));
+      const track = found.points;
+      const junctionRoute = await fetchJunctionRoute(track, mode, options);
       if (stale()) return;
-      const track = routes.flatMap((r, i) => (i === 0 ? r.shape : r.shape.slice(1)));
-      if (lineLength(track) > MAX_TRACK_M)
-        return setError(t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) }));
-      // the track's own ends (on the road): the trip follows the track only between them
       const first = track[0] as LngLat;
       const last = track[track.length - 1] as LngLat;
       dispatch({
         type: "setTrack",
         basedOn,
         track,
+        junctionRoute,
         waypoints: [
           pin(first, t("junctionN", { n: numbers[0] ?? "" })),
           pin(last, t("junctionN", { n: numbers[numbers.length - 1] ?? "" })),
         ],
       });
-    } catch {
-      if (!stale()) setError(t("junctionsFailed"));
+    } catch (err) {
+      if (!stale())
+        setError(
+          err instanceof RoutingError && err.tooFar
+            ? t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) })
+            : t("junctionsFailed"),
+        );
     } finally {
       if (!stale()) setBusy(false);
     }

@@ -1,3 +1,4 @@
+import { MAX_JUNCTIONS } from "../directions/trackParts.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { inCountries } from "../lib/region.ts";
 
@@ -11,8 +12,8 @@ import { inCountries } from "../lib/region.ts";
 export type JunctionNetwork = "cycling" | "hiking";
 export type Junction = [lon: number, lat: number, ref: string];
 
-/** At most this many junctions in one trip (a long day's ride). */
-export const MAX_JUNCTIONS = 40;
+export { MAX_JUNCTIONS };
+
 /** The first junction: within this of the start. */
 const FIRST_MAX_M = 30_000;
 /** Junctions of a network are a few km apart; one further away is another place's. */

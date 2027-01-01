@@ -89,6 +89,112 @@ class TripToolsTest {
         assertEquals(emptyList<Junction>(), parseJunctions("<html>"))
     }
 
+    private fun junctionTrip(line: List<LngLat>): String {
+        val shape = JsonPrimitive(encodePolyline(line, 6))
+        val last = line.lastIndex
+        val turns = """[{"type":1,"instruction":"Bike","end_shape_index":$last},{"type":4,"instruction":"Arrive","begin_shape_index":$last,"end_shape_index":$last}]"""
+        val summary = """{"length":0.06,"time":15}"""
+        return """{"trip":{"legs":[{"shape":$shape,"maneuvers":$turns,"summary":$summary,"elevation":[10,15,20]}],"summary":$summary}}"""
+    }
+
+    @Test
+    fun `eleven junctions share one point and keep the directions and elevations of both parts`() = runTest {
+        val points = (0..10).map { LngLat(7.0 + it / 1000.0, 51.0) }
+        val http = FakeHttp()
+        http.on("/api/route/route") { req ->
+            val locations = req.json["locations"]!!.jsonArray
+            assertEquals("30", req.json["elevation_interval"].text)
+            val line = if (locations.size == 10) points.take(10) else points.takeLast(2)
+            assertEquals(line.map { it.lon }, locations.map { it.jsonObject["lon"].text!!.toDouble() })
+            assertEquals(listOf("break") + List(line.size - 2) { "via" } + "break", locations.map { it.jsonObject["type"].text })
+            ok(junctionTrip(line))
+        }
+        val route = Router(http, { "en" }) { "" }.junctionRoute(points, TravelMode.BIKE, RouteOptions())
+        assertEquals(2, http.requests.size)
+        assertEquals(points, route.shape)
+        assertEquals(listOf(0, 9, 10), route.maneuvers.map { it.beginShapeIndex })
+        assertEquals(listOf(1, 1, 4), route.maneuvers.map { it.type })
+        assertEquals(listOf(30.0), route.legTimesS)
+        assertEquals(120.0, route.lengthM, 0.01)
+        assertEquals(120.0, route.elevation!!.distancesM.last(), 0.01)
+    }
+
+    @Test
+    fun `a walk keeps the original directions if avoiding a busy road misses a number`() = runTest {
+        val points = listOf(LngLat(7.0, 51.0), LngLat(7.001, 51.0005), LngLat(7.002, 51.0))
+        val http = FakeHttp()
+        http.on("/api/route/route") { req ->
+            val locations = req.json["locations"]!!.jsonArray
+            assertEquals("via", locations[1].jsonObject["type"].text)
+            ok(junctionTrip(if (req.json["exclude_locations"] == null) points else listOf(points.first(), points.last())))
+        }
+        http.on("/api/route/trace_attributes") {
+            ok("""{"edges":[{"use":"road","road_class":"secondary","sidewalk":"none","speed_limit":90,"length":0.1,"begin_shape_index":0,"end_shape_index":1}]}""")
+        }
+        val route = Router(http, { "en" }) { "" }.junctionRoute(points, TravelMode.WALK, RouteOptions())
+        assertEquals(2, http.to("/api/route/route").size)
+        assertEquals(points, route.shape)
+    }
+
+    @Test
+    fun `a closer return pass must not hide a junction on the way out`() = runTest {
+        val points = listOf(LngLat(7.0, 51.0), LngLat(7.001, 51.0), LngLat(7.002, 51.0), LngLat(7.001, 51.002))
+        val line = listOf(points[0], LngLat(7.001, 51.0002), points[2], points[1], points[3])
+        val http = FakeHttp()
+        http.on("/api/route/route") { ok(junctionTrip(line)) }
+        val route = Router(http, { "en" }) { "" }.junctionRoute(points, TravelMode.BIKE, RouteOptions())
+        assertEquals(line, route.shape)
+    }
+
+    @Test
+    fun `move the split before the reversals even if both the ninth and tenth numbers need a U-turn`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/route/route") { req ->
+            val locations = req.json["locations"]!!.jsonArray
+            val line = locations.map { LngLat(it.jsonObject["lon"].text!!.toDouble(), 51.0) }
+            ok(junctionTrip(line))
+        }
+        val router = Router(http, { "en" }) { "" }
+        for ((tenth, split) in listOf(9 to 8, 7 to 6)) {
+            val points = ((0..8).toList() + tenth + 8).map { LngLat(7.0 + it / 1000.0, 51.0) }
+            val route = router.junctionRoute(points, TravelMode.BIKE, RouteOptions())
+            assertEquals(points, route.shape)
+            assertEquals(listOf(0, split, 10), route.maneuvers.map { it.beginShapeIndex })
+        }
+        assertEquals(8, http.requests.size)
+    }
+
+    @Test
+    fun `reject two different roads at the junction shared by two requests`() = runTest {
+        val points = (0..10).map { LngLat(7.0 + it / 1000.0, 51.0) }
+        val http = FakeHttp()
+        http.on("/api/route/route") { req ->
+            val locations = req.json["locations"]!!.jsonArray
+            val line = locations.map { LngLat(it.jsonObject["lon"].text!!.toDouble(), 51.0) }
+            ok(junctionTrip(if (line.first() == points.first()) line else listOf(line.first().copy(lat = 51.0001)) + line.drop(1)))
+        }
+        val router = Router(http, { "en" }) { "" }
+        val failure = runCatching { router.junctionRoute(points, TravelMode.BIKE, RouteOptions()) }.exceptionOrNull()
+        assertTrue(failure is RoutingException && failure.noRoute)
+    }
+
+    @Test
+    fun `a junction may lie between vertices but cannot be missed or visited only out of order`() = runTest {
+        val points = (0..3).map { LngLat(7.0 + it / 1000.0, 51.0) }
+        val http = FakeHttp()
+        http.on("/api/route/route") { ok(junctionTrip(listOf(points.first(), points.last()))) }
+        val router = Router(http, { "en" }) { "" }
+        suspend fun plan(via: List<LngLat>) = router.junctionRoute(via, TravelMode.BIKE, RouteOptions())
+        assertEquals(2, plan(points).shape.size)
+        for (missed in listOf(
+            listOf(points.first(), LngLat(7.001, 51.00043), points.last()),
+            listOf(points.first(), points[2], points[1], points.last()),
+        )) {
+            val failure = runCatching { plan(missed) }.exceptionOrNull()
+            assertTrue(failure is RoutingException && failure.noRoute)
+        }
+    }
+
     private fun place(id: String) = Place(id, id, LngLat(7.0, 51.0))
 
     @Test

@@ -1,12 +1,104 @@
 // @vitest-environment page
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
+import type { LngLat } from "../lib/geo.ts";
+import {
+  act,
+  button,
+  click,
+  fill,
+  goBack,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes } from "../test/drive.ts";
 import { followTrace, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
 
 const openTools = () => click(button("Trip tools"));
+
+test("a ride keeps the U-turn at a numbered junction, also on refresh and reload", async () => {
+  // Utrecht 31 → 28 → 16. Matching the ride as a GPX cut off the last 47 m to 28 and back.
+  const start: LngLat = [5.11661, 52.09333];
+  const turn: LngLat = [5.11606, 52.09662];
+  const end: LngLat = [5.11175, 52.09259];
+  const fork: LngLat = [5.11606, 52.09619];
+  const ride = [start, fork, turn, fork, end];
+  const tile = "cycling-10-104";
+  const trip = {
+    legs: [
+      {
+        shape: encodePolyline(ride, 6),
+        maneuvers: [
+          {
+            type: 1,
+            instruction: "Bike north.",
+            begin_shape_index: 0,
+            end_shape_index: 2,
+            length: 0.397,
+            time: 90,
+          },
+          {
+            type: 13,
+            instruction: "Make a left U-turn.",
+            begin_shape_index: 2,
+            end_shape_index: 4,
+            length: 0.725,
+            time: 148,
+          },
+          {
+            type: 4,
+            instruction: "Arrive.",
+            begin_shape_index: 4,
+            end_shape_index: 4,
+            length: 0,
+            time: 0,
+          },
+        ],
+      },
+    ],
+    summary: { length: 1.122, time: 238 },
+  };
+  const routes = {
+    ...driveRoutes,
+    [`/tiles/junctions/${tile}.json`]: {
+      tile,
+      radiusM: 65000,
+      junctions: [
+        [...start, "31"],
+        [...turn, "28"],
+        [...end, "16"],
+      ],
+    },
+    "/api/route/route": { trip },
+  };
+  const app = await openApp("/?dir=5.1142,52.0888;&names=Utrecht|&mode=bicycle", { routes });
+  await openTools();
+  await fill(screen.getByLabelText("Junction numbers in order"), "31 28 16");
+  await click(button("Plan"));
+  await screen.findByText("Make a left U-turn.");
+  expect(app.map.data("owm-routes")[0]?.geometry.coordinates).toEqual(ride);
+  expect(app.asked("/api/route/route")).toHaveLength(1);
+  expect(app.asked("/api/route/trace_route")).toEqual([]);
+  await click(button("Refresh route"));
+  await waitFor(() => expect(app.asked("/api/route/route")).toHaveLength(2));
+  const again = await openApp(location.href, { routes, keepStorage: true });
+  await screen.findByText("Make a left U-turn.");
+  expect(again.map.data("owm-routes")[0]?.geometry.coordinates).toEqual(ride);
+  expect(again.asked("/api/route/trace_route")).toEqual([]);
+  const requests = [...app.requests, ...again.requests].filter((r) =>
+    r.url.endsWith("/api/route/route"),
+  );
+  for (const r of requests)
+    expect((await bodyOf(r)).locations).toMatchObject([
+      { type: "break", lon: start[0], lat: start[1] },
+      { type: "via", lon: turn[0], lat: turn[1] },
+      { type: "break", lon: end[0], lat: end[1] },
+    ]);
+});
 
 test("a round trip goes through three stops back to the start, another one elsewhere", async () => {
   const { $, requests } = await openApp("/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle", {
