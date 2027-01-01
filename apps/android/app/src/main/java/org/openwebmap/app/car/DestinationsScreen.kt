@@ -30,7 +30,7 @@ import org.openwebmap.app.core.api.tooManyRequests
 import org.openwebmap.app.core.text.spokenNames
 
 @Suppress("DEPRECATION") // setTitle, setHeaderAction: their replacement (Header) needs car API 7
-private fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
+internal fun listTemplate(title: String) = ListTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
 
 /** A place to drive to: its name (or what the driver calls it), the address under it. */
 private fun placeRow(env: CarEnv, place: Place, @DrawableRes icon: Int, title: String = place.name): Row {
@@ -92,20 +92,25 @@ private val CATEGORIES = listOf(
 )
 
 class CategoriesScreen(private val env: CarEnv) : Screen(env.carContext) {
-    override fun onGetTemplate(): Template {
-        val list = ItemList.Builder()
-        for (category in CATEGORIES.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
-            list.addItem(
-                Row.Builder()
-                    .setTitle(carContext.getString(category.label))
-                    .setImage(carContext.icon(category.icon))
-                    .setBrowsable(true)
-                    .setOnClickListener { screenManager.push(NearbyScreen(env, category)) }
-                    .build(),
-            )
+    override fun onGetTemplate(): Template =
+        categoryTemplate(carContext.getString(R.string.carNearby), CATEGORIES) {
+            screenManager.push(NearbyScreen(env, it))
         }
-        return listTemplate(carContext.getString(R.string.carNearby)).setSingleList(list.build()).build()
+}
+
+internal fun Screen.categoryTemplate(title: String, categories: List<Category>, onSelect: (Category) -> Unit): Template {
+    val list = ItemList.Builder()
+    for (category in categories.take(carContext.contentLimit(ConstraintManager.CONTENT_LIMIT_TYPE_LIST))) {
+        list.addItem(
+            Row.Builder()
+                .setTitle(carContext.getString(category.label))
+                .setImage(carContext.icon(category.icon))
+                .setBrowsable(true)
+                .setOnClickListener { onSelect(category) }
+                .build(),
+        )
     }
+    return listTemplate(title).setSingleList(list.build()).build()
 }
 
 /** How far around the car places of a kind are looked for (the search index allows 25 km). */
