@@ -2,7 +2,7 @@
 // OLD (main) and MOVED (#803) must answer byte for byte the same. TYPOS (#840) may differ, by kind of question.
 import { readFileSync } from "node:fs";
 const [, , table, old, moved, typos] = process.argv;
-const countries = readFileSync(table, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => /^[a-z]{2}$/.test(c[0]) && c.length === 5).filter((c) => !process.env.ONLY || process.env.ONLY.split(" ").includes(c[0]));
+const countries = readFileSync(table, "utf8").split("\n").map((l) => l.trim().split(/\s+/)).filter((c) => /^[a-z]{2}$/.test(c[0]) && c.length === 5 && /^-?\d/.test(c[4])).filter((c) => !process.env.ONLY || process.env.ONLY.split(" ").includes(c[0]));
 let seed = 42;
 const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const get = async (base, path) => { const r = await fetch(base + path); return `${r.status} ${await r.text()}`; };
