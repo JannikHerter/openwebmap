@@ -3,7 +3,7 @@ import type * as maplibregl from "maplibre-gl";
 import type { MapLayerMouseEvent } from "maplibre-gl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "../lib/format.ts";
-import { bboxOf, cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
+import { bboxOf, cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { dotAt, ROUTE_ALTERNATIVES } from "../map/MapInteractions.tsx";
 import { useMap } from "../map/MapView.tsx";
 import { updateOverlay } from "../map/overlay.ts";
@@ -61,6 +61,18 @@ export function showTraveled(map: maplibregl.Map, line?: TraveledLine, previous?
   drawPart(map, TRAVELED_SOURCE, line?.end);
 }
 
+/**
+ * Reserving a marker's space also displaces place names. Stop at the zoom where
+ * the nearest time anchor is a quarter tile (128px) away, beyond a time shifted
+ * to one side. MapLibre checks the filter at whole tile zooms as the map moves.
+ * At zoom 0 a quarter tile spans about 10,000 km at the equator.
+ */
+function markerZoom(coordinates: LngLat, anchors: LngLat[]) {
+  const nearest = Math.min(...anchors.map((p) => distanceM(p, coordinates)));
+  const quarter = 10_000_000 * Math.cos((coordinates[1] * Math.PI) / 180);
+  return Math.log2(quarter / Math.max(1, nearest));
+}
+
 function ensureLayers(map: maplibregl.Map) {
   addPill(map, "owm-pill-selected", "#1d4ed8");
   addPill(map, "owm-pill", "#475569");
@@ -108,7 +120,7 @@ function ensureLayers(map: maplibregl.Map) {
       id: "owm-route-stops",
       type: "symbol",
       source: LABELS,
-      filter: ["!", HAS_TIME],
+      filter: ["<", ["zoom"], ["number", ["get", "until"], 0]],
       layout: {
         "icon-image": "owm-pill",
         "icon-allow-overlap": true,
@@ -412,14 +424,16 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
   }, [map, active, routes, selectedRoute, routeStatus, waypoints, view]);
 
   // Match Markers: the start dot disappears when navigating from the current location.
-  const hideStart = view === "navigating" && waypoints[0]?.isMyLocation;
-  const stopsKey = hideStart ? JSON.stringify(ends.slice(1)) : endsKey;
+  const navigating = view === "navigating";
+  const hideStart = navigating && waypoints[0]?.isMyLocation;
+  const stopsKey = !active || driving3d ? "" : hideStart ? JSON.stringify(ends.slice(1)) : endsKey;
   const drawn = useRef<
     | {
         map: maplibregl.Map;
         routes: Route[];
         selectedRoute: number;
         stopsKey: string;
+        navigating: boolean;
       }
     | undefined
   >(undefined);
@@ -437,8 +451,9 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
         const prev = last.routes[i];
         return r.shape === prev?.shape && r.timeS === prev.timeS && r.costing === prev.costing;
       });
-    if (sameRoutes && last.stopsKey === stopsKey) return;
-    drawn.current = active && !preview ? { map, routes, selectedRoute, stopsKey } : undefined;
+    if (sameRoutes && last.stopsKey === stopsKey && last.navigating === navigating) return;
+    drawn.current =
+      active && !preview ? { map, routes, selectedRoute, stopsKey, navigating } : undefined;
     const data = {
       type: "FeatureCollection" as const,
       features: visible
@@ -468,32 +483,36 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     data.features.sort((a, b) => Number(a.properties.selected) - Number(b.properties.selected));
     if (!sameRoutes) updateOverlay(map, SOURCE, ROUTE_LAYERS, data);
     // labels at different points along each route so they don't sit on top of each other
+    const anchors: LngLat[] = [];
     const labels: FeatureCollection = {
       type: "FeatureCollection",
       features: visible
         ? routes.map((r, i) => {
             const cum = cumulative(r.shape);
             const at = (cum[cum.length - 1] ?? 0) * ([0.5, 0.35, 0.65][i % 3] ?? 0.5);
+            const coordinates = pointAlong(r.shape, cum, at).point;
+            // Only the times shown below need room, just the alternatives during guidance.
+            if (stopsKey && (!navigating || i !== selectedRoute)) anchors.push(coordinates);
             return {
               type: "Feature" as const,
               properties: { label: formatDuration(r.timeS), selected: i === selectedRoute },
-              geometry: { type: "Point" as const, coordinates: pointAlong(r.shape, cum, at).point },
+              geometry: { type: "Point" as const, coordinates },
             };
           })
         : [],
     };
-    if (labels.features.length) {
+    if (anchors.length) {
       const stops = JSON.parse(stopsKey) as LngLat[];
       for (const [i, coordinates] of stops.entries()) {
         labels.features.push({
           type: "Feature",
-          properties: { end: i === stops.length - 1 },
+          properties: { end: i === stops.length - 1, until: markerZoom(coordinates, anchors) },
           geometry: { type: "Point", coordinates },
         });
       }
     }
     updateOverlay(map, LABELS, ["owm-route-stops", TIME_LAYER], labels);
-  }, [map, routes, selectedRoute, visible, active, stopsKey, preview]);
+  }, [map, routes, selectedRoute, visible, active, stopsKey, navigating, preview]);
 
   // A new route can also make the layers visible again via updateOverlay.
   // biome-ignore lint/correctness/useExhaustiveDependencies: after each redraw above
@@ -505,9 +524,9 @@ export function RouteLayer({ driving3d }: { driving3d: boolean }) {
     // On the way, the trip bar has the time left. The whole trip's would contradict it.
     map.setFilter(
       TIME_LAYER,
-      view === "navigating" ? ["all", HAS_TIME, ["!", ["get", "selected"]]] : HAS_TIME,
+      navigating ? ["all", HAS_TIME, ["!", ["get", "selected"]]] : HAS_TIME,
     );
-  }, [map, routes, selectedRoute, driving3d, active, view]);
+  }, [map, routes, selectedRoute, driving3d, active, navigating]);
 
   // Keep the casing, congestion and travelled line in register as the camera moves
   // in for the turn. Reuse the route tiles, including when switching back to 2D.

@@ -295,6 +295,9 @@ test("the travel time stays clear of the route markers with a stop halfway", asy
     const layers = ["owm-route-time"];
     return {
       visible: map.queryRenderedFeatures({ layers }).some((f) => f.properties.selected),
+      towns: map
+        .queryRenderedFeatures({ layers: ["places_locality"] })
+        .map((f) => f.properties.name),
       overlaps: elements.flatMap((el) => {
         const { left, top, right, bottom } = el.getBoundingClientRect();
         const hits = map.queryRenderedFeatures(
@@ -308,7 +311,10 @@ test("the travel time stays clear of the route markers with a stop halfway", asy
       }),
     };
   });
-  expect(times).toEqual({ visible: true, overlaps: [] });
+  expect(times.visible).toBe(true);
+  expect(times.overlaps).toEqual([]);
+  // With the endpoints far from the time, reserving their space would hide the town names.
+  if (!isMobile) expect(times.towns).toContain("Reutlingen");
 });
 
 test("narrowing a desktop route keeps the start marker clear of the attribution", {
