@@ -1,7 +1,7 @@
 name: Trial - search in all served countries with our own addresses
 # Two indexes of the twelve served countries, of GraphHopper's dumps and of our own records with the newest rules, and the same questions
 # to both: the eval's (drawn from the dumps, so they favour them), the same drawn from our records, landmarks, and addresses of the
-# official registers, which come from neither. The search is main's.
+# official registers, which come from neither. The search is the trial branch's (#1529 and #1530).
 # To run it: change `asked` below, or start an old run again (only its failed jobs: gh run rerun --failed).
 on:
   push:
@@ -11,12 +11,14 @@ permissions:
   contents: read
   actions: read
 env:
-  asked: 1
+  asked: 4
   # a run whose artifact `own-twelve` is taken instead of computing it ('' computes it)
   RECORDS_RUN: ''
   STORE_RUN: '52020745889'
-  RULES: 50f36ae549c5c82014ebec308e021f50031371d8
-  SEARCH: 7eeb50ae51a49e16072d2a0bdb0a84316fa6ea2c
+  # the overseas areas of France and the Netherlands (artifact `own-overseas`), which aren't in that store
+  OVERSEAS_RUN: '53124360378'
+  RULES: e7f707e61fdd1f68b8fa16cd136c7dc01efbb8f4
+  SEARCH: 97361b37ce97eb6fb51ee9571cac2529971918cd
   OWM_COUNTRIES: de nl be lu at ch li fr mc dk cz si
   GH_TOKEN: ${{ github.token }}
 jobs:
@@ -86,7 +88,24 @@ jobs:
         if: matrix.of == 'ours'
         run: |
           set -o pipefail; mkdir -p out/questions
-          gh run download "${RECORDS_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n own-twelve -D ours; ls -l ours
+          gh run download "${RECORDS_RUN:-$GITHUB_RUN_ID}" --repo "$GITHUB_REPOSITORY" -n own-twelve -D ours
+          gh run download "$OVERSEAS_RUN" --repo "$GITHUB_REPOSITORY" -n own-overseas -D overseas; ls -l overseas
+          cat > clean.py <<'P'
+          # overseas-clean.py < overseas.jsonl > clean.jsonl: each record once (the three Dutch boxes share some areas), and
+          # without the countries' own borders, of which an extract of an island has only the piece around it
+          import json, sys
+          seen, left = set(), 0
+          for line in sys.stdin.buffer:
+              p = json.loads(line)["content"][0]
+              border = p["address_type"] == "country" and p["osm_key"] == "boundary" and p.get("object_type") == "R"
+              if border or line in seen:
+                  left += 1
+                  continue
+              if p.get("object_type") == "R": seen.add(line)
+              sys.stdout.buffer.write(line)
+          print(left, "records left out", file=sys.stderr)
+          P
+          zstd -dc overseas/overseas.jsonl.zst | python3 -I clean.py | zstd -q -o ours/zz-overseas.jsonl.zst; ls -l ours
           cat > draw.py <<'P'
           """draw.py <folder> <n> < our records: one of n lines, in a file per country as GraphHopper's dumps have them. The eval's question
           makers read a line's start and end only (apps/geocoder/eval/dump.ts), so the fields get the dumps' order. Nothing else is changed."""
@@ -112,7 +131,7 @@ jobs:
           for p in out.values(): p.stdin.close()
           sys.exit(max(p.wait() for p in out.values()))
           P
-          zstd -dcq ours/twelve.jsonl.zst | python3 -I draw.py drawn 8; ls -l drawn
+          zstd -dcq ours/*.zst | python3 -I draw.py drawn 8; ls -l drawn
           node apps/geocoder/eval/gen-europe.ts --dumps drawn --files germany,netherlands,belgium,luxemburg,austria,switzerland-liechtenstein,france-monacco,denmark,czech-republic,slovenia --n 200 --out out/questions/from-ours.jsonl | tail -3
           rm -r drawn
       - name: The index
@@ -142,10 +161,10 @@ jobs:
         working-directory: apps/geocoder
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: registers
-        with: { path: samples.jsonl, key: final-register-samples-1 }
+        with: { path: samples.jsonl, key: final-register-samples-2 }
       - name: The registers
         if: steps.registers.outputs.cache-hit != 'true'
-        run: ADDRESSES_ALLOW_MISSING=1 ADDRESSES_ROUNDS=1 scripts/data/download-addresses.sh 2>&1 | tail -40; ls -l data/addresses/jsonl
+        run: ADDRESSES_ALLOW_MISSING=1 ADDRESSES_ROUNDS=1 scripts/data/download-addresses.sh 2>&1 | tail -40; zstd -dq --rm data/addresses/jsonl/*.zst; ls -l data/addresses/jsonl # (coverage.ts skips packed files and says nothing)
       - name: The same questions to both
         run: |
           set -o pipefail; mkdir -p out index
