@@ -1,7 +1,9 @@
 //! The list of a country's postcodes: a search for one finds the middle of the houses that have it, or of its area, and the
 //! town most of them are in.
 //!
-//! [`Postcodes`] counts in memory. Whoever keeps the counts elsewhere counts [`stated`] and [`Home::of`], and asks [`answer`].
+//! [`Postcodes`] counts in memory. Whoever keeps the counts elsewhere keeps for each postcode how many objects state it, the
+//! sums of their x and y ([`stated`]), and how many have which [`Home::of`]. The middle is the sums divided by the number,
+//! rounded down, and [`answer`] says the rest.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
