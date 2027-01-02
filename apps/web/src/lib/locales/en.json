@@ -227,6 +227,8 @@
   "trackStart": "Track start",
   "trackEnd": "Track end",
   "avoidPlanned": "Route around planned closures",
+  "closuresInfoOnly": "These closure reports are for information only. They don’t affect the route.",
+  "someClosuresInfoOnly": "Some closure reports are for information only and don’t affect the route.",
   "chargerFilters": "Plug and power",
   "chargerFast": "Fast (50 kW+)",
   "offlineMaps": "Offline maps",

@@ -793,6 +793,8 @@
     <string name="plannedTimeHint">Gebruikelijke reistijd. Live verkeer telt alleen als je nu vertrekt.</string>
     <string name="plannedIncomplete">Geplande werkzaamheden en afsluitingen konden niet voor de hele route worden gecontroleerd.</string>
     <string name="avoidPlanned">Om geplande afsluitingen heen rijden</string>
+    <string name="closuresInfoOnly">Deze meldingen van afsluitingen zijn alleen ter informatie. Ze veranderen de route niet.</string>
+    <string name="someClosuresInfoOnly">Sommige meldingen van afsluitingen zijn alleen ter informatie en veranderen de route niet.</string>
     <string name="avoidPlannedImpossible">De geplande afsluitingen zijn op deze rit niet te vermijden: dit is de normale route.</string>
     <string name="avoidPlannedImpossibleShort">Geplande afsluitingen niet te vermijden</string>
     <string name="avoidPlannedOne">Vermijdt 1 geplande afsluiting</string>

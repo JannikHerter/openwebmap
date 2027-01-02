@@ -253,7 +253,8 @@ class FakeHttp(private val context: Context) : Http {
             path == "/api/traffic/v1/flow/speeds" -> """{"epoch":"test","speeds":[],"measuredAt":{}}"""
             path == "/api/traffic/v1/events" -> trafficEvents ?: empty
             path == "/api/traffic/v1/events/along" && query.contains("closing" to "1") -> comparisonClosures ?: empty
-            // one of them in full (not the ones along a route: none, the routes stay as recorded)
+            path == "/api/traffic/v1/events/along" && query.none { it.first == "active" } -> plannedEvents ?: empty
+            // one of them in full
             path.startsWith("/api/traffic/v1/events/") && path != "/api/traffic/v1/events/along" -> {
                 val id = path.substringAfterLast('/')
                 val all = trafficEvents?.let { org.json.JSONObject(it).getJSONArray("features") }
@@ -515,6 +516,8 @@ class FakeHttp(private val context: Context) : Http {
     var withoutClosures: String? = null
     @Volatile
     var comparisonClosures: String? = null
+    @Volatile
+    var plannedEvents: String? = null
 
     /** Optional road labels can be much slower than the actual directions. */
     @Volatile

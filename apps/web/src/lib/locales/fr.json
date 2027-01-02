@@ -227,6 +227,8 @@
   "trackStart": "Début de la trace",
   "trackEnd": "Fin de la trace",
   "avoidPlanned": "Contourner les fermetures prévues",
+  "closuresInfoOnly": "Ces fermetures sont signalées à titre indicatif. Elles ne modifient pas l’itinéraire.",
+  "someClosuresInfoOnly": "Certaines fermetures sont signalées à titre indicatif et ne modifient pas l’itinéraire.",
   "chargerFilters": "Prise et puissance",
   "chargerFast": "Rapide (50 kW+)",
   "offlineMaps": "Cartes hors ligne",

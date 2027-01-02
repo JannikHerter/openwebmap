@@ -793,6 +793,8 @@
     <string name="plannedTimeHint">Übliche Fahrzeit. Live-Verkehr zählt nur bei sofortiger Abfahrt.</string>
     <string name="plannedIncomplete">Geplante Baustellen und Sperrungen konnten nicht für die ganze Strecke geprüft werden.</string>
     <string name="avoidPlanned">Geplante Sperrungen umfahren</string>
+    <string name="closuresInfoOnly">Diese Sperrmeldungen dienen nur zur Information. Sie ändern die Route nicht.</string>
+    <string name="someClosuresInfoOnly">Einige Sperrmeldungen dienen nur zur Information und ändern die Route nicht.</string>
     <string name="avoidPlannedImpossible">Die geplanten Sperrungen lassen sich auf dieser Fahrt nicht umfahren: Das ist die normale Route.</string>
     <string name="avoidPlannedImpossibleShort">Geplante Sperrungen nicht umfahrbar</string>
     <string name="avoidPlannedOne">Umfährt 1 geplante Sperrung</string>

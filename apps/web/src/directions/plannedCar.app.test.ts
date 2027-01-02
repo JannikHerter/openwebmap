@@ -2,7 +2,7 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { click, openApp, waitFor } from "../test/app.tsx";
+import { click, openApp, screen, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 import { closureSpots } from "./valhalla.ts";
 
@@ -18,12 +18,12 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     description: [],
     active: false,
     blocking: false,
-    routable: true,
     startsAt: "2026-12-01T07:30:00.000Z",
     endsAt: "2026-12-01T12:00:00.000Z",
     updatedAt: "2026-11-21T06:00:00.000Z",
   };
-  const { $, asked, requests } = await openApp(`${DRIVE}&at=2026-12-01T07:00:00.000Z`, {
+  const link = `${DRIVE}&at=2026-12-01T07:00:00.000Z&avoid=planned`;
+  const { $, asked, requests } = await openApp(link, {
     now: "2026-11-21T06:00:00Z",
     routes: {
       ...driveRoutes,
@@ -52,6 +52,13 @@ test("a car trip planned ahead uses that time and lists the roadworks scheduled 
     expect($(".planned-works summary")?.textContent).toContain("1 roadworks site or closure"),
   );
   expect($(".planned-works li")?.textContent).toContain("Planned test closure");
+  // The shared trip already has avoidance on. The only report is for display.
+  expect(screen.getByText(/These closure reports are for information only/)).toBeTruthy();
+  await click($(".planned-avoid input:checked"));
+  await waitFor(() => {
+    expect($(".planned-works li")?.textContent).toContain("Planned test closure");
+    expect($(".planned-avoid input")).toBeNull();
+  });
   expect(
     asked(ALONG).every(
       ({ searchParams }) => !searchParams.has("at") && !searchParams.has("active"),
@@ -75,7 +82,7 @@ test("a planned trip is led round its closed road, drawn against it, and not one
   const driven = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).slice(200, 205);
   // 20 m off: another road, as near as a publisher's line may be
   const beside = driven.map(([lon, lat]): [number, number] => [lon + 0.0002, lat + 0.00013]);
-  const report = (title: string, road: [number, number][]) => ({
+  const report = (title: string, road: [number, number][], routable = true) => ({
     type: "Feature",
     geometry: { type: "LineString", coordinates: beside.toReversed() },
     properties: {
@@ -86,7 +93,7 @@ test("a planned trip is led round its closed road, drawn against it, and not one
       description: [],
       active: false,
       blocking: false,
-      routable: true,
+      routable,
       closedRoads: [road, road.toReversed()].map((r) => encodePolyline(r, 6)),
       startsAt: "2026-12-01T06:00:00.000Z",
       endsAt: "2026-12-01T12:00:00.000Z",
@@ -99,12 +106,18 @@ test("a planned trip is led round its closed road, drawn against it, and not one
       ...driveRoutes,
       [ALONG]: {
         type: "FeatureCollection",
-        features: [report("Road beside", beside), report("Our road", driven)],
+        features: [
+          report("Road beside", beside),
+          report("Our road", driven),
+          report("Notice", driven.slice(1), false),
+        ],
       },
     },
   });
-  await waitFor(() => expect($$(".planned-works li")).toHaveLength(1));
+  await waitFor(() => expect($$(".planned-works li")).toHaveLength(2));
   expect($(".planned-works li")?.textContent).toContain("Our road");
+  expect($$(".planned-works li")[1]?.textContent).toContain("Notice");
+  expect(screen.getByText(/Some closure reports are for information only/)).toBeTruthy();
 
   await click($(".planned-avoid input"));
   await waitFor(() => expect($(".fact.bad")?.textContent).toContain("can't be avoided"));

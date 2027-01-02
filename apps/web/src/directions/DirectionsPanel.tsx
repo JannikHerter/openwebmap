@@ -950,7 +950,9 @@ function PlannedWorks({
     seen.add(k);
     return true;
   });
-  const closures = events.some((e) => e.kind === "closure");
+  const canAvoid = events.some((e) => e.kind === "closure" && e.routable);
+  const displayOnly = events.some((e) => e.kind === "closure" && !e.routable);
+  const avoidedAny = typeof avoided === "number" && avoided > 0;
   return (
     <>
       <p className="fact">
@@ -963,7 +965,7 @@ function PlannedWorks({
           <span>{t("plannedIncomplete")}</span>
         </p>
       ) : null}
-      {closures || options.avoidPlanned ? (
+      {canAvoid || options.avoidPlanned ? (
         <label className="check-row planned-avoid">
           <input
             type="checkbox"
@@ -980,10 +982,16 @@ function PlannedWorks({
           <Icon name="warning" size={16} />
           <span>{t("avoidPlannedImpossible")}</span>
         </p>
-      ) : typeof avoided === "number" && avoided > 0 ? (
+      ) : avoidedAny ? (
         <p className="fact ok">
           <Icon name="directions" size={16} />
           <span>{tn("avoidedPlanned", avoided)}</span>
+        </p>
+      ) : null}
+      {displayOnly ? (
+        <p className="fact">
+          <Icon name="info" size={16} />
+          <span>{t(canAvoid || avoidedAny ? "someClosuresInfoOnly" : "closuresInfoOnly")}</span>
         </p>
       ) : null}
       {shown.length ? (
@@ -1618,7 +1626,7 @@ export function DirectionsPanel() {
                   events={planned}
                   options={options}
                   avoided={route.plannedAvoided}
-                  incomplete={!!route.plannedIncomplete || !!plannedFailed}
+                  incomplete={!!route.plannedLookupFailed || !!plannedFailed}
                 />
               ) : null}
             </div>

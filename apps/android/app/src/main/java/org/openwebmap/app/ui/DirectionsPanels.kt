@@ -1165,7 +1165,8 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
     val o = prefs.routeOptions
     line(stringResource(R.string.plannedTimeHint), "plannedHint")
     if (route.plannedIncomplete || ui.plannedFailed) line(stringResource(R.string.plannedIncomplete), "plannedIncomplete", MaterialTheme.colorScheme.error)
-    if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE } || o.avoidPlanned) {
+    val canAvoid = ui.planned.any { it.kind == TrafficEventKind.CLOSURE && it.routable }
+    if (canAvoid || o.avoidPlanned) {
         FilterChip(
             o.avoidPlanned,
             { vm.setOptions { copy(avoidPlanned = !o.avoidPlanned) } },
@@ -1173,14 +1174,18 @@ private fun PlannedWorks(vm: AppViewModel, route: Route, ui: UiState, prefs: Pre
             Modifier.padding(horizontal = 16.dp).testTag("avoidPlanned"),
         )
     }
-    val avoided = route.plannedAvoided
+    val avoided = route.plannedAvoided ?: 0
     when {
         route.plannedImpossible -> line(stringResource(R.string.avoidPlannedImpossible), "plannedImpossible", MaterialTheme.colorScheme.error)
-        avoided != null && avoided > 0 -> line(
+        avoided > 0 -> line(
             if (avoided == 1) stringResource(R.string.avoidPlannedOne) else stringResource(R.string.avoidPlannedN, avoided.toString()),
             "plannedAvoided",
             MaterialTheme.colorScheme.primary,
         )
+    }
+    if (ui.planned.any { it.kind == TrafficEventKind.CLOSURE && !it.routable }) {
+        val mixed = canAvoid || avoided > 0
+        line(stringResource(if (mixed) R.string.someClosuresInfoOnly else R.string.closuresInfoOnly), "closuresInfoOnly")
     }
     val shown = distinctPlanned(ui.planned, strings)
     if (shown.isNotEmpty()) {
