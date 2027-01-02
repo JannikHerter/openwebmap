@@ -460,7 +460,7 @@ test("on a phone, popups stay on the screen and above map buttons and legends", 
       async ([fx, fy]: [number, number]) => {
         const map = window.__owmMap as DevMap;
         const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
-        if (f?.geometry.type !== "Point") return null;
+        if (f?.geometry.type !== "Point") throw new Error("Missing traffic icon");
         const { width, height } = map.getCanvas().getBoundingClientRect();
         const at = map.project(f.geometry.coordinates as [number, number]);
         map.panBy([at.x - width * fx, at.y - height * fy], { animate: false });
@@ -468,10 +468,17 @@ test("on a phone, popups stay on the screen and above map buttons and legends", 
       },
       [fx, fy] as [number, number],
     );
-    expect(icon).not.toBeNull();
     await mapIdle(page);
+    // A placement started before the pan can finish at idle with the icon still hit-tested
+    // at its old position. Ask for another repaint until the click will hit the report.
+    await page.waitForFunction(({ x, y }) => {
+      const map = window.__owmMap as DevMap;
+      if (map.queryRenderedFeatures([x, y], { layers: ["owm-events-icon"] }).length) return true;
+      map.triggerRepaint();
+      return false;
+    }, icon);
     const box = await page.locator(".maplibregl-canvas").boundingBox();
-    await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
+    await page.mouse.click((box?.x ?? 0) + icon.x, (box?.y ?? 0) + icon.y);
     // a narrow "Loading" fits on the screen as MapLibre puts it: over its tip, not moved by
     // as much as the last popup was (MapLibre reuses the content element)
     await expect(page.locator(".traffic-popup.muted")).toHaveText("Loading…");
