@@ -86,10 +86,8 @@ jobs:
           node-version: 24
       # A: what the PR is merged into (the merge commit's first parent), or the branch's merge
       # base with main; B: this checkout, or A again for an A/A run
-      - id: commits
-        run: |
+      - run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then a=$(git rev-parse HEAD^1); else a=$(git merge-base origin/main HEAD); fi
-          echo "a=$a" >>"$GITHUB_OUTPUT"
           echo "A (main): $a, B: $(git rev-parse HEAD)${AA:+ (A/A: B is A again)}"
           git worktree add "$RUNNER_TEMP/a" "$a"
       - name: Bench
