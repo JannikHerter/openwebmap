@@ -57,9 +57,17 @@ line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts
 **Junction routes.** Trip tools → "Cycle junction numbers" or "Walking junction numbers"
 turns "31 28 16" into a trip. The first junction is the one with that number nearest to the
 start (or the middle of the map, within 30 km), each next one the nearest to the junction
-before (within 15 km). Valhalla routes junction to junction (10 locations per request), and the app
-follows the joined shape like a GPX track (≤ 195 km), so a trip can have up to 40 junctions —
-more than the 6 stops of a normal trip. Numbers repeat across a country. A junction mapped as
+before (within 15 km). A trip can have up to 40 junctions (≤ 195 km). The apps ask Valhalla
+for directions through them in order, with up to 10 locations per request and one shared
+junction between requests. Interior points are `via` so the rider gets a turn instruction
+even when reaching a sign means turning round. Matching the line a second time as a GPX
+can cut off that turn. The apps check that the directions meet at the shared junction and
+pass within 25 m of each number in order (a sign can be across the road from the cycle lane).
+If two sections meet on different roads or the rider must turn back at the join, the apps
+try once more. They move the breaks up to three numbers earlier to avoid splitting at a
+U-turn. A continuous route can still use the next section's departure instruction there.
+The apps refuse a route with a gap between roads.
+Numbers repeat across a country. A junction mapped as
 several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
 walking route, which usually but not always follows the signposted network link.
 

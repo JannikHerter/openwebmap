@@ -70,7 +70,20 @@ fun isFastCharger(tags: Map<String, String>): Boolean {
 fun matchesCharger(tags: Map<String, String>, filters: Set<ChargerFilter>): Boolean {
     if (filters.isEmpty()) return true
     if (tags.isEmpty()) return false
-    if (ChargerFilter.FAST in filters && !isFastCharger(tags)) return false
+    val fast = ChargerFilter.FAST in filters
+    if (fast && !isFastCharger(tags)) return false
     val plugs = listOf(ChargerFilter.TYPE2, ChargerFilter.CCS, ChargerFilter.CHADEMO).filter { it in filters }
-    return plugs.isEmpty() || plugs.any { p -> PLUG_TAGS.getValue(p).any { hasSocket(tags[it]) } }
+    if (plugs.isEmpty()) return true
+    return plugs.any { plug ->
+        PLUG_TAGS.getValue(plug).any { key ->
+            hasSocket(tags[key]) && (!fast || isFastSocket(tags, key, plug))
+        }
+    }
+}
+
+// Prefer this socket's output to the station's rating.
+private fun isFastSocket(tags: Map<String, String>, key: String, plug: ChargerFilter): Boolean {
+    val kw = kilowatts(tags["$key:output"].orEmpty()).takeIf { it > 0 }
+        ?: kilowatts(tags["charging_station:output"].orEmpty())
+    return if (kw > 0) kw >= FAST_CHARGING_KW else plug != ChargerFilter.TYPE2
 }

@@ -472,6 +472,7 @@ async function ferryEdges(
   if (!a.polyline || a.polyline !== b.polyline) return [];
   // A route that only comes up to the pier shouldn't get a blocked-road warning.
   event.closedRoads = [a.polyline, encodePolyline(decodePolyline(a.polyline, 6).reverse(), 6)];
+  event.ferry = true;
   return [a.id, b.id];
 }
 

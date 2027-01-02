@@ -74,6 +74,8 @@ data class Snap(
     val distanceM: Double,
     /** Distance along the line from its start to the snapped point. */
     val alongM: Double,
+    /** Another part of the line fits about as well (navigation, after a gap in the positions). */
+    val unsure: Boolean = false,
 )
 
 /**

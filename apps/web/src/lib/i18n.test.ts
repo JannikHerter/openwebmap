@@ -178,6 +178,13 @@ describe("t, tn", () => {
     expect(t("stopMoved", { name: "Köln", n: 2, total: 3 })).toBe("Köln moved to position 2 of 3");
   });
 
+  it("keeps a name literal even when it contains a placeholder or dollar sign", () => {
+    expect(t("stopMoved", { name: "City {n}", n: 2, total: 3 })).toBe(
+      "City {n} moved to position 2 of 3",
+    );
+    expect(t("offlineRename", { name: "$& Cafe" })).toBe("Rename $& Cafe");
+  });
+
   it("picks the plural form", () => {
     expect(tn("stops", 1)).toBe("1 stop");
     expect(tn("stops", 3)).toBe("3 stops");

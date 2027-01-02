@@ -4,6 +4,7 @@ import { readGpx } from "../importer/gpx.ts";
 import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
 import { mergePlaces, toGeoJSON } from "./exchange.ts";
+import { toGPXRoute } from "./exportGpx.ts";
 
 const places: Place[] = [
   {
@@ -84,8 +85,7 @@ describe("place export/import", () => {
 });
 
 describe("route GPX", () => {
-  it("writes the track and the stops", async () => {
-    const { toGPXRoute } = await import("./exchange.ts");
+  it("writes the track and the stops", () => {
     const gpx = toGPXRoute(
       "Köln → Bonn",
       [

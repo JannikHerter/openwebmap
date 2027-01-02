@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the shared logic (owm-core behind owm-ffi) as the apps load it, and copies it to a folder:
 #
-#   engine/build.sh wasm <folder>      core.wasm and route.wasm (docs/engine-routing.md) for the browser
+#   engine/build.sh wasm <folder>      core.wasm, plan.wasm, nav.wasm and route.wasm (docs/engine-routing.md) for the browser
 #   engine/build.sh android <folder>   <abi>/libowm.so for each processor, needs ANDROID_NDK_HOME
 #   engine/build.sh host <folder>      libowm.so for this computer (the Android app's JVM tests)
 #
@@ -73,22 +73,26 @@ if ! command -v rustup >/dev/null; then
 fi
 
 echo "engine: building $what" >&2
-target_dir="${CARGO_TARGET_DIR:-$PWD/target}"
+# (a folder set for all projects: one of its own for each checkout, Cargo takes the crates of another
+# checkout for these otherwise, and the wrong module would be kept)
+target_dir="${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR/owm-$(pwd | sha256sum | cut -c1-8)}"
+target_dir="${target_dir:-$PWD/target}"
 new="$kept.$$"
 trap 'rm -rf "$new"' EXIT
 mkdir -p "$new"
-# the core alone: the engine for the data files is another module, one for each area
-build() { cargo build --locked -p owm-ffi --no-default-features --features "${feature:-core}" "$@" >&2; }
+# the core's areas, and the routing engine for the data files
+build() { CARGO_TARGET_DIR="$target_dir" cargo build --locked -p owm-ffi --no-default-features --features "$@" >&2; }
 
 case $what in
   wasm)
-    for feature in core route; do
-      build --profile wasm --target wasm32-unknown-unknown
-      cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/$feature.wasm"
+    # one module per area, loaded when it is needed
+    for area in core plan nav route; do
+      build "$area" --profile wasm --target wasm32-unknown-unknown
+      cp "$target_dir/wasm32-unknown-unknown/wasm/owm_ffi.wasm" "$new/$area.wasm"
     done
     ;;
   host)
-    build --profile phone
+    build core,plan,nav --profile phone
     cp "$target_dir/phone/libowm_ffi.so" "$new/libowm.so"
     ;;
   android)
@@ -97,7 +101,7 @@ case $what in
     export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
     export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER="$bin/armv7a-linux-androideabi26-clang"
     export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$bin/x86_64-linux-android26-clang"
-    build --profile phone --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
+    build core,plan,nav --profile phone --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
     for abi in arm64-v8a:aarch64-linux-android armeabi-v7a:armv7-linux-androideabi x86_64:x86_64-linux-android; do
       mkdir -p "$new/${abi%%:*}"
       cp "$target_dir/${abi#*:}/phone/libowm_ffi.so" "$new/${abi%%:*}/libowm.so"

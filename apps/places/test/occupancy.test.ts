@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { type OccupancyPublisher, OccupancyStore } from "../src/occupancy/store.ts";
 import { zurichPools } from "../src/occupancy/zurich.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 // Sportamt Stadt Zürich, crowd-monitor.csv (CC0), 2026-12-20. Dates/counts varied below.
 const header = "retrievaltime,name,currentfill,occupancy_icons,uid";
@@ -62,9 +63,7 @@ it("serves live readings first, then hourly counts independent of card views, ev
   expect(store.snapshot(now + 30 * 60_000).venues[CITY]).toEqual({ ...city, live: undefined });
   const before = store.history.serialize();
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {} as never,
     occupancy: store,
   });

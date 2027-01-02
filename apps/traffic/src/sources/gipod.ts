@@ -1,5 +1,6 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
+import { addSpeed } from "../edge-speeds.ts";
 import { lineLengthM } from "../polyline.ts";
 import {
   closureEdges,
@@ -279,10 +280,7 @@ export function createGipodSource(): TrafficSource {
         async (closure) => {
           const { edges, applied, errors } = await closureEdges(closure, ctx.matcher);
           matchErrors += errors;
-          for (const [id, speed] of edges) {
-            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-            snapshot.edgeSpeeds.set(id, speed);
-          }
+          for (const [id, speed] of edges) addSpeed(snapshot.edgeSpeeds, id, speed);
           if (applied) snapshot.matchedCount++;
           else snapshot.unmatched.push(closure.event.id);
         },

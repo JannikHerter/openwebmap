@@ -87,6 +87,12 @@ test("a place: its pin, its name, links into the app, and nothing stored", async
   expect(localStorage).toHaveLength(0);
 });
 
+test("an embedded rough place warns and opens directions to an approximate destination", async () => {
+  const { title } = await openEmbed("/embed?place=6.9,50.9&name=Caf%C3%A9&approx=1");
+  expect(title()).toContain("Approximate position");
+  expect(href("Directions").searchParams.get("approx")).toBe("1");
+});
+
 test("a route draws the line from its link without asking the router", async () => {
   const { map, title, fetched } = await openEmbed(ROUTE);
   expect(title()).toBe("Köln → Düsseldorf");

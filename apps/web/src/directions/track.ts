@@ -1,6 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
-import { MAX_GAP_M } from "./trace.ts";
+import { MAX_GAP_M, MISSED_STOP_M } from "./trace.ts";
+import { joinTrips } from "./trackParts.ts";
 import type { ValhallaTrip } from "./valhalla.ts";
 
 const MAX_TRACK_POINTS = 1500;
@@ -25,6 +26,17 @@ export function trackShape(track: LngLat[]): LngLat[] {
   // Every two stretches span over a kilometre: at most 390 on a 195 km track.
   const step = Math.ceil(track.length / Math.max(1, MAX_TRACK_POINTS - keep.size));
   return track.filter((_, i) => i % step === 0 || keep.has(i));
+}
+
+/** Even a single, successful match can silently leave out one end of the track. */
+export function coversTrack(track: LngLat[], matched: LngLat[]): boolean {
+  if (matched.length < 2) return false;
+  for (const i of [0, -1]) {
+    const stop = track.at(i);
+    const at = matched.at(i);
+    if (!stop || !at || distanceM(stop, at) >= MISSED_STOP_M) return false;
+  }
+  return true;
 }
 
 /**
@@ -67,14 +79,5 @@ export async function connectTrace(
     previous = trip;
   }
   if (straight.length) return;
-  return {
-    legs: trips.flatMap((t) => t.legs),
-    summary: {
-      length: trips.reduce((n, t) => n + t.summary.length, 0),
-      time: trips.reduce((n, t) => n + t.summary.time, 0),
-      has_toll: trips.some((t) => t.summary.has_toll),
-      has_highway: trips.some((t) => t.summary.has_highway),
-      has_ferry: trips.some((t) => t.summary.has_ferry),
-    },
-  };
+  return joinTrips(trips);
 }

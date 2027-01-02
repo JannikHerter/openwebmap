@@ -62,8 +62,13 @@ describe("din33466S", () => {
     // Schierke → Brocken (7.5 km, ~540 m up): ~2 h 47 min, Valhalla walks it in 2 h 17 min
     expect(Math.round(din33466S(7_510, 540, 0) / 60)).toBe(167);
   });
-  it("is the Tour's time on foot with heights, the router's otherwise", () => {
-    expect(tourDuration(tour, "pedestrian")).toEqual({ seconds: 15_840, din: true });
+  it("keeps hiking time by default and when a personal pace would shorten it", () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, speeds: { pedestrian: 4 } };
+    expect(tourDuration(tour, "pedestrian", options)).toEqual({ seconds: 15_840, din: true });
+    const slow = { ...tour, timeS: 6 * 3600 };
+    expect(tourDuration(slow, "pedestrian")).toEqual({ seconds: 15_840, din: true });
+  });
+  it("uses the router's time for bikes and walks without heights", () => {
     expect(tourDuration(tour, "bicycle")).toEqual({ seconds: 3 * 3600, din: false });
     expect(tourDuration(route([START, END], 999), "pedestrian")).toEqual({
       seconds: 999,
@@ -109,6 +114,17 @@ function fakes(
   return { deps, asked };
 }
 
+function morningWalk(approach: OutingInput["approach"]): OutingInput {
+  return {
+    home: HOME,
+    tour,
+    tourMode: "pedestrian",
+    approach,
+    time: { arriveBy: false, time: T0 },
+    options: DEFAULT_ROUTE_OPTIONS,
+  };
+}
+
 describe("planOuting by public transport", () => {
   it("leaves at the time, starts the Return at the Tour's estimated end, knows the last one", async () => {
     const { deps, asked } = fakes((q) => {
@@ -117,18 +133,7 @@ describe("planOuting by public transport", () => {
       if (!q.arriveBy) return [itinerary((q.time ?? 0) + 0.5 * H, (q.time ?? 0) + 2.5 * H)];
       return [itinerary(T0 + 10 * H, T0 + 12 * H), itinerary(T0 + 11 * H, T0 + 13 * H)];
     }, {});
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "transit",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("transit"), undefined, deps);
     expect(plan.approach.end).toBe(T0 + 2 * H);
     expect(plan.tourEnd).toBe(T0 + 2 * H + 15_840_000);
     // the Return is asked for from the Tour's end at its estimated end
@@ -139,24 +144,37 @@ describe("planOuting by public transport", () => {
     expect(plan.late).toBe(false);
   });
 
+  it("at 2 km/h the 12 km walk from 17:00 misses the last train at 22:00", async () => {
+    const last = itinerary(T0 + 14 * H, T0 + 15 * H);
+    const { deps, asked } = fakes((q) => {
+      if (q.to === START) return [itinerary(T0 + 8 * H, T0 + 9 * H)];
+      return q.arriveBy || (q.time ?? 0) <= last.start ? [last] : [];
+    }, {});
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour: { ...tour, timeS: 6 * 3600 },
+        tourMode: "pedestrian",
+        approach: "transit",
+        time: { arriveBy: false, time: T0 + 8 * H },
+        options: { ...DEFAULT_ROUTE_OPTIONS, speeds: { pedestrian: 2 } },
+      },
+      undefined,
+      deps,
+    );
+    expect(asked.find((q) => q.from === END && !q.arriveBy)?.time).toBe(T0 + 15 * H);
+    expect(plan.tourDin).toBe(false);
+    expect(plan.ret).toBeUndefined();
+    expect(plan.late).toBe(true);
+  });
+
   it("warns when the Tour ends after the last Return has left", async () => {
     const { deps } = fakes((q) => {
       if (q.to === START) return [itinerary(T0, T0 + 6 * H)];
       if (!q.arriveBy) return [];
       return [itinerary(T0 + 9 * H, T0 + 10 * H)];
     }, {});
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "transit",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("transit"), undefined, deps);
     expect(plan.ret).toBeUndefined();
     expect(plan.late).toBe(true);
   });
@@ -302,23 +320,13 @@ describe("the day of an Outing", () => {
       if (!q.arriveBy) return [itinerary(T0 + 24 * H, T0 + 26 * H)];
       return [itinerary(T0 + 9 * H, T0 + 10 * H)];
     }, {});
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "transit",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("transit"), undefined, deps);
     expect(plan.ret).toBeUndefined();
     expect(plan.late).toBe(true);
   });
   it("in a wheelchair the Tour takes the router's time, not a hiker's", () => {
-    expect(tourDuration(tour, "pedestrian", true)).toEqual({ seconds: 3 * 3600, din: false });
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    expect(tourDuration(tour, "pedestrian", options)).toEqual({ seconds: 3 * 3600, din: false });
   });
 });
 
@@ -335,18 +343,7 @@ describe("planOuting by car", () => {
       routes,
       [[6.43, 50.55], near],
     );
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "car",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("car"), undefined, deps);
     expect(plan.parking?.lngLat).toEqual(near);
     expect(plan.approach.drive?.shape.at(-1)).toEqual(near);
     // drive 1 h, walk 10 min to the start
@@ -366,18 +363,7 @@ describe("planOuting by car", () => {
           : [itinerary((q.time ?? 0) + 0.1 * H, (q.time ?? 0) + 0.2 * H)],
       { ...routes, pedestrian: route([], 2 * 3600) },
     );
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "car",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("car"), undefined, deps);
     expect(plan.ret?.itinerary).toBeDefined();
     expect(plan.ret?.walk).toBeUndefined();
     expect(plan.lastReturn?.start).toBe(T0 + 12 * H);
@@ -389,18 +375,7 @@ describe("planOuting by car", () => {
       ...routes,
       pedestrian: route([], 4 * 3600),
     });
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "car",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("car"), undefined, deps);
     expect(plan.ret?.walk).toBeDefined();
     expect(plan.late).toBe(true);
   });
@@ -411,18 +386,7 @@ describe("planOuting by car", () => {
       (q) => (q.arriveBy ? [itinerary(T0 + 3 * H, T0 + 3 * H + 34 * 60_000)] : []),
       { ...routes, pedestrian: route([], 43 * 60) },
     );
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "car",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("car"), undefined, deps);
     expect(plan.ret?.walk).toBeDefined();
     expect(plan.lastReturn).toBeDefined();
     expect(plan.late).toBe(false);
@@ -528,18 +492,7 @@ describe("an Outing by park and ride", () => {
       ],
       parkings: async () => [],
     };
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "parkride",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("parkride"), undefined, deps);
     // asked once with park and ride (there), twice back to the car park without
     expect(asked.map((q) => q.parkRide ?? false)).toEqual([true, false, false]);
     expect(asked[1]?.to).toEqual(carPark);
@@ -554,18 +507,7 @@ describe("an Outing by park and ride", () => {
       (q) => [itinerary((q.time ?? 0) + 0.1 * H, (q.time ?? 0) + H)],
       {},
     );
-    const plan = await planOuting(
-      {
-        home: HOME,
-        tour,
-        tourMode: "pedestrian",
-        approach: "parkride",
-        time: { arriveBy: false, time: T0 },
-        options: DEFAULT_ROUTE_OPTIONS,
-      },
-      undefined,
-      deps,
-    );
+    const plan = await planOuting(morningWalk("parkride"), undefined, deps);
     expect(asked[1]?.to).toEqual(HOME);
     expect(plan.parking).toBeUndefined();
     expect(plan.ret?.drive).toBeUndefined();

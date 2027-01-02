@@ -56,6 +56,7 @@ import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.text.formatDuration
 import java.util.Locale
 import org.openwebmap.app.core.trip.isLoop
+import org.openwebmap.app.core.trip.longDriveLoop
 import org.openwebmap.app.core.trip.loopLengthsKm
 import org.openwebmap.app.data.Prefs
 
@@ -71,7 +72,7 @@ fun TripTools(vm: AppViewModel, ui: UiState, prefs: Prefs) {
         RoundTrip(vm, ui, prefs.mode)
         // a junction trip is routed without the check for steps a wheelchair route gets
         if (prefs.mode == TravelMode.BIKE || (prefs.mode == TravelMode.WALK && !prefs.wheelchair)) JunctionRoute(vm, prefs.mode)
-        MeetingPoint(vm, ui, prefs.mode)
+        MeetingPoint(vm, ui, prefs)
         FollowTrack(vm, ui)
     }
 }
@@ -111,21 +112,28 @@ private fun RoundTrip(vm: AppViewModel, ui: UiState, mode: TravelMode) {
     val choices = loopLengthsKm(mode)
     var km by rememberSaveable(mode) { mutableStateOf(choices[1]) }
     val stopName = stringResource(R.string.roundTripPoint)
-    val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
+    val stops = listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat)
+    val loop = isLoop(stops)
     val replaces = !loop && (ui.via.isNotEmpty() || ui.to != null)
     val lengthLabel = stringResource(R.string.roundTripLength)
+    val locale = Locale.forLanguageTag(vm.strings.locale)
     Column {
         ToolTitle(stringResource(R.string.roundTrip))
         Row(
             Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).semantics { contentDescription = lengthLabel },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val locale = Locale.forLanguageTag(vm.strings.locale)
             for (c in choices) FilterChip(km == c, { km = c }, { Text(displayDistance(c * 1000.0, locale)) }, Modifier.testTag("loop$c"))
         }
         OutlinedButton(onClick = { vm.roundTrip(km, stopName) }, Modifier.padding(horizontal = 16.dp).testTag("roundTripPlan")) {
             OwmIcon(R.drawable.ic_directions, null, size = 16.dp)
             Text(stringResource(if (loop) R.string.roundTripAnother else R.string.roundTripPlan), Modifier.padding(start = 6.dp))
+        }
+        val route = ui.route
+        if (mode == TravelMode.CAR && ui.routeLoad == RouteLoad.READY && route != null &&
+            longDriveLoop(stops, km, ui.loopBearing, route.lengthM)
+        ) {
+            Hint(stringResource(R.string.roundTripLong, displayDistance(route.lengthM, locale)))
         }
         // (the start may be the device's position: then there is always one, once it is known)
         if (ui.from == null && !vm.hasLocationPermission) Hint(stringResource(R.string.roundTripNeedsStart))
@@ -153,6 +161,7 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
             busy = false
             error = when (outcome) {
                 JunctionsOutcome.Planned -> null
+                JunctionsOutcome.Invalid -> resources.getString(R.string.junctionsInvalid)
                 JunctionsOutcome.TooFew -> resources.getString(R.string.junctionsTooFew)
                 JunctionsOutcome.TooMany -> resources.getString(R.string.junctionsTooMany)
                 JunctionsOutcome.TooLong -> resources.getString(R.string.trackTooLong, limit)
@@ -168,7 +177,7 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
         Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = text,
-                onValueChange = { text = it.take(200) },
+                onValueChange = { text = it },
                 label = { Text(stringResource(R.string.junctionsNumbers)) },
                 placeholder = { Text(stringResource(R.string.junctionsPlaceholder)) },
                 singleLine = true,
@@ -186,20 +195,20 @@ private fun JunctionRoute(vm: AppViewModel, mode: TravelMode) {
 }
 
 @Composable
-private fun MeetingPoint(vm: AppViewModel, ui: UiState, mode: TravelMode) {
+private fun MeetingPoint(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     // a loop or a GPX track is one person's trip, not several people meeting
     val loop = isLoop(listOf(ui.from?.lngLat) + ui.via.map { it.lngLat } + listOf(ui.to?.lngLat))
     if (ui.to == null || loop || ui.activeTrack != null) return
     val myLocation = stringResource(R.string.myLocation)
-    // asked for another trip or mode: the times would go with the wrong names
-    val meeting = ui.meetingShown(mode)
-    val load = ui.meetingLoadShown(mode)
+    val search = ui.meetingShown(prefs)
+    val meeting = search?.places.orEmpty()
+    val load = search?.load ?: Load.IDLE
     val names = listOf(ui.from?.name ?: myLocation) + ui.via.map { it.name } + ui.to.name
     Column {
         ToolTitle(stringResource(R.string.meetingPoint))
         OutlinedButton(
             onClick = vm::findMeetingPlaces,
-            enabled = load != Load.LOADING,
+            enabled = load != Load.LOADING && !(prefs.mode == TravelMode.CAR && prefs.routeOptions.invalidTruck),
             modifier = Modifier.padding(horizontal = 16.dp).testTag("meetingFind"),
         ) {
             OwmIcon(R.drawable.ic_pin, null, size = 16.dp)
@@ -210,7 +219,7 @@ private fun MeetingPoint(vm: AppViewModel, ui: UiState, mode: TravelMode) {
         }
         when {
             load == Load.ERROR -> Hint(stringResource(R.string.meetingFailed), error = true)
-            load == Load.DONE && ui.meeting == null -> Hint(stringResource(R.string.meetingNoRoute))
+            load == Load.DONE && search?.places == null -> Hint(stringResource(R.string.meetingNoRoute))
             load == Load.DONE && meeting.isEmpty() -> Hint(stringResource(R.string.meetingNone))
         }
         meeting.forEachIndexed { i, m ->
@@ -327,8 +336,9 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
         onDismissRequest = onClose,
         title = { Text(stringResource(if (choose && tracks.size > 1) R.string.trackPick else R.string.trackFollow)) },
         text = {
-            Column {
-                if (fromSettings && choose) {
+            // In landscape at large text sizes the instructions alone can fill the dialog.
+            LazyColumn {
+                if (fromSettings && choose) item {
                     Text(stringResource(R.string.importTracks))
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         for (option in TravelMode.entries) {
@@ -336,11 +346,11 @@ internal fun TrackDialog(vm: AppViewModel, tracks: List<GpxTrack>, fromSettings:
                         }
                     }
                 }
-                if (tracks.isEmpty()) Text(stringResource(R.string.trackInvalid), Modifier.testTag("trackError"))
-                if (tracks.any { it.distanceM > MAX_TRACK_M }) {
+                if (tracks.isEmpty()) item { Text(stringResource(R.string.trackInvalid), Modifier.testTag("trackError")) }
+                if (tracks.any { it.distanceM > MAX_TRACK_M }) item {
                     Text(stringResource(R.string.trackTooLong, displayDistance(MAX_TRACK_M, locale)), Modifier.testTag("trackError"))
                 }
-                if (choose) LazyColumn {
+                if (choose) {
                     itemsIndexed(tracks) { i, track ->
                         TextButton(
                             onClick = {

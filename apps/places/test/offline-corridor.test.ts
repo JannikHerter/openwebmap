@@ -150,7 +150,7 @@ open(sys.argv[1], "wb").write(ov.write_header(h) + root + meta + leaves + data)
     `${older}.idx`,
     JSON.stringify({ tar: { size: 1, mtimeMs: idx.tar.mtimeMs - 1 }, tiles: {} }),
   );
-  tool("routing", routing, BBOX, join(dir, "lu.routing.tar.virtual"));
+  tool("routing", graph, BBOX, join(dir, "lu.routing.tar.virtual"));
   tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
   const map = replaceMap();
   tool("map", map, BBOX, "7", join(dir, "lu.pmtiles.virtual"));

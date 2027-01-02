@@ -80,7 +80,29 @@ it("takes the Brotli copy's size where the build wrote one", () => {
     "web.initial.files": 1,
     "web.app.total": 5 + 21,
     "web.core": 0,
+    "web.plan": 0,
+    "web.nav": 0,
     "web.routes": 0,
     "web.embed.initial": 21,
   });
+});
+
+it("measures the same for the same build with other hashes in its file names", () => {
+  const build = (js: string, css: string, lazy: string) => {
+    const files = [`/assets/main-${js}.js`, `/assets/main-${css}.css`, `/assets/Lazy-${lazy}.js`];
+    return webMetrics(
+      dist({
+        "index.html": `<script type="module" src="${files[0]}"></script>
+<script type="application/json" id="owm-app-files">${JSON.stringify(files.sort())}</script>`,
+        "embed.html": "",
+        [`assets/main-${js}.js`]: `const v=()=>import("./Lazy-${lazy}.js");`,
+        [`assets/main-${css}.css`]: "body{}",
+        [`assets/Lazy-${lazy}.js`]: "export default 1;",
+      }),
+    );
+  };
+  // the second sorts main's stylesheet before its script
+  expect(build("aaaaaaaa", "bbbbbbbb", "cccccccc")).toEqual(
+    build("fZe_qIwK", "-r1NdO_x", "B3WKA0D9"),
+  );
 });

@@ -6,13 +6,10 @@ import { Line, reachOf, turnsIn } from "../src/line.ts";
 import { Motis, type MotisItinerary, type MotisLeg, type MotisStop } from "../src/motis.ts";
 import { RentalPlanner } from "../src/rental.ts";
 import { createApp, defaultLimits } from "../src/server.ts";
+import { Calls } from "./calls.ts";
 import { FakeValhalla, offset } from "./fakes.ts";
 
 const NEVER = Number.POSITIVE_INFINITY;
-/** Lets everything that can go on now do so (no clock: a few turns of the event loop). */
-const settled = async () => {
-  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-};
 afterEach(() => vi.useRealTimers());
 
 describe("Line", () => {
@@ -28,14 +25,11 @@ describe("Line", () => {
     const seen: string[] = [];
     const a = await enter(line, "near", "a", seen);
     await enter(line, "near", "b", seen);
-    enter(line, "near", "c", seen);
-    enter(line, "near", "d", seen);
-    await settled();
-    expect(seen).toEqual(["a", "b"]);
+    const next = Promise.race([enter(line, "near", "c", seen), enter(line, "near", "d", seen)]);
     expect(line.status()).toEqual({ active: 2, waiting: 2 });
     a();
     a(); // (a second time does nothing)
-    await settled();
+    await next;
     expect(seen).toEqual(["a", "b", "c"]);
   });
 
@@ -43,15 +37,14 @@ describe("Line", () => {
     const line = new Line(4, 2);
     const seen: string[] = [];
     const [far1] = await Promise.all(["far1", "far2"].map((n) => enter(line, "far", n, seen)));
-    enter(line, "far", "far3", seen);
+    const far3 = enter(line, "far", "far3", seen);
     await enter(line, "near", "near1", seen); // past the far one in line
     await enter(line, "near", "near2", seen);
-    enter(line, "near", "near3", seen);
-    await settled();
-    expect(seen).toEqual(["far1", "far2", "near1", "near2"]);
+    const near3 = enter(line, "near", "near3", seen);
+    expect(line.status()).toEqual({ active: 4, waiting: 2 });
     far1?.();
-    await settled();
-    expect(seen.at(-1)).toBe("far3");
+    await Promise.race([near3, far3]);
+    expect(seen).toEqual(["far1", "far2", "near1", "near2", "far3"]);
 
     const full = new Line(4, 2);
     for (const n of ["n1", "n2", "n3"]) await enter(full, "near", n, []);
@@ -113,17 +106,16 @@ describe("Line", () => {
 
   it("lets another client's go first when a client's work is done", async () => {
     const line = new Line(1, 1);
-    const seen: string[] = [];
-    const ask = (client: string, name: string) =>
-      line.enter("near", NEVER, undefined, { client }).then((leave) => {
-        seen.push(name);
-        return leave;
-      });
-    const waiting = ["a1", "a2", "a3", "b1", "b2", "c1"].map((n) => ask(n.charAt(0), n));
-    for (const [i, name] of ["a1", "b1", "a2", "b2", "a3", "c1"].entries()) {
-      await settled();
-      expect(seen[i]).toBe(name);
-      (await waiting[["a1", "a2", "a3", "b1", "b2", "c1"].indexOf(name)])?.();
+    const ask = (name: string) =>
+      line
+        .enter("near", NEVER, undefined, { client: name.charAt(0) })
+        .then((leave) => ({ name, leave }));
+    const waiting = new Map(["a1", "a2", "a3", "b1", "b2", "c1"].map((name) => [name, ask(name)]));
+    for (const expected of ["a1", "b1", "a2", "b2", "a3", "c1"]) {
+      const { name, leave } = await Promise.race(waiting.values());
+      expect(name).toBe(expected);
+      waiting.delete(name);
+      leave();
     }
     expect(line.status()).toEqual({ active: 0, waiting: 0 });
   });
@@ -132,13 +124,13 @@ describe("Line", () => {
 /** The real client, and a MOTIS that answers a search when the test says so. */
 class HeldMotis extends Motis {
   held: Array<{ body: { departures?: unknown[] }; answer: () => void }> = [];
-  asked = 0;
+  readonly requests = new Calls();
+  private automatic = false;
   most = 0;
   private readonly stops: MotisStop[];
 
   constructor(stops: MotisStop[] = []) {
     super("http://motis", ((_: string, init: RequestInit) => {
-      this.asked++;
       const body = JSON.parse(String(init.body)) as { departures?: unknown[] };
       return new Promise<Response>((resolve) => {
         const answer = () =>
@@ -151,6 +143,9 @@ class HeldMotis extends Motis {
           );
         this.held.push({ body, answer });
         this.most = Math.max(this.most, this.held.length);
+        this.requests.record();
+        // Let searches started together overlap before the first reply.
+        if (this.automatic) setImmediate(() => this.held.shift()?.answer());
       });
     }) as typeof fetch);
     this.stops = stops;
@@ -159,8 +154,9 @@ class HeldMotis extends Motis {
     return this.stops.filter((s) => distanceM(p, s) <= radiusM);
   }
   /** Answers all searches, those too that come because of the answers. */
-  async answerAll() {
-    for (await settled(); this.held.length; await settled()) this.held.shift()?.answer();
+  answerAll() {
+    this.automatic = true;
+    for (const request of this.held.splice(0)) request.answer();
   }
 }
 
@@ -171,12 +167,14 @@ describe("a plan's searches in MOTIS", () => {
     const gone = new AbortController();
     const turn = turnsIn(line, "far", NEVER);
     const plan = motis.plan(new URLSearchParams(), [], [], gone.signal, turn);
-    await settled();
+    await motis.requests.waitFor();
     gone.abort();
     await expect(plan).rejects.toBe(gone.signal.reason);
     expect(line.status().active).toBe(1);
+    const next = line.enter("far", NEVER);
     motis.held[0]?.answer();
-    await settled();
+    const leave = await next;
+    leave();
     expect(line.status().active).toBe(0);
   });
 
@@ -188,11 +186,11 @@ describe("a plan's searches in MOTIS", () => {
     const departure = { time: "2027-01-12T07:00:00Z", fromOffsets: [] };
     const turn = turnsIn(line, "near", NEVER);
     const found = motis.departures(new URLSearchParams(), [departure], [], 2500, undefined, turn);
-    await settled();
+    expect(line.status().waiting).toBe(1);
     expect(motis.held).toHaveLength(0);
     vi.setSystemTime(Date.now() + 1000);
     leave();
-    await settled();
+    await motis.requests.waitFor();
     expect(motis.held[0]?.body).toMatchObject({ departuresTimeout: 1200 });
     motis.held[0]?.answer();
     expect(await found).toEqual([[]]);
@@ -275,11 +273,11 @@ describe("plans at once", () => {
     const released = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const rental = { computing: 0 };
+    const rental = new Calls();
     const held = {
       freshen: async () => {},
       near: async (...q: Parameters<GbfsStore["near"]>) => {
-        rental.computing++;
+        rental.record();
         await released;
         return store.near(...q);
       },
@@ -301,10 +299,10 @@ describe("plans at once", () => {
   it("asks MOTIS no more than the setting, and answers all", async () => {
     const { motis, ask, health } = setup({ maxSearches: 4, maxFarSearches: 2 });
     const plans = Array.from({ length: 12 }, (_, i) => ask(i % 2 ? "near" : "far"));
-    await settled();
+    await motis.requests.waitFor(4);
     expect(motis.held).toHaveLength(4);
-    expect(await health()).toMatchObject({ searches: { active: 4, waiting: 8 } });
-    await motis.answerAll();
+    await expect.poll(health).toMatchObject({ searches: { active: 4, waiting: 8 } });
+    motis.answerAll();
     expect((await Promise.all(plans)).map((r) => r.status)).toEqual(Array(12).fill(200));
     expect(motis.most).toBe(4);
     expect(await health()).toMatchObject({
@@ -316,38 +314,37 @@ describe("plans at once", () => {
   it("answers a trip in the city while far trips hold all their places", async () => {
     const { motis, ask } = setup({ maxPlans: 4, maxSearches: 2, maxFarSearches: 1 });
     const far = Array.from({ length: 6 }, () => ask("far"));
-    await settled();
+    await motis.requests.waitFor();
     expect(motis.held).toHaveLength(1);
     const near = ask("near");
-    await settled();
+    await motis.requests.waitFor(2);
     expect(motis.held).toHaveLength(2);
     motis.held.pop()?.answer();
     expect((await near).status).toBe(200);
-    await motis.answerAll();
+    motis.answerAll();
     for (const r of await Promise.all(far)) expect(r.status).toBe(200);
   });
 
   it("counts the searches a plan starts by itself, which don't lock each other out", async () => {
     const { motis, ask } = setup({ maxSearches: 1 });
     const plans = Array.from({ length: 5 }, () => ask("near", undefined, "&missedChanges=true"));
-    await motis.answerAll();
+    motis.answerAll();
     for (const r of await Promise.all(plans)) expect(r.status).toBe(200);
-    expect(motis.asked).toBe(15); // each plan's own, and two for what a missed change costs
+    expect(motis.requests.count).toBe(15); // each plan's own, and two for what a missed change costs
     expect(motis.most).toBe(1);
   });
 
   it("forgets a plan whose user has gone away while it waited", async () => {
     const { motis, ask, health } = setup({ maxPlans: 2, maxSearches: 2 });
     const first = ask("far");
-    await settled();
+    await motis.requests.waitFor();
     const gone = new AbortController();
     const second = ask("far", gone.signal);
-    await settled();
-    expect(await health()).toMatchObject({ plans: { active: 1, waiting: 1 } });
+    await expect.poll(health).toMatchObject({ plans: { active: 1, waiting: 1 } });
     gone.abort();
     expect((await second).status).toBe(499);
     expect(await health()).toMatchObject({ plans: { active: 1, waiting: 0 } });
-    await motis.answerAll();
+    motis.answerAll();
     expect((await first).status).toBe(200);
   });
 
@@ -355,11 +352,11 @@ describe("plans at once", () => {
     const { motis, share, rental, release, health } = withSharing({ maxSearches: 1 }, 1);
     release();
     const plans = Array.from({ length: 5 }, () => share("near"));
-    await settled();
+    await rental.waitFor(5);
     // one turn for the vehicles, one search in MOTIS that doesn't end: all five had their turn
-    expect(rental.computing).toBe(5);
-    expect(await health()).toMatchObject({ searches: { active: 1, waiting: 4 } });
-    await motis.answerAll();
+    expect(rental.count).toBe(5);
+    await expect.poll(health).toMatchObject({ searches: { active: 1, waiting: 4 } });
+    motis.answerAll();
     for (const r of await Promise.all(plans)) expect(r.status).toBe(200);
   });
 
@@ -368,10 +365,10 @@ describe("plans at once", () => {
       limits: defaultLimits(),
     });
     const plans = Array.from({ length: 20 }, () => share("near"));
-    await settled();
+    await rental.waitFor(3);
     // what the limit per client lets through, three with their turn, none in MOTIS' line
     const { active } = (await health()).plans;
-    expect(rental.computing).toBe(3);
+    expect(rental.count).toBe(3);
     expect(await health()).toMatchObject({ searches: { active: 0, waiting: 0 } });
     // 10 of the 15 places for trips in a city: with more, a few others who want shared vehicles
     // too, and hold their places for as long, would have to wait in line, up to a 503
@@ -379,18 +376,18 @@ describe("plans at once", () => {
     const others = ["192.0.2.2", "192.0.2.3", "192.0.2.4", "192.0.2.5"].map((c) =>
       share("near", c),
     );
-    await settled();
-    expect(await health()).toMatchObject({ plans: { active: 14, waiting: 0 } });
+    await expect.poll(health).toMatchObject({ plans: { active: 14, waiting: 0 } });
     // the free place is for a trip in a city as well as for a far one
     for (const to of ["near", "far"] as const) {
+      const next = motis.requests.count + 1;
       const onFoot = ask(to);
-      await settled();
+      await motis.requests.waitFor(next);
       expect(motis.held, to).toHaveLength(1);
       motis.held.pop()?.answer();
       expect((await onFoot).status).toBe(200);
     }
     release();
-    await motis.answerAll();
+    motis.answerAll();
     for (const r of await Promise.all(others)) expect(r.status).toBe(200);
     const all = (await Promise.all(plans)).map((r) => r.status);
     expect(all.filter((status) => status === 200)).toHaveLength(active);
@@ -400,11 +397,11 @@ describe("plans at once", () => {
   it("says busy when the line is full", async () => {
     const { motis, ask } = setup({ maxPlans: 2, maxQueued: 1 });
     const plans = [ask("far"), ask("far")];
-    await settled();
+    await motis.requests.waitFor();
     const refused = await ask("far");
     expect(refused.status).toBe(503);
     expect(await refused.json()).toEqual({ error: "busy" });
-    await motis.answerAll();
+    motis.answerAll();
     for (const r of await Promise.all(plans)) expect(r.status).toBe(200);
   });
 

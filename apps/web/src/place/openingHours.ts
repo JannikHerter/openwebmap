@@ -1,10 +1,11 @@
 import { type Core, loadCore, loadedCore } from "../engine/core.ts";
 import { Writer } from "../engine/wire.ts";
-import { formatTime, formatWeekday, sameDay } from "../lib/format.ts";
+import { formatTime, formatWeekday, HOUR, sameDay } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { t } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { loadCountryAt } from "../lib/region.ts";
 import { loadZones } from "../lib/zone.ts";
+import type { Place } from "../search/photon.ts";
 
 /*
  * What an OSM `opening_hours` value means is decided in Rust, for both apps
@@ -201,6 +202,22 @@ function minutesInto(now: Date, minutes: number): Date {
   return t;
 }
 
+// End the day at 24:00 (24.00 in Danish) on a 24-hour clock. On a 12-hour
+// clock, distinguish midnight from the start of the day without mixing clocks.
+const time = { hour: HOUR, minute: "2-digit" } as const;
+const endOfDay = new Intl.DateTimeFormat(locale, time).resolvedOptions().hour12
+  ? undefined
+  : new Date(0).toLocaleTimeString(locale, { ...time, hourCycle: "h24", timeZone: "UTC" });
+
+// Wall-clock minutes have no date, so no change to summer time.
+const clock = (minutes: number) => formatTime(minutes * MINUTE, "UTC");
+
+function formatRange({ from, to, sure }: HoursAnswer["week"][number][number]): string {
+  if (!endOfDay && sure && from === 0 && to === 24 * 60) return t("open24h");
+  const end = to === 24 * 60 ? (endOfDay ?? t("hoursMidnight")) : clock(to);
+  return `${clock(from)}–${end}${sure ? "" : "?"}`;
+}
+
 /** Evaluates an OSM `opening_hours` value for a place's card. */
 export async function evaluateOpeningHours(
   value: string,
@@ -217,22 +234,27 @@ export async function evaluateOpeningHours(
   const [answer] = askHours(core, [{ ...place, timeZone }], at, true);
   if (!answer) return undefined;
   const now = placeNow(at, timeZone);
-  // (of a clock on the wall: no day, so none where the clocks change)
-  const clock = (minutes: number) =>
-    minutes >= 24 * 60 ? "24:00" : formatTime(minutes * MINUTE, "UTC");
   return {
     state: answer.state,
     at: now,
     ...(answer.next !== undefined && { nextChange: minutesInto(now, answer.next) }),
     week: answer.week.map((ranges, d) => ({
       label: formatWeekday(minutesInto(now, (d * 24 + 12) * 60)),
-      ranges:
-        ranges
-          .map(({ from, to, sure }) => `${clock(from)}–${clock(to)}${sure ? "" : "?"}`)
-          .join(", ") || "–",
+      ranges: ranges.map(formatRange).join(", ") || "–",
       today: d === 0,
     })),
   };
+}
+
+export function placesWithHours(places: Place[]) {
+  const items = [];
+  for (const { id, tags, lngLat, country, state } of places) {
+    const value = tags?.opening_hours;
+    if (!value) continue;
+    const region = { ...(country ? { country } : {}), ...(state ? { state } : {}) };
+    items.push({ id, value, lngLat, region });
+  }
+  return items;
 }
 
 /**

@@ -45,6 +45,17 @@ class ShareTest {
     }
 
     @Test
+    fun `a rough saved pin stays approximate when the recipient opens its link`() {
+        val cafe = Place(id = "pin:-8.485000,39.012000", name = "Café", lngLat = LngLat(-8.485, 39.012), address = "Approximate position")
+        val text = placeShareText("https://maps.example.org", cafe)
+        val link = "https://maps.example.org/?place=-8.485000,39.012000&name=Caf%C3%A9&approx=1"
+        assertEquals(link, text.substringAfterLast('\n'))
+        val received = placeLinkIn(text)!!.place
+        assertEquals(cafe.copy(address = null, approximate = true), received)
+        assertEquals(link, placeLink("https://maps.example.org", received))
+    }
+
+    @Test
     fun `links to a place from Overture Maps with its source and id`() {
         val praxis = pin.copy(
             id = "overture:1b7f0a4e-5c3d", name = "Praxis", isPin = false,

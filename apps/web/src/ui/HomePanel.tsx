@@ -17,7 +17,8 @@ import type { SavedPlace } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import type { Place } from "../search/photon.ts";
 import { useDispatch } from "../state.tsx";
-import { AddressText } from "./AddressText.tsx";
+import { ResumeTrip } from "../transit/ResumeTrip.tsx";
+import { placeDetail } from "./AddressText.tsx";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -107,13 +108,7 @@ function Shortcuts({ saved }: { saved: SavedPlace[] }) {
               {icon}
               <span>
                 <span className="result-name">{text}</span>
-                <span className="result-address">
-                  {place.address ? (
-                    <AddressText text={place.address} country={place.country} />
-                  ) : (
-                    place.name
-                  )}
-                </span>
+                <span className="result-address">{placeDetail(place) ?? place.name}</span>
               </span>
             </button>
           </li>
@@ -144,6 +139,7 @@ export function HomePanel() {
         </ErrorBoundary>
       ) : null}
       <Shortcuts saved={saved} />
+      <ResumeTrip />
       <PinnedRoutes />
       <ParkedCar />
       {groups.map((g) => (

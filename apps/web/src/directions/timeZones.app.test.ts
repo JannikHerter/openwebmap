@@ -73,7 +73,7 @@ test("a drive abroad is planned and shown on the clock there", async () => {
 
 test("from Germany to Finland: leaves on one clock, arrives on the other", async () => {
   const { summary } = await drive(TRAVEMUENDE, HELSINKI, `&at=${AT}`);
-  expect(summary()).toContain(`08:00–${arrival(TRAVEMUENDE, HELSINKI, 2)} Ortszeit`);
+  expect(summary()).toMatch(/Di.*08:00 – Mi.*03:11 Ortszeit/);
 });
 
 test("the arrival while driving is on the clock of the destination", async () => {
@@ -108,4 +108,12 @@ test("within the seven countries nothing changes", async () => {
   expect(summary()).toContain(`08:00–${arrival(amsterdam as LngLat, zurich as LngLat, 1)}`);
   expect(field().value).toBe("2027-01-12T08:00");
   expect(document.body.textContent).not.toContain("Ortszeit");
+});
+
+test("the arrival day of a long drive is visible even without a stay", async () => {
+  // 56 hours on the road, from Tuesday in Lisbon to Thursday in Helsinki.
+  const planned = await drive(LISBON, HELSINKI, `&at=${AT}`);
+  expect(planned.summary()).toMatch(/Di.*07:00.*Do.*17:00 Ortszeit/);
+  const now = await drive(LISBON, HELSINKI);
+  expect(now.summary()).toMatch(/Do.*16:00 Ortszeit/);
 });

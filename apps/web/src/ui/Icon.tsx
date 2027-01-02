@@ -48,7 +48,6 @@ import {
   Globe,
   Grid3x3,
   GripVertical,
-  History,
   Hospital,
   House,
   Info,
@@ -117,7 +116,6 @@ import { custom } from "./customIcons.ts";
 const icons: Record<string, LucideIcon> = {
   hiking: Footprints,
   indoor: DoorOpen,
-  history: History,
   alert: BellRing,
   eco: Gauge,
   scooter: Scooter,
@@ -232,17 +230,8 @@ const icons: Record<string, LucideIcon> = {
   embed: CodeXml,
 };
 
-function CustomIcon({
-  paths,
-  size,
-  title,
-}: {
-  paths: (typeof custom)[string];
-  size: number;
-  title?: string;
-}) {
+function CustomIcon({ paths, size }: { paths: (typeof custom)[string]; size: number }) {
   return (
-    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative (aria-hidden) unless a title is given, then labelled via aria-label
     <svg
       className="icon"
       width={size}
@@ -253,8 +242,7 @@ function CustomIcon({
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden={title ? undefined : true}
-      {...(title ? { "aria-label": title, role: "img" } : {})}
+      aria-hidden={true}
     >
       {paths.map((p) => (
         <path
@@ -268,8 +256,6 @@ function CustomIcon({
   );
 }
 
-export type IconName = keyof typeof icons | keyof typeof custom;
-
 /** All icon names (for the dev icon sheet). */
 export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custom)];
 
@@ -282,17 +268,15 @@ const FLIP_IN_RTL = new Set(["back", "chevron-left", "chevron-right"]);
 export function Icon({
   name,
   size = 20,
-  title,
   filled = false,
 }: {
   name: string;
   size?: number;
-  title?: string;
   /** Fill the outline (e.g. a star for "saved"). Lucide icons only. */
   filled?: boolean;
 }) {
   const drawn = custom[name];
-  if (drawn) return <CustomIcon paths={drawn} size={size} {...(title ? { title } : {})} />;
+  if (drawn) return <CustomIcon paths={drawn} size={size} />;
   const Component = icons[name] ?? MapPin;
   return (
     <Component
@@ -300,8 +284,7 @@ export function Icon({
       size={size}
       strokeWidth={1.75}
       {...(filled ? { fill: "currentColor" } : {})}
-      aria-hidden={title ? undefined : true}
-      {...(title ? { "aria-label": title, role: "img" } : {})}
+      aria-hidden={true}
     />
   );
 }

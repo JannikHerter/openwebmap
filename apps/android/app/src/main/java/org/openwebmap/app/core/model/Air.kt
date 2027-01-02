@@ -4,7 +4,10 @@ import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.zoneAt
 import java.time.Instant
+import java.time.ZoneId
 
 /*
  * The air quality layer's stations, a port of the web app's weather/air.ts.
@@ -39,6 +42,22 @@ fun mapAirStations(stations: List<AirStation>): List<AirStation> =
 
 /** The newest reading's time, for the legend's "Latest reading 14:00". */
 fun newestReading(stations: List<AirStation>): String? = stations.maxOfOrNull { it.measuredAt }?.takeIf { it.isNotEmpty() }
+
+/** No single local time when dots tied for latest are on different clocks. */
+data class AirReadingTime(val atMs: Long, val zone: ZoneId?)
+
+fun latestAirTime(stations: List<AirStation>): AirReadingTime? {
+    val newest = newestReading(stations) ?: return null
+    val at = epochMs(newest) ?: return null
+    var zone: ZoneId? = null
+    for (s in stations) {
+        if (s.measuredAt != newest) continue
+        val here = zoneAt(LngLat(s.lon, s.lat))
+        if (zone != null && zone != here && isElsewhere(at, zone, here)) return AirReadingTime(at, null)
+        zone = here
+    }
+    return AirReadingTime(at, zone)
+}
 
 /** Farther than this from every station, there is no network of stations we know. */
 private const val NO_STATIONS_M = 100_000.0

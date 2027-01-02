@@ -190,9 +190,10 @@ function lookup(d: Texts, key: string): string {
 
 function fill(text: string, params?: Record<string, string | number>): string {
   if (!params) return text;
-  let out = text;
-  for (const [k, v] of Object.entries(params)) out = out.replaceAll(`{${k}}`, String(v));
-  return out;
+  // A name can itself contain a placeholder or replacement text like "$&".
+  return text.replace(/\{(\w+)\}/g, (token, key: string) =>
+    Object.hasOwn(params, key) ? String(params[key]) : token,
+  );
 }
 
 export function t(key: MessageKey, params?: Record<string, string | number>): string {

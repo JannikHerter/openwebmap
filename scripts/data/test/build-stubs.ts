@@ -4,14 +4,23 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll } from "vitest";
 
-// A local push is a no-op. Source the script to get its lists of files to send and run
-// its real bundler once, with the output in the test's copy. The script also looks for
-// import-geocoder.sh to decide which search service the checkout has.
+// Keep the command and exit status, without starving the tests beside other worktrees' builds.
+export const NORMAL_PRIORITY =
+  '[[ $1 == -n && ( $2 == 10 || $2 == 19 ) ]] || exit 1; shift 2; exec "$@"';
+
+// Source the script for its file lists. A local push is a no-op. Only the tile suite
+// builds the real bundle. Mixed search jobs transfer it but never run it.
 const prepare = `
 bundle=apps/web/scripts/build-shield-tiles.bundle.mjs
 node() {
-  if [[ $* == scripts/bundle-shield-builder.ts ]]; then set -- "$@" "$BUILD_DIR/$bundle"; fi
-  "$NODE" "$@"
+  if [[ $* != scripts/bundle-shield-builder.ts ]]; then
+    "$NODE" "$@"
+  elif [[ $SUITE == tiles ]]; then
+    "$NODE" "$@" "$BUILD_DIR/$bundle"
+  else
+    mkdir -p "$BUILD_DIR/\${bundle%/*}"
+    echo 'throw new Error("Unexpected shield build in a search test")' > "$BUILD_DIR/$bundle"
+  fi
 }
 source "$0" local serve-box push
 test -s "$BUILD_DIR/$bundle"

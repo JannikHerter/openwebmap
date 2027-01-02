@@ -1,7 +1,12 @@
 // @vitest-environment page
-import type { AirQualityResponse, AirStation, AirStationsResponse } from "@openwebmap/shared";
+import type {
+  AirQualityResponse,
+  AirSensor,
+  AirStation,
+  AirStationsResponse,
+} from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
-import { formatDateTimeAt, formatTimeAt } from "../lib/format.ts";
+import { formatDateTimeAt, formatTime, formatTimeAt } from "../lib/format.ts";
 import { act, button, click, openApp, press, screen, tick, waitFor } from "../test/app.tsx";
 
 const station = (
@@ -164,6 +169,54 @@ test("air quality layer: a dot per station, a legend, and what was measured on c
   expect($(".air-popup")).toBeNull();
 });
 
+test("the open station follows its dot when the tab wakes and when a refresh fails", async () => {
+  const first = {
+    ...station("uba:1", "Köln Turiner Straße", 6.9583, 50.9413, 2),
+    measuredAt: "2026-12-29T10:00:00Z",
+  };
+  let reply: AirStationsResponse | Response = { stations: [first] };
+  const { map, $ } = await openApp("/#map=12/50.9413/6.9583", {
+    now: "2026-12-29T11:00:15Z",
+    stored: { "map-layers": { air: true } },
+    routes: { [`${airPath}/stations`]: () => reply },
+  });
+  await waitFor(() => expect(map.data("owm-air")).toHaveLength(1));
+  map.features = [{ ...map.data("owm-air")[0], layer: { id: "owm-air-stations" } }];
+  await act(async () => map.pointer("click", [first.lon, first.lat]));
+  expect($(".air-popup")?.textContent).toContain("Air quality: Moderate");
+  expect(document.activeElement).toBe($(".air-popup a"));
+
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  document.dispatchEvent(new Event("visibilitychange"));
+  vi.setSystemTime(new Date("2026-12-29T12:05:15Z"));
+  const next = {
+    ...first,
+    measuredAt: "2026-12-29T11:00:00Z",
+    index: 4,
+    components: [{ code: "NO2", value: 118, unit: "µg/m³" }],
+  };
+  reply = { stations: [next] };
+  hidden.mockReturnValue(false);
+  await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(map.data("owm-air")[0].properties.index).toBe(4);
+  expect($(".air-popup")?.textContent).toContain("Air quality: Very poor");
+  expect($(".air-popup")?.textContent).toContain("NO2 118");
+  expect(document.activeElement).toBe($(".air-popup a"));
+
+  await act(async () => button("Map layers").focus());
+  // The minute timer started before the wake. Let the first tick past 15 minutes run.
+  await tick(16 * 60_000);
+  expect(document.activeElement).toBe(button("Map layers"));
+
+  reply = new Response("", { status: 503 });
+  await tick(15 * 60_000);
+  expect($(".air-popup")?.textContent).toContain("NO2 118");
+  reply = { stations: [] };
+  await tick(15 * 60_000);
+  expect(map.data("owm-air")).toHaveLength(0);
+  expect($(".air-popup")).toBeNull();
+});
+
 test("EEA measurements are provisional and credit both publishers on the card and the map", async () => {
   const eea = {
     ...station("eea:LU0102A", "Esch/Alzette", 5.97694, 49.50504, 1),
@@ -241,8 +294,44 @@ test("a national reading links the publisher and licence, and the map links the 
   );
 });
 
+test.each([false, true])(
+  "latest visible air reading across the Channel (readings tied: %s)",
+  async (tied) => {
+    vi.stubEnv("TZ", "Europe/Berlin");
+    const measuredAt = "2026-12-30T10:00:00.000Z";
+    const london = { ...station("gb", "London Bloomsbury", -0.125, 51.522, 1), measuredAt };
+    const { map, $ } = await openApp("/#map=7/51/0.8", {
+      now: "2026-12-30T11:00:00Z",
+      routes: {
+        "/api/places/v1/air/stations": {
+          stations: [
+            {
+              ...station("fr", "Calais", 1.86, 50.95, 0),
+              measuredAt: tied ? measuredAt : "2026-12-30T09:00:00.000Z",
+            },
+            london,
+            // Newer, but outside the view.
+            { ...station("de", "Köln", 6.96, 50.94, 2), measuredAt: "2026-12-30T11:00:00.000Z" },
+          ],
+        },
+      },
+    });
+    await click(button("Map layers"));
+    await click(button("Air quality"));
+    await waitFor(() => expect(map.data("owm-air")).toHaveLength(3));
+    await press("Escape");
+    map.features = [{ ...map.data("owm-air")[1], layer: { id: "owm-air-stations" } }];
+    await act(async () => map.pointer("click", [london.lon, london.lat]));
+    const at = Date.parse(measuredAt);
+    const clock = formatTimeAt(at, "Europe/London");
+    expect($(".air-popup")?.textContent).toContain(`Measured ${clock}`);
+    const latest = tied ? `${formatTime(at)} your time` : clock;
+    expect($(".air-legend")?.textContent).toContain(`Latest reading ${latest}`);
+  },
+);
+
 test("an indicative PM2.5 sensor has its own key, hourly value and contributor, never an index", async () => {
-  const sensor = {
+  const sensor: AirSensor = {
     id: "airgradient:42",
     monitorId: 42,
     name: "Test monitor",
@@ -253,9 +342,11 @@ test("an indicative PM2.5 sensor has its own key, hourly value and contributor, 
     license: "CC BY-SA 4.0",
     contributor: "<img src=x>",
     components: [{ code: "PM2.5", value: 12.8, unit: "µg/m³" }],
-  } as const;
+  };
+  let reply: AirStationsResponse | Response = { stations: [], sensors: [sensor] };
   const { map, $, asked } = await openApp("/#map=12/40.79/43.85", {
-    routes: { "/api/places/v1/air/stations": { stations: [], sensors: [sensor] } },
+    now: sensor.measuredAt,
+    routes: { "/api/places/v1/air/stations": () => reply },
   });
   await click(button("Map layers"));
   await click(button("Air quality"));
@@ -289,4 +380,12 @@ test("an indicative PM2.5 sensor has its own key, hourly value and contributor, 
     "https://creativecommons.org/licenses/by-sa/4.0/",
   );
   expect(popup?.textContent).not.toContain("calculates the index");
+
+  reply = new Response("", { status: 503 });
+  await tick(15 * 60_000);
+  expect(map.data("owm-air")).toHaveLength(0);
+  expect($(".air-popup")).toBeNull();
+  // A click can still arrive from the old map tiles while the dots redraw.
+  await act(async () => map.pointer("click", [sensor.lon, sensor.lat]));
+  expect($(".air-popup")).toBeNull();
 });

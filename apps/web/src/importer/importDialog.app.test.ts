@@ -2,14 +2,17 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
 import { toGeoJSON } from "../lib/exchange.ts";
-import type { SavedPlace } from "../place/saved.ts";
+import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import {
   type AppOptions,
   act,
+  box,
   button,
   change,
   click,
+  fill,
   openApp,
+  option,
   screen,
   waitFor,
   within,
@@ -64,7 +67,7 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   });
   const dialog = await review();
   expect(heading(dialog)).toEqual([
-    "1 place ready",
+    "1 entry with coordinates",
     "1 place only roughly known",
     "2 places without a position",
   ]);
@@ -79,7 +82,7 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
   ).toEqual(["Miradouro Inventado", "Short link"]);
 
   await click(within(dialog).getByRole("button", { name: "Look up positions" }));
-  await waitFor(() => expect(heading(dialog)[0]).toBe("2 places ready"));
+  await waitFor(() => expect(heading(dialog)[0]).toBe("2 entries with coordinates"));
   // the name and the rough area: no note, no list
   expect(app.asked("/api/search/*").map((url) => url.searchParams.get("q"))).toEqual([
     "Café Beispiel, West",
@@ -92,6 +95,66 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
     { id: "N7", list: "Lisbon trip", note: expect.stringContaining("window seat") },
     { name: "Dropped pin", lngLat: [-9.1, 38.7], list: "Lisbon trip" },
   ]);
+});
+
+test("a rough Takeout pin warns without offering the warning as a copyable address", async () => {
+  const app = await pick([fixture("Lisbon trip.csv")], {
+    routes: { "/api/search/api": { features: [] } },
+  });
+  const dialog = await review();
+  await click(within(dialog).getByRole("checkbox", { name: "Select all" }));
+  await click(button("Import 2 places"));
+  await screen.findByText("2 places imported.");
+  expect(app.asked("/api/search/*")).toEqual([]);
+  await click(button("Back"));
+  await click((await screen.findAllByRole("button", { name: "Saved places" }))[0]);
+  await click(await screen.findByRole("button", { name: /^Lisbon trip/ }));
+  await click(await screen.findByRole("button", { name: /^Café Beispiel/ }));
+  const card = within(await screen.findByRole("article", { name: "Café Beispiel, West" }));
+  expect(card.getByText("Approximate position")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
+  expect(card.getByRole("button", { name: "Copy plus code" })).toBeTruthy();
+
+  // The recipient gets the warning in their language, without the list or note.
+  const share = vi.fn<Navigator["share"]>().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", Object.create(navigator, { share: { value: share } }));
+  await click(card.getByRole("button", { name: "Share" }));
+  const url = new URL(share.mock.calls[0]?.[0]?.url ?? "");
+  expect(Object.fromEntries(url.searchParams)).toEqual({
+    place: "-8.484247,39.011902",
+    name: "Café Beispiel, West",
+    approx: "1",
+  });
+  expect(new URL(location.href).searchParams.get("approx")).toBe("1");
+
+  await fill(box("Search places and addresses"), "Café Beispiel");
+  expect((await option(/Café Beispiel/)).textContent).toContain("Approximate position");
+
+  await openApp(url.href, { stored: { language: "de" } });
+  const received = within(await screen.findByRole("article", { name: "Café Beispiel, West" }));
+  received.getByText("Ungefähre Position");
+  await click(received.getByRole("button", { name: "Route" }));
+  const destination = () =>
+    screen.findByRole("combobox", { name: "Ziel", description: "Ungefähre Position" });
+  await destination();
+  await openApp(location.href, { keepStorage: true });
+  await destination();
+});
+
+test("a warning saved in another language is still a warning", async () => {
+  const pin = {
+    id: "pin:6.500000,50.500000",
+    name: "Landhaus",
+    label: "home",
+    lngLat: [6.5, 50.5],
+    address: "Ungefähre Position",
+  };
+  await openApp("/", { stored: { saved: [pin] } });
+  expect(button(/^Home Approximate position/)).toBeTruthy();
+  await click(button(/^Landhaus Approximate position/));
+  const card = within(await screen.findByRole("article", { name: "Landhaus" }));
+  expect(card.getByText("Approximate position")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
 });
 
 test("a place appears on each list but counts once and keeps only the checked lists", async () => {
@@ -117,7 +180,7 @@ test("a place appears on each list but counts once and keeps only the checked li
   await pick([new File([backup], "places.geojson")]);
   const dialog = await review();
   const tick = (name: string) => click(within(dialog).getByRole("checkbox", { name }));
-  expect(heading(dialog)).toEqual(["2 places ready"]);
+  expect(heading(dialog)).toEqual(["2 entries with coordinates"]);
   await click(within(dialog).getByText("2 places"));
   expect(
     within(dialog)
@@ -133,6 +196,56 @@ test("a place appears on each list but counts once and keeps only the checked li
   await click(button("Import 1 place"));
   await screen.findByText("1 place imported.");
   expect(saved()).toEqual([cathedral]);
+});
+
+test("overlapping CSV lists count each change once and a repeat offers no changes", async () => {
+  const start = "name,lat,lon\nStation,52.3779,4.8971\n";
+  const west = new File([`${start}Viewpoint,52.38,4.90`], "West.csv");
+  const east = new File([`${start}Pier,52.3822,4.9002`], "East.csv");
+  await pick([west, east]);
+  const dialog = await review();
+  expect(heading(dialog)).toEqual(["4 entries with coordinates"]);
+  await click(button("Import 3 places"));
+  await screen.findByText("3 places imported.");
+  expect(saved()).toMatchObject([
+    { name: "Station", list: "West", moreLists: ["East"] },
+    { name: "Viewpoint", list: "West" },
+    { name: "Pier", list: "East" },
+  ]);
+  await choose([west]);
+  expect((await review()).textContent).toContain("All selected places are already saved.");
+  expect(button("Import 0 places").hasAttribute("disabled")).toBe(true);
+});
+
+test("a full collection still accepts list changes and keeps local notes and labels", async () => {
+  const prior: SavedPlace = {
+    id: "N123",
+    osm: { type: "node", id: 123 },
+    name: "Station",
+    lngLat: [4.8971, 52.3779],
+    label: "work",
+    note: "Local",
+  };
+  const full = Array.from({ length: MAX_SAVED - 1 }, (_, i) => ({
+    id: `pin-${i}`,
+    name: `Pin ${i}`,
+    lngLat: [5, 50],
+  }));
+  const file = toGeoJSON([
+    { ...prior, label: "home", note: "Backup", list: "West" },
+    { id: "pier", name: "Pier", lngLat: [4.9002, 52.3822], list: "East" },
+  ]);
+  await pick([new File([file], "places.geojson")], { stored: { saved: [prior, ...full] } });
+  const dialog = await review();
+  const west = within(dialog).getByRole("checkbox", { name: "West" });
+  await click(west);
+  expect(button("Import 0 places").hasAttribute("disabled")).toBe(true);
+  expect(dialog.textContent).toContain("No room for 1");
+  expect(dialog.textContent).not.toContain("already saved");
+  await click(west);
+  await click(button("Import 1 place"));
+  await screen.findByText(/1 imported, no room for 1/);
+  expect(saved()[0]).toEqual({ ...prior, list: "West" });
 });
 
 test("a list that is never first can be imported without replacing local lists or notes", async () => {
@@ -170,8 +283,9 @@ test("rough places are imported only if ticked, and lists can be left out", asyn
   await screen.findByText("2 places imported.");
   expect(saved()).toMatchObject([
     { name: "Bistro Muster", list: "Food & drink" },
-    { name: "Café Beispiel, West", address: "Approximate position" },
+    { name: "Café Beispiel, West", approximate: true },
   ]);
+  expect(saved()[1]).not.toHaveProperty("address");
   expect(saved()[1]).not.toHaveProperty("list");
 });
 
@@ -292,7 +406,7 @@ test("Takeout preview, cancel, storage failure and retry preserve earlier places
   const file = sharedFile("takeout.zip");
   const app = await pick([file], { stored: { saved: [prior] } });
   const preview = await review();
-  expect(heading(preview)).toEqual(["2 places ready"]);
+  expect(heading(preview)).toEqual(["2 entries with coordinates"]);
   expect(preview.textContent).toContain("Ausflüge");
   expect(preview.textContent).not.toContain("Broken");
   await click(within(preview).getByRole("button", { name: "Cancel" }));
@@ -300,7 +414,7 @@ test("Takeout preview, cancel, storage failure and retry preserve earlier places
 
   async function reopen() {
     await choose([file]);
-    return within(await review()).getByRole("button", { name: "Import 2 places" });
+    return within(await review()).getByRole("button", { name: "Import 1 place" });
   }
   const save = await reopen();
   const write = localStorage.setItem.bind(localStorage);

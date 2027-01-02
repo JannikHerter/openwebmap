@@ -23,6 +23,20 @@ describe("parseJunctionNumbers", () => {
     expect(parseJunctionNumbers("12 ٤٥ 7 ۳۳")).toEqual(["12", "45", "7", "33"]);
     expect(parseJunctionNumbers("  ")).toEqual([]);
   });
+
+  it("keeps every junction in a list copied from a message", () => {
+    const numbers = ["52", "15", "63", "40"];
+    expect(parseJunctionNumbers("52 → 15 → 63 → 40. ")).toEqual(numbers);
+    expect(parseJunctionNumbers("52 15/63 40")).toEqual(numbers);
+    expect(parseJunctionNumbers("52 ١٥، ۶۳ 40")).toEqual(numbers);
+    expect(parseJunctionNumbers("01a – B2")).toEqual(["1A", "B2"]);
+  });
+
+  it("rejects the whole list if a stop cannot be read", () => {
+    for (const text of ["52 15? 63 40", "52 15.63 40", "52 12345 40", "52 via bridge 40"]) {
+      expect(parseJunctionNumbers(text)).toBeNull();
+    }
+  });
 });
 
 describe("resolveJunctions", () => {

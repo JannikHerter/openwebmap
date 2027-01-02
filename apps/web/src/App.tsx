@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefreshRoute, RefreshRouteProvider } from "./directions/RefreshRoute.tsx";
 import { RouteController } from "./directions/RouteController.tsx";
 import { RouteLayer } from "./directions/RouteLayer.tsx";
+import { loadPlan } from "./engine/core.ts";
 import { takeOverSearch } from "./first/handover.ts";
 import { firstMap } from "./first/started.ts";
 import { distanceM, type LngLat } from "./lib/geo.ts";
@@ -18,7 +19,7 @@ import {
   urlFromState,
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
-import { IndoorLevels } from "./map/IndoorLevels.tsx";
+import { useIndoorPlan } from "./map/indoorPlan.ts";
 import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
@@ -27,7 +28,7 @@ import { Markers } from "./map/Markers.tsx";
 import { focusReturn } from "./map/mapA11y.ts";
 import { QuietPois } from "./map/QuietPois.tsx";
 import { RoutePopups } from "./map/RoutePopups.tsx";
-import { OfflineNotice } from "./offline/OfflineNotice.tsx";
+import { useOfflineNotice } from "./offline/OfflineNotice.tsx";
 import { PARKED_ID, useParked } from "./parking/parked.ts";
 import { groupByList } from "./place/lists.ts";
 import { kindLabel } from "./place/osmLabels.ts";
@@ -50,7 +51,7 @@ import {
 import { StreetPhotosLayer, StreetViewer } from "./street/StreetPhotosLayer.tsx";
 import { useTraffic } from "./traffic/shown.ts";
 import { TrafficLayer } from "./traffic/TrafficLayer.tsx";
-import { usesSharing } from "./transit/preferences.ts";
+import { readFollowed } from "./transit/followed.ts";
 import { TransitLayer } from "./transit/TransitLayer.tsx";
 import { CategoryChips } from "./ui/CategoryChips.tsx";
 import { categoryIcon } from "./ui/categories.ts";
@@ -70,10 +71,11 @@ import { preloadWeatherLayers, WeatherLayers } from "./weather/WeatherLayers.tsx
 
 // Views a visit may never open load on first use (their own files; the service worker keeps
 // them for offline use). The home panel, search and map stay in the main bundle.
-const DirectionsPanel = lazyNamed(
-  () => import("./directions/DirectionsPanel.tsx"),
-  "DirectionsPanel",
-);
+const DirectionsPanel = lazyNamed(() => {
+  // its rules for trips, so that they are there before the first route is
+  loadPlan().catch(() => {});
+  return import("./directions/DirectionsPanel.tsx");
+}, "DirectionsPanel");
 const PlaceCard = lazyNamed(() => import("./place/PlaceCard.tsx"), "PlaceCard");
 const TripCard = lazyNamed(() => import("./place/TripCard.tsx"), "TripCard");
 const ParkedCard = lazyNamed(() => import("./parking/ParkedCard.tsx"), "ParkedCard");
@@ -87,6 +89,7 @@ const MeasureTool = lazyNamed(() => import("./measure/MeasureTool.tsx"), "Measur
 const ReportDialog = lazyNamed(() => import("./ui/ReportDialog.tsx"), "ReportDialog");
 const AddPlacePanel = lazyNamed(() => import("./ui/AddPlacePanel.tsx"), "AddPlacePanel");
 const SignChecks = lazyNamed(() => import("./signs/SignChecks.tsx"), "SignChecks");
+const IndoorLevels = lazyNamed(() => import("./map/IndoorLevels.tsx"), "IndoorLevels");
 const MapLegends = lazyNamed(() => import("./map/MapLegends.tsx"), "MapLegends");
 const ParkedMarker = lazyNamed(() => import("./parking/ParkedMarker.tsx"), "ParkedMarker");
 const SkyLayer = lazyNamed(() => import("./sky/SkyLayer.tsx"), "SkyLayer");
@@ -197,7 +200,7 @@ function UrlSync() {
       distanceM(lastPlace.current, state.place.lngLat) < 60;
     const resolved = lastPage.current === `place:${state.resolvedFrom}`;
     const newPage = lastPage.current !== undefined && lastPage.current !== page;
-    // The list with shared vehicles is gone (another question, a refresh): its page is the trip's.
+    // The second transit list is gone (another question, a refresh): its page is the trip's.
     const leftSharing = lastPage.current === SHARING_PAGE && page === "directions";
     const pushes = newPage && !sameSpot && !resolved && !replacesCopy && !leftSharing;
     // the page the entry before this one shows, for a card that goes back to it (ui/tripCard.ts)
@@ -240,27 +243,29 @@ function UrlSync() {
       // can continue past it without reopening an old note as an unsent form.
       if (restored.view === "addPlace" && restored.addPlaceForm?.page !== performance.timeOrigin)
         restored = { ...restored, view: "home" };
-      const before = { ...initialState, ...restored } as AppState;
+      const following = restored.following ? readFollowed() : undefined;
+      const before = { ...initialState, ...restored, following } as AppState;
       // Between the directions and a small card beside them, only the card comes or goes: the
       // trip may have been changed in the panel since that entry was made. (Direct rentals
-      // opened after the card go too: that entry is the one under them. Likewise the list with
-      // shared vehicles.)
+      // opened after the card go too: that entry is the one under them. Likewise the second
+      // transit list and a followed trip that has ended.)
       if (
         asTripCard(before) &&
         before.place &&
         (now.view === "directions" || asTripCard(now)) &&
         (!now.rentals || entry?.under === "directions:rentals") &&
-        (now.atSharing === undefined || before.atSharing !== undefined)
+        (now.atSharing === undefined || before.atSharing !== undefined) &&
+        (!now.following || (following && entry?.under === "directions:following"))
       ) {
         lastPage.current = TRIP_CARD;
         dispatch({ type: "showPlace", place: before.place, tapped: true });
         return;
       }
       if (before.view === "directions" && asTripCard(now)) {
-        // (forward to the list with shared vehicles, if the trip still has it; not back to it:
+        // (forward to the second transit list, if the trip still has it; not back to it:
         // it may have been left beside the card)
         const from =
-          forward && now.sharing && now.itineraries.some(usesSharing)
+          forward && now.sharing && now.itineraries.length > now.sharing.firstCount
             ? before.atSharing
             : undefined;
         lastPage.current =
@@ -288,6 +293,7 @@ function UrlSync() {
         type: "restore",
         snapshot: restored,
         startRequest: restored.overTrip || !restored.waypoints[0] ? startRequest : undefined,
+        following,
       });
     };
     window.addEventListener("popstate", onPop);
@@ -617,12 +623,14 @@ function Panel({
   expanded,
   setExpanded,
   sheetRef,
+  notice,
 }: {
   sheetRef: React.Ref<HTMLElement>;
   expanded: boolean;
   setExpanded: React.Dispatch<React.SetStateAction<boolean>>;
+  notice: React.ReactNode;
 }) {
-  const { place, pendingLabel, rentals, atSharing } = useAppState();
+  const { place, pendingLabel, rentals, atSharing, following } = useAppState();
   const view = usePanelView();
   const small = useTripCard();
   const dispatch = useDispatch();
@@ -656,6 +664,7 @@ function Panel({
     return (
       <>
         <main ref={sheetRef} className={`panel directions-panel${expanded ? "" : " collapsed"}`}>
+          {notice}
           <header className={`panel-header${scrolled ? " scrolled" : ""}`}>
             <button
               type="button"
@@ -663,17 +672,17 @@ function Panel({
               aria-label={t("back")}
               onClick={() => {
                 const { under } = (window.history.state ?? {}) as { under?: string };
-                // (from the list with shared vehicles to the trip, whatever was opened meanwhile)
+                // (from the second transit list to the trip, whatever was opened meanwhile)
                 const trip = under === "directions" || under === TRIP_CARD;
                 const sharing = atSharing !== undefined;
-                if (rentals || (sharing && trip)) window.history.back();
+                if (rentals || following || (sharing && trip)) window.history.back();
                 else dispatch({ type: sharing ? "leaveSharing" : "home" });
               }}
             >
               <Icon name="back" />
             </button>
-            <h1>{t(rentals ? "directRentals" : "directions")}</h1>
-            <RefreshRoute />
+            <h1>{t(following ? "followTitle" : rentals ? "directRentals" : "directions")}</h1>
+            {following ? null : <RefreshRoute />}
             <button
               type="button"
               className="sheet-toggle"
@@ -681,6 +690,7 @@ function Panel({
               {...sheetSwipe}
             />
           </header>
+          <MapFailure inSheet />
           <div className="panel-body" onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}>
             <ErrorBoundary inline>
               <DirectionsPanel />
@@ -751,6 +761,15 @@ function StyleLegends() {
   return transit || hiking || cycling || contours || indoor ? <MapLegends /> : null;
 }
 
+/** Load on first use. Stay mounted to restore the map's POI filters when switched off. */
+function IndoorMap() {
+  const [{ indoor }] = useMapLayers();
+  const plan = useIndoorPlan();
+  const [used, setUsed] = useState(indoor);
+  if (indoor && !used) setUsed(true);
+  return used ? <IndoorLevels {...plan} /> : null;
+}
+
 /** The parked car on the map: its code and style are loaded when there is one. */
 function ParkedOnMap() {
   const [spot] = useParked();
@@ -790,6 +809,8 @@ export function App() {
   const mobile = useIsMobile();
   const [{ speedSigns }] = useMapLayers();
   const [expanded, setExpanded] = useState(true);
+  const noticeInSheet = mobile && view === "directions";
+  const notice = useOfflineNotice();
   // A card or list closed (Escape, ×): focus would fall to the page; back to the search box,
   // where the journey started. Not on touch screens: that would open the keyboard.
   const previousView = useRef(view);
@@ -845,7 +866,7 @@ export function App() {
             {view === "navigating" ? <Navigation onDriving3d={setDriving3d} /> : null}
           </ErrorBoundary>
           <ImageryCredit />
-          <OfflineNotice />
+          {noticeInSheet ? null : notice}
           <WeatherLayers />
           <StreetSky />
           <ErrorBoundary>
@@ -854,7 +875,9 @@ export function App() {
           <ErrorBoundary>
             {speedSigns && !watchingLive && view !== "navigating" ? <SignChecks /> : null}
           </ErrorBoundary>
-          <IndoorLevels />
+          <ErrorBoundary>
+            <IndoorMap />
+          </ErrorBoundary>
           <ErrorBoundary>
             <StyleLegends />
           </ErrorBoundary>
@@ -872,6 +895,7 @@ export function App() {
               expanded={expanded}
               setExpanded={setExpanded}
               sheetRef={mobile && watchingLive && !measure ? setLiveSheet : null}
+              notice={noticeInSheet ? notice : null}
             />
           </RefreshRouteProvider>
           <UrlSync />

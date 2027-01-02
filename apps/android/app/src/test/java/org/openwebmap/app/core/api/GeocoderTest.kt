@@ -214,6 +214,53 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps the stadium on the city map when neither name uses the spelling typed`() {
+        val arena = at("ams", "Johan Cruijff ArenA", 4.943, 52.314, "leisure=stadium", "Q1")
+        val estadi = at("bcn", "Estadi Johan Cruyff", 2.05, 41.374, "leisure=stadium", "Q2")
+        fun result(q: String, radiusKm: Double = 10.0) = ids(
+            mergeResults(listOf(arena), listOf(estadi, arena), q, 8, SearchView(LngLat(4.895, 52.37), radiusKm)),
+        )
+        assertEquals(listOf("ams", "bcn"), result("Johan Cruyff Arena"))
+        assertEquals("bcn", result("Estadi Johan Cruyff").first())
+        assertEquals("bcn", result("Johan Cruyff Arena", 160.0).first())
+    }
+
+    @Test
+    fun `keeps the belfry before a distant replica named for the tower and its town`() {
+        val view = SearchView(LngLat(3.225, 51.212), 10.0)
+        val tower = at("tower", "Belfry", 3.225, 51.208, "man_made=tower", "Q1").copy(localName = "Belfort", city = "Bruges")
+        val model = at("model", "Belfort Brugge", 4.339, 50.894, "building=miniature")
+        val native = listOf(tower.copy(name = "Belfort", city = "Brugge"), model)
+        fun result(global: List<Place>, own: List<Place>) = ids(
+            mergeResults(listOf(tower, model), global, "belfort brugge", 8, view, own),
+        )
+        assertEquals(listOf("tower", "model"), result(listOf(model, tower), native))
+        assertEquals(listOf("tower", "model"), result(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `keeps a landmark mapped as a street when both searches put it first`() {
+        val view = SearchView(LngLat(4.301, 52.07), 10.0)
+        val court = at("court", "Binnenhof", 4.312, 52.079, "highway=construction", "Q1", kind = "street")
+        val station = at("station", "Binnenhof", 4.536, 51.96, "railway=station", "Q2")
+        val local = listOf(court, station)
+        fun result(global: List<Place>) = ids(mergeResults(local, global, "Binnenhof", 8, view, local))
+        assertEquals(listOf("court", "station"), result(local))
+        assertEquals(listOf("court", "station"), result(emptyList()))
+        assertEquals("station", result(listOf(station, court)).first())
+    }
+
+    @Test
+    fun `keeps a distant match when the local name differs by a qualifier or a number`() {
+        val view = SearchView(LngLat(-0.13, 51.51), 10.0)
+        val here = at("west", "Olympic Park West", -0.14, 51.515, "leisure=park", "Q1")
+        for (q in listOf("Olympic Village", "Olympic Park East", "Olympic Park West 2")) {
+            val away = at("park", q, 2.35, 48.86, "leisure=park")
+            assertEquals(away, mergeResults(listOf(here, away), listOf(away), q, 8, view).first())
+        }
+    }
+
+    @Test
     fun `near Cologne, Zoo is Cologne's zoo, not a far district called Zoo`() {
         val biased = listOf(
             at("bridge", "Zoobrücke", 6.976, 50.954, "man_made=bridge", "Q1"),
@@ -648,6 +695,19 @@ class GeocoderTest {
         assertEquals("N2", results(field.copy(lngLat = LngLat(2.55, 49.01))).first())
         assertEquals("N2", results(field.copy(name = "Notre Dame")).first())
         assertEquals("N2", results(field.copy(tags = mapOf("wikidata" to "Q2"))).first())
+    }
+
+    @Test
+    fun `recognises the full name across a hyphen when ranking a landmark and an airfield`() {
+        val view = SearchView(LngLat(6.92, 45.01), 10.0)
+        val church = at("W1", "Notre Dame des Neiges", 6.922, 45.007, "amenity=place_of_worship", "Q1")
+        val field = at("N2", "Altisurface Notre-Dame-des-Neiges-Abbaye", 3.928, 44.601, "aeroway=aerodrome")
+        val sign = at("N3", "Notre-Dame des Neiges", 6.59, 44.897)
+        fun results(airport: Place) =
+            ids(mergeResults(listOf(church, sign), emptyList(), sign.name, 8, view, emptyList(), listOf(airport)))
+        assertEquals(listOf("W1", "N2", "N3"), results(field))
+        assertEquals("N2", results(field.copy(name = church.name)).first())
+        assertEquals(listOf("W1", "N3"), results(field.copy(name = "Altisurface Notre Dame des Neiges")))
     }
 
     @Test

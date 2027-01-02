@@ -37,7 +37,8 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
   pull focus back from where the user has gone meanwhile. The canvas has a 3 px focus ring
   inside its edge.
 - **Shortcuts.** On the map, **?** opens a dialog that lists all shortcuts and **/** jumps to
-  the search box. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
+  the search box. If you press Escape before clicking or leaving the field, you return
+  to the map. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
   rotate/tilt. Held keys don't repeat (no 30 clicks a second).
 - **Stable numbers.** A number opens what was shown and announced, where it is now (also while
   the map moves; out of sight it says so). If the numbering changes without a move (a traffic

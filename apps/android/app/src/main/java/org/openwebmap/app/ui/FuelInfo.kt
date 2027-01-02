@@ -291,12 +291,12 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportDialogLayout(
+internal fun ReportDialogLayout(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
     buttons: @Composable FlowRowScope.() -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
+    body: @Composable ColumnScope.(short: Boolean) -> Unit,
 ) {
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -337,7 +337,7 @@ private fun ReportDialogLayout(
                         CompositionLocalProvider(
                             LocalContentColor provides AlertDialogDefaults.textContentColor,
                             LocalTextStyle provides MaterialTheme.typography.bodyMedium,
-                        ) { body() }
+                        ) { body(short) }
                         if (short) actions()
                     }
                     if (!short) actions()

@@ -42,6 +42,8 @@ import org.openwebmap.app.core.api.isMotorised
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Route
+import org.openwebmap.app.core.model.SAC_LEVELS
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.map.Sketch
 import java.time.format.DateTimeFormatter
@@ -132,17 +134,26 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
     }
 }
 
-/**
- * Way types (and surfaces by bike and on foot) of the selected route, its traffic lights on the
- * map; on a hike (`hikeDifficulty`: its SAC limit) also the hardest path and the distance per grade.
- */
+/** T2 is the first mountain hiking grade. It describes the terrain, not bicycle access. */
+internal val RoadBreakdown.mountainGrade: Int? get() = hardestSac.takeIf { it in 2..SAC_LEVELS.last }
+
+/** Reset the chart and the warning beside Start together when the requested trace changes. */
 @Composable
-fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, hikeDifficulty: Int? = null) {
-    val line = IdentityKey(route.shape)
-    // Reset the chart and its signal markers together when the requested trace changes.
-    val data by key(line, IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
-        produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, server, hikeDifficulty) }
+internal fun rememberRoadBreakdown(vm: AppViewModel, route: Route, server: String, enabled: Boolean, offline: Boolean, hikeDifficulty: Int? = null): RoadBreakdown? {
+    val data by key(IdentityKey(route.shape), IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
+        // Keep a known grade offline. Retry missing details on reconnect or a quick return to the tab.
+        produceState<RoadBreakdown?>(null, enabled, offline) {
+            if (enabled && value == null) value = vm.roadBreakdown(route, server, hikeDifficulty)
+        }
     }
+    return data
+}
+
+/** Way types, surfaces, traffic lights, and hiking grades on hikes and rides with mountain paths. */
+@Composable
+fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, enabled: Boolean, offline: Boolean, hikeDifficulty: Int? = null) {
+    val line = IdentityKey(route.shape)
+    val data = rememberRoadBreakdown(vm, route, server, enabled, offline, hikeDifficulty)
     val walking = route.costing == "pedestrian"
     // the lights as small traffic-light icons on the map (from zoom 13), while the route is shown
     DisposableEffect(data, line, walking) {
@@ -168,14 +179,19 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
     // on foot the "cycleway" class is mostly footways
     SegmentedBar(stringResource(R.string.roadTypes), d.roads, locale, footway = walking, tag = "roadTypes")
     if (!isMotorised(route.costing)) SegmentedBar(stringResource(R.string.surface), d.surface, locale, footway = false, tag = "roadSurface")
-    if (hikeDifficulty != null) {
+    val ride = route.mode == TravelMode.BIKE && d.mountainGrade != null
+    if (hikeDifficulty != null || ride) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeDifficulty"), verticalAlignment = Alignment.CenterVertically) {
             OwmIcon(R.drawable.ic_mountain, null, size = 16.dp)
             Text(
-                if (d.hardestSac > 0) stringResource(R.string.hardestPath, sacLabel(d.hardestSac)) else stringResource(R.string.noGradedPaths),
+                when {
+                    ride -> stringResource(R.string.bikeMountainPath, sacLabel(d.hardestSac))
+                    d.hardestSac > 0 -> stringResource(R.string.hardestPath, sacLabel(d.hardestSac))
+                    else -> stringResource(R.string.noGradedPaths)
+                },
                 Modifier.padding(start = 8.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (ride) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         // every grade, however short: 40 m of T3 on a 10 km hike matter

@@ -1,3 +1,4 @@
+import { zoneAt } from "@openwebmap/shared/zone-at";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OccupancyHistory } from "../src/occupancy-history.ts";
 import { publicUtrecht } from "../src/parking/directories.ts";
@@ -413,7 +414,7 @@ describe("public parking counters", () => {
 
 describe("parking directories", () => {
   it("joins Fintraffic by ID and reports one public car count without adding commuter or bike quotas", async () => {
-    const { poll, sites } = setup("fintraffic");
+    const { poll, sites, store, history } = setup("fintraffic");
     const location = { type: "Polygon", bbox: [24.8, 60.17, 24.802, 60.172] };
     const garage = {
       id: 1,
@@ -457,6 +458,9 @@ describe("parking directories", () => {
       { id: "city:fintraffic.1.public", free: 50, capacity: 70 },
       { id: "city:fintraffic.2.pr", name: "P+R Halli", free: 20 },
     ]);
+    const typical = vi.spyOn(history, "typical");
+    store.typical("city:fintraffic.1.public");
+    expect(typical).toHaveBeenCalledWith("city:fintraffic.1.public", zoneAt([24.801, 60.171]));
   });
 
   it("intersects public Utrecht IDs without a runtime request to the municipal file", async () => {

@@ -1,4 +1,3 @@
-import { parsePlaces } from "../importer/geojson.ts";
 import type { Place } from "../search/photon.ts";
 import { toGeoJSON } from "./exchange.ts";
 
@@ -95,5 +94,10 @@ export async function transferLink(
 /** The places in a transfer value; empty for anything broken (it's user input). */
 export async function readTransfer(value: string): Promise<Place[]> {
   const text = await unpackText(value);
-  return text === undefined ? [] : parsePlaces(text);
+  if (text === undefined) return [];
+  // Only an incoming transfer needs the file importer on the start screen.
+  return import("../importer/geojson.ts").then(
+    ({ parsePlaces }) => parsePlaces(text),
+    () => [],
+  );
 }

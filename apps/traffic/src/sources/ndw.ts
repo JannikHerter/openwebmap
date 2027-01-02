@@ -1,6 +1,7 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
 import { parsePosList } from "../datex3.ts";
+import { addSpeed } from "../edge-speeds.ts";
 import { PreparedMatch } from "../matcher.ts";
 import { CoordPool, lineLengthM } from "../polyline.ts";
 import type { RoadPoint } from "../road-point.ts";
@@ -484,7 +485,7 @@ export function createNdwTravelTimeSource(): TrafficSource {
               origin: segment.id,
             };
           }
-          snapshot.edgeSpeeds.set(edge.id, speed);
+          addSpeed(snapshot.edgeSpeeds, edge.id, speed);
         }
       });
       return snapshot;

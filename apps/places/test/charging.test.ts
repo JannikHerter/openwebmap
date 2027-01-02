@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { dutchAddress, parseBnetza, parseChargy, parseDotNl } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
+import { createApp } from "../src/server.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
@@ -33,13 +34,17 @@ describe("charging feeds (real, trimmed samples)", () => {
     expect(superchargy?.connectors[0]).toMatchObject({ plug: "ccs", dc: true });
   });
 
-  it("finds locations by bbox", () => {
+  it("finds locations by bbox only for publishers the client credits", async () => {
     const store = new ChargingStore("test");
     store.set("chargy", parseChargy(fixture("chargy.kml")));
     const [lon, lat] = parseChargy(fixture("chargy.kml"))[0]?.lngLat ?? [0, 0];
     const res = store.inBbox(lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001);
     expect(res.locations).toHaveLength(1);
     expect(res.fetched.chargy).toBeDefined();
+    const app = createApp({ userAgent: "test", images: {}, charging: store } as never);
+    const url = `/v1/charging?bbox=${lon - 0.001},${lat - 0.001},${lon + 0.001},${lat + 0.001}`;
+    expect(await (await app.request(url)).json()).toMatchObject({ locations: [] });
+    expect(await (await app.request(`${url}&sources=ndw,chargy`)).json()).toEqual(res);
   });
 
   it("keeps the site nearest the search point when half the box hits the limit", () => {

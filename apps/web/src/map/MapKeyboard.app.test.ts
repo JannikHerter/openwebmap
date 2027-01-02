@@ -201,10 +201,43 @@ test("? lists the shortcuts and / goes to the search, from the map only", async 
   expect($("dialog")).toBeNull();
   await press("?", canvas);
   const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
-  expect(within(dialog).getByRole("row", { name: /1 – 9.*numbered place/ })).toBeTruthy();
+  expect(await within(dialog).findByRole("row", { name: /1 – 9.*numbered place/ })).toBeTruthy();
   await click(within(dialog).getByRole("button", { name: "Close" }));
   await press("/", canvas);
   await focused(() => box("Search places and addresses"));
   await press("?");
   expect($("dialog")).toBeNull();
+});
+
+test("Escape cancels a / search and the numbered map works again", async () => {
+  const { canvas, badges, $ } = await tabToMap(PLACES, {
+    routes: { "/api/search/api": { features: [CAFE] } },
+  });
+  await press("/");
+  const search = box("Search places and addresses");
+  expect(document.activeElement).toBe(search);
+  await fill(search, "Einstein");
+  await screen.findByRole("option", { name: /Café Einstein/ });
+  await press("Escape");
+  await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  expect(document.activeElement).toBe(canvas);
+  expect(badges()).toEqual(["1", "2"]);
+  await press("1");
+  await focused(() => $(".place-header h2") as Element);
+});
+
+test("clicking in a / search or leaving the field ends the shortcut", async () => {
+  const { canvas } = await tabToMap(PLACES);
+  const search = box("Search places and addresses");
+  await press("/");
+  await click(search);
+  await press("Escape");
+  expect(document.activeElement).not.toBe(canvas);
+
+  await act(async () => canvas.focus());
+  await press("/");
+  await act(async () => button("Saved places").focus());
+  await act(async () => search.focus());
+  await press("Escape");
+  expect(document.activeElement).not.toBe(canvas);
 });

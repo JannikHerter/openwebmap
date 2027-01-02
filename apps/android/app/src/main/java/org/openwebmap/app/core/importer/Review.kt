@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.importer
 
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.text.mergePlaces
 
 /** A row appears in every list it belongs to, or in the group for no list (""). */
 private val ImportItem.reviewLists: List<String> get() = extra.lists.ifEmpty { listOf("") }
@@ -38,12 +39,9 @@ data class ImportReview(
     /** How many places the search can be asked for. */
     val open: Int = items.count(::canLocate)
 
-    /**
-     * The places to save. `roughAddress`: what the card of a roughly known one says instead of an
-     * address, as it must not look exact.
-     */
-    fun chosen(saved: List<SavedPlace>, roughAddress: String): List<SavedPlace> {
-        val near = rough.filter { it.index in wanted }.map { (_, it) -> it.copy(extra = it.extra.copy(address = it.extra.address ?: roughAddress)) }
+    /** The places to save. */
+    fun chosen(saved: List<SavedPlace>): List<SavedPlace> {
+        val near = rough.filter { it.index in wanted }.map { it.value }
         // The first list still sets the merge order when copies have different notes or space runs out.
         val ordered = ready.groupBy { it.reviewLists.first() }.values.flatten() + near
         val selected = if (leftOut.isEmpty()) ordered else ordered.mapNotNull { item ->
@@ -60,8 +58,18 @@ data class ImportReview(
     }
 }
 
-/** The places a review would save, and how many of them don't fit. */
-class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>, val places: List<SavedPlace>, val skipped: Int) {
+/** Keep every selected row for saving, but count only the places the merge would change. */
+class ImportChoice(private val review: ImportReview, private val saved: List<SavedPlace>) {
+    val places = review.chosen(saved)
+    val count: Int
+    val skipped: Int
+
+    init {
+        val merged = mergePlaces(saved, places)
+        count = merged.added + merged.updated
+        skipped = merged.skipped
+    }
+
     /**
      * Whether it still is what the review shows: it is worked out in the background. (Compared by
      * value, as Compose does to know when to work it out anew: a lookup that finds nothing makes a

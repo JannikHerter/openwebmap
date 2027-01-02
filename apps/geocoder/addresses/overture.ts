@@ -35,6 +35,7 @@ export const OVERTURE_COUNTRIES = [
   "hr",
   "is",
   "it",
+  "lu", // only as a fallback for BD-Adresses
   "pl",
   "pt",
   "si",
@@ -280,6 +281,7 @@ const RULES: Record<OvertureCountry, Rules> = {
   // "Selfoss, dreifbýli" (the countryside around it)
   is: { place: (r) => town(last(r).replace(/,.*$/, "")), unit: "letter" },
   it: { place: (r) => town(last(r)), street: italianStreet, unit: "letter" },
+  lu: { place: (r) => town(last(r)) }, // localité (the separate commune is absent)
   // (the municipality, `levels[1]`, is another place than the village the number belongs to)
   pl: {
     place: (r) => town(level(r, 2)),

@@ -52,7 +52,7 @@ class TransitSharingTest {
     }
 
     @Test
-    fun `a slow first answer holds up the whole plan only for so long, and then isn't shown`() = runTest {
+    fun `when the whole plan has no rentals it need not wait for the same trips again`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/plan") { request ->
             if ("RENTAL" !in request.query.toMap().getValue("directModes")) CompletableDeferred<Unit>().await()
@@ -64,6 +64,41 @@ class TransitSharingTest {
         runCurrent()
         assertTrue(whole.isCompleted)
         assertEquals(emptyList<TransitPlan>(), shown)
+    }
+
+    @Test
+    fun `when the rental plan wins the ordinary connections are still on their way`() = runTest {
+        val http = FakeHttp()
+        val ordinary = CompletableDeferred<Unit>()
+        http.on("/api/transit/v6/plan") { request ->
+            if (request.param("directModes") == "WALK") {
+                ordinary.await()
+                ok(recorded)
+            } else ok("""{"itineraries":[{"legs":[{"mode":"SUBWAY"},{"mode":"RENTAL"}]}]}""")
+        }
+        val shown = mutableListOf<TransitPlan>()
+        val rest = async {
+            TransitApi(http) { "en" }.planInSteps(q) { shown.add(it) }
+        }
+        advanceTimeBy(HEAD_START_MS + 1)
+        runCurrent()
+        assertEquals(listOf(false, true), http.asked())
+        assertEquals(listOf(true), shown.flatMap { it.itineraries }.map { it.usesSharing })
+        ordinary.complete(Unit)
+        assertEquals(plan, rest.await())
+    }
+
+    @Test
+    fun `a mixed plan and the ordinary plan never repeat a trip from the other list`() {
+        val mixed = shared.copy(itineraries = shared.itineraries + plan.itineraries.first())
+        val search = search(emptyList()).copy(plan = mixed, sharing = SharedTrips(rentalsFirst = true))
+        val ordinary = plan.copy(chances = ChancesToAsk("ordinary", plan.itineraries.map { it.id }))
+        val extra = search.forList(ordinary, second = true)
+        // The service answers for the original list, including its already visible first trip.
+        assertEquals(ordinary.copy(itineraries = plan.itineraries.drop(1)), extra)
+        assertNull(search.forList(ordinary.copy(itineraries = plan.itineraries.take(1)), second = true).chances)
+        val both = search.copy(sharing = SharedTrips(SharingLoad.READY, extra, rentalsFirst = true))
+        assertEquals(mixed, both.forList(mixed.copy(itineraries = mixed.itineraries + plan.itineraries.last()), second = false))
     }
 
     @Test
@@ -116,7 +151,7 @@ class TransitSharingTest {
     @Test
     fun `the second list has only trips with a shared vehicle and pages of its own`() {
         val both = shared.copy(itineraries = plan.itineraries + shared.itineraries)
-        val list = sharedTripsOf(both)
+        val list = search(emptyList()).forList(both, second = true)
         assertEquals(shared.itineraries, list.itineraries)
         assertEquals("bikes-later", list.laterCursor)
         val later = list.withPage(TransitPlan(shared.itineraries.take(1) + plan.itineraries.take(1), laterCursor = "next"), earlier = false)
@@ -135,6 +170,22 @@ class TransitSharingTest {
         assertEquals(listOf(0, 0, 1), fewer.results.itineraries.map { it.transfers })
         assertEquals(listOf(0, 0, 1), fewer.sharedResults!!.itineraries.map { it.transfers })
         assertNull(search.copy(sharing = null).sharedResults)
+    }
+
+    @Test
+    fun `each list gets its own answer to how sure it is, and the second leaves the first one's suggestion`() {
+        fun asked(trips: List<TransitItinerary>, id: String) = trips.map { it.copy(chancesAsked = id) } to ChancesToAsk(id, trips.map { it.id })
+        fun answer(trips: List<TransitItinerary>, vararg inTime: Double) = trips.zip(inTime.toList()).associate { (trip, chance) -> trip.id to TripChances(Chances(trip.end, inTime = chance), false) }
+        val (first, ofFirst) = asked(plan.itineraries, "c1")
+        val (bikes, ofBikes) = asked(shared.itineraries, "with-bikes")
+        val search = search(bikes).copy(plan = plan.copy(itineraries = first, chances = ofFirst))
+        val known = search.withChances(ofFirst, answer(first, 0.5, 0.97, 0.4)).withChances(ofBikes, answer(bikes, 0.99, 0.99, 0.99))
+        assertEquals(listOf(0.5, 0.97, 0.4), known.plan.itineraries.map { it.chances?.inTime })
+        assertEquals(listOf(0.99, 0.99, 0.99), known.sharing!!.plan.itineraries.map { it.chances?.inTime })
+        assertEquals(first[1].id, known.suggested?.id)
+        assertTrue(known.sharing!!.plan.itineraries.none { it.recommended })
+        // nobody asks for a list without trips
+        assertNull(search.forList(plan.copy(chances = ofFirst), second = true).chances)
     }
 
     @Test

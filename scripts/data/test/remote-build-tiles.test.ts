@@ -25,7 +25,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE, remoteBuildScript } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, NORMAL_PRIORITY, remoteBuildScript } from "./build-stubs.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
 const remoteScript = remoteBuildScript("tiles");
@@ -163,9 +163,7 @@ if [[ $from == https:* ]]; then echo "slim new from $from"; else sed "s/new from
     "OWM_IMAGES=registry.example/owm\nOWM_VERSION=abc\n",
   );
   stub(join(bin, "node"), NODE_BUNDLES_ONCE);
-  // The serve host gives live services priority. At nice 19 even the stub downloads can
-  // starve on a busy test machine. Keep the command and its exit status at normal priority.
-  stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
+  stub(join(bin, "nice"), NORMAL_PRIORITY);
   writeFileSync(
     join(serveData(), "tiles/terrain.pmtiles"),
     archive("old terrain", around, 12, cutFor),
@@ -583,47 +581,51 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile(".next/shields.pmtiles")).toBe("converted shields.mbtiles");
   }, 120_000);
 
-  it("drops the shields' built tiles with their basemap, and builds them once at a time", async () => {
+  const changedRequest = () => remoteBuild({ STEPS: "tiles", TERRAIN_MAXZOOM: "11" }, ["tiles"]);
+  async function whileLocked(message: string) {
+    const next = join(serveData(), "tiles/.next");
+    const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
+    try {
+      await once(holder.stdout, "data");
+      const r = await changedRequest();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain(message);
+    } finally {
+      holder.stdin.end();
+      await once(holder, "exit");
+    }
+  }
+
+  it("refuses to discard a stage or build new shields while the shields lock is held", async () => {
     const next = join(serveData(), "tiles/.next");
     writeFileSync(join(root, "convert.fails"), "137");
     expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
     expect(existsSync(join(next, ".shields-built"))).toBe(true);
     // another request, whose basemap doesn't come: the stage has nothing of the old one
     writeFileSync(join(root, "slim.fails"), "");
-    const other = { STEPS: "tiles", TERRAIN_MAXZOOM: "11" };
-    /** Somebody else builds there. */
-    const whileLocked = async (message: string) => {
-      const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
-      try {
-        await once(holder.stdout, "data");
-        const r = await remoteBuild(other, ["tiles"]);
-        expect(r.code).not.toBe(0);
-        expect(r.out).toContain(message);
-      } finally {
-        holder.stdin.end();
-        await once(holder, "exit");
-      }
-    };
     await whileLocked("a build of the road shields is running");
     expect(existsSync(join(next, ".shields-built/shields.mbtiles"))).toBe(true);
-    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect((await changedRequest()).code).not.toBe(0);
     expect(existsSync(join(next, ".shields-built"))).toBe(false);
     rmSync(join(root, "slim.fails"));
     rmSync(join(root, "convert.fails"));
     await whileLocked("another build of the road shields is running");
-    // a basemap that fails its check takes them along
+  });
+
+  it("removes a broken basemap and its shields together once the lock is free", async () => {
+    const next = join(serveData(), "tiles/.next");
     writeFileSync(join(root, "convert.fails"), "137");
-    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect((await changedRequest()).code).not.toBe(0);
     expect(existsSync(join(next, ".shields-built"))).toBe(true);
     writeFileSync(join(root, "verify.fails"), "");
     // (not while somebody packs them: then both stay)
     await whileLocked("a build of the road shields is running");
     expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f)).length).toBe(2);
-    expect((await remoteBuild(other, ["tiles"])).code).not.toBe(0);
+    expect((await changedRequest()).code).not.toBe(0);
     expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f))).toEqual([]);
     rmSync(join(root, "verify.fails"));
     rmSync(join(root, "convert.fails"));
-    const r = await remoteBuild(other, ["tiles"]);
+    const r = await changedRequest();
     expect(r.code, r.out).toBe(0);
   });
 
