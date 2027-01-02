@@ -36,6 +36,7 @@ data class Extra(
     val lists: List<String> = emptyList(),
     val label: PlaceLabel? = null,
     val ownLabel: String? = null,
+    val approximate: Boolean = false,
 )
 
 /** A place as a file has it, before it is a saved one. */
@@ -116,6 +117,7 @@ internal fun fromOwnProps(moreLists: List<String> = emptyList(), get: (String) -
         else -> null
     }
     return Extra(
+        approximate = get("approximate") == "1",
         category = get("category").limited(100),
         osmType = osm?.let { OSM_TYPES.getValue(it.groupValues[1]) },
         osmId = osm?.groupValues?.get(2)?.toLong(),
@@ -173,6 +175,7 @@ private fun placeOf(
         name = item.name,
         lngLat = at,
         address = extra.address,
+        approximate = item.approximate || extra.approximate,
         category = extra.category,
         osmType = extra.osmType,
         osmId = extra.osmId,
@@ -183,7 +186,7 @@ private fun placeOf(
     val other = names[pin]
     val id = if (other != null && other != item.name) "$pin:${item.name}" else pin
     names[id] = item.name
-    val same = if (item.approximate) null else nearby.value[band(at)]?.firstOrNull { isAt(it, item.name, at) }
+    val same = if (place.approximate) null else nearby.value[band(at)]?.firstOrNull { isAt(it, item.name, at) }
     return if (same == null) place.copy(id = id) else place.copy(id = same.id, osmType = same.osmType, osmId = same.osmId)
 }
 

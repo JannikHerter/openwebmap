@@ -27,7 +27,6 @@
     "./terrain": "./src/terrain/height.ts",
     "./terrain/pmtiles": "./src/terrain/pmtiles.ts",
     "./transit-attribution": "./src/transit-attribution.ts",
-    "./transit-credits": "./src/transit-credits.ts",
     "./week": "./src/week.ts",
     "./xml": "./src/xml.ts",
     "./zone": "./src/zone.ts",

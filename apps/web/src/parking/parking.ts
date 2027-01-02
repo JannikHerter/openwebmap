@@ -105,13 +105,13 @@ export function assignSites(
   const pairs: Array<{ park: string; site: ParkingSite; score: number }> = [];
   for (const park of parks)
     for (const site of sites) {
-      const d = distanceM(site.lngLat, park.lngLat);
       if (park.id === site.id && site.source === "city") {
         pairs.push({ park: park.id, site, score: -2000 });
         continue;
       }
       if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id !== site.id)
         continue;
+      const d = distanceM(site.lngLat, park.lngLat);
       if (
         site.source === "vdl" || site.source === "city"
           ? !matchesParkingSite(park.name, site, d)

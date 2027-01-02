@@ -249,9 +249,8 @@ export function MapInteractions() {
      * A pin's card at once; its address fills in when the lookup answers. Tapped on a building
      * with an address, the card becomes that house, as if its address had been searched.
      */
-    const showPin = async (lngLat: LngLat, building?: Outline) => {
-      const pin = pinAt(lngLat);
-      const { id } = pin;
+    const showPin = async (pin: Place, building?: Outline) => {
+      const { id, lngLat } = pin;
       pendingPins.set(id, pin);
       dispatch({ type: "showPlace", place: pin, tapped: true });
       // a few: the building's own address isn't always the nearest point (a shop at its door)
@@ -268,7 +267,7 @@ export function MapInteractions() {
       const house = building && houseIn(nearby, building);
       // saved while the lookup ran: the bookmark is that house too
       if (house) changeSaved((prev) => withResolved(prev, id, house));
-      dispatch({ type: "showPlace", place: house ?? label });
+      dispatch({ type: "showPlace", place: house ?? label, ...(house && { resolves: id }) });
     };
 
     const openMenu = (lngLat: LngLat) => {
@@ -291,7 +290,7 @@ export function MapInteractions() {
       // looks for data-opens-card)
       const whatsHere = menuButton(t("whatsHere"), () => {
         close();
-        void showPin(lngLat);
+        void showPin(pinAt(lngLat));
       });
       whatsHere.dataset.opensCard = "";
       root.append(
@@ -462,9 +461,10 @@ export function MapInteractions() {
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
-        tapWarnings(lngLat, true);
         const building = buildingAt(map, e.point, lngLat);
-        await showPin(building?.lngLat ?? lngLat, building?.outline);
+        const pin = pinAt(building?.lngLat ?? lngLat);
+        tapWarnings(lngLat, pin.id);
+        await showPin(pin, building?.outline);
         return;
       }
       if (poi) {

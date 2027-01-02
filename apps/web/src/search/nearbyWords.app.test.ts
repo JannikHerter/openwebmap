@@ -278,11 +278,9 @@ function lateTable() {
   onTestFinished(() => void vi.doUnmock("./kindTable.ts"));
   return table;
 }
-/** As many turns as an answer that is there needs to be shown, however long they take. */
-const shown = () =>
-  act(async () => {
-    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
-  });
+
+const resultFor = (name: string) =>
+  expect.objectContaining({ places: [expect.objectContaining({ name })] });
 
 test("results that come before the table of kinds wait for it, and so does Enter", async () => {
   const table = lateTable();
@@ -290,9 +288,10 @@ test("results that come before the table of kinds wait for it, and so does Enter
     position: null,
     routes: { "/api/search/brand": () => found([casino]) },
   });
+  const lookup = vi.spyOn(await import("./photon.ts"), "search");
   await search("Casino");
   await waitFor(() => expect(app.asked("/api/search/brand")).toHaveLength(1));
-  await shown();
+  await waitFor(() => expect(lookup).toHaveResolvedWith(resultFor("Casino")));
   expect(screen.queryAllByRole("option")).toEqual([]);
   await press("Enter");
   await table.resolve();
@@ -319,13 +318,14 @@ test("a table of kinds that comes during the search: the results wait for the to
         searchParams.get("q") === "Köln" ? town.promise : named.promise,
     },
   });
+  const lookup = vi.spyOn(await import("./photon.ts"), "search");
   await search("Spielplatz in Köln");
   await table.resolve();
   await waitFor(() =>
     expect(app.asked("/api/search/api").some((u) => u.searchParams.get("q") === "Köln")).toBe(true),
   );
   await named.resolve(found([place(1, "Spielplatz in Köln", "shop=toys", [6.97, 50.94])]));
-  await shown();
+  await waitFor(() => expect(lookup).toHaveResolvedWith(resultFor("Spielplatz in Köln")));
   expect(screen.queryAllByRole("option")).toEqual([]);
   const city = { type: "city", osm_key: "place", osm_value: "city" };
   await town.resolve(found([place(9, "Köln", "place=city", [6.96, 50.938], city)]));

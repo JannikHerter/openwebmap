@@ -8,9 +8,10 @@ import {
   type TrafficEventKind,
 } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
+import { addSpeed } from "../edge-speeds.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { parseSchedule, scheduleActive } from "../schedule.ts";
-import { closedRoadsOf, connectedParts, splitFlow } from "../valhalla.ts";
+import { closedRoadsOf, connectedParts, isRamp, mostlyRamps, splitFlow } from "../valhalla.ts";
 import {
   type EdgeSpeed,
   emptySnapshot,
@@ -78,6 +79,17 @@ function kindOf(item: AutobahnItem, service: Service): TrafficEventKind {
     default:
       return "other";
   }
+}
+
+/**
+ * Whether a closure is one of a slip road. Some of those come as "CLOSURE", like a closed
+ * carriageway. Then the place says it, the paragraph after the times: "Abfahrt von der A1: …",
+ * "Von Auffahrt auf die A1: … nach A1: …". A carriageway's is "A1: Köln -> Bremen, zwischen …".
+ */
+function closesSlipRoad(item: AutobahnItem, description: readonly string[]): boolean {
+  if (item.display_type === "CLOSURE_ENTRY_EXIT") return true;
+  const place = description[description.indexOf("") + 1] ?? "";
+  return item.display_type === "CLOSURE" && /^(Von .*)?(Auffahrt auf|Abfahrt von) /.test(place);
 }
 
 function geometryOf(item: AutobahnItem): LineStringGeometry | PointGeometry | undefined {
@@ -151,7 +163,7 @@ export function parseAutobahnItem(
   const delay = positiveNumber(item.delayTimeValue);
   if (delay !== undefined) event.delayMinutes = delay;
   if (maxSpeedMatch?.[1]) event.maxSpeedKph = Number(maxSpeedMatch[1]);
-  if (item.display_type === "CLOSURE_ENTRY_EXIT") event.title = `${title} (Anschlussstelle)`;
+  if (closesSlipRoad(item, description)) event.title = `${title} (Anschlussstelle)`;
   return event;
 }
 
@@ -284,10 +296,11 @@ async function applyToRouting(
       return;
     }
     const rampOnly = event.title.endsWith("(Anschlussstelle)");
-    const edges = (match?.edges ?? []).filter(
-      (e) => !rampOnly || e.use === "ramp" || e.use === "turn_channel",
-    );
-    if (match && edges.length && event.routable) event.closedRoads = closedRoadsOf(match, edges);
+    const edges = (match?.edges ?? []).filter((e) => !rampOnly || isRamp(e));
+    if (match && edges.length && event.routable) {
+      event.closedRoads = closedRoadsOf(match, edges);
+      if (mostlyRamps(edges)) event.rampOnly = true;
+    }
     if (!applies(event)) return;
     // (ramp-only records whose match contains no ramp edge don't reach the router)
     if (!match || !edges.length) {
@@ -303,7 +316,7 @@ async function applyToRouting(
             freeFlowKph: edge.speedLimitKph ?? edge.speedKph,
             origin: event.id,
           };
-      snapshot.edgeSpeeds.set(edge.id, speed);
+      addSpeed(snapshot.edgeSpeeds, edge.id, speed);
     }
     snapshot.matchedCount++;
 

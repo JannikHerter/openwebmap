@@ -87,14 +87,14 @@ fun parksVehicle(costing: String) = costing == "auto" || costing == "motorcycle"
 
 /** Arrived with a vehicle that parks: where it is. */
 fun parkedOnArrival(state: NavState, nowMs: Long): ParkedCar? {
-    if (!state.arrived || !parksVehicle(state.route.costing)) return null
+    if (state.simulated || !state.arrived || !parksVehicle(state.route.costing)) return null
     val fix = state.fix ?: return null
     return ParkedCar(fix.lngLat.lon, fix.lngLat.lat, nowMs)
 }
 
 /** Ended close to the destination (along the route and as the crow flies): that's where it's parked. */
 fun parkedOnEnd(state: NavState, nowMs: Long): ParkedCar? {
-    if (state.arrived || !parksVehicle(state.route.costing)) return null
+    if (state.simulated || state.arrived || !parksVehicle(state.route.costing)) return null
     val fix = state.fix ?: return null
     val progress = state.progress ?: return null
     if (progress.remainingM >= PARK_ON_END_M) return null

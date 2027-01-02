@@ -31,6 +31,10 @@ const START_SIZE = 18; // .marker.start
 export const desktopQuery = () => window.matchMedia("(min-width: 768px)");
 export const isMobile = () => !desktopQuery().matches;
 
+/** Landscape phones with the turn beside the map and the trip bar opposite it. */
+export const sideBySideNavigation = () =>
+  matchMedia("(max-height: 480px) and (orientation: landscape) and (min-width: 541px)").matches;
+
 function onDesktopChange(changed: () => void) {
   const query = desktopQuery();
   query.addEventListener("change", changed);
@@ -129,6 +133,8 @@ export function mapPadding(extra = 40, trip = false): Required<PaddingOptions> {
     const rowBottom = Math.max(4, safeAreaTop()) + 36; // .legend-folded in mapLegends.css
     top = Math.max(top, Math.min(rowBottom + 40, sheetTop - gap - START_SIZE));
   }
+  if (trip && measureBottom)
+    top = Math.max(top, Math.min(measureBottom + PIN_TOP, sheetTop - gap - START_SIZE));
   // 12 px inset, 42 px button and the pin's 15 px half-width plus a gap.
   const side = trip ? 72 : 60;
   return {
@@ -233,6 +239,14 @@ const sheetListeners = new Set<() => void>();
 const tripListeners = new Set<(edge: "top" | "bottom") => void>();
 let stopObserving: (() => void) | undefined;
 
+// The toolbar can wrap or move below a legend without resizing the sheet.
+let measureBottom = 0;
+export function setMeasureBottom(bottom: number) {
+  if (measureBottom === bottom) return;
+  measureBottom = bottom;
+  for (const listener of sheetListeners) listener();
+}
+
 /** A button may need the top margin even after the satellite note has gone. */
 export function legendMounted(button: HTMLButtonElement | null) {
   if (button) for (const listener of tripListeners) listener("top");
@@ -270,12 +284,11 @@ export function useSheetHeight(onChange: () => void): void {
   }, [onChange]);
 }
 
-/**
- * The sheet went down for a question about a sign (signs/SignChecks.tsx): that must not take the
- * map back to the place or the route. (When it comes up again, for a new place, the map follows.)
- */
-export const questionOpen = () =>
-  document.querySelector(".app:has(.panel.collapsed) .sign-facts") !== null;
+/** When the sheet is down for a street photo or a sign, keep the map there on resize.
+ * A sign also needs this beside a wide sidebar, where the sheet never folds. */
+export const sheetDownForPhotoOrSign = () =>
+  document.querySelector(".app:has(.panel.collapsed) :is(.sign-facts, .street-marker)") !== null ||
+  (!isMobile() && !!document.querySelector(".sign-facts"));
 
 /**
  * Fits the map to the trip again when the sidebar / bottom sheet changes size (the route list
@@ -298,11 +311,35 @@ export function useTripRefit(
     const seen = map.getBounds();
     zoomedIn.current = seen.contains([b[0], b[1]]) && seen.contains([b[2], b[3]]) ? undefined : b;
   }, [map, view, bounds]);
+  // A phone's sheet makes room for the measuring tool. Keep the stretch the user
+  // zoomed or panned to before or during a measurement, including through Done.
+  const movedFromFit = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sheet = useRef<{ height: number; retry: number; padding?: Required<PaddingOptions> }>({
+    height: 0,
+    retry: 0,
+  });
   const onSheetChange = useCallback(() => {
+    if (viewRef.current === "directions" && isMobile()) {
+      // Showing or clearing the tile retry after a pan shouldn't take the user back to the trip.
+      const retry =
+        document.querySelector(".directions-panel .map-failed")?.getBoundingClientRect().height ??
+        0;
+      const height = panelRect()?.height ?? 0;
+      const last = sheet.current;
+      sheet.current = { height, retry, padding: last.padding };
+      // The row may hit the sheet's height limit. Allow for fractional layout pixels too.
+      if (
+        last.padding === undefined &&
+        last.retry !== retry &&
+        Math.abs(height - last.height) < Math.abs(retry - last.retry) + 1
+      )
+        return;
+    }
     clearTimeout(timer.current);
+    if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     timer.current = setTimeout(() => {
-      if (questionOpen()) return;
+      if (sheetDownForPhotoOrSign()) return;
       const kept = zoomedIn.current && zoomedIn.current === bounds.current;
       if (viewRef.current === "directions" && !kept) fit(300);
     }, 150);
@@ -313,12 +350,18 @@ export function useTripRefit(
   // refitting for that alone could change publishers again. A pan cancels either check.
   useLayoutEffect(() => {
     if (!map || view !== "directions") return;
-    let last: Required<PaddingOptions> | undefined;
+    sheet.current = { height: 0, retry: 0 };
     const moved = (e: { type: string; tripPadding?: Required<PaddingOptions> }) => {
-      last = e.tripPadding;
+      const last = e.tripPadding;
+      sheet.current.padding = last;
+      // Resizing the map or clearing its padding also fires movestart, without a move.
+      if (last === undefined && !map.isMoving()) return;
+      movedFromFit.current = last === undefined;
+      if (movedFromFit.current && measureBottom) zoomedIn.current = bounds.current;
     };
     const onOverlay = (edge: "top" | "bottom") => {
-      if (!last || !bounds.current || !isMobile() || questionOpen()) return;
+      const last = sheet.current.padding;
+      if (!last || !bounds.current || !isMobile() || sheetDownForPhotoOrSign()) return;
       if (mapPadding(undefined, true)[edge] > last[edge]) fit(300);
     };
     map.on("movestart", moved);
@@ -352,14 +395,16 @@ function observeSheet() {
       const below = Math.floor(vh - (rect?.bottom ?? 0));
       root.classList.toggle("credits-beside-panel", below < 4 * 16 + 20);
       root.style.setProperty("--below-panel", `${below}px`);
-      // The scale and the aerial photo publishers share the row above the credits.
-      root.style.setProperty("--imagery-h", `${observedImagery?.offsetHeight ?? 0}px`);
     }
-    // Let the map be dragged through the credit unless the list itself needs scrolling.
-    observedImagery?.classList.toggle(
-      "scrollable",
-      observedImagery.scrollHeight > observedImagery.clientHeight,
-    );
+    if (observedImagery) {
+      // The scale on desktop and the legends on phones share room with the imagery note.
+      root.style.setProperty("--imagery-h", `${observedImagery.offsetHeight}px`);
+      // Let the map be dragged through the credit unless the list itself needs scrolling.
+      observedImagery.classList.toggle(
+        "scrollable",
+        observedImagery.scrollHeight > observedImagery.clientHeight,
+      );
+    }
     const attribution = attributionHeight();
     root.style.setProperty("--attrib-h", `${attribution}px`);
     // Room for the map buttons between the search bar (and chips) and the sheet. On a short

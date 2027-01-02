@@ -225,8 +225,9 @@ done
    docker compose $files restart valhalla motis traffic        # $files as in step 1
    ```
 
-2. Once the old version runs, build the offline regions again, with the old scripts (1–3 h). The old places service can't read
-   the new ones: until then, downloads for a route fail, and those of whole regions for apps up to 0.3. On your PC:
+2. Once the old version runs, build the offline regions again, with the old scripts (1–3 h). The old places service
+   cannot serve route corridors. Rebuild all regions together because those scripts need a plain tar
+   to recognise a build. On your PC:
 
    ```bash
    git worktree add ../openwebmap-old <old commit>

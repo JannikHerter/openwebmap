@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatDateTime, formatDuration, formatTime, isElsewhere, sameDay } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
-import { useZoneAt } from "../lib/zone.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { reveal } from "../ui/layout.ts";
@@ -28,14 +27,33 @@ function duration(seconds: Departure["seconds"]) {
 }
 
 /** Reuse the selected drive. Only expanding the comparison asks for the other three. */
-export function DepartureComparison({ route }: { route: Route }) {
+export function DepartureComparison({
+  route,
+  start,
+  end,
+}: {
+  route: Route;
+  start: Clock;
+  end: Clock;
+}) {
   const { waypoints, options } = useAppState();
   const [rows, setRows] = useState<Departure[]>([]);
+  const details = useRef<HTMLDetailsElement>(null);
   const controller = useRef<AbortController | null>(null);
-  const zoneAt = useZoneAt();
   const waitsS = staysS(waypoints.map((w) => w?.visit));
   const stayS = waitsS.reduce((sum, s) => sum + s, 0);
   useEffect(() => () => controller.current?.abort(), []);
+
+  // Later estimates belong to the exact departures we asked for. Once the first is due,
+  // close the comparison. Opening it again asks for a fresh set, never the clock itself.
+  const expired = rows[1] !== undefined && start[0] >= rows[1].at;
+  useLayoutEffect(() => {
+    if (!expired) return;
+    controller.current?.abort();
+    controller.current = null;
+    setRows([]);
+    if (details.current) details.current.open = false;
+  }, [expired]);
 
   const failed = rows.filter((row) => row.seconds === "failed");
   const canRetry = failed.length > 0 && !rows.some((row, i) => i > 0 && row.seconds === undefined);
@@ -50,9 +68,8 @@ export function DepartureComparison({ route }: { route: Route }) {
     if (rows.length) {
       setRows(rows.map((row) => (row.seconds === "failed" ? { at: row.at } : row)));
     } else {
-      const start = route.departAt ?? Date.now();
-      later = [30, 60, 120].map((minutes) => ({ at: start + minutes * 60_000 }));
-      setRows([{ at: start }, ...later]);
+      later = [30, 60, 120].map((minutes) => ({ at: start[0] + minutes * 60_000 }));
+      setRows([{ at: start[0] }, ...later]);
     }
     for (const { at } of later) {
       const seconds = await fetchDepartureDuration(
@@ -71,13 +88,9 @@ export function DepartureComparison({ route }: { route: Route }) {
     controller.current = null;
   }
 
-  // each on the clock of its place: the arrival can be in another zone
-  const start = waypoints[0]?.lngLat;
-  const end = waypoints.at(-1)?.lngLat;
-  const startZone = start && zoneAt(start);
-  const endZone = end && zoneAt(end);
   return (
     <details
+      ref={details}
       className="departure-comparison"
       onToggle={(event) => {
         const panel = event.currentTarget;
@@ -94,9 +107,11 @@ export function DepartureComparison({ route }: { route: Route }) {
         {rows.map(({ at, seconds: estimate }, index) => {
           // A different alternative can share the same departure and later estimates.
           const seconds = index === 0 ? route.timeS : estimate;
-          const departure: Clock = [at, startZone];
+          const departure: Clock = index === 0 ? start : [at, start[1]];
           const shown = [departure];
-          if (typeof seconds === "number") shown.push([at + (seconds + stayS) * 1000, endZone]);
+          if (typeof seconds === "number") {
+            shown.push(index === 0 ? end : [at + (seconds + stayS) * 1000, end[1]]);
+          }
           const time = shown.map((c, i) => clock(c, i ? departure : [Date.now()])).join(" – ");
           const elsewhere = shown.some(([ms, zone]) => zone && isElsewhere(ms, zone));
           return (

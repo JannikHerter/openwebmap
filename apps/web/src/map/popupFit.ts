@@ -1,13 +1,15 @@
 import type { Map as MapLibreMap, PaddingOptions, Popup } from "maplibre-gl";
 import { direction } from "../lib/i18n.ts";
-import { isMobile, mapPadding } from "../ui/layout.ts";
+import { isMobile, mapPadding, sideBySideNavigation } from "../ui/layout.ts";
 
 /** Room a popup keeps from the map's edges, in px. */
 const MARGIN = 8;
 /** MapLibre's popup tip (its 10 px border), between the point and the popup. */
 const TIP = 10;
-/** The least height a popup's `--popup-room` gives it. */
+/** The usual minimum height outside guidance. */
 const MIN_ROOM = 120;
+/** Two lines of a traffic report, their gap and the popup padding. */
+const REPORT_ROOM = 68;
 
 /** A popup's `maxWidth`: `px`, or less on a screen narrower than that (with the margins). */
 export const popupMaxWidth = (px: number) => `min(${px}px, calc(100% - ${2 * MARGIN}px))`;
@@ -25,26 +27,37 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
   let observer: MutationObserver | undefined;
   let resize: ResizeObserver | undefined;
   let padding: PaddingOptions;
-  let home: DOMRect | undefined;
-  let mobile: boolean;
+  let panel: DOMRect | undefined;
+  let sidebar: boolean;
+  let banner: boolean;
   let appliedTop: number | undefined;
   const fit = () => {
     const content = popup.getElement()?.querySelector<HTMLElement>(".maplibregl-popup-content");
     if (!content) return;
     const { x, y } = map.project(popup.getLngLat());
-    // Home takes space above the point unless it's beside the sidebar. Only the edge
-    // facing the map counts: panning past the other edge still leaves the box below Home.
-    const leftEdge =
-      home && !mobile && direction === "ltr" && x > home.right ? home.right : undefined;
-    const rightEdge =
-      home && !mobile && direction === "rtl" && x < home.left ? home.left : undefined;
-    const homeBottom = home && leftEdge === undefined && rightEdge === undefined ? home.bottom : 0;
-    const top = Math.max(padding.top ?? MARGIN, homeBottom + MARGIN);
-    // Back can bring Home over the point itself. Start the box below the panel in that case.
-    const dy = homeBottom && y >= 0 ? Math.max(0, Math.round(top - y - TIP)) : 0;
     const height = map.getContainer().clientHeight;
+    const bottom = height - (padding.bottom ?? MARGIN);
+    const roomAt = (top: number) =>
+      Math.max(Math.min(y - TIP, bottom) - top, bottom - Math.max(y + TIP, top));
+    // When neither side of the point has even two lines between the turn and the
+    // trip controls, use the space alongside the turn. Mark the road at the tap.
+    const side = sidebar ? panel : undefined;
+    const beside = side && (direction === "ltr" ? x > side.right : x < side.left);
+    const across = banner && side && !beside && roomAt(side.bottom + MARGIN) < REPORT_ROOM;
+    const edge = beside || across ? side : undefined;
+    const leftEdge = direction === "ltr" ? edge?.right : undefined;
+    const rightEdge = direction === "rtl" ? edge?.left : undefined;
+    const panelBottom = panel && !edge ? panel.bottom : 0;
+    const top = Math.max(padding.top ?? MARGIN, panelBottom + MARGIN);
+    // Back or a longer instruction can bring the panel over the point itself.
+    let dy = panelBottom && y >= 0 ? Math.max(0, Math.round(top - y - TIP)) : 0;
+    // The gap alongside the turn can be narrower than a full report.
+    const width = (rightEdge ?? map.getContainer().clientWidth) - (leftEdge ?? 0);
+    content.style.maxWidth = banner && edge ? `${width - 2 * MARGIN}px` : "";
     const room = Math.floor(
-      Math.max(MIN_ROOM, y - top - TIP, height - (padding.bottom ?? MARGIN) - y - dy - TIP),
+      banner
+        ? Math.max(REPORT_ROOM, roomAt(top))
+        : Math.max(MIN_ROOM, y - top - TIP, bottom - y - dy - TIP),
     );
     if (content.style.getPropertyValue("--popup-room") !== `${room}px`)
       content.style.setProperty("--popup-room", `${room}px`);
@@ -59,7 +72,17 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
     // where MapLibre put it, without the last shift. Read from the element, not remembered:
     // MapLibre keeps the content element when the popup closes, and the next popup it opens
     // in it still has the shift of the last one until a fit replaces it.
-    const shift = Number.parseFloat(content.style.translate) || 0;
+    const [shiftX, shiftY] = content.style.translate.split(" ");
+    const shift = Number.parseFloat(shiftX ?? "") || 0;
+    // A point can be lower than the controls opposite it. On narrow phones
+    // the report may also have to overlap its own tip to fit two lines.
+    if (banner && y >= 0 && y < height) {
+      const previousY = Number.parseFloat(shiftY ?? "") || 0;
+      dy = Math.round(
+        Math.max(top - box.top + previousY, Math.min(0, bottom - box.bottom + previousY)),
+      );
+    }
+    popup.getElement().toggleAttribute("data-mark-road", !!across || (banner && dy !== 0));
     const left = box.left - shift;
     const right = box.right - shift;
     const start = leftEdge ?? bounds.left;
@@ -69,32 +92,61 @@ export function keepPopupInView(popup: Popup, map: MapLibreMap): void {
   };
   const measure = () => {
     padding = mapPadding(MARGIN);
-    mobile = isMobile();
+    const mobile = isMobile();
+    const turn =
+      popup.getElement().querySelector(".traffic-popup") && document.querySelector(".nav-banner");
+    banner = !!turn;
     // The scrolling body extends past the cards on desktop and intercepts clicks there.
-    home = document
-      .querySelector(mobile ? ".home-panel" : ".home-panel .panel-body")
-      ?.getBoundingClientRect();
-    // On phones and around Home use vertical anchors: fit() takes care of both side
+    panel = (
+      turn ?? document.querySelector(mobile ? ".home-panel" : ".home-panel .panel-body")
+    )?.getBoundingClientRect();
+    sidebar = !mobile || (banner && sideBySideNavigation());
+    if (turn) {
+      // Guidance replaces the search bar. Leave room above the trip controls.
+      const trip = document.querySelector(".nav-footer")?.getBoundingClientRect();
+      const speed = document.querySelector(".nav-speed")?.getBoundingClientRect();
+      padding.top = MARGIN;
+      if (trip)
+        padding.bottom =
+          map.getContainer().clientHeight - Math.min(trip.top, speed?.top ?? trip.top) + MARGIN;
+    }
+    // On phones and around panels use vertical anchors: fit() takes care of both side
     // edges, even when neither of MapLibre's left and right anchors would fit.
-    if (mobile || home) padding.left = padding.right = -map.getContainer().clientWidth;
+    if (mobile || panel) padding.left = padding.right = -map.getContainer().clientWidth;
     appliedTop = undefined;
     fit();
   };
   popup.on("open", () => {
     const container = popup.getElement();
+    const observePanels = () => {
+      // The speed display can arrive with the first GPS fix.
+      const nav = document.querySelector(".navigation");
+      if (nav) observer?.observe(nav, { childList: true });
+      for (const overlay of document.querySelectorAll(
+        ".panel, .nav-banner, .nav-footer, .nav-speed",
+      ))
+        resize?.observe(overlay);
+    };
     // MapLibre moves the popup by its transform (on every map move, on setLngLat), and a
     // report that loads makes it wider
-    observer = new MutationObserver(fit);
+    observer = new MutationObserver((changes) => {
+      if (changes.some((change) => change.type === "childList")) observePanels();
+      fit();
+    });
     observer.observe(container, { attributes: true, attributeFilter: ["style", "class"] });
-    // The weather and traffic on Home can arrive after the popup has opened.
+    // The next turn or a weather update on Home can change the panel height.
     resize = new ResizeObserver((entries) => {
       if (entries.some((entry) => entry.target !== container)) measure();
       else fit();
     });
     resize.observe(container);
     resize.observe(map.getContainer());
-    const panel = document.querySelector(".panel");
-    if (panel) resize.observe(panel);
+    // A report opened in Directions survives Start. Guidance mounts beside the map
+    // after its code loads, possibly after the Directions panel has gone.
+    const app = map.getContainer().parentElement;
+    if (app && container.querySelector(".traffic-popup"))
+      observer.observe(app, { childList: true });
+    observePanels();
     measure();
   });
   popup.on("close", () => {

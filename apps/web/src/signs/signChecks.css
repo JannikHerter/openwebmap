@@ -104,11 +104,38 @@
   margin-top: 8px;
 }
 
-.sign-knows {
+.sign-knows,
+.sign-below label {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.sign-knows,
+.sign-below {
   margin-block: 8px;
+}
+
+.sign-below {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-inline: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sign-below legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.sign-below label {
+  padding-block: 4px;
+}
+
+.sign-below:disabled {
+  color: var(--fg-muted);
 }
 
 .sign-photo time {
@@ -124,13 +151,20 @@
   margin-bottom: 0;
 }
 
+/* Leave room for the sign above the credits or a folded sheet. */
+@media (width >= 768px) {
+  .sign-card:not(.sign-start) {
+    max-height: calc(100dvh - 72px - var(--attrib-h, 34px) - 40px);
+  }
+}
+
 @media (width < 768px) {
   .sign-card {
     /* under the search box and chips */
     top: calc(env(safe-area-inset-top) + 126px);
     inset-inline: 8px;
     width: auto;
-    max-height: calc(100dvh - 200px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - 126px - 74px - var(--sheet-h, 0px));
   }
 
   /* a place's or the directions' sheet lies on it, and the places a search finds need the room */

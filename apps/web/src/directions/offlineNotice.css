@@ -1,0 +1,40 @@
+@media (width < 768px) {
+  .directions-panel > .offline-notice {
+    position: fixed;
+    /* A centring transform can briefly widen the viewport as the sheet opens in RTL. */
+    inset-inline: 0;
+    margin-inline: auto;
+  }
+
+  /* Resizing a folded sheet or a turn preview resets a panned map. Float the
+     notice above them, moving it up only if it would reach the map credits. */
+  .view-directions:not(:has(.map-failed)) .directions-panel > .offline-notice {
+    --notice-limit: 18dvh;
+    inset-block-start: clamp(
+      env(safe-area-inset-top),
+      100dvh -
+      var(--sheet-h) -
+      var(--attrib-h, 34px) -
+      40px -
+      var(--notice-limit),
+      env(safe-area-inset-top) +
+      136px
+    );
+    max-block-size: var(--notice-limit);
+  }
+
+  /* A tall Options sheet can reach the notice, and higher up it would cover a
+     route pin. Give it a row above the header while the sheet is open. */
+  .view-directions:not(:has(.map-failed))
+    .directions-panel:not(.collapsed, :has(> .turn-preview))
+    > .offline-notice {
+    position: static;
+    flex: none;
+    inline-size: 100%;
+    max-inline-size: none;
+    padding-block: 4px;
+    background: var(--bg-muted);
+    border-radius: var(--radius) var(--radius) 0 0;
+    box-shadow: none;
+  }
+}

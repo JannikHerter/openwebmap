@@ -368,6 +368,52 @@ describe("snapAhead", () => {
     const on = snapAhead([at(0), at(1000)], at(300), 100, 50, 90, [200]);
     expect(on?.alongM).toBeCloseTo(300, -1);
   });
+  it("is not beyond a stop still ahead after a gap of kilometres, unless the car drives back", () => {
+    // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+    const road = [at(0), at(12_000), at(12_000, 3), at(0, 3)];
+    const after = (p: LngLat, heading?: number, last = 7000, reached = 0) =>
+      snapAhead(road, p, last, 50, heading, [12_000], undefined, reached, 8)?.alongM ?? 0;
+    // no position for 3 km; GPS puts the car nearer to the way back
+    expect(Math.abs(after(at(10_000, 4)) - 10_000)).toBeLessThan(5);
+    expect(Math.abs(after(at(10_000, 4), 90) - 10_000)).toBeLessThan(5);
+    // it was at the stop meanwhile
+    expect(Math.abs(after(at(10_000, -1), 270) - 14_003)).toBeLessThan(5);
+    // on the way back from the stop it goes on there, though the way out is nearer
+    expect(Math.abs(after(at(6000, -1), undefined, 14_003, 1) - 18_003)).toBeLessThan(5);
+    // turned back before the stop, past where the signal was lost: not beyond the stop
+    expect(after(at(4000, 4), 270)).toBeLessThan(12_000);
+    // the last position was at a stop before that one
+    const both = (p: LngLat, heading?: number) =>
+      snapAhead(road, p, 7000, 50, heading, [7000, 12_000], undefined, 1, 8);
+    expect(Math.abs((both(at(10_000, -1), 270)?.alongM ?? 0) - 14_003)).toBeLessThan(5);
+    // a guess without a direction along the road (a bend), but not where only one part fits
+    expect(both(at(10_000))?.unsure).toBe(true);
+    expect(both(at(10_000), 0)?.unsure).toBe(true);
+    expect(both(at(12_000))?.unsure).toBe(false);
+  });
+  it("does not go back to a street the route used before a stop it has reached", () => {
+    // 3 km east, 500 m north and back west to the stop, then on north
+    const xy = (x: number, y: number): LngLat => [13 + x / 68_457, 52 + y / 111_195];
+    const route = [xy(0, 0), xy(3000, 0), xy(3000, 500), xy(1000, 500), xy(1000, 4000)];
+    const cum = cumulative(route);
+    const [stop, last] = [cum[3] ?? 0, (cum[3] ?? 0) + 200];
+    // a wrong turn after the stop, onto the street of the way there
+    const wrong = (reached: number) =>
+      snapAhead(route, xy(700, 0), last, 50, 90, [stop], cum, reached);
+    // off the route, for a new one to what is still ahead
+    expect(wrong(1)?.distanceM).toBeGreaterThan(50);
+    expect(wrong(1)?.alongM).toBeGreaterThan(stop - 100);
+    // (without a stop in between it is a way back like any other)
+    expect(wrong(0)?.alongM).toBeCloseTo(700, 0);
+    // nor little by little: turned round after it, and back the way it came
+    let snap = snapAhead(route, xy(1000, 520), stop, 50, 0, [stop], cum, 1);
+    for (let x = 1020; x <= 1200; x += 20)
+      snap = snapAhead(route, xy(x, 500), snap?.alongM, 50, 90, [stop], cum, 1);
+    expect(snap?.distanceM).toBeCloseTo(200, 0);
+    // (at the stop, but on the way on from it: what comes next isn't the stop)
+    expect(snap?.index).toBe(3);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
   });

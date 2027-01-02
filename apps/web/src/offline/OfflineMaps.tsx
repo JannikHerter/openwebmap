@@ -14,15 +14,14 @@ import {
   subscribeNetwork,
   wifiOnlyKey,
 } from "./downloads.ts";
+import { deleteArea, planArea, renameArea } from "./manageAreas.ts";
 import {
+  AREA_ASSET_BYTES,
   type AreaPlan,
+  AVERAGE_TILE_BYTES,
   areasKey,
   type Bbox,
-  deleteArea,
-  estimateBytes,
   type OfflineArea,
-  planArea,
-  renameArea,
   unfinishedKey,
 } from "./offline.ts";
 import {
@@ -41,6 +40,10 @@ function formatBytes(bytes: number): string {
     new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(n);
   if (bytes < 1024 * 1024) return `${number(Math.max(1, Math.round(bytes / 1024)), 0)} KB`;
   return `${number(bytes / (1024 * 1024), bytes < 100 * 1024 * 1024 ? 1 : 0)} MB`;
+}
+
+function formatAreaSize(tileBytes: number): string {
+  return `~${formatBytes(tileBytes + AREA_ASSET_BYTES)}`;
 }
 
 function widthOf(bbox: Bbox): number {
@@ -118,7 +121,9 @@ export function OfflineMaps() {
   return (
     <fieldset className="settings-group offline-maps">
       <legend>{t("offlineMaps")}</legend>
-      <p className="dialog-note">{t("offlineHint")}</p>
+      <p className="dialog-note">
+        {t("offlineHint")} {t("offlineStorage")}
+      </p>
       <label className="settings-option">
         <input
           type="checkbox"
@@ -175,7 +180,7 @@ export function OfflineMaps() {
           <Icon name="download" size={16} />
           <span>
             {t("offlineSaveView")}
-            {view ? ` (~${formatBytes(estimateBytes(view.plan))})` : ""}
+            {view ? ` (${formatAreaSize(view.plan.tiles * AVERAGE_TILE_BYTES)})` : ""}
           </span>
         </button>
       )}
@@ -191,9 +196,7 @@ export function OfflineMaps() {
             <>
               {unfinished.name ? <bdi>{unfinished.name}. </bdi> : null}
               {t("offlineMissing", {
-                size: formatBytes(
-                  estimateBytes({ ...unfinished, tiles: unfinished.tiles - unfinished.done }),
-                ),
+                size: formatBytes((unfinished.tiles - unfinished.done) * AVERAGE_TILE_BYTES),
               })}{" "}
             </>
           )}
@@ -216,7 +219,7 @@ export function OfflineMaps() {
                     <bdi>{area.name}</bdi>
                   </span>
                   <span className="result-address">
-                    {formatDistance(widthOf(area.bbox))} · {formatBytes(area.bytes)}
+                    {formatDistance(widthOf(area.bbox))} · {formatAreaSize(area.bytes)}
                   </span>
                 </span>
                 <Icon name="chevron-right" size={18} />

@@ -61,10 +61,30 @@ data class MapLayers(
         }
 }
 
-/** OSM `level` values ("0", "-1;0", "1") → the single levels, lowest first. */
-fun levelsOf(values: List<String>): List<String> {
-    val all = LinkedHashSet<String>()
-    for (v in values) for (part in v.split(';')) if (part.isNotBlank()) all += part.trim()
+// Simple Indoor Tagging: -2-1 spans four floors, -2--1 only two. Keep names and
+// implausible ranges literal. Bound expansion even for a malformed tag in a tile.
+private val LEVEL_RANGE = Regex("""(-?\d{1,3}(?:\.\d+)?)-(-?\d{1,3}(?:\.\d+)?)""")
+
+private fun expandLevel(part: String): List<String> {
+    val (start, end) = LEVEL_RANGE.matchEntire(part)?.destructured ?: return listOf(part)
+    val from = start.toDouble()
+    val to = end.toDouble()
+    if (from >= to || to - from > 250) return listOf(part)
+    // Include explicit landings, without guessing a spacing for intermediate ones.
+    return buildList {
+        add(start)
+        var i = kotlin.math.floor(from).toInt() + 1
+        while (i < to) add((i++).toString())
+        add(end)
+    }
+}
+
+fun levelParts(value: String) = value.split(';').flatMap { expandLevel(it.trim()) }
+
+/** The single levels in view, lowest first. */
+fun levelsOf(values: Collection<String>): List<String> {
+    val all = values.flatMapTo(LinkedHashSet(), ::levelParts)
+    all.remove("")
     return all.sortedWith { a, b ->
         val x = a.toDoubleOrNull() ?: Double.NaN
         val y = b.toDoubleOrNull() ?: Double.NaN
@@ -75,8 +95,8 @@ fun levelsOf(values: List<String>): List<String> {
 }
 
 /**
- * The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). Levels that
- * aren't a number ("-3-2", "UG") only when there is no other.
+ * The ground floor, or the one nearest it (-1 under a street, 1 over an arcade). Named
+ * levels ("UG") only when there is no other.
  */
 fun nearestGround(levels: List<String>): String? =
     levels.filter { it.toDoubleOrNull()?.isFinite() == true }.minByOrNull { abs(it.toDouble()) } ?: levels.firstOrNull()
@@ -85,7 +105,7 @@ fun nearestGround(levels: List<String>): String? =
 fun shownLevel(levels: List<String>, chosen: String): String? = if (chosen in levels) chosen else nearestGround(levels)
 
 /** Whether an OSM `level` value ("0", "-1;0") includes `level`. */
-fun isOnLevel(value: String, level: String): Boolean = value.split(';').any { it.trim() == level }
+fun isOnLevel(value: String, level: String): Boolean = level in levelParts(value)
 
 /** Polygons, each its rings, each ring its points (GeoJSON's MultiPolygon coordinates). */
 typealias Polygons = List<List<List<LngLat>>>
@@ -102,6 +122,13 @@ fun farFrom(polygons: Polygons, at: LngLat): Boolean {
 private fun expr(vararg parts: JsonElement) = JsonArray(parts.toList())
 
 private fun text(value: String) = JsonPrimitive(value)
+
+/** Match the original tags in the tile. The same floor can occur in several lists and ranges. */
+fun onLevel(level: String, values: Set<String>): JsonArray {
+    val tags = values.filter { it != level && isOnLevel(it, level) }.sorted()
+    val property = expr(text("to-string"), expr(text("get"), text("level")))
+    return expr(text("in"), property, expr(text("literal"), JsonArray((listOf(level) + tags).map(::text))))
+}
 
 /**
  * Per name, `within` the rooms of that name: POIs of that name in one of them. (A `within`
@@ -140,4 +167,43 @@ fun otherFloorPois(features: List<IndoorFeature>, shown: String): JsonArray? {
     if (elsewhere.isEmpty()) return null
     val hidden = inRooms(elsewhere)
     return if (here.isEmpty()) hidden else expr(text("all"), hidden, expr(text("!"), inRooms(here)))
+}
+
+// Expression.raw rounds numeric literals to Float, and Native's to-string narrows
+// integers to Int. Split in the expression (Double arithmetic) before stringifying.
+private const val ID_PART = 1_000_000_000
+
+/** Prefer the directory's exact OSM object to a room of the same name (web: indoor.ts). */
+fun directoryPois(places: List<Place>, shown: String, extra: Boolean, rooms: JsonArray?): JsonArray? {
+    val floor = shown.toDoubleOrNull() ?: return rooms
+    val hidden = linkedMapOf<Long, Boolean>()
+    for (place in places) {
+        val osm = place.osmId ?: continue
+        val level = place.tags["level"] ?: continue
+        val levels = levelsOf(listOf(level)).map { it.toDoubleOrNull() }
+        if (levels.isEmpty() || null in levels) continue
+        // Protomaps FeatureId.create uses the high bits. scripts/data/extra-pois.ts uses the last digit.
+        val type = when (place.osmType) {
+            "node" -> 1L
+            "way" -> 2L
+            "relation" -> 3L
+            else -> continue
+        }
+        val id = if (extra) osm * 10 + type else (type shl 44) + osm
+        // Several categories of the same object: keep it if any row includes this floor.
+        hidden[id] = hidden[id] != false && floor !in levels
+    }
+    if (hidden.isEmpty()) return rooms
+    return buildJsonArray {
+        add("match")
+        val idValue = expr(text("number"), expr(text("id")), JsonPrimitive(0))
+        val high = expr(text("floor"), expr(text("/"), idValue, JsonPrimitive(ID_PART)))
+        val low = expr(text("%"), idValue, JsonPrimitive(ID_PART))
+        add(expr(text("concat"), high, text(":"), low))
+        for ((id, hide) in hidden) {
+            add("${id / ID_PART}:${id % ID_PART}")
+            add(hide)
+        }
+        add(rooms ?: JsonPrimitive(false))
+    }
 }

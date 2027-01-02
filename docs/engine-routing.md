@@ -24,6 +24,7 @@ Roads that a usual car (1.6 m high, 1.9 m wide, 2.7 m long, 0.8 t) doesn't fit t
 1. Snap both ends. A list by map cell says which blocks a route from there needs, so they are loaded together. Within 5 m of a junction, or where the nearest point is one,
    the route can begin or end on each of its roads, as with Valhalla. The answer says for each end how far away it is, and if a nearer road doesn't count, how far that one is and why:
    `"to": {"away": 812, "missed": {"away": 9, "why": "closed"}}`. `island`: no road leads there. If at least 50 junctions are cut off like that, trips among them work.
+   An end with no usable road within 9.6 km has no route. Valhalla looks further and doesn't say so.
 2. Search around both ends up to the hierarchy, then climb it from both sides. The hierarchy ends above cells of at most 512 states, about 170 junctions (`--cell`). Smaller cells mean
    less searching around the ends and larger files. All states of a road are in the hierarchy or none of them: the search around the destination runs backwards and needs that. A short trip stops early: it reads the search blocks up to the lowest one above both ends and three
    more. Every way over the blocks left out has to go up into them and come down again. If the cheapest way up plus the cheapest way down costs more than the best way

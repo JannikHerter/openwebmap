@@ -4,9 +4,10 @@
  * measures the same on every machine. Reads a production build (`vite build`).
  *
  * Bytes are Brotli at the build's own quality (vite.config.ts `precompress`): what the
- * gateway sends.
+ * gateway sends, but for the hashes in file names (`fixedHashes`).
  */
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { BASEMAP_SOURCE, buildStyle, type StyleOptions } from "../src/map/style.ts";
@@ -17,15 +18,44 @@ export type Metrics = Record<string, number>;
 const TEXT = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
 
 /**
- * What the gateway sends for one file of the build: its Brotli copy (written by the build for
- * text files of 1 kB or more), the file compressed the same way, or the file itself.
+ * Gives the names of the build's files (`main-fZe_qIwK.js`) in a text a hash made from the name
+ * alone. The real ones change with nearly every build, and the page, which lists all files,
+ * compresses to up to 300 bytes more or less with others: a budget would fail by chance. That
+ * list is sorted again: its order depends on the hashes too (`a-X.css` and `a-Y.js`).
  */
-function sentBytes(dist: string, file: string, cache: Map<string, number>): number {
+function fixedHashes(dist: string): (text: string) => string {
+  const names = new Map<string, string>();
+  for (const file of readdirSync(join(dist, "assets"))) {
+    const [, name, ext] = /^(.+)-[\w-]{8}(\.(?:js|css))$/.exec(file) ?? [];
+    if (!name) continue;
+    const hash = createHash("sha256").update(`${name}${ext}`).digest("base64url").slice(0, 8);
+    names.set(file, `${name}-${hash}${ext}`);
+  }
+  return (text) =>
+    text
+      .replace(/[\w.-]+\.(?:js|css)\b/g, (file) => names.get(file) ?? file)
+      .replace(/\["\/assets\/[^\]]*\]/g, (list) => JSON.stringify(JSON.parse(list).sort()));
+}
+
+/**
+ * What the gateway sends for one file of the build: its Brotli copy (written by the build for
+ * text files of 1 kB or more), the file compressed the same way, or the file itself. A file
+ * that names others is compressed again with `fixedHashes`.
+ */
+function sentBytes(
+  dist: string,
+  file: string,
+  cache: Map<string, number>,
+  fix: (text: string) => string,
+): number {
   let size = cache.get(file);
   if (size === undefined) {
-    size = existsSync(join(dist, `${file}.br`))
-      ? statSync(join(dist, `${file}.br`)).size
-      : compressed(readFileSync(join(dist, file)), file);
+    const raw = readFileSync(join(dist, file));
+    const text = TEXT.test(file) ? raw.toString() : "";
+    const fixed = fix(text);
+    if (fixed !== text) size = compressed(Buffer.from(fixed), file);
+    else if (existsSync(join(dist, `${file}.br`))) size = statSync(join(dist, `${file}.br`)).size;
+    else size = compressed(raw, file);
     cache.set(file, size);
   }
   return size;
@@ -85,15 +115,18 @@ export function appFiles(dist: string): string[] {
 
 export function webMetrics(dist: string): Metrics {
   const cache = new Map<string, number>();
-  const sum = (files: string[]) => files.reduce((n, f) => n + sentBytes(dist, f, cache), 0);
+  const fix = fixedHashes(dist);
+  const sum = (files: string[]) => files.reduce((n, f) => n + sentBytes(dist, f, cache, fix), 0);
   const initial = pageFiles(dist, "index.html");
   return {
-    "web.initial.page": sentBytes(dist, "index.html", cache),
+    "web.initial.page": sentBytes(dist, "index.html", cache, fix),
     "web.initial.js": sum(initial.filter((f) => !f.endsWith(".css"))),
     "web.initial.css": sum(initial.filter((f) => f.endsWith(".css"))),
     "web.initial.files": initial.length,
     "web.app.total": sum(appFiles(dist)),
-    "web.core": sum(appFiles(dist).filter((f) => f.endsWith(".wasm"))),
+    "web.core": sum(appFiles(dist).filter((f) => /\/core-[^/]*\.wasm$/.test(f))),
+    "web.plan": sum(appFiles(dist).filter((f) => /\/plan-[^/]*\.wasm$/.test(f))),
+    "web.nav": sum(appFiles(dist).filter((f) => /\/nav-[^/]*\.wasm$/.test(f))),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }

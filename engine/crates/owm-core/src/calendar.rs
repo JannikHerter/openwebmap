@@ -7,7 +7,7 @@ pub type Day = i32;
 pub const DAY: i32 = 24 * 60;
 
 /// Howard Hinnant's days_from_civil. `month` 1..=12; a `day` past the month's end runs on.
-pub fn day_of(year: i32, month: i32, day: i32) -> Day {
+pub const fn day_of(year: i32, month: i32, day: i32) -> Day {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let of_era = y.rem_euclid(400);

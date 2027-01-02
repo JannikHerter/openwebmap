@@ -44,6 +44,7 @@ import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.MAX_STAY_MIN
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.text.AppStrings
@@ -79,10 +80,10 @@ internal fun List<StopTime>?.stayedS(): Int = this?.let(::waits)?.sum() ?: 0
 /** "10:25" on the clock there, with the day when it isn't the one of `day`. */
 private fun clock(context: Context, at: Long, zone: ZoneId, day: Long) = clockSpan(context, at, zone, now = day)
 
-/** When a route arrives, with the day when a stay moves it to another one. */
-internal fun arrivalClock(context: Context, times: List<StopTime>?, otherwise: Long, zone: ZoneId): String {
-    val arrival = times?.lastOrNull()?.arrive ?: otherwise
-    return if (times.stayedS() == 0) localClock(context, arrival, zone) else clock(context, arrival, zone, times!!.first().leave)
+/** The arrival alone, relative to the day at the start of the trip. */
+internal fun arrivalClock(context: Context, route: Route, times: List<StopTime>?, departure: Long): String {
+    val arrival = times?.lastOrNull()?.arrive ?: departure + (route.timeS * 1000).toLong()
+    return clockSpan(context, arrival, route.endZone, now = times?.firstOrNull()?.leave ?: departure, nowZone = route.startZone)
 }
 
 /**
@@ -94,8 +95,9 @@ internal fun StopTimes(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val to = ui.to ?: return
     val context = LocalContext.current
     val visits = ui.visits(prefs)
-    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs) else null
-    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
+    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR }
+        ?: if (ui.routeLoad == RouteLoad.READY) vm.currentMinute() else vm.now()
+    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs, day) else null
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("stopTimes")) {
         (ui.via + to).forEachIndexed { i, place ->

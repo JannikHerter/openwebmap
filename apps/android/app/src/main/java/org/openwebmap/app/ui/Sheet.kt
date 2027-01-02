@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -91,8 +92,8 @@ private const val MID_GROWS_TO = 0.78f
 /** The content shown of a folded sheet: its title and first row. */
 private val PEEK_HEIGHT = 92.dp
 
-/** With a footer (directions: the route and "Start"), a folded sheet shows the title row (48 dp, its back button) and the footer. */
-private val PEEK_HEIGHT_WITH_FOOTER = 48.dp
+/** With a footer, keep the title row (its back button) too when there is room. */
+private val TITLE_HEIGHT = 48.dp
 
 /** The grip at its top. */
 private val HANDLE_HEIGHT = 28.dp
@@ -142,16 +143,26 @@ fun BottomSheet(
         val inset = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
         // (no footer: none of its last height kept, as when directions switch to public transport)
         val footerDp = if (footer != null) with(density) { footerPx.toDp() } else 0.dp
-        val peek = if (footer != null) PEEK_HEIGHT_WITH_FOOTER else PEEK_HEIGHT
-        val room = (windowHeight - topInset - HANDLE_HEIGHT - inset - footerDp).coerceAtLeast(peek)
+        // Leave at least a third for the map when folded, for the directions list when open.
+        // On a short phone fold the title away too. The footer scrolls its details above Start.
+        val available = (windowHeight - topInset - HANDLE_HEIGHT - inset).coerceAtLeast(0.dp)
+        val reserve = available / 3
+        val room = (available - footerDp).coerceAtLeast(0.dp)
+        val firstRow = if (footer != null) TITLE_HEIGHT else PEEK_HEIGHT
+        val peek = if (footer != null && room < reserve + firstRow) 0.dp else firstRow
         // the footer counts towards the sheet's heights: at "half" the whole sheet is half the screen,
         // or more for what the panel says must show (never more than 3/4 of its greatest height)
         val essential = minOf(with(density) { essentialPx.toDp() }, highest * MID_GROWS_TO - footerDp)
-        val middle = maxOf(half - footerDp, essential)
+        val middle = maxOf(half - footerDp, essential, firstRow)
+        // The keyboard can leave less than a row. Keep the drag stops ordered even
+        // when the measured content rounds up to the next pixel.
+        val full = minOf(highest - footerDp, room).coerceAtLeast(0.dp)
         SheetBody(
-            collapsed, onCollapsed, minOf(highest - footerDp, room), minOf(middle, room).coerceAtLeast(peek), peek,
+            collapsed, onCollapsed, full, minOf(middle, full), minOf(peek, full),
             panelKey, opensFull, onRestingHeight,
-            footer = footer?.let { f -> { Box(Modifier.onSizeChanged { footerPx = it.height }) { f() } } },
+            footer = footer?.let { f ->
+                { Box(Modifier.heightIn(max = available - reserve).onSizeChanged { footerPx = it.height }) { f() } }
+            },
             footerPx = if (footer != null) footerPx else 0,
             content = { CompositionLocalProvider(LocalSheetEssential provides setEssential) { content() } },
         )
@@ -256,7 +267,7 @@ private fun SheetBody(
         }
     }
     // the content grew or shrank (results arrived, another panel), or the footer: to the same stop of it
-    LaunchedEffect(contentPx, midPx, fullPx, footerPx) {
+    LaunchedEffect(contentPx, peekPx, midPx, fullPx, chromePx) {
         if (!dragging) moveTo(anchor(stop))
     }
 
@@ -312,7 +323,6 @@ private fun SheetBody(
     val collapseLabel = stringResource(R.string.collapsePanel)
     Surface(
         Modifier.fillMaxWidth().testTag("panel")
-            .nestedScroll(nested)
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -354,6 +364,8 @@ private fun SheetBody(
             Box(
                 // Measure the pinned footer first, even as it grows or the window shrinks.
                 Modifier.fillMaxWidth().weight(1f, fill = false)
+                    // Scrolling a warning in the footer should leave the map in view.
+                    .nestedScroll(nested)
                     .clipToBounds()
                     .layout { measurable, constraints ->
                         val h = heightPx.roundToInt().coerceIn(0, constraints.maxHeight)

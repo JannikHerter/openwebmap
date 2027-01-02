@@ -1,5 +1,6 @@
 package org.openwebmap.app.core.engine
 
+import org.openwebmap.app.core.geo.LngLat
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -30,6 +31,27 @@ internal class Library {
             missing = true
             null
         }
+    }
+}
+
+/**
+ * Something that stays in the shared logic between questions (`keep` in engine/crates/owm-ffi/src/kept.rs:
+ * a trip being driven). For one thread at a time.
+ */
+class KeptCore private constructor(private var handle: Int) {
+    /** Null after a mistake in it that is caught there: it is gone then, open another. */
+    fun ask(request: Writer): Reader? = library.use { Native.ask(handle, request.bytes()) }?.let(::Reader)
+
+    fun close() {
+        Native.drop(handle)
+        // (another may get the number)
+        handle = 0
+    }
+
+    companion object {
+        /** Null for a request it can't read, and where the library can't be loaded. */
+        fun open(kind: String, request: Writer): KeptCore? =
+            library.use { Native.keep(kind.encodeToByteArray(), request.bytes()) }?.takeIf { it != 0 }?.let(::KeptCore)
     }
 }
 
@@ -70,6 +92,16 @@ class Writer {
         with(bytes.size).put(bytes)
     }
 
+    fun point(p: LngLat) {
+        f64(p.lon)
+        f64(p.lat)
+    }
+
+    fun <T> list(items: List<T>, write: (T) -> Unit) {
+        i32(items.size)
+        items.forEach(write)
+    }
+
     fun bytes(): ByteArray = buffer.array().copyOf(buffer.position())
 }
 
@@ -80,6 +112,10 @@ class Reader(bytes: ByteArray) {
     fun u8(): Int = buffer.get().toInt() and 0xff
 
     fun i32(): Int = buffer.getInt()
+
+    fun f64(): Double = buffer.getDouble()
+
+    fun text(): String = ByteArray(i32()).also { buffer.get(it) }.decodeToString()
 
     fun <T> list(read: () -> T): List<T> = List(i32()) { read() }
 }

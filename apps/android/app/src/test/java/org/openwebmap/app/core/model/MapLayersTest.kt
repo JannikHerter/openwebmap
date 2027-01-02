@@ -16,6 +16,24 @@ class MapLayersTest {
     }
 
     @Test
+    fun `expands signed ranges in lists and keeps only explicit fractional levels`() {
+        assertEquals(listOf("-2", "-1", "0", "1"), levelsOf(listOf("-2-1", "0")))
+        assertEquals(listOf("-2", "-1"), levelsOf(listOf("-2--1")))
+        assertEquals(listOf("-1", "0", "0.5", "1", "2", "3"), levelsOf(listOf("-1;0;0.5;1-3")))
+        assertEquals(listOf("-1", "-0.5", "0", "1", "1.5"), levelsOf(listOf("-1--0.5; -0.5-1.5")))
+        for (tag in listOf("B-1", "3-1", "0-999", "0-9999999999")) assertEquals(listOf(tag), levelsOf(listOf(tag)))
+    }
+
+    @Test
+    fun `filters the original tile tags for the selected floor`() {
+        val tags = setOf("-2-1", "-2--1", "-1;0;0.5;1-8", "10", "0")
+        assertJson("""["in",["to-string",["get","level"]],["literal",["0","-1;0;0.5;1-8","-2-1"]]]""", onLevel("0", tags))
+        assertTrue(isOnLevel("-2--1", "-1"))
+        assertFalse(isOnLevel("-2-1", "0.5"))
+        assertTrue(isOnLevel("-1;0;0.5;1-8", "7"))
+    }
+
+    @Test
     fun `shows the chosen level if it is here, else the one nearest the ground`() {
         assertEquals("2", shownLevel(listOf("0", "1", "2"), "2"))
         assertEquals("0", shownLevel(listOf("-1", "0", "1"), "5"))
@@ -29,8 +47,7 @@ class MapLayersTest {
         assertEquals("-1", nearestGround(listOf("-3", "-2", "-1")))
         assertEquals("1", nearestGround(listOf("-2", "1", "2")))
         assertNull(nearestGround(emptyList()))
-        // OSM has ranges and names too: a number first
-        assertEquals("0", nearestGround(listOf("-3-2", "0", "1")))
+        assertEquals("0", nearestGround(listOf("UG", "0", "1")))
         assertEquals("UG", nearestGround(listOf("UG")))
     }
 
@@ -69,6 +86,7 @@ class MapLayersTest {
             otherFloorPois(listOf(room("Café", "-1"), room("Café", "0", 2.0)), "0"),
         )
         assertNull(otherFloorPois(listOf(room("Store", "-1;0")), "0"))
+        assertNull(otherFloorPois(listOf(room("Store", "-2-1")), "0"))
         // two rooms of a name: in either
         assertJson(
             """["match",["get","name"],"Café",["any",${within(0.0)},${within(2.0)}],false]""",
@@ -81,6 +99,27 @@ class MapLayersTest {
         assertNull(otherFloorPois(listOf(room("Pandora", "")), "0"))
         // a station's area has the name of the stops above it
         assertNull(otherFloorPois(listOf(room("Hauptbahnhof", "-2", indoor = "area")), "0"))
+    }
+
+    @Test
+    fun `the whole directory distinguishes adjacent IDs of the same name on different floors`() {
+        val bar = Place("bar", "Café", LngLat(16.376, 48.186), osmType = "node", osmId = 11833268403, tags = mapOf("level" to "0;1"))
+        val other = bar.copy(osmId = 11833268404, tags = mapOf("level" to "-2"))
+        val unknown = bar.copy(osmId = 11833268405, tags = emptyMap())
+        val places = listOf(bar, bar.copy(category = "shop=bookmaker"), other, unknown)
+        val id = """["number",["id"],0]"""
+        val key = """["concat",["floor",["/",$id,1000000000]],":",["%",$id,1000000000]]"""
+        val rooms = otherFloorPois(listOf(room("Café", "1")), "-2")
+        assertJson(
+            """["match",$key,"17604:19312819",true,"17604:19312820",false,$rooms]""",
+            directoryPois(places, "-2", false, rooms),
+        )
+        for (level in listOf("0", "1")) {
+            assertJson(
+                """["match",$key,"118:332684031",false,"118:332684041",true,false]""",
+                directoryPois(places, level, true, null),
+            )
+        }
     }
 
     @Test

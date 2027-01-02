@@ -92,49 +92,55 @@ const breakdowns = new WeakMap<
   { requested: number; hikeDifficulty?: number; data: RoadBreakdown }
 >();
 
-/**
- * Surface (bike/walk) and way types of the selected route; on a hike also the hardest path
- * and the distance per SAC grade.
- */
-export function RoadBreakdownChart({
-  route,
-  hikeDifficulty,
-  onHeights,
-}: {
-  route: Route;
-  /** Set on a hike: its SAC limit. */
-  hikeDifficulty?: number;
-  /** Told the heights along the route once they are known, or none when they won't be. */
-  onHeights?: (shape: Route["shape"], heights: Height[]) => void;
-}) {
-  const [data, setData] = useState<RoadBreakdown | undefined>();
-  const { id, shape, costing, maneuvers, lengthM } = route;
+/** One trace for the charts, the warning beside Start and the electric car's heights. */
+export function useRoadBreakdown(
+  route: Route | undefined,
+  hikeDifficulty: number | undefined,
+  onHeights: (shape: Route["shape"], heights: Height[]) => void,
+) {
+  const [traced, setTraced] = useState<{ shape: Route["shape"]; data: RoadBreakdown }>();
+  const { id, shape, costing, maneuvers, lengthM = 0 } = route ?? {};
   useEffect(() => {
+    if (!shape || !costing || !maneuvers) return;
     const remember = id !== "track" && !isMotorised(costing);
     const requested = Date.now();
     const last = remember && breakdowns.get(shape);
     if (last && last.hikeDifficulty === hikeDifficulty && recentRoute(last.requested, requested)) {
-      setData(last.data);
+      setTraced({ shape, data: last.data });
       return;
     }
-    setData(undefined);
+    setTraced(undefined);
     const controller = new AbortController();
     fetchRoadBreakdown({ shape, costing, maneuvers }, controller.signal, hikeDifficulty)
       .then((data) => {
         if (controller.signal.aborted) return;
-        onHeights?.(shape, data?.heights ?? []);
+        onHeights(shape, data?.heights ?? []);
         if (remember && data) {
           const tracedM = data.roads.reduce((sum, part) => sum + part.meters, 0);
           if (coversRoute(lengthM, tracedM))
             breakdowns.set(shape, { requested, hikeDifficulty, data });
         }
-        setData(data);
+        if (data) setTraced({ shape, data });
       })
       .catch(() => {
-        if (!controller.signal.aborted) onHeights?.(shape, []);
+        if (!controller.signal.aborted) onHeights(shape, []);
       });
     return () => controller.abort();
   }, [id, shape, costing, maneuvers, lengthM, hikeDifficulty, onHeights]);
+  // An alternative must never inherit the previous ride's warning, even for one render.
+  return traced && traced.shape === shape ? traced.data : undefined;
+}
+
+/** Way types, surfaces, and hiking grades on hikes and rides with mountain paths. */
+export function RoadBreakdownChart({
+  route,
+  data,
+  showDifficulty,
+}: {
+  route: Route;
+  data: RoadBreakdown | undefined;
+  showDifficulty: boolean;
+}) {
   useRouteSignals(route, data?.signals);
   if (!data) return null;
   const motorised = isMotorised(route.costing);
@@ -153,14 +159,12 @@ export function RoadBreakdownChart({
         labels={route.costing === "pedestrian" ? { ...LABELS, cycleway: "roadFootway" } : LABELS}
       />
       {!motorised ? <SegmentedBar title={t("surface")} parts={data.surface} /> : null}
-      {hikeDifficulty !== undefined ? (
-        <Difficulty hardest={data.hardestSac} parts={data.difficulty} />
-      ) : null}
+      {showDifficulty ? <Difficulty hardest={data.hardestSac} parts={data.difficulty} /> : null}
     </div>
   );
 }
 
-/** A hike's hardest path and its distance per SAC grade. */
+/** The hardest path and the distance per SAC grade. */
 function Difficulty({ hardest, parts }: { hardest: number; parts: Breakdown }) {
   return (
     <>

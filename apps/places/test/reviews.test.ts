@@ -12,6 +12,7 @@ import {
 } from "../src/reviews.ts";
 import { createApp } from "../src/server.ts";
 import { standInMangrove } from "./mangrove-stand-in.ts";
+import { mediaDeps } from "./media.ts";
 
 const review = (sub: string, extra: Record<string, unknown> = {}) => ({
   payload: { sub, rating: 80, opinion: "Good", iat: 1_795_533_971, ...extra },
@@ -161,9 +162,7 @@ describe("selectReviews", () => {
 
 describe("GET /v1/reviews", () => {
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {} as never,
     fetchJson: async () => ({ reviews: [review("geo:50.9413,6.9583?q=x")] }),
   });
@@ -271,9 +270,7 @@ describe("editing and deleting a review", () => {
     const mirror = mirrored ? new Mirror("test", mangrove.get) : undefined;
     await mirror?.refresh();
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: { forget: async (src: string) => void forgotten.push(src) } as never,
       fetchJson: mangrove.get,
       reviewWrites: { limiter: new NoteLimiter(100, 100), fetch: mangrove.submit },
@@ -411,9 +408,7 @@ describe("POST /v1/reviews", () => {
       return new Response("true", { status: 200 });
     }) as typeof fetch;
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewWrites: { limiter: new NoteLimiter(1, 10), fetch: fakeFetch },
     });
@@ -574,9 +569,7 @@ describe("ReviewMirror", () => {
     }));
     await mirror.refresh();
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewMirror: mirror,
     });
@@ -718,9 +711,7 @@ describe("ReviewMirror", () => {
     await mirror.refresh();
     let searches = 0;
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       fetchJson: async () => {
         searches++;
@@ -755,9 +746,7 @@ describe("ReviewMirror", () => {
   it("gives lists no answer while the copy isn't loaded (not one they'd keep as none)", async () => {
     const { ReviewMirror } = await import("../src/reviews.ts");
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       reviewMirror: new ReviewMirror("test", async () => ({ reviews: [] })),
     });

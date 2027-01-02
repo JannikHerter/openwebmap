@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """The Android app's offline region files as recipes ("virtual files", ADR 0018): which byte
 ranges of the main archives, and which few bytes of their own, make up each file. The gateway
-serves them assembled (apps/offline), byte for byte what build-offline.sh used to write:
+serves them assembled (apps/places), byte for byte what build-offline.sh used to write:
 
   <id>.<build>.routing.tar.gz   the region's tiles of data/valhalla/valhalla_tiles.tar: gzip members
                                 of each tile, packed once per graph into a shared store, not once
                                 per region
-  <id>.<build>.routing.tar      the same unpacked, as Python's tarfile writes it (apps up to 0.3):
-                                the server unpacks the store's members while it sends them
   <id>.<build>.pmtiles          the region's tiles of data/tiles/basemap.pmtiles up to MAP_MAXZOOM,
                                 as `pmtiles extract --bbox` cuts them (header and directories
                                 here, the tiles' bytes from there)
@@ -18,10 +16,8 @@ A recipe is `<file>.virtual`: one line of JSON, then the bytes of its own (heade
    "size": <bytes>, "mtimeMs": <ms>}, …], "parts": [s, offset, length, s, offset, length, …]}
 
 Each part is `length` bytes from `offset` of source `s` (-1: the recipe's own bytes after the
-JSON line, -2: zeros). In format 2 a source can say `"gzip": true`: a part of it is the first
-`length` bytes that the gzip members from `offset` on unpack to. A source that no longer has its
-size and time is another file: the server refuses the recipe instead of sending other bytes under
-the build's name.
+JSON line, -2: zeros). The server refuses the recipe if a source's size or time has changed,
+so it never sends different bytes under the same build name.
 
 The sources are in `<out>/.sources`, named after the size and time of the main archive: a hard
 link to each map (the monthly update renames new archives into place, the links keep the old ones
@@ -32,8 +28,8 @@ names.
 
   offline-virtual.py source <file> <out>/.sources <kind>      → the source's path (a map: linked)
   offline-virtual.py store <graph> <source>                    → <source>.packed + .packed.idx
-  offline-virtual.py routing <graph or source> <bbox> <recipe> → the region's .routing.tar
-  offline-virtual.py packed <source> <routing recipe> <recipe> → its .routing.tar.gz
+  offline-virtual.py routing <graph> <bbox> <recipe>            → temporary tar for OFFLINE_FILES=1
+  offline-virtual.py packed <source> <bbox> <recipe>            → .routing.tar.gz and its unpacked size
   offline-virtual.py map <pmtiles> <bbox> <maxzoom> <recipe>   → the region's .pmtiles
   offline-virtual.py pois <pmtiles> <bbox> <maxzoom> <recipe>  → extra POIs, if any in this area
   offline-virtual.py check-search <file> <id> <bbox>           → check a new search database
@@ -65,7 +61,6 @@ from contextlib import closing, contextmanager
 from itertools import groupby
 from pathlib import Path
 
-FORMATS = (1, 2)
 OWN, ZEROS = -1, -2
 # gzip members of the packed routing tiles: at most this much of the tar each (pack-routing.py's
 # size: the app resumes a cut-off download at the end of the last whole member)
@@ -79,10 +74,8 @@ LEVEL = 6
 class Recipe:
     def __init__(self):
         self.sources, self.parts, self.own, self.size = [], [], bytearray(), 0
-        # what else the recipe says (the server reads only the keys above)
-        self.extra = {}
 
-    def source(self, path, recipe_path, packed=False):
+    def source(self, path, recipe_path):
         real = os.path.realpath(path)
         for i, s in enumerate(self.sources):
             if s["_real"] == real:
@@ -93,7 +86,6 @@ class Recipe:
                 "path": os.path.relpath(path, os.path.dirname(os.path.abspath(recipe_path))),
                 "size": st.st_size,
                 "mtimeMs": st.st_mtime_ns // 1_000_000,
-                **({"gzip": True} if packed else {}),
                 "_real": real,
             }
         )
@@ -102,15 +94,13 @@ class Recipe:
     def add(self, s, offset, length):
         if length < 0 or offset < 0:
             raise ValueError("negative byte range in offline recipe")
-        packed = s >= 0 and self.sources[s].get("gzip")
-        # (of a packed source only the start is known here: its length is that of the unpacked bytes)
-        if s >= 0 and (offset if packed else offset + length) > self.sources[s]["size"]:
+        if s >= 0 and offset + length > self.sources[s]["size"]:
             raise ValueError(f"{self.sources[s]['path']} ends before {offset + length}")
         if length == 0:
             return
         last = self.parts[-1] if self.parts else None
         # (one part for what continues the last one)
-        if last and last[0] == s and not packed and (s == ZEROS or last[1] + last[2] == offset):
+        if last and last[0] == s and (s == ZEROS or last[1] + last[2] == offset):
             last[2] += length
         else:
             self.parts.append([s, offset if s != ZEROS else 0, length])
@@ -127,12 +117,10 @@ class Recipe:
 
     def save(self, path):
         head = {
-            # (a service from before packed sources must refuse the recipe, not send packed bytes)
-            "format": 2 if any(s.get("gzip") for s in self.sources) else 1,
+            "format": 1,
             "size": self.size,
             "sources": [{k: v for k, v in s.items() if not k.startswith("_")} for s in self.sources],
             "parts": [v for p in self.parts for v in p],
-            **self.extra,
         }
         tmp = path + ".part"
         with open(tmp, "wb") as f:
@@ -145,7 +133,7 @@ def load(path):
     with open(path, "rb") as f:
         head = json.loads(f.readline())
         own = f.read()
-    if head.get("format") not in FORMATS:
+    if head.get("format") != 1:
         raise ValueError(f"{path}: not a recipe of a known format")
     return head, own
 
@@ -179,8 +167,6 @@ def write(path, out):
                 src = files[s]
                 src.seek(off)
                 left = n
-                if head["sources"][s].get("gzip"):
-                    src = gzip.GzipFile(fileobj=src)
                 while left:
                     chunk = src.read(min(left, 8 << 20))
                     if not chunk:
@@ -319,11 +305,8 @@ def tar_members(tar):
 
 
 def routing(tar, bbox, out):
-    """The region's .routing.tar: of the packed store, or (OFFLINE_FILES=1) of the graph itself."""
+    """Temporary tar of the region cut from the graph for OFFLINE_FILES=1."""
     bbox = [float(v) for v in bbox.split(",")]
-    if os.path.exists(tar + ".packed.idx"):
-        routing_of_store(tar, bbox, out)
-        return
     members = tar_members(tar)
     r = Recipe()
     s = r.source(tar, out)
@@ -338,8 +321,6 @@ def routing(tar, bbox, out):
         pad = bytes(-m.size % tarfile.BLOCKSIZE)
         tiles.append(rel)
     count = len(tiles)
-    # the tiles in their order, for the packed file
-    r.extra["tiles"] = tiles
     if not any(t.startswith("2/") and members[t].size for t in tiles):
         sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
     r.literal(pad)
@@ -352,24 +333,6 @@ def tar_end(size):
     """What TarFile.close writes after `size` bytes: two empty blocks, then up to a whole record."""
     end = size + 2 * tarfile.BLOCKSIZE
     return bytes(2 * tarfile.BLOCKSIZE) + bytes(-end % tarfile.RECORDSIZE)
-
-
-def routing_of_store(tar, bbox, out):
-    with open(tar + ".packed.idx", encoding="utf-8") as f:
-        idx = json.load(f)["tiles"]
-    r = Recipe()
-    s = r.source(tar + ".packed", out, packed=True)
-    tiles = [rel for rel in wanted_tiles(bbox) if rel in idx]
-    # (a tile's members unpack to its header and at least one block of padded bytes)
-    if not any(t.startswith("2/") and idx[t][2] > tarfile.BLOCKSIZE for t in tiles):
-        sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
-    for rel in tiles:
-        at, _length, raw = idx[rel]
-        r.add(s, at, raw)
-    r.extra["tiles"] = tiles
-    r.literal(tar_end(r.size))
-    r.save(out)
-    print(f"    {len(tiles)} routing tiles, {r.size} bytes")
 
 
 DROP = 64 << 20  # how much of the written file may be in memory
@@ -490,31 +453,26 @@ def store(tar, out):
     print(f"    packed {len(idx)} tiles: {raw} → {at} bytes ({at / max(1, raw):.0%})")
 
 
-def packed(tar, routing_recipe, out):
-    """The region's .routing.tar.gz: its tiles' members from the store, in the tar's order, then
-    the tar's end packed here. Unpacks to the bytes of the region's .routing.tar."""
+def packed(tar, bbox, out):
+    """Select the region's gzip members in tar order and report the size on the phone."""
     with open(tar + ".packed.idx", encoding="utf-8") as f:
-        idx = json.load(f)
-    head, _own = load(routing_recipe)
+        idx = json.load(f)["tiles"]
+    tiles = [rel for rel in wanted_tiles([float(v) for v in bbox.split(",")]) if rel in idx]
+    if not any(t.startswith("2/") and idx[t][2] > tarfile.BLOCKSIZE for t in tiles):
+        sys.exit(f"no local routing tiles for {bbox}: is the region inside the routing graph?")
     r = Recipe()
     s = r.source(tar + ".packed", out)
     unpacked = 0
-    # the region's tiles in the tar's order
-    for name in head["tiles"]:
-        at, length, raw = idx["tiles"][name]
+    for name in tiles:
+        at, length, raw = idx[name]
         r.add(s, at, length)
         unpacked += raw
-    # what follows the last tile: the padding of the last one is in its member, the rest (the
-    # two empty blocks and the record's padding) here
-    rest = head["size"] - unpacked
-    tail = bytearray()
-    for start in range(0, rest, MEMBER):
-        c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
-        tail += c.compress(bytes(min(MEMBER, rest - start))) + c.flush()
-    r.add(OWN, len(r.own), len(tail))
-    r.own += tail
+    # Each tile already includes its padding. Append the tar's empty blocks and record padding.
+    end = tar_end(unpacked)
+    c = zlib.compressobj(LEVEL, zlib.DEFLATED, 31)
+    r.literal(c.compress(end) + c.flush())
     r.save(out)
-    print(f"    packed {head['size']} → {r.size} bytes ({r.size / head['size']:.0%})")
+    print(unpacked + len(end))
 
 
 # ---- the map ---------------------------------------------------------------------------------

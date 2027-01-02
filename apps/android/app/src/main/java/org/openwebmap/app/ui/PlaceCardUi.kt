@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -20,9 +21,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +40,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.RetainedEffect
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,9 +58,9 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.NOTE_MAX
 import org.openwebmap.app.core.api.NOTE_MIN
@@ -284,12 +288,13 @@ private fun reviewMeta(r: PlaceReview, locale: Locale): String {
 @Composable
 fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse?, done: Int?, server: String) {
     val locale = LocalConfiguration.current.locales[0]
+    // A pending post closes these same forms even if Android recreated the activity meanwhile.
     // null: not writing; 0: writing; 1–5: started by tapping that many stars
-    var writing by rememberSaveable(place.id) { mutableStateOf<Int?>(null) }
-    // the review of this phone in the form instead (a ReviewEdit as JSON: it survives turning the phone)
-    var editing by rememberSaveable(place.id) { mutableStateOf<String?>(null) }
-    val edit = remember(editing) { editing?.let { Json.decodeFromString<ReviewEdit>(it) } }
-    val ownKeys by produceState(emptySet<String>(), data) { value = vm.ownReviewKeys().kids }
+    var writing by retain(place.id) { mutableStateOf<Int?>(null) }
+    var editing by retain(place.id) { mutableStateOf<ReviewEdit?>(null) }
+    val edit = editing
+    // Keep an edit in the first three while the phone's keys load again.
+    val ownKeys by produceState(setOfNotNull(edit?.review?.kid), data) { value = vm.ownReviewKeys().kids }
     fun closeForms() {
         writing = null
         editing = null
@@ -367,7 +372,7 @@ fun PlaceReviewsSection(vm: AppViewModel, place: Place, data: ReviewsResponse?, 
                             true
                         }
                     } else if (id != null && kid != null && kid in ownKeys) {
-                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = Json.encodeToString(it) }) { closeForms() }
+                        OwnReviewActions(vm, place, OwnReview(id, kid), onEdit = { editing = it }) { closeForms() }
                     }
                 }
             }
@@ -413,16 +418,19 @@ private fun ReviewForm(
     publish: suspend (ReviewChange) -> Boolean,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val scope = rememberCoroutineScope()
-    var stars by rememberSaveable(about) { mutableStateOf(original?.rating?.let(::filledStars) ?: initialStars) }
-    var opinion by rememberSaveable(about) { mutableStateOf(original?.opinion.orEmpty()) }
+    // Keep the original request and its result through a configuration change. Leaving the
+    // form for good (including Cancel) still cancels it.
+    val scope = retain(about) { MainScope() }
+    RetainedEffect(scope) { onRetire { scope.cancel() } }
+    var stars by retain(about) { mutableStateOf(original?.rating?.let(::filledStars) ?: initialStars) }
+    var opinion by retain(about) { mutableStateOf(original?.opinion.orEmpty()) }
     // the name last used, for a new review; an edit keeps the one the review has
-    var nickname by rememberSaveable(about) { mutableStateOf(original?.nickname ?: lastNickname) }
+    var nickname by retain(about) { mutableStateOf(original?.nickname ?: lastNickname) }
     // (a review written with another app may have longer ones)
     val maxOpinion = maxOf(MAX_OPINION, original?.opinion.orEmpty().length)
     val maxNickname = maxOf(MAX_NICKNAME, original?.nickname.orEmpty().length)
     // idle, sending, failed, empty
-    var state by rememberSaveable(about) { mutableStateOf("idle") }
+    var state by retain(about) { mutableStateOf("idle") }
     Column(Modifier.padding(top = 8.dp).testTag("reviewForm")) {
         Text(stringResource(R.string.reviewRating), style = MaterialTheme.typography.labelLarge)
         Row {
@@ -483,8 +491,9 @@ private fun ReviewForm(
                         state = "empty"
                         return@Button
                     }
+                    val change = ReviewChange(stars, opinion, nickname)
                     state = "sending"
-                    scope.launch { if (!publish(ReviewChange(stars, opinion, nickname))) state = "failed" }
+                    scope.launch { if (!publish(change)) state = "failed" }
                 },
                 enabled = state != "sending",
                 modifier = Modifier.testTag("reviewPublish"),
@@ -645,73 +654,83 @@ fun ReportDialog(
     val length = text.trim().length
     val valid = if (menuFor != null) parseMenuLink(text) != null else length >= NOTE_MIN
     LaunchedEffect(text) { if (result !is NoteResult.Sent) result = null }
-    AlertDialog(
+    ReportDialogLayout(
         onDismissRequest = onClose,
-        title = { Text(stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem)) },
-        text = {
-            Column {
-                name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                when (val r = result) {
-                    is NoteResult.Sent -> {
-                        Text(stringResource(R.string.reportSent), Modifier.padding(top = 8.dp).testTag("reportSent"))
-                        Text(
-                            stringResource(R.string.reportView),
-                            Modifier.padding(top = 8.dp).clickable(role = Role.Button) { openPage(context, r.url) },
-                            color = MaterialTheme.colorScheme.primary,
+        title = stringResource(if (menuFor != null) R.string.menuAddTitle else R.string.reportProblem),
+        modifier = Modifier.testTag("reportDialog"),
+        body = { short ->
+            name?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            when (val r = result) {
+                is NoteResult.Sent -> {
+                    Text(stringResource(R.string.reportSent), Modifier.padding(top = 8.dp).testTag("reportSent"))
+                    Text(
+                        stringResource(R.string.reportView),
+                        Modifier.padding(top = 8.dp).clickable(role = Role.Button) { openPage(context, r.url) },
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                else -> {
+                    Text(
+                        stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
+                        Modifier.padding(top = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    val field = remember { BringIntoViewRequester() }
+                    var focused by remember { mutableStateOf(false) }
+                    val input = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText")
+                        .bringIntoViewRequester(field).onFocusChanged { focused = it.isFocused }
+                    // When the keyboard moves the heading into the scroll area it pushes the field down.
+                    LaunchedEffect(short, focused) { if (short && focused) field.bringIntoView() }
+                    if (menuFor != null) {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it },
+                            label = { Text(stringResource(R.string.menuLink)) },
+                            supportingText = { Text(stringResource(R.string.menuAddLabel)) },
+                            placeholder = { Text("https://") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                            modifier = input,
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = { text = it.take(NOTE_MAX) },
+                            label = { Text(stringResource(R.string.reportWhat)) },
+                            placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
+                            minLines = 2,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                            modifier = input,
                         )
                     }
-                    else -> {
-                        if (menuFor != null) {
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { text = it },
-                                label = { Text(stringResource(R.string.menuAddLabel)) },
-                                placeholder = { Text("https://") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
-                            )
-                        } else {
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { text = it.take(NOTE_MAX) },
-                                label = { Text(stringResource(R.string.reportWhat)) },
-                                placeholder = { Text(stringResource(R.string.reportPlaceholder)) },
-                                minLines = 4,
-                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("reportText"),
-                            )
-                        }
+                    if (length > 0 && !valid) {
                         Text(
-                            stringResource(if (menuFor != null) R.string.menuAddHint else R.string.reportHint),
-                            Modifier.padding(top = 6.dp),
+                            stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (length > 0 && !valid) {
-                            Text(
-                                stringResource(if (menuFor != null) R.string.menuAddInvalid else R.string.reportTooShort),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (r != null) {
-                            Text(
-                                stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
-                                Modifier.padding(top = 4.dp).testTag("reportError"),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
+                    }
+                    if (r != null) {
+                        val failed = remember { BringIntoViewRequester() }
+                        Text(
+                            stringResource(if (r is NoteResult.TooMany) R.string.reportTooMany else R.string.reportFailed),
+                            Modifier.padding(top = 4.dp).bringIntoViewRequester(failed).testTag("reportError"),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        LaunchedEffect(r) { failed.bringIntoView() }
                     }
                 }
             }
         },
-        confirmButton = {
+        buttons = {
             if (result is NoteResult.Sent) {
                 Button(onClick = onClose) { Text(stringResource(R.string.close)) }
             } else {
+                TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) }
                 val menuNote = stringResource(R.string.menuNote)
                 Button(
                     onClick = {
+                        result = null
                         sending = true
                         scope.launch {
                             result = if (menuFor != null) vm.reportMenu(menuFor, text, menuNote) else vm.reportProblem(at, name, text, overture)
@@ -723,7 +742,5 @@ fun ReportDialog(
                 ) { Text(stringResource(if (sending) R.string.reportSending else R.string.reportSend)) }
             }
         },
-        dismissButton = { if (result !is NoteResult.Sent) TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
-        modifier = Modifier.testTag("reportDialog"),
     )
 }

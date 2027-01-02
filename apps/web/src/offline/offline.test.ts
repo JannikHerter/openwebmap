@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type Bbox, countTiles, planArea, rangeKey, tileRange } from "./offline.ts";
+import { planArea } from "./manageAreas.ts";
+import { type Bbox, countTiles, rangeKey, tileRange } from "./offline.ts";
 
 const koeln: Bbox = [6.9, 50.9, 7.0, 50.97];
 

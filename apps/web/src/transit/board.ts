@@ -8,9 +8,11 @@ import {
   getJson,
   latLon,
   MODES_OF,
+  type MotisItinerary,
   type MotisStopTimesResponse,
   type NoTimetable,
   parseDepartures,
+  stopOf,
   type VehicleKind,
 } from "./motis.ts";
 
@@ -71,6 +73,52 @@ async function fetchStopTimes(
   const res = await getJson<MotisStopTimesResponse>(`${BASE}/v6/stoptimes?${params}`, signal);
   const rows = parseDepartures(res, arrivals);
   return { rows, asked: n, wider: false, noTimetable: res.noTimetable };
+}
+
+// As on Android, MOTIS gives each event its own source. A prediction can be on time
+// and a trip with live updates can still have calls with only the timetable.
+function callTime(schedule?: string, time?: string, reason?: string) {
+  const scheduled = Date.parse(schedule ?? "");
+  const updated = Date.parse(time ?? "");
+  const estimated =
+    reason === "PREDICTED" ||
+    reason === "PROPAGATED" ||
+    (reason === "INCONSISTENT_RT" && updated !== scheduled);
+  return {
+    scheduled: Number.isFinite(scheduled) ? scheduled : undefined,
+    actual: reason === "OBSERVED" && Number.isFinite(updated) ? updated : undefined,
+    estimated: estimated && Number.isFinite(updated) ? updated : undefined,
+  };
+}
+
+export function parseTripStops(trip: MotisItinerary, departure: Departure) {
+  const [leg] = trip.legs;
+  if (!leg || trip.legs.length !== 1 || !departure.stationId) return null;
+  // A through train comes back under its first trip id even when asked for a later one.
+  // The station (platforms can change) and scheduled time identify the visit on a loop.
+  const places = [leg.from, ...(leg.intermediateStops ?? []), leg.to];
+  const matches = places.filter(
+    (p) =>
+      (p.parentId || p.stopId) === departure.stationId &&
+      Date.parse((departure.arrival ? p.scheduledArrival : p.scheduledDeparture) ?? "") ===
+        departure.scheduled,
+  );
+  if (matches.length !== 1 || !matches[0]) return null;
+  return {
+    boarding: places.indexOf(matches[0]),
+    calls: places.map((p) => ({
+      ...stopOf(p),
+      cancelled: !!(leg.cancelled || p.cancelled),
+      arrival: callTime(p.scheduledArrival, p.arrival, p.arrivalTimestampReason),
+      departure: callTime(p.scheduledDeparture, p.departure, p.departureTimestampReason),
+    })),
+  };
+}
+
+export async function fetchTripStops(departure: Departure, signal: AbortSignal) {
+  const params = new URLSearchParams({ tripId: departure.tripId, language });
+  const trip = await getJson<MotisItinerary>(`${BASE}/v6/trip?${params}`, signal);
+  return parseTripStops(trip, departure);
 }
 
 export interface BoardAnswer {

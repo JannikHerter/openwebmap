@@ -10,7 +10,7 @@ import type {
   StreetViewpointsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
+import { clientKey, type RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -34,16 +34,13 @@ import {
   WORLDCOVER,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
-import { defaultLimits, type RateLimiter } from "./limits.ts";
-import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
-import type { OfflineFiles } from "./offline-files.ts";
-
-export { clientKey, isPrivateAddress };
-
+import { defaultLimits } from "./limits.ts";
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { OccupancyStore } from "./occupancy/store.ts";
+import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
+import type { OfflineFiles } from "./offline-files.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
@@ -213,14 +210,15 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of [
+  const writePaths = [
     "/v1/notes",
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/live",
     "/v1/live/*",
     "/v1/fuel/complaints",
-  ])
+  ];
+  for (const path of writePaths)
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -232,14 +230,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of [
-    "/v1/notes",
-    "/v1/reviews",
-    "/v1/reviews/summary",
-    "/v1/live",
-    "/v1/live/*",
-    "/v1/fuel/complaints",
-  ])
+  for (const path of writePaths)
     app.use(
       path,
       bodyLimit({
@@ -317,7 +308,9 @@ export function createApp(
         c.req.header("x-forwarded-host") ?? c.req.header("host"),
       );
     if (!origin) return c.text("Not found", 404);
-    const address = await deps.previews.address(link, previewLang(c.req.header("accept-language")));
+    const address = link.approximate
+      ? undefined
+      : await deps.previews.address(link, previewLang(c.req.header("accept-language")));
     const html = previewPage({
       link,
       address,
@@ -482,13 +475,8 @@ export function createApp(
     return c.json(media);
   });
 
-  /**
-   * The publishers a client can credit (`?sources=ndw,chargy,…`). Without the parameter only
-   * those clients built before BFE knew: an older Android build would credit a Swiss site
-   * as "Source: bfe" instead of the author, title and link BFE's terms ask for.
-   */
-  const chargingSources = (q: string | undefined) =>
-    new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
+  /** Only send data from publishers the client says it can credit. */
+  const chargingSources = (q: string | undefined) => new Set(q?.split(","));
 
   /**
    * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH and LI: BFE, …) in a
@@ -662,9 +650,7 @@ export function createApp(
   /**
    * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux; elsewhere MeteoAlarm) at points:
    * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
-   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
-   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
-   * it gets DWD's and KNMI's.
+   * names the publishers it can credit (`&sources=dwd,knmi,…`).
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -678,7 +664,7 @@ export function createApp(
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
     if (!deps.warnings) return c.json({ warnings: [], coverage: points.map(() => "none") });
-    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
+    const credited = c.req.query("sources")?.split(",") ?? [];
     const res = deps.warnings.at(points, Date.now(), credited);
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
@@ -936,7 +922,7 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    // the other products only for clients that credit them (older ones show DWD alone)
+    // Each overlay requires credit for its publishers.
     const sources = new Set((c.req.query("sources") ?? "").split(","));
     const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar

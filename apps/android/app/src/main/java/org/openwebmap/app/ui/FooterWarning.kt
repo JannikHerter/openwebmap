@@ -1,6 +1,6 @@
 package org.openwebmap.app.ui
 
-/** What the directions footer's one line says, beside Start (most pressing first). */
+/** Which warning appears beside Start in the directions footer (most pressing first). */
 internal enum class FooterKind {
     /** Part of the route is closed to cars at this time (the route is the one outside it). */
     TIME_RESTRICTED,
@@ -10,6 +10,9 @@ internal enum class FooterKind {
 
     /** Steps or an escalator on a step-free walk. */
     STEPS,
+
+    /** A bike route includes a path graded for mountain or alpine hiking. */
+    MOUNTAIN_PATH,
 
     /** Planned closures the router couldn't go around. */
     PLANNED_IMPOSSIBLE,
@@ -26,8 +29,17 @@ internal enum class FooterKind {
     /** An electric car's range: charging stops are suggested (not yet part of the trip). */
     EV_SUGGESTED,
 
+    /** This drive was calculated before all live closures were available. */
+    TRAFFIC_INCOMPLETE,
+
+    /** The phone routed a drive without live traffic while the app was online. */
+    ON_PHONE,
+
     /** A national border on the way. */
     BORDER,
+
+    /** A motorway despite the preference to avoid them. */
+    MOTORWAY,
 
     /** Traffic reports near the route (planned works for a trip planned ahead). */
     REPORTS,
@@ -50,6 +62,7 @@ internal enum class FooterKind {
 internal fun pickFooterWarning(
     timeRestricted: Boolean,
     passesClosure: Boolean,
+    trafficIncomplete: Boolean,
     stepsOnStepFree: Boolean,
     plannedImpossible: Boolean,
     closure: Boolean,
@@ -59,16 +72,23 @@ internal fun pickFooterWarning(
     zone: Boolean,
     crossesBorder: Boolean,
     wheelchairWalk: Boolean,
+    motorway: Boolean,
+    localDrive: Boolean,
+    mountainPath: Boolean,
 ): FooterKind? = when {
     timeRestricted -> FooterKind.TIME_RESTRICTED
     passesClosure -> FooterKind.PASSES_CLOSURE
     stepsOnStepFree -> FooterKind.STEPS
+    mountainPath -> FooterKind.MOUNTAIN_PATH
     plannedImpossible -> FooterKind.PLANNED_IMPOSSIBLE
     closure -> FooterKind.CLOSURE
     wheelchairWalk -> FooterKind.WHEELCHAIR_UNCHECKED
     evLoad == Load.DONE && evStops == null -> FooterKind.EV_NO_CHARGER
     evLoad == Load.DONE && evStops != null && evStops > 0 -> FooterKind.EV_SUGGESTED
+    trafficIncomplete -> FooterKind.TRAFFIC_INCOMPLETE
+    localDrive -> FooterKind.ON_PHONE
     crossesBorder -> FooterKind.BORDER
+    motorway -> FooterKind.MOTORWAY
     reports > 0 -> FooterKind.REPORTS
     evLoad == Load.LOADING -> FooterKind.EV_CHECKING
     evLoad == Load.ERROR -> FooterKind.EV_UNAVAILABLE

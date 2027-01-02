@@ -3,8 +3,7 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::ops::RangeInclusive;
-use std::panic::resume_unwind;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 
 use crate::apply::Delta;
 use crate::base::Base;
@@ -17,11 +16,15 @@ use crate::kv::Section;
 use crate::places::reach;
 use crate::schema::Context;
 use crate::store::Store;
+use crate::threads;
 use crate::tile::{TileId, render};
 
 /// Of the tiles and what they are drawn from (`Far`). A program that stores something else there, or draws something
 /// differently, has another one: it can't go on with these tiles.
 pub const FORMAT: u32 = 4;
+
+/// How often to say how far it is.
+const SAYS: Duration = Duration::from_secs(600);
 
 /// How often a Wikidata item is looked up on Wikipedia. Not loaded yet: every place counts the same.
 fn no_ranks(_: u64) -> u64 {
@@ -116,7 +119,8 @@ fn draw(
     };
     let corner = |t: &TileId| Cell::new(MAX_ZOOM, t.x << (MAX_ZOOM - t.z), t.y << (MAX_ZOOM - t.z));
     order.sort_by_key(|t| (t.z.min(far::NEAR), above(t).number(), corner(t), t.z));
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = threads::count();
+    let (all, mut said) = (order.len(), Instant::now());
     let mut places = order.chunk_by(|a, b| above(a) == above(b)).peekable();
     while places.peek().is_some() {
         // shares of neighbours, so that two threads rarely read the same
@@ -126,34 +130,27 @@ fn draw(
             some.push(place);
         }
         let shares: Vec<_> = some.chunks(some.len().div_ceil(threads * 4)).collect();
-        let next = AtomicUsize::new(0);
-        let work = || -> io::Result<Vec<(u64, Vec<u8>)>> {
+        let done = threads::share(shares.len(), |next| {
             let mut reader = Reader::new(store, context());
             reader.base = base;
             let mut done = Vec::new();
-            while let Some(share) = shares.get(next.fetch_add(1, Relaxed)) {
-                for tile in share.iter().copied().flatten() {
+            while let Some(share) = next() {
+                for tile in shares[share].iter().copied().flatten() {
                     done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
                 }
             }
             Ok(done)
-        };
-        let done: Vec<_> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (1..threads.min(shares.len())).map(|_| scope.spawn(work)).collect();
-            let mut done = vec![work()];
-            // a panic goes on here
-            done.extend(workers.into_iter().map(|w| w.join().unwrap_or_else(|e| resume_unwind(e))));
-            done
-        });
-        for part in done {
-            for (number, data) in part? {
-                let key = (Section::Tiles, number);
-                drawn.tiles += 1;
-                drawn.changed += (store.kv.get(key)?.as_deref().unwrap_or(&[]) != data) as usize;
-                store.kv.put(key, data)?;
-            }
+        })?;
+        for (number, data) in done.into_iter().flatten() {
+            drawn.tiles += 1;
+            drawn.changed += usize::from(store.kv.put((Section::Tiles, number), data)?);
         }
         store.kv.relieve(memory)?;
+        // a continent takes hours
+        if said.elapsed() > SAYS {
+            said = Instant::now();
+            println!("{} of {all} tiles", drawn.tiles);
+        }
     }
     Ok(drawn)
 }

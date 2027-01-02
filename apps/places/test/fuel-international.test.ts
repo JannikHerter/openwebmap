@@ -4,6 +4,7 @@ import { FUEL_FEEDS, type FuelFeed } from "../src/fuel/feeds.ts";
 import { PackedStations } from "../src/fuel/packed.ts";
 import { FuelStore } from "../src/fuel/store.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 // Hand-written in the four station feeds' formats. All times are instants.
 const now = Date.parse("2026-07-12T10:00:00Z");
@@ -83,9 +84,7 @@ it("only sends pounds to clients that understand currencies and credits, and exp
   await store.refreshFeeds(() => {});
   const app = createApp({
     images: {} as never,
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     fuel: store,
   } as never);
   const ask = async (query: string) =>

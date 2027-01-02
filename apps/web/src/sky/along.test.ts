@@ -15,6 +15,7 @@ const sky: SkyTable = {
   trees: kinds([1, 2]),
   bounds: [5, 50, 10, 53],
   credit: "",
+  credits: [],
 };
 /** ~690 m to the east. */
 const x = (part: number) => 7.62 + 0.01 * part;

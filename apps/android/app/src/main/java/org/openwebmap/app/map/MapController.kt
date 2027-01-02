@@ -72,8 +72,6 @@ import org.openwebmap.app.core.contours.CONTOUR_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_TILES_MIN_ZOOM
 import org.openwebmap.app.core.api.STREET_DOTS_MIN_ZOOM
 import org.openwebmap.app.core.api.StreetPicture
-import kotlinx.serialization.builtins.serializer
-import kotlinx.serialization.json.Json
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.api.AirStation
 import org.openwebmap.app.core.model.AIR_COLORS
@@ -85,8 +83,10 @@ import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.IndoorFeature
 import org.openwebmap.app.core.model.Polygons
 import org.openwebmap.app.core.model.WARNING_COLORS
+import org.openwebmap.app.core.model.directoryPois
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
+import org.openwebmap.app.core.model.onLevel
 import org.openwebmap.app.core.model.otherFloorPois
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.layers.PropertyFactory.rasterFadeDuration
@@ -424,7 +424,7 @@ internal fun NavState.rideView(takenMs: Long, missedTurn: MissedTurn, northUp: B
     return RideView(
         if (snap == null && fix != null) fix.lngLat else at,
         course?.takeIf { snap == null } ?: progress?.bearingDeg ?: fix?.bearingDeg, northUp,
-        camera.zoom, camera.tilt, snap, takenMs, speed, course,
+        camera.zoom, camera.tilt, snap, takenMs, speed, course, tunnelRide.takeIf { snap != null },
     )
 }
 
@@ -797,17 +797,20 @@ class MapController(
     // ---- indoor maps (web: IndoorLevels) ----------------------------------------------------
 
     private var indoorLevel: String? = null
+    private var indoorFilter = ""
     /** Several floors in view, a picker up: off the ground floor the map underneath recedes. */
     private var indoorPicking = false
-    /** The basemap POIs of shops on other floors (core `otherFloorPois`), as JSON; "" for none. */
-    private var indoorHidden = ""
+    /** POIs on other floors, by layer (the two sources encode OSM IDs differently). */
+    private var indoorHidden = emptyMap<String, String>()
     /** The POI layers' filters as the style came (the public transport map's included). */
     private var poisFilters: Map<String, Expression?> = emptyMap()
     /** The POI layers' filters are ours now (the style's own until there is something to hide). */
     private var poisFiltered = false
     /** Named rooms of the tiles loaded since a building came into view, by name, level, shape. */
     private val seenRooms = LinkedHashMap<String, IndoorFeature>()
-    private var rooms = emptyList<IndoorFeature>()
+    /** All loaded level tags for drawing during a pan, and nearby named rooms for POIs. */
+    class IndoorTiles(val tags: Set<String> = emptySet(), val rooms: List<IndoorFeature> = emptyList())
+    private var loadedIndoor = IndoorTiles()
 
     /**
      * The levels of the indoor maps drawn in `free` (the map no panel covers, in pixels),
@@ -818,7 +821,7 @@ class MapController(
         if (free.isEmpty || map.cameraPosition.zoom < INDOOR_MIN_ZOOM || style?.getLayer(INDOOR_HIT_LAYER) == null) return emptyList()
         // the tiles stop at z15, about a kilometre across: the floors are those drawn in view,
         // not under the panels (the hit layer has all of them)
-        return levelsOf(map.queryRenderedFeatures(free, INDOOR_HIT_LAYER).map { levelText(it.getProperty("level")) })
+        return levelsOf(map.queryRenderedFeatures(free, INDOOR_HIT_LAYER).mapTo(mutableSetOf()) { levelText(it.getProperty("level")) })
     }
 
     /**
@@ -827,11 +830,15 @@ class MapController(
      * basemap's tiles again. Those more than a couple of kilometres away go (the filter would
      * carry every building passed at this zoom).
      */
-    fun indoorRooms(): List<IndoorFeature> {
-        val source = style?.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return rooms
+    fun indoorTiles(): IndoorTiles {
+        val source = style?.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return loadedIndoor
+        val tags = mutableSetOf<String>()
         val at = center
         var changed = seenRooms.values.removeAll { farFrom(it.polygons, at) }
-        for (f in source.querySourceFeatures(arrayOf("indoor"), Expression.eq(get("indoor"), literal("room")))) {
+        for (f in source.querySourceFeatures(arrayOf("indoor"), null)) {
+            val level = levelText(f.getProperty("level"))
+            tags.add(level)
+            if (f.getStringProperty("indoor") != "room") continue
             val name = (f.getProperty("name") as? com.google.gson.JsonPrimitive)?.takeIf { it.isString }?.asString
             val geometry = f.geometry()
             if (name.isNullOrEmpty() || geometry == null) continue
@@ -841,7 +848,6 @@ class MapController(
                 else -> null
             } ?: continue
             val corner = outer.firstOrNull() ?: continue
-            val level = levelText(f.getProperty("level"))
             // a room's part in a tile, by its first corner and size: known ones aren't converted
             // again each poll
             val key = "$name|$level|${corner.longitude()},${corner.latitude()}|${outer.size}"
@@ -851,14 +857,16 @@ class MapController(
             seenRooms[key] = IndoorFeature(level, "room", name, polygons)
             changed = true
         }
-        if (changed) rooms = seenRooms.values.toList()
-        return rooms
+        if (changed || tags != loadedIndoor.tags) {
+            loadedIndoor = IndoorTiles(tags, if (changed) seenRooms.values.toList() else loadedIndoor.rooms)
+        }
+        return loadedIndoor
     }
 
     /** Zoomed out or the layer off: the rooms gathered go. */
-    fun forgetIndoorRooms() {
+    fun forgetIndoorTiles() {
         seenRooms.clear()
-        rooms = emptyList()
+        loadedIndoor = IndoorTiles()
     }
 
     private fun rings(rings: List<List<Point>>) = rings.map { ring -> ring.map { LngLat(it.longitude(), it.latitude()) } }
@@ -874,11 +882,20 @@ class MapController(
     /**
      * Shows the rooms of one level (the style shows level 0 until told otherwise); `picking`
      * (several floors in view): off the ground floor the map underneath is dimmed, and the
-     * basemap's POIs of shops mapped as rooms on another floor are hidden (it has no `level`).
+     * map hides shops on other floors using the place card's directory and named rooms.
      */
-    fun setIndoorLevel(level: String?, picking: Boolean, rooms: List<IndoorFeature>) {
-        val hidden = if (picking && level != null) otherFloorPois(rooms, level)?.toString().orEmpty() else ""
-        if (level == indoorLevel && picking == indoorPicking && hidden == indoorHidden) return
+    fun setIndoorLevel(level: String?, picking: Boolean, loaded: IndoorTiles, places: List<Place>) {
+        val filter = level?.let { onLevel(it, loaded.tags).toString() }.orEmpty()
+        val hidden = buildMap {
+            if (picking && level != null) {
+                val byRoom = otherFloorPois(loaded.rooms, level)
+                for (id in POI_LAYERS) {
+                    directoryPois(places, level, id == EXTRA_POI_LAYER, byRoom)?.let { put(id, it.toString()) }
+                }
+            }
+        }
+        if (filter == indoorFilter && picking == indoorPicking && hidden == indoorHidden) return
+        indoorFilter = filter
         indoorLevel = level
         indoorPicking = picking
         indoorHidden = hidden
@@ -897,10 +914,11 @@ class MapController(
                 val base = poisFilters[id] ?: literal(true)
                 // Keep both sources loaded for spoken landmarks while the
                 // street ahead is clear of shop names and pins.
+                val hidden = indoorHidden[id]
                 pois.setFilter(when {
                     cutaway -> literal(false)
-                    indoorHidden.isEmpty() -> base
-                    else -> Expression.all(base, Expression.not(Expression.raw(indoorHidden)))
+                    hidden == null -> base
+                    else -> Expression.all(base, Expression.not(Expression.raw(hidden)))
                 })
             }
             poisFiltered = cutaway || indoorHidden.isNotEmpty()
@@ -912,13 +930,10 @@ class MapController(
         val dimmed = indoorPicking && indoorLevel?.toDoubleOrNull()?.let { it != 0.0 } == true
         style.getLayer(INDOOR_DIM_LAYER)?.setProperties(visibility(if (dimmed) Property.VISIBLE else Property.NONE))
         syncPois(style)
-        val level = indoorLevel ?: return
-        // features on the level, those tagged with a list ("0;1") included
-        val quoted = Json.encodeToString(String.serializer(), level)
-        val onLevel = """["any",["==",["get","level"],$quoted],["in",${Json.encodeToString(String.serializer(), ";$level;")},["concat",";",["to-string",["get","level"]],";"]]]"""
+        if (indoorFilter.isEmpty()) return
         for (id in INDOOR_LAYERS) {
             val layer = style.getLayer(id) ?: continue
-            val filter = if (id == "owm-indoor-fill") Expression.raw("""["all",$onLevel,["==",["geometry-type"],"Polygon"]]""") else Expression.raw(onLevel)
+            val filter = if (id == "owm-indoor-fill") Expression.raw("""["all",$indoorFilter,["==",["geometry-type"],"Polygon"]]""") else Expression.raw(indoorFilter)
             when (layer) {
                 is FillLayer -> layer.setFilter(filter)
                 is LineLayer -> layer.setFilter(filter)
@@ -2258,6 +2273,10 @@ class MapController(
      */
     private var intent: ((animate: Boolean) -> Unit)? = null
 
+    // A resize can repeat the initial fit. A gesture or another camera target replaces it.
+    private var overviewFit: ((Boolean) -> Unit)? = null
+    val showingOverview: Boolean get() = intent != null && intent === overviewFit
+
     /** After browsing turns, restore the route fit (including a fit still animating) or the user's own view. */
     fun saveView(): () -> Unit {
         val previous = intent
@@ -2320,6 +2339,8 @@ class MapController(
             val inside = p.x >= l + margin && p.x <= w - r - margin && p.y >= t + margin && p.y <= h - b - margin
             if (!inside && w > 0 && h > 0) move(CameraPosition.Builder().target(LatLng(at.lat, at.lon)), 350)
         }
+        // Making room for a tapped pin doesn't choose a search area.
+        if (showingOverview) overviewFit = go
         intent = go
         go(true)
     }
@@ -2363,7 +2384,7 @@ class MapController(
     }
 
     /** Fits a box into the part of the map the panels leave free, with a margin. */
-    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0, routePreview: Boolean = false) {
+    fun fit(box: BBox, marginPx: Int, animate: Boolean = true, maxZoom: Double = 16.0, routePreview: Boolean = false, overview: Boolean = false) {
         // a point (or nearly): fitting it would zoom all the way in
         if (box.east - box.west < 1e-5 && box.north - box.south < 1e-5) {
             flyTo(LngLat(box.west, box.south), maxZoom)
@@ -2388,6 +2409,7 @@ class MapController(
                 )
             }
         }
+        if (overview) overviewFit = go
         intent = go
         go(animate)
     }

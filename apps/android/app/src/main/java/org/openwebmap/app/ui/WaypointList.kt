@@ -62,6 +62,7 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.formatDuration
 
@@ -197,7 +198,11 @@ internal fun WaypointList(
                     WaypointRow(
                         point = point,
                         name = names[i],
-                        durationFrom = if (dragging == null) legs.getOrNull(i - 1)?.durationFrom else null,
+                        detail = when {
+                            point.place != null && isApproximate(point.place) -> stringResource(R.string.importRoughAddress)
+                            dragging == null -> legs.getOrNull(i - 1)?.durationFrom
+                            else -> null
+                        },
                         height = fieldHeight,
                         lifted = lifted,
                         reorderable = reorderable,
@@ -230,7 +235,7 @@ internal fun WaypointList(
                             val to = slot(i, offset)
                             dragging = null
                             offset = 0f
-                            if (to != null) move(i, to)
+                            move(i, to)
                         },
                         onDragCancel = {
                             dragging = null
@@ -262,7 +267,7 @@ private fun pointName(point: Point): String = when {
 private fun WaypointRow(
     point: Point,
     name: String,
-    durationFrom: String?,
+    detail: String?,
     height: Dp,
     lifted: Boolean,
     reorderable: Boolean,
@@ -294,7 +299,7 @@ private fun WaypointRow(
         Surface(
             Modifier.weight(1f).fillMaxHeight().testTag(tag)
                 .semantics(mergeDescendants = true) {
-                    contentDescription = listOfNotNull("$label: ${name.ifEmpty { "–" }}", durationFrom).joinToString(", ")
+                    contentDescription = listOfNotNull("$label: ${name.ifEmpty { "–" }}", detail).joinToString(", ")
                 }
                 .clickable(role = Role.Button, onClickLabel = label, onClick = onPick),
             shape = MaterialTheme.shapes.medium,
@@ -308,8 +313,8 @@ private fun WaypointRow(
                     color = if (name.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                if (durationFrom != null) Text(
-                    durationFrom,
+                if (detail != null) Text(
+                    detail,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.primary,

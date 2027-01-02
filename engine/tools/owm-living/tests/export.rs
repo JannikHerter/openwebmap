@@ -50,7 +50,9 @@ fn a_run_can_go_on_in_the_next_zoom() {
     let _ = std::fs::remove_dir_all(&dir);
     let mut store = Store::open(&dir).unwrap();
     // the whole of zoom 0 and the first tile of zoom 1
-    (0..2).for_each(|tile| store.kv.put((Section::Tiles, tile), covered(Layer::Water, "ocean")).unwrap());
+    for tile in 0..2 {
+        store.kv.put((Section::Tiles, tile), covered(Layer::Water, "ocean")).unwrap();
+    }
     store.kv.commit().unwrap();
     let file = dir.join("map.pmtiles");
     export(&store, None, &file, [-180.0, -85.0, 180.0, 85.0]).unwrap();
@@ -77,7 +79,9 @@ fn a_large_archive_says_how_far_an_answer_goes() {
         }
         tile += (random >> 50) % 4;
     }
-    there.iter().for_each(|(tile, data)| store.kv.put((Section::Tiles, *tile), data.clone()).unwrap());
+    for (&tile, data) in &there {
+        store.kv.put((Section::Tiles, tile), data.clone()).unwrap();
+    }
     store.kv.commit().unwrap();
     let file = dir.join("map.pmtiles");
     export(&store, None, &file, [-180.0, -85.0, 180.0, 85.0]).unwrap();

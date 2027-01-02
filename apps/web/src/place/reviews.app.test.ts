@@ -48,9 +48,12 @@ test("a review is signed on the device and sent through our service", async () =
   await click(await screen.findByRole("button", { name: "4 stars" }));
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "4 stars" }).checked).toBe(true);
   await fill(screen.getByLabelText("What was it like? (optional)"), "Worth the climb.");
+  await fill(screen.getByLabelText("Name shown with it (optional)"), " Walker ");
+  expect(localStorage.getItem("owm:review-nickname")).toBeNull();
   expect(sent).toEqual([]);
   await click(button("Publish review"));
   await screen.findByText(/review is published/);
+  expect(localStorage.getItem("owm:review-nickname")).toBe(JSON.stringify("Walker"));
   const [jwt = ""] = sent;
   expect(jwt.split(".")).toHaveLength(3);
   const payload = payloadOf(jwt);
@@ -79,6 +82,21 @@ test("a review is signed on the device and sent through our service", async () =
 });
 
 const DOM = "/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom";
+
+test.each(["", "Walker"])("cancelling a review keeps the last nickname %j", async (last) => {
+  const { sent, routes } = noReviews();
+  const name = () => screen.getByLabelText<HTMLInputElement>("Name shown with it (optional)");
+  await openApp(DOM, { routes, stored: last ? { "review-nickname": last } : {} });
+  await click(await screen.findByRole("button", { name: "3 stars" }));
+  expect(name().value).toBe(last);
+  await fill(name(), "Private name");
+  await click(button("Cancel"));
+  expect(sent).toEqual([]);
+
+  await openApp("/?place=2.294500,48.858400&name=Eiffel%20Tower", { routes, keepStorage: true });
+  await click(await screen.findByRole("button", { name: "4 stars" }));
+  expect(name().value).toBe(last);
+});
 
 /** The places service's own code for reviews, before a stand-in for Mangrove. */
 function placesService(rows: MangroveReview[] = []) {

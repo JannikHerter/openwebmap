@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type App,
   button,
@@ -192,10 +192,13 @@ test("only the regional connection shows the Deutschlandticket", async () => {
       ...{ mode: "REGIONAL_RAIL", displayName: "RE1", routeShortName: "RE1" },
     });
   });
-  const covered = $$(".itinerary-option").filter((el) =>
-    el.textContent?.includes("Deutschlandticket"),
-  );
-  expect(covered.map((el) => el.querySelector(".line-chip")?.textContent)).toEqual(["RE 1"]);
+  // (as soon as the shared code is there)
+  await waitFor(() => {
+    const covered = $$(".itinerary-option").filter((el) =>
+      el.textContent?.includes("Deutschlandticket"),
+    );
+    expect(covered.map((el) => el.querySelector(".line-chip")?.textContent)).toEqual(["RE 1"]);
+  });
 });
 
 test("the nearby station exit belongs to the selected connection’s last walk", async () => {
@@ -240,6 +243,9 @@ test("switch direct departures from the results and the journey details", async 
   const { $, $$ } = app;
   const cards = () => $$(".itinerary-option").map((el) => el.textContent);
   await waitFor(() => expect(cards()).toEqual([expect.stringContaining("Pl. 5")]));
+  // the borders and the shared code say what it costs
+  await waitFor(() => expect(text(app, ".fare-note")).toMatch(/^≈ €\d+\.\d0 · /));
+  expect(cards()[0]).toContain("≈ €");
   const headsign = () => text(app, ".legs .headsign");
   const picker = () => within(screen.getByRole("dialog", { name: "Departures" }));
   const results = $(".route-list .journey-departures");
@@ -476,11 +482,47 @@ test("a departure opens its earlier and onward stops, with where each time comes
   await click(dialog.getByRole("button", { name: "Show previous stops" }));
   expect(stops()).toHaveLength(3);
   expect(stops()[0]).toMatch(/Köln Hansaring.*:47/);
+  expect(dialog.queryByText(/international trains/)).toBeNull();
   expect($(".trip-stops .transit-attribution")?.textContent).toContain(
     "all publishers and licences",
   );
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the last listed stop of an international train can be short of its destination", async () => {
+  const place = {
+    name: "Wien Hauptbahnhof",
+    stopId: "wien",
+    lat: 48.1845,
+    lon: 16.3783,
+    scheduledDeparture: "2026-12-30T15:10:00Z",
+  };
+  const row = {
+    place,
+    mode: "LONG_DISTANCE",
+    tripId: "ec",
+    displayName: "EC 202",
+    headsign: "Kraków Główny",
+  };
+  const to = {
+    name: "Břeclav",
+    lat: 48.754,
+    lon: 16.893,
+    scheduledArrival: "2026-12-30T16:04:00Z",
+  };
+  await openApp("/?place=16.3783,48.1845&name=Wien Hauptbahnhof&cat=railway=station", {
+    now: "2026-12-30T15:00:00Z",
+    routes: {
+      "/api/transit/v6/stoptimes": { stopTimes: [row] },
+      "/api/transit/v6/trip": { legs: [{ from: place, to }] },
+    },
+  });
+  await click(await screen.findByRole("button", { name: /Kraków Główny/ }));
+  const dialog = within(screen.getByRole("dialog", { name: "Kraków Główny" }));
+  await dialog.findByText("Břeclav");
+  expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+  await dialog.findByText(/international trains.*some stops may be missing/);
 });
 
 const HERE = {
@@ -587,15 +629,29 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
     Object.assign(leg(plan.itineraries[0]?.legs, -2), { mode, displayName: "RE1" });
   };
   const localOnly = `${KOELN_DUESSELDORF}&reg=1`;
+  // nothing about the ticket until the shared code has said what the trip costs
+  let compile = () => {};
+  const compiled = new Promise<void>((resolve) => {
+    compile = resolve;
+  });
+  const { instantiate } = WebAssembly;
+  const compiling = vi.spyOn(WebAssembly, "instantiate").mockImplementation(async (...module) => {
+    await compiled;
+    return instantiate(...module);
+  });
+  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
+  await waitFor(() => expect(compiling).toHaveBeenCalled());
+  expect(text(local, ".if-missed")).toContain(midnight);
+  expect(text(local, ".if-missed")).not.toContain("Deutschlandticket");
+  compile();
+  await waitFor(() => expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/));
   const any = await openPlan(missed("midnight", "REGIONAL_RAIL"));
+  await waitFor(() => expect(text(any, ".fare-note")).toContain("Deutschlandticket"));
   expect(text(any, ".if-missed")).toContain(midnight);
   expect(text(any, ".if-missed")).not.toContain("Deutschlandticket");
-  const local = await openPlan(missed("midnight", "REGIONAL_RAIL"), localOnly);
-  expect(text(local, ".if-missed")).toContain(midnight);
-  expect(text(local, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
   // planned for the night: an hour later, but midnight was over anyway
   const night = await openPlan(missed("night", "REGIONAL_RAIL"), localOnly);
-  expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/);
+  await waitFor(() => expect(text(night, ".if-missed")).toMatch(/Deutschlandticket.*€120/));
   expect(text(night, ".if-missed")).not.toContain(midnight);
   // at two changes: what the ticket allows once
   const twice = await openPlan((plan) => {
@@ -603,13 +659,137 @@ test("nobody arrives before midnight after a missed change: who may take an ICE 
     const again = { ifMissed: { risky: false, stranded: "midnight" } };
     Object.assign(leg(plan.itineraries[0]?.legs, 1), again);
   }, localOnly);
-  expect(twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""))).toEqual([
-    true,
-    false,
-  ]);
+  const advice = () => twice.$$(".if-missed").map((el) => /€120/.test(el.textContent ?? ""));
+  await waitFor(() => expect(advice()).toEqual([true, false]));
   // a train that ticket isn't valid on anyway
-  const ice = await openPlan(missed("midnight", "HIGHSPEED_RAIL"), localOnly);
+  const ice = await openPlan((plan) => {
+    missed("midnight", "HIGHSPEED_RAIL")(plan);
+    // (the direct one a regional train: its price tells that they are worked out)
+    for (const l of plan.itineraries[2]?.legs ?? [])
+      if (l.mode !== "WALK") Object.assign(l, { mode: "REGIONAL_RAIL", displayName: "RE1" });
+  }, localOnly);
+  await waitFor(() => expect(ice.row(2).textContent).toContain("Deutschlandticket"));
   expect(text(ice, ".if-missed")).not.toContain("Deutschlandticket");
+});
+
+const CHANCES = "/api/transit/v6/chances";
+interface Chance {
+  chances?: { likely: string; sure?: string; inTime?: number; guessed?: boolean };
+  recommended?: boolean;
+}
+
+/** The recorded connections with "Show how sure the arrival is" on; `answer` lets the chances in. */
+async function openChances(trips: Chance[], url = KOELN_DUESSELDORF, more: object = {}) {
+  const plan = { ...structuredClone(connections), chancesId: "a-plan", ...more };
+  Object.assign(plan.itineraries[2] ?? {}, { recommended: true });
+  let answer = () => {};
+  const promise = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const app = await openApp(url, {
+    now: "2026-11-20T17:45:00Z",
+    stored: { "route-options": { chances: true } },
+    routes: {
+      ...driveRoutes,
+      [PLAN]: plan,
+      [CHANCES]: async () => {
+        await promise;
+        return { trips };
+      },
+    },
+  });
+  await waitFor(() => expect(app.$$(".itinerary-option")).toHaveLength(3));
+  const row = (n: number) => app.$$(".itinerary-option")[n] as HTMLElement;
+  return { ...app, row, answer };
+}
+
+test("how sure the arrival is comes after the connections and leaves the chosen one open", async () => {
+  const later = (i: number, min: number) =>
+    new Date(Date.parse(connections.itineraries[i]?.endTime ?? "") + min * 60_000).toISOString();
+  const app = await openChances([
+    { chances: { likely: later(0, 5), sure: later(0, 63) } },
+    { chances: { likely: later(1, 1), sure: later(1, 9), guessed: true }, recommended: true },
+    { chances: { likely: later(2, 2) } },
+  ]);
+  const { row } = app;
+  expect(app.asked(PLAN).some((url) => url.searchParams.get("chances") === "true")).toBe(true);
+  expect(row(0).textContent).toContain("Working out how sure");
+  expect(row(2).textContent).toContain("Recommended");
+  await click(row(0));
+  app.answer();
+  await waitFor(() => expect(row(0).textContent).toMatch(/95% sure by \d/));
+  expect(app.asked(CHANCES).map((url) => url.searchParams.get("id"))).toEqual(["a-plan"]);
+  expect(row(0).textContent).not.toContain("a guess");
+  // (no percentage where the delays aren't measured)
+  expect(row(1).textContent).toMatch(/Probably there by \d.* \(a guess\)/);
+  expect(row(1).textContent).not.toContain("%");
+  expect(row(2).textContent).toContain("50% sure by");
+  expect(row(1).textContent).toContain("Recommended");
+  expect(row(2).textContent).not.toContain("Recommended");
+  // (somebody may be reading it)
+  expect(row(0).getAttribute("aria-pressed")).toBe("true");
+  expect(text(app, ".route-details")).toContain("in 95 of 100.");
+});
+
+test("to be there by a time: how sure each connection is, and to look at earlier ones", async () => {
+  const inTime = (chance: number) => ({
+    chances: { likely: "2026-11-20T19:00:00Z", inTime: chance },
+  });
+  const app = await openChances(
+    [inTime(0.94), inTime(0.8), inTime(0.4)],
+    `${KOELN_DUESSELDORF}&at=2026-11-20T19:00:00Z&arrive=1`,
+    { previousPageCursor: "before" },
+  );
+  expect(app.row(2).getAttribute("aria-pressed")).toBe("true");
+  app.answer();
+  await waitFor(() => expect(app.row(0).textContent).toContain("94% sure to be in time"));
+  expect(app.row(0).textContent).toContain("Recommended");
+  // (nobody had chosen the last one)
+  expect(app.row(0).getAttribute("aria-pressed")).toBe("true");
+  expect(app.row(2).querySelector(".leg-alert")?.textContent).toContain("40% sure");
+  expect(text(app, ".transit-results")).toContain("Look at earlier ones");
+});
+
+test("how sure each of several departures is that share a card", async () => {
+  const sure = (i: number) => {
+    const likely = intercity.itineraries[i]?.endTime ?? "";
+    return { likely, sure: new Date(Date.parse(likely) + 300_000).toISOString() };
+  };
+  const trips = [
+    { chances: sure(0) },
+    { chances: sure(1), recommended: true },
+    { chances: { ...sure(2), guessed: true } },
+  ];
+  const app = await openApp(
+    "/?dir=4.9003,52.3791;5.1101,52.0894&names=Amsterdam Centraal|Utrecht Centraal&mode=transit",
+    {
+      now: "2026-11-20T17:50:00Z",
+      stored: { "route-options": { chances: true } },
+      routes: {
+        ...driveRoutes,
+        [PLAN]: { ...intercity, chancesId: "a-plan" },
+        [CHANCES]: { trips },
+      },
+    },
+  );
+  await waitFor(() => expect(text(app, ".itinerary-option")).toContain("95% sure"));
+  await click(app.$(".route-list .journey-departures"));
+  expect(app.$$(".journey-choices button").map((el) => el.textContent)).toEqual([
+    expect.stringContaining("95% sure by"),
+    expect.stringMatching(/Recommended.*95% sure by/),
+    expect.stringContaining("(a guess)"),
+  ]);
+  // like in the list: a trip that has started without them isn't the one to take
+  await tick(3_600_000);
+  expect(text(app, ".journey-choices")).not.toContain("Recommended");
+});
+
+test("a service that can't say how sure an arrival is leaves the connections as they were", async () => {
+  const app = await openChances([]);
+  app.answer();
+  await waitFor(() => expect(app.row(0).textContent).not.toContain("Working out"));
+  expect(app.row(2).textContent).toContain("Recommended");
+  expect(text(app, ".transit-results")).not.toContain("95%");
 });
 
 test("the connection the service suggests is open, unless fewer transfers are asked for", async () => {

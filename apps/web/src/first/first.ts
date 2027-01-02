@@ -5,7 +5,7 @@
  *
  * Built into index.html by first-plugin.ts, so every byte here is one before the first picture.
  */
-import { DEFAULT_VIEW } from "../map/defaultView.ts";
+import { DEFAULT_VIEW, FIRST_MAX_ZOOM } from "../map/defaultView.ts";
 import { type Camera, Drawing, type FirstLayer, WORLD } from "./draw.ts";
 import { type Gestures, listen } from "./gestures.ts";
 import { type FirstSearch, startSearch } from "./search.ts";
@@ -80,7 +80,7 @@ function isBrought(camera: Camera): boolean {
 
 /** Keeps the screen where the page brings something to draw. */
 function limit(camera: Camera): void {
-  camera.zoom = Math.max(ZOOMS[0], Math.min(DEFAULT_VIEW.zoom + 3, camera.zoom));
+  camera.zoom = Math.max(ZOOMS[0], Math.min(FIRST_MAX_ZOOM, camera.zoom));
   const world = WORLD(camera.zoom);
   const [x, y] = [innerWidth / 2 / world, innerHeight / 2 / world];
   camera.x = Math.max(AREA.left + x, Math.min(AREA.right - x, camera.x));

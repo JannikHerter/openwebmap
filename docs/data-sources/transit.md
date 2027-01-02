@@ -310,6 +310,8 @@ it). The legal notices link to the page too.
   a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
   the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none.
+  When it has only a line number, it also gets the train's name if the other listings agree. At Salzburg, DELFI's line 62 goes
+  further than ÖBB's EC 114. Both boards then show EC 114, with the number separate so both apps list it under EC.
   Both files may end a train at the border where people stay seated: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's "to Berlin" both end at Břeclav, and no row says which is
   further. Then the other country's file names the destination, not the one of the country where the train starts (the IFOPT id of its first station says which, in the listing that starts furthest away): it has the train there only because it goes on into its country. If two other files disagree ("Frankfurt (Main)" and "Frankfurt (Oder)" do), nothing changes, nor if no id says the country and both name a place beyond the border.
   Checked on 8,962 whole-day boards (three days, about 1,500 stations): 678 rows get another destination, nearly all of them the train's real end instead of the border. NJ 468's becomes Aachen, though ÖBB says Bruxelles: no row tells
@@ -556,7 +558,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   box) is fine; 1.5 GB (8 and 12 GB boxes) works, a little slower. More on the 16 GB box
   needs the memory from elsewhere (its limits add up to 15.2 of 16 GB): lower
   `VALHALLA_MEMORY` by as much as `MOTIS_MEMORY` goes up.
-- Swiss stops get no fare: `transit/fares.ts` has no rule for Switzerland (and its SLOID stop
+- Swiss stops get no fare: `fares.rs` has no rule for Switzerland (and its SLOID stop
   ids look like IFOPT ids, so their country stays unknown). The feed also has German stations
   (823 in the 2026 file, 525 in 2027's; UIC numbers 80…, "ch_8014586" is Konstanz) and German
   bus stops (3,754 in 2027's, 8,644 stop ids with their platforms: SLOIDs with the DiDok
@@ -567,7 +569,7 @@ All four operators come from one portal, [data.belgianmobility.io](https://data.
   `ch_8014586 → ch_8014558` (other trains there and at Lörrach as DELFI's). A bus stop is there
   twice, DELFI's and the Swiss feed's, a few metres apart: plans from DELFI's (Zell → Schönau,
   bus 7300) used DELFI's buses, the Swiss stop's departure board lists the Swiss copies.
-  `stopCountry` reads both kinds as German (and UIC 84, 88, 82 as NL, BE, LU), so such a ride
+  `country` in `fares.rs` reads both kinds as German (and UIC 84, 82 as NL, LU), so such a ride
   keeps its Deutschlandticket. Likewise 1,739 Austrian bus stops (DiDok 12, Vorarlberg mostly)
   with 9,594 trips, more than Austria's note promises.
   MOTIS takes a transfer row's time for the stop, whatever trips the row names (the smallest
@@ -2253,7 +2255,14 @@ parameters and answer format, so the app didn't change.
   `edge.use`): one with `steps` or `escalator` is routed again around them
   (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by
   the difference; with no way round, the walk stays and is marked `steps: true`, which the
-  app shows as "This walk has steps or an escalator". A longer step-free walk is only used when the
+  app shows as "This walk has steps or an escalator".
+  If the pin itself snapped to the excluded steps and Valhalla finds no route, we try once
+  more with a 5 m search at that pin and no lift penalty. We never widen the search at a
+  platform. The path must be within 5 m of both the pin and its old position on the steps,
+  and both directions and matched edges must be free of steps and escalators. Even then the
+  short link to the pin could cross floors. The walk gets the `stepsUnchecked` warning and
+  cannot rule out a public transport connection.
+  A longer step-free walk is only used when the
   trip still starts at or after the time asked for (arrives by it, with "arrive by"; earlier
   and later pages are not held to it). The walk the whole way is checked before it decides
   whether public transport is looked for at all: one with steps doesn't count. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
@@ -2315,26 +2324,32 @@ parameters and answer format, so the app didn't change.
 
 ### Trips in two steps
 
-Looking for shared vehicles takes the service about three times as long as the trips alone. The web app
-therefore sends two requests when shared vehicles are on (`planInSteps` in `apps/web/src/transit/motis.ts`): the same
-question without them first, then the whole one. The service knows nothing of it.
+Looking for shared vehicles takes the service about three times as long as the trips alone. The web and
+Android apps therefore send two requests when shared vehicles are on (`planInSteps` in the web app's
+`transit/motis.ts` and Android's `core/api/TransitSharing.kt`). They ask without shared vehicles first,
+then with them. The service knows nothing of it.
 
-- **The first list** has the trips of the first answer, and is what a trip is preselected from. A line above it
-  says that shared vehicles are still being looked for. If the first answer is empty, fails or comes last,
-  there is one list from the whole answer and no line.
-- **The second list** has the trips of the whole answer with a rental leg, below the first one. The line becomes a
-  button that leads there. Nothing in the first list moves, and a selected trip stays selected; its details are
-  between the lists, below the one it is in, and so are the buttons under them (pin, live location): the later
-  one pushes away only the credits. If the second request fails or finds no such trip, the line says so and the
-  first list stays.
+- **The first list** shows the first usable answer straight away and supplies the preselected trip. Usually
+  these are the trips without rentals. If that request fails or comes back empty before the whole answer,
+  the whole answer makes a single list.
+- **The second list** usually adds the trips with a rental leg. If the whole answer arrives first and includes
+  rentals, it stays intact and the second list adds the ordinary trips missing from it. Trips common to both
+  answers stay where they first appeared, including on later pages. When the whole answer comes first with
+  no rentals, the apps keep just that list.
+- **The line above the connections** says which trips are still being looked for and becomes a button that
+  leads to the second list. If the other request fails or finds no further trips, the line says so. The first
+  list and its buttons stay in place and the selected trip stays selected.
 - **Why not one merged list:** MOTIS doesn't add trips with shared vehicles, it replaces others with them. It leaves out
   a trip when another leaves no earlier, arrives no later and has no more changes, so a trip on foot goes once
   a bike reaches the same line. In 25 questions in as many cities and regions (2026-12-26, for a Monday at 10:00) 310 trips
   came without sharing and 330 with it, only 112 of them in both: 198 on foot were gone, and of the 218 new ones
   217 had a shared vehicle. (The other one came where the first list was empty.) In Oslo, Berlin, Köln, Wien and
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
-- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
-  the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
+- **Earlier and later trips** use the cursors and search options of their own list, in either order. While
+  the second one is empty it has no buttons and follows the first, page by page (`useSharedPages`, one more request each).
+- With [arrival estimates](#chances) on, the apps ask how sure the first list's arrivals are as soon as it
+  appears. They use the other answer's id only if it adds trips, since MOTIS has to search the whole answer
+  again. Its estimates leave the first list's suggestion alone.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
@@ -2357,11 +2372,13 @@ used up long before that of all plans (30, then one per 2 s), also at two plans 
 
 ### How many searches at once
 
-MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+MOTIS runs one search per core at once, and [spare threads help](../../scripts/data/transit-motis/README.md#several-threads-for-one-search)
+with the large steps of each. Without a limit a few long trips take all cores, and trips in a
 city, departure boards and live delays wait behind them. So the transit service asks for at most
 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
 (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
-that leaves two for everything else, and two of the 6 for trips in a city. More at once hardly get
+that leaves two for everything else (one while it works out [chances](#chances), one plan at a time and
+in a line of their own), and two of the 6 for trips in a city. More at once hardly get
 more done, each just takes longer (table below). The limit also bounds MOTIS' memory.
 
 - **Every search counts**, also those a plan starts by itself (longer walks, missed changes).
@@ -2779,17 +2796,61 @@ happens when a change fails. The connection list of both apps therefore asks wit
   arriving by a time) + a quarter of the travel time + the changes + what missed changes cost on
   average. A change is worth 8 % of the quickest trip, 5 to 25 minutes. The apps open that one
   and label it, unless "Fewer transfers" or a preferred mode says otherwise. None is suggested where
-  [walking](#much-slower-than-walking) is quicker than all of them.
+  [walking](#much-slower-than-walking) is quicker than all of them. In a step-free search, a walk
+  with steps, an escalator or an incomplete check rules out a recommendation for that trip.
+  Such a walk also can't suppress a recommendation for another trip, even if it goes the whole way.
 - **leaves out trips** with more changes that save next to nothing: another trip with fewer
   changes and no more risk leaves and arrives within half of what the changes are worth.
+  In a step-free search the simpler trip can't have a worse walk warning. Known steps or
+  an escalator count as worse than an unchecked walk.
 
-**How often a change fails is a guess** (`lateChance`), from the class of the arriving train and
-the minutes left after the walk to the platform. We have no delays of German trains. Deutsche
-Bahn reports [60.1 % of long-distance trains](https://www.deutschebahn.com/resource/blob/13792052/bdef59b876537ee9fb47f0e2c59f9270/DB-Presseinformation-Bilanz-2025-data.pdf)
-less than 6 minutes late in 2025, which is where that curve starts. That regional trains (10 %)
-and buses, trams and metros (7 %) are late less often, and how fast it gets less likely with more
-minutes, is assumed, and the same in every country. The way on and its arrival are not a guess:
-they come from the timetable, with live times where a feed has them.
+**How often a change fails** (`lateChance`) depends on the classes of the two vehicles, the minutes
+left after the walk to the platform, and the country in which the arriving vehicle was an hour before (as far
+as the trip shows its way; without measured delays there, the country of the stop): a train that comes from Germany to
+Basel is as late as German trains are. It goes by the stops' positions:
+MOTIS' `tz` is the feed's and says "Europe/Berlin" in Zurich too. MOTIS has one mode for all regional
+trains, so a regional express (RE, IR, MEX …) is told by its name.
+
+- **Trains, trams, buses and metros in Switzerland** and **trains in Germany** are measured: `apps/transit/src/change-risk.json`,
+  from what trains, trams and buses really did. Switzerland: 4 to 22 November and 1 to 22 December 2026,
+  [actual data](https://data.opentransportdata.swiss/en/dataset/ist-daten-v2) of opentransportdata.swiss ([terms of use](https://opentransportdata.swiss/en/terms-of-use/)). Germany:
+  1 to 24 October and 1 to 29 November 2026 (without the 11th), [Deutsche Bahn Data](https://huggingface.co/datasets/piebro/deutsche-bahn-data)
+  by Piet Brömmel, CC BY 4.0.
+- **Everywhere else, and for all other vehicles, it is a guess**, the same in every country: how
+  often a class is late (65 % of long-distance trains, coaches and planes, 35 % of other trains, 30 % of the rest) and
+  how fast that gets less likely with more minutes. Onto a kind that wasn't measured counts as onto
+  a regional train.
+
+| Changes that fail | with 5 min to spare | with 10 min | the guess |
+| --- | --- | --- | --- |
+| Long-distance onto regional, Switzerland | 14.5 % | 8.9 % | 42.9 %, 28.2 % |
+| Long-distance onto regional, Germany | 38.4 % | 26.9 % | 42.9 %, 28.2 % |
+| Regional express onto regional, Switzerland | 3.6 % | 1.4 % | 12.9 %, 4.7 % |
+| Regional express onto regional, Germany | 18.3 % | 9.6 % | 12.9 %, 4.7 % |
+
+**Is it right?** Learned from the first of those months and compared with vehicles that really met at a station in the second
+(2026-12-26: nine days in Germany, five in Switzerland at a quarter of the stations; `change_risk.py --pairs`, which reads the
+table as the service does, minutes between two columns included):
+
+| Minutes to spare | Germany: the table says | really missed | Switzerland: the table says | really missed |
+| --- | --- | --- | --- | --- |
+| 2 to 4 | 17.0 % | 14.0 % | 7.9 % | 9.2 % |
+| 5 to 7 | 9.4 % | 8.2 % | 2.5 % | 2.8 % |
+| 8 to 10 | 6.0 % | 5.8 % | 1.1 % | 1.2 % |
+| 11 to 15 | 3.8 % | 3.8 % | 0.6 % | 0.6 % |
+
+For single pairs of kinds and minutes it is 1.7 and 0.8 points off on average, 6.8 and 5.4 at most: onto a suburban train in Germany
+fewer changes fail than it says, onto a bus in Switzerland more. These are any two vehicles at a station, not only
+changes that somebody planned. The table itself hardly changes from one month to the next (0.6 points in Switzerland, 0.5 in Germany; the guess
+is 9.2 and 4.0 away from the second month's), which says that it is steady, not that it is right. In 32 plans of openwebmap.org weighed again with it (2026-12-25),
+9 instead of 22 of 44 Swiss trips get a warning, 33 of 134 instead of 34 of 135 German ones; the suggested
+trip stayed the same in all. Ways on looked for: 67 instead of 74, and 163 instead of 151.
+
+What the table can't say: it is the risk before the trip starts, also when live times are known; the
+two vehicles count as independent (what that costs is in the comparison above, trains that wait included); a train that
+doesn't run at all isn't in it; and a German train nobody reported looks punctual. Make it again with
+`apps/transit/replay/change_risk.py` (what it needs: that folder's README). The way on and its
+arrival come from the timetable, with live times where a feed has them.
 
 **What it costs.** One departure per change, searched for up to 2 hours after the trip's own arrival, and
 without that limit only if that finds nothing. Changes that fail in less than 3 % of cases aren't looked at, a
@@ -2849,6 +2910,99 @@ risks add up (14 trips between cities at 9:00 and 18:00 on a Tuesday, 2026-12-24
 
 A second search with 5 minutes more at every change found a better
 trip in 1 of 30 regional plans.
+
+## Chances
+
+`chances=true` (ours, `apps/transit/src/strategy`; the apps ask for it with the option "Show how sure the arrival is", which is off by default) puts a `chancesId` into a plan. With it, `GET /api/transit/v6/chances?id=…` says when
+one gets there on each connection of that plan, in its order:
+
+```json
+{ "trips": [{ "chances": { "likely": "2026-12-28T15:37:00.000Z", "sure": "2026-12-28T16:39:00.000Z", "inTime": 0.97, "guessed": true }, "recommended": true }, {}] }
+```
+
+It is a question of its own, so that a plan doesn't wait for it: across town it takes a tenth of a second, across Germany mostly less than one and at most three. The service keeps what it needs for it for five
+minutes, in memory only. After that the answer is 404, and the app does without.
+
+- `likely`: there by then in half of the cases, `sure`: in 95 of 100. No `sure`: too much would have to go right to name a time.
+- `inTime`, with "arrive by" only: the chance to be there by the time asked for.
+- `guessed`: it is no more than a guess, and an app mustn't show it as a percentage. The delays of a vehicle on the way aren't measured where it runs, or those of what at least 1 in 100 would have to take when something goes wrong.
+  Measured are trains, trams and buses in Switzerland and trains in Germany. No coach, plane, ship or cable car is, and none counts as the train or bus it comes closest to.
+- `recommended`: the connection to suggest by these chances, on a page on which the plan suggests one: the least of the arrival to expect + a quarter of the travel time + the changes. With "arrive by" it is the last
+  connection to leave that is there in time in 95 of 100 cases, or else the surest one.
+
+It means: take this connection for as long as its changes work out, and the best way on when one doesn't. How it is made:
+
+1. **How late vehicles are** (`delays.ts`, `delay-curves.json`): the chance of each delay by country, kind of vehicle, how late it is now and how far ahead the stop is.
+   Measured for the same places and days as [how often a change fails](#missed-changes), but learned from the first of the two months only; elsewhere the guess that is described there. Made by
+   `apps/transit/replay/delay_curves.py`. It includes that some vehicles don't run at all. Behind a border a train keeps the delays of the country it comes from for an hour.
+2. **The question** (`chances.ts`): MOTIS gets the plan's connections and these delays. It looks at every vehicle one could catch until two hours after the last
+   connection arrives; if that is after 22:30, until 8:00 in the morning. Connections that arrive more than four hours after the first one go without chances.
+3. **The answer** is ours, in MOTIS ([The chances of a trip](../../scripts/data/transit-motis/README.md#the-chances-of-a-trip)): the chance of each minute of arrival, for each connection.
+
+It is a port of the search in [`apps/transit/replay`](../../apps/transit/replay/README.md), which was sent through past days, and gives the same expected arrival on its random
+timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the chances kept 80 % (68 to 94) of what looking at all vehicles wins in the replay of
+real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
+answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
+
+Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
+four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. With that, "95 % sure by" was true for 95.1 % of the recommended trips in Germany and 94.6 % in Switzerland (there with a range of 91.4 to 97.1 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays), and as often for somebody who has only the app to go by. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 97). The opened trip says it in
+a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
+away and the connections stay.
+
+What it can't say: tickets for one train only
+aren't known; a change that the timetable allows in less time to some trips only (`short-transfers.ts`) counts as possible for
+all when it is part of the way on after a missed one; and nothing is measured outside Switzerland and Germany.
+
+### Following a trip
+
+"Follow this trip" (web, part of the same trial) shows somebody on their way the next step: where to get off or what to take, when, from which platform, and when they are there. Another way appears only
+when a train is cancelled or will be missed, or when another way has become clearly better.
+
+`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. The server doesn't know who follows what: the app sends the trip each time, in a body, so that it is in no log. As for any plan
+with chances, what those are worked out from (trip ids, times, the stops near both ends) stays in the server's memory for five minutes, under a random id.
+
+```json
+{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "start": "2026-12-28T07:50:00Z", "said": { "ride": 0, "aboard": false }, "told": { "missed": 1, "better": false } }
+```
+
+`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each; `fromParentId` and `toParentId`, the stations, help to find a stop that is at another platform now. `start`: when they were to leave. Before that no
+way starts, else any earlier train would look better. `told`: what the app shows already, a ride that they will miss or a better way. That holds until it is wrong by two minutes, so that it doesn't come and go with each minute of a
+delay. The answer:
+
+- `rides`: the same rides with the times of now. None: the timetable has been replaced since.
+- `known`: what is known of each ride's delay, and when that was live. The app keeps it with the trip and sends it with the next question. Live data can be gone for a while (a publisher is down, and MOTIS answers with the timetable's times), but
+  a train that was 20 minutes late isn't in time because of that. So where nothing is live the service goes on with the last known delay, also for the ways from the train's next stops. `since`: how old that is. The apps say so, and
+  there are no [chances](#chances) then: MOTIS would work them out for a train in time. A train that was cancelled stays cancelled until something live is said about it, and
+  is none of the other ways either. When only its arrival is known to be late, it still leaves by the timetable.
+- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
+- `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops,
+  and from its last one once it has ended there.
+  Whoever is stranded a walk away from their destination also sees the walk (`plan.direct`, up to 30 minutes), below the vehicle to take,
+  or above it when that leaves more than an hour from now.
+  Who says that they sit in a train that is reported as cancelled is believed: it runs.
+- In a wheelchair, `plan` has no way with a walk that has steps. One that couldn't be checked is marked, and the apps say so.
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. (Where the
+  timetable asks for more time between two vehicles, `short-transfers.ts` checks that change too: MOTIS doesn't know that there is one.) At a stop they start there. `own`: the first
+  one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
+  When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
+
+A train that goes on under another number is one ride: the app sends its parts (`stay`: one stays in the vehicle of the ride before), and `at` and `broken` name the first of them. Its live times come for each part, and the
+way is planned with the whole of it, so nobody is told to change where only the number does. (That is common: 257 of 2,486 vehicles sampled at 28 stations in seven countries on 28 December 2026.)
+
+The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
+Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works, also not the way out from when it didn't. New times and what is wrong are shown at once, a new way out only when its chances are there: the best one
+must not change under somebody's eyes a second later.
+
+How sure an arrival is belongs to its times: the app drops that when they change, until the new chances are there. A way that it suggests stays, unless it now loses against their trip.
+
+The web app asks once a minute while somebody looks, but only every half hour until 90 minutes before they leave and from 30 minutes after they should be there. It goes on by the clock with the last times when there is no connection, as in a tunnel.
+The trip and those times are kept in `localStorage`, because phones forget pages that aren't looked at. They are deleted when the trip is ended, or three hours after it should have been over.
+
+Not known yet: how often its suggestions are right on real days. The [check](../../apps/transit/replay/README.md) is about plans made before the trip.
 
 ## Bikes
 
@@ -2992,12 +3146,13 @@ up to 45 min, is the honest answer.
   the way back priced for it leaves, else estimated with that way back's ride after the hike.
   By car it drives to each hikers' car park and comes back to it (the same way: different
   paths up and down, which #178 asked for where they add little time, are left for later).
-- The best get the hike's DIN 33466 time with heights (one route start → goal → end each);
-  one that then misses its way back, or was estimated, asks for the next one. A Tour home
-  only the next day is dropped (the Outing plans the Return up to midnight), and the next
-  best pair takes its place, up to five pairs checked. A design takes up to 13 plans (4
+- For the best pairs, the app routes each hike from start to goal to end. As in the Outing,
+  it uses DIN 33466 with heights, or the route time at a personal walking speed if longer.
+  If the hike misses the connection or the return was estimated, the app asks for the next
+  one. If the next departure is tomorrow, the next best pair takes its place. The app
+  checks up to five pairs. A design takes up to 13 plans (4
   there, 4 back, 5 checked) and a tour-starts request of the rate limit's 30. By car every
-  car park (four at most) gets its DIN time before they are ranked.
+  car park (four at most) gets its hike time before they are ranked.
 - When the requests that decide fail (every way there, or every way back), the card says it
   failed; with starts but no connection there and back that day it says that, not "no stop".
 - A chosen Tour's hike, its wheelchair setting off and its departure are for its trip only:
@@ -3212,7 +3367,7 @@ the Dutch per-km fares or the Deutschlandticket's "covered, no price", and needs
 for every change: the client-side rules below do the same without one.
 
 So the apps work out what a connection costs from published rules, as an honest label and
-never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.kt`):
+never a quote (`engine/crates/owm-core/src/fares.rs`, for both apps):
 
 | Where | What the app shows | Rule |
 |---|---|---|
@@ -3220,9 +3375,9 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
 | Berlin, Potsdam, Hamburg, Munich | "€4.00 (Berlin AB)" | As for the Deutschlandticket, and every stop in one of these cities (the district in DELFI's stop id): the single ticket that covers the trip, at its published full adult fare (table below). The note says that a short-trip ticket can be cheaper and that the Deutschlandticket covers it. |
 | Germany | "Deutschlandticket" | Every ride a bus, tram, U-Bahn, S-Bahn or regional train (MOTIS mode), both ends in Germany. Ferries, cable cars, on-demand buses: no label (it differs per line). No price elsewhere: the transport associations' fares aren't open data. |
 | Netherlands | "≈ €11.60" (estimate) | Full adult fare: one NS journey per run of trains, from NS' 2026 price table per fare unit (`tariefeenheid`), fare units = km of MOTIS' shape + 1.5; buses, trams, metros: base fare (€1.16, €1.21 from 2027; once while changing within 35 min) + €0.20/km (€0.21 from 2027). |
-| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `OWN_FARES` (below), trips across a border, ferries, shared bikes in the trip. |
+| Anything else | nothing | Long-distance trains and coaches (ICE, IC/EC, FlixBus …), the lines in `own_fare` (below), trips across a border, ferries, shared bikes in the trip. |
 
-- **Lines with fares of their own** (`OWN_FARES`): MOTIS' mode can't tell them apart, so they
+- **Lines with fares of their own** (`own_fare`): MOTIS' mode can't tell them apart, so they
   are listed by agency or line name, per country, and a trip with one gets no label at all.
   - Netherlands: international and open-access trains (NS International, GoVolta, Eurobahn,
     Vias, Bentheimer, Flix), the Intercity direct (a supplement between Schiphol and
@@ -3265,7 +3420,7 @@ never a quote (`apps/web/src/transit/fares.ts`, Android `core/api/TransitFares.k
   A trip only within Potsdam has Potsdam's own tickets: no price. Stops in the surrounding
   districts are only partly in these zones: no price. Kurzstrecke tickets (2–3 stops) are
   cheaper; the note says so instead of guessing what counts as one.
-- **Dates:** every price applies from its date (`DE_SINGLES`, `NL_RATES` in `fares.ts`), for
+- **Dates:** every price applies from its date (`DE_SINGLES`, `NL_RATES` in `fares.rs`), for
   trips whose first ride leaves on or after it. German prices stop on 2028-01-01
   (`DE_FARES_UNTIL`), the Dutch estimate on 2027-06-01 when NS' 2026 table runs out
   (`NL_FARES_UNTIL`): after that the app shows "Deutschlandticket" or nothing rather than a
@@ -3285,16 +3440,16 @@ need zone geometries we don't have.
 
 The fares are hand-made tables with dates. Transport associations publish next year's prices in
 September/October, NS in November/December (for 2027: a new table from 1 June). Each year, in
-`fares.ts` **and** `TransitFares.kt`:
+`engine/crates/owm-core/src/fares.rs` (both apps use it):
 
-1. `DE_SINGLES`: add next year's price of each ticket (a row `["2028-01-01", cents]`) from the
+1. `DE_SINGLES`: add next year's price of each ticket (a row `(day_of(2028, 1, 1), cents)`) from the
    VBB, hvv and MVV price lists, then move `DE_FARES_UNTIL` to the end of that year.
 2. NS: replace `NS_DIMES` with the new "Tarieven Consumenten" table and move `NL_FARES_UNTIL`
    to its end; recheck the fare units against the four Schiphol pairs. `NL_RATES`: add next
    year's national base fare and km rate (the "landelijke tarievenindex").
 3. The Deutschlandticket note has no price, Luxembourg is free: nothing to do.
-4. Update the tables and dates in this section and the tests in `fares.test.ts` /
-   `TransitFaresTest.kt`.
+4. Update the tables and dates in this section and the tests in `fares/tests.rs`
+   (the apps' own have a few prices: `fares.test.ts`, `TransitFaresTest.kt`).
 
 Without upkeep the prices stop showing on their own (see "Dates"), they don't turn wrong.
 

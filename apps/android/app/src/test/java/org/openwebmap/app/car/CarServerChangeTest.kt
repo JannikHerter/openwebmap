@@ -2,7 +2,9 @@
 
 package org.openwebmap.app.car
 
+import android.os.SystemClock
 import androidx.car.app.OnDoneCallback
+import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.SearchTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -10,12 +12,68 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.openwebmap.app.core.model.Category
+import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.data.normalizeServerUrl
 
 /** Hold the worker independently of the car host's main thread. */
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class CarServerChangeTest : CarTest() {
     override val compute = StandardTestDispatcher()
+
+    private fun openFuel(): NearbyScreen {
+        container.settings.update { it.copy(serverUrl = "https://first.example") }
+        show(CategoriesScreen(env))
+        return show(NearbyScreen(env, Category.FUEL))
+    }
+
+    @Test
+    fun `a position arriving after a server change needs a new Nearby selection`() {
+        location.emit(Fix(COLOGNE, elapsedMs = SystemClock.elapsedRealtime() - 90_000))
+        val screen = openFuel()
+        assertTrue((screen.onGetTemplate() as ListTemplate).isLoading)
+        assertTrue(http.requests.isEmpty())
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        driveTo(COLOGNE)
+        compute.scheduler.advanceUntilIdle()
+        idle()
+        assertTrue(http.requests.isEmpty())
+        assertTrue(screens.top is CategoriesScreen)
+
+        (screens.top.onGetTemplate() as ListTemplate).singleList!!.rows.first().click()
+        idle()
+        compute.scheduler.advanceUntilIdle()
+        idle()
+        assertEquals(1, http.requests.size)
+        assertEquals("Total", (screens.top.onGetTemplate() as ListTemplate).singleList!!.rows.first().title.toString())
+    }
+
+    @Test
+    fun `a changed server closes a pending Nearby search`() {
+        openFuel()
+        compute.scheduler.runCurrent()
+        assertTrue(http.requests.single().startsWith("GET /api/search/reverse"))
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        compute.scheduler.advanceUntilIdle()
+        idle()
+        assertTrue(screens.top is CategoriesScreen)
+    }
+
+    @Test
+    fun `a changed server dismisses Nearby results and a late tap cannot route to one`() {
+        val screen = openFuel()
+        compute.scheduler.advanceUntilIdle()
+        idle()
+        val row = (screen.onGetTemplate() as ListTemplate).singleList!!.rows.first()
+        assertEquals("Total", row.title.toString())
+        container.settings.update { it.copy(serverUrl = "https://second.example") }
+        idle()
+        row.click()
+        idle()
+        compute.scheduler.runCurrent()
+        assertEquals(1, http.requests.size)
+        assertTrue(screens.top is CategoriesScreen)
+    }
 
     @Test
     fun `a queued query never reaches a different server until the driver submits again`() {

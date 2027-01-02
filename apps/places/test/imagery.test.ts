@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { licenseParts } from "@openwebmap/shared/licenses";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import {
   type Coverage,
@@ -33,10 +34,10 @@ import {
 import { TileCache } from "../src/imagery-cache.ts";
 import { SharedWork } from "../src/imagery-queue.ts";
 import { decodeJpeg } from "../src/jpeg-decode.ts";
-import { RateLimiter } from "../src/limits.ts";
 import { decodePng, encodePng, isPng } from "../src/png.ts";
 import { ImageCache } from "../src/proxy.ts";
 import { createApp, type ImageryDeps } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "../src/imagery-coverage.json"), "utf8"),
@@ -1143,13 +1144,26 @@ describe("tile cache", () => {
   });
 
   it("says busy instead of flooding a publisher", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const slow = (async () => {
-      await new Promise((r) => setTimeout(r, 50));
+      await held;
       return new Response(jpeg, { headers: { "content-type": "image/jpeg" } });
     }) as unknown as typeof fetch;
-    const c = cache(slow, { concurrency: 1, ratePerSecond: 1, burst: 1, maxWaitMs: 0 });
-    const results = await Promise.all([c.get(nl, 16, 1, 1), c.get(nl, 16, 2, 2)]);
-    expect(results.map((r) => r.status).sort()).toEqual(["busy", "ok"]);
+    const c = cache(slow, { concurrency: 1, maxWaitMs: 0 });
+    const first = c.get(nl, 16, 1, 1);
+    const second = c.get(nl, 16, 2, 2);
+    try {
+      expect((await Promise.race([first, second])).status).toBe("busy");
+    } finally {
+      release();
+    }
+    expect((await Promise.all([first, second])).map((r) => r.status).sort()).toEqual([
+      "busy",
+      "ok",
+    ]);
   });
 });
 
@@ -1158,9 +1172,7 @@ describe("imagery HTTP API", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const jpeg = Buffer.from([0xff, 0xd8, 0xff]);
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: new ImageCache(dir, 1024, "test"),
     imagery: {
       sources,
