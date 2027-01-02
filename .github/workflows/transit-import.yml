@@ -257,6 +257,14 @@ jobs:
             *) echo "**Walks between stops: the stored list could not be read**, so this import has none." >>"$GITHUB_STEP_SUMMARY"
                echo "::warning::the stored walks between stops could not be read: this import has none" ;;
           esac
+      # OSM's entrances of metro stations, from our map. Without them the metros that have no times
+      # for the way inside get none (docs/data-sources/transit.md#metros-without-times)
+      - name: Load the entrances of metro stations
+        run: |
+          mkdir -p data/tiles
+          curl -fsS --retry 3 --max-time 60 -A OpenWebMap-data-scripts -o data/tiles/subway-entrances.json \
+            https://openwebmap.org/tiles/subway-entrances.json ||
+            { rm -f data/tiles/subway-entrances.json; echo "::warning::no entrances of metro stations"; }
       - id: imported
         name: Import
         run: |

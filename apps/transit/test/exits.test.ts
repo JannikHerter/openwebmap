@@ -65,9 +65,9 @@ hall,far,1,5
     ]);
     // for the import, by place: not the platform without one
     expect(readFileSync(ways, "utf8").trim().split("\n")).toEqual([
-      "5252100 1341260 5252107 1341263 120 -1",
-      "5252100 1341260 5252107 1341263 -1 150",
-      "5252100 1341260 5252107 1341263 135 135",
+      "5252100 1341260 5252107 1341263 120 -1 0",
+      "5252100 1341260 5252107 1341263 -1 150 0",
+      "5252100 1341260 5252107 1341263 135 135 0",
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -93,6 +93,51 @@ it("matches the Alexanderplatz walk near the U5/U8 lift, not a closer door off t
   // A straight connector from a stop to the network is not a routed path.
   expect(nearbyExit([lift], walk.slice(-3))).toBeUndefined();
   expect(nearbyExit([lift, { ...lift, label: "Stairs" }], walk)).toBeUndefined();
+});
+
+// Two metro stations 100 m apart on a line north, a tram stop between them, and two entrances.
+it("estimates the way to a metro without times from the entrances on the map", {
+  timeout: 60_000,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "owm-entrances-"));
+  const csv = (name: string, text: string) => writeFileSync(join(dir, name), text);
+  try {
+    csv(
+      "stops.txt",
+      `stop_id,location_type,parent_station,stop_lat,stop_lon
+a1,0,a,52.5,13.4
+a2,0,a,52.5016,13.4
+b1,0,,52.5009,13.4
+given,0,c,52.5,13.4
+door,2,c,52.5,13.4
+tram,0,,52.5,13.4
+`,
+    );
+    csv("routes.txt", "route_id,route_type\nu,1\nt,0\n");
+    csv("trips.txt", "route_id,trip_id\nu,u1\nt,t1\n");
+    csv("stop_times.txt", "trip_id,stop_id\nu1,a1\nu1,a2\nu1,b1\nu1,given\nt1,tram\n");
+    csv(
+      "pathways.txt",
+      "from_stop_id,to_stop_id,is_bidirectional,traversal_time\ndoor,given,1,90\n",
+    );
+    // one at a1, one too far from everything
+    csv("entrances.json", "[[52.5,13.4],[52.6,13.4]]");
+    const script = resolve(import.meta.dirname, "../../../scripts/data/transit-exits.py");
+    const ways = join(dir, "ways.txt");
+    const entrances = ["--entrances", join(dir, "entrances.json")];
+    const args = ["-I", script, "--ways", ways, ...entrances, `x=${dir}`];
+    const exits = JSON.parse(execFileSync("python3", args, { encoding: "utf8" }));
+    const at = { lat: 52.5, lon: 13.4 };
+    expect(exits).toEqual({
+      x_given: [{ ...at, in: 90, out: 90 }],
+      x_a1: [{ ...at, in: 45, out: 45 }],
+      // (178 m away, but the same station. b1 is nearer, and another one)
+      x_a2: [{ ...at, in: 193, out: 193 }],
+    });
+    expect(readFileSync(ways, "utf8")).toContain("5250160 1340000 5250000 1340000 193 193 1\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("the way inside a station", () => {

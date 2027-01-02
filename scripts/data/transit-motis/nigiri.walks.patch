@@ -26,10 +26,10 @@ index 0000000..4141d6b
 +}  // namespace nigiri::loader
 diff --git a/src/loader/add_walks.cc b/src/loader/add_walks.cc
 new file mode 100644
-index 0000000..91d3b51
+index 0000000..12de403
 --- /dev/null
 +++ b/src/loader/add_walks.cc
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,411 @@
 +#include "nigiri/loader/add_walks.h"
 +
 +#include <algorithm>
@@ -112,15 +112,16 @@ index 0000000..91d3b51
 +  return walks;
 +}
 +
-+// One of a station's exits as seen from a platform, with the publisher's seconds for the way
-+// between them.
++// One of a station's exits as seen from a platform, with the seconds for the way between them,
++// the publisher's or our estimate.
 +struct way {
 +  point platform_;
 +  geo::latlng exit_;
 +  std::int32_t in_, out_;  // -1: not known
++  bool estimate_;
 +};
 +
-+// Per line "lat lng lat lng in out": platform, exit. Sorted by platform. Empty without a file.
++// Per line "lat lng lat lng in out estimate": platform, exit, 0 or 1. Sorted by platform. Empty without a file.
 +std::vector<way> read_ways(char const* path) {
 +  auto ways = std::vector<way>{};
 +  if (path == nullptr) {
@@ -129,9 +130,10 @@ index 0000000..91d3b51
 +  auto in = std::ifstream{path};
 +  utl::verify(in.good(), "cannot read ways inside stations from {}", path);
 +  auto a = point{}, b = point{};
-+  auto to_platform = 0, to_street = 0;
-+  while (in >> a.lat_ >> a.lng_ >> b.lat_ >> b.lng_ >> to_platform >> to_street) {
-+    ways.push_back({a, {b.lat_ / 1e5, b.lng_ / 1e5}, to_platform, to_street});
++  auto to_platform = 0, to_street = 0, estimate = 0;
++  while (in >> a.lat_ >> a.lng_ >> b.lat_ >> b.lng_ >> to_platform >> to_street >> estimate) {
++    ways.push_back(
++        {a, {b.lat_ / 1e5, b.lng_ / 1e5}, to_platform, to_street, estimate != 0});
 +  }
 +  utl::verify(in.eof(), "bad line in {}", path);
 +  std::stable_sort(begin(ways), end(ways), [](way const& x, way const& y) {
@@ -162,29 +164,34 @@ index 0000000..91d3b51
 +        bus &= is_bus;
 +        street &= is_bus || c == clasz::kTram;
 +      }
-+      kind_[to_idx(l)] = !bus && !of(l).empty() ? kind::kWays
-+                         : street               ? kind::kStreet
-+                                                : kind::kUnknown;
++      auto const ways = of(l);
++      kind_[to_idx(l)] = !bus && !ways.empty()
++                             ? (ways.begin_->estimate_ ? kind::kEstimate : kind::kWays)
++                         : street ? kind::kStreet
++                                  : kind::kUnknown;
 +    }
 +  }
 +
 +  // Between two stations that both have ways only the longer one counts: they may be joined
 +  // below the street. 0 with a railway station that has none: it may be the same station in
-+  // another file. Also 0 where a file gives the time for the change.
++  // another file. An estimate only counts for a stop on the street: metros often meet below it.
++  // Also 0 where a file gives the time for the change.
 +  double extra(location_idx_t const from, location_idx_t const to) const {
 +    auto const a = kind_[to_idx(from)], b = kind_[to_idx(to)];
-+    if ((a != kind::kWays && b != kind::kWays) || a == kind::kUnknown ||
-+        b == kind::kUnknown ||
++    if (a == kind::kUnknown || b == kind::kUnknown ||
++        (a == kind::kStreet && b == kind::kStreet) ||
++        (a == kind::kEstimate && b != kind::kStreet) ||
++        (b == kind::kEstimate && a != kind::kStreet) ||
 +        tt_.locations_.get_root_idx(from) == tt_.locations_.get_root_idx(to) ||
 +        is_given(tt_, from, to)) {
 +      return 0.0;
 +    }
-+    return std::max(a == kind::kWays ? extra(from, to, &way::out_) : 0.0,
-+                    b == kind::kWays ? extra(to, from, &way::in_) : 0.0);
++    return std::max(a != kind::kStreet ? extra(from, to, &way::out_) : 0.0,
++                    b != kind::kStreet ? extra(to, from, &way::in_) : 0.0);
 +  }
 +
 +private:
-+  enum class kind : std::uint8_t { kUnknown, kStreet, kWays };
++  enum class kind : std::uint8_t { kUnknown, kStreet, kWays, kEstimate };
 +
 +  struct range {
 +    bool empty() const { return begin_ == end_; }

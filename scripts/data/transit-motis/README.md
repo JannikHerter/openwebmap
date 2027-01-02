@@ -31,8 +31,8 @@ or its variables an import has no such walks, and MOTIS falls back to the defaul
 routed transfers itself (`osr_footpath`), but only with its own street graph, which we don't have (ADR 0012).
 
 Before that, `add_ways_inside()` in the same file makes the default footpaths between different stations longer where the
-file `NIGIRI_WAYS` knows the [ways inside a station](../../../docs/data-sources/transit.md#ways-inside-stations), and
-`add_walks()` counts them for its walks. `transit-exits.py` writes that file.
+file `NIGIRI_WAYS` has the [ways inside a station](../../../docs/data-sources/transit.md#ways-inside-stations), and
+`add_walks()` counts them for its walks. `transit-exits.py` writes that file. An estimate (its last column) only counts for stops on the street.
 
 `scripts/ci/smoke-transit-walks.py` checks both on a tiny feed.
 
