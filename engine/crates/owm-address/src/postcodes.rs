@@ -38,6 +38,14 @@ impl Home {
         let place = answer.town_place.map(Named::Object);
         Home { town: place.or(answer.town.as_ref().map(|t| t.0.clone())), parts: large.cloned().collect() }
     }
+
+    /// The places that can have one postcode for all in them: the town, and the municipality if that is another place.
+    pub fn places(&self) -> Vec<Named> {
+        let mut places: Vec<Named> = self.town.iter().cloned().collect();
+        let municipality = self.parts.iter().find(|p| p.0 == Role::Municipality);
+        places.extend(municipality.map(|p| p.1.clone()).filter(|m| Some(m) != self.town.as_ref()));
+        places
+    }
 }
 
 /// Which postcodes there are, by country. Counted in whole numbers, so that pieces of the map can be put together in any
@@ -84,13 +92,14 @@ impl Postcodes {
         }
     }
 
-    /// The postcode of every town that has one, for [`fill`].
+    /// The postcode of every town and municipality that has one, for [`fill`].
     pub fn of_towns(&self) -> Towns {
         let mut towns: BTreeMap<(String, Named), BTreeMap<&str, u64>> = BTreeMap::new();
         for ((country, code), sum) in &self.0 {
             for (home, n) in &sum.homes {
-                let Some(town) = &home.town else { continue };
-                *towns.entry((country.clone(), town.clone())).or_default().entry(code).or_default() += n;
+                for place in home.places() {
+                    *towns.entry((country.clone(), place)).or_default().entry(code).or_default() += n;
+                }
             }
         }
         towns.into_iter().filter_map(|(town, codes)| Some((town, town_code(&codes)?.to_string()))).collect()
@@ -111,7 +120,7 @@ impl Postcodes {
     }
 }
 
-/// The postcode of each town where nearly everybody has the same, by country and [`Home::town`].
+/// The postcode of each town and municipality where nearly everybody has the same, by country and one of [`Home::places`].
 pub type Towns = BTreeMap<(String, Named), String>;
 
 /// The postcode that at least 9 of 10 objects of a town have, given how many have which.
@@ -120,18 +129,23 @@ pub fn town_code<'a>(codes: &BTreeMap<&'a str, u64>) -> Option<&'a str> {
     (most * 10 >= codes.values().sum::<u64>() * 9).then_some(*code)
 }
 
-/// Gives a house or a road that has no postcode, because nobody near it says one, the postcode of its town.
+/// Gives a house or a road that has no postcode, because nobody near it says one, the postcode of its town, or else of its municipality.
 ///
 /// That is no part of [`crate::evidence::Evidence::ask`], since a town's houses can be far away: an answer there depends only on what is near.
-/// So whoever keeps answers fills them at the end, and after an edit those of every town whose [`town_code`] is another one now. What is
+/// So whoever keeps answers fills them at the end, and after an edit those of every place whose [`town_code`] is another one now. What is
 /// filled in here isn't [`counted`].
 pub fn fill(answer: &mut Answer, towns: &Towns) {
-    let on_a_letter = matches!(answer.kind, Kind::House | Kind::Street);
-    if answer.postcode.is_some() || !on_a_letter || towns.is_empty() {
-        return;
+    let Some(code) = lacks(answer).iter().find_map(|place| towns.get(place)) else { return };
+    answer.postcode = Some((code.clone(), "town's"));
+}
+
+/// Of which places [`fill`] would give an answer the postcode, as keys of [`Towns`]: of the first that has one. None for an answer that
+/// has a postcode, and for a village or a lake: only a house or a road can lack one.
+pub fn lacks(answer: &Answer) -> Vec<(String, Named)> {
+    if answer.postcode.is_some() || !matches!(answer.kind, Kind::House | Kind::Street) {
+        return Vec::new();
     }
-    let code = Home::of(answer).town.and_then(|town| towns.get(&(answer.country.clone(), town)));
-    answer.postcode = code.map(|code| (code.clone(), "town's"));
+    Home::of(answer).places().into_iter().map(|place| (answer.country.clone(), place)).collect()
 }
 
 /// The answer for a postcode with houses here and there, as [`Postcodes::iter`] gives it.
@@ -248,6 +262,14 @@ mod tests {
         let of = |country, town, id| Answer { kind: Kind::House, ..within(country, town, id) };
         let silent = of("be", village.clone(), 8);
         assert_eq!(filled(silent.clone()).as_deref(), Some("6830"));
+        let municipality = Named::Object(Id::Relation(8));
+        assert_eq!(lacks(&silent), [("be".into(), village.clone()), ("be".into(), municipality.clone())]);
+        assert_eq!(lacks(&Answer { kind: Kind::City, ..silent.clone() }), []);
+        assert_eq!(lacks(&with(&house(1, "6840"), &silent)), []);
+        // the next village, where nobody says one, has the municipality's
+        assert_eq!(filled(of("be", Named::Object(Id::Node(3)), 8)).as_deref(), Some("6830"));
+        // (where the municipality is the town it is one place)
+        assert_eq!(lacks(&of("be", municipality.clone(), 8)), [("be".into(), municipality)]);
         assert_eq!(filled(of("be", city, 9)), None);
         assert_eq!(filled(of("lu", village, 8)), None);
         assert_eq!(filled(Answer { kind: Kind::City, ..silent.clone() }), None);
