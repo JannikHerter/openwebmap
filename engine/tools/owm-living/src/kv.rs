@@ -53,6 +53,10 @@ pub const SECTIONS: [Section; 9] = [
 pub type Key = (Section, u64);
 
 const MAGIC: &[u8; 8] = b"OWMLIV01";
+
+/// Packs are put together up to about so many bytes. Both the old ones and the new one are on the disk meanwhile.
+const LARGE: u64 = 4 << 30;
+
 #[derive(Clone, Copy)]
 struct Place {
     offset: u64,
@@ -98,6 +102,8 @@ pub struct Kv {
     waiting: usize,
     /// Blocks and bytes in packs since the last commit.
     written: (usize, u64),
+    /// `LARGE`, less in tests.
+    large: u64,
     next: u64,
     /// The change file the data includes.
     pub sequence: u64,
@@ -156,6 +162,7 @@ impl Kv {
             changed: BTreeMap::new(),
             waiting: 0,
             written: (0, 0),
+            large: LARGE,
             next: 1,
             sequence: 0,
             tiles: None,
@@ -341,25 +348,45 @@ impl Kv {
         Ok(())
     }
 
-    /// Puts the newest packs into one, as long as the next older one isn't twice as large. So there are few packs
-    /// (each at least twice as large as the ones after it together), and a large one is rarely written again: a
-    /// change every minute doesn't move the whole store. The new ones, which no manifest names yet, are several
-    /// after a build.
+    /// Puts the newest packs together, as long as the next older one isn't twice as large. So there are few packs,
+    /// and a large one is rarely written again: a change every minute doesn't move the whole store. The new ones,
+    /// which no manifest names yet, are several after a build. None gets larger than `large`, or a continent's
+    /// tiles would need the room of the whole store a second time. So what is replaced in a large one stays on the
+    /// disk, until the next build.
     fn merge_small(&mut self) -> io::Result<()> {
-        let is_new = |p: &Pack| !self.manifest.contains(&format!("pack {}\n", p.name));
-        let Some(mut first) = self.packs.iter().position(is_new) else { return Ok(()) };
+        let Some(mut first) = self.packs.iter().position(|p| !self.is_named(p)) else { return Ok(()) };
         let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
         let mut size: u64 = sizes[first..].iter().sum();
-        while first > 0 && sizes[first - 1] < 2 * size {
+        while first > 0 && sizes[first - 1] < (2 * size).min(self.large) {
             first -= 1;
             size += sizes[first];
         }
-        if first + 1 == sizes.len() {
+        while first < self.packs.len() {
+            let mut size = 0;
+            let fits = self.packs[first..].iter().take_while(|p| {
+                size += p.size();
+                size <= self.large
+            });
+            let last = first + fits.count().max(1);
+            self.merge(first, last)?;
+            first += 1;
+        }
+        Ok(())
+    }
+
+    /// If the manifest on the disk has it: a crash leads back to it.
+    fn is_named(&self, pack: &Pack) -> bool {
+        self.manifest.contains(&format!("pack {}\n", pack.name))
+    }
+
+    /// Makes one pack of those from `first` to before `last`.
+    fn merge(&mut self, first: usize, last: usize) -> io::Result<()> {
+        if first + 1 == last {
             return Ok(());
         }
         // the newest one that has a block counts
         let mut places: BTreeMap<Key, (usize, Place)> = BTreeMap::new();
-        for (n, pack) in self.packs.iter().enumerate().skip(first) {
+        for (n, pack) in self.packs.iter().enumerate().take(last).skip(first) {
             places.extend(pack.blocks.iter().map(|(key, place)| (*key, (n, *place))));
         }
         let mut writer = PackWriter::create(&self.dir, &mut self.next)?;
@@ -367,8 +394,12 @@ impl Kv {
         for (key, (n, place)) in places.into_iter().filter(|(_, (_, place))| place.len > 0 || first > 0) {
             writer.add(key, &self.packs[n].read(place)?)?;
         }
-        self.packs.truncate(first);
-        self.packs.push(writer.finish(&self.dir)?.0);
+        let new = writer.finish(&self.dir)?.0;
+        let old: Vec<Pack> = self.packs.splice(first..last, [new]).collect();
+        // makes room for the next ones; the others go with the manifest that names them
+        for pack in old.iter().filter(|p| !self.is_named(p)) {
+            fs::remove_file(self.dir.join(&pack.name))?;
+        }
         Ok(())
     }
 
@@ -554,6 +585,51 @@ mod tests {
             assert_eq!(data.map(|d| d[0]), (i % 3 != 0).then_some(2 + i as u8));
         }
         assert_eq!(kv.keys().len(), 1000 - (150..200).filter(|i| i % 3 == 0).count());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_long_list_of_changes_needs_little_room_to_be_put_together() {
+        let dir = dir("room");
+        let mut kv = Kv::open(&dir).unwrap();
+        kv.large = 1000;
+        for i in 0..50 {
+            kv.put((Section::Objects, i), vec![1; 100]).unwrap();
+        }
+        kv.commit().unwrap();
+        let first = kv.packs[0].name.clone();
+        // a block that is replaced twice, and one that goes away, far apart
+        for i in 0..40u64 {
+            kv.put((Section::Objects, i % 30), vec![2 + i as u8; 100]).unwrap();
+            kv.put((Section::Tiles, i), vec![3; 100]).unwrap();
+            if i == 35 {
+                kv.put((Section::Objects, 40), Vec::new()).unwrap();
+            }
+            kv.relieve(0).unwrap();
+        }
+        assert_eq!(kv.packs.len(), 41);
+        kv.merge_small().unwrap();
+        // also before the manifest names them, only what is still needed is there
+        let there = || {
+            fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some()).count()
+        };
+        assert_eq!(there(), kv.packs.len());
+        assert_eq!(kv.packs[0].name, first);
+        assert!(
+            kv.packs.len() <= 11 && kv.packs[1..].iter().all(|p| p.size() <= 1000),
+            "{} packs",
+            kv.packs.len()
+        );
+        // a crash here leads back to the last commit
+        assert_eq!(Kv::open(&dir).unwrap().keys().len(), 50);
+        kv.commit().unwrap();
+        let kv = Kv::open(&dir).unwrap();
+        let block = |i| kv.get((Section::Objects, i)).unwrap().map(|data| data[0]);
+        assert_eq!(
+            [0, 9, 10, 29, 30, 40].map(block),
+            [Some(32), Some(41), Some(12), Some(31), Some(1), None]
+        );
+        assert_eq!(kv.keys().len(), 49 + 40);
         fs::remove_dir_all(dir).unwrap();
     }
 
