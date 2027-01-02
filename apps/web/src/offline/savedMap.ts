@@ -55,7 +55,7 @@ async function check(archive: string) {
   if (response?.status !== 206 || !shown.has(archive)) return;
   // Tiles by address: which build is it now? Those of the one from before can still be in the
   // browser's cache. Without an answer the next check tries again.
-  if (namedTiles(archive) && !(await refreshTiles(true))) return;
+  if (Object.keys(servedTiles()).length && !(await refreshTiles(true))) return;
   const version = shown.get(archive);
   if (version === undefined) return;
   if (version && response.headers.get("etag") === version) show(archive);

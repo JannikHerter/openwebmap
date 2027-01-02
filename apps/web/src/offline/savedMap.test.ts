@@ -143,12 +143,14 @@ it("asks which build of the tiles by address it is before it leaves the saved ma
   expect(savedMap.showsSavedMap()).toBe(true);
   expect(source.setUrl).not.toHaveBeenCalled();
   // and another one while the map was without a connection
-  for (const [build, saved] of [
-    ["new", '"a"'],
-    ["newer", '"b"'],
+  for (const [build, archive, saved] of [
+    ["new", ARCHIVE, '"a"'],
+    ["newer", ARCHIVE, '"b"'],
+    // only a layer without such addresses came from a saved area
+    ["newest", "https://owm.test/tiles/shields.pmtiles", '"b"'],
   ] as const) {
     answer = () => new Response(region(build));
-    tell({ archive: ARCHIVE, saved });
+    tell({ archive, saved });
     await vi.advanceTimersByTimeAsync(10_000);
     expect(servedTiles().basemap?.path).toBe(`/tiles/basemap/${build}`);
     expect(source.setUrl).toHaveBeenCalledOnce();
