@@ -7,7 +7,6 @@ import android.app.job.JobScheduler
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertEquals
@@ -18,12 +17,10 @@ import org.openwebmap.app.AppContainer
 import org.openwebmap.app.OwmApp
 import org.openwebmap.app.R
 import org.openwebmap.app.car.FakeLocation
-import org.openwebmap.app.core.api.FileDownloads
-import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.offline.OfflineRegion
 import org.openwebmap.app.data.OfflineDownload
 import org.openwebmap.app.data.Settings
-import org.openwebmap.app.testing.FakeHttp
+import org.openwebmap.app.testing.RegionServer
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -39,23 +36,7 @@ class OfflineDownloadServiceTest {
     private val koeln = OfflineRegion("koeln", "Köln", listOf(6.8, 50.85, 7.1, 51.05), mapBytes = 5, routingBytes = 7, built = "20261128T130623Z")
     private val manager get() = app.getSystemService(NotificationManager::class.java)
 
-    /** The server of the region's files: each arrives once `arrive` is completed (false: it fails). */
-    private class Server : Http by FakeHttp(), FileDownloads {
-        val arrive = CompletableDeferred<Boolean>()
-
-        override suspend fun download(path: String, to: File, bytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean {
-            onProgress(0)
-            if (!arrive.await()) return false
-            to.writeBytes(ByteArray(bytes.toInt()))
-            onProgress(bytes)
-            return true
-        }
-
-        override suspend fun downloadPacked(path: String, to: File, bytes: Long, packedBytes: Long, server: String?, onProgress: (Long) -> Unit): Boolean =
-            download(path, to, bytes, server, onProgress)
-    }
-
-    private val server = Server()
+    private val server = RegionServer()
     private fun container(wifi: Boolean) = AppContainer(
         app, server, FakeLocation(at = null), onlineOverride = wifi,
         offlineDirOverride = File(app.cacheDir, "offline-service-test").apply { mkdirs() },

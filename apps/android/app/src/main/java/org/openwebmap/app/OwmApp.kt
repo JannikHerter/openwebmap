@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -204,13 +204,10 @@ class AppContainer(
      * map that follows the position, as the car's does.
      */
     val offlineMapChanges: Flow<String?> by lazy {
-        combine(
-            settings.prefs.map { it.offline }.distinctUntilChanged(),
-            connectivity.online,
-            combine(offline.installed, routeAreas.areas) { _, _ -> },
-            // which region the position is in, not every position
-            location.fixes.map { fix -> regionNear(offlineAll(), fix.lngLat)?.files }.onStart { emit(null) }.distinctUntilChanged(),
-        ) { _, _, _, _ -> offlineMapHere() }.distinctUntilChanged()
+        // A download can change the map between fixes. Compare only the final paths.
+        merge(offlineActiveChanges, offline.installed, routeAreas.areas, location.fixes)
+            .map { offlineMapHere() }
+            .distinctUntilChanged()
     }
 
     /** `offlineActive` as it changes (offline mode switched, the connection gone or back). */
