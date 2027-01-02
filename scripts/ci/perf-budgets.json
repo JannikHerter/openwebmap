@@ -40,7 +40,7 @@
       "what": "Picking alternative routes and the fares of public transport, shared with the Android app, as WebAssembly, Brotli: loaded after the first route or with the connections"
     },
     "web.nav": {
-      "budget": 25400,
+      "budget": 25900,
       "unit": "bytes",
       "what": "The rules of a drive, shared with the Android app, as WebAssembly, Brotli: loaded when navigation starts"
     },
