@@ -278,6 +278,9 @@ impl Iterator for Entries<'_> {
                     Some(wanted) => {
                         let ids = e.tile_id..e.tile_id + u64::from(e.run_length);
                         let first = wanted.partition_point(|w| w.end <= ids.start);
+                        if wanted.get(first).is_some_and(|w| w.start <= ids.start && ids.end <= w.end) {
+                            return Some(Ok(e));
+                        }
                         let pieces = wanted[first..].iter().take_while(|w| w.start < ids.end).map(|w| {
                             let (from, to) = (w.start.max(ids.start), w.end.min(ids.end));
                             Entry { tile_id: from, run_length: (to - from) as u32, ..e }
@@ -370,18 +373,11 @@ fn area_ids([w, s, e, n]: Area, min: u8, max: u8) -> Vec<Range<u64>> {
 }
 
 fn parse_directory(buf: &[u8]) -> Result<Vec<Entry>> {
-    let mut at = 0;
+    let mut rest = buf;
     let mut varint = || -> Result<u64> {
-        let mut value = 0u64;
-        for shift in (0..64).step_by(7) {
-            let b = *buf.get(at).ok_or("truncated directory")?;
-            at += 1;
-            value |= u64::from(b & 0x7f) << shift;
-            if b < 0x80 {
-                return Ok(value);
-            }
-        }
-        Err("bad number in a directory".into())
+        crate::varint::take(&mut rest).ok_or_else(|| {
+            if rest.len() < 10 { "truncated directory".into() } else { "bad number in a directory".into() }
+        })
     };
     let n = varint()? as usize;
     // (each entry takes at least four bytes)
@@ -415,13 +411,7 @@ fn parse_directory(buf: &[u8]) -> Result<Vec<Entry>> {
 /// A directory, packed.
 pub fn directory(entries: &[Entry]) -> Result<Vec<u8>> {
     let mut out = Vec::with_capacity(entries.len() * 6);
-    let mut put = |mut v: u64| {
-        while v >= 0x80 {
-            out.push(v as u8 | 0x80);
-            v >>= 7;
-        }
-        out.push(v as u8);
-    };
+    let mut put = |v| crate::varint::put(&mut out, v);
     put(entries.len() as u64);
     let mut last = 0;
     for e in entries {

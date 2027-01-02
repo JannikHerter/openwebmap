@@ -69,12 +69,9 @@ pub struct Subject<'a> {
 /// Reads an expression. `attr` gives the index of an attribute's name.
 pub fn parse(e: &Json, attr: &mut dyn FnMut(&str) -> usize) -> Result<Expr> {
     let list = match e {
-        Json::Null => return Ok(Expr::Null),
-        Json::Bool(b) => return Ok(Expr::Bool(*b)),
-        Json::Number(n) => return Ok(Expr::Num(n.as_f64().ok_or("a number")?)),
-        Json::String(s) => return Ok(Expr::Str(s.clone())),
         Json::Array(list) => list,
         Json::Object(_) => return Ok(Expr::Maybe),
+        _ => return scalar(e).ok_or_else(|| "a number".into()),
     };
     let Some(Json::String(op)) = list.first() else {
         return Err(format!("not an expression: {e}").into());

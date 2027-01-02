@@ -94,6 +94,8 @@ where
         entries: I,
         /// The tiles' bytes if they come from a server, in the order of the entries.
         stream: Option<Stream>,
+        /// (offset, zoom) of shared bytes already claimed, including before a restart.
+        taken: HashSet<(u64, u8)>,
         next: u64,
         written: u64,
         stop: bool,
@@ -109,7 +111,8 @@ where
             (!again).then_some(Ok(e))
         }
     }))?;
-    let queue = Mutex::new(Queue { entries, stream, next: first, written: first, stop: false });
+    let taken = done.keys().copied().collect();
+    let queue = Mutex::new(Queue { entries, stream, taken, next: first, written: first, stop: false });
     let room = Condvar::new();
     enum Item {
         Tile(Vec<u8>),
@@ -117,10 +120,8 @@ where
         Again,
         LeftOut,
     }
-    // (offset, zoom) of shared bytes a worker has taken on
-    let taken = Mutex::new(done.keys().copied().collect::<HashSet<_>>());
     let (send, receive) = mpsc::channel::<(u64, Result<(Entry, Item)>)>();
-    let (queue, room, taken, shared, f) = (&queue, &room, &taken, &shared, &f);
+    let (queue, room, shared, f) = (&queue, &room, &shared, &f);
     let mark = rule.as_ref().map_or(&[][..], |r| &r.mark);
     std::thread::scope(|scope| -> Result<()> {
         for _ in 0..job.threads.max(1) {
@@ -143,7 +144,7 @@ where
                     let again = !leave
                         && e.as_ref().is_ok_and(|e| {
                             shared.contains(&e.offset)
-                                && !taken.lock().unwrap().insert((e.offset, pmtiles::zoom_of(e.tile_id)))
+                                && !q.taken.insert((e.offset, pmtiles::zoom_of(e.tile_id)))
                         });
                     let bytes = match (&mut q.stream, &e) {
                         (Some(stream), Ok(e)) if !again && !leave => Some(stream.take(reader.place(e))),
@@ -912,6 +913,18 @@ mod tests {
             let asked = std::mem::take(&mut *self.asked.lock().unwrap());
             (asked.len(), asked.iter().map(|(r, _)| r.len()).sum())
         }
+    }
+
+    #[test]
+    fn reads_overlapping_and_disjoint_parts_in_file_order() {
+        let server = Server::new("\"one\"", b"abcdefghijklmnop".to_vec());
+        let (remote, _) = Remote::open(&server.url, 1).unwrap();
+        let parts = remote.parts(vec![13..16, 1..8, 3..5, 1..8, 8..10, 11..11]).unwrap();
+        assert_eq!(parts.len(), 4);
+        assert_eq!(parts[&1], b"bcdefgh");
+        assert_eq!(parts[&3], b"de");
+        assert_eq!(parts[&8], b"ij");
+        assert_eq!(parts[&13], b"nop");
     }
 
     fn changes_after_four_bytes(first: &str, next: &str) -> std::sync::Arc<Server> {

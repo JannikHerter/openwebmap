@@ -76,11 +76,14 @@ impl Remote {
     }
 
     /// These parts, each by its start.
-    pub fn parts(&self, parts: Vec<Range<u64>>) -> Result<HashMap<u64, Vec<u8>>> {
-        let mut out = HashMap::new();
+    pub fn parts(&self, mut parts: Vec<Range<u64>>) -> Result<HashMap<u64, Vec<u8>>> {
+        parts.retain(|p| !p.is_empty());
+        parts.sort_by_key(|r| r.start);
+        let mut out = HashMap::with_capacity(parts.len());
+        let mut remaining = parts.iter().peekable();
         for range in merge(&parts) {
             let bytes = self.bytes(range.clone())?;
-            for p in parts.iter().filter(|p| range.contains(&p.start)) {
+            while let Some(p) = remaining.next_if(|p| p.start < range.end) {
                 let at = (p.start - range.start) as usize;
                 out.insert(p.start, bytes[at..at + (p.end - p.start) as usize].to_vec());
             }
@@ -178,7 +181,7 @@ enum Failed {
 
 /// Joins parts in ascending order over the smallest gaps between them.
 fn merge(parts: &[Range<u64>]) -> Vec<Range<u64>> {
-    let mut gaps: Vec<u64> = parts.windows(2).map(|p| p[1].start - p[0].end).collect();
+    let mut gaps: Vec<u64> = parts.windows(2).map(|p| p[1].start.saturating_sub(p[0].end)).collect();
     gaps.sort_unstable();
     let mut budget = (parts.iter().map(|p| p.end - p.start).sum::<u64>() as f64 * OVERFETCH) as u64;
     let mut widest = None;
@@ -189,7 +192,9 @@ fn merge(parts: &[Range<u64>]) -> Vec<Range<u64>> {
     let mut out: Vec<Range<u64>> = Vec::new();
     for p in parts {
         match out.last_mut() {
-            Some(last) if widest.is_some_and(|w| p.start - last.end <= w) => last.end = p.end,
+            Some(last) if widest.is_some_and(|w| p.start.saturating_sub(last.end) <= w) => {
+                last.end = last.end.max(p.end);
+            }
             _ => out.push(p.clone()),
         }
     }
@@ -233,8 +238,7 @@ impl Stream {
                 _ => parts.push(t),
             }
         }
-        let mut early: Vec<_> = early.into_iter().map(|(a, b)| a..b).collect();
-        early.sort_unstable_by_key(|r| r.start);
+        let early = early.into_iter().map(|(a, b)| a..b).collect();
         Ok(Stream {
             remote: remote.clone(),
             ranges: merge(&parts).into(),
