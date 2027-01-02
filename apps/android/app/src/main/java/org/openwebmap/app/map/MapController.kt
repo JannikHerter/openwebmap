@@ -1245,8 +1245,9 @@ class MapController(
     }
 
     private fun addOverlays(style: Style) {
-        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true, synchronous: Boolean = false): MapOverlay =
-            MapOverlay(id, data, enabled, synchronous).also {
+        fun overlay(id: String, data: FeatureCollection, enabled: Boolean = true, synchronous: Boolean = false,
+            options: GeoJsonOptions = GeoJsonOptions()): MapOverlay =
+            MapOverlay(id, data, enabled, synchronous, options).also {
                 overlays[id] = it
                 style.addSource(it.source)
             }
@@ -1263,7 +1264,8 @@ class MapController(
             interpolate(linear(), zoom(), stop(6, 4f * scale), stop(14, 8f * scale), stop(18, 14f * scale))
         }
 
-        val speed = overlay(SRC_FLOW, flowFeatures(), trafficVisible)
+        // tolerance 0: as the web app's, or short stretches vanish zoomed out
+        val speed = overlay(SRC_FLOW, flowFeatures(), trafficVisible, options = GeoJsonOptions().withTolerance(0f))
         // a dark outline keeps the colours apart from the road tints below (ADR 0015)
         speed.below(
             LineLayer(LAYER_FLOW_CASING, SRC_FLOW).withProperties(

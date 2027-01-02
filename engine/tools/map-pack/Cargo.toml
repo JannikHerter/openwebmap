@@ -1,0 +1,16 @@
+[package]
+name = "map-pack"
+description = "Re-encodes the vector tiles of a PMTiles archive with owm-map, and checks every one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+owm-map = { path = "../../crates/owm-map" }
+# reads and writes the archives: in parallel, and goes on after a stop
+openwebmap-tiles = { path = "../../../apps/tiles", default-features = false }
+# the archive's metadata names the tables
+serde_json = "1"
+# CPU time
+libc = "0.2"
