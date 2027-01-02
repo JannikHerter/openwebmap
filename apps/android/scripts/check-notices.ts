@@ -10,7 +10,12 @@ if (!apk) throw new Error("Usage: node scripts/check-notices.ts <release.apk>");
 const entries = execFileSync("unzip", ["-Z1", apk], { encoding: "utf8" }).trim().split("\n");
 const extract = (name: string) => execFileSync("unzip", ["-p", apk, name], { encoding: "utf8" });
 
-const native = ["libandroidx.graphics.path.so", "libmaplibre.so", "libvalhalla-wrapper.so"];
+const native = [
+  "libandroidx.graphics.path.so",
+  "libmaplibre.so",
+  "libowm.so",
+  "libvalhalla-wrapper.so",
+];
 const expected = ["arm64-v8a", "armeabi-v7a", "x86_64"].flatMap((abi) =>
   native.map((file) => `lib/${abi}/${file}`),
 );
