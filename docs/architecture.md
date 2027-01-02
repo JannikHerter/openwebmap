@@ -1183,7 +1183,8 @@ might return the following JSON.
   offline areas, Android's 3D view and older apps read them. In the web app a 404 at such an address means that the server has
   gone back to archives only, and the app does the same (`namedTiles` in `src/map/pmtiles.ts`). It starts with the build it
   remembers. When region.json names another one, the open map reopens that layer (`reopenChanged` in `src/offline/savedMap.ts`),
-  as the browser can still have the old tiles. Contour lines already drawn stay until the next start. The embed reads the
+  as the browser can still have the old tiles. Contour lines already drawn stay until the next start, and terrain that a new build no longer has
+  stays until the map has moved on. The embed reads the
   archives until it has the answer.
 
 **Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`

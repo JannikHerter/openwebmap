@@ -2,7 +2,7 @@ import type { ServedRegion } from "@openwebmap/shared/served-region";
 import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
 import { namedTiles, pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
-import { STYLE_SOURCES } from "../map/style.ts";
+import { replaced, STYLE_SOURCES } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
 /**
@@ -52,8 +52,6 @@ async function check(archive: string) {
   else await replace(archive);
 }
 
-/** Where the map reads an archive now, if not at its plain address (`replace`). */
-const replaced = new Map<string, string>();
 /** Give slow live tiles time to finish, or the one-byte probe can start the
  * same replacement every ten seconds. Only exempt requests started in that interval. */
 const refreshing = new Set<string>();

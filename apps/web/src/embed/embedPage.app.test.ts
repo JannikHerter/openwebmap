@@ -9,11 +9,15 @@ import { FakeMap, fakeMapLibre } from "../test/fakeMap.ts";
 const EUROPE = [-24, 34, 46, 71];
 
 /** The embeddable map (/embed): a page of its own, without the app (so not `openApp`). */
-async function openEmbed(url: string, { dark = false, storage = true } = {}) {
+async function openEmbed(
+  url: string,
+  { dark = false, storage = true, region = {}, down = false } = {},
+) {
   vi.resetModules();
   vi.doMock("maplibre-gl", () => fakeMapLibre);
   FakeMap.made = [];
   localStorage.clear();
+  if (down) localStorage.setItem("owm:region", JSON.stringify({ ...BUILT_IN_REGION, ...region }));
   const { happyDOM } = window as unknown as { happyDOM: { setURL(url: string): void } };
   happyDOM.setURL(`http://localhost:5173${url}`);
   document.body.innerHTML = '<div id="embed"></div>';
@@ -21,8 +25,8 @@ async function openEmbed(url: string, { dark = false, storage = true } = {}) {
   const scheme = Object.assign(new EventTarget(), { matches: dark });
   vi.stubGlobal("matchMedia", () => scheme);
   const fetched = vi.fn(async (url: string) =>
-    url === REGION_PATH
-      ? Response.json({ ...BUILT_IN_REGION, bounds: EUROPE })
+    url === REGION_PATH && !down
+      ? Response.json({ ...BUILT_IN_REGION, bounds: EUROPE, ...region })
       : new Response("", { status: 503 }),
   );
   vi.stubGlobal("fetch", fetched);
@@ -64,6 +68,21 @@ const LINE: [number, number][] = [
   [6.774, 51.2273],
 ];
 const ROUTE = `/embed?dir=6.9603,50.9375;6.7735,51.2277&names=K%C3%B6ln|D%C3%BCsseldorf&mode=auto&shape=${encodeURIComponent(encodePolyline(LINE, 5))}`;
+
+test("tiles by address only from the server's own answer, not as the app remembers them", async () => {
+  const basemap = { path: "/tiles/basemap/1a2b", minzoom: 0, maxzoom: 15 };
+  const named = async () =>
+    (await import("../map/pmtiles.ts")).namedTiles("http://localhost:5173/tiles/basemap.pmtiles");
+  const region = { tiles: { basemap } };
+  await openEmbed(DOM, { region });
+  await expect.poll(named).toEqual(basemap);
+
+  const { fetched } = await openEmbed(DOM, { region, down: true });
+  await waitFor(() => expect(fetched).toHaveBeenCalledWith(REGION_PATH, expect.anything()));
+  expect((await import("../lib/servedRegion.ts")).servedTiles()).toEqual(region.tiles);
+  expect(await (await import("../lib/servedRegion.ts")).refreshRegion()).toBe(false);
+  expect(await named()).toBeUndefined();
+});
 
 test("a place: its pin, its name, links into the app, and nothing stored", async () => {
   const { map, title } = await openEmbed(DOM);

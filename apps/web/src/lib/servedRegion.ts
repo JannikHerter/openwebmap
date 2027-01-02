@@ -49,27 +49,28 @@ export function onRegionChange(listener: () => void): () => void {
   };
 }
 
-let asked: Promise<void> | undefined;
+let asked: Promise<boolean> | undefined;
 
 /**
- * Asks the server once per page. Offline, what is known stays. The embed doesn't `keep` the
+ * Asks the server once per page, true if it answered. Offline, what is known stays. The embed doesn't `keep` the
  * answer for the next start: it writes no storage (ADR 0016).
  */
-export function refreshRegion({ keep = true } = {}): Promise<void> {
+export function refreshRegion({ keep = true } = {}): Promise<boolean> {
   asked ??= fetch(REGION_PATH, { cache: "no-cache", signal: AbortSignal.timeout(20_000) })
     .then(async (res) => {
       // the gateway has no file yet (204, or an older one's 404): the values of this build
       const none = res.status === 204 || res.status === 404;
-      if (!res.ok && !none) return;
+      if (!res.ok && !none) return false;
       const region = none ? undefined : parseRegion(await res.json());
-      if (!region && !none) return;
+      if (!region && !none) return false;
       if (keep) store(region);
       const next = region ?? BUILT_IN_REGION;
       tiles = next.tiles;
-      if (sameRegion(next, current)) return;
+      if (sameRegion(next, current)) return true;
       current = next;
       for (const listener of listeners) listener();
+      return true;
     })
-    .catch(() => {});
+    .catch(() => false);
   return asked;
 }

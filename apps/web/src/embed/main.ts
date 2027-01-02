@@ -296,7 +296,9 @@ async function start() {
   map.once("idle", () => {
     container.dataset.ready = "true";
     // tiles by address only from here on: an offer remembered by the app may be from an old build
-    void refreshRegion({ keep: false }).then(() => setNamedTiles(servedTiles));
+    void refreshRegion({ keep: false }).then((answered) => {
+      if (answered) setNamedTiles(servedTiles);
+    });
   });
   onRegionChange(() => {
     map.setMaxBounds(phoneCameraBounds());

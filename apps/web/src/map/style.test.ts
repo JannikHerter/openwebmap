@@ -1,6 +1,6 @@
 import { diff } from "@maplibre/maplibre-gl-style-spec";
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { EXTRA_POI_LAYER, POI_LAYER } from "./basemap/pois.ts";
 import {
   BUILDINGS_3D_LAYER,
@@ -14,6 +14,8 @@ import {
   IMAGERY_SOURCE,
   LABELS_START_LAYER,
   OVERLAY_SOURCE,
+  replaced,
+  SHIELD_TILES_SOURCE,
   type StyleOptions,
   TERRAIN_SOURCE,
 } from "./style.ts";
@@ -303,11 +305,23 @@ describe("carryOverOverlays", () => {
   });
 
   it("keeps the version that replaced a saved map", () => {
-    const previous = buildStyle(base);
-    const live = "pmtiles://https://owm.test/tiles/basemap.pmtiles?v=1";
-    previous.sources.protomaps = { type: "vector", url: live };
-    const next = carryOverOverlays(previous, buildStyle({ ...base, dark: true }));
-    expect(next.sources.protomaps).toMatchObject({ url: live, attribution: expect.any(String) });
+    const url = (options: Parameters<typeof buildStyle>[0], id: string) =>
+      buildStyle(options).sources[id];
+    const at = "https://owm.test/tiles";
+    onTestFinished(() => replaced.clear());
+    replaced.set(`${at}/basemap.pmtiles`, `${at}/basemap.pmtiles?v=1`);
+    replaced.set(`${at}/transit.pmtiles`, `${at}/transit.pmtiles?v=2`);
+    expect(url({ ...base, dark: true }, "protomaps")).toMatchObject({
+      url: `pmtiles://${at}/basemap.pmtiles?v=1`,
+      attribution: expect.any(String),
+    });
+    // also a layer that is switched on only now, or again
+    expect(url({ ...base, transit: true }, TRANSIT_SOURCE)).toMatchObject({
+      url: `pmtiles://${at}/transit.pmtiles?v=2`,
+    });
+    expect(url(base, SHIELD_TILES_SOURCE)).toMatchObject({
+      url: `pmtiles://${at}/shields.pmtiles`,
+    });
   });
 
   it("keeps app overlays but not the previous style's own layers", () => {
