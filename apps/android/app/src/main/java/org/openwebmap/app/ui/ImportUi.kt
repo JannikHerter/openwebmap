@@ -108,9 +108,8 @@ private fun Outcome(text: String) = Text(
 private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
     val places by vm.places.collectAsStateWithLifecycle()
     val saved = places.saved
-    val roughAddress = stringResource(R.string.importRoughAddress)
     val choice by produceState<ImportChoice?>(null, review.items, review.leftOut, review.wanted, saved) {
-        value = vm.importChoice(review, saved, roughAddress)
+        value = vm.importChoice(review, saved)
     }
     val chosen = choice?.places.orEmpty()
     val count = choice?.count ?: 0

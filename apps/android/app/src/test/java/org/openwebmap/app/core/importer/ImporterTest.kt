@@ -22,6 +22,8 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.model.lists
+import org.openwebmap.app.core.place.cardAddress
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.text.mergePlaces
 import org.openwebmap.app.core.text.toGPX
 import org.openwebmap.app.core.text.toGeoJSON
@@ -189,7 +191,7 @@ class ImporterTest {
                 ),
                 note = "first line\n<b>second</b>", list = "🏖️ Holiday", moreLists = listOf("Food", "user"), label = PlaceLabel.WORK,
             ),
-            SavedPlace(Place(id = "pin:6.750000,50.250000", name = "Garden", lngLat = LngLat(6.75, 50.25)), ownLabel = "👵 Granny"),
+            SavedPlace(Place(id = "pin:6.750000,50.250000", name = "Garden", lngLat = LngLat(6.75, 50.25), approximate = true), ownLabel = "👵 Granny"),
             SavedPlace(
                 Place(
                     id = "overture:a1", name = "Zahnarzt", lngLat = LngLat(7.0612, 50.8853),
@@ -215,11 +217,11 @@ class ImporterTest {
         val west = PickedFile("West.csv") { (start + "Viewpoint,52.38,4.90").byteInputStream() }
         val east = PickedFile("East.csv") { (start + "Pier,52.3822,4.9002").byteInputStream() }
         val review = ImportReview(readFiles(listOf(west, east)))
-        val choice = ImportChoice(review, emptyList(), "near")
+        val choice = ImportChoice(review, emptyList())
         assertEquals(3, choice.count)
         val merged = mergePlaces(emptyList(), choice.places)
         assertEquals(listOf("West", "East"), merged.saved.first().lists)
-        val again = ImportChoice(ImportReview(readFiles(listOf(west))), merged.saved, "near")
+        val again = ImportChoice(ImportReview(readFiles(listOf(west))), merged.saved)
         assertEquals(0, again.count)
     }
 
@@ -227,7 +229,7 @@ class ImporterTest {
     fun `what the review would save is also right after a lookup that found nothing`() {
         val review = ImportReview(read("a.csv", "name,lat,lon\nA,50,6".toByteArray()))
         val saved = listOf(SavedPlace(Place("n1", "B", LngLat(7.0, 51.0))))
-        val choice = ImportChoice(review, saved, "near")
+        val choice = ImportChoice(review, saved)
         // (the same items in another list)
         assertTrue(choice.isOf(review.copy(items = review.items.map { it.copy() }), saved.toList()))
         assertFalse(choice.isOf(review.copy(items = review.items.map { it.copy(name = "C") }), saved))
@@ -534,7 +536,7 @@ class ImporterTest {
         val places = listOf(cathedral, cafe)
         for (write in listOf(::toGPX, ::toGeoJSON)) {
             val review = ImportReview(read("backup", write(places).toByteArray()))
-            fun chosen(vararg skip: String) = review.copy(leftOut = skip.toSet()).chosen(emptyList(), "near")
+            fun chosen(vararg skip: String) = review.copy(leftOut = skip.toSet()).chosen(emptyList())
             assertEquals(listOf("Kölner Dom", "Café"), review.lists.getValue("Weekend").map { it.name })
             assertEquals(places, chosen())
             assertEquals(listOf(cathedral.copy(moreLists = emptyList())), chosen("Weekend"))
@@ -548,9 +550,27 @@ class ImporterTest {
         val saved = listOf(SavedPlace(Place("N123", "Café", LngLat(6.5, 50.5), osmType = "node", osmId = 123), list = "Food", note = "My note"))
         val review = ImportReview(read("places.gpx", fixture("openwebmap.gpx")), leftOut = setOf("🏖️ Holiday", "Food", ""))
         assertEquals(1, review.lists.getValue("Friends").size)
-        val merged = mergePlaces(saved, review.chosen(saved, "near"))
+        val merged = mergePlaces(saved, review.chosen(saved))
         assertEquals(listOf(saved.single().copy(moreLists = listOf("Friends"))), merged.saved)
         assertEquals(1, merged.updated)
+    }
+
+    @Test
+    fun `a rough Takeout pin has no card address`() {
+        val file = "Lisbon trip.csv"
+        val review = ImportReview(read(file, fixture(file)))
+        val selected = review.copy(wanted = setOf(review.rough.single().index))
+        val choice = ImportChoice(selected, emptyList())
+        assertEquals(2, choice.count)
+        assertEquals(0, ImportChoice(selected, choice.places).count)
+        val pin = choice.places.single { it.place.name == "Café Beispiel, West" }.place
+        assertTrue(isApproximate(pin))
+        assertNull(pin.address)
+        assertNull(cardAddress(pin, null, "en"))
+        val old = pin.copy(approximate = false, address = "Ungefähre Position")
+        assertTrue(isApproximate(old))
+        assertNull(cardAddress(old, null, "en"))
+        assertEquals("Rua 1", cardAddress(pin.copy(address = "Rua 1"), null, "en")?.text)
     }
 
     @Test
@@ -563,9 +583,9 @@ class ImporterTest {
         assertEquals(listOf(1), review.rough.map { it.index })
         assertEquals(listOf("Lost", "At home"), review.missing.map { it.name })
         assertEquals(2, review.open)
-        assertEquals(listOf("A", "B"), review.chosen(emptyList(), "about here").map { it.place.name })
-        val chosen = review.copy(leftOut = setOf("Food"), wanted = setOf(1)).chosen(emptyList(), "about here")
-        assertEquals(listOf("B" to null, "Rough" to "about here"), chosen.map { it.place.name to it.place.address })
+        assertEquals(listOf("A", "B"), review.chosen(emptyList()).map { it.place.name })
+        val chosen = review.copy(leftOut = setOf("Food"), wanted = setOf(1)).chosen(emptyList())
+        assertEquals(listOf("B" to false, "Rough" to true), chosen.map { it.place.name to it.place.approximate })
         assertNull(chosen.last().list)
     }
 }

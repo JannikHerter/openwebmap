@@ -35,7 +35,7 @@ import kotlin.math.roundToLong
  * docs/research/2026-12-shared-lists.md.
  *
  * The format is compact and versioned: `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm,
- * category, address, note, overture], …]}` with coordinates to 5 decimals (about 1 m) and empty
+ * category, address, note, overture, approximate], …]}` with coordinates to 5 decimals (about 1 m) and empty
  * strings for what a place doesn't have (trailing ones left out). `overture` is a place from
  * Overture Maps: "<source>/<id>" (overtureRef; older readers leave it out).
  */
@@ -96,6 +96,7 @@ fun encodeList(list: SharedList): String = buildJsonObject {
                 val p = s.place
                 val osm = OSM_LETTERS[p.osmType]?.let { letter -> p.osmId?.let { "$letter$it" } }.orEmpty()
                 val strings = mutableListOf(osm, p.category.orEmpty(), p.address.orEmpty(), s.note.orEmpty(), overtureRef(p).orEmpty())
+                if (p.approximate) strings.add("1")
                 while (strings.isNotEmpty() && strings.last().isEmpty()) strings.removeAt(strings.size - 1)
                 add(
                     buildJsonArray {
@@ -144,6 +145,7 @@ fun decodeList(json: String): SharedList? {
             name = placeName,
             lngLat = LngLat(lon, lat),
             address = address,
+            approximate = text(row.getOrNull(8), 2) == "1",
             category = category,
             osmType = osm?.let { OSM_TYPES[it.groupValues[1]] },
             osmId = osm?.groupValues?.get(2)?.toLongOrNull(),

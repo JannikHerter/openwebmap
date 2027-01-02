@@ -17,6 +17,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
+  /** The coordinates are only a rough hint, even if the file also supplied an address. */
+  approximate?: boolean;
   /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** An address's street in the other languages: the name on the sign, when the app's is another. */

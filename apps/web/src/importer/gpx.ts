@@ -60,7 +60,7 @@ export function readGpx(xml: string): Contents {
                 list: group,
                 moreLists: fields.get("owm:moreLists"),
                 ...Object.fromEntries(
-                  ["category", "osm", "overture", "label", "ownLabel"].map((k) => [
+                  ["category", "osm", "overture", "approximate", "label", "ownLabel"].map((k) => [
                     k,
                     get(`owm:${k}`),
                   ]),

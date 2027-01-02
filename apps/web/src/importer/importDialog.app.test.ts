@@ -6,10 +6,13 @@ import { MAX_SAVED, type SavedPlace } from "../place/saved.ts";
 import {
   type AppOptions,
   act,
+  box,
   button,
   change,
   click,
+  fill,
   openApp,
+  option,
   screen,
   waitFor,
   within,
@@ -92,6 +95,44 @@ test("a Google list is reviewed, and looked up only when the user says so", asyn
     { id: "N7", list: "Lisbon trip", note: expect.stringContaining("window seat") },
     { name: "Dropped pin", lngLat: [-9.1, 38.7], list: "Lisbon trip" },
   ]);
+});
+
+test("a rough Takeout pin warns without offering the warning as a copyable address", async () => {
+  const app = await pick([fixture("Lisbon trip.csv")], {
+    routes: { "/api/search/api": { features: [] } },
+  });
+  const dialog = await review();
+  await click(within(dialog).getByRole("checkbox", { name: "Select all" }));
+  await click(button("Import 2 places"));
+  await screen.findByText("2 places imported.");
+  expect(app.asked("/api/search/*")).toEqual([]);
+  await click(button("Back"));
+  await click((await screen.findAllByRole("button", { name: "Saved places" }))[0]);
+  await click(await screen.findByRole("button", { name: /^Lisbon trip/ }));
+  await click(await screen.findByRole("button", { name: /^Café Beispiel/ }));
+  const card = within(await screen.findByRole("article", { name: "Café Beispiel, West" }));
+  expect(card.getByText("Approximate position")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
+  expect(card.getByRole("button", { name: "Copy plus code" })).toBeTruthy();
+
+  await fill(box("Search places and addresses"), "Café Beispiel");
+  expect((await option(/Café Beispiel/)).textContent).toContain("Approximate position");
+});
+
+test("a warning saved in another language is still a warning", async () => {
+  const pin = {
+    id: "pin:6.500000,50.500000",
+    name: "Landhaus",
+    label: "home",
+    lngLat: [6.5, 50.5],
+    address: "Ungefähre Position",
+  };
+  await openApp("/", { stored: { saved: [pin] } });
+  expect(button(/^Home Approximate position/)).toBeTruthy();
+  await click(button(/^Landhaus Approximate position/));
+  const card = within(await screen.findByRole("article", { name: "Landhaus" }));
+  expect(card.getByText("Approximate position")).toBeTruthy();
+  expect(card.queryByRole("button", { name: "Copy address" })).toBeNull();
 });
 
 test("a place appears on each list but counts once and keeps only the checked lists", async () => {
@@ -220,8 +261,9 @@ test("rough places are imported only if ticked, and lists can be left out", asyn
   await screen.findByText("2 places imported.");
   expect(saved()).toMatchObject([
     { name: "Bistro Muster", list: "Food & drink" },
-    { name: "Café Beispiel, West", address: "Approximate position" },
+    { name: "Café Beispiel, West", approximate: true },
   ]);
+  expect(saved()[1]).not.toHaveProperty("address");
   expect(saved()[1]).not.toHaveProperty("list");
 });
 

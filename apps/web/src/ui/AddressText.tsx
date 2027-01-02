@@ -1,5 +1,16 @@
 import { Fragment } from "react";
+import { t } from "../lib/i18n.ts";
 import { namesInBothScripts } from "../lib/latin.ts";
+import { isApproximate } from "../place/approximate.ts";
+import type { Place } from "../search/photon.ts";
+
+/** In a single line of detail, show that the position is uncertain before offering directions. */
+export function placeDetail(place: Place) {
+  if (isApproximate(place)) return t("importRoughAddress");
+  return place.address ? (
+    <AddressText key="address" text={place.address} country={place.country} />
+  ) : null;
+}
 
 /**
  * "Europaplatz 1, 10557 Berlin, ألمانيا" with each part in its own direction: in Arabic the

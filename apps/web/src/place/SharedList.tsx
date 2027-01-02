@@ -5,11 +5,11 @@ import { MAX_QR_LENGTH } from "../lib/transfer.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import { tripShown, useAppState, useDispatch } from "../state.tsx";
-import { AddressText } from "../ui/AddressText.tsx";
 import { categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPlaces } from "../ui/layout.ts";
 import { QrCode } from "../ui/QrDialog.tsx";
+import { ListPlace } from "./PlaceList.tsx";
 import type { SavedPlace } from "./saved.ts";
 import { readSaved, useSaved } from "./savedStore.ts";
 import {
@@ -167,15 +167,7 @@ export function SharedListSection() {
               onClick={() => dispatch({ type: "showPlace", place: ownOr(p) })}
             >
               <Icon name={isSaved(p) ? "star" : categoryIcon(p.category)} />
-              <span>
-                <span className="result-name">{p.name}</span>
-                {p.address ? (
-                  <span className="result-address">
-                    <AddressText text={p.address} country={p.country} />
-                  </span>
-                ) : null}
-                {p.note ? <span className="shared-note">{p.note}</span> : null}
-              </span>
+              <ListPlace place={p} note={p.note} />
             </button>
           </li>
         ))}

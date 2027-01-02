@@ -32,6 +32,7 @@ import { AtThisPlace, usePlacesInside } from "./AtThisPlace.tsx";
 import { addPhotoUrl } from "./addPhoto.ts";
 import { type CardAddress, cardAddress, cardPhones, pronunciation, telUrl } from "./address.ts";
 import { admission } from "./admission.ts";
+import { isApproximate } from "./approximate.ts";
 import { menuUrl, placeAttributes, reservationUrl, servesFood } from "./attributes.ts";
 import { onHoursChange } from "./currentHours.ts";
 import { facilityLine } from "./facilities.ts";
@@ -293,6 +294,7 @@ export function PlaceCard({
           <h2 ref={heading} tabIndex={-1}>
             {place.isPin ? t("droppedPin") : place.name}
           </h2>
+          {isApproximate(place) ? <p>{t("importRoughAddress")}</p> : null}
           {localName ? (
             <p>
               <bdi>{localName}</bdi>

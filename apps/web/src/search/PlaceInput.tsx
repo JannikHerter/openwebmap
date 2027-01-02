@@ -20,7 +20,7 @@ import { listsOf, splitEmoji, withoutExtraDot } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
-import { AddressText } from "../ui/AddressText.tsx";
+import { placeDetail } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
@@ -99,6 +99,18 @@ const ownWords = (p: Place): string[] => {
   const { ownLabel } = p as SavedPlace;
   return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
 };
+
+function optionDetails(place: Place) {
+  const parts = [
+    ...ownWords(place),
+    place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
+    placeDetail(place),
+  ].filter(Boolean);
+  return parts.length ? (
+    <div className="result-address">{parts.flatMap((part, i) => (i ? [" · ", part] : [part]))}</div>
+  ) : null;
+}
+
 // Keep the browser's casing for search (in Turkish, I → ı). List identity is device-independent.
 const savedNameKey = (name: string) => withoutExtraDot(name.toLocaleLowerCase());
 /** A list's name or a label as typed: with or without its emoji. */
@@ -938,19 +950,7 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {ownWords(place).length || place.address || kindLabel(place.category) ? (
-                  <div className="result-address">
-                    {[
-                      ...ownWords(place),
-                      place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
-                      place.address ? (
-                        <AddressText key="address" text={place.address} country={place.country} />
-                      ) : undefined,
-                    ]
-                      .filter(Boolean)
-                      .flatMap((part, i) => (i ? [" · ", part] : [part]))}
-                  </div>
-                ) : null}
+                {optionDetails(place)}
               </div>
             </div>
           ))}
