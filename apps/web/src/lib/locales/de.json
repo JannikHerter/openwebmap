@@ -1299,6 +1299,7 @@
   "chancesGuessNote": "Nicht alle Verspätungen auf dieser Fahrt und auf den Wegen weiter, wenn ein Umstieg nicht klappt, sind gemessen. Deshalb ist das eine Schätzung ohne Prozentzahl.",
   "chancesNote": "In der Hälfte der Fälle sind Sie bis {likely} da, in 95 von 100 bis {sure}. Verpasste Umstiege sind eingerechnet, mit dem nächstbesten Weg danach.",
   "chancesNoneInTime": "Keine davon ist sicher genug pünktlich da. Sehen Sie sich frühere an.",
+  "transitNoneInTime": "Keine Verbindung, die Sie noch erreichen, kommt bis dahin an.",
   "tripStartPast": "Die vorgeschlagene Startzeit ist vorbei.",
   "onCallBooking": "Rufverkehr · Meist ist eine Voranmeldung nötig",
   "checkBooking": "Beim Betreiber nachfragen, ob eine Voranmeldung nötig ist",

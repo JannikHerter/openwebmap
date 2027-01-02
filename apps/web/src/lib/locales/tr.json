@@ -1299,6 +1299,7 @@
   "chancesGuessNote": "Bu yolculuktaki veya kaçırılan bir aktarmadan sonraki bağlantılardaki gecikmelerin hepsi ölçülmedi. Bu nedenle bu, yüzde verilmeyen bir tahmindir.",
   "chancesNote": "Durumların yarısında en geç {likely}, 100 durumun 95'inde en geç {sure} varırsınız. Kaçırılan aktarmalar, sonraki en iyi yolla birlikte hesaba katılmıştır.",
   "chancesNoneInTime": "Bunların hiçbiri zamanında varacak kadar kesin değil. Daha öncekilere bakın.",
+  "transitNoneInTime": "Hâlâ yetişebileceğiniz hiçbir bağlantı o saate kadar varmıyor.",
   "tripStartPast": "Önerilen başlangıç saati geçti.",
   "onCallBooking": "Talep üzerine sefer · Genellikle önceden rezervasyon gerekir",
   "checkBooking": "Önceden rezervasyon gerekip gerekmediğini işletmeciye sorun",

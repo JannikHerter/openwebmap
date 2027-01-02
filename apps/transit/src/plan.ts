@@ -404,6 +404,8 @@ interface LongWalkInput {
   preMaxS: number;
   postMaxS: number;
   fast: ReturnType<typeof fastestDirect>;
+  /** Not for a trip that has gone. */
+  canCatch: (it: MotisItinerary) => boolean;
   /** The ways that aren't on foot (shared vehicles, park and ride). */
   otherStart: AccessSide[];
   otherDest: AccessSide[];
@@ -484,7 +486,7 @@ function longWalkSearch(
 async function planLongWalks(
   { res, kept, filled }: { res: MotisPlan; kept: MotisItinerary[]; filled: MotisItinerary[] },
   page: Page,
-  { preMaxS, postMaxS, fast }: LongWalkInput,
+  { preMaxS, postMaxS, fast, canCatch }: LongWalkInput,
   search: Promise<ReturnType<typeof longWalkSearch>>,
   /** When the plan goes out without them (epoch ms). */
   until: number,
@@ -499,6 +501,7 @@ async function planLongWalks(
     for (const it of await find(stretch, res.itineraries, until)) {
       const long = realWalks(it, preMaxS, postMaxS);
       if (!long || !isOn(stretch, timeOn(page, long)) || slowerThanDirect(long, fast)) continue;
+      if (!canCatch(long)) continue;
       far.set(await fillLegs(long, start, dest), timeOn(page, long));
     }
     const added = worthWalking(filled, [...far.keys()]).map((it) => ({ it, at: far.get(it) ?? 0 }));
@@ -709,7 +712,11 @@ function directFactor(params: URLSearchParams): number {
 }
 
 /** A plan with what its trips' chances can be asked for with, while the trips may still change. */
-type Askable = MotisPlan & { asking?: Parameters<typeof chancesOf>[1] };
+type Askable = MotisPlan & {
+  asking?: Parameters<typeof chancesOf>[1];
+  /** When the last trip arrives that was left out because it has gone (epoch seconds). */
+  gone?: number;
+};
 
 /** The plan with the id for `/v6/chances`, if they may be asked for: their answer goes by the order of its trips. */
 function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): MotisPlan {
@@ -720,20 +727,33 @@ function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): Moti
   return { ...res, chancesId: id };
 }
 
+/**
+ * "Earlier" goes on with the trips left out because they have gone: who asks for it may still want
+ * to see them. The page ends after the last of them, but never in front of a trip it has.
+ */
+function goneAreEarlier({ gone, ...res }: Askable): Askable {
+  const from = Number(/^EARLIER\|(\d+)$/.exec(res.previousPageCursor ?? "")?.[1]);
+  if (gone === undefined || Number.isNaN(from)) return res;
+  const arrivals = res.itineraries.map((it) => Date.parse(it.endTime) / 1000);
+  const end = Math.max(from, Math.min(gone + 60, ...arrivals));
+  return { ...res, previousPageCursor: `EARLIER|${end}` };
+}
+
 async function planBetween(
   deps: PlanDeps,
   params: URLSearchParams,
   signal?: AbortSignal,
 ): Promise<MotisPlan> {
   const result = await planTrips(deps, params, signal);
+  const done = (res: Askable) => withChancesId(deps, goneAreEarlier(res));
   // MOTIS keeps only the faster access to each departure. If the time of a
   // filled leg rules out the bike, ask again with the walks so the bus stays.
-  if (!deps.rentalOpen) return withChancesId(deps, result);
+  if (!deps.rentalOpen) return done(result);
   const { rentalOpen, following } = deps;
   // the trip somebody is on stays, and stays the first (`Following.own`)
   const theirs = following?.rest;
   const open = result.itineraries.filter((it) => it === theirs || rentalOpen(it));
-  if (open.length === result.itineraries.length) return withChancesId(deps, result);
+  if (open.length === result.itineraries.length) return done(result);
   const { rental: _rental, early: _early, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
     signal?.throwIfAborted();
@@ -741,7 +761,7 @@ async function planBetween(
   });
   // (from here on no chances with the ways of `result`: some are on the vehicles that are closed)
   const { asking: _asking, ...found } = result;
-  if (!walked) return { ...found, itineraries: open };
+  if (!walked) return done({ ...found, itineraries: open });
   // MOTIS sizes pages by the trips it finds. Continue from the nearer
   // cursor, or the next page could skip departures only reachable on foot.
   const rides = pageOf(result, params);
@@ -779,8 +799,9 @@ async function planBetween(
     ...result.direct.filter((it) => it.legs.some((l) => l.rental)),
   ].sort((a, b) => a.duration - b.duration);
   const { asking } = walked;
+  const gone = Math.max(result.gone ?? 0, walked.gone ?? 0);
   const merged = { ...(shorter ? walked : found), itineraries, direct };
-  return withChancesId(deps, { ...merged, ...(asking ? { asking } : {}) });
+  return done({ ...merged, ...(asking ? { asking } : {}), ...(gone ? { gone } : {}) });
 }
 
 async function planTrips(
@@ -794,7 +815,8 @@ async function planTrips(
   if (!from || !to) throw new PlanError(400, "fromPlace and toPlace must be coordinates");
   const arriveBy = params.get("arriveBy") === "true";
   const timeParam = params.get("time");
-  const time = timeParam ? new Date(timeParam) : (deps.now ?? (() => new Date()))();
+  const now = (deps.now ?? (() => new Date()))();
+  const time = timeParam ? new Date(timeParam) : now;
   if (Number.isNaN(time.getTime())) throw new PlanError(400, "invalid time");
   const preModes = modes(params, "preTransitModes");
   const postModes = modes(params, "postTransitModes");
@@ -805,6 +827,16 @@ async function planTrips(
   const directMax = seconds(params, "maxDirectTime", 1800, deps.maxDirectS);
   // MOTIS returns the direct trips on the first page only
   const firstPage = !params.get("pageCursor");
+  // To be there by a time still to come, MOTIS looks back until it has enough trips, also to those
+  // that have gone. In whole minutes, as it gives times, and with the delays it knows
+  const since =
+    firstPage && arriveBy && time > now ? Math.floor(now.getTime() / 60_000) * 60_000 : undefined;
+  let gone: number | undefined;
+  const canCatch = (it: MotisItinerary) => {
+    if (since === undefined || Date.parse(it.startTime) >= since) return true;
+    gone = Math.max(gone ?? 0, Date.parse(it.endTime) / 1000);
+    return false;
+  };
   // MOTIS' parameter: without its street graph MOTIS ignores it, so the walks (ours) are
   // step-free here; shared bikes and scooters are no option in a wheelchair
   const wheelchair = params.get("pedestrianProfile") === "WHEELCHAIR";
@@ -1013,7 +1045,8 @@ async function planTrips(
     const res = following
       ? { ...found, itineraries: await withTheirs(found.itineraries, following) }
       : found;
-    if (params.get("chances") !== "true") return res;
+    const answer = { ...res, ...(gone !== undefined ? { gone } : {}) };
+    if (params.get("chances") !== "true") return answer;
     const asking = {
       query: routed,
       fromOffsets,
@@ -1031,7 +1064,7 @@ async function planTrips(
           }
         : {}),
     };
-    return { ...res, asking };
+    return { ...answer, asking };
   };
   const ask = (q: URLSearchParams, stop = signal) =>
     deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn, following?.aboard);
@@ -1049,22 +1082,29 @@ async function planTrips(
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
-    if (wheelchair) return ask(query);
     const began = Date.now();
-    const res = await ask(routed);
+    const found = await ask(wheelchair ? query : routed);
+    const res = { ...found, itineraries: found.itineraries.filter(canCatch) };
+    if (wheelchair) return res;
     const tookMs = Date.now() - began;
     // (whatever is wrong with them, the plan will say)
     if (deps.early) showEarly(res).catch(() => {});
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
-      const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return ask(q);
-        const leftMs = Math.max(0, slow.until - Date.now());
-        q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
-        const deadline = AbortSignal.timeout(leftMs);
-        const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(ask(q, stop), stop);
-      });
+      const repaired = withoutPointlessWalks(
+        res.itineraries,
+        query,
+        window?.time,
+        (q) => {
+          if (!slow.until) return ask(q);
+          const leftMs = Math.max(0, slow.until - Date.now());
+          q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
+          const deadline = AbortSignal.timeout(leftMs);
+          const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
+          return raceAbort(ask(q, stop), stop);
+        },
+        since,
+      );
       repaired.catch(() => {}); // (awaited below)
       if (!slow.until) {
         // (after it: in the line for MOTIS it comes first)
@@ -1086,7 +1126,12 @@ async function planTrips(
   };
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
-    const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
+    const itineraries = await withoutSteps(
+      deps.valhalla,
+      filled,
+      signal,
+      window && { ...window, since },
+    );
     return askable({ ...res, itineraries: await weighed({ ...res, itineraries }) });
   }
   const shown = async (found: MotisPlan) => {
@@ -1125,6 +1170,7 @@ async function planTrips(
     preMaxS: preMax,
     postMaxS: postMax,
     fast,
+    canCatch,
     otherStart: startSides.slice(1),
     otherDest: destSides.slice(1),
     ...(deps.stationExits ? { exits: deps.stationExits } : {}),
@@ -1304,16 +1350,18 @@ export async function withoutSteps(
   signal?: AbortSignal,
   /**
    * The trip asked for: a longer step-free walk must not make a trip start before `time`
-   * (or, arriving by `time`, end after it). Then the walk stays as it was, marked.
+   * (or, arriving by `time`, end after it or start before `since`). Then the walk stays as it
+   * was, marked.
    */
-  window?: { time: Date; arriveBy: boolean },
+  window?: { time: Date; arriveBy: boolean; since?: number | undefined },
 ): Promise<MotisItinerary[]> {
   // in whole minutes, as MOTIS and the legs give times: "leave now" at 14:54:30 means 14:54
   const minute = (ms: number) => Math.floor(ms / 60_000);
   const fits = (startMs: number, endMs: number) =>
     !window ||
     (window.arriveBy
-      ? minute(endMs) <= minute(window.time.getTime())
+      ? minute(endMs) <= minute(window.time.getTime()) &&
+        minute(startMs) >= minute(window.since ?? 0)
       : minute(startMs) >= minute(window.time.getTime()));
   const checks = new Map<string, Promise<StepFreeWalk>>();
   const pin = (p: MotisPlace) => p.vertexType === "NORMAL" && !p.stopId;

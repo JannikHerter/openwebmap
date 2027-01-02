@@ -83,6 +83,8 @@ export async function withoutPointlessWalks(
   /** The time asked for; an earlier or later page has none. */
   time: Date | undefined,
   search: (query: URLSearchParams) => Promise<{ itineraries: MotisItinerary[] }>,
+  /** With "arrive by": a trip that leaves before it has gone (epoch ms). */
+  since = 0,
 ): Promise<MotisItinerary[]> {
   const all = trips.map(summary);
   const far = all.filter((t) => walksFar(t.it));
@@ -90,7 +92,7 @@ export async function withoutPointlessWalks(
   const arriveBy = query.get("arriveBy") === "true";
   // what comes back must be a trip this page may show
   const asked = time && Math.floor(time.getTime() / 60_000);
-  const from = arriveBy ? 0 : (asked ?? Math.min(...all.map((t) => t.start)));
+  const from = arriveBy ? since / 60_000 : (asked ?? Math.min(...all.map((t) => t.start)));
   const until = arriveBy ? (asked ?? Math.max(...all.map((t) => t.end))) : Number.MAX_VALUE;
   // a nicer trip leaves earlier by fewer minutes than the walks are long
   const windows: Array<{ start: number; end: number }> = [];

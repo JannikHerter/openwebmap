@@ -141,7 +141,7 @@ describe("plans with longer walks", () => {
         nextPageCursor: `LATER|${hi / 1000}`,
       };
     };
-    const ask = (more: Record<string, string> = {}, at?: [string, string]) => {
+    const ask = (more: Record<string, string> = {}, at?: [string, string], now?: string) => {
       page = at ?? first;
       return plan(
         {
@@ -150,6 +150,7 @@ describe("plans with longer walks", () => {
           valhalla: new FakeValhalla(stops),
           maxPrePostS: 1800,
           maxDirectS: 7200,
+          ...(now ? { now: () => new Date(time(now)) } : {}),
         },
         new URLSearchParams({
           fromPlace: `${O.lat},${O.lon}`,
@@ -325,6 +326,74 @@ describe("plans with longer walks", () => {
     expect(times(by.itineraries).at(-1)).toBe("18:30-19:30");
     // (the walk at 18:00 isn't worth it next to that)
     expect(by.previousPageCursor).toBe(`EARLIER|${at("12:30") / 1000}`);
+  });
+
+  describe("to be there by a time", () => {
+    // (they leave 9 min, those with the longer walk 25 min before the bus)
+    const near = [
+      ["06:39", "07:26"],
+      ["08:09", "09:26"],
+      ["08:39", "09:56"],
+      ["10:39", "11:26"],
+    ];
+    const by = { time: time("12:00"), arriveBy: "true" };
+
+    it("leaves out the trips that have gone, and Earlier goes on with them", async () => {
+      const { ask } = setup(near, [], ["06:00", "12:01"]);
+      // (who leaves this minute can still catch it)
+      const res = await ask({ ...by, missedChanges: "true" }, undefined, "08:30");
+      expect(times(res.itineraries)).toEqual(["08:30-10:00", "10:30-11:30"]);
+      expect(res.itineraries.map((it) => it.recommended)).toEqual([undefined, true]);
+      const cursor = res.previousPageCursor ?? "";
+      expect(cursor).toBe(`EARLIER|${at("09:31") / 1000}`);
+      const earlier = await ask({ ...by, pageCursor: cursor }, ["06:00", "09:31"], "08:30");
+      expect(times(earlier.itineraries)).toEqual(["06:30-07:30", "08:00-09:30"]);
+      const wheelchair = { ...by, pedestrianProfile: "WHEELCHAIR" };
+      expect(times((await ask(wheelchair, undefined, "08:30")).itineraries)).toEqual([
+        "08:30-10:00",
+        "10:30-11:30",
+      ]);
+    });
+
+    it("finds none when all have gone, and all for a time that is over", async () => {
+      const { ask } = setup(near, [], ["06:00", "12:01"]);
+      const late = await ask(by, undefined, "11:50");
+      expect(late.itineraries).toEqual([]);
+      expect(late.previousPageCursor).toBe(`EARLIER|${at("11:31") / 1000}`);
+      expect((await ask(by, undefined, "12:00")).itineraries).toHaveLength(4);
+    });
+
+    it("leaves none out of a trip that leaves at a time", async () => {
+      const { ask } = setup(near, [], ["06:00", "12:01"]);
+      expect((await ask({ time: time("06:00") }, undefined, "11:50")).itineraries).toHaveLength(4);
+    });
+
+    it("offers a longer walk next to a trip that has gone, not one that has gone itself", async () => {
+      const far = [
+        ["08:20", "09:00"],
+        ["09:25", "10:10"],
+      ];
+      const { ask } = setup(near.slice(0, 3), far, ["06:00", "12:01"]);
+      const res = await ask(by, undefined, "08:31");
+      expect(times(res.itineraries)).toEqual(["09:00-10:14"]);
+      // the page doesn't end before it
+      expect(res.previousPageCursor).toBe(`EARLIER|${at("10:01") / 1000}`);
+    });
+
+    it("never ends the page in front of a trip it has", async () => {
+      // the slow bus has gone and arrives after the quick one that can be caught
+      const { ask } = setup(
+        [
+          ["08:09", "11:26"],
+          ["09:39", "10:26"],
+        ],
+        [],
+        ["06:00", "12:01"],
+      );
+      const res = await ask(by, undefined, "09:00");
+      expect(times(res.itineraries)).toEqual(["09:30-10:30"]);
+      expect(res.previousPageCursor).toBe(`EARLIER|${at("10:30") / 1000}`);
+    });
   });
 
   describe("when MOTIS is slow", () => {
