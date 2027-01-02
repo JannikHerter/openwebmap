@@ -555,7 +555,8 @@ describe("Autobahn: a closure and jams on the same stretch", () => {
         matcher: {
           match: ({ coords }: MatchRequest) =>
             new Promise((resolve) => {
-              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, use: "road" };
+              const road = { use: "road", roadClass: "motorway" };
+              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, ...road };
               matches.set(coords[0]?.[0], () =>
                 resolve({
                   edges: [{ ...edge, beginShapeIndex: 0, endShapeIndex: 1 }],
@@ -571,8 +572,10 @@ describe("Autobahn: a closure and jams on the same stretch", () => {
       } as never);
       await Promise.race([allAsked, poll]);
       for (const i of answered) matches.get(i.geometry?.coordinates[0]?.[0])?.();
-      const { edgeSpeeds, matchedCount } = await poll;
+      const { edgeSpeeds, matchedCount, flow } = await poll;
       expect(matchedCount).toBe(answered.length);
+      // a jam is drawn as the road it is on, so it shows as long as that road
+      expect(new Set(flow.map((f) => f.roadClass))).toEqual(new Set(["motorway"]));
       return edgeSpeeds.get(1);
     } finally {
       vi.unstubAllGlobals();
