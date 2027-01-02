@@ -156,7 +156,9 @@ function addLayers(map: maplibregl.Map) {
   if (map.getSource(FLOW_SOURCE)) return;
   const anchor = map.getTerrain() && map.getLayer(CANOPY_LAYER) ? CANOPY_LAYER : LABELS_START_LAYER;
   const before = map.getLayer(anchor) ? anchor : undefined;
-  map.addSource(FLOW_SOURCE, { type: "geojson", data: empty });
+  // tolerance 0: MapLibre drops lines shorter than it, and zoomed out most measured stretches
+  // are under a pixel, which would leave holes in a road's colour
+  map.addSource(FLOW_SOURCE, { type: "geojson", data: empty, tolerance: 0 });
   const flow = map.getSource<GeoJSONSource>(FLOW_SOURCE);
   if (flow) compactTransfer(flow);
   map.addSource(EVENTS_SOURCE, { type: "geojson", data: empty });
@@ -435,7 +437,7 @@ function flowPopup(p: Record<string, unknown>) {
 
 /** Zoom bands at which the server changes what it returns (road classes, simplification). */
 function zoomBand(zoom: number): number {
-  return [7, 8, 9, 10, 11, 12, 14].filter((z) => zoom >= z).length;
+  return [6, 7, 9, 10, 12, 14].filter((z) => zoom >= z).length;
 }
 
 function contains(
@@ -650,12 +652,6 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
         // Draw each layer as soon as its answer arrives. A closure shouldn't wait for all
         // the road shapes, and a slow reports request shouldn't hold up the traffic colours.
         const showFlow = async () => {
-          if (atZoom < 8) {
-            // At this scale the lines are hardly visible.
-            update(FLOW_SOURCE, empty);
-            decoded = undefined;
-            return { shapesAt: now };
-          }
           const [cachedShapes, cachedSpeeds] = await Promise.all([
             keep?.flow?.shapes ?? fetchFlowShapes(bbox, atZoom, signal),
             fetchFlowSpeeds(bbox, atZoom, signal),

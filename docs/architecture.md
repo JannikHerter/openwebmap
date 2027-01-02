@@ -262,7 +262,10 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   for the zoom, no texts); a popup loads the one clicked (`/v1/events/:id`). All carry
   body-hash ETags, so unchanged data is a 304. Flow requests are snapped to a grid
   (`src/traffic/grid.ts`), so people looking at the same city ask for the same views, which
-  the traffic service answers from memory until a poll changes them. "Traffic on this route" and the schedule of a
+  the traffic service answers from memory until a poll changes them. A road has its colour
+  for as long as the map draws it: the service sends the road classes the basemap has at that
+  zoom (`maxRoadClassRankFor` in `apps/traffic/src/server.ts`: motorways at any zoom, side
+  streets from 12), and the map keeps even sub-pixel stretches. "Traffic on this route" and the schedule of a
   trip planned ahead ask `/v1/events/along?line=<polyline>` for the events near the route
   only, not its bounding box. The Android app's navigation also asks `closing=1` (only the
   closures the router applies, up to 5 km around): its own router avoids those offline.

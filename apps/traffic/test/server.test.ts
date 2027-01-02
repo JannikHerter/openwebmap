@@ -24,7 +24,58 @@ describe("effectiveZoom", () => {
     expect(effectiveZoom(12, [-4.4, 46, 21.6, 56])).toBeLessThan(8);
   });
   it("treats missing bbox as zoomed out", () => {
-    expect(effectiveZoom(14, undefined)).toBe(7);
+    expect(effectiveZoom(14, undefined)).toBe(5);
+  });
+});
+
+describe("flow of a view", () => {
+  const classes = ["motorway", "trunk", "primary", "secondary", "tertiary", "residential"];
+  const state = new TrafficState();
+  state.register({
+    info: { id: "ndw-speed", pollIntervalS: 60, provides: ["flow"] },
+    poll: async () => emptySnapshot(),
+  } as unknown as TrafficSource);
+  const flow = classes.map((roadClass) =>
+    compactFlow({
+      id: roadClass,
+      source: "ndw-speed",
+      speedKph: 50,
+      level: "slow",
+      measuredAt: "2026-11-21T12:00:00Z",
+      roadClass,
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [6.1, 50.1],
+          [6.2, 50.2],
+        ],
+      },
+    }),
+  );
+  state.update("ndw-speed", { ...emptySnapshot(), flow }, Date.now());
+  const app = createApp({
+    state,
+    live: { status: { enabled: false, edgesWithTraffic: 0, closedEdges: 0 } } as never,
+    matcher: { stats: {} } as never,
+  });
+
+  // the basemap's tiles have motorways from the start, trunk roads from 6, primary from 7,
+  // secondary and tertiary from 9, side streets from 12
+  it.each([
+    [3, 1],
+    [5, 1],
+    [6, 2],
+    [7, 3],
+    [8, 3],
+    [9, 5],
+    [11, 5],
+    [12, 6],
+  ])("has the roads the map draws at zoom %i", async (zoom, roads) => {
+    for (const path of ["shapes", "speeds"]) {
+      const res = await app.request(`/v1/flow/${path}?bbox=6,50,6.4,50.4&zoom=${zoom}`);
+      const body = (await res.json()) as { features?: unknown[]; speeds?: unknown[] };
+      expect(body.features ?? body.speeds).toHaveLength(roads);
+    }
   });
 });
 

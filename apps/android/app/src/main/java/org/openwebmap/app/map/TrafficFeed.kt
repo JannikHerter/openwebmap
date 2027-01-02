@@ -30,8 +30,8 @@ const val TRAFFIC_REFRESH_MS = 60_000L
 /**
  * Live traffic for a map's view: the speeds of the measured roads and the traffic reports, for
  * the phone's map and the car's alike (web: traffic/TrafficLayer.tsx). Reports from zoom 9 (as
- * in the web app), speeds from zoom 7 (the motorways of a region). The view is snapped to the
- * traffic service's grid; the road shapes are asked for once per view and kept, only the speeds
+ * in the web app), speeds at every zoom (the service sends the roads the map draws there). The
+ * view is snapped to the traffic service's grid; the road shapes are asked for once per view and kept, only the speeds
  * again every minute. A refresh that fails keeps what is shown: it is not "no traffic".
  */
 class TrafficFeed(
@@ -91,13 +91,6 @@ class TrafficFeed(
         val bounds = bounds ?: return
         if (!enabled || paused) return
         val zoom = zoom
-        if (zoom < 7) {
-            key = null
-            job?.cancel()
-            _flow.value = emptyList()
-            _events.value = emptyList()
-            return
-        }
         val grid = snapToGrid(bounds, zoom)
         val key = "$grid|${zoom.toInt()}"
         if (!force && key == this.key && nowMs() - loadedAt < TRAFFIC_REFRESH_MS) return

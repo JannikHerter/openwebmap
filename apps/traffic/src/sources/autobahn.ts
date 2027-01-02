@@ -331,6 +331,9 @@ async function applyToRouting(
         geometry: { type: "LineString", coordinates: match.shape },
       };
       if (freeFlowKph) segment.freeFlowKph = freeFlowKph;
+      // without it the map takes the jam for a side street and hides it when zoomed out
+      const roadClass = match.edges[0]?.roadClass;
+      if (roadClass) segment.roadClass = roadClass;
       for (const part of splitFlow(segment, connectedParts(match)))
         snapshot.flow.push(compactFlow(part));
     }
