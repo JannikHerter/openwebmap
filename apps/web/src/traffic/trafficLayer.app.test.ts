@@ -146,6 +146,24 @@ test("returning to a traffic grid restores both layers only while every reply is
   expect(requests.filter((zoom) => zoom === 11)).toHaveLength(8);
 });
 
+test("zoomed out to a whole country, the measured roads keep their colours", async () => {
+  const app = await openApp(AMSTERDAM(5), {
+    now: START,
+    routes: {
+      [SHAPES]: shapes([
+        [4.88, 52.373],
+        [4.9, 52.373],
+      ]),
+      [SPEEDS]: speeds(46, 0),
+    },
+  });
+  await tick(400);
+  await waitFor(() => expect(flow(app)?.speedKph).toBe(46));
+  expect(visibility(app, "owm-flow-line")).toBe("visible");
+  // no report icons or lines at this scale, as before
+  expect(icons(app)).toEqual([]);
+});
+
 test("a flow line follows the next measurement, its popup in the UI's language (Dutch)", async () => {
   // detailed enough that the next speeds update the line in place
   const line = Array.from({ length: 25 }, (_, i): [number, number] => [4.884 + i * 0.0005, 52.373]);
