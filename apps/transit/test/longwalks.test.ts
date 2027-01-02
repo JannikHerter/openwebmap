@@ -98,7 +98,7 @@ describe("plans with longer walks", () => {
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] }));
     const turn: Turn = (ask) => ask();
     /** The first trips of each plan, which the apps show before it is ready. */
-    const early: string[][] = [];
+    const early: Array<{ trips: string[]; cursor: string | undefined }> = [];
     let page = first;
     motis.plan = async (query, from, _to, _signal, waits) => {
       asked.push({ query, from, inLine: waits === turn });
@@ -153,7 +153,8 @@ describe("plans with longer walks", () => {
           maxPrePostS: 1800,
           maxDirectS: 7200,
           ...(now ? { now: () => new Date(time(now)) } : {}),
-          early: (res) => early.push(times(res.itineraries)),
+          early: (res) =>
+            early.push({ trips: times(res.itineraries), cursor: res.previousPageCursor }),
         },
         new URLSearchParams({
           fromPlace: `${O.lat},${O.lon}`,
@@ -346,10 +347,10 @@ describe("plans with longer walks", () => {
       // (who leaves this minute can still catch it)
       const res = await ask({ ...by, missedChanges: "true" }, undefined, "08:30");
       expect(times(res.itineraries)).toEqual(["08:30-10:00", "10:30-11:30"]);
-      expect(early).toEqual([["08:30-10:00", "10:30-11:30"]]);
       expect(res.itineraries.map((it) => it.recommended)).toEqual([undefined, true]);
       const cursor = res.previousPageCursor ?? "";
       expect(cursor).toBe(`EARLIER|${at("09:31") / 1000}`);
+      expect(early).toEqual([{ trips: ["08:30-10:00", "10:30-11:30"], cursor }]);
       const earlier = await ask({ ...by, pageCursor: cursor }, ["06:00", "09:31"], "08:30");
       expect(times(earlier.itineraries)).toEqual(["06:30-07:30", "08:00-09:30"]);
       const wheelchair = { ...by, pedestrianProfile: "WHEELCHAIR" };

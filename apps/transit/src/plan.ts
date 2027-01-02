@@ -1081,7 +1081,9 @@ async function planTrips(
     const o = { arriveBy, firstPage: firstPage && !quickestOnFoot({ ...res, direct }) };
     const likely = params.get("missedChanges") === "true" ? suggestBy(trips, new Map(), o) : trips;
     const { res: first } = await fill({ ...res, itineraries: likely });
-    if (first.itineraries.length && !signal?.aborted) deps.early?.(first);
+    if (!first.itineraries.length || signal?.aborted) return;
+    // (they stay, with their "Earlier", if the connection breaks before the plan is there)
+    deps.early?.(goneAreEarlier(gone === undefined ? first : { ...first, gone }));
   };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
