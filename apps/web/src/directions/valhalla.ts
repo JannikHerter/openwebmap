@@ -35,6 +35,7 @@ import {
 } from "./alternatives.ts";
 import type { CarFuel } from "./fuel.ts";
 import { DEFAULT_HIKE_DIFFICULTY, type WalkType } from "./hiking.ts";
+import { withoutKinks } from "./kinks.ts";
 import { adjustMotorwayTime } from "./motorway.ts";
 import { SharedSearch } from "./sharedSearch.ts";
 import { CUT_OFF_M, MISSED_STOP_M, NO_ROAD_M, post } from "./trace.ts";
@@ -302,12 +303,17 @@ export interface ElevationProfile {
 /** Sample spacing for elevation profiles (Valhalla `elevation_interval`). */
 const ELEVATION_INTERVAL_M = 30;
 
-interface ValhallaManeuver {
+export interface ValhallaManeuver {
   type: number;
   instruction: string;
   verbal_pre_transition_instruction?: string;
   verbal_transition_alert_instruction?: string;
   verbal_post_transition_instruction?: string;
+  /** `verbal_pre_transition_instruction` ends with the next turn ("Then …"). */
+  verbal_multi_cue?: boolean;
+  /** Degrees from north on the road before and after the turn. */
+  bearing_before?: number;
+  bearing_after?: number;
   street_names?: string[];
   /** where the street changes its name after the turn */
   begin_street_names?: string[];
@@ -588,14 +594,15 @@ function toRoute(
     for (const { country_code } of leg.summary?.admins ?? [])
       if (country_code) countries.add(country_code.toLowerCase());
     if (!leg.maneuvers) throw new RoutingError("route missing instructions", false);
-    for (const [i, m] of leg.maneuvers.entries()) {
+    const turns = isMotorised(costing) ? withoutKinks(leg.maneuvers) : leg.maneuvers;
+    for (const [i, m] of turns.entries()) {
       // a stretch nobody knows the country of (the British bases on Cyprus) is like the last one's
       const { country } = along.findLast((s) => s.country && s.start <= m.begin_shape_index) ?? {};
       const names = m.street_names ?? [];
       const sign = toSign(m.sign);
       const { branch = [], toward = [] } = sign ?? {};
       // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
-      const named = [m, leg.maneuvers[i + 1]].flatMap(namesOf);
+      const named = [m, turns[i + 1]].flatMap(namesOf);
       const spoken = m.verbal_pre_transition_instruction ?? m.instruction;
       const maneuver: Maneuver = {
         type: m.type,

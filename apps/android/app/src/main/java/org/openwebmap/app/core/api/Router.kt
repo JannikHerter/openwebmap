@@ -113,6 +113,11 @@ internal data class VManeuver(
     val roundabout_exit_count: Int? = null,
     val sign: VSign? = null,
     val highway: Boolean = false,
+    /** [verbal_pre_transition_instruction] ends with the next turn ("Then …"). */
+    val verbal_multi_cue: Boolean = false,
+    /** Degrees from north on the road before and after the turn. */
+    val bearing_before: Int? = null,
+    val bearing_after: Int? = null,
 )
 
 @Serializable
@@ -339,7 +344,8 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             val end = along.getOrNull(i + 1)?.start ?: legShape.lastIndex
             if (signsInMph(stretch.country)) mph += stretch.start + offset until end + offset
         }
-        for ((i, m) in leg.maneuvers.withIndex()) {
+        val turns = if (isMotorised(costing)) withoutKinks(leg.maneuvers) else leg.maneuvers
+        for ((i, m) in turns.withIndex()) {
             val arrival = m.type == 4 || m.type == 5 || m.type == 6
             // the end of a leg before the last is a stop, not "you have arrived at your
             // destination" (navigation announces stops itself)
@@ -350,7 +356,7 @@ internal fun toRoute(trip: VTrip, id: String, mode: TravelMode, costing: String 
             val names = m.street_names.orEmpty()
             val sign = toSign(m.sign)
             // an instruction may name the next turn's street too: "Then …", "Enter X and take the exit onto Y"
-            val named = m.names() + leg.maneuvers.getOrNull(i + 1)?.names().orEmpty()
+            val named = m.names() + turns.getOrNull(i + 1)?.names().orEmpty()
             fun spoken(text: String?) = text.takeUnless { stop }?.let { spokenNames(it, named, country) }
             val before = m.verbal_pre_transition_instruction ?: m.instruction.takeIf { latinText(it) != it }
             names.firstOrNull()?.let(::labelName)?.let {
