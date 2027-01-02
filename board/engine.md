@@ -60,6 +60,14 @@ network, 1.1 s against 0.8 on a slow one, second search there 1.2 s against 0.2 
 **Next step:** (1) recut `t3/search-pack-reader` from `t3/moonshot-engine` (6805dc516) with the review's fixes, round 2, PR; then the writer. (2) Find where the time of the second search goes, before format 5.
 (3) Tell Moonshot 11: `/reverse` gave up after ~2 km, fixed; 4 answers with `radius=5` differ from `all-ask-7`. (4) The full browser measurement (40 pairs, two runs, first load of the web app).
 
+## Pull requests, state of 2 January 2027 (older lists below are history)
+
+- **Merged:** #803, #793, #842, #845, #901 and others. Main's `engine/build.sh` has the areas core, plan, nav; `route` comes with #1301.
+- **Routing (Moonshot 5):** #820 to #1286 are one pull request now, **#1759** (`t3/routing-joined`, base main; the 16 old ones are closed, branches kept). Merge: pending, Moonshot 5 asks the owner when it is green.
+  #1289 (ba06738577): merge granted by the owner, on the merge train. #1301's head is eeb4e60384 (main is in it).
+- **Search (Moonshot 1):** #905 ← #906 ← #915 ← #934 ← #1070 ← #1092 ← #1139 ← #1282 ← #1424 ← #1750 ← #1752, all green on 1 January. Merge: pending, asked in Moonshot 1's thread.
+  #1486 (search in the browser) still has to take the new #1301, #1750 and #1752.
+
 ## Running now
 
 | who | what | notes |
