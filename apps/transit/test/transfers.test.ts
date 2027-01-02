@@ -49,14 +49,16 @@ describe("withoutPointlessWalks", () => {
     without: MotisItinerary[],
     time: number | null = -5,
     more = {},
+    since?: number,
   ) => {
     let asked: Record<string, string> | undefined;
     const query = new URLSearchParams({ numItineraries: "5", pageCursor: "LATER|1", ...more });
     const at = time === null ? undefined : new Date(iso(time));
-    const shown = await withoutPointlessWalks(trips, query, at, async (q) => {
+    const search = async (q: URLSearchParams) => {
       asked = Object.fromEntries(q);
       return { itineraries: without };
-    });
+    };
+    const shown = await withoutPointlessWalks(trips, query, at, search, since);
     return { asked, shown, ids: shown.map((it) => it.legs[0]?.tripId) };
   };
 
@@ -116,6 +118,10 @@ describe("withoutPointlessWalks", () => {
     const late = trip("late", 2, 61, 2);
     expect((await compare([walk], [late], 61, { arriveBy: "true" })).ids).toEqual(["late2"]);
     expect((await compare([walk], [late], 60, { arriveBy: "true" })).ids).toEqual(["walk2"]);
+    // has gone by now
+    const by = [60, { arriveBy: "true" }] as const;
+    expect((await compare([walk], [plain], ...by, T0)).ids).toEqual(["plain0"]);
+    expect((await compare([walk], [plain], ...by, T0 + 60_000)).ids).toEqual(["walk2"]);
   });
 });
 

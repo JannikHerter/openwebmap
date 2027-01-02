@@ -2555,6 +2555,19 @@ Measured on 2026-12-24 on 239 random trips of 1.5 to 11 km in Normandy, Baden-WÃ
 Venlo, Brno, Paris, Lyon and Berlin, at noon, in the evening, at night and on a Sunday: 32 had trips and a walk
 of one to two hours. 4 of their 245 trips go (one took 14 hours, next to 45 min), and none loses its last one.
 
+### Trips that have gone
+
+To be there by a time, MOTIS looks back from it until it has five trips, and nothing stops it at now. From Palermo
+to Catania by the next morning (2 January 2027, 9:00) two of the five were coaches of the day before. So the first
+page leaves out the trips that left before this minute (`canCatch` in `plan.ts`), before anything is compared or
+suggested. None that one can take is lost, because MOTIS starts with the latest. The time is the one with the delays
+MOTIS knows, so a late train that is still to come stays.
+
+- "Earlier" still shows them: the cursor is set so that the page before starts with the ones left out.
+- If all of them have gone, the answer has no trips, and the web app says that none can be caught any more. The walk
+  the whole way stays.
+- A time that is over, a trip that leaves at a time and somebody [on their way](#following-a-trip) get what they got before.
+
 ### Compared with MOTIS' own street graph
 
 **Same results?** Measured on a copy of the timetable (no realtime) with and without the

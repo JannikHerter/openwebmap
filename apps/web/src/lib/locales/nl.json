@@ -1299,6 +1299,7 @@
   "chancesGuessNote": "Niet alle vertragingen op deze reis, of op de verbindingen na een gemiste overstap, zijn gemeten. Daarom is dit een schatting zonder percentage.",
   "chancesNote": "In de helft van de gevallen ben je er om {likely}, in 95 van de 100 om {sure}. Gemiste overstappen zijn meegerekend, met de eerstvolgende goede verbinding.",
   "chancesNoneInTime": "Geen hiervan is zeker genoeg op tijd. Bekijk eerdere.",
+  "transitNoneInTime": "Geen reis die je nog kunt halen, komt dan op tijd aan.",
   "tripStartPast": "De voorgestelde starttijd is voorbij.",
   "onCallBooking": "Vervoer op afroep · Meestal vooraf reserveren",
   "checkBooking": "Vraag de vervoerder of je vooraf moet reserveren",

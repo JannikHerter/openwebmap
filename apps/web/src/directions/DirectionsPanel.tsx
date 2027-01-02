@@ -1131,6 +1131,11 @@ export function DirectionsPanel() {
     : noRoute && (closedArea || stopsAt.some((p) => !inCountries(p)))
       ? t("outsideRoutingArea")
       : undefined;
+  // the service has answered (only then there are cursors) and leaves out the trips that have gone
+  const tooLate =
+    !!state.transitCursors &&
+    transitTime.arriveBy &&
+    (transitTime.time ?? 0) > state.transitRequestedAt;
   // along a GPX track the other modes' times would be for the direct route
   const failed = routeStatus === "error" || routeStatus === "no-route" || routeStatus === "too-far";
   const modeTimes: Partial<Record<TravelMode, ModeTime | null>> = following
@@ -1285,7 +1290,9 @@ export function DirectionsPanel() {
       {routeStatus === "no-route" ? (
         <p className="status error" role="alert">
           {outside ??
-            (uncovered ? t("transitNotIn", { country: nameOf(uncovered) }) : t("noRoute"))}
+            (uncovered
+              ? t("transitNotIn", { country: nameOf(uncovered) })
+              : t(tooLate ? "transitNoneInTime" : "noRoute"))}
         </p>
       ) : null}
       {routeStatus === "error" ? (

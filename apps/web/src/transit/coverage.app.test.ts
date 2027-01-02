@@ -50,6 +50,24 @@ test("public transport in Czechia says that many timetables are missing", async 
   expect(await screen.findByText(note)).toBeTruthy();
 });
 
+test("to be there by a time that no trip can make any more says so", async () => {
+  const at = (min: number) => encodeURIComponent(new Date(Date.now() + min * 60_000).toISOString());
+  const trip = "/?dir=6.9583,50.9413;6.7735,51.2277&names=K%C3%B6ln|D%C3%BCsseldorf&mode=transit";
+  const tooLate = "No connection that you can still catch arrives by then.";
+  await openApp(`${trip}&at=${at(10)}&arrive=1`, { routes: driveRoutes });
+  expect(await screen.findByText(tooLate)).toBeTruthy();
+  // (the service couldn't plan it at all)
+  await openApp(`${trip}&at=${at(10)}&arrive=1`, {
+    routes: { ...driveRoutes, [PLAN]: () => new Response("", { status: 400 }) },
+  });
+  expect(await screen.findByText("No route found.")).toBeTruthy();
+  // (a time that is over, or one to leave at: there is none at all)
+  for (const other of [`${at(-60)}&arrive=1`, at(10)]) {
+    await openApp(`${trip}&at=${other}`, { routes: driveRoutes });
+    expect(await screen.findByText("No route found.")).toBeTruthy();
+  }
+});
+
 test("the server names the timetables' publishers, also ones the app wasn't built with", async () => {
   const credits = {
     timetables: [

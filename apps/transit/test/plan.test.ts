@@ -657,6 +657,15 @@ describe("plan", () => {
     });
     expect(byTime?.legs[0]?.endTime).toBe("2026-12-02T07:40:00Z");
     expect(byTime?.legs[0]?.startTime).toBe("2026-12-02T07:26:00Z");
+    // by bus, a way round that one would have had to start on before now is too long
+    const caught = (now: string) =>
+      withoutSteps(valhalla, [it("escalator")], undefined, {
+        time: new Date("2026-12-02T08:00:00Z"),
+        arriveBy: true,
+        since: Date.parse(now),
+      });
+    expect((await caught("2026-12-02T07:26:00Z"))[0]?.startTime).toBe("2026-12-02T07:26:00Z");
+    expect((await caught("2026-12-02T07:27:00Z"))[0]?.legs[0]?.steps).toBe(true);
     // a request time with seconds: the walk starting in that minute fits
     const [inMinute] = await withoutSteps(valhalla, [direct], undefined, {
       time: new Date("2026-12-02T07:33:30Z"),

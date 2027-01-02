@@ -1299,6 +1299,7 @@
   "chancesGuessNote": "Tous les retards de ce trajet, ou des trajets possibles après une correspondance manquée, n'ont pas été mesurés. C'est donc une estimation, sans pourcentage.",
   "chancesNote": "Dans la moitié des cas, vous arrivez avant {likely}, dans 95 sur 100 avant {sure}. Les correspondances manquées sont comptées, avec la meilleure suite.",
   "chancesNoneInTime": "Aucun de ces trajets n'est assez sûr d'arriver à l'heure. Regardez les précédents.",
+  "transitNoneInTime": "Aucun trajet que vous pouvez encore prendre n'arrive à temps.",
   "tripStartPast": "L’heure de départ proposée est passée.",
   "onCallBooking": "Transport à la demande · Réservation généralement nécessaire",
   "checkBooking": "Vérifiez auprès du transporteur si vous devez réserver à l’avance",

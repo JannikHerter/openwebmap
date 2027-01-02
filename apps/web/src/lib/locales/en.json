@@ -1299,6 +1299,7 @@
   "chancesGuessNote": "Not all delays on this trip, or on the ways to go on when a change fails, have been measured. So this is a guess, without a percentage.",
   "chancesNote": "There by {likely} in half of the cases, by {sure} in 95 of 100. Missed changes are included, with the next best way on.",
   "chancesNoneInTime": "None of these is sure enough to be in time. Look at earlier ones.",
+  "transitNoneInTime": "No connection that you can still catch arrives by then.",
   "tripStartPast": "The suggested start time has passed.",
   "onCallBooking": "On-call service · Usually needs advance booking",
   "checkBooking": "Check with the operator whether advance booking is needed",
