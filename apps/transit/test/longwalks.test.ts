@@ -97,6 +97,8 @@ describe("plans with longer walks", () => {
     const asked: Array<{ query: URLSearchParams; from: PlanOffset[]; inLine: boolean }> = [];
     const motis = new FakeMotis(stops, () => ({ direct: [], itineraries: [] }));
     const turn: Turn = (ask) => ask();
+    /** The first trips of each plan, which the apps show before it is ready. */
+    const early: string[][] = [];
     let page = first;
     motis.plan = async (query, from, _to, _signal, waits) => {
       asked.push({ query, from, inLine: waits === turn });
@@ -151,6 +153,7 @@ describe("plans with longer walks", () => {
           maxPrePostS: 1800,
           maxDirectS: 7200,
           ...(now ? { now: () => new Date(time(now)) } : {}),
+          early: (res) => early.push(times(res.itineraries)),
         },
         new URLSearchParams({
           fromPlace: `${O.lat},${O.lon}`,
@@ -159,7 +162,7 @@ describe("plans with longer walks", () => {
         }),
       );
     };
-    return { asked, motis, ask };
+    return { asked, early, motis, ask };
   }
   const time = (t: string) => iso(at(t));
   const hourly = (n: number, from: number, mm: string) =>
@@ -339,10 +342,11 @@ describe("plans with longer walks", () => {
     const by = { time: time("12:00"), arriveBy: "true" };
 
     it("leaves out the trips that have gone, and Earlier goes on with them", async () => {
-      const { ask } = setup(near, [], ["06:00", "12:01"]);
+      const { ask, early } = setup(near, [], ["06:00", "12:01"]);
       // (who leaves this minute can still catch it)
       const res = await ask({ ...by, missedChanges: "true" }, undefined, "08:30");
       expect(times(res.itineraries)).toEqual(["08:30-10:00", "10:30-11:30"]);
+      expect(early).toEqual([["08:30-10:00", "10:30-11:30"]]);
       expect(res.itineraries.map((it) => it.recommended)).toEqual([undefined, true]);
       const cursor = res.previousPageCursor ?? "";
       expect(cursor).toBe(`EARLIER|${at("09:31") / 1000}`);
@@ -356,9 +360,9 @@ describe("plans with longer walks", () => {
     });
 
     it("finds none when all have gone, and all for a time that is over", async () => {
-      const { ask } = setup(near, [], ["06:00", "12:01"]);
+      const { ask, early } = setup(near, [], ["06:00", "12:01"]);
       const late = await ask(by, undefined, "11:50");
-      expect(late.itineraries).toEqual([]);
+      expect([late.itineraries, early]).toEqual([[], []]);
       expect(late.previousPageCursor).toBe(`EARLIER|${at("11:31") / 1000}`);
       expect((await ask(by, undefined, "12:00")).itineraries).toHaveLength(4);
     });
