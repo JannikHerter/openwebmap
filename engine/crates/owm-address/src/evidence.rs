@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use crate::country::{self, Role};
 use crate::geo::{Bounds, Grid, Outline, Spot, distance2, inside, lines_distance2, units};
 use crate::names::key;
-use crate::thing::{Group, Id, Shape, Tags, Thing, uses};
+use crate::thing::{Group, Id, Shape, Tags, Thing, area_postcode, uses};
 
 /// A text by its number; equal numbers are equal texts.
 pub type Word = u32;
@@ -457,8 +457,7 @@ impl Evidence {
         for edge in rings.iter().flat_map(|r| r.windows(2)) {
             cross(edge[0], edge[1], &mut self.crossed);
         }
-        let postcode = t.tags.first(&["postal_code", "ref", "name"]).filter(|_| postal);
-        let postcode = postcode.map(|p| self.words.number(p));
+        let postcode = area_postcode(&t.tags).map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
         let called = self.called(&t.tags);

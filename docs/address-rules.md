@@ -191,6 +191,10 @@ It only finds the road (for its name in other languages); using it to choose str
 `postcodes.rs`: each postcode at the middle of the objects that state it. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
 
+An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
+more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
+1081. Of the register's postcodes the list has, without → with the areas: Brussels 18 → 25 of 26, Liège 92 → 95 of 95, Namur 61 of 61.
+
 ### Importance
 
 `importance.rs`, 0 to 1: how many people want to know about a place. (log10(views) − 1) ÷ 8, so ten times the readers is an eighth more.
