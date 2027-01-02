@@ -1611,13 +1611,7 @@ impl Idf {
     }
 }
 
-fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
-    let list = |k: &str| {
-        let names = info.n.get(k).into_iter().flat_map(|n| n.split(';'));
-        names.map(text::norm_phrase).filter(|s| !s.is_empty()).collect::<Vec<String>>()
-    };
-    let short = list("short");
-    let secondary = [list("default"), list("alt"), short.clone()].concat();
+fn base_view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     let cc = e.country(d);
     let mut country_names = Vec::new();
     if let Some(c) = e.country_names(cc) {
@@ -1628,19 +1622,6 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         }
     }
     let name = localized(&info.n, lang, true).map(|n| text::norm_phrase(n));
-    let mut others: Vec<String> = Vec::new();
-    for (k, v) in &info.n {
-        if matches!(k.as_str(), "default" | "alt" | "old" | "short") {
-            continue;
-        }
-        let names = if k == "official" { list(k) } else { vec![text::norm_phrase(v)] };
-        for n in names {
-            if Some(&n) != name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
-                others.push(n);
-            }
-        }
-    }
-    let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
     // each once: a municipality called like its county is there twice (`towns_around`), but explains one
     // "Utrecht" of "Dorpsstraat 5, Utrecht, Utrecht", as in the town itself
     let mut terms: Vec<String> = Vec::with_capacity(info.r.len());
@@ -1651,6 +1632,36 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
     }
     View {
         name,
+        terms,
+        country_code: cc.to_string(),
+        country_names,
+        importance: e.importance(d),
+        ..View::default()
+    }
+}
+
+fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
+    let base = base_view(e, d, info, lang);
+    let list = |k: &str| {
+        let names = info.n.get(k).into_iter().flat_map(|n| n.split(';'));
+        names.map(text::norm_phrase).filter(|s| !s.is_empty()).collect::<Vec<String>>()
+    };
+    let short = list("short");
+    let secondary = [list("default"), list("alt"), short.clone()].concat();
+    let mut others: Vec<String> = Vec::new();
+    for (k, v) in &info.n {
+        if matches!(k.as_str(), "default" | "alt" | "old" | "short") {
+            continue;
+        }
+        let names = if k == "official" { list(k) } else { vec![text::norm_phrase(v)] };
+        for n in names {
+            if Some(&n) != base.name.as_ref() && !secondary.contains(&n) && !others.contains(&n) {
+                others.push(n);
+            }
+        }
+    }
+    let old = info.n.get("old").into_iter().flat_map(|n| n.split(';')).map(text::norm_phrase).collect();
+    View {
         secondary,
         short,
         old,
@@ -1658,10 +1669,7 @@ fn view(e: &dyn Index, d: &Doc, info: &Info, lang: &str) -> View {
         others,
         housenumber: info.hn.as_deref().map(text::norm_phrase),
         street: info.s.as_ref().and_then(|s| localized(s, lang, false)).map(|s| text::norm_phrase(s)),
-        terms,
-        country_code: cc.to_string(),
-        country_names,
-        importance: e.importance(d),
+        ..base
     }
 }
 
@@ -2096,11 +2104,8 @@ fn score(
                 }
                 for (i, reading) in his {
                     if let Some(h) = missing.now(e.house(i))?.flatten() {
-                        let mut vw = view(e, &d, &info, &p.lang);
+                        let mut vw = base_view(e, &d, &info, &p.lang);
                         vw.street = vw.name.take();
-                        vw.secondary.clear();
-                        vw.others.clear();
-                        vw.old.clear();
                         let number = h.number.as_str();
                         vw.housenumber = Some(text::norm_phrase(number));
                         // typed with a Latin letter for the Cyrillic or Greek one
@@ -2422,21 +2427,15 @@ fn score(
     }
     // a named place whose name is the address (a shop called "Hauptstraße 5") before the
     // bare house at that address
-    let named: Vec<(String, f64, f64)> = cands
-        .iter()
-        .filter(|c| matches!(c.target, Target::Doc(_)))
-        .map(|c| (text::norm_phrase(&c.key), c.lon, c.lat))
-        .collect();
-    let shadowed: HashSet<usize> = cands
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| matches!(c.target, Target::Hn(_)))
-        .filter(|(_, c)| {
-            let k = text::norm_phrase(&c.key);
-            named.iter().any(|(n, lon, lat)| *n == k && dist_km(*lon, *lat, c.lon, c.lat) < 0.2)
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let named: Vec<_> = if cands.iter().any(|c| matches!(c.target, Target::Hn(_))) {
+        cands
+            .iter()
+            .filter(|c| matches!(c.target, Target::Doc(_)))
+            .map(|c| (text::norm_phrase(&c.key), c.lon, c.lat))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let max_cov = cands[..head].iter().map(|c| c.cov).fold(0.0, f64::max).max(1e-9);
     let max_tx = cands[..head].iter().map(|c| c.tx).fold(0.0, f64::max).max(1e-9);
     let mut hits: Vec<Hit> = cands
@@ -2448,12 +2447,12 @@ fn score(
                 + w.text_idf * c.tx / max_tx
                 + if c.called >= 0.95 && c.target != Target::Hn(0) { w.text_exact } else { 0.0 };
             let loc = bias.map(|b| b.score(c.lon, c.lat)).unwrap_or(0.0);
-            let addr = if !matches!(c.target, Target::Hn(_)) {
-                0.0
-            } else if shadowed.contains(&rank) {
-                -0.05
+            let addr = if matches!(c.target, Target::Hn(_)) {
+                let key = text::norm_phrase(&c.key);
+                let shadowed = named.iter().any(|(n, lon, lat)| *n == key && dist_km(*lon, *lat, c.lon, c.lat) < 0.2);
+                if shadowed { -0.05 } else { w.addr }
             } else {
-                w.addr
+                0.0
             };
             let city = match c.city {
                 Some(Named::Town) => w.city,

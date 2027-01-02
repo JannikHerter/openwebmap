@@ -173,48 +173,38 @@ fn score(w: &Weights, q: &Query, r: &View, parts: bool) -> f64 {
     if query.is_empty() {
         return 0.0;
     }
-    // one of the place's other names, whole
-    let other_exact = || {
-        r.secondary.iter().chain(&r.others).any(|n| query == n).then(|| {
-            let start = !q.capitals && query.chars().count() <= SHORT_LETTERS;
-            if start && r.short.iter().any(|n| query == n) { w.short_start } else { 0.95 }
-        })
-    };
-    if let Some(name) = &r.name
-        && !q.multi_term
-    {
-        if query == name {
-            return 1.0;
-        }
-        // the query is the place's own name, the one on the map ("Museumsinsel" for
-        // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
-        // as the name in the request language, or a station named only "Museumsinsel"
-        // would be a better match
-        if r.local.as_deref() == Some(query) {
-            return w.local_exact;
+    if !q.multi_term {
+        if let Some(name) = &r.name {
+            if query == name {
+                return 1.0;
+            }
+            // the query is the place's own name, the one on the map ("Museumsinsel" for
+            // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
+            // as the name in the request language, or a station named only "Museumsinsel"
+            // would be a better match
+            if r.local.as_deref() == Some(query) {
+                return w.local_exact;
+            }
         }
         // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
         // Clemenceaulaan", its name in French), before the start of this one (but "burg" is
         // the start of "Burg (Spreewald)" more than its short name)
-        if let Some(exact) = other_exact().filter(|s| *s >= 0.95) {
+        let exact = if r.secondary.iter().chain(&r.others).any(|n| query == n) {
+            let start = !q.capitals && query.chars().count() <= SHORT_LETTERS;
+            if start && r.short.iter().any(|n| query == n) { w.short_start } else { 0.95 }
+        } else {
+            0.0
+        };
+        if exact >= 0.95 {
             return exact;
         }
-        if let Some(rest) = name.strip_prefix(query) {
+        if let Some(rest) = r.name.as_deref().and_then(|name| name.strip_prefix(query)) {
             if rest.starts_with(' ') {
                 return 0.9;
             }
             if !q.full {
                 return 0.8;
             }
-        }
-    }
-    // the query is the name in another language or an alternative name (not in Photon's
-    // reranker, which gets this from OpenSearch's text score); exactly before the start of
-    // another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
-    if !q.multi_term {
-        let exact = other_exact().unwrap_or(0.0);
-        if exact >= 0.95 {
-            return exact;
         }
         // a name the place no longer has: not an exact match, or a well-known place far away
         // once called "Löwen" comes before the hotel "Löwen" next to the map

@@ -2499,26 +2499,20 @@ class OfflineSearch(val index: RegionIndex) {
             for (c in cands) if (c.city != null && !c.target.isHn) best[c.key to c.what]?.let { c.imp = it }
         }
         // a named place whose name is the address before the bare house at that address
-        val shadowed = HashSet<Int>()
-        if (cands.any { it.target.isHn }) {
-            val named = cands.filter { !it.target.isHn }.map { Triple(normPhrase(it.key), it.lon, it.lat) }
-            for ((i, c) in cands.withIndex()) {
-                if (!c.target.isHn) continue
-                val k = normPhrase(c.key)
-                if (named.any { (n, lon, lat) -> n == k && distKm(lon, lat, c.lon, c.lat) < 0.2 }) shadowed += i
-            }
-        }
+        val named = if (cands.any { it.target.isHn }) {
+            cands.mapNotNull { if (it.target.isHn) null else Triple(normPhrase(it.key), it.lon, it.lat) }
+        } else emptyList()
         val maxCov = max(cands.take(head).maxOfOrNull { it.cov } ?: 0.0, 1e-9)
         val maxTx = max(cands.take(head).maxOfOrNull { it.tx } ?: 0.0, 1e-9)
         val hits = cands.mapIndexed { rank, c ->
             val text = W.TEXT * c.cov / maxCov + W.TEXT_IDF * c.tx / maxTx +
                 (if (c.called >= 0.95 && c.target != Target(0, 0)) W.TEXT_EXACT else 0.0)
             val loc = bias?.score(c.lon, c.lat) ?: 0.0
-            val addr = when {
-                !c.target.isHn -> 0.0
-                rank in shadowed -> -0.05
-                else -> W.ADDR
-            }
+            val addr = if (c.target.isHn) {
+                val key = normPhrase(c.key)
+                val shadowed = named.any { (n, lon, lat) -> n == key && distKm(lon, lat, c.lon, c.lat) < 0.2 }
+                if (shadowed) -0.05 else W.ADDR
+            } else 0.0
             val city = when (c.city) {
                 Named.TOWN -> W.CITY
                 Named.AROUND -> W.CITY_AROUND

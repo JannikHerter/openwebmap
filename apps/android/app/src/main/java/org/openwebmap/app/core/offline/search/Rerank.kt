@@ -173,35 +173,29 @@ fun rerankStreet(q: RerankQuery, vw: View, names: Map<String, String>): Pair<Dou
 fun rerank(q: RerankQuery, r: View, parts: Boolean = true): Double {
     val query = q.norm
     if (query.isEmpty()) return 0.0
-    // one of the place's other names, whole
-    fun otherExact(): Double? = when {
-        query !in r.secondary && query !in r.others -> null
-        !q.capitals && len(query) <= SHORT_LETTERS && query in r.short -> W.SHORT_START
-        else -> 0.95
-    }
-    r.name?.let { name ->
-        if (!q.multiTerm) {
+    if (!q.multiTerm) {
+        val name = r.name
+        if (name != null) {
             if (query == name) return 1.0
             // the query is the place's own name, the one on the map ("Museumsinsel" for
             // "Museum Island" in English, "Hofbräuhaus" for "Hofbräuhaus am Platzl"): as exact
             // as the name in the request language, or a station named only "Museumsinsel"
             // would be a better match
             if (r.local != null && r.local == query) return W.LOCAL_EXACT
-            // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
-            // Clemenceaulaan", its name in French), before the start of this one (but "burg" is
-            // the start of "Burg (Spreewald)" more than its short name)
-            otherExact()?.takeIf { it >= 0.95 }?.let { return it }
-            if (name.startsWith(query)) {
-                if (name.getOrNull(query.length) == ' ') return 0.9
-                if (!q.full) return 0.8
-            }
         }
-    }
-    // the query is the name in another language or an alternative name; exactly before the
-    // start of another one ("BER", the airport's code, before its English name "Berlin Brandenburg …")
-    if (!q.multiTerm) {
-        val exact = otherExact() ?: 0.0
+        // … or one of its other names, whole ("Avenue Clemenceau" for "Avenue Clemenceau -
+        // Clemenceaulaan", its name in French), before the start of this one (but "burg" is
+        // the start of "Burg (Spreewald)" more than its short name)
+        val exact = when {
+            query !in r.secondary && query !in r.others -> 0.0
+            !q.capitals && len(query) <= SHORT_LETTERS && query in r.short -> W.SHORT_START
+            else -> 0.95
+        }
         if (exact >= 0.95) return exact
+        if (name != null && name.startsWith(query)) {
+            if (name.getOrNull(query.length) == ' ') return 0.9
+            if (!q.full) return 0.8
+        }
         // a name the place no longer has: not an exact match, or a well-known place far away
         // once called "Löwen" comes before the hotel "Löwen" next to the map
         if (query in r.old) return W.OLD_EXACT
