@@ -2372,7 +2372,8 @@ used up long before that of all plans (30, then one per 2 s), also at two plans 
 
 ### How many searches at once
 
-MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+MOTIS runs one search per core at once, and [spare threads help](../../scripts/data/transit-motis/README.md#several-threads-for-one-search)
+with the large steps of each. Without a limit a few long trips take all cores, and trips in a
 city, departure boards and live delays wait behind them. So the transit service asks for at most
 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
 (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores

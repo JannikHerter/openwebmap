@@ -542,6 +542,51 @@ Tests: `routing.lower_bounds_not_too_far` has both rules. `routing.quick_search_
 small, so 60 minutes rarely matter there. Before a change here, run it with `kFurther = 0` and other seeds, too. (Half the limit
 for the search back, a mistake on purpose, was found with 2 of 16 seeds. Without the second rule, only the first test fails.)
 
+### Several threads for one search
+
+`nigiri-threads.patch` and `motis.days.patch`, for the server only. A long search looks at tens of thousands of lines, mostly
+on one processor while the others had nothing to do. Now other threads help with its large steps:
+
+- **The lines of a round** (and the marks, changes and walks before and after it) are split into parts of 64 lines or about 125 stops.
+  Each thread takes the next part until none is left. The answer doesn't depend on who takes which: at each stop the earliest arrival stays.
+- **Helper threads** (`helper_threads.h`) are there once for the whole process, half as many as processors, at most 5 for one step.
+  A step never waits for one, so on a busy server each search does most of its work itself. Steps under 256 lines or 1,000 stops aren't split.
+  `NIGIRI_HELPERS` in MOTIS' environment sets another number, 0 turns them off.
+- **What runs on a day** (`active_days.h`): a bit per line and per trip, made when a day is asked for first (1 MB each, the last 16 days stay).
+  Two of five lines that a search came by don't run on its days. It took two accesses somewhere in the timetable to find out, now it drops 64 lines at once.
+- **Loading ahead:** the search tells the processor which lines and stops come next. Most of its time it waited for memory.
+- **Only what a step touches:** each round and start time began with going through all stops reached so far. Now a block of
+  64 stops catches up when one of them is needed (`prepare()`).
+
+Measured on a 12-thread PC (i5-12400F) with the timetable of 2026-12-28 (1.8 M stops, 650,000 lines), 5 helpers, old and new build in
+turns, best of two (2027-01-01):
+
+| | before | now |
+|---|---|---|
+| first search of 58 trips: sum / p50 / highest | 18.4 s / 172 / 1,788 ms | **8.9 s / 111 / 618 ms** |
+| 85 follow-up searches of their plans | 24.8 s / 208 / 1,300 ms | **12.7 s / 127 / 450 ms** |
+| [chances](#the-chances-of-a-trip) of 28 of these plans | 22.4 s / 818 / 1,596 ms | **17.2 s / 637 / 1,211 ms** |
+| 16 whole plans through the transit service, 70 to 1,500 km | 8.4 s / 300 / 2,705 ms | **5.4 s / 239 / 1,551 ms** |
+| 238 searches from six clients, two runs each | 19.7, 19.5 s | 16.6, 16.2 s |
+| heap after that | 571 MiB | 592 MiB |
+
+Without helpers a search alone takes 10 to 15 % less than before. The time of a server with slower memory isn't measured yet.
+
+- **Same answers:** 293 recorded searches, 55 of them for chances, and 40 one-to-all searches, with 0 and 5 helpers. An earlier build also
+  gave the same for 289 with the saved live data of 288 feeds (few rides had any, on New Year's Day).
+- **A lost mark** was the mistake of a first version: two threads changed the same word, and now and then a plan had two trips less. It
+  showed in one of 15 searches, and only with small parts. So `routing.quick_search_with_helpers` splits even the smallest steps
+  (`split_small_steps`) and compares each way with one thread. **Run it with ThreadSanitizer after a change here.** It names the place at once. Put the
+  mistake back (`station_mark_.set()` in `update_transfers()`), and it reports it. It also finds
+  an arrival at a station that one thread writes while others read it. The release compiler in the build image has no ThreadSanitizer, clang-21 there has.
+  Build `nigiri-test` with the preset `linux-sanitizer`, `-fsanitize=thread` instead of its own sanitizers, and run it with `setarch -R`.
+
+Tried and left out:
+
+- **Remembering which vehicle of a line a search was in**, for the next rounds: 11 % fewer look-ups, no time gained.
+- **Better lower bounds**, from the lines that run on the days asked for: on six long trips they were 0 to 27 % higher. Most of what
+  they miss is waiting, which they can't know.
+
 ## Equal arrival and departure times once
 
 `nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
