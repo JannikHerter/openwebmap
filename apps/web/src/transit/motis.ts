@@ -1012,8 +1012,13 @@ async function getPlan(
   onEarly: (first: MotisPlanResponse) => void,
 ): Promise<MotisPlanResponse> {
   const res = await getResponse(url, withTimeout(signal));
-  // (a line with them and one with the plan, or only that: also from a service that doesn't know
-  // the question. apps/transit/src/server.ts)
+  // (nothing to show before the plan, or a service that doesn't know the question)
+  if (!res.headers.get("content-type")?.startsWith("application/jsonl")) {
+    const plan = (await res.json()) as MotisPlanResponse;
+    keepTransitCredits(plan);
+    return plan;
+  }
+  // a line with them and one with the plan (apps/transit/src/server.ts `inTwoLines`)
   let rest = "";
   let first: MotisPlanResponse | undefined;
   const utf8 = new TextDecoder();

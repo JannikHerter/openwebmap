@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Two searches, the first usable answer stays above the other (web:
 // transit/motis.ts `planInSteps`, state.tsx `sharing`; docs/data-sources/transit.md, "Trips in
@@ -29,8 +30,7 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onEarly: suspend (TransitPla
     if (!q.asksForSharing) return plan(q, onEarly)
     return coroutineScope {
         // Whose trips are on the screen: the other answer doesn't take their place.
-        var ordinaryShown = false
-        var wholeShown = false
+        val shown = AtomicBoolean()
         // A failed search must leave the other running. Cancellation still ends both.
         fun request(ask: suspend () -> TransitPlan) = async {
             try {
@@ -41,10 +41,7 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onEarly: suspend (TransitPla
         }
         val ordinary = request {
             planOnce(q.copy(sharing = false), onEarly = {
-                if (!wholeShown) {
-                    ordinaryShown = true
-                    onEarly(it)
-                }
+                if (shown.compareAndSet(false, true)) onEarly(it)
             })
         }
         withTimeoutOrNull(HEAD_START_MS) { ordinary.join() }
@@ -53,8 +50,7 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onEarly: suspend (TransitPla
             ordinary.onJoin { null }
             whole.onAwait { it.getOrNull() }
         }
-        if (ahead != null && !ordinaryShown) {
-            wholeShown = true
+        if (ahead != null && shown.compareAndSet(false, true)) {
             if (ahead.itineraries.none { it.usesSharing }) {
                 ordinary.cancel()
                 return@coroutineScope ahead

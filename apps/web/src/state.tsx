@@ -1426,7 +1426,9 @@ export function reducer(state: AppState, action: Action): AppState {
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
       const chosen = state.isRouteChosen && state.itineraries[state.selectedRoute];
-      return state.earlyTrips && chosen ? withChosen(next, chosen) : next;
+      // (not one from the first trips of a search before a refresh)
+      const isRest = state.earlyTrips && state.transitRequestedAt === next.transitRequestedAt;
+      return isRest && chosen ? withChosen(next, chosen) : next;
     }
     case "chancesLoaded": {
       const suggests = [...action.trips.values()].some((c) => c.recommended);

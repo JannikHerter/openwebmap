@@ -828,7 +828,7 @@ async function openEarly(first: number[], url = KOELN_DUESSELDORF) {
       controller.enqueue(sent.slice(5000));
     },
   });
-  const reply = new Response(body);
+  const reply = new Response(body, { headers: { "content-type": "application/jsonl" } });
   const app = await openApp(url, {
     now: "2026-11-20T17:45:00Z",
     routes: {
@@ -880,6 +880,13 @@ test("a trip picked from the first ones stays open, also when the plan hasn't go
   await click(dropped.rows()[1]);
   dropped.finish([0, 2], 2);
   await waitFor(() => expect(dropped.listed()).toEqual(["6:50", "7:09 *", "7:15"]));
+
+  const refreshed = await openEarly([0, 1]);
+  await click(refreshed.rows()[1]);
+  await tick(1000);
+  await click(button("Refresh route"));
+  refreshed.finish([0, 2], 2);
+  await waitFor(() => expect(refreshed.listed()).toEqual(["6:50", "7:15 *"]));
 });
 
 test("the first trips stay when the connection is lost before the others", async () => {
