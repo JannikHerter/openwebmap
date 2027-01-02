@@ -287,29 +287,43 @@ test("a folded layer legend leaves the stop draggable on a phone", { tag: "@phon
   await expectReachableMarkers(page);
 });
 
-test("a stop halfway along a route leaves the travel time visible", { tag: "@desktop" }, async ({
+test("the travel time stays clear of the route markers with a stop halfway", async ({
   page,
   devBuild,
+  isMobile,
 }) => {
   test.skip(!devBuild, "needs window.__owmMap of the dev build");
-  const stop = await routeWithStop(page);
+  // In landscape the start is just below the stop, where the time would move next.
+  if (isMobile) await page.setViewportSize({ width: 736, height: 414 });
+  await routeWithStop(page);
   await mapIdle(page);
-  const times = await stop.evaluate((el) => {
+  const obstacles = page.locator(".marker.start, .marker.via, .marker.end, .directions-panel");
+  await expect(obstacles).toHaveCount(4);
+  const times = await obstacles.evaluateAll((elements) => {
     const map = window.__owmMap as DevMap;
-    const { left, top, right, bottom } = el.getBoundingClientRect();
     const layers = ["owm-route-time"];
     return {
       visible: map.queryRenderedFeatures({ layers }).some((f) => f.properties.selected),
-      underStop: map.queryRenderedFeatures(
-        [
-          [left, top],
-          [right, bottom],
-        ],
-        { layers },
-      ).length,
+      towns: map
+        .queryRenderedFeatures({ layers: ["places_locality"] })
+        .map((f) => f.properties.name),
+      overlaps: elements.flatMap((el) => {
+        const { left, top, right, bottom } = el.getBoundingClientRect();
+        const hits = map.queryRenderedFeatures(
+          [
+            [left, top],
+            [right, bottom],
+          ],
+          { layers },
+        );
+        return hits.length ? [el.className] : [];
+      }),
     };
   });
-  expect(times).toEqual({ visible: true, underStop: 0 });
+  expect(times.visible).toBe(true);
+  expect(times.overlaps).toEqual([]);
+  // With the endpoints far from the time, reserving their space would hide the town names.
+  if (!isMobile) expect(times.towns).toContain("Reutlingen");
 });
 
 test("narrowing a desktop route keeps the start marker clear of the attribution", {
