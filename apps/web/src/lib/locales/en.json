@@ -833,6 +833,7 @@
   "sacPartT1": "T1 hiking",
   "sacPartT2": "T2 mountain hiking",
   "sacPartT3": "T3 or harder",
+  "bikeMountainPath": "{level}. Parts of this route may be impassable by bike.",
   "hardestPath": "Hardest path: {level}",
   "noGradedPaths": "No graded mountain paths",
   "modePartWay": "Part way",

@@ -833,6 +833,7 @@
   "sacPartT1": "T1 wandelen",
   "sacPartT2": "T2 bergwandelen",
   "sacPartT3": "T3 of zwaarder",
+  "bikeMountainPath": "{level}. Delen van de route zijn mogelijk niet fietsbaar.",
   "hardestPath": "Moeilijkste pad: {level}",
   "noGradedPaths": "Geen beoordeelde bergpaden",
   "modePartWay": "Deels",

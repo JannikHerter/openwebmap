@@ -500,6 +500,10 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var localRoute = false
 
+    /** The selected route's surface, way types and hiking grades. */
+    @Volatile
+    var roadBreakdown: () -> String = { """{"edges":[]}""" }
+
     /** The country the router names for the route ("DE"), where its recording has none. */
     @Volatile
     var routeCountry: String? = null
@@ -650,7 +654,7 @@ class FakeHttp(private val context: Context) : Http {
                 val comparison = "\"current\"" !in body || "\"ignore_closures\":true" in body
                 HttpResponse(200, withoutClosures?.takeIf { comparison } ?: recordedRoute(), local = localRoute, missingTraffic = missingTraffic)
             }
-            "/api/route/trace_attributes" -> HttpResponse(200, """{"edges":[]}""")
+            "/api/route/trace_attributes" -> HttpResponse(200, if ("\"edge.sac_scale\"" in body) roadBreakdown() else """{"edges":[]}""")
             "/api/route/trace_route" -> if ("\"shape\":" in body) {
                 val shape = org.json.JSONObject(body).getJSONArray("shape")
                 val points = List(shape.length()) { i ->

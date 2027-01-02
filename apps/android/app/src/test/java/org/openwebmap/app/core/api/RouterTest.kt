@@ -2297,7 +2297,7 @@ class RouterTest {
         open(ok(summary))
         open(ok(broken.toString()))
         open(HttpResponse(200, ride, local = true))
-        open(PhoneRouteResponse(ok(ride), trace = { null }) { error("the phone has no names for the server's ride") })
+        open(PhoneRouteResponse(ok(ride), graph = PhoneGraph("region") { null }) { error("the phone has no names for the server's ride") })
         open(HttpResponse(503, "{}"))
     }
 

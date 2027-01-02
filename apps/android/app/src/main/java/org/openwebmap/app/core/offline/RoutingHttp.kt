@@ -21,6 +21,7 @@ import org.openwebmap.app.core.api.BackgroundSearch
 import org.openwebmap.app.core.api.ExcludedSpot
 import org.openwebmap.app.core.api.Http
 import org.openwebmap.app.core.api.HttpResponse
+import org.openwebmap.app.core.api.PhoneGraph
 import org.openwebmap.app.core.api.PhoneRouteResponse
 import org.openwebmap.app.core.api.RoadLookup
 import org.openwebmap.app.core.api.RoadsAlong
@@ -126,7 +127,7 @@ class RoutingHttp(
         }
         // Keep the graph that found the route, for its road names.
         val found = detour ?: through
-        return PhoneRouteResponse(found, retriedWithoutClosures = true, found.trace, found.roads)
+        return PhoneRouteResponse(found, retriedWithoutClosures = true, found.graph, found.roads)
     }
 
     private suspend fun engine(tiles: List<File>, path: String, body: String, host: String): HttpResponse = withContext(engineThread) {
@@ -135,7 +136,8 @@ class RoutingHttp(
         for (file in tiles) {
             val answer = engine.answer(file, path, asked)
             if (answer.ok && path == "/api/route/route") {
-                return@withContext PhoneRouteResponse(answer, trace = { traceOn(file, host, it) }) { lookup -> roads(file, host, lookup) }
+                val graph = PhoneGraph(file.path) { traceOn(file, host, it) }
+                return@withContext PhoneRouteResponse(answer, graph = graph) { lookup -> roads(file, host, lookup) }
             }
             if (answer.ok) return@withContext HttpResponse(answer.status, answer.body, local = true)
             if (first == null) first = answer

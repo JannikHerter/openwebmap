@@ -2,6 +2,7 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.PhoneTrace
 import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -310,6 +311,8 @@ data class Route(
      * without live traffic, and closures are not known to it.
      */
     val onPhone: Boolean = false,
+    /** A ride found on the phone checks its hiking grades against the same downloaded graph. */
+    internal val bikeTrace: PhoneTrace? = null,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
     /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */

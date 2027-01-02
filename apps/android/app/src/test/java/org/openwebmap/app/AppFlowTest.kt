@@ -1641,6 +1641,49 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    @RecordedOnly("the first ride has a short stretch of alpine path, the next one has none")
+    fun mountainPathWarningFollowsTheChosenRide() {
+        val http = fakeHttp()
+        http.routeFixture = "route/koeln-duesseldorf-alternatives.json"
+        val checks = java.util.concurrent.atomic.AtomicInteger()
+        http.roadBreakdown = {
+            checks.incrementAndGet()
+            """{"edges":[{"length":40.635,"sac_scale":1},{"length":0.012,"sac_scale":5,"use":"path"}]}"""
+        }
+        val link = "https://openwebmap.org/?dir=6.9603,50.9375;6.7735,51.2277&names=Köln%7CDüsseldorf&mode=bicycle"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        waitForTag("footerWarning")
+        val warning = app.getString(R.string.bikeMountainPath, "T5 · " + app.getString(R.string.sac5))
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(warning)).assertIsDisplayed()
+        compose.onNodeWithTag("startButton").assertIsEnabled()
+        saveScreen("bike-mountain-path")
+        scrollToInSheet(hasText(warning)).assertIsDisplayed()
+        assertEquals(1, checks.get()) // One trace for the chart and the warning.
+        // Losing signal keeps the known grade next to Start.
+        app.container.settings.update { it.copy(offline = true) }
+        compose.waitUntil(10_000) { vm().ui.value.offline }
+        compose.waitForIdle()
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(warning)).assertIsDisplayed()
+        assertEquals(1, shown("routeDifficulty"))
+        http.roadBreakdown = {
+            checks.incrementAndGet()
+            """{"edges":[{"length":40.089,"sac_scale":1}]}"""
+        }
+        tap("route-1")
+        compose.waitUntil(10_000) { shown("footerWarning") == 0 }
+        tap("route-0")
+        waitForTag("footerWarning")
+        compose.onNodeWithTag("footerWarning").assert(hasContentDescription(warning))
+        tap("route-1")
+        compose.waitUntil(10_000) { shown("footerWarning") == 0 }
+        assertEquals(1, checks.get()) // The other ride can only be checked back online.
+        app.container.settings.update { it.copy(offline = false) }
+        waitForTag("roadSurface")
+        assertEquals(0, shown("routeDifficulty"))
+        assertEquals(2, checks.get())
+    }
+
+    @Test
     fun aWheelchairWalkSaysBesideStartWhatIsNotChecked() {
         // (the same trip without steps: the recorded walk has some, and the footer would say those)
         fakeHttp().routeFixture = "route/koeln-bike.json"

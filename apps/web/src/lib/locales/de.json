@@ -833,6 +833,7 @@
   "sacPartT1": "T1 Wandern",
   "sacPartT2": "T2 Bergwandern",
   "sacPartT3": "T3 oder schwerer",
+  "bikeMountainPath": "{level}. Teile des Wegs sind mit dem Rad möglicherweise nicht befahrbar.",
   "hardestPath": "Schwierigster Weg: {level}",
   "noGradedPaths": "Keine bewerteten Bergwege",
   "modePartWay": "Teilroute",

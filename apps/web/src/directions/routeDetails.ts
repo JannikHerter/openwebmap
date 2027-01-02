@@ -383,7 +383,7 @@ export type Breakdown = Array<{ key: string; meters: number }>;
 export interface RoadBreakdown {
   surface: Breakdown;
   roads: Breakdown;
-  /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+  /** Metres per SAC hiking grade for walks and rides (`SAC_KEYS`). */
   difficulty: Breakdown;
   /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
   hardestSac: number;
@@ -444,10 +444,10 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
 export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
 export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;
-/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+/** The four groups in the difficulty chart are ungraded, T1, T2 and T3 or harder. */
 export const SAC_KEYS = ["sac0", "sac1", "sac2", "sac3"] as const;
 
-/** An edge's part of a hike's difficulty bar. */
+/** An edge's part of the difficulty bar. */
 export function sacPart(e: { sac_scale?: number }): (typeof SAC_KEYS)[number] {
   return SAC_KEYS[Math.min(3, Math.max(0, e.sac_scale ?? 0))] ?? "sac0";
 }

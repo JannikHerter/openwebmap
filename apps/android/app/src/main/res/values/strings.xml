@@ -713,6 +713,8 @@
     <string name="sacPartT1">T1 hiking</string>
     <string name="sacPartT2">T2 mountain hiking</string>
     <string name="sacPartT3">T3 or harder</string>
+    <string name="bikeMountainPath">%1$s. Parts of this route may be impassable by bike.</string>
+    <string name="bikeMountainPathShort">%1$s trail may be impassable by bike</string>
     <string name="hardestPath">Hardest path: %1$s</string>
     <string name="noGradedPaths">No graded mountain paths</string>
     <string name="modePartWay">Part way</string>

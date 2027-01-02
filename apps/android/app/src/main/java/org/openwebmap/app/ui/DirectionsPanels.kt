@@ -1387,8 +1387,8 @@ private fun RouteResults(vm: AppViewModel, ui: UiState, prefs: Prefs, strings: A
         ui.route?.let { route ->
             val o = prefs.routing
             val hike = route.mode == TravelMode.WALK && !o.wheelchair && o.walkType == WalkType.HIKE
-            if (!ui.offline && ui.routeServer == prefs.serverUrl) {
-                RoadBreakdownChart(vm, route, locale, prefs.serverUrl, enabled, hikeDifficulty = if (hike) o.hikeDifficulty else null)
+            if (ui.routeServer == prefs.serverUrl && (!ui.offline || route.mode == TravelMode.BIKE)) {
+                RoadBreakdownChart(vm, route, locale, prefs.serverUrl, enabled, ui.offline, hikeDifficulty = if (hike) o.hikeDifficulty else null)
             }
         }
         ui.route?.let { route ->
@@ -1917,7 +1917,7 @@ internal fun DirectionsFooter(vm: AppViewModel, ui: UiState, prefs: Prefs, modif
                         }
                         MissedStopLine(route, ui, tripPrefs(ui, prefs).routing, locale)
                     }
-                    FooterWarning(vm, ui, tripPrefs(ui, prefs), route)
+                    FooterWarning(vm, ui, tripPrefs(ui, prefs), route, enabled)
                 }
             }
         }
@@ -1986,7 +1986,7 @@ private data class FooterNote(val icon: Int, val text: String, val said: String,
  * (the order: `pickFooterWarning`).
  */
 @Composable
-private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route) {
+private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Route, enabled: Boolean) {
     val zone = if (route.mode == TravelMode.CAR && !ui.offline) vm.routeZones.collectAsStateWithLifecycle().value.firstOrNull() else null
     val planned = route.departAt != null
     val events = if (planned) distinctPlanned(ui.planned, vm.strings) else ui.incidents
@@ -1994,11 +1994,15 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
     val ev = ui.ev?.takeIf { it.route === route && it.needed }
     val reports = events.size
     val wheelchairWalk = route.mode == TravelMode.WALK && prefs.routing.wheelchair
+    val grade = if (route.mode == TravelMode.BIKE && ui.routeServer == prefs.serverUrl) {
+        rememberRoadBreakdown(vm, route, prefs.serverUrl, enabled, ui.offline)?.mountainGrade
+    } else null
     val kind = pickFooterWarning(
         timeRestricted = route.timeRestricted,
         passesClosure = route.passesClosure,
         trafficIncomplete = route.trafficIncomplete,
         stepsOnStepFree = wheelchairWalk && hasSteps(route),
+        mountainPath = grade != null,
         plannedImpossible = route.plannedImpossible,
         closure = events.any { it.kind == TrafficEventKind.CLOSURE },
         evLoad = ev?.load,
@@ -2024,6 +2028,12 @@ private fun FooterWarning(vm: AppViewModel, ui: UiState, prefs: Prefs, route: Ro
         FooterKind.STEPS -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.wheelchairStepsShort), stringResource(R.string.wheelchairSteps), serious = true,
         )
+        FooterKind.MOUNTAIN_PATH -> grade?.let {
+            FooterNote(
+                R.drawable.ic_mountain, stringResource(R.string.bikeMountainPathShort, "T$it"),
+                stringResource(R.string.bikeMountainPath, sacLabel(it)), serious = true,
+            )
+        }
         FooterKind.PLANNED_IMPOSSIBLE -> FooterNote(
             R.drawable.ic_warning, stringResource(R.string.avoidPlannedImpossibleShort), stringResource(R.string.avoidPlannedImpossible), serious = true,
         )
