@@ -34,7 +34,9 @@ pub struct Home {
 impl Home {
     pub fn of(answer: &Answer) -> Home {
         let large = answer.parts.iter().filter(|(role, _)| *role <= Role::Municipality);
-        Home { town: answer.town.as_ref().map(|t| t.0.clone()), parts: large.cloned().collect() }
+        // (a place that some write differently is still one)
+        let place = answer.town_place.map(Named::Object);
+        Home { town: place.or(answer.town.as_ref().map(|t| t.0.clone())), parts: large.cloned().collect() }
     }
 }
 
@@ -217,6 +219,19 @@ mod tests {
         assert_eq!(two, all);
         all.remove(&houses[2], &esch);
         assert_eq!(all.iter(|_| None).count(), 1);
+    }
+
+    #[test]
+    fn a_town_that_some_write_differently_is_one() {
+        let mapped = Named::Object(Id::Node(1));
+        let written = Answer { town_place: Some(Id::Node(1)), ..within("lu", text("Esch-Uelzecht"), 1) };
+        let mut all = Postcodes::default();
+        for (n, home) in
+            [(3, &written), (3, &within("lu", mapped.clone(), 1)), (4, &within("lu", text("Belval"), 1))]
+        {
+            (0..n).for_each(|_| all.add(&house(10, "4790"), home));
+        }
+        assert_eq!(all.iter(|_| Some("Esch-sur-Alzette")).next().unwrap().1.town.unwrap().0, mapped);
     }
 
     #[test]

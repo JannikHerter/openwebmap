@@ -113,6 +113,7 @@ that name none, on the map or not ("Aarhus C"). `addr:village` is never the town
 | a neighbour's town counts only if a settlement or border has that name | experiment | "Praha 5 - Radotín" isn't a place |
 | where villages have borders, a neighbour's word counts only for a village inside the same one, never for a hamlet | register | Namur, streets, town shown: 96.6 → 98.0 %; no false place 95.7 → 97.2 %. In Luxembourg, without such borders, hamlets are towns: 98.4 % without them, 99.0 % with |
 | a text is linked, within 15 km, to the settlement in the same municipality that shows this name, else to the municipality or the part of it with a border that shows it, else to a settlement that has it, here or elsewhere, else to a state or county of this name, else it stays as written | experiment | Waldviertel, houses, town shown: 97.3 → 99.8 %. The border "Katastralgemeinde Kapellerfeld" has "Kapellerfeld" only as `official_name`, and the village "St. Wolfgang" has the municipality's "St. Wolfgang im Salzkammergut". "Salzburg" written in the next village is the city, not the state around both |
+| where the town is a village or the post's, one that is on the map under another name is shown as people write it: "Nykøbing F" is the town, and the answer has the map's Nykøbing Falster beside it (`town_place`) for translations and the search. That holds for every other name the map has, an official or old one too; which of them it mostly is isn't counted yet. A postcode has the map's name, since its houses can write several | experiment, on the sums of Denmark only | houses, town shown: Denmark 98.80 → 99.94 %, POIs 98.97 → 99.87 % (before the changes of the review, see [below](#the-second-time)); no change in Namur and around Liège |
 | where the municipality is the town, a settlement in it whose name is the municipality's with or without an addition, or with a word shortened ("St. Jakob" for Sankt Jakob, not the other way round), or such a name that no settlement within 15 km and no border around has, means the municipality: "Rennweg" in Rennweg am Katschberg, "Grünbach bei Freistadt" in Grünbach. The settlement stays as a part; what a longer name adds is lost if it isn't on the map. Not "Davos Wiesen" in Davos, where another settlement within 15 km has the municipality's name | register | houses, town shown, in the part of the map that was looked at: Waldviertel 93.7 → 99.9 %, Mühlviertel 96.8 → 99.1 %. Tried and left out: names with other words missing ("Spittal/Drau") or only spelled alike, which won nothing and cost 2.4 points in the part of the Waldviertel nobody looks at |
 | there, the municipality's name with a number after it ("Praha 4", "Praha 412") means the municipality too | register | Prague, houses, town shown: 99.86 → 99.99 % |
 | "Blankenburg" with the `name:suffix` "(Harz)" is also called "Blankenburg (Harz)" (`Tags::full_name`), as a second name beside `name`. Only places, not roads. Not with a `name:prefix`, which says what a place is ("Stadt", "Ortsteil") | register. The wiki ([Key:name:prefix](https://wiki.openstreetmap.org/wiki/Key:name:prefix)) treats both alike: a map should show them with the name of a place, most other applications should ignore them | Harz, municipality right: houses 94.1 → 99.99 %, roads 82.1 → 99.95 %. 8 of Sachsen-Anhalt's municipalities have one, and "Bernau" + "bei Berlin" |
@@ -206,6 +207,11 @@ Which `admin_level` is a state, county, municipality or part of one is a table f
 One level is left out against the wiki: Luxembourg's 9, communes that were merged away. Each had several villages, so its name was the
 register's place in 0 of 63 cases (Belgium's level 9: 94 %). Without it "no false place" went from 95.7 to 99.4 %.
 
+Germany's level 11 counts only if a place with its name lies inside the border. The wiki's [German page](https://wiki.openstreetmap.org/wiki/DE:Grenze) calls the level a
+statistical division (which should be `boundary=statistical`), its table of levels a part of a Gemarkung, and nobody writes those. That is so in Münster, where 8 of 76 such borders have a place of
+their name, and mostly in Cologne (9 of 29). But in Sachsen-Anhalt 74 of 161 have one, villages among them. (A border that is tagged as a place itself isn't counted here; its addresses have it as a settlement.) What it is worth was measured only on the sums of Sachsen, a state
+held back: the register's place is right for 95.40 % of the houses with all borders of this level, 89.27 % without. Around Dessau, in the Mark, Cottbus, the Harz and Anhalt nothing changes.
+
 ### Postcode shapes
 
 `country.rs`, 44 countries. Each agrees with the country's entry in Google's open
@@ -279,8 +285,9 @@ the same day.
   municipalities from Kadaster, CC BY 4.0). A house is matched by place and number only (≤ 60 m), never by the street that is to be
   judged. A POI counts if all register addresses within 20 m agree. A road is matched by its name to register addresses ≤ 150 m away.
 - **Spelling isn't an error**: a street counts as right if it is, of all register streets within 500 m, the one most like the
-  answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"). The same for both sides.
-- **Town shown**: is the town on the card the register's place or its municipality?
+  answer. A town or village counts with a word shortened too ("Waidhofen a.d. Thaya"), and "Aaby" is "Åby". The same for both sides.
+- **Town shown**: is the town on the card the register's place or its municipality, or, where the register names it beside them (Slovenia), the
+  post's town?
 - **No false place**: is one of the smaller places named *another* locality of the register? Ours are judged one by one, the dump's field by
   field.
 - Only `name` (with its `name:suffix`) and `name:<language>` of an object count as named, because the dump shows no others.
@@ -413,7 +420,48 @@ What this found that the other countries couldn't show:
 - The rest is small: up to 0.3 points for the town in Flanders and the Netherlands, less than 0.05 for roads in Alsace and Auvergne, 0.9 for
   the places of roads in Berlin.
 
-The rules changed after this. What is measured in these countries from then on is no longer blind.
+#### The second time
+
+In the night to 26 December 2026, with the same map and the same dumps. This is **not blind any more**: the rules changed because of the first
+time, and again in this night because of the sums and because of counts of what kind the losses are ("the name is on a border of level 11 around the
+house"). Nobody looked at a single miss or at the map there.
+
+The dump is better in 15 of 183 numbers, by 0.9 points at most. The regions were measured one after the other while the last rules were made; each has a score with
+all rules that concern it (commit 31b389e58). A review then changed four things that these numbers don't have yet: borders of level 11 count only with a place of their name; the
+judge takes the post's town only as the town, not as a part of it; a place that has the written name only under another key is no part of the address any more, which can cost
+"place"; and a farther place that shows the written name no longer wins over one here that has it.
+
+| | POI, street | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|
+| Liechtenstein | 83.3 → 95.2 | 96.1 → 99.8 | 99.9 → 99.9 | 99.9 → 99.9 | 85.1 → 99.5 | **99.9 → 99.9** | 89.0 → 99.9 |
+| Switzerland | 77.7 → 93.4 | 94.4 → 99.4 | 99.6 → 99.7 | 98.3 → 99.3 | 83.6 → 98.3 | **99.7 → 99.6** | 88.4 → 96.7 |
+| Netherlands | 74.5 → 94.7 | 94.4 → 99.9 | 100 → 100 | 99.8 → 99.9 | 57.6 → 97.6 | 100 → 100 | 98.7 → 99.9 |
+| Denmark | 80.8 → 98.7 | 70.4 → 99.9 | 100 → 100 | 100 → 100 | 75.1 → 99.9 | 100 → 100 | 66.2 → 92.6 |
+| Slovenia | 77.4 → 92.3 | 91.5 → 94.0 | 87.3 → 89.4 | 99.2 → 99.2 | 84.8 → 97.5 | **99.8 → 99.6** | 70.7 → 87.3 |
+| Flanders | 88.5 → 95.4 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 94.7 → 99.7 |
+| Berlin | 91.0 → 96.0 | 98.2 → 99.6 | 99.8 → 99.9 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 | 58.3 → 59.0 |
+| Sachsen | 88.4 → 97.3 | 93.2 → 94.7 | **95.5 → 95.4** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.3** | 77.2 → 90.5 |
+| Baden-Württemberg | 81.9 → 94.1 | | | | | | |
+| Alsace | 78.8 → 89.7 | 99.5 → 99.9 | 99.8 → 99.9 | 99.6 → 99.7 | **99.3 → 99.3** | 99.8 → 99.9 | 53.8 → 99.9 |
+| Auvergne | 78.2 → 85.5 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.6** | 99.2 → 99.5 | 35.6 → 99.3 |
+
+What changed in the rules between the two: the town of the post, villages in a part of a municipality, hamlets, the town as people write it, and level 11 in Germany.
+
+**The judge changed too**, for both sides: it knows Slovenia's post towns now, and takes "Aaby" for "Åby". Slovenia's register names the post's
+town beside the village, and the judge had left it out, so that it counted the right town as wrong. With the old judge our
+second score there was 73.7 % (dump 92.0 %). It also raised "no false place" there: the dump's from 64.5 to 70.7 %, ours from 69.4 to 87.3 % (with the written names, which came at the same time).
+
+The 15 are:
+
+- Berlin, no false place: roads (62.72 → 61.87) and POIs (72.22 → 72.12).
+- Sachsen, houses: the municipality (99.12 → 98.85), the town shown (98.52 → 98.34) and the place (95.47 → 95.40). Most of the lost places are suburbs that
+  the map has only as a point: the dump names the nearest, we don't always.
+- Flanders, town shown: roads (98.55 → 98.26) and houses (98.48 → 98.37), mostly where a house names no town itself.
+- Town shown of houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.58) and Liechtenstein (99.98 → 99.92).
+- Roads in Alsace (municipality, place, town shown, postcode) and Auvergne (postcode), by 0.04 at most.
+
+What got worse since the first time: in Sachsen the town shown for houses (98.47 → 98.34, dump 98.52) and no false place (90.57 → 90.48, dump 77.24). And fewer houses are free of a false place in Denmark (97.2 → 92.6, dump 66.2) and Switzerland (98.3 → 96.7, dump 88.4), since the nearest village is
+named there. It is the price for the places that were missing.
 
 ### Samples
 

@@ -27,7 +27,7 @@ const LEVELS: [(&str, &str); 46] = [
     ("ch", "4S 6C 8M 9X 10N"),
     ("cy", "5C 6M 8X"),
     ("cz", "4S 5C 8M 9X 10N"),
-    ("de", "4S 6C 8M 9X 10N"),
+    ("de", "4S 6C 8M 9X 10N 11N"),
     ("dk", "4S 7M"),
     ("ee", "6C 7M 9X 10N"),
     ("es", "4S 6C 8M 9X 10N"),
@@ -83,6 +83,13 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
             _ => Role::Neighbourhood,
         })
     })
+}
+
+/// Whether borders of this level count only if a place of their name lies inside. Germany's 11: the wiki
+/// (https://wiki.openstreetmap.org/wiki/DE:Grenze) calls it a statistical division, and in Münster it is one. In Sachsen and
+/// Sachsen-Anhalt it also has villages: `docs/address-rules.md`.
+pub fn needs_place(country: &str, level: u8) -> bool {
+    (country, level) == ("de", 11)
 }
 
 /// Whether a border is a municipality or something in it, one that nobody writes in an address included.
@@ -218,7 +225,7 @@ mod tests {
     fn levels_differ_by_country() {
         assert_eq!(role("lu", 8), Some(Role::Municipality));
         assert_eq!(role("dk", 7), Some(Role::Municipality));
-        assert_eq!(role("de", 5), None);
+        assert_eq!((role("de", 5), role("de", 11)), (None, Some(Role::Neighbourhood)));
         assert_eq!(role("si", 10), Some(Role::Section));
     }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Downloads an official address register and writes it in the judge's form: lon, lat, number, street, place,
-# municipality, postcode, with tabs between and | between spellings. Sources and licences:
+# municipality, postcode (Slovenia: and the post's town), with tabs between and | between spellings. Sources and licences:
 # docs/data-sources/addresses.md.
 #
 #   truth.sh <region> <out.tsv> [<folder for downloads>]      regions: see the case below
@@ -23,7 +23,7 @@ csv() { echo "read_csv('$1', delim='$2', header=$3, all_varchar=true, quote='\"'
 
 overture() { # a country's addresses as Overture hands them on (https://docs.overturemaps.org/guides/addresses/), as a.parquet
   [[ -s $raw/a.parquet ]] || "$DUCKDB" -no-agent -c "INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='4GB';
-    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above
+    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above, postal_city post
       FROM read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')
       WHERE country = '$1' AND street <> '' AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
 }
@@ -132,8 +132,9 @@ case $region in
   nl | dk | si)
     overture "${region^^}"
     case $region in
-      si) # "Prapreče - del": the part of a village that is in this municipality
-        sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode FROM '$raw/a.parquet'" ;;
+      si) # "Prapreče - del": the part of a village that is in this municipality; "Ljubljana - Polje", "Koper - Capodistria": post offices
+        sql "SELECT lon, lat, number, street, regexp_replace(place, ' - del\$', ''), above, postcode,
+          $(names post "regexp_replace(post, ' - .*', '')") FROM '$raw/a.parquet'" ;;
       dk) # the post's town, and that without its district ("Esbjerg Ø"); it doesn't say the municipality
         sql "SELECT lon, lat, number, street, $(names place "regexp_replace(place, ' (K|C|[NS]?[VØ]|[NS])\$', '')"), '', postcode FROM '$raw/a.parquet'" ;;
       nl) # its municipalities are the land register's areas
