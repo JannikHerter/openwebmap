@@ -242,7 +242,6 @@ export class NationalAir {
   private readonly metadata = new Map<string, { text: string; at: number }>();
   private readonly snapshots = new Map<string, AirStation[]>();
   private readonly active = new Set<string>();
-  private readonly timers: ReturnType<typeof setTimeout>[] = [];
   private readonly sources = NETWORKS.map((network) => ({
     network,
     feed: new Feed({
@@ -346,19 +345,13 @@ export class NationalAir {
         );
       const start = () => {
         run();
-        this.timers.push(setInterval(run, POLL_MS).unref());
+        setInterval(run, POLL_MS).unref();
       };
       // ARSO explicitly recommends minute 45.
       if (country === "SI")
-        this.timers.push(
-          setTimeout(start, (POLL_MS + 45 * 60_000 - (this.now() % POLL_MS)) % POLL_MS).unref(),
-        );
+        setTimeout(start, (POLL_MS + 45 * 60_000 - (this.now() % POLL_MS)) % POLL_MS).unref();
       else start();
     }
-  }
-
-  stop() {
-    for (const timer of this.timers) clearTimeout(timer);
   }
 
   recent() {

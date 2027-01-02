@@ -49,7 +49,6 @@ function convert(zip: Buffer, countries: string[], now: number): Promise<AirStat
 export class EeaStore {
   private readonly feed = feedOf("eea");
   private stations: AirStation[] = [];
-  private timer: ReturnType<typeof setInterval> | undefined;
   private readonly userAgent: string;
   private readonly request: typeof fetch;
   private readonly now: () => number;
@@ -98,12 +97,7 @@ export class EeaStore {
     const run = () =>
       this.refresh().catch((err: unknown) => log(`air quality (EEA) failed: ${String(err)}`));
     void run();
-    this.timer = setInterval(run, POLL_MS);
-    this.timer.unref();
-  }
-
-  stop() {
-    clearInterval(this.timer);
+    setInterval(run, POLL_MS).unref();
   }
 
   recent(): AirStation[] {

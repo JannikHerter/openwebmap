@@ -8,6 +8,7 @@ import type {
 import { distanceM } from "@openwebmap/shared/geo";
 import { type ServedRegion, sameRegion } from "@openwebmap/shared/served-region";
 import { feedOf } from "./feeds.ts";
+import { jsonGetter } from "./fetch-json.ts";
 import { type Bounds, inRegion, regionWithMargin, servedRegion } from "./region.ts";
 
 /**
@@ -291,16 +292,7 @@ export class ReviewMirror {
   private readonly fetchJson: (url: string) => Promise<unknown>;
 
   constructor(userAgent: string, fetchJson?: (url: string) => Promise<unknown>) {
-    this.fetchJson =
-      fetchJson ??
-      (async (url) => {
-        const res = await fetch(url, {
-          headers: { "user-agent": userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(60_000),
-        });
-        if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-        return res.json();
-      });
+    this.fetchJson = fetchJson ?? jsonGetter(userAgent, 60_000);
   }
 
   get ready(): boolean {
@@ -526,16 +518,7 @@ export class Reviews {
   ) {
     this.mirror = mirror;
     this.photoUrl = photoUrl;
-    this.fetchJson =
-      fetchJson ??
-      (async (url) => {
-        const res = await fetch(url, {
-          headers: { "user-agent": userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(10_000),
-        });
-        if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-        return res.json();
-      });
+    this.fetchJson = fetchJson ?? jsonGetter(userAgent, 10_000);
   }
 
   /**

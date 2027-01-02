@@ -86,9 +86,8 @@ function fit(a: number, b: number, from: number, to: number) {
 }
 
 /**
- * The image around DWD's for a map of `region`: as far around it as it is wide and high (what a
- * phone's map shows beyond it, web config.ts PHONE_CAMERA_BOUNDS), where OPERA measures.
- * Undefined when DWD's covers all of that.
+ * Extend by one region width and height within OPERA’s coverage around DWD.
+ * Return undefined if DWD already covers that area.
  */
 export function aroundArea(region: {
   west: number;

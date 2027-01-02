@@ -1,6 +1,7 @@
 import type { AirComponent, AirQuality, AirStation } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { feedOf } from "../feeds.ts";
+import { jsonGetter } from "../fetch-json.ts";
 import { levelOf, MAX_AGE_MS, MAX_STATION_DISTANCE_M, PHENOMENA, POLL_MS } from "./hourly.ts";
 
 /**
@@ -56,31 +57,30 @@ export function addSeries(
       continue;
     const key = String(id);
     let station = stations.get(key);
+    // a station can have several series of one pollutant (instruments): keep the first
+    if (station?.components.some((c) => c.code === meta.code)) continue;
+    const measuredAt = new Date(t).toISOString();
     if (!station) {
       station = {
         id: key,
         name: stationName(String(s.station?.properties?.label ?? key)),
         lon: lon as number,
         lat: lat as number,
-        measuredAt: new Date(t).toISOString(),
+        measuredAt,
         components: [],
         index: 0,
       };
       stations.set(key, station);
     }
-    // a station can have several series of one pollutant (instruments): keep the first
-    if (station.components.some((c) => c.code === meta.code)) continue;
     station.components.push({ code: meta.code, value: Math.round(value * 10) / 10, unit: "µg/m³" });
     station.index = Math.max(station.index, levelOf(meta.code, value) ?? 0);
-    if (new Date(t).toISOString() > station.measuredAt)
-      station.measuredAt = new Date(t).toISOString();
+    if (measuredAt > station.measuredAt) station.measuredAt = measuredAt;
   }
 }
 
 export class IrcelStore {
   private readonly feed = feedOf("ircel");
   private stations: IrcelStation[] = [];
-  private timer: ReturnType<typeof setInterval> | undefined;
   private readonly fetchJson: (url: string) => Promise<unknown>;
   private readonly now: () => number;
 
@@ -90,16 +90,7 @@ export class IrcelStore {
     now: () => number = Date.now,
   ) {
     this.now = now;
-    this.fetchJson =
-      fetchJson ??
-      (async (url) => {
-        const res = await fetch(url, {
-          headers: { "user-agent": userAgent, accept: "application/json" },
-          signal: AbortSignal.timeout(30_000),
-        });
-        if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-        return res.json();
-      });
+    this.fetchJson = fetchJson ?? jsonGetter(userAgent, 30_000);
   }
 
   async refresh(): Promise<void> {
@@ -128,12 +119,7 @@ export class IrcelStore {
         .then(() => log(`air quality (BE): ${this.stations.length} stations`))
         .catch((err: unknown) => log(`air quality (BE) failed: ${String(err)}`));
     void run();
-    this.timer = setInterval(run, POLL_MS);
-    this.timer.unref?.();
-  }
-
-  stop(): void {
-    clearInterval(this.timer);
+    setInterval(run, POLL_MS).unref?.();
   }
 
   /** Every station with a recent reading (the map layer). */
