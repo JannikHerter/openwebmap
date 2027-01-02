@@ -1176,6 +1176,12 @@ might return the following JSON.
   (`ROAD_ROUTE_LIMIT_M` in regions.sh, the same for every set of countries).
 - The places service reads the same file from its tiles mount (`PLACES_REGION_FILE`, every 10
   minutes) for what it proxies, keeps and passes on.
+- `tiles` (an experiment, no server sends it yet) names layers whose tiles have an address each, from
+  `engine/tools/tile-serve`: `{"basemap":{"path":"/tiles/basemap/<build>","minzoom":0,"maxzoom":15,"bounds":[…]}}`.
+  Both apps then ask for `<path>/<z>/<x>/<y>` instead of reading byte ranges out of the archive. `bounds` is where that
+  layer ends: without it, a map that shows more asks for tiles that don't exist. The archives have to stay: a first visit,
+  offline areas, Android's 3D view and older apps read them. In the web app a 404 at such an address means that the server has
+  gone back to archives only, and the app does the same (`namedTiles` in `src/map/pmtiles.ts`).
 
 **Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them

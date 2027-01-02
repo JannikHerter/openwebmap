@@ -1,8 +1,23 @@
+import type { NamedTiles } from "@openwebmap/shared/served-region";
 import { findTile, type RangeResponse, SharedPromiseCache, zxyToTileId } from "pmtiles";
-import { canPrepare, InitialRanges, initialRanges, RangeSource, rangeUrl } from "./pmtiles.ts";
+import {
+  canPrepare,
+  InitialRanges,
+  initialRanges,
+  isBeyond,
+  namedTiles,
+  RangeSource,
+  rangeUrl,
+  readNamedTile,
+} from "./pmtiles.ts";
 
 type Camera = { center: [number, number]; zoom: number; pitch: number; bearing: number };
-type View = Camera & { width: number; height: number };
+type View = Camera & {
+  width: number;
+  height: number;
+  /** The archives whose tiles have an address each, by URL. */
+  named: Record<string, NamedTiles>;
+};
 type Message =
   | "alive"
   | "done"
@@ -36,25 +51,51 @@ class StartupSource extends RangeSource {
   }
 }
 
-async function prepareTiles(
-  source: StartupSource,
-  { center: [lon, lat], zoom, width, height }: View,
-) {
-  const index = new SharedPromiseCache();
-  const h = await index.getHeader(source);
-  if (!h.etag || lon < h.minLon || lon > h.maxLon || lat < h.minLat || lat > h.maxLat) return;
-  if (
-    (source.getKey() === url("shields") && zoom < 6) ||
-    (source.getKey() === url("overlays") && zoom < 16)
-  )
-    return;
-  const z = Math.min(h.maxZoom, Math.floor(zoom));
+/** Whether the style draws nothing of this archive yet. */
+const unused = (archive: string, zoom: number) =>
+  (archive === url("shields") && zoom < 6) || (archive === url("overlays") && zoom < 16);
+
+/** The tiles in view, as far as the world and the archive's zooms go. */
+function tilesIn({ center: [lon, lat], zoom, width, height }: View, maxZoom: number) {
+  const z = Math.min(maxZoom, Math.floor(zoom));
   const n = 2 ** z;
   const x = ((lon + 180) / 360) * n;
   const y = ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * n;
   const size = 512 * 2 ** (zoom - z);
   const dx = width / (2 * size);
   const dy = height / (2 * size);
+  const tiles: [z: number, x: number, y: number][] = [];
+  for (let i = Math.max(0, Math.floor(x - dx)); i < Math.min(n, x + dx); i++)
+    for (let j = Math.max(0, Math.floor(y - dy)); j < Math.min(n, y + dy); j++)
+      tiles.push([z, i, j]);
+  return tiles;
+}
+
+/** Tiles with an address each: no index in front of them. */
+async function prepareNamedTiles(archive: string, named: NamedTiles, view: View) {
+  if (moved || unused(archive, view.zoom) || view.zoom < named.minzoom) return;
+  const addresses = tilesIn(view, named.maxzoom)
+    .filter((tile) => !isBeyond(named, tile))
+    .map((tile) => new URL(`${named.path}/${tile.join("/")}`, archive).href);
+  postMessage({ archive, inFlight: new Set(addresses) });
+  await Promise.all(
+    addresses.map(async (key) => {
+      // a failed download is reported to the page, which tries again
+      const result = await readNamedTile(key).catch(() => undefined);
+      postMessage({ archive, key, result });
+    }),
+  );
+}
+
+async function prepareTiles(source: StartupSource, view: View) {
+  const {
+    center: [lon, lat],
+    zoom,
+  } = view;
+  const index = new SharedPromiseCache();
+  const h = await index.getHeader(source);
+  if (!h.etag || lon < h.minLon || lon > h.maxLon || lat < h.minLat || lat > h.maxLat) return;
+  if (unused(source.getKey(), zoom)) return;
   const downloads: Promise<unknown>[] = [];
   /** Start a tile's download as soon as its own directories are here. */
   const request = async (tile: number) => {
@@ -74,13 +115,7 @@ async function prepareTiles(
       length = entry.length;
     }
   };
-  const lookups = [];
-  for (let i = Math.floor(x - dx); i < x + dx; i++) {
-    for (let j = Math.floor(y - dy); j < y + dy; j++) {
-      lookups.push(request(zxyToTileId(z, i, j)));
-    }
-  }
-  await Promise.allSettled(lookups);
+  await Promise.allSettled(tilesIn(view, h.maxZoom).map((tile) => request(zxyToTileId(...tile))));
   // One slow download must not hold up ranges that aren't coming from here.
   source.reportInFlight();
   await Promise.all(downloads);
@@ -145,8 +180,13 @@ function launch() {
 
 export function startInitialTiles(view: Camera) {
   if (!active || view.pitch || view.bearing || view.zoom < 5) return stopInitialTiles();
-  for (const name of archives) initialRanges.set(url(name), new InitialRanges());
-  active.postMessage({ ...view, width: innerWidth, height: innerHeight });
+  const named: View["named"] = {};
+  for (const archive of archives.map(url)) {
+    initialRanges.set(archive, new InitialRanges());
+    const tiles = namedTiles(archive);
+    if (tiles) named[archive] = tiles;
+  }
+  active.postMessage({ ...view, width: innerWidth, height: innerHeight, named });
   // Only the default overview has predictable labels. Its four z5 tiles
   // include extended Latin on non-Arabic maps. At [8.6, 51.3], z5.6 the
   // east and south tile boundaries are 182.8 and 255.8 CSS pixels away.
@@ -187,16 +227,22 @@ if (typeof document !== "undefined") {
   postMessage("alive");
   setInterval(() => postMessage("alive"), ALIVE_MS);
   self.onmessage = async ({ data }: MessageEvent<View>) => {
-    const sources = archives.map((name) => new StartupSource(url(name)));
+    const sources = archives
+      .map(url)
+      .filter((archive) => !data.named[archive])
+      .map((archive) => new StartupSource(archive));
     self.onmessage = () => {
       moved = true;
       for (const source of sources) source.reportInFlight();
     };
-    await Promise.allSettled(
-      sources.map((source) =>
+    await Promise.allSettled([
+      ...sources.map((source) =>
         prepareTiles(source, data).finally(() => postMessage({ archive: source.getKey() })),
       ),
-    );
+      ...Object.entries(data.named).map(([archive, tiles]) =>
+        prepareNamedTiles(archive, tiles, data).finally(() => postMessage({ archive })),
+      ),
+    ]);
     postMessage("done");
     self.close();
   };

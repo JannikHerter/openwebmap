@@ -41,9 +41,9 @@ data class ServedRegion(
  * Tiles with an address each, `<path>/<z>/<x>/<y>`. The path names the build, so a tile never
  * changes and may be kept for good. It is how an app gets tiles that the server stores packed
  * (engine/tools/tile-serve). The server needs the archive as well: the 3D view, offline regions and
- * older apps read it.
+ * older apps read it. The map asks for nothing beyond `bounds`; an archive says so in its header.
  */
-data class NamedTiles(val path: String, val minZoom: Int, val maxZoom: Int)
+data class NamedTiles(val path: String, val minZoom: Int, val maxZoom: Int, val bounds: BBox? = null)
 
 val BUILT_IN_REGION = ServedRegion(REGION_CODES, REGION_BOUNDS, ROAD_ROUTE_LIMIT_M, REGION_ISLANDS)
 
@@ -65,7 +65,7 @@ private class RegionFile(
 )
 
 @Serializable
-private class TilesFile(val path: String, val minzoom: Int, val maxzoom: Int)
+private class TilesFile(val path: String, val minzoom: Int, val maxzoom: Int, val bounds: List<Double>? = null)
 
 private val regionJson = Json { ignoreUnknownKeys = true }
 private val CODE = Regex("[a-z]{2}")
@@ -88,8 +88,8 @@ fun parseRegion(text: String): ServedRegion? {
     val bounds = boxOf(file.bounds) ?: return null
     val islands = file.islands.map { boxOf(it) ?: return null }
     if (!(file.roadLimitM > 0 && file.roadLimitM.isFinite())) return null
-    val tiles = file.tiles.filter { (layer, t) -> LAYER.matches(layer) && TILES_PATH.matches(t.path) && t.minzoom in 0..t.maxzoom && t.maxzoom <= 24 }
-        .mapValues { (_, t) -> NamedTiles(t.path, t.minzoom, t.maxzoom) }
+    val tiles = file.tiles.filter { (layer, t) -> LAYER.matches(layer) && TILES_PATH.matches(t.path) && t.minzoom in 0..t.maxzoom && t.maxzoom <= 24 && (t.bounds == null || boxOf(t.bounds) != null) }
+        .mapValues { (_, t) -> NamedTiles(t.path, t.minzoom, t.maxzoom, t.bounds?.let(::boxOf)) }
     return ServedRegion(file.countries.toSet(), bounds, file.roadLimitM, islands, tiles)
 }
 
@@ -99,9 +99,10 @@ fun parseRegion(text: String): ServedRegion? {
  */
 fun styleWithNamedTiles(style: String, origin: String, tiles: Map<String, NamedTiles>, again: String = ""): String =
     tiles.entries.fold(style) { json, (layer, t) ->
+        val bounds = t.bounds?.let { (w, s, e, n) -> ",\"bounds\":[$w,$s,$e,$n]" }.orEmpty()
         json.replace(
             """"url":"pmtiles://$origin/tiles/$layer.pmtiles"""",
-            """"tiles":["$origin${t.path}/{z}/{x}/{y}${if (layer == "basemap" || again.isEmpty()) "" else "?$again"}"],"minzoom":${t.minZoom},"maxzoom":${t.maxZoom}""",
+            """"tiles":["$origin${t.path}/{z}/{x}/{y}${if (layer == "basemap" || again.isEmpty()) "" else "?$again"}"],"minzoom":${t.minZoom},"maxzoom":${t.maxZoom}$bounds""",
         )
     }
 

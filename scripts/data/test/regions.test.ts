@@ -179,6 +179,7 @@ describe("regions.sh", () => {
         bounds: box?.split(",").map(Number),
         islands: islands ? islands.split(";").map((b) => b.split(",").map(Number)) : [],
         roadLimitM: limit,
+        tiles: {},
       });
     }
   });

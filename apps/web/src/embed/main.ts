@@ -4,9 +4,9 @@ import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl"
 import { phoneCameraBounds, regionBounds } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
-import { onRegionChange, refreshRegion } from "../lib/servedRegion.ts";
+import { onRegionChange, refreshRegion, servedTiles } from "../lib/servedRegion.ts";
 import { createMap, loadGl } from "../map/gl.ts";
-import { pmtilesTile } from "../map/pmtiles.ts";
+import { pmtilesTile, setNamedTiles } from "../map/pmtiles.ts";
 import {
   litePixelRatio,
   sharpenAtRest,
@@ -225,6 +225,7 @@ function fitRoute(
 
 async function start() {
   const gl = await loadGl();
+  setNamedTiles(servedTiles);
   gl.addProtocol("pmtiles", pmtilesTile);
   const ratio = litePixelRatio(
     container.clientWidth,

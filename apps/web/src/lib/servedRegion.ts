@@ -1,6 +1,7 @@
 // CI measures the style from a bare checkout without workspace links, and without React.
 import {
   BUILT_IN_REGION,
+  type NamedTiles,
   parseRegion,
   REGION_PATH,
   type ServedRegion,
@@ -32,9 +33,14 @@ function store(region: ServedRegion | undefined) {
 }
 
 let current = stored() ?? BUILT_IN_REGION;
+let tiles = current.tiles;
 const listeners = new Set<() => void>();
 
 export const servedRegion = (): ServedRegion => current;
+
+/** The layers with an address per tile. Apart from the region, as a new build of them is no reason
+ * to draw the map again: the next tiles just come from there (map/pmtiles.ts). */
+export const servedTiles = (): Readonly<Record<string, NamedTiles>> => tiles;
 
 export function onRegionChange(listener: () => void): () => void {
   listeners.add(listener);
@@ -59,6 +65,7 @@ export function refreshRegion({ keep = true } = {}): Promise<void> {
       if (!region && !none) return;
       if (keep) store(region);
       const next = region ?? BUILT_IN_REGION;
+      tiles = next.tiles;
       if (sameRegion(next, current)) return;
       current = next;
       for (const listener of listeners) listener();

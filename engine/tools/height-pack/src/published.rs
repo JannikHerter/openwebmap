@@ -71,6 +71,14 @@ impl Area {
         y.flat_map(|y| x.clone().map(move |x| (x, y))).collect()
     }
 
+    /// Where its tiles end: west, south, east, north in degrees.
+    pub fn bounds(&self) -> [f64; 4] {
+        let part = |v: u32| f64::from(v) / f64::from(1 << AREA_ZOOM);
+        let longitude = |x: u32| part(x) * 360. - 180.;
+        let latitude = |y: u32| (PI * (1. - 2. * part(y))).sinh().atan().to_degrees();
+        [longitude(self.x.start), latitude(self.y.end), longitude(self.x.end), latitude(self.y.start)]
+    }
+
     pub fn is_world(&self) -> bool {
         self.at(AREA_ZOOM) == (0..1 << AREA_ZOOM, 0..1 << AREA_ZOOM)
     }

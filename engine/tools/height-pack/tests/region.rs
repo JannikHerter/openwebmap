@@ -8,6 +8,8 @@ use height_pack::published::{Area, Published};
 use height_pack::{build, train};
 use openwebmap_tiles::pmtiles::{Entry, HEADER_BYTES, directory, gzip, tile_id};
 use openwebmap_tiles::terrain;
+use owm_heights::reader;
+use owm_store::{Root, Trailer};
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
@@ -218,6 +220,15 @@ fn from_the_sources_to_the_check() {
     let bytes = std::fs::read(&pack).unwrap();
     build::build(&published, &glo, &plan, &tables, &pack, 3).unwrap();
     assert!(std::fs::read(&pack).unwrap() == bytes, "other bytes with other threads");
+
+    // the pack says where its tiles end: with the tile of zoom 8 that the box is in
+    let root = Trailer::parse(&bytes).unwrap().root as usize;
+    let [west, south, east, north] = reader::bounds(&Root::parse(&bytes[root..]).unwrap()).unwrap();
+    let inside = region();
+    assert!(west < inside[0] && south < inside[1] && inside[2] < east && inside[3] < north);
+    let edges = [(REGION.0, west), (REGION.0 + 1, east)];
+    assert!(edges.iter().all(|&(x, side)| (f64::from(x) / 256.0 * 360.0 - 180.0 - side).abs() < 1e-6));
+    assert!((latitude(f64::from(REGION.1), 8) - north).abs() < 1e-6);
 
     let rows = check::check(&pack, &published, &plan, 2).unwrap();
     assert_eq!(broken(&rows), [""; 0]);
