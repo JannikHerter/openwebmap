@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use owm_living::model::{Kind, Node, Object, Pos, Relation, Tags, Way};
 use owm_living::osc::{self, Change};
@@ -141,12 +141,12 @@ fn rings(lines: Vec<Vec<Pos>>) -> Option<Vec<Vec<Pos>>> {
             }
             ring.extend(line.into_iter().skip(1));
             // it met itself before it was back: that part is a ring of its own
-            if let Some(from) = ring[..ring.len() - 1].iter().position(|p| Some(p) == ring.last()) {
-                if from > 0 {
-                    let own = ring.split_off(from);
-                    ring.push(own[0]);
-                    out.push(own);
-                }
+            if let Some(from) = ring[..ring.len() - 1].iter().position(|p| Some(p) == ring.last())
+                && from > 0
+            {
+                let own = ring.split_off(from);
+                ring.push(own[0]);
+                out.push(own);
             }
         }
         if ring.len() > 3 {
@@ -228,7 +228,7 @@ fn places(id: &str, tags: &Tags, way: bool, relation: bool, shape: impl Fn() -> 
 }
 
 pub fn run(
-    extract: &PathBuf,
+    extract: &Path,
     changes: &[PathBuf],
     mut each: impl FnMut(Value) -> io::Result<()>,
 ) -> io::Result<()> {

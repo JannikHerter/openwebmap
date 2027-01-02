@@ -241,10 +241,11 @@ fn address_key(key: &str) -> Option<(&str, bool)> {
 pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relation: bool) -> Found {
     let all: Tags = tags.map(|(k, v)| (k.to_string(), v.to_string())).collect();
     let mut found = Found { admin_level: 15, ..Found::default() };
-    if let Some(l) = all.get("admin_level").and_then(|l| l.trim().parse::<f64>().ok()) {
-        if l.fract() == 0.0 && (1.0..=15.0).contains(&l) {
-            found.admin_level = l as i16;
-        }
+    if let Some(l) = all.get("admin_level").and_then(|l| l.trim().parse::<f64>().ok())
+        && l.fract() == 0.0
+        && (1.0..=15.0).contains(&l)
+    {
+        found.admin_level = l as i16;
     }
     let (mut inside, mut extra) = (Tags::new(), Tags::new());
     let mut any = false;
@@ -270,11 +271,11 @@ pub fn read<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>, way: bool, relat
         return found;
     }
     // a boundary that is a place too is only a boundary
-    if inside.get("boundary").is_some_and(|b| b == "administrative") {
-        if let Some(p) = inside.get("place").filter(|p| !p.starts_with("isl")).cloned() {
-            inside.remove("place");
-            extra.insert("place".into(), p);
-        }
+    if inside.get("boundary").is_some_and(|b| b == "administrative")
+        && let Some(p) = inside.get("place").filter(|p| !p.starts_with("isl")).cloned()
+    {
+        inside.remove("place");
+        extra.insert("place".into(), p);
     }
 
     let (mut name, mut address) = (Tags::new(), Tags::new());
