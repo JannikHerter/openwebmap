@@ -108,14 +108,38 @@ pub enum Town {
 /// Croatia: about half name the municipality. Its ordinance on the register of spatial units has the settlement as a part of an address, and
 /// not the municipality (https://narodne-novine.nn.hr/clanci/sluzbeni/2025_11_137_2058.html).
 ///
+/// From how an address is written there, looked at for no map: Bulgaria, Lithuania, North Macedonia, Poland, Serbia (Universal Postal
+/// Union, https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/polEn.pdf and so on), Estonia
+/// (https://wiki.openstreetmap.org/wiki/Et:Key:addr:*), Latvia (https://likumi.lv/ta/id/324387, 37 to 41), Moldova (the state's guide,
+/// https://asp.gov.md/sites/default/files/documents/servicii/bunuri-imobile/Address_System_Guide_RO_actualizat.pdf), Ukraine
+/// (https://wiki.openstreetmap.org/wiki/Uk:Адреси).
+///
 /// Denmark: "By (Postdistrikt)" (https://wiki.openstreetmap.org/wiki/Da:Adresser). Slovenia: "postal area name"
 /// (https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import). Switzerland and Liechtenstein: an "Ortschaft" is
 /// the area of a postcode and no municipality (swisstopo, Empfehlung Gebäudeadressierung und Schreibweise von Strassennamen).
+/// Finland, Ireland, Norway, Portugal, Sweden: the Universal Postal Union's sheets. The United Kingdom: "postal town"
+/// (https://wiki.openstreetmap.org/wiki/Addresses_in_the_United_Kingdom). Iceland: each postcode has a name
+/// (https://wiki.openstreetmap.org/wiki/Iceland_postal_code_database).
+///
+/// `docs/address-rules.md` has what each source says. The other countries: measured, or nothing found that says otherwise.
 pub fn town(country: &str) -> Town {
     match country {
-        "be" | "hr" | "lu" | "nl" => Town::Village,
-        "ch" | "dk" | "li" | "si" => Town::Post,
+        "be" | "bg" | "ee" | "hr" | "lt" | "lu" | "lv" | "md" | "mk" | "nl" | "pl" | "rs" | "ua" => {
+            Town::Village
+        }
+        "ch" | "dk" | "fi" | "gb" | "ie" | "is" | "li" | "no" | "pt" | "se" | "si" => Town::Post,
         _ => Town::Municipality,
+    }
+}
+
+/// The part of a [`postcode`] that stands for the post office, where the rest is only a street or a single house: Ireland's "routing key",
+/// Portugal's "mail delivery centre", the United Kingdom's "postal district" (the postal union's sheets, see [`town`]).
+pub fn post_office<'a>(country: &str, postcode: &'a str) -> &'a str {
+    match country {
+        "gb" => postcode.split_once(' ').map_or(postcode, |p| p.0),
+        "ie" => postcode.get(..3).unwrap_or(postcode),
+        "pt" => postcode.get(..4).unwrap_or(postcode),
+        _ => postcode,
     }
 }
 
@@ -215,6 +239,14 @@ mod tests {
         for wrong in ["", "123", "12345", "1234;1235", "12a4"] {
             assert_eq!(postcode("lu", wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_postcode_of_a_street_names_its_post_office() {
+        assert_eq!(post_office("gb", "OX14 4PG"), "OX14");
+        assert_eq!(post_office("ie", "T37 F8HK"), "T37");
+        assert_eq!(post_office("pt", "2725-079"), "2725");
+        assert_eq!(post_office("se", "123 45"), "123 45");
     }
 
     #[test]
