@@ -17,25 +17,41 @@ import { flowPrecision, type TrafficState } from "./state.ts";
 /**
  * The zoom used to decide what to send: the client's zoom, but never more than the bbox
  * width plausibly allows (a padded browser view at zoom z is ~360/2^(z-4) degrees wide).
- * Stops "whole country at zoom 14" requests from pulling every segment.
+ * Stops "whole country at zoom 14" requests from pulling every segment. `headroom` raises
+ * what the size allows, never above the client's zoom.
  */
-export function effectiveZoom(requested: number, bbox: BBox | undefined): number {
+export function effectiveZoom(requested: number, bbox: BBox | undefined, headroom = 0): number {
   const zoom = Number.isFinite(requested) ? requested : 14;
-  if (!bbox) return Math.min(zoom, 7);
+  if (!bbox) return Math.min(zoom, 5); // motorways only
   // the larger side (a tall box is as much data as a wide one), against a wide screen with
   // the client's padding
   const width = bbox[2] - bbox[0];
   const height = bbox[3] - bbox[1];
   const span = Math.max(1e-6, width, height * 1.6);
   // more than a browser shows at street level (~0.7 square degrees at zoom 12, padded):
-  // motorway and trunk detail at most, whatever zoom is asked for
+  // zoom 9 at most (plus `headroom`), whatever zoom is asked for
   const cap = width * height > 2 ? 9 : Number.POSITIVE_INFINITY;
-  return Math.min(zoom, Math.log2(360 / span) + 4, cap);
+  return Math.min(zoom, Math.min(Math.log2(360 / span) + 4, cap) + headroom);
 }
+
+/**
+ * A tilted view reaches far past the screen's width: at 70° on a 4K screen its size alone
+ * suggests 2.3 zoom levels less than the client's. Road classes get that room, so tilting the
+ * map takes no road's colour away.
+ */
+const TILT_HEADROOM = 3;
 
 /** Drop line vertices closer than ~1 screen pixel at this zoom (metres). */
 const simplifyFor = (zoom: number) =>
   zoom < 9 ? 300 : zoom < 10 ? 150 : zoom < 12 ? 40 : zoom < 14 ? 10 : 0;
+
+/**
+ * The road classes the basemap draws at a zoom, so a road has its colour for as long as the
+ * map shows it: motorways at any zoom, trunk roads from 6, primary from 7, secondary and
+ * tertiary from 9, the rest from 12.
+ */
+const maxRoadClassRankFor = (zoom: number) =>
+  zoom < 6 ? 0 : zoom < 7 ? 1 : zoom < 9 ? 2 : zoom < 12 ? 4 : 99;
 
 /** A trip planned ahead asks for its own area; Köln → München is about 20 square degrees. */
 const MAX_PLANNED_AREA = 30;
@@ -248,12 +264,13 @@ export function createApp(deps: {
     return c.json(event);
   });
 
-  /** What to send for a view: fewer road classes and thinner lines when zoomed out. */
+  /** What to send for a view: the roads the map draws there, thinner lines when zoomed out. */
   const flowView = (c: { req: { query: (k: string) => string | undefined } }) => {
     const bbox = parseBBox(c.req.query("bbox"));
-    const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
-    const maxRoadClassRank = zoom < 9 ? 0 : zoom < 10 ? 1 : zoom < 11 ? 2 : zoom < 12 ? 4 : 99;
-    return { bbox, zoom, opts: { maxRoadClassRank, simplifyM: simplifyFor(zoom) } };
+    const requested = Number(c.req.query("zoom") ?? 14);
+    const maxRoadClassRank = maxRoadClassRankFor(effectiveZoom(requested, bbox, TILT_HEADROOM));
+    const simplifyM = simplifyFor(effectiveZoom(requested, bbox));
+    return { bbox, opts: { maxRoadClassRank, simplifyM } };
   };
 
   // Shapes and speeds are separate: the shapes are most of the bytes and hardly change, so a
@@ -281,14 +298,9 @@ export function createApp(deps: {
     `${bbox ? bbox.join(",") : "all"}|${opts.maxRoadClassRank}|${opts.simplifyM}`;
 
   app.get("/v1/flow/shapes", async (c) => {
-    const { bbox, zoom, opts } = flowView(c);
+    const { bbox, opts } = flowView(c);
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
     const packed = c.req.query("format") === "polyline";
-    if (zoom < 7) {
-      c.header("cache-control", "public, max-age=300");
-      const none = { type: "FeatureCollection" as const, epoch: state.epoch, features: [] };
-      return c.json(packed ? packFlowShapes(none, flowPrecision(opts.simplifyM)) : none);
-    }
     if (state.loading("flow", bbox)) return stillLoading(c);
     const body = await cache.get(
       `shapes|${packed ? "p" : "g"}|${viewKey(bbox, opts)}`,
@@ -302,12 +314,8 @@ export function createApp(deps: {
   });
 
   app.get("/v1/flow/speeds", async (c) => {
-    const { bbox, zoom, opts } = flowView(c);
+    const { bbox, opts } = flowView(c);
     if (c.req.query("bbox") !== undefined && !bbox) return c.json({ error: "bad bbox" }, 400);
-    if (zoom < 7) {
-      c.header("cache-control", "public, max-age=30");
-      return c.json({ epoch: state.epoch, speeds: [], measuredAt: {} });
-    }
     if (state.loading("flow", bbox)) return stillLoading(c);
     const body = await cache.get(`speeds|${viewKey(bbox, opts)}`, state.flowVersion, () =>
       state.flowSpeeds(bbox, opts),

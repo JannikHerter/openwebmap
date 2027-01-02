@@ -175,16 +175,17 @@ class TrafficFeedTest {
     }
 
     @Test
-    fun `reports from zoom 9, speeds from 7, nothing further out`() = runTest {
+    fun `reports from zoom 9, speeds at every zoom`() = runTest {
         serve()
         val feed = feed()
         feed.onView(utrecht, 8.0)
         advanceTimeBy(301)
         assertEquals(0, http.to("/api/traffic/v1/events").size)
         assertEquals(7, feed.flow.value.size)
-        feed.onView(utrecht, 6.5)
-        runCurrent()
-        assertEquals(emptyList<Any>(), feed.flow.value)
+        feed.onView(utrecht, 4.5)
+        advanceTimeBy(301)
+        assertEquals("4", http.to("/api/traffic/v1/flow/speeds").last().param("zoom"))
+        assertEquals(7, feed.flow.value.size)
     }
 
     @Test
