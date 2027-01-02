@@ -2,7 +2,7 @@
 
 use std::cell::OnceCell;
 
-use crate::country::{self, Role, Town};
+use crate::country::{self, Counted, Role, Town};
 use crate::evidence::{
     self, Area, Evidence, Fact, Road, RoadUse, Settlement, Size, TOWN, Witness, Word, centre, is_farm,
     same_name, spellings,
@@ -667,19 +667,21 @@ impl<'a> Case<'a> {
         Some(self.e.words.text(part).to_string())
     }
 
-    /// See [`InPlace`]. The place is the one it names, else the one that houses near it name, the smallest one with a border, or
-    /// the town.
+    /// See [`InPlace`]. The place is the one it names, else the one that houses near it name. Where nobody does, it is the smallest
+    /// one with a border or the town, if the number is there once in all of the municipality.
     fn in_place(&self, answer: &Answer, street_keys: &[Word]) -> Option<InPlace> {
         let (street, why) = answer.street.as_ref()?;
+        let counted = country::numbers_places(&self.country)?;
         let numbers = place_numbers(&self.thing.tags);
-        if *why == "own place" || numbers.is_empty() || !country::numbers_places(&self.country) {
+        if *why == "own place" || numbers.is_empty() {
             return None;
         }
-        let part = || Some((Named::Text(self.part(street_keys)?), "part"));
         let (place, why) = if let Some(own) = self.own(&["addr:place"]) {
             (Named::Text(own.to_string()), "own place")
-        } else if let Some(part) = part() {
-            part
+        } else if let Some(part) = self.part(street_keys) {
+            (Named::Text(part), "part")
+        } else if counted == Counted::InPart {
+            return None;
         } else if let Some(section) = self.section {
             (Named::Object(section.id), "section")
         } else {
@@ -823,8 +825,10 @@ impl<'a> Case<'a> {
             }
             None => {
                 let village = |s: &Settlement| s.size <= Size::Village && ring(s);
-                // (a city's district is no town: Estonia's level 9 has villages and Tallinn's districts)
-                let section = self.section.and_then(|a| self.seat(a)).filter(|s| s.size <= Size::Hamlet);
+                // (a city's district mostly is no town: Estonia's level 9 has villages and Tallinn's districts)
+                let is_town =
+                    |s: &&Settlement| s.size <= Size::Hamlet || country::district_is_town(&self.country);
+                let section = self.section.and_then(|a| self.seat(a)).filter(is_town);
                 let section = section.map(|s| (Named::Object(s.id), "section"));
                 let nearest =
                     || Some((Named::Object(self.nearest_settlement(village)?.id), "nearest settlement"));

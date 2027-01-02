@@ -77,13 +77,15 @@ the place stands where the street would, everything else is the same.
 | … no other single number | a house that has only `addr:housenumber=5` gets no second address | register | it is mostly the street's: as the place's number right for 2.7 % of 2,205 houses in Brno, 4 % of 268 around Prešov, 46 % of 128 in Ostrava. In some places of Vysočina it is right (81 % of 448) |
 | … no provisional one | "ev.12" gets none | experiment | those are counted apart. Photon's dump has no second row for them, and nobody asked for one |
 | own place | `addr:place` | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | 99.95 to 100 % |
-| part | else the [part of a town](#parts-of-a-town) that it or its neighbours name | register | 97.4 to 99.99 % |
-| section, town | else the smallest part with a border, or the town | register | 96 % in Ostrava, 90 % in Košice, but none of 31 in Brno; the town 91 to 100 % |
+| part | else the [part of a town](#parts-of-a-town) that it or its neighbours name | register | Czechia 97.6 %, Slovakia 99.0 % |
+| section, town | in Slovakia else the smallest part with a border, or the town. In Czechia nothing: no answer is better than one of three wrong | register: in Slovakia no number is there twice in a municipality (in Bratislava and Košice: in a district), in Czechia half of the houses have the same number again within 8 km in their municipality | Slovakia: section 97.6 %, town 99.99 %. Czechia: section 17 %, town 63 % |
 
 Houses on a street whose second address is the register's, as `compare` counts them (held back in brackets). For the samples marked with * we have no dump:
 
 | | Houses | Dump | Ours |
 |---|---|---|---|
+| all of Czechia | 969,203 (522,383) | 75.0 (64.4) % | 96.9 (96.4) % |
+| all of Slovakia | 466,124 (261,842) | 0.1 (0.0) % | 98.7 (99.8) % |
 | Vysočina | 13,731 (10,152) | 63.5 (82.8) % | 99.1 (96.3) % |
 | Brno * | 56,975 (11,328) | | 95.7 (98.0) % |
 | Ostrava * | 59,791 (309) | | 99.5 (99.0) % |
@@ -154,7 +156,8 @@ Croatia is in between: around Samobor and Zagreb 40 %, around Split 55 % (the bo
 So the municipality is the town, except in Belgium, Luxembourg and Croatia (`country::town`), in the Netherlands, whose borders of level 10 are the
 "woonplaatsen" of addresses (wiki, [table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level); not measured yet), and in the
 [countries below](#the-town-in-countries-without-a-measurement). There: what most of the 5 nearest witnesses on the
-same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map), the nearest village in the same municipality, the municipality.
+same street say, what most of the 5 nearest say, the section (not a city's district, which is a suburb or quarter on the map, except in Belgium: "2610 Wilrijk" is "postcode + town" in the
+[postal union's sheet](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/belEn.pdf), and Wilrijk is a district of Antwerp), the nearest village in the same municipality, the municipality.
 
 In Denmark, Slovenia, Switzerland and Liechtenstein, and in others [below](#the-town-in-countries-without-a-measurement), the town is that of the post office, which belongs to the postcode. It is no
 municipality, often in another one, and the village isn't it. Sources: [Da:Adresser](https://wiki.openstreetmap.org/wiki/Da:Adresser)
@@ -546,28 +549,27 @@ neighbours with another spelling or town still knew the hidden name.
 
 ## Results
 
-Percent right, dump → ours, **bold** where the dump is better, empty where the register doesn't say it. All 26 regions were measured in the night to
-28 December 2026 with one version of rules and judge (commit `67674fda1`), the map of 21 December and the dump of 20 December. The night before (`87761fe5d`) the numbers were the
-same within 0.01 points, except in Sachsen.
+Percent right, dump → ours, **bold** where the dump is better, empty where the register doesn't say it. All 26 regions were measured in the
+night to 30 December 2026 with the rules of commit `9fb3f3c7e`, the map of 27 December and the dump of 20 December. Denmark, Flanders and Czechia were measured on 30 December with those of `3976628ae`: the
+rules since then change only Belgium's towns, and the [second address](#the-other-address-of-a-house-on-a-street) in Czechia and Slovakia.
 
-The dump is better in 37 of 416 numbers. All of them are named below the tables, also those that round to the same.
+The dump is better in 33 of 416 numbers (28 December: 37). All of them are named below the tables, also those that round to the same.
 
 ### Regions nobody had looked at
 
 Measured for the first time after the rules were done, so this is the fairest table: 6.6 million houses. Only the sums were looked at, and no rule changed because of them. (It is
-the second measurement. In the first, blind one the dump was better in 4 numbers, the street of houses in Schleswig-Holstein was the fourth.)
+the third measurement. In the first, blind one the dump was better in 4 numbers.)
 
 | | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
 |---|---|---|---|---|---|---|---|---|---|
 | Hessen | 87.9 → 96.3 | 49.9 → 67.8 |  |  |  |  |  |  |  |
-| Schleswig-Holstein | 86.1 → 93.5 | 41.7 → 63.4 |  |  | **99.8 → 99.8** | 99.1 → 99.2 |  |  |  |
+| Schleswig-Holstein | 86.1 → 93.5 | 41.7 → 63.6 |  |  | 99.8 → 99.8 | 99.1 → 99.2 |  |  |  |
 | Thüringen | 86.1 → 93.9 | 32.7 → 44.1 |  |  |  |  |  |  |  |
-| Niedersachsen | 84.6 → 94.9 | 48.0 → 67.5 |  |  |  |  |  |  |  |
+| Niedersachsen | 84.6 → 94.8 | 48.0 → 67.5 |  |  |  |  |  |  |  |
 | Pays de la Loire | 78.7 → 85.4 | 1.4 → 1.7 | 99.4 → 99.9 | 99.7 → 99.98 | 99.3 → 99.7 | 96.2 → 99.5 | **99.5 → 99.5** | 96.5 → 96.7 | 39.4 → 99.0 |
 | Bourgogne | 80.9 → 88.2 | 0.9 → 1.0 | 99.3 → 99.8 | 99.4 → 99.95 | 99.6 → 99.9 | 99.7 → 99.7 | 99.3 → 99.9 | 98.7 → 99.1 | 16.3 → 98.5 |
 
-The dump is better in 3 of 69 numbers, by 0.04 points at most: the street of houses in Thüringen (99.03 → 98.99), the postcode of houses in Schleswig-Holstein
-(99.81 → 99.80), and the town shown for houses in Pays de la Loire (99.50 → 99.49).
+The dump is better in 1 of 69 numbers, by 0.01 points: the town shown for houses in Pays de la Loire (99.50 → 99.49).
 
 ### Countries held back
 
@@ -576,24 +578,24 @@ Only their sums were looked at, never a miss or the map. But the rules changed b
 | | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
 |---|---|---|---|---|---|---|---|---|---|
 | Liechtenstein | 83.3 → 95.2 | 44.7 → 70.2 | 96.1 → 99.8 | 99.9 → 99.99 | 99.9 → 99.95 | 85.1 → 99.5 | **99.98 → 99.9** | **91.5 → 91.5** | 89.0 → 99.9 |
-| Switzerland | 77.7 → 93.5 | 26.2 → 47.1 | 94.4 → 99.4 | 99.6 → 99.7 | 98.3 → 99.3 | 83.6 → 98.3 | **99.7 → 99.6** | 97.9 → 98.7 | 84.6 → 94.9 |
+| Switzerland | 77.7 → 93.6 | 26.3 → 47.2 | 94.4 → 99.4 | 99.6 → 99.7 | 98.3 → 99.5 | 83.6 → 98.9 | **99.7 → 99.6** | 97.9 → 98.7 | 84.6 → 94.9 |
 | Netherlands | 75.0 → 96.5 | 0.2 → 2.4 | 94.5 → 99.9 | 100 → 100 | 99.8 → 99.9 | 57.5 → 97.6 | 100 → 100 | 100 → 100 | 68.1 → 98.9 |
 | Denmark | 80.8 → 98.8 |  | 70.4 → 99.98 | 100 → 100 | 100 → 100 | 75.1 → 99.9 | **100 → 100** | 100 → 100 | 63.6 → 91.1 |
-| Slovenia | 77.4 → 92.3 | 29.3 → 46.9 | 91.6 → 94.1 | 87.3 → 89.4 | 99.2 → 99.2 | 84.8 → 97.5 | **99.8 → 99.6** | 98.1 → 98.5 | 68.2 → 86.2 |
-| Flanders | 88.6 → 95.6 | 46.5 → 66.9 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 81.0 → 87.8 | 92.3 → 98.5 |
+| Slovenia | 77.4 → 92.3 | 29.3 → 46.9 | 91.6 → 94.1 | 87.3 → 89.4 | 99.2 → 99.3 | 84.8 → 98.0 | **99.8 → 99.6** | 98.1 → 98.5 | 68.2 → 86.2 |
+| Flanders | 88.6 → 95.6 | 46.6 → 66.9 | 98.4 → 99.2 | 98.6 → 99.2 | 98.9 → 99.6 | 98.8 → 99.0 | **98.5 → 98.4** | 81.0 → 87.8 | 92.3 → 98.5 |
 | Berlin | 90.9 → 97.2 | 11.1 → 13.7 | 98.2 → 99.6 | 99.8 → 99.99 | 99.9 → 99.9 | 98.0 → 98.0 | 100 → 100 |  | 58.3 → 59.0 |
-| Sachsen | 88.3 → 97.7 | 39.3 → 61.8 | 93.2 → 94.8 | **95.5 → 95.4** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.3** |  | 71.5 → 87.5 |
+| Sachsen | 88.4 → 97.7 | 39.4 → 61.8 | 93.2 → 94.8 | **95.5 → 95.4** | 99.8 → 99.9 | 96.1 → 99.1 | **98.5 → 98.3** |  | 71.5 → 87.5 |
 | Baden-Württemberg | 81.9 → 94.2 | 36.7 → 69.1 |  |  |  |  |  |  |  |
-| Alsace | 78.9 → 90.1 | 0.5 → 0.5 | 99.5 → 99.9 | 99.8 → 99.98 | 99.6 → 99.7 | 99.3 → 99.3 | 99.8 → 99.96 | 99.4 → 99.7 | 53.6 → 99.9 |
-| Auvergne | 78.3 → 85.7 | 2.4 → 4.0 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | **99.6 → 99.5** | 99.2 → 99.5 | 98.6 → 99.1 | 22.4 → 97.9 |
+| Alsace | 78.8 → 90.1 | 0.5 → 0.5 | 99.5 → 99.9 | 99.8 → 99.98 | 99.6 → 99.7 | 99.3 → 99.3 | 99.8 → 99.96 | 99.4 → 99.7 | 53.6 → 99.9 |
+| Auvergne | 78.3 → 85.7 | 2.4 → 4.0 | 99.3 → 99.8 | 99.3 → 99.9 | 99.5 → 99.9 | 99.6 → 99.6 | 99.2 → 99.5 | 98.6 → 99.1 | 22.4 → 97.9 |
 
-The dump is better in 18 of 206 numbers:
+The dump is better in 17 of 206 numbers:
 
 - Sachsen, houses: the municipality (99.12 → 98.85), the town shown (98.52 → 98.34) and the place (95.46 → 95.40).
-- Berlin, no false place: roads (62.71 → 61.86) and POIs (72.34 → 72.25). The street of houses by less than 0.01.
-- Flanders, town shown: roads (98.55 → 98.26) and houses (98.48 → 98.37), mostly where a house names no town itself.
-- Town shown for houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.57), Liechtenstein (99.98 → 99.92; the post's town 91.49 → 91.47) and Denmark (less than 0.01).
-- Roads in Alsace (municipality and place 99.56 → 99.51, town shown 99.53 → 99.51, post's town 99.34 → 99.33) and Auvergne (postcode 99.56 → 99.55).
+- Berlin, no false place: roads (62.71 → 61.87) and POIs (72.31 → 72.23). The street of houses by less than 0.01.
+- Flanders, town shown: roads (98.56 → 98.27) and houses (98.48 → 98.37), mostly where a house names no town itself.
+- Town shown for houses in Slovenia (99.79 → 99.58), Switzerland (99.74 → 99.59), Liechtenstein (99.98 → 99.92; the post's town 91.49 → 91.47) and Denmark (less than 0.01).
+- Roads in Alsace (municipality and place 99.56 → 99.51, town shown 99.53 → 99.51, post's town 99.34 → 99.33).
 
 The first time, in the night to 25 December, was blind, and the dump was better in 33 of 183 numbers. That showed what no other region could: in Denmark, Slovenia, Switzerland and
 Liechtenstein the town is the post's, not the municipality (see [Town](#town); POIs in Denmark had 3.6 % right), and in Sachsen and Slovenia villages were missing.
@@ -604,23 +606,24 @@ Only the third of each map counts that nobody looked at while finding rules (Bru
 
 | | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, post's town | House, no false place |
 |---|---|---|---|---|---|---|---|---|---|
-| Wallonia | 88.8 → 95.4 | 46.6 → 68.5 | 94.5 → 97.0 | 96.8 → 97.6 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 76.7 → 85.2 | 93.2 → 95.0 |
+| Wallonia | 88.8 → 95.4 | 46.9 → 68.5 | 94.5 → 97.0 | 96.8 → 97.6 | 96.2 → 99.0 | 94.5 → 98.0 | **98.4 → 96.9** | 76.7 → 85.2 | 93.2 → 95.0 |
 | Brussels | 88.2 → 97.6 | 22.2 → 28.1 |  |  | 98.0 → 99.97 | 97.6 → 97.8 |  |  |  |
 | Luxembourg | 83.3 → 93.4 | 31.0 → 37.0 | 94.1 → 97.3 | **98.3 → 98.3** | 99.4 → 99.5 | 67.6 → 98.3 | **98.8 → 98.3** | 98.2 → 98.3 | 87.4 → 98.5 |
 | Czechia | 56.5 → 97.5 | 2.5 → 3.6 | 79.6 → 92.7 | 91.2 → 97.9 | 99.9 → 99.97 | 66.8 → 99.7 | 99.6 → 99.97 |  | 81.7 → 98.2 |
-| Austria | 75.7 → 94.3 | 29.5 → 43.1 | 91.8 → 94.3 | 92.8 → 93.3 | 99.9 → 99.99 | 96.4 → 99.5 | **99.7 → 99.4** |  | 66.9 → 87.7 |
-| Brandenburg | 88.8 → 96.9 | 54.7 → 59.8 | 97.7 → 99.0 | 99.6 → 99.8 | **99.96 → 99.95** | **99.4 → 99.3** | **99.97 → 99.95** | **77.8 → 77.8** | 91.3 → 97.9 |
-| Nordrhein-Westfalen | 89.0 → 96.9 | 57.7 → 71.2 |  |  |  |  |  |  |  |
-| Rheinland-Pfalz | 87.0 → 96.8 | 39.3 → 73.1 |  |  |  |  |  |  |  |
-| Bretagne | 70.2 → 78.8 | 1.0 → 2.1 | 98.7 → 99.8 | 99.4 → 99.95 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 98.5 → 98.7 | 34.7 → 98.7 |
+| Austria | 75.7 → 94.3 | 29.5 → 43.0 | 91.8 → 94.3 | 92.8 → 93.3 | 99.9 → 100 | 96.4 → 99.5 | **99.7 → 99.4** |  | 66.9 → 87.7 |
+| Brandenburg | 88.8 → 96.9 | 54.7 → 59.9 | 97.7 → 99.0 | 99.6 → 99.8 | 99.96 → 99.98 | 99.4 → 99.4 | **99.97 → 99.95** | **77.8 → 77.8** | 91.3 → 97.9 |
+| Nordrhein-Westfalen | 89.0 → 96.9 | 57.8 → 71.2 |  |  |  |  |  |  |  |
+| Rheinland-Pfalz | 87.0 → 96.8 | 39.3 → 73.3 |  |  |  |  |  |  |  |
+| Bretagne | 70.2 → 78.7 | 1.1 → 2.1 | 98.7 → 99.8 | 99.4 → 99.95 | 99.4 → 99.7 | 99.1 → 99.7 | 99.3 → 99.8 | 98.5 → 98.7 | 34.7 → 98.7 |
 
-The dump is better in 16 of 141 numbers:
+The dump is better in 15 of 141 numbers:
 
-- Wallonia, the town shown, on purpose (see below): houses (98.39 → 96.89), roads (96.74 → 95.38) and POIs (97.34 → 96.63).
+- Wallonia, the town shown, on purpose (see below): houses (98.39 → 96.90), roads (96.74 → 95.39) and POIs (97.33 → 96.63).
 - Luxembourg, the town shown for the same reason: houses (98.82 → 98.28), POIs (97.46 → 97.23) and roads (97.02 → 96.92). By 0.01: street and place of houses, municipality of roads.
 - Austria: the town shown for houses (99.73 → 99.38). In many of the misses OSM names another town than the register.
 - Brussels: the municipality of roads (98.24 → 98.19), and the street of houses by less than 0.01.
-- Brandenburg: the postcode (99.96 → 99.95), the town shown (99.97 → 99.95) and the post's town (77.83 → 77.79) of houses, and the postcode of roads (99.37 → 99.35).
+- Brandenburg: the town shown (99.97 → 99.95) and the post's town (77.82 → 77.78) of houses.
+- Nordrhein-Westfalen: the street of houses by less than 0.01.
 
 In the other two thirds of these maps it is also better in Bretagne: the town shown (99.70 → 99.62) and the post's town (99.52 → 99.41) of houses, municipality and place of roads (99.76 → 99.73);
 and in Austria for the place of houses (92.57 → 92.50).
@@ -644,20 +647,20 @@ has no address nobody can guess the road.
 
 ### Croatia and Slovakia
 
-Two countries added on 29 December 2026 (OSM of 27 December, the dump of 20 December), against their registers. Two thirds of their maps were looked at for three rules: the settlement is the town in
-Croatia, a house can have its [town's postcode](#the-list-of-postcodes), and level 5 is Bratislava's and Košice's. Only the third that nobody looked at, 82,527 and 551,032 houses, dump → ours:
+Two countries added on 29 December 2026 (OSM of 27 December, the dump of 20 December), against their registers. Two thirds of their maps were looked at for these rules: the settlement is the town in
+Croatia, a house can have its [town's or municipality's postcode](#the-list-of-postcodes), a road can have [one word more](#when-two-spellings-are-one-name) than the house says, and level 5 is Bratislava's and Košice's. Only the third that nobody looked at, 82,527 and 551,032 houses, dump → ours:
 
 | | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
 |---|---|---|---|---|---|---|---|---|
-| Croatia | 60.8 → 69.8 | 6.7 → 11.6 | 90.5 → 94.0 | 93.9 → 95.2 | 73.2 → 73.6 | 65.1 → 74.5 | 67.4 → 92.0 | 61.5 → 94.0 |
-| Slovakia | 58.2 → 93.3 | 22.3 → 73.7 | 91.7 → 98.9 | 98.8 → 99.2 | 99.2 → 99.5 | 89.0 → 98.9 | 99.99 → 99.99 | 95.6 → 99.6 |
+| Croatia | 60.8 → 69.8 | 6.7 → 11.6 | 90.5 → 94.0 | 93.9 → 95.2 | 73.2 → 87.8 | 65.1 → 82.9 | 67.4 → 92.0 | 61.5 → 94.0 |
+| Slovakia | 58.2 → 93.3 | 22.3 → 73.7 | 91.7 → 98.9 | 98.8 → 99.2 | 99.2 → 99.8 | 89.0 → 98.9 | 99.99 → 99.99 | 95.6 → 99.6 |
 
-The dump is better in 1 of 33 numbers, the town shown for Slovakia's houses, by less than 0.01. In the other two thirds of the maps it is better in the street of Croatia's houses (95.21 → 95.03).
+The dump is better in 1 of 33 numbers, the town shown for Slovakia's houses, by less than 0.01. In the other two thirds of the maps it is better in none.
 
-What the three rules changed there: the town shown for Croatia's houses 31.6 → 92.0 % and for its roads 0.1 → 98.7 %; the postcode of its houses 65.6 → 73.6 % and of its roads 65.0 → 74.5 %; the town
-shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town are right, and 97 % in Slovakia.
+What the rules changed there: the town shown for Croatia's houses 31.6 → 92.0 % and for its roads 0.1 → 98.7 %; the postcode of its houses 65.6 → 87.8 % and of its roads 65.0 → 82.9 %; the town
+shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town or municipality are right, and 97 % in Slovakia.
 
-Croatia's postcodes stay low: of those that houses state themselves in OSM, the register has the same for 91 %.
+Croatia's postcodes stay lower than elsewhere: of those that houses state themselves in OSM, the register has the same for 91 %.
 
 ### Estonia and Portugal, seen by nobody
 
