@@ -4,9 +4,9 @@ import type { ErrorEvent, MapLibreEvent, Map as MapLibreMap } from "maplibre-gl"
 import { phoneCameraBounds, regionBounds } from "../config.ts";
 import { bboxOf, type LngLat } from "../lib/geo.ts";
 import { direction, language, languageReady, t } from "../lib/i18n.ts";
-import { onRegionChange, refreshRegion } from "../lib/servedRegion.ts";
+import { onRegionChange, refreshRegion, servedTiles } from "../lib/servedRegion.ts";
 import { createMap, loadGl } from "../map/gl.ts";
-import { pmtilesTile } from "../map/pmtiles.ts";
+import { pmtilesTile, setNamedTiles } from "../map/pmtiles.ts";
 import {
   litePixelRatio,
   sharpenAtRest,
@@ -295,7 +295,10 @@ async function start() {
   map.once("style.load", () => onMove());
   map.once("idle", () => {
     container.dataset.ready = "true";
-    void refreshRegion({ keep: false });
+    // tiles by address only from here on: an offer remembered by the app may be from an old build
+    void refreshRegion({ keep: false }).then((answered) => {
+      if (answered) setNamedTiles(servedTiles);
+    });
   });
   onRegionChange(() => {
     map.setMaxBounds(phoneCameraBounds());

@@ -80,12 +80,12 @@ class RegionStoreTest {
 
     @Test
     fun `tiles by name replace the archive in the style`() {
-        val tiles = """"tiles":{"basemap":{"path":"/tiles/basemap/1a2b","minzoom":0,"maxzoom":15},"terrain":{"path":"//evil.example/x","minzoom":0,"maxzoom":12}}"""
+        val tiles = """"tiles":{"basemap":{"path":"/tiles/basemap/1a2b","minzoom":0,"maxzoom":15,"bounds":[42,40.9,43.7,42.4]},"terrain":{"path":"//evil.example/x","minzoom":0,"maxzoom":12},"overlays":{"path":"/tiles/overlays/1","minzoom":0,"maxzoom":15,"bounds":"all"}}"""
         val region = checkNotNull(parseRegion(answer.body.dropLast(1) + ",$tiles}"))
-        assertEquals(mapOf("basemap" to NamedTiles("/tiles/basemap/1a2b", 0, 15)), region.tiles)
+        assertEquals(mapOf("basemap" to NamedTiles("/tiles/basemap/1a2b", 0, 15, BBox(42.0, 40.9, 43.7, 42.4))), region.tiles)
         val style = """{"a":{"url":"pmtiles://https://s/tiles/basemap.pmtiles"},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}"""
         assertEquals(
-            """{"a":{"tiles":["https://s/tiles/basemap/1a2b/{z}/{x}/{y}"],"minzoom":0,"maxzoom":15},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}""",
+            """{"a":{"tiles":["https://s/tiles/basemap/1a2b/{z}/{x}/{y}"],"minzoom":0,"maxzoom":15,"bounds":[42.0,40.9,43.7,42.4]},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}""",
             styleWithNamedTiles(style, "https://s", region.tiles),
         )
         // "Try again" asks at a new address, but not for the base map
@@ -93,5 +93,6 @@ class RegionStoreTest {
         val again = styleWithNamedTiles(style, "https://s", terrain, "&again=1")
         assertTrue("/tiles/terrain/3c/{z}/{x}/{y}?&again=1\"" in again && "/tiles/basemap/1a2b/{z}/{x}/{y}\"" in again)
         assertEquals(more, parseRegion(answer.body))
+        assertEquals(more, parseRegion(answer.body.dropLast(1) + ",\"tiles\":5}"))
     }
 }

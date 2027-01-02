@@ -1,4 +1,5 @@
-import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
+import { COARSER_TILE, isCoarserTile } from "@openwebmap/shared/coarser-tile";
+import type { NamedTiles } from "@openwebmap/shared/served-region";
 import type { AddProtocolAction } from "maplibre-gl";
 import {
   type Cache,
@@ -327,6 +328,7 @@ export function pmtilesArchive(url: string): PMTiles {
 export async function prepareDirectory(url: string, [lon, lat]: [number, number], zoom: number) {
   if (
     !canPrepare() ||
+    namedTiles(url) ||
     ![lon, lat, zoom].every(Number.isFinite) ||
     Math.abs(lon) >= 180 ||
     Math.abs(lat) > 85.05112878 ||
@@ -475,7 +477,78 @@ function copy(tile: TileData): TileData {
   return { ...tile, data: tile.data ? tile.data.slice() : null };
 }
 
-const TILE_URL = /^pmtiles:\/\/(.+)\/\d+\/\d+\/\d+$/;
+const TILE_URL = /^pmtiles:\/\/(.+)\/(\d+\/\d+\/\d+)$/;
+
+/**
+ * Layers whose tiles have an address each on this server (NamedTiles). Such a tile is asked for
+ * there, without the archive's header and directories in front of it. All else stays as for an
+ * archive, its URL too: the areas saved for offline use are parts of the archives.
+ * Handed in (servedRegion.ts), as this file also runs in the startup worker.
+ */
+let offered: () => Readonly<Record<string, NamedTiles>> = () => ({});
+export function setNamedTiles(tiles: typeof offered) {
+  offered = tiles;
+}
+/** Paths the server no longer knows: what the app remembers of its offer is from another day. */
+const gone = new Set<string>();
+export function markGone(path: string) {
+  gone.add(path);
+}
+
+export function namedTiles(archive: string): NamedTiles | undefined {
+  const layer = /\/tiles\/([a-z-]+)\.pmtiles(\?|$)/.exec(archive)?.[1];
+  const named = layer ? offered()[layer] : undefined;
+  return named && !gone.has(named.path) ? named : undefined;
+}
+
+/** Whether the layer ends before this tile. */
+export function isBeyond({ bounds }: NamedTiles, [z, x, y]: [z: number, x: number, y: number]) {
+  if (!bounds) return false;
+  const [west, south, east, north] = bounds;
+  const column = (lon: number) => ((lon + 180) / 360) * 2 ** z;
+  const row = (lat: number) =>
+    ((1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2) * 2 ** z;
+  return x + 1 <= column(west) || x >= column(east) || y + 1 <= row(north) || y >= row(south);
+}
+
+/** The tile at an address of its own, undefined if the server has no such addresses. */
+export async function readNamedTile(
+  address: string,
+  signal?: AbortSignal,
+): Promise<RangeResponse | undefined> {
+  const response = await fetchPatiently(address, signal ? { signal } : {});
+  if (response.status === 404) return undefined;
+  if (!response.ok) throw new Error(`tile: HTTP ${response.status}`);
+  const cacheControl = response.headers.get("cache-control");
+  return { data: await response.arrayBuffer(), ...(cacheControl ? { cacheControl } : {}) };
+}
+
+async function liveTile(url: string, controller: AbortController): Promise<TileData> {
+  const [, archive = "", place = ""] = TILE_URL.exec(url) ?? [];
+  const named = namedTiles(archive);
+  if (named) {
+    const at = place.split("/").map(Number) as [number, number, number];
+    if (isBeyond(named, at)) return { data: new Uint8Array() };
+    // the map began with a build that had closer zooms
+    if (at[0] > named.maxzoom) return { data: COARSER_TILE };
+    const address = new URL(`${named.path}/${place}`, archive).href;
+    const early = await initialRanges.get(archive)?.take(address);
+    controller.signal.throwIfAborted();
+    // (the startup worker may have found out)
+    const tile =
+      early ?? (gone.has(named.path) ? undefined : await readNamedTile(address, controller.signal));
+    if (tile) return { data: new Uint8Array(tile.data), cacheControl: tile.cacheControl };
+    markGone(named.path);
+  }
+  // the archive with our range reader, before the library makes one of its own
+  if (archive) pmtilesArchive(archive);
+  const tile = await pmtilesProtocol.tilev4({ url, type: "arrayBuffer" }, controller);
+  return {
+    data: tile.data instanceof Uint8Array ? tile.data : null,
+    cacheControl: tile.cacheControl,
+    expires: tile.expires,
+  };
+}
 
 /**
  * Set by savedMap.ts: an import() here would pull Vite's preload
@@ -503,23 +576,26 @@ async function savedTile(url: string, signal: AbortSignal): Promise<TileData | u
 export const STALL_MS = 1000;
 
 const tiles = new SharedTiles(
-  async (url, signal) => {
-    // the archive with our range reader, before the library makes one of its own
+  async (key, signal) => {
+    const [url = ""] = key.split("#");
     const archive = TILE_URL.exec(url)?.[1];
-    if (archive) pmtilesArchive(archive);
+    const named = archive && namedTiles(archive);
     const controller = new AbortController();
     signal.addEventListener("abort", () => controller.abort(), { once: true });
     let lookup: Promise<TileData | undefined> | undefined;
-    const local = () => (lookup ??= savedTile(url, signal));
-    const live = pmtilesProtocol.tilev4({ url, type: "arrayBuffer" }, controller).then(
+    // That there is nothing here an archive says itself, from the directory the service worker has.
+    const local = () =>
+      (lookup ??= savedTile(url, signal).then((tile) =>
+        named || tile?.data?.byteLength ? tile : undefined,
+      ));
+    const live = liveTile(url, controller).then(
       async (tile): Promise<TileData> => {
-        const data = tile.data instanceof Uint8Array ? tile.data : null;
         // the version the worker picked may be from before the map covered this place
-        if (navigator.onLine === false && (!data?.byteLength || isCoarserTile(data))) {
+        if (navigator.onLine === false && (!tile.data?.byteLength || isCoarserTile(tile.data))) {
           const saved = await local();
-          if (saved) return saved;
+          if (saved?.data?.byteLength) return saved;
         }
-        return { data, cacheControl: tile.cacheControl, expires: tile.expires };
+        return tile;
       },
       async (error: unknown) => {
         const saved = controller.signal.aborted ? undefined : await local();
@@ -558,19 +634,32 @@ export function coarserInstead(): Error {
 export const pmtilesTile: AddProtocolAction = async (params, abort) => {
   // the source's TileJSON (from the archive's header, which the library keeps)
   if (!TILE_URL.test(params.url)) {
-    pmtilesArchive(params.url.slice("pmtiles://".length));
+    const archive = params.url.slice("pmtiles://".length);
+    const named = namedTiles(archive);
+    if (named) {
+      // Everywhere: liveTile knows where the layer ends, also when the server's region has grown
+      // since. Said outright, as MapLibre keeps the box it has (of a saved archive) without one.
+      const bounds = [-180, -85.051129, 180, 85.051129];
+      const { minzoom, maxzoom } = named;
+      return {
+        data: { tiles: [`${params.url}/{z}/{x}/{y}`], minzoom, maxzoom, bounds, sparse: true },
+      };
+    }
+    pmtilesArchive(archive);
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
     // offline, another saved version may reach further than this one
     if (navigator.onLine === false)
       return { data: { ...(json.data as object), sparse: true, bounds: undefined } };
     return { data: { ...(json.data as object), sparse: true } };
   }
-  const tile = await tiles.get(params.url, abort.signal);
+  // a new build of the tiles under the same URL: none of the old ones
+  const build = namedTiles(TILE_URL.exec(params.url)?.[1] ?? "")?.path ?? "";
+  const tile = await tiles.get(`${params.url}#${build}`, abort.signal);
   if (tile.data && isCoarserTile(tile.data)) throw coarserInstead();
   return {
     // null as from the library: a raster tile the archive doesn't have (an empty vector
-    // tile is an empty array)
-    data: tile.data as Uint8Array,
+    // tile is an empty array). At an address of its own both are empty.
+    data: (params.type === "image" && !tile.data?.byteLength ? null : tile.data) as Uint8Array,
     cacheControl: tile.cacheControl ?? null,
     expires: tile.expires ?? null,
   };

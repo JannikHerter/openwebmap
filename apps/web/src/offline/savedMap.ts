@@ -1,7 +1,14 @@
-import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
+import type { ServedRegion } from "@openwebmap/shared/served-region";
+import type {
+  AddProtocolAction,
+  Map as MapLibreMap,
+  RasterDEMTileSource,
+  VectorTileSource,
+} from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
-import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
+import { refreshRegion, servedTiles } from "../lib/servedRegion.ts";
+import { namedTiles, pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
+import { replaced, STYLE_SOURCES } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
 /**
@@ -45,14 +52,16 @@ async function check(archive: string) {
     cache: "no-store",
     signal: withTimeout(),
   }).catch(() => undefined);
+  if (response?.status !== 206 || !shown.has(archive)) return;
+  // Tiles by address: which build is it now? Those of the one from before can still be in the
+  // browser's cache. Without an answer the next check tries again.
+  if (Object.keys(servedTiles()).length && !(await refreshTiles(true))) return;
   const version = shown.get(archive);
-  if (response?.status !== 206 || version === undefined) return;
+  if (version === undefined) return;
   if (version && response.headers.get("etag") === version) show(archive);
   else await replace(archive);
 }
 
-/** Where the map reads an archive now, if not at its plain address (`replace`). */
-const replaced = new Map<string, string>();
 /** Give slow live tiles time to finish, or the one-byte probe can start the
  * same replacement every ten seconds. Only exempt requests started in that interval. */
 const refreshing = new Set<string>();
@@ -84,7 +93,7 @@ async function replace(archive: string) {
   replacing.add(archive);
   const url = `${archive}?v=${Date.now()}`;
   try {
-    await pmtilesArchive(url).getHeader();
+    if (!namedTiles(archive)) await pmtilesArchive(url).getHeader();
     // MapLibre leaves a tile that is still loading as it is: wait until none is
     await new Promise<void>((resolve) => {
       instance.once("idle", () => resolve());
@@ -92,9 +101,12 @@ async function replace(archive: string) {
       instance.triggerRepaint();
     });
     if (map !== instance) return;
-    for (const id of [BASEMAP_SOURCE, SHIELD_TILES_SOURCE]) {
-      const source = instance.getSource<VectorTileSource>(id);
+    for (const id of STYLE_SOURCES) {
+      const source = instance.getSource<VectorTileSource | RasterDEMTileSource>(id);
       if (source?.url?.startsWith(`pmtiles://${archive}`)) {
+        // A terrain tile that is loaded again keeps its neighbours' old edges, and all of its old
+        // heights if the new version has none there: start with new ones.
+        if (source.type === "raster-dem") instance.style.tileManagers[id]?.clearTiles();
         source.setUrl(`pmtiles://${url}`);
         refreshing.add(url);
         setTimeout(() => refreshing.delete(url), CHECK_EVERY_MS);
@@ -109,6 +121,24 @@ async function replace(archive: string) {
   }
 }
 const replacing = new Set<string>();
+
+/** Asks what the server has now (`refreshRegion`), and moves the map on to it. */
+export async function refreshTiles(again = false) {
+  const before = servedTiles();
+  const answered = await refreshRegion({ again });
+  if (answered) reopenChanged(before, servedTiles());
+  return answered;
+}
+
+/**
+ * The map began with the tiles the app remembered (servedRegion.ts), and the server has others by
+ * now. The browser can still have the old ones, and the map has learnt where they end.
+ */
+export function reopenChanged(before: ServedRegion["tiles"], now: ServedRegion["tiles"]) {
+  for (const [layer, { path }] of Object.entries(before))
+    if (now[layer]?.path !== path)
+      void replace(new URL(`/tiles/${layer}.pmtiles`, window.location.origin).href);
+}
 
 let known = readAreas();
 const cacheIds = () => known.map((area) => area.cacheId ?? area.id);
@@ -178,7 +208,10 @@ if (typeof window !== "undefined") {
         show(archive, null);
     },
   });
-  window.addEventListener("online", checkAll);
+  window.addEventListener("online", () => {
+    checkAll();
+    if (map) void refreshTiles(); // if the server was out of reach before
+  });
   const changed = (key: string | null) => {
     if (key === areasKey) void areasChanged().catch(() => {});
   };

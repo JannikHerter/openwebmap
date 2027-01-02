@@ -6,9 +6,9 @@ use openwebmap_tiles::convert::Result;
 use openwebmap_tiles::pmtiles::{Entry, Reader, tile_id};
 use openwebmap_tiles::terrain;
 use owm_heights::place::ZOOM;
-use owm_heights::reader::Heights;
+use owm_heights::reader::{self, Heights};
 use owm_heights::tile::{SIZE, terrarium};
-use owm_store::{Dataset, Range, Store, TRAILER, Trailer, drive, retry};
+use owm_store::{Dataset, Range, Root, Store, TRAILER, Trailer, drive, retry};
 use std::collections::HashMap;
 use std::fs::File;
 use std::os::unix::fs::FileExt;
@@ -58,7 +58,7 @@ pub struct Layer {
     /// Another for other tiles: it is in each tile's address, so that an app may keep them for good.
     pub build: String,
     pub zooms: (u8, u8),
-    /// West, south, east, north.
+    /// West, south, east, north, if the file says so.
     pub bounds: Option<[f64; 4]>,
     source: Source,
 }
@@ -135,8 +135,9 @@ impl Layer {
             let mut bytes = vec![0; size as usize];
             file.read_exact_at(&mut bytes, root)?;
             let build = format!("{:016x}", hash(&bytes));
+            let bounds = reader::bounds(&Root::parse(&bytes).ok_or("a damaged pack")?);
             let source = Source::Heights { file, length, root };
-            return Ok(Layer { build, zooms: (0, ZOOM as u8 + 1), bounds: None, source });
+            return Ok(Layer { build, zooms: (0, ZOOM as u8 + 1), bounds, source });
         }
         let reader = Reader::open(path)?;
         let h = reader.header().clone();

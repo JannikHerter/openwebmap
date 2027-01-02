@@ -9,7 +9,7 @@ use crate::{EXACT, SAMPLES, STEPS, ZOOMS};
 use openwebmap_tiles::convert::Result;
 use owm_heights::block::write;
 use owm_heights::place::{self, Places, SIDE, Shape};
-use owm_heights::reader::{SECTIONS, STORED_ZOOM};
+use owm_heights::reader::{SECTIONS, STORED_ZOOM, bounds_to_bytes};
 use owm_heights::tables::{self, Tables};
 use owm_heights::{METRE, Raw, SMALL, VERSION, tile};
 use owm_store::{PackWriter, TRAILER, Trailer, cell};
@@ -197,6 +197,7 @@ fn write(
     let of_cell = |cell: &Cell, e: &str| format!("cell {}/{}/{}: {e}", place::ZOOM, cell.x, cell.y);
 
     start(0, &mut w);
+    w.meta(bounds_to_bytes(published.area.bounds()));
     put(0, &mut w, 0, &tables::to_bytes(tables))?;
 
     start(1, &mut w);

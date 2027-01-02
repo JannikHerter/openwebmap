@@ -18,10 +18,10 @@ import { takeOver } from "../first/handover.ts";
 import { firstMap } from "../first/started.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { t } from "../lib/i18n.ts";
-import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
+import { onRegionChange, refreshRegion, servedRegion, servedTiles } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
-import { glyphRequest, readGlyph, trackSavedMap } from "../offline/savedMap.ts";
+import { glyphRequest, readGlyph, refreshTiles, trackSavedMap } from "../offline/savedMap.ts";
 import { useAppState } from "../state.tsx";
 import { desktopQuery, isMobile, useIsMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
@@ -31,7 +31,7 @@ import { guardHashWrites } from "./hashGuard.ts";
 import type { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
-import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
+import { pmtilesTile, prepareDirectory, setNamedTiles } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
 import { retryBusyImagery } from "./retryImagery.ts";
 import { sharpenAtRest, syncPixelRatio } from "./software.ts";
@@ -258,6 +258,8 @@ function MapStyle({
 
   return null;
 }
+
+setNamedTiles(servedTiles);
 
 // Read once at startup, before the first map instance can rewrite the hash.
 const INITIAL_VIEW = initialView();
@@ -579,7 +581,7 @@ export function MapView({
       drawn.current = true;
       setTilesLoaded(true);
       // what the server has data for: only once the first map is drawn
-      void refreshRegion();
+      void refreshTiles();
     });
     scale.current = new gl.ScaleControl();
     instance.addControl(scale.current, "bottom-left");

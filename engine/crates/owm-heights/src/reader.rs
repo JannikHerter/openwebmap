@@ -13,7 +13,7 @@
 use std::cell::{Cell as Flag, RefCell};
 use std::rc::Rc;
 
-use owm_store::{Codec, Dataset, Kind, Stop, Store, cell};
+use owm_store::{Codec, Dataset, Kind, Root, Stop, Store, cell};
 
 use crate::block::{self, Pixels};
 use crate::place::{Places, SIDE, Shape, ZOOM};
@@ -29,6 +29,21 @@ pub const SECTIONS: [(&str, Kind, Codec); 4] = [
     ("pixels", Kind::Keyed, Codec::Raw),
     ("zooms", Kind::Keyed, Codec::Raw),
 ];
+
+/// West, south, east, north in degrees: there are no tiles beyond it. In the `meta` of `tables`, four i32 of 1e-7
+/// degrees; packs from before 2027 have none.
+pub fn bounds(root: &Root) -> Option<[f64; 4]> {
+    let meta: [u8; 16] = root.section("tables")?.meta[..].try_into().ok()?;
+    let (sides, _) = meta.as_chunks::<4>();
+    Some(std::array::from_fn(|i| f64::from(i32::from_le_bytes(sides[i])) / 1e7))
+}
+
+/// The `meta` for [`bounds`]. Rounded inwards: a tile that only touches them isn't there.
+pub fn bounds_to_bytes([west, south, east, north]: [f64; 4]) -> Vec<u8> {
+    let low = |side: f64| (side * 1e7).ceil() as i32;
+    let high = |side: f64| (side * 1e7).floor() as i32;
+    [low(west), low(south), high(east), high(north)].map(i32::to_le_bytes).concat()
+}
 
 /// The largest zoom that has blocks in `zooms`.
 pub const STORED_ZOOM: u32 = 10;

@@ -66,7 +66,7 @@ export const INDOOR_DIM_LAYER = "owm-indoor-dim";
 export const INDOOR_HIT_LAYER = "owm-indoor-hit";
 
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
-const STYLE_SOURCES = new Set([
+export const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
   SHIELD_TILES_SOURCE,
   WORLD_SOURCE,
@@ -816,6 +816,11 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 export const OVERLAY_ATTRIBUTION =
   '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>';
 
+/** Where the map reads an archive by now, if not at its plain address (`replace` in
+ * offline/savedMap.ts). Also for a source that comes later: MapLibre's workers still have what they
+ * cut from the old tiles, by address. */
+export const replaced = new Map<string, string>();
+
 export function buildStyle(options: StyleOptions, shading = true): StyleSpecification {
   const { dark, base, terrain, tilted, contoursUrl, lite, hiking, cycling, indoor, transit } =
     options;
@@ -992,6 +997,10 @@ export function buildStyle(options: StyleOptions, shading = true): StyleSpecific
       "horizon-fog-blend": 0.8,
     };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
+  for (const source of Object.values(sources)) {
+    const url = "url" in source && replaced.get(source.url?.slice("pmtiles://".length) ?? "");
+    if (url) Object.assign(source, { url: `pmtiles://${url}` });
+  }
   return style;
 }
 
@@ -1146,10 +1155,6 @@ export function carryOverOverlays(
   const sources = { ...next.sources };
   for (const [id, source] of Object.entries(previous.sources)) {
     if (!STYLE_SOURCES.has(id)) sources[id] = source;
-    const own = next.sources[id];
-    // a newer version that replaced a saved map (src/offline/savedMap.ts)
-    if (own && "url" in own && "url" in source && source.url?.startsWith(`${own.url}?v=`))
-      sources[id] = { ...own, url: source.url };
   }
   const overlays = previous.layers.filter(
     (l) => "source" in l && typeof l.source === "string" && !STYLE_SOURCES.has(l.source),
