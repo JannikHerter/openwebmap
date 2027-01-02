@@ -101,6 +101,8 @@ Moonshot 22: empty country in NL and FR was its reader (#1189). Belgium against 
   regions nobody looked at. Croatia: none (postcode of houses 73.2 -> 87.8, roads 65.1 -> 82.9). Second address: cz 75.0 -> 96.9 %, sk 0.1 -> 98.7 %.
 - 22nd pull request (t3/address-rules-results-30-dec, on #1528): these tables; in Belgium a city's district is the town again ("2610 Wilrijk", postal union; Flanders' POIs 98.65 -> 98.80);
   in Czechia only a named part has the second address (town was right for 63 % only).
+- 2 Jan: Moonshot 22's search test of all twelve countries with #1599 (run 53206662015), first answer right, dumps / ours. at ch cz dk fr li mc si: addresses 98.4 / 98.5, postcodes 97.0 / 99.0, names 82.2 / 82.2,
+  names in other languages 94.4 / 93.9. be de lu nl: 97.3 / 97.6, 98.9 / 99.7, 79.9 / 79.5, 85.6 / 87.2. Registers, 14,000 questions: 12,192 / 12,233 (only ours 58, only the dumps 17). Czech addresses 97.7 / 98.2.
 
 ## Next
 1. #1234 (aa8d4f692) isn't in the 26 regions' run. It changes the list of postcodes (houses that state one or are in an area with one), and since Astra's review one address rule: where no municipality has a border, only houses in the same country speak. Scores of Tirol, Namur, Cottbus and Vysocina are the same. To be in the next full run. Known: likely typos in the list (Prague: 61 of 63 unknown codes stated by 4 objects or fewer), `gaps.py`.
