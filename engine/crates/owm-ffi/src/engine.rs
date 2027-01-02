@@ -17,7 +17,7 @@ use super::{Bytes, bytes};
 use owm_store::{Dataset, Job, PackId, Step, Store, merge, retry};
 
 /// Ranges this close are loaded with one request.
-const GAP: u64 = 8 << 10;
+const GAP: u64 = 2 << 10;
 /// … up to this size, so that several come in parallel.
 const MAX_REQUEST: usize = 1 << 20;
 
@@ -41,6 +41,11 @@ pub struct Engine {
     last: u32,
     /// what `owm_wants` returned last
     wants: Vec<u8>,
+    #[cfg(feature = "route")]
+    route: BTreeMap<&'static str, std::rc::Rc<owm_route::data::Data>>,
+    /// Closed roads and measured speeds, as they came last.
+    #[cfg(feature = "route")]
+    live: Option<std::rc::Rc<owm_route::live::Frame>>,
 }
 
 impl Engine {
@@ -51,6 +56,10 @@ impl Engine {
             jobs: BTreeMap::new(),
             last: 0,
             wants: Vec::new(),
+            #[cfg(feature = "route")]
+            route: BTreeMap::new(),
+            #[cfg(feature = "route")]
+            live: None,
         }
     }
 
@@ -61,6 +70,17 @@ impl Engine {
     /// The packs of a dataset, the newest first.
     pub fn dataset(&mut self, name: &str, packs: Vec<PackId>) {
         self.data.insert(name.into(), Dataset(packs));
+        #[cfg(feature = "route")]
+        {
+            // what was unpacked may be of the release before
+            use owm_route::{data::Data, vehicle::Vehicle};
+            let files = |name| {
+                let (graph, tree) = (self.data.get("graph")?, self.data.get(&format!("hierarchy.{name}"))?);
+                let mode = Vehicle::named(name)?.mode();
+                Some((name, std::rc::Rc::new(Data::new(graph.clone(), tree.clone(), mode))))
+            };
+            self.route = Vehicle::NAMES.into_iter().filter_map(files).collect();
+        }
     }
 
     /// 0 for a kind this module doesn't have, or a dataset that isn't open.
@@ -72,7 +92,7 @@ impl Engine {
     }
 
     /// What this module can do. Each area adds its kinds behind its feature.
-    fn job(&self, kind: &str, request: &[u8]) -> Option<AnyJob> {
+    fn job(&mut self, kind: &str, request: &[u8]) -> Option<AnyJob> {
         match kind {
             // a block as it is ("search/docs/17"), to try a host and its data
             "block" => {
@@ -83,6 +103,20 @@ impl Engine {
                 Some(Box::new(retry(move |s: &Store| {
                     Ok(s.block(&data, &section, key)?.map(|b| b.to_vec()).unwrap_or_default())
                 })))
+            }
+            // owm_route::ask
+            #[cfg(feature = "route")]
+            "route" if !self.route.is_empty() => {
+                let data = |name: &str| self.route.get(name).cloned();
+                Some(Box::new(owm_route::ask::Asked::new(data, self.live.clone(), request)))
+            }
+            // the file `live.car` as a whole, for all routes from now on; an empty one for none. Answers when it
+            // was made, nothing if it can't be read: then there is none either
+            #[cfg(feature = "route")]
+            "route.live" => {
+                self.live = owm_route::live::Frame::new(request).map(std::rc::Rc::new);
+                let at = self.live.as_ref().map(|f| f.at.to_string()).unwrap_or_default();
+                Some(Box::new(retry(move |_: &Store| Ok(at.clone().into_bytes()))))
             }
             _ => None,
         }

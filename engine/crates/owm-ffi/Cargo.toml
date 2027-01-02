@@ -14,6 +14,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 default = ["engine", "core", "plan", "nav"]
 # jobs over the data files
 engine = ["dep:owm-store"]
+# … the job `route`: a module of its own, see docs/engine-routing.md
+route = ["engine", "dep:owm-route"]
 # pure functions: opening hours …
 core = ["dep:owm-core"]
 # pure functions for planning a trip: alternatives to a route, what a connection costs
@@ -23,6 +25,7 @@ nav = ["dep:owm-core"]
 
 [dependencies]
 owm-core = { path = "../owm-core", optional = true }
+owm-route = { path = "../owm-route", optional = true }
 owm-store = { path = "../owm-store", optional = true }
 
 [dev-dependencies]

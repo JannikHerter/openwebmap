@@ -294,6 +294,7 @@ describe("reducer", () => {
         chargerFilters: new Set(),
         nearestFirst: false,
         cheapestFirst: false,
+        quickestFirst: false,
         scrollTop: 140,
       },
     });

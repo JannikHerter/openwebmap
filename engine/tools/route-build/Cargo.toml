@@ -1,0 +1,15 @@
+[package]
+name = "route-build"
+description = "Writes the files a route is found with: the graph, and a hierarchy on it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+graph-pack = { path = "../graph-pack" }
+owm-graph = { path = "../../crates/owm-graph" }
+owm-route = { path = "../../crates/owm-route" }
+owm-store = { path = "../../crates/owm-store", features = ["write"] }
+memmap2 = "0.9"
+miniz_oxide.workspace = true

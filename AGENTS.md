@@ -58,6 +58,7 @@ engine/                  Rust that apps and server share. `owm-core`: logic that
                          library in the Android app; their builds compile it (build.sh, ADR 0025). `owm-store` reads packs,
                          static files of blocks, by byte range; `owm-search` is the search's ranking; `owm-graph` is the
                          road graph in cells of a pack, which tools/graph-pack makes from Valhalla's graph;
+                         `owm-route` finds routes in it (ADR 0026, docs/engine-routing.md);
                          `owm-map` is the basemap's tiles in little more than half of gzip's size, which
                          tools/map-pack makes and checks;
                          `owm-heights` makes terrain tiles from heights stored near their source's resolution,

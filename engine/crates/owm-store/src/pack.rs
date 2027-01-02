@@ -279,6 +279,8 @@ impl Trailer {
 /// The section table of a pack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Root {
+    /// The checksum of the whole pack's directory, with the checksums of all blocks in it: another one is another pack.
+    pub crc: u32,
     pub sections: Vec<Section>,
 }
 
@@ -288,7 +290,8 @@ impl Root {
     pub fn parse(bytes: &[u8]) -> Option<Root> {
         let t = Trailer::parse(bytes)?;
         let (checked, crc) = bytes.split_last_chunk::<4>()?;
-        if crc32(checked) != u32::from_le_bytes(*crc) {
+        let crc = u32::from_le_bytes(*crc);
+        if crc32(checked) != crc {
             return None;
         }
         let table = bytes.get(usize::try_from(t.table - t.root).ok()?..bytes.len() - TRAILER)?;
@@ -351,7 +354,7 @@ impl Root {
                 first_keys,
             });
         }
-        r.0.is_empty().then_some(Root { sections })
+        r.0.is_empty().then_some(Root { crc, sections })
     }
 
     pub fn section(&self, name: &str) -> Option<&Section> {

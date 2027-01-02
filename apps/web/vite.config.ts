@@ -107,6 +107,8 @@ function listAppFiles(): Plugin {
           .filter(
             (f) => f.fileName.startsWith("assets/") && !f.fileName.startsWith("assets/embed-"),
           )
+          // off for everyone so far (src/place/drivingTimes.ts)
+          .filter((f) => !/^assets\/driving[.-]/.test(f.fileName))
           .map((f) => `/${f.fileName}`)
           .filter((file) => !Object.values(languages).includes(file))
           .concat(sprite)
