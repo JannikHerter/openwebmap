@@ -59,6 +59,8 @@ data class Prefs(
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
     val fewerTransfers: Boolean = false,
+    /** Public transport: say how sure the arrival is. */
+    val chances: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** For local estimates only. An electric range takes precedence. */
     val carFuel: CarFuel = CarFuel.PETROL,
@@ -68,6 +70,11 @@ data class Prefs(
     val tripPrices: TripPrices = TripPrices(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /**
+     * Navigation by the rules shared with the web app (engine/crates/owm-core/src/nav) instead of the
+     * app's own, from the next trip on: a switch of debug builds, until the old ones go.
+     */
+    val sharedNavigationRules: Boolean = false,
     /** Follow the position from above with north at the top during guidance. */
     val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
@@ -219,6 +226,7 @@ class Settings(context: Context) {
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
+            chances = store.getBoolean("chances", false),
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
             vehicles = store.getString("vehicles", null)
@@ -226,6 +234,7 @@ class Settings(context: Context) {
             tripPrices = store.getString("tripPrices", null)
                 ?.let { runCatching { lenientJson.decodeFromString<TripPrices>(it) }.getOrNull() } ?: TripPrices(),
             simulate = store.getBoolean("simulate", false),
+            sharedNavigationRules = store.getBoolean("sharedNavigationRules", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
@@ -274,11 +283,13 @@ class Settings(context: Context) {
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)
+            putBoolean("chances", p.chances)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
             putString("vehicles", Json.encodeToString(p.vehicles))
             putString("tripPrices", Json.encodeToString(p.tripPrices))
             putBoolean("simulate", p.simulate)
+            putBoolean("sharedNavigationRules", p.sharedNavigationRules)
             putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
             putBoolean("regionWifiOnly", p.regionWifiOnly)

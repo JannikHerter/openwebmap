@@ -34,21 +34,31 @@ export function cellsOf([lng, lat]: readonly [number, number]): string[] {
   return [...keys];
 }
 
-/** From this height on (pixels) one can read a panel below the sign. */
+/** The web app's card shows a sign about this high (pixels of a sharp screen). More don't help. */
+const SHOWN_PX = 120;
+/** From this width on (of those) one can read a panel below the sign. */
 const READABLE_PX = 48;
 const EVIDENCE = 3;
 
 /**
- * The photos a person should look at. First the largest one of the newest day on which the sign
- * can be read (the nearest photo may be ten years old), then the nearest.
+ * How wide a photo shows the sign on the card. From the side it is as high as from the front, but
+ * narrow, and so is the text of a panel below it.
+ */
+function widthShown({ sighting: { box } }: PlacedSign["seen"][number]): number {
+  const [width, height] = [box[2] - box[0], box[3] - box[1]];
+  return width * Math.min(1, SHOWN_PX / height);
+}
+
+/**
+ * The photos a person should look at. First the one that shows the sign widest, of the newest day on
+ * which it can be read (the nearest photo may be ten years old), then the nearest.
  */
 export function evidence(seen: PlacedSign["seen"]): PlacedSign["seen"] {
-  const px = ({ sighting: { box } }: PlacedSign["seen"][number]) => box[3] - box[1];
   const day = ({ sighting }: PlacedSign["seen"][number]) => sighting.takenAt.slice(0, 10);
-  const [best] = seen
-    .filter((s) => px(s) >= READABLE_PX)
-    .sort((a, b) => day(b).localeCompare(day(a)) || px(b) - px(a));
-  if (!best) return seen.slice(0, EVIDENCE);
+  const widest = seen.toSorted((a, b) => widthShown(b) - widthShown(a));
+  const readable = widest.filter((s) => widthShown(s) >= READABLE_PX);
+  const [best = widest[0]] = readable.sort((a, b) => day(b).localeCompare(day(a)));
+  if (!best) return [];
   return [best, ...seen.filter((s) => s !== best)].slice(0, EVIDENCE);
 }
 

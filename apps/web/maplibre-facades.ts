@@ -21,10 +21,10 @@ export const eaves = `
     bool stand = code >= 6144 && code < 6400;
     if (stand && u_opacity == 1.)
         height = height_terrain3d_offset + gradient_height * mix(.095,1.,float(code-6144)/255.);
-    bool slab = false;
+    float slab = 0.;
     #ifdef OWM_PHOTO
     vec4 photo = vec4(0.);
-    bool checkRoof = a_normal_ed.z <= -16384 && OWM_PHOTO == 131072. && gradient_height >= 7.;
+    bool checkRoof = a_normal_ed.z <= -16384 && gradient_height >= 7.;
     if (pitched && !spire && (checkRoof || face == 2 || face == 3)) {
         vec2 centre = fract(u_projection_tile_mercator_coords.xy * OWM_PHOTO)
             + a_centroid * (OWM_PHOTO * u_projection_tile_mercator_coords.z);
@@ -40,8 +40,8 @@ export const eaves = `
             vec4 a = textureLod(u_owm_ground,centre+d,0.), b = textureLod(u_owm_ground,centre-d,0.);
             vec4 c = textureLod(u_owm_ground,centre+d.yx,0.), e = textureLod(u_owm_ground,centre-d.yx,0.);
             vec4 lo = min(photo,min(min(a,b),min(c,e))), hi = max(photo,max(max(a,b),max(c,e)));
-            slab = lo.a>.95 && all(lessThan(hi.rgb-lo.rgb,vec3(.08))) &&
-                all(lessThan(max(abs(a.rgb-b.rgb),abs(c.rgb-e.rgb)),vec3(.065)));
+            if (lo.a>.95 && all(lessThan(hi.rgb-lo.rgb,vec3(.08))) &&
+                all(lessThan(max(abs(a.rgb-b.rgb),abs(c.rgb-e.rgb)),vec3(.065)))) slab = survey;
         }
     }
     #endif
@@ -56,7 +56,7 @@ export const eaves = `
                 : (code & 32) != 0 ? min(.64,span*.125)
                 : min(stone ? 11. : 4.3,span * (stone ? .42 : .375));
             height = height_terrain3d_offset + (lantern ? gradient_height * mix(squareTower ? .63*.58 : .59,1.,climb)
-                : ridge - (slab ? 0. : drop) * (face == 1 ? 1. : 1.-climb));
+                : ridge - drop * (1.-slab) * (face == 1 ? 1. : 1.-climb));
         }
         if (face == 1) normal.z = 0.;
         else if (u_opacity < 1.) normal = vec3(0., 0., 16384.);
@@ -149,22 +149,26 @@ export const facadeVertex = `
         // Look for red above *both* green and blue, so grass and sand are not tile.
         if (photo.a > .95 && (face == 2 || face == 3)) {
             float red = min(photo.r-photo.g, .77*(photo.r-photo.b));
-            warmth = smoothstep(.005,.069,red);
-            value = mix(seed, smoothstep(.18,.63,dot(photo.rgb,vec3(.25,.5,.25))),.79);
+            warmth = mix(warmth, smoothstep(.005,.069,red), survey);
+            value = mix(seed, smoothstep(.18,.63,dot(photo.rgb,vec3(.25,.5,.25))),.79*survey);
         }
         #endif
-        if (slab && face != 1) {
-            surface = night ? vec3(.16,.21,.28) : mix(vec3(.48,.5,.51),vec3(.72,.72,.68),value);
-        } else if (face == 2 || face == 3) {
+        if (face == 2 || face == 3) {
             vec3 clay = mix(vec3(.48,.215,.15), vec3(.775,.417,.312), value);
             vec3 slate = mix(vec3(.235,.28,.31), vec3(.51,.55,.57), value);
             if (stone) slate = mix(vec3(.20,.29,.31),vec3(.39,.46,.48),seed);
             surface = mix(slate,clay,warmth);
             surface *= .76 + .47*lit;
             if (night) surface = surface * vec3(.18,.25,.39) + vec3(.01,.04,.09);
+            if (slab > 0.) {
+                vec3 concrete = night ? vec3(.16,.21,.28) : mix(vec3(.48,.5,.51),vec3(.72,.72,.68),value);
+                surface = mix(surface, concrete, slab);
+            }
+            // Fade tile seams with the slope. A fully flat slab has no pattern.
             vec2 slope = normalize(normal.xy);
             v_facade = dome ? vec4(seed,stone ? climb : 0.,-8.,weight)
-                : vec4(dot(pos,vec2(slope.y,-slope.x)), dot(pos,slope), spire ? -6. : -1., climb);
+                : vec4(dot(pos,vec2(slope.y,-slope.x)), dot(pos,slope), spire ? -6. : slab-1., climb);
+            if (slab == 1.) v_facade = vec4(0.);
         } else if (normal.z > 0.) {
             surface = mix(vec3(.475,.51,.53), vec3(.70,.685,.635),value);
             surface = stone ? vec3(.34,.38,.38) : mix(surface,vec3(.71,.8,.85),tower);
@@ -183,7 +187,7 @@ export const facadeVertex = `
                         float tone = smoothstep(.11,.71,dot(colour.rgb,vec3(.25,.5,.25)));
                         vec3 clay = mix(vec3(.49,.26,.18),vec3(.81,.48,.33),tone);
                         vec3 slate = mix(vec3(.395,.42,.435),vec3(.69,.685,.64),tone);
-                        surface = mix(surface,mix(slate,clay,heat),.84);
+                        surface = mix(surface,mix(slate,clay,heat),.84*survey);
                     }
                 }
                 #endif
@@ -298,7 +302,7 @@ export const facadeFragment = `
         vec2 seam = clamp((.056-joint)/(vec2(13.,8.)*pixel)+.5,0.,1.);
         float ridge = smoothstep(.93,.99,v_facade.w);
         float trim = 1.-smoothstep(0.,.055,v_facade.w);
-        fragColor.rgb *= 1.+detail*(.21*ridge-.24*trim-dot(vec2(.115,.225),seam)*(1.-smoothstep(.025,.065,pixel.y)));
+        fragColor.rgb *= 1.-kind*detail*(.21*ridge-.24*trim-dot(vec2(.115,.225),seam)*(1.-smoothstep(.025,.065,pixel.y)));
     } else if (v_facade.w != 0. && detail > 0.) {
         float floors = floor(kind+.1);
         bool school = kind-floors > .65;

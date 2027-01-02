@@ -5,7 +5,7 @@ for sources still missing, the evidence for each decision and the remaining cove
 
 Place cards and routes show official severe-weather warnings ("Severe weather warning: icy
 roads · until Sat 08:00"). The places service polls the feeds every 4 to 10 minutes and answers
-`GET /api/places/v1/warnings?points=lon,lat;…` with 1–200 points (a place, or up to 60
+`GET /api/places/v1/warnings?points=lon,lat;…&sources=dwd,knmi,…` with 1–200 points (a place, or up to 60
 samples along a route). While a place or route is on screen, both apps ask again every
 four minutes. Android pauses the repeats while offline. On return the apps catch up
 once if due. A warning drops off at its expiry even between requests. A map layer
@@ -14,7 +14,8 @@ Browsers never contact the weather services.
 
 The point response has one `coverage` value per point in request order. The service looks
 up the country using the shared borders and checks the feeds the client can credit, using
-the same freshness limits as the map. Only `covered` at every sample and an empty list
+the same freshness limits as the map. Without `sources` the service reports no coverage
+and sends no warnings. Only `covered` at every sample and an empty list
 means no warnings were reported at those points (moderate or higher). A route is sampled,
 so this says nothing about stretches between points. `none` means no data, including
 before the first poll. `old` means a feed is overdue. `areas` and `coast` mean some
@@ -554,9 +555,8 @@ DWD's colours, so the map stays one image per frame:
   transparent, not grey, which reads as "no rain": with OPERA (below) the frame shows its rain
   or grey there. Without it the rain of the two ends at that line.
 - **Credit:** the frames with the two drawn in are only for clients that name them in the
-  credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere` (the web app and
-  the Android app from this version). Without it (older Android builds, which credit DWD
-  alone) the image is DWD's as it is.
+  credit line: `GET /v1/radar/<frame>/image?sources=meteoswiss,geosphere`.
+  The service leaves out products whose publishers the client does not name.
 - **Reading the files:** [jsfive](https://github.com/usnistgov/jsfive) (pure JavaScript HDF5
   reader, no native code; 1.7 MB in node_modules and pako's 1.7 MB, the places service only), for both
   formats. GeoSphere's `rr` is int16 in units of 0.01 kg m⁻² (0.01 mm) per 15 minutes, ×4

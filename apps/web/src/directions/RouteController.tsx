@@ -10,6 +10,7 @@ import {
   useAppState,
   useDispatch,
 } from "../state.tsx";
+import { loadChances } from "../transit/chances.ts";
 import {
   optionsQuery,
   planInSteps,
@@ -21,6 +22,7 @@ import { useSharedPages } from "../transit/pages.ts";
 import { routeChoices } from "./alternatives.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import {
+  fetchJunctionRoute,
   fetchRoutes,
   fetchTrackRoute,
   forgetTabRide,
@@ -53,12 +55,14 @@ export function RouteController() {
   const filled = waypoints.length >= 2 && !waypoints.includes(null);
   const complete = filled && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
-  // a route navigation took over as it is (a faster way): nothing to ask the router
+  // A junction trip or a faster way in navigation already has directions.
   const taken = state.takenRoute === key;
   // a reroute while driving needs no more alternatives than the router's (read when the
   // request starts: starting navigation itself mustn't ask again)
   const navigating = useRef(view === "navigating");
   navigating.current = view === "navigating";
+  const headingDeg = useRef(waypoints[0]?.headingDeg);
+  headingDeg.current = waypoints[0]?.headingDeg;
 
   // Only switching tabs keeps these two answers. A new trip, edit, refresh or navigation
   // drops both, including any still being enriched. The speech locale lasts for the page
@@ -133,7 +137,7 @@ export function RouteController() {
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
-      const load = (plan: TransitPlan, sharing?: "loading") =>
+      const load = (plan: TransitPlan, sharing?: "loading") => {
         commit({
           type: "itinerariesLoaded",
           requestedAt,
@@ -142,6 +146,8 @@ export function RouteController() {
           noTimetable: plan.noTimetable,
           sharing,
         });
+        void loadChances(plan, commit, controller.signal);
+      };
       let listed = false;
       // MOTIS plans start → destination; intermediate stops are ignored for transit
       planInSteps(
@@ -150,6 +156,7 @@ export function RouteController() {
           to: pts[pts.length - 1] as LngLat,
           arriveBy,
           missedChanges: true,
+          chances: opts.chances,
           ...(time !== undefined ? { time } : {}),
           ...optionsQuery(opts),
         },
@@ -160,10 +167,11 @@ export function RouteController() {
         },
       )
         .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
-        // (the trips on the screen are right without the shared vehicles)
+        // Either answer is useful on its own.
         .catch((err) => (listed ? commit({ type: "sharingLoaded" }) : failed(err)));
     } else if (track) {
-      fetchTrackRoute(track, m, opts, controller.signal)
+      const follow = track.junctions ? fetchJunctionRoute : fetchTrackRoute;
+      follow(track.points, m, opts, controller.signal)
         .then((route) => commit({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {
@@ -175,6 +183,8 @@ export function RouteController() {
             inspecting: !!document.querySelector(".turn-preview"),
           }),
         findMore: !navigating.current,
+        // after the drive the car has long moved on
+        headingDeg: navigating.current ? headingDeg.current : undefined,
         underway: navigating.current,
         openTab: tab !== undefined,
         onReusable: tab

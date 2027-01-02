@@ -26,6 +26,7 @@ import java.util.Locale
 import org.openwebmap.app.R
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.place.cardAddress
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.text.kindLabel
 import org.openwebmap.app.core.text.namesInBothScripts
 import org.openwebmap.app.data.Prefs
@@ -37,7 +38,7 @@ import org.openwebmap.app.data.Prefs
 @Composable
 internal fun TripCard(vm: AppViewModel, ui: UiState, place: Place, prefs: Prefs, modifier: Modifier) {
     val language = vm.strings.language
-    val summary = remember(place, language) {
+    val summary = if (isApproximate(place)) stringResource(R.string.importRoughAddress) else remember(place, language) {
         val where = cardAddress(place, null, language)?.let { namesInBothScripts(it.text, emptyList(), place.country) }
             ?: if (place.isPin) "%.5f, %.5f".format(Locale.ROOT, place.lngLat.lat, place.lngLat.lon) else null
         listOfNotNull(if (place.isPin) null else kindLabel(place.category, language), where).joinToString(" · ")

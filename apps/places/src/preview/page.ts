@@ -13,6 +13,7 @@ export interface PlaceLink {
   lat: number;
   /** As the link names it; none for a dropped pin. */
   name?: string;
+  approximate?: boolean;
   /** `n123`, `w45`, `r6`. */
   osm?: string;
   /** The OSM category the app shows the place as (`railway=station`). */
@@ -42,6 +43,7 @@ export function parsePlaceLink(query: URLSearchParams): PlaceLink | undefined {
     lon,
     lat,
     ...(name ? { name } : {}),
+    ...(query.get("approx") === "1" ? { approximate: true } : {}),
     ...(osm ? { osm } : {}),
     ...(cat ? { cat } : {}),
     ...(ov ? { ov } : {}),
@@ -106,10 +108,11 @@ const escapeHtml = (s: string) =>
     (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string,
   );
 
-/** The link's own query again, in the app's order (place, name, osm, ov, ovid, cat). */
+/** The link's own query again, in the app's order (place, name, approx, osm, ov, ovid, cat). */
 export function appQuery(link: PlaceLink): string {
   const q = new URLSearchParams({ place: `${link.lon.toFixed(6)},${link.lat.toFixed(6)}` });
   if (link.name) q.set("name", link.name);
+  if (link.approximate) q.set("approx", "1");
   if (link.osm) q.set("osm", link.osm);
   if (link.ov) q.set("ov", link.ov);
   if (link.ovid) q.set("ovid", link.ovid);
@@ -145,9 +148,11 @@ export function previewPage(opts: {
   const { link, address, origin } = opts;
   const coords = `${link.lat.toFixed(5)}, ${link.lon.toFixed(5)}`;
   // the house number only of the place itself: the nearest object's may be a neighbour's
-  const line = address
-    ? addressLine(isSamePlace(link, address) ? address : { ...address, housenumber: undefined })
-    : "";
+  const line = link.approximate
+    ? "Approximate position"
+    : address
+      ? addressLine(isSamePlace(link, address) ? address : { ...address, housenumber: undefined })
+      : "";
   const title = link.name ?? (line || coords);
   const description = link.name ? line || coords : line ? coords : "";
   const url = `${origin}/?${appQuery(link)}`;

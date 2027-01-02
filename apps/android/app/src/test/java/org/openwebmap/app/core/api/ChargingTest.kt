@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -57,6 +58,24 @@ class ChargingTest {
     fun `sums availability only when live data is there`() {
         assertEquals(Availability(1, 2), availability(loc("a", LngLat(0.0, 0.0), 1)))
         assertNull(availability(loc("b", LngLat(0.0, 0.0))))
+    }
+
+    @Test
+    fun `counts only the connectors the driver selected`() {
+        val station = loc("mixed", LngLat(4.9, 52.37)).copy(connectors = listOf(
+            ChargeConnectors("type2", 22.0, false, 3, 2),
+            ChargeConnectors("ccs", 50.0, true, 1, 0),
+        ))
+        val ccs = setOf(ChargerFilter.CCS)
+        assertEquals(Availability(2, 4), availability(station))
+        assertEquals(Availability(0, 1), availability(station, ccs))
+        assertEquals(Availability(0, 1), availability(station, ccs + ChargerFilter.FAST))
+        assertEquals(Availability(0, 1), availability(station, setOf(ChargerFilter.FAST)))
+        assertNull(availability(station, setOf(ChargerFilter.CHADEMO)))
+        val partial = station.copy(connectors = station.connectors + ChargeConnectors("ccs", 24.0, true, 1))
+        assertNull(availability(partial, ccs))
+        assertEquals(Availability(0, 1), availability(partial, ccs + ChargerFilter.FAST))
+        assertEquals(Availability(2, 3), availability(partial, setOf(ChargerFilter.TYPE2)))
     }
 
     @Test

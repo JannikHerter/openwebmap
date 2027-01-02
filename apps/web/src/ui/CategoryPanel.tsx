@@ -31,6 +31,7 @@ import {
 } from "../charging/charging.ts";
 import { type ChargerFilter, hasChargerData, matchesCharger } from "../charging/filters.ts";
 import { chosenElectric, useVehicles } from "../directions/vehicles.ts";
+import { loadCore } from "../engine/core.ts";
 import { MTSK_SOURCE } from "../fuel/FuelInfo.tsx";
 import {
   assignStations,
@@ -71,7 +72,7 @@ import { onHoursChange } from "../place/currentHours.ts";
 import { facilityLine, fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { keepFeedForCard, listFeed, nearbyBox } from "../place/nearbyFeed.ts";
 import { OpenLine } from "../place/OpenLine.tsx";
-import { evaluateOpenStates, type OpenState } from "../place/openingHours.ts";
+import { evaluateOpenStates, type OpenState, placesWithHours } from "../place/openingHours.ts";
 import { cuisineLabel, kindLabel } from "../place/osmLabels.ts";
 import { hotelStarsLabel, ratingBadge, useReviewSummaries } from "../place/ratings.ts";
 import {
@@ -90,7 +91,7 @@ import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
 import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, isMobile, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -165,6 +166,8 @@ type PendingTap = ReturnType<typeof usePendingTap>;
 
 const NearbyHoursDialog = lazyNamed(() => import("./NearbyHoursDialog.tsx"), "NearbyHoursDialog");
 const NO_STATES = new Map<string, OpenState>();
+/** The hours couldn't be read: what reads them didn't load. */
+const FAILED_STATES = new Map<string, OpenState>();
 const openTime = (at: number, timeZone: string) =>
   new Intl.DateTimeFormat(locale, {
     timeZone,
@@ -173,27 +176,17 @@ const openTime = (at: number, timeZone: string) =>
     minute: "2-digit",
   }).format(at);
 
-/** Open or closed at `at` (else now), for the places with opening hours. */
+/** Open or closed at `at` (else now), for the places with opening hours. Rejects if what reads them did not load. */
 function openStatesOf(
   places: Place[],
   at?: number,
-  onPending?: (known: Map<string, OpenState>) => void,
+  onPending?: () => void,
 ): Promise<Map<string, OpenState>> {
   return evaluateOpenStates(
-    places
-      .filter((p) => p.tags?.opening_hours)
-      .map((p) => ({
-        id: p.id,
-        value: p.tags?.opening_hours ?? "",
-        lngLat: p.lngLat,
-        region: {
-          ...(p.country ? { country: p.country } : {}),
-          ...(p.state ? { state: p.state } : {}),
-        },
-      })),
+    placesWithHours(places),
     at === undefined ? undefined : new Date(at),
     onPending,
-  ).catch(() => new Map<string, OpenState>());
+  );
 }
 
 /** `def`: the category it was found by (a chain's store: the category of its kind, if any). */
@@ -341,12 +334,13 @@ function stationBounds(stations: Place[]): [number, number, number, number] {
  * Live "2 of 4 free" for the charging stations in the list (NL, LU, DE, CH feeds), asked again
  * every two minutes while the list is shown: the service drops counts that got old.
  */
-function useChargingAvailability(places: Nearby[], tap: PendingTap) {
+function useChargingAvailability(
+  places: Nearby[],
+  tap: PendingTap,
+  filters: ReadonlySet<ChargerFilter>,
+) {
   const chargers = places.filter((p) => p.def?.id === "charging");
-  const [byId, setById] = useListAnswer(
-    chargers,
-    new Map<string, { free: number; total: number; source: ChargeLocation["source"] }>(),
-  );
+  const [byId, setById] = useListAnswer(chargers, new Map<string, ChargeLocation>());
   const okAt = useRef(0); // when the counts shown came in
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the stations
   useEffect(() => {
@@ -361,16 +355,12 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
           if (tap.current) await tap.current;
           if (controller.signal.aborted) return;
           okAt.current = Date.now();
-          const map = new Map<
-            string,
-            { free: number; total: number; source: ChargeLocation["source"] }
-          >();
+          const map = new Map<string, ChargeLocation>();
           const locationFor = listLocationFor(res.locations);
           for (const p of chargers) {
             const loc = locationFor(p);
             // a status not reported for a day isn't shown as live (the card says how old it is)
-            const a = loc && freshStatus(loc) ? availability(loc) : undefined;
-            if (loc && a) map.set(p.id, { ...a, source: loc.source });
+            if (loc && freshStatus(loc)) map.set(p.id, loc);
           }
           setById(map);
         })
@@ -393,7 +383,18 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
       controller.abort();
     };
   }, [setById, tap]);
-  return byId;
+  // The same stations can stay visible when the driver switches plugs.
+  return useMemo(() => {
+    const counts = new Map<
+      string,
+      { free: number; total: number; source: ChargeLocation["source"] }
+    >();
+    for (const [id, loc] of byId) {
+      const a = availability(loc, filters);
+      if (a) counts.set(id, { ...a, source: loc.source });
+    }
+    return counts;
+  }, [byId, filters]);
 }
 
 /** How often the list's charging counts are asked again (the card: every minute). */
@@ -643,6 +644,7 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    measure,
     options: routeOptions,
   } = useAppState();
   // a list of a kind of place that only the search knows: also after a reload or Back
@@ -684,13 +686,11 @@ export function CategoryPanel() {
   const [evaluated, setEvaluated] = useState<{
     at: number | undefined;
     states: Map<string, OpenState>;
-    /** Only the simple schedules so far: enough for the rows' lines, not to filter by. */
+    /** Still waiting for what reads them. */
     pending?: boolean;
   }>();
   const openStates =
-    evaluated && evaluated.at === at && !(openOnly && evaluated.pending)
-      ? evaluated.states
-      : NO_STATES;
+    evaluated && evaluated.at === at && !evaluated.pending ? evaluated.states : NO_STATES;
   const [editingHours, setEditingHours] = useState(false);
   // what a search asked for ("vegan pizza with a terrace"): chips that can be switched off
   // (asked of the geocoder, unlike the chips made from the results' tags below)
@@ -726,7 +726,7 @@ export function CategoryPanel() {
     const body = section.current?.closest(".panel-body");
     if (!body) return;
     const remember = () => {
-      if (!body.closest(".collapsed")) lastScroll.current = body.scrollTop;
+      if (!isMobile() || !body.closest(".collapsed")) lastScroll.current = body.scrollTop;
     };
     body.addEventListener("scroll", remember);
     return () => body.removeEventListener("scroll", remember);
@@ -747,7 +747,10 @@ export function CategoryPanel() {
         filters,
         nearestFirst,
         cheapestFirst,
-        scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
+        scrollTop:
+          body && (!isMobile() || !body.closest(".collapsed"))
+            ? body.scrollTop
+            : lastScroll.current,
         scrollRow,
       };
       const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
@@ -960,13 +963,18 @@ export function CategoryPanel() {
   useEffect(() => {
     if (!brand || !results.length) return;
     let cancelled = false;
-    void openStatesOf(results, at).then((states) => {
-      if (!cancelled) setEvaluated({ at, states });
-    });
+    void openStatesOf(results, at)
+      .catch(() => FAILED_STATES)
+      .then((states) => {
+        if (!cancelled) setEvaluated({ at, states });
+      });
     return () => {
       cancelled = true;
     };
   }, [brand, results, at]);
+
+  // what reads the opening hours: on its way with the search, not after it
+  useEffect(() => void loadCore().catch(() => {}), []);
 
   // load places for the selected categories
   useEffect(() => {
@@ -1193,12 +1201,15 @@ export function CategoryPanel() {
           : undefined;
         // Only the geocoder's places carry opening hours. With "open now", never publish
         // them without their states. Otherwise the list needn't wait for the hours parser.
-        // The hours known without it come in the same render as the rows and pins.
-        const evaluating = openStatesOf(
+        const asked = openStatesOf(
           geocoded,
           at,
-          openOnly || adding ? undefined : (states) => setEvaluated({ at, states, pending: true }),
+          openOnly || adding
+            ? undefined
+            : () => setEvaluated({ at, states: NO_STATES, pending: true }),
         );
+        // (a list of open places needs them, any other is shown without)
+        const evaluating = openOnly ? asked : asked.catch(() => new Map<string, OpenState>());
         const statesFirst = openOnly ? await evaluating : undefined;
         if (loading && tap.current) await tap.current;
         if (controller.signal.aborted) return;
@@ -1251,7 +1262,6 @@ export function CategoryPanel() {
     const stop = onHoursChange(
       results.map((p) => [p.lngLat, openStates.get(p.id)]),
       async () => {
-        // The simple hours can change while the rest are still downloading.
         const states = await openStatesOf(results.filter((p) => openStates.has(p.id)));
         if (tap.current) await tap.current;
         if (!cancelled) setEvaluated((last) => (last === evaluated ? { ...last, states } : last));
@@ -1299,7 +1309,7 @@ export function CategoryPanel() {
     lastComplete.current = complete;
   }, [complete]);
   const media = useRowMedia(complete);
-  const charging = useChargingAvailability(complete, tap);
+  const charging = useChargingAvailability(complete, tap, chargerFilters);
   const parking = useParkingAvailability(complete, tap);
   // open reviews, where there are any (few places have them: shown, not sorted by)
   const ratings = useReviewSummaries(complete);
@@ -1345,11 +1355,14 @@ export function CategoryPanel() {
   }
 
   // result pins with names on the map; click opens the place
+  const measuring = useRef(measure);
+  measuring.current = measure;
   useEffect(() => {
     if (!map) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
+      if (measuring.current) return; // MapInteractions adds a point here
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);
@@ -1606,12 +1619,17 @@ export function CategoryPanel() {
       {(status === "loading" && looking) || (status === "adding" && !visible.length) ? (
         <p className="muted">{t("searching")}</p>
       ) : null}
-      {status === "error" ? <p className="status error">{t("searchError")}</p> : null}
+      {status === "error" ||
+      (status === "ready" && openOnly && results.length > 0 && openStates === FAILED_STATES) ? (
+        <p className="status error">{t("searchError")}</p>
+      ) : null}
       {status === "too-many" ? <p className="status error">{t("tooManyRequests")}</p> : null}
       {status === "ready" &&
       looking &&
       visible.length === 0 &&
-      (!openOnly || !results.length || openStates !== NO_STATES) ? (
+      (!openOnly ||
+        !results.length ||
+        (openStates !== NO_STATES && openStates !== FAILED_STATES)) ? (
         <p className="muted">{t(openOnly ? "noKnownOpen" : "noneInView")}</p>
       ) : null}
       <ul className="place-list" aria-busy={status === "adding"}>

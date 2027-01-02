@@ -165,7 +165,9 @@ function extrusionProgram(
 
 // MapLibre has already uploaded the ground colours and a centroid for every roof.
 // The solid building program has no pattern on texture unit 0. Terrain uses 2/3.
-function roofColour(
+// Only z17 resolves individual roofs and trees. Never substitute a
+// coarser ground tile while the matching photo is loading.
+export function roofColour(
   manager: {
     map: {
       getLayer(name: string): unknown;
@@ -187,22 +189,20 @@ function roofColour(
   context: { gl: WebGL2RenderingContext; activeTexture: { set(unit: number): void } },
   coord: { canonical: { z: number }; scaledTo(z: number): unknown },
 ) {
+  const z = 17;
   if (
-    (layer.id !== "owm-buildings-3d" && !(layer.id === "owm-canopy" && coord.canonical.z >= 17)) ||
-    coord.canonical.z < 15 ||
+    (layer.id !== "owm-buildings-3d" && layer.id !== "owm-canopy") ||
+    coord.canonical.z < z ||
     !manager.map.getLayer("owm-ground")
   )
     return;
   const source = manager.map.style.tileManagers["owm-imagery"];
-  if (!source) return;
-  for (let z = Math.min(17, coord.canonical.z); z >= 15; z--) {
-    const tile = source.getTile(coord.scaledTo(z));
-    if (!tile?.texture) continue;
-    const { gl } = context;
-    context.activeTexture.set(gl.TEXTURE0);
-    tile.texture.bind(gl.LINEAR, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_NEAREST);
-    return [`#define OWM_PHOTO ${2 ** z}.`];
-  }
+  const texture = source?.getTile(coord.scaledTo(z))?.texture;
+  if (!texture) return;
+  const { gl } = context;
+  context.activeTexture.set(gl.TEXTURE0);
+  texture.bind(gl.LINEAR, gl.CLAMP_TO_EDGE, gl.LINEAR_MIPMAP_NEAREST);
+  return [`#define OWM_PHOTO ${2 ** z}.`];
 }
 
 /** Only street names and house numbers in the tilted style should test

@@ -7,6 +7,7 @@ import {
   button,
   change,
   click,
+  type FakeFeature,
   goBack,
   goForward,
   openApp,
@@ -49,6 +50,28 @@ const nearby = (answer: (params: URLSearchParams) => Found[]): Routes => ({
 });
 
 const names = ({ $$ }: App) => $$(".category .result-name").map((row) => row.textContent);
+
+test("a Nearby pin adds a point while measuring and opens its card after Done", async () => {
+  const at: [number, number] = [6.958, 50.941];
+  const app = await openApp("/#map=16/50.941/6.958", {
+    routes: nearby(() => [place(1, "Market Pharmacy", at, "amenity=pharmacy")]),
+  });
+  const { map, $ } = app;
+  await click(button("Pharmacies"));
+  await waitFor(() => expect(names(app)).toEqual(["Market Pharmacy"]));
+  await act(async () => map.pointer("contextmenu", [6.961, 50.941]));
+  await click(button("Measure distance"));
+  const pin = map.data("owm-nearby")[0] as FakeFeature;
+  map.features = [{ ...pin, layer: { id: "owm-nearby-dots" } }];
+  await act(async () => map.pointer("click", at));
+  expect($(".measure-total")?.textContent).toBe("210 m");
+  expect($(".place-card")).toBeNull();
+  expect(names(app)).toEqual(["Market Pharmacy"]);
+
+  await click(button("Done"));
+  await act(async () => map.pointer("click", at));
+  expect($(".place-card h2")?.textContent).toBe("Market Pharmacy");
+});
 
 test("the list and card name the weekday only for changes on another local day", async () => {
   const pharmacy = (id: number, name: string, opening_hours: string) =>

@@ -10,7 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openwebmap.app.data.OfflineSearchDb
@@ -20,8 +20,8 @@ import kotlin.random.Random
 
 /**
  * The phone's search over a real region file: `fixtures/offline/tuebingen-mitte.search.sqlite`,
- * cut by `geocoder offline` from the Photon dumps of 2026-11-15 (Tübingen's old town, 1,503
- * places) with Wikipedia's texts (see fixtures/README.md).
+ * cut by `geocoder offline` from the Photon dumps of 2026-11-15 (Tübingen's old town)
+ * with Wikipedia's texts (see fixtures/README.md).
  */
 @RunWith(RobolectricTestRunner::class)
 class OfflineSearchTest {
@@ -29,6 +29,12 @@ class OfflineSearchTest {
     private val opened = ArrayList<OfflineSearchDb>()
 
     private fun open(file: File = fixture): OfflineSearch = OfflineSearch(RegionIndex(OfflineSearchDb(file).also { opened += it }))
+
+    private fun alteredBy(sql: String): File = File.createTempFile("broken", ".search.sqlite").apply {
+        deleteOnExit()
+        fixture.copyTo(this, overwrite = true)
+        android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
+    }
 
     private val region by lazy { open() }
     private val geocoder by lazy { OfflineGeocoder { listOf(region) } }
@@ -415,6 +421,37 @@ class OfflineSearchTest {
     }
 
     @Test
+    fun `a postcode in two halves comes before the houses of its numbers`() {
+        // search.rs `a_postcode_in_two_halves_before_the_houses_of_its_numbers`
+        val region = open(File("src/test/resources/fixtures/offline/postcode-halves.search.sqlite"))
+        val local = OfflineGeocoder { listOf(region) }
+        fun found(vararg asked: Pair<String, String>): List<JsonObject> {
+            val answer = local.answer("/api", asked.toList())
+            assertEquals(answer.body, 200, answer.status)
+            return Json.parseToJsonElement(answer.body).jsonObject["features"]!!.jsonArray.map { it.jsonObject["properties"]!!.jsonObject }
+        }
+        fun first(q: String) = found("q" to q).first().let { it.s("housenumber") ?: it.s("name") }
+        for ((q, wanted) in listOf(
+            "407 11 Děčín" to "407 11",
+            "Decin 407 11" to "407 11",
+            // while the town is being typed
+            "407 11 Děč" to "407 11",
+            // the house with its postcode, and one where the postcode isn't
+            "Zvole 252, 252 45" to "252",
+            "Děčín 11" to "11",
+            "110 00 Zvole" to "110",
+        )) {
+            assertEquals(q, wanted, first(q))
+        }
+        // the same postcode in another town: the one nearer to the map stays the first
+        for ((lat, towns) in listOf("50.15" to listOf("Praha", "Pramanta"), "50.9" to listOf("Pramanta", "Praha"))) {
+            val places = found("q" to "110 00 Pra", "lon" to "14.2", "lat" to lat, "zoom" to "12")
+            assertEquals(lat, towns, places.take(2).map { it.s("city") })
+            assertEquals(lat, listOf("110 00", "110 00", null), places.take(3).map { it.s("name") })
+        }
+    }
+
+    @Test
     fun `the letters of the canton behind a town, and a street without house numbers`() {
         // search.rs `letters_of_the_canton_behind_a_town`: the houses' town is "Reinach AG", their street's Reinach
         val local = OfflineGeocoder { listOf(open(File("src/test/resources/fixtures/offline/canton-letters.search.sqlite"))) }
@@ -719,11 +756,7 @@ class OfflineSearchTest {
     @Test
     fun `a street one region has as typed ends the search for similar streets in the others`() {
         // a region that doesn't know Kirchgasse, which has no 12, but Hirschgasse, which has one
-        val copy = File.createTempFile("without", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(copy, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("DELETE FROM nw WHERE w = 'kirchgasse'")
-        }
+        val copy = alteredBy("DELETE FROM nw WHERE w = 'kirchgasse'")
         val other = open(copy)
         fun streets(vararg regions: OfflineSearch): List<String?> {
             val answer = OfflineGeocoder { regions.toList() }.answer("/api", listOf("q" to "Kirchgasse 12 Tübingen"))
@@ -921,14 +954,8 @@ class OfflineSearchTest {
     @Test
     fun `a table missing is damage, though SQLite finds nothing wrong`() {
         for (sql in listOf("DROP TABLE nw", "ALTER TABLE rev DROP COLUMN s", "DROP TABLE meta", "ALTER TABLE nw DROP COLUMN n")) {
-            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-            fixture.copyTo(copy, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
-            try {
-                open(copy)
-                fail("opened after $sql")
-            } catch (_: DamagedIndexException) {
-            }
+            val copy = alteredBy(sql)
+            assertThrows("opened after $sql", DamagedIndexException::class.java) { open(copy) }
         }
     }
 
@@ -936,15 +963,9 @@ class OfflineSearchTest {
     fun `a posting list of another kind, or with an id beyond the documents, is damage`() {
         // (the last two: 2^32, which an int cut would read as 0, and 2^64, which 64 bits would)
         for (p in listOf("x'02'", "x'00ffffff7f'", "x'008080808010'", "x'0080808080808080808002'")) {
-            val copy = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-            fixture.copyTo(copy, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-                it.execSQL("UPDATE nw SET p = $p")
-            }
-            try {
+            val copy = alteredBy("UPDATE nw SET p = $p")
+            assertThrows("searched postings $p", DamagedIndexException::class.java) {
                 open(copy).search(SearchParams(q = "Stiftskirche"))
-                fail("searched postings $p")
-            } catch (_: DamagedIndexException) {
             }
         }
     }
@@ -963,10 +984,8 @@ class OfflineSearchTest {
         fun withNumbers(vararg rows: Pair<String, Int>): File = numbersCopy(street, *rows)
         val numbers = open(withNumbers("1" to 16, "2" to 0)).index.housenumbers(street)
         assertEquals(listOf("1" to true, "2" to false), numbers.map { it.text to it.named })
-        try {
+        assertThrows("read a house number flag this app doesn't know", DamagedIndexException::class.java) {
             open(withNumbers("1" to 32)).index.housenumbers(street)
-            fail("read a house number flag this app doesn't know")
-        } catch (_: DamagedIndexException) {
         }
     }
 
@@ -1032,22 +1051,14 @@ class OfflineSearchTest {
 
     @Test
     fun `no format and a broken posting list are damage`() {
-        fun damagedBy(sql: String): File = File.createTempFile("broken", ".search.sqlite").apply {
-            deleteOnExit()
-            fixture.copyTo(this, overwrite = true)
-            android.database.sqlite.SQLiteDatabase.openDatabase(path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql) }
-        }
-        try {
-            open(damagedBy("DELETE FROM meta WHERE k = 'format'"))
-            fail("opened a file without a format")
-        } catch (_: DamagedIndexException) {
+        val unversioned = alteredBy("DELETE FROM meta WHERE k = 'format'")
+        assertThrows("opened a file without a format", DamagedIndexException::class.java) {
+            open(unversioned)
         }
         // a raw posting list whose varint runs past its end
-        val broken = open(damagedBy("UPDATE nw SET p = x'0080'"))
-        try {
+        val broken = open(alteredBy("UPDATE nw SET p = x'0080'"))
+        assertThrows("searched a broken posting list", DamagedIndexException::class.java) {
             broken.search(SearchParams(q = "Stiftskirche"))
-            fail("searched a broken posting list")
-        } catch (_: DamagedIndexException) {
         }
     }
 
@@ -1057,31 +1068,17 @@ class OfflineSearchTest {
             java.util.zip.DeflaterOutputStream(out).use { it.write(ByteArray(10_000) { (it % 7).toByte() }) }
         }.toByteArray()
         assertEquals(10_000, inflate(whole).size)
-        try {
+        assertThrows("read a cut-off block", java.util.zip.DataFormatException::class.java) {
             inflate(whole.copyOf(whole.size / 2))
-            fail("read a cut-off block")
-        } catch (_: java.util.zip.DataFormatException) {
         }
-        val copy = File.createTempFile("meta", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(copy, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(copy.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE meta SET v = 'x' WHERE k = 'doc_block'")
-        }
-        try {
-            open(copy)
-            fail("opened a file without a block size")
-        } catch (_: DamagedIndexException) {
-        }
+        val copy = alteredBy("UPDATE meta SET v = 'x' WHERE k = 'doc_block'")
+        assertThrows("opened a file without a block size", DamagedIndexException::class.java) { open(copy) }
     }
 
     @Test
     fun `a region whose index fails is left out, the others answer`() {
-        val damaged = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(damaged, overwrite = true)
         // the records are fine (it opens), the documents don't inflate
-        android.database.sqlite.SQLiteDatabase.openDatabase(damaged.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE doc SET z = x'0001020304'")
-        }
+        val damaged = alteredBy("UPDATE doc SET z = x'0001020304'")
         val bad = open(damaged)
         val failed = ArrayList<Throwable>()
         val engines = object : SearchEngines {
@@ -1103,11 +1100,7 @@ class OfflineSearchTest {
         // … also when it fails only while its winners are written: a reverse lookup of a kind
         // finds its hits in the records and their identity in the documents, and reads the
         // address parts only for the answer
-        val noParts = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noParts, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noParts.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE part SET j = 'x'")
-        }
+        val noParts = alteredBy("UPDATE part SET j = 'x'")
         val partless = open(noParts)
         val pharmacies = listOf("lon" to "9.0536", "lat" to "48.5203", "osm_tag" to "amenity:pharmacy", "radius" to "1", "limit" to "5")
         val near = OfflineGeocoder { listOf(partless) }.answer("/reverse", pharmacies)
@@ -1116,15 +1109,9 @@ class OfflineSearchTest {
         assertEquals(200, nearToo.status)
         assertTrue(nearToo.body, nearToo.body.contains("pharmacy"))
         // a document block gone is damage too, not "no such place"
-        val noDocs = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noDocs, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noDocs.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("DELETE FROM doc")
-        }
-        try {
+        val noDocs = alteredBy("DELETE FROM doc")
+        assertThrows("read a document of a block that is gone", DamagedIndexException::class.java) {
             open(noDocs).index.info(0)
-            fail("read a document of a block that is gone")
-        } catch (_: DamagedIndexException) {
         }
         // … and a block missing a line (the others would be read as their neighbours)
         val shifted = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
@@ -1137,10 +1124,8 @@ class OfflineSearchTest {
             }.toByteArray()
             db.execSQL("UPDATE doc SET z = ? WHERE b = 0", arrayOf<Any>(cut))
         }
-        try {
+        assertThrows("read a block with a document missing", DamagedIndexException::class.java) {
             open(shifted).index.info(0)
-            fail("read a block with a document missing")
-        } catch (_: DamagedIndexException) {
         }
         // … and a street's house numbers gone (the street says how many it has)
         val street = region.search(SearchParams(q = "Münzgasse 32")).first { it.target.isHn }.target.doc
@@ -1149,17 +1134,11 @@ class OfflineSearchTest {
         android.database.sqlite.SQLiteDatabase.openDatabase(noNumbers.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
             it.execSQL("DELETE FROM hn WHERE b = ?", arrayOf<Any>(street / 64))
         }
-        try {
+        assertThrows("read a street without the house numbers it has", DamagedIndexException::class.java) {
             open(noNumbers).index.housenumbers(street)
-            fail("read a street without the house numbers it has")
-        } catch (_: DamagedIndexException) {
         }
         // a region failing while its words are looked up (a broken posting list): the other answers
-        val noWords = File.createTempFile("damaged", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(noWords, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(noWords.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE nw SET p = x'0080'")
-        }
+        val noWords = alteredBy("UPDATE nw SET p = x'0080'")
         val broken = open(noWords)
         val failedToo = ArrayList<OfflineSearch>()
         val both = object : SearchEngines {
@@ -1230,17 +1209,11 @@ class OfflineSearchTest {
 
     @Test
     fun `a file of another format is not read`() {
-        val newer = File.createTempFile("newer", ".search.sqlite").apply { deleteOnExit() }
-        fixture.copyTo(newer, overwrite = true)
-        android.database.sqlite.SQLiteDatabase.openDatabase(newer.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE).use {
-            it.execSQL("UPDATE meta SET v = '${SEARCH_INDEX_FORMAT + 1}' WHERE k = 'format'")
-        }
-        try {
+        val newer = alteredBy("UPDATE meta SET v = '${SEARCH_INDEX_FORMAT + 1}' WHERE k = 'format'")
+        val e = assertThrows("read a file of format ${SEARCH_INDEX_FORMAT + 1}", UnsupportedIndexException::class.java) {
             open(newer)
-            fail("read a file of format ${SEARCH_INDEX_FORMAT + 1}")
-        } catch (e: UnsupportedIndexException) {
-            assertEquals(SEARCH_INDEX_FORMAT + 1, e.format)
         }
+        assertEquals(SEARCH_INDEX_FORMAT + 1, e.format)
     }
 
     @Test

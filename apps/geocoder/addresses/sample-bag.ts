@@ -6,11 +6,19 @@
  *
  *   node addresses/sample-bag.ts --n 300 [--seed 1] > data/addr/jsonl/nl-sample.jsonl
  */
+import { parseArgs } from "../eval/common.ts";
 import type { Address } from "./registers.ts";
 
-const n = Number(process.argv[process.argv.indexOf("--n") + 1] || 300);
-const seedArg = process.argv.indexOf("--seed");
-let s = seedArg > 0 ? Number(process.argv[seedArg + 1]) : 1;
+const args = parseArgs(process.argv.slice(2));
+const n = Number(args.get("n")?.[0]);
+const seed = args.get("seed")?.[0]?.trim() ?? "1";
+let s = Number(seed);
+if (!Number.isSafeInteger(n) || n < 1 || !seed || !Number.isSafeInteger(s) || s < 0) {
+  console.error(
+    "usage: sample-bag.ts --n COUNT [--seed SEED] (positive count, non-negative integer seed)",
+  );
+  process.exit(1);
+}
 const rand = () => {
   s = (s * 1103515245 + 12345) % 2147483648;
   return s / 2147483648;

@@ -1,6 +1,8 @@
+use std::cell::Cell;
+
 use owm_store::{
-    Built, Codec, Dataset, Kind, PackId, PackWriter, Range, Stop, Store, TRAILER, Trailer, crc32, drive,
-    merge, put_varint, retry,
+    Built, Codec, Dataset, Kind, Link, PackId, PackWriter, Range, SHEET, Stop, Store, TRAILER, Trailer,
+    crc32, drive, merge, put_varint, retry,
 };
 
 fn block(i: u64) -> Vec<u8> {
@@ -115,6 +117,26 @@ fn same_blocks_same_bytes() {
     assert_eq!(built.len, file.len() as u64);
     assert_eq!(Trailer::parse(&file).unwrap().root, built.root);
     assert_ne!(built.id, delta().1.id);
+    // also of sheets, whose CRC isn't in the root
+    let sheet = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("sheets", 1, Kind::Sheets, Codec::Raw);
+        w.sheet(data).unwrap();
+        w.finish().unwrap()
+    };
+    let (a, b) = (sheet(b"abc"), sheet(b"abd"));
+    assert_eq!((a.len, a.root), (b.len, b.root));
+    assert_ne!(a.id, b.id);
+    // … and of linked blocks
+    let linked = |data: &[u8]| {
+        let mut w = PackWriter::new(Vec::new());
+        w.section("nodes", 1, Kind::Linked, Codec::Raw);
+        w.linked(data).unwrap();
+        // (an empty one would begin where the next one does)
+        assert!(w.linked(&[]).is_err());
+        w.finish().unwrap()
+    };
+    assert_ne!(linked(b"abc").id, linked(b"abd").id);
 }
 
 #[test]
@@ -210,6 +232,96 @@ fn memory_stays_in_its_budget() {
         (0..100).map(|i| s.block(&data, "dense", i)).collect::<Result<Vec<_>, _>>()
     });
     assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.len(), 100);
+    // … but not without an end
+    let store = Store::new(20_000).at_most(60_000);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    let most = Cell::new(0);
+    let mut job = retry(|s: &Store| {
+        most.set(most.get().max(s.held()));
+        (0..100).map(|i| s.block(&data, "dense", i)).collect::<Result<Vec<_>, _>>()
+    });
+    assert!(drive(&store, &mut job, 0, |r| files.read(r)).is_none());
+    assert!((40_000..=60_000).contains(&most.get()), "{} bytes", most.get());
+    // the next job isn't concerned
+    let mut job = retry(|s: &Store| s.block(&data, "dense", 99));
+    assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
+    // what jobs before this one left makes room, also if the limit is below the budget
+    let store = Store::new(1 << 20).at_most(20_000);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    for i in 0..100 {
+        let mut job = retry(|s: &Store| s.block(&data, "dense", i));
+        assert!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0.is_some());
+        assert!(store.held() <= 20_000, "{} bytes", store.held());
+    }
+}
+
+/// A patch is small, the block that it makes isn't.
+#[test]
+fn a_patched_block_stays_in_the_limit() {
+    let ((old, a), (new, b)) = (base(), patches());
+    let files = Files(vec![old, new]);
+    let held = |most: usize| {
+        let store = Store::new(1 << 20).at_most(most);
+        let ids = [a, b].map(|p| store.open(p.len, p.root));
+        let data = Dataset(vec![ids[1], ids[0]]);
+        let mut job = retry(|s: &Store| s.block(&data, "dense", 700));
+        let got = drive(&store, &mut job, 0, |r| files.read(r)).map(|(b, _)| b.unwrap().to_vec());
+        (got, store.held())
+    };
+    let (got, all) = held(1 << 20);
+    assert_eq!(got, Some(changed(700)));
+    assert_eq!(held(all), (Some(changed(700)), all));
+    let (got, less) = held(all - 1);
+    assert!(got.is_none() && less < all, "{less} of {all} bytes");
+}
+
+/// Two sections of a crafted pack have one directory page, but not the same first key.
+#[test]
+fn a_page_of_two_sections_is_read_for_each() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    for (name, key) in [("a", 10), ("b", 20)] {
+        w.section(name, 1, Kind::Keyed, Codec::Raw);
+        w.block(key, b"some").unwrap();
+    }
+    let built = w.finish().unwrap();
+    // in the table after a name: version, codec, kind, count, place, length of the meta, then the
+    // page's length and CRC
+    let place = |name: u8| file.windows(2).rposition(|w| w == [1, name]).unwrap() + 7;
+    let (a, b) = (place(b'a'), place(b'b'));
+    assert_eq!((file[a] as u64, file[b] as u64), (built.root, built.root + file[a + 2] as u64));
+    file.copy_within(a..a + 7, b);
+    let end = file.len() - 4;
+    let crc = crc32(&file[built.root as usize..end]);
+    file[end..].copy_from_slice(&crc.to_le_bytes());
+    let store = Store::new(1 << 20);
+    let data = Dataset(vec![store.open(built.len, built.root)]);
+    let files = Files(vec![file]);
+    let mut job = retry(|s: &Store| Ok((s.keys(&data, "a")?, s.keys(&data, "b")?)));
+    assert_eq!(drive(&store, &mut job, 0, |r| files.read(r)).unwrap().0, (vec![10], vec![20]));
+}
+
+/// A link of a crafted pack names the first part of another block, with the right checksum.
+#[test]
+fn overlapping_blocks_are_counted_once() {
+    let mut long = block(3);
+    let crc = crc32(&long[4..54]);
+    long[..4].copy_from_slice(&crc.to_le_bytes());
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("nodes", 1, Kind::Linked, Codec::Raw);
+    let first = w.linked(&block(1)).unwrap();
+    w.section("all", 1, Kind::Dense, Codec::Raw);
+    w.block(0, &long).unwrap();
+    let built = w.finish().unwrap();
+    let part = Link { at: first.len as u64, len: 54, crc: crc32(&long[..54]) };
+    let files = Files(vec![file]);
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let data = Dataset(vec![id]);
+    let mut job = retry(|s: &Store| Ok((s.linked(id, "nodes", part), s.block(&data, "all", 0)?)));
+    drive(&store, &mut job, 0, |r| files.read(r));
+    assert!((1..=long.len()).contains(&store.held()), "{} bytes", store.held());
 }
 
 #[test]
@@ -218,6 +330,74 @@ fn merges_near_ranges() {
     let ranges = [r(0, 0, 10), r(0, 15, 10), r(0, 100, 10), r(1, 111, 10)];
     assert_eq!(merge(&ranges, 5, 1000), [r(0, 0, 25), r(0, 100, 10), r(1, 111, 10)]);
     assert_eq!(merge(&ranges, 5, 20).len(), 4);
+}
+
+#[test]
+fn links_and_sheets_need_no_directory() {
+    let mut file = Vec::new();
+    let mut w = PackWriter::new(&mut file);
+    w.section("before", 1, Kind::Dense, Codec::Raw);
+    w.block(0, &block(0)).unwrap();
+    w.section("nodes", 1, Kind::Linked, Codec::Deflate);
+    let links: Vec<Link> = (0..20).map(|i| w.linked(&block(i)).unwrap()).collect();
+    w.section("sheets", 1, Kind::Sheets, Codec::Deflate);
+    for i in 0..20 {
+        assert_eq!(w.sheet(&block(i)).unwrap(), Some(i as u32));
+    }
+    // (random bytes don't get smaller)
+    let mut seed = 1u32;
+    let noise: Vec<u8> = (0..SHEET)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        })
+        .collect();
+    assert_eq!(w.sheet(&noise).unwrap(), None);
+    // (zeros do, but a reader unpacks only so much of a block)
+    assert_eq!(w.sheet(&vec![0; 1 << 16]).unwrap(), Some(20));
+    assert_eq!(w.sheet(&vec![0; (1 << 16) + 1]).unwrap(), None);
+    let built = w.finish().unwrap();
+
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let read = |file: &[u8], r: Range| Some(file[r.offset as usize..r.offset as usize + r.len].to_vec());
+    let mut job = retry(|s: &Store| {
+        let a = s.linked(id, "nodes", links[7]);
+        let b = s.sheet(id, "sheets", 11);
+        assert_eq!(s.sheet(id, "sheets", 21).unwrap_or(None), None);
+        Ok((a?, b?.unwrap()))
+    });
+    let ((a, b), t) = drive(&store, &mut job, 0, |r| read(&file, r)).unwrap();
+    assert_eq!((&a[..], &b[..block(11).len()]), (&block(7)[..], &block(11)[..]));
+    // the root, then both
+    assert_eq!(t.round_trips, 2);
+    // (their blocks have numbers and places, not keys)
+    let all = Dataset(vec![id]);
+    assert_eq!((store.keys(&all, "nodes"), store.keys(&all, "sheets")), (Ok(vec![]), Ok(vec![])));
+
+    // a link that points elsewhere, a sheet with a wrong byte
+    let wrong = Link { at: links[7].at + 1, ..links[7] };
+    assert!(
+        drive(&store, &mut retry(|s: &Store| s.linked(id, "nodes", wrong)), 0, |r| read(&file, r)).is_none()
+    );
+    let far = Link { at: u64::MAX, ..links[7] };
+    assert_eq!(store.linked(id, "nodes", far), Err(Stop::Damaged));
+    // a link to a sheet: the sheet that is loaded isn't taken for the block
+    let first = drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 0)), 0, |r| read(&file, r));
+    assert!(first.is_some());
+    let start = |name| store.root(id).unwrap().section(name).unwrap().start();
+    let sheet = Link { at: start("sheets") - start("nodes"), len: SHEET as u32, ..links[7] };
+    assert_eq!(store.linked(id, "nodes", sheet), Err(Stop::Damaged));
+    let store = Store::new(1 << 20);
+    let id = store.open(built.len, built.root);
+    let mut hurt = |r: Range| {
+        let mut b = read(&file, r)?;
+        if r.offset != built.root {
+            b[100] ^= 1;
+        }
+        Some(b)
+    };
+    assert!(drive(&store, &mut retry(|s: &Store| s.sheet(id, "sheets", 3)), 0, &mut hurt).is_none());
 }
 
 /// The second delta on `base`: blocks that differ a little, one that is new, one that is gone.

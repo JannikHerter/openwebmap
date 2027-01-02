@@ -4,23 +4,25 @@
  *   node apps/web/scripts/alternatives-compare.ts 9.40,48.23 9.21,48.49   # one route
  *   node apps/web/scripts/alternatives-compare.ts --mode=bicycle   # or pedestrian: their trips
  * Same requests as the app (auto: live traffic, leave now; bike: city bike). `--all` prints
- * every candidate with the reason it was dropped.
+ * every candidate, the dropped ones too.
  */
 
+import { readFileSync } from "node:fs";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import {
   type AlternativeMode,
-  compare,
   type ExcludedSpot,
   exclusionSpots,
-  MAX_ROUTES,
-  prepare,
+  pickAlternatives,
   type RouteGeometry,
-  rejection,
   reweighed,
 } from "../src/directions/alternatives.ts";
+import { Module } from "../src/engine/module.ts";
 import type { LngLat } from "../src/lib/geo.ts";
 
+// (built by every start of Vite or Vitest: engine-plugin.ts)
+const wasm = readFileSync(new URL("../src/engine/plan.wasm", import.meta.url));
+const core = await new Module("").open(wasm);
 const args = process.argv.slice(2);
 const gateway = args.find((a) => a.startsWith("--gateway="))?.slice(10) ?? "http://localhost:8080";
 const all = args.includes("--all");
@@ -221,19 +223,15 @@ for (const { name, from, to } of ROUTES) {
     console.log(`\n## ${name}: no route`);
     continue;
   }
-  const bestP = prepare(best);
   console.log(`\n## ${name} (main request ${main.ms.toFixed(0)} ms)`);
-  for (const [i, r] of valhalla.entries()) {
-    const shared = i ? 1 - compare(prepare(r), bestP).ownM / r.lengthM : 1;
-    console.log(`  valhalla ${i}: ${fmt(r)}, shared ${(shared * 100).toFixed(0)} % · ${r.names}`);
-  }
+  for (const [i, r] of valhalla.entries()) console.log(`  valhalla ${i}: ${fmt(r)} · ${r.names}`);
   // as the app (valhalla.ts fetchRoutes): only when the router gave no choice itself
   if (valhalla.length > 1) {
     console.log("  (Valhalla gave a choice: no extra requests)");
     continue;
   }
   const asks = [
-    ...exclusionSpots(best, undefined, mode).map((s) => ({
+    ...exclusionSpots(core, best, mode).map((s) => ({
       label: `spot ${s.lon},${s.lat}`,
       exclude: [s],
       weights: undefined,
@@ -246,21 +244,12 @@ for (const { name, from, to } of ROUTES) {
   console.log(
     `  ${asks.length} extra requests in parallel: ${wall.toFixed(0)} ms (${extra.map((e) => e.ms.toFixed(0)).join(", ")})`,
   );
-  const kept = valhalla.map(prepare);
-  const candidates = extra
-    .map((e, i) => ({ r: e.trips[0], label: asks[i]?.label }))
-    .filter((c) => !!c.r)
-    .sort((a, b) => (a.r?.timeS ?? 0) - (b.r?.timeS ?? 0));
-  for (const { r, label } of candidates) {
-    if (!r) continue;
-    const p = prepare(r);
-    const why = kept.length >= MAX_ROUTES ? "full" : rejection(p, kept, mode);
-    const cmp = compare(p, bestP);
-    const worst = cmp.detours.reduce((w, d) => Math.max(w, d.timeS / Math.max(1, d.replacedS)), 0);
-    if (!why) kept.push(p);
-    if (why && !all) continue;
+  const candidates = extra.flatMap(({ trips: [r] }, i) =>
+    r ? [{ ...r, label: asks[i]?.label }] : [],
+  );
+  const offered = pickAlternatives(core, valhalla, candidates, mode);
+  for (const r of all ? candidates : offered)
     console.log(
-      `  ${why ? `dropped (${why})` : "ours"}: ${fmt(r)}, shared ${((1 - cmp.ownM / r.lengthM) * 100).toFixed(0)} %, own ${(cmp.ownM / 1000).toFixed(1)} km, worst detour ×${worst.toFixed(2)} · ${r.names} [${label}]`,
+      `  ${offered.includes(r) ? "ours" : "dropped"}: ${fmt(r)} · ${r.names} [${r.label}]`,
     );
-  }
 }

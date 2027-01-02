@@ -115,7 +115,18 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   expect(waiting()).toBeUndefined();
   expect($(".nav-distance")).not.toBeNull();
   expect($(".nav-main")?.textContent).toContain("Maueräcker");
-  // the end of the recorded line
-  await device.move(decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).at(-1));
+
+  // The last instruction previews arrival while the destination is still ahead.
+  const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6);
+  await device.move(shape.at(-3));
+  expect($(".nav-main")?.textContent).toContain("destination");
+  expect($(".nav-eta strong")).not.toBeNull();
+  await device.move(shape.at(-1), { speed: 0 });
   expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect($(".nav-eta")).toBeNull();
+
+  // Walking back along the street doesn't bring the estimate back.
+  await device.move(shape.at(-3), { speed: 1 });
+  expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect($(".nav-eta")).toBeNull();
 });

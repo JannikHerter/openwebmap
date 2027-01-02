@@ -36,6 +36,15 @@ class TripLinkTest {
     }
 
     @Test
+    fun `a rough destination stays marked when sharing directions again`() {
+        val link = "https://owm.example/?dir=7,50;8,51&names=A|B&approx=1"
+        val trip = directionsLinkIn(link)!!
+        assertEquals(listOf(false, true), trip.stops.map { it?.approximate })
+        val back = directionsLink("https://owm.example", trip.stops.reversed(), TravelMode.CAR, false, RouteOptions())
+        assertEquals(listOf(true, false), directionsLinkIn(back)!!.stops.map { it?.approximate })
+    }
+
+    @Test
     fun `old links can have literal percent text or more bars than stops`() {
         fun read(names: String) = directionsLinkIn("https://owm.example/?dir=7,50;8,51&names=$names")!!.stops.map { it?.name }
         assertEquals(listOf("A%7C", "B"), read("A%257C|B"))

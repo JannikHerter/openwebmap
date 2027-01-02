@@ -6,8 +6,8 @@ import { MAX_SAVED } from "../place/saved.ts";
 import { useSaved } from "../place/savedStore.ts";
 import type { Place } from "../search/photon.ts";
 
-/** `#import=…` from a "send to another device" link, taken out of the URL at startup. */
-const incoming = (() => {
+/** Take a "send to another device" link out of the current history entry. */
+function takeTransfer() {
   const hash = new URLSearchParams(window.location.hash.slice(1));
   const value = hash.get(TRANSFER_PARAM);
   if (!value) return undefined;
@@ -19,7 +19,9 @@ const incoming = (() => {
     `${window.location.origin}${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
   );
   return value;
-})();
+}
+
+const initial = takeTransfer();
 
 /** Asks before adding places from a transfer link to the saved ones. */
 export function TransferImport() {
@@ -28,14 +30,26 @@ export function TransferImport() {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    if (!incoming) return;
-    // in development StrictMode reads twice: a late answer must not ask again
-    let cancelled = false;
-    void readTransfer(incoming).then((read) => {
-      if (!cancelled) setPlaces(read);
-    });
+    // A newer link or StrictMode's second mount supersedes a pending read.
+    let latest = 0;
+    const open = (value: string) => {
+      const request = ++latest;
+      void readTransfer(value).then((read) => {
+        if (request === latest) setPlaces(read);
+      });
+    };
+    if (initial) open(initial);
+    // Pasting a link into an open map tab only changes the fragment.
+    const onHash = () => {
+      const value = takeTransfer();
+      if (!value) return;
+      setPlaces([]);
+      open(value);
+    };
+    window.addEventListener("hashchange", onHash);
     return () => {
-      cancelled = true;
+      latest++;
+      window.removeEventListener("hashchange", onHash);
     };
   }, []);
 

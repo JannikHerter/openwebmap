@@ -27,6 +27,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NORMAL_PRIORITY } from "./build-stubs.ts";
 
 // a whole update is some fifty processes
 vi.setConfig({ testTimeout: 180_000 });
@@ -196,6 +197,7 @@ if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
 else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   );
   script("scripts/data/build-offline.sh", `${LOG}\necho "$OFFLINE_SEARCH" >"${root}/search-files"`);
+  script("bin/nice", NORMAL_PRIORITY);
   // every service runs; what is restarted goes to the log
   script(
     "bin/docker",
@@ -433,12 +435,15 @@ it("goes back to the previous graph, also after a cut, and forward again", async
 
 it("begins a new update after going back, once the left one is forgotten", async () => {
   publish();
-  await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "" });
-  expect((await run(["graph-back"], { GENERATION })).code).toBe(0);
+  const back = await run(["wait", "graph", "graph-back"], { GENERATION });
+  expect(back.code, back.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
   rmSync(data("jobs/region-update/current"));
-  await run([], { RERUNS: "0" });
+  // Dispatch a fresh run, but stop before a graph swap can clear the rollback marker.
+  const started = await run([], { DISK_MARGIN_GB: "1000000" });
   expect(log()).toContain("dispatch");
-  // another release than the one they left isn't refused either
+  expect(started.out).toContain("not enough disk for the search download");
+  // A different named release is allowed with that same marker.
   const next = "data-20270123-1200";
   publish(next);
   const taken = await run([], { GENERATION: next });

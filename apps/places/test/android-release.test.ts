@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { AndroidReleases, type GithubRelease, latestApk } from "../src/android-release.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 // GET /repos/JannikHerter/openwebmap/releases, trimmed to the fields we read
 const RELEASES = JSON.parse(
@@ -126,9 +127,7 @@ describe("AndroidReleases", () => {
   const appWith = (android: AndroidReleases) =>
     createApp({
       android,
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       fetchJson: async () => {
         throw new Error("unused");

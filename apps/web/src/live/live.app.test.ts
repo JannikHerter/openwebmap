@@ -3,8 +3,11 @@ import type { ImagerySourcesResponse } from "@openwebmap/shared";
 import { expect, test, vi } from "vitest";
 import {
   type AppOptions,
+  act,
   button,
   click,
+  fix,
+  later,
   openApp,
   type Routes,
   screen,
@@ -40,8 +43,9 @@ async function watch(at = "", options: AppOptions = {}) {
 test("sharing sends the position encrypted with the key of the link, until the relay confirms the stop", async () => {
   const relay: { method: string; body: Record<string, unknown> | undefined }[] = [];
   let reachable = true;
-  const { $ } = await openApp("/", {
+  const { $, device } = await openApp("/", {
     now: NOW,
+    position: null,
     routes: {
       "/api/places/v1/live*": async (request) => {
         if (!reachable) return Response.error();
@@ -58,6 +62,9 @@ test("sharing sends the position encrypted with the key of the link, until the r
   // started from the settings; the home screen only shows a running share
   expect($(".live-share")).toBeNull();
   await click(button("Settings"));
+  // Standing still: the browser has a recent fix but doesn't repeat it for the watch.
+  const position = { ...fix(BERLIN), timestamp: Date.now() - 6_000 };
+  navigator.geolocation.getCurrentPosition = (success) => success(position);
   await click(button("Start sharing"));
   await screen.findByText(/^Last update/);
   const link = new URL($(".live-share")?.dataset.url ?? "");
@@ -68,7 +75,10 @@ test("sharing sends the position encrypted with the key of the link, until the r
   expect(relay[0]?.body).toEqual({ minutes: 60 });
   expect(Object.keys(relay[1]?.body ?? {}).sort()).toEqual(["data", "iv"]);
   const sent = await decryptPosition(key, relay[1]?.body as { iv: string; data: string });
-  expect(sent).toMatchObject({ lon: BERLIN[0], lat: BERLIN[1] });
+  expect(sent).toMatchObject({ lon: BERLIN[0], lat: BERLIN[1], t: position.timestamp });
+  await tick(10_000);
+  await device.move(COLOGNE);
+  await waitFor(() => expect(relay.map((r) => r.method)).toEqual(["POST", "PUT", "PUT"]));
 
   const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   await click(button("Copy link"));
@@ -123,6 +133,23 @@ test("the link shows the sharer's position without telling the server where, the
   // after leaving the shared view, moving the map updates the URL again
   app.map.jumpTo({ center: [7, 51] });
   await waitFor(() => expect(location.hash).toBe("#map=13/51/7"));
+});
+
+test("panning by keyboard pauses following until Re-centre, zoom and rotation don't", async () => {
+  const { map, $ } = await watch();
+  // MapLibre starts a camera move with the key that triggered it, without a drag.
+  const move = (key: string, options: object, shiftKey = false) =>
+    act(async () => {
+      map.easeTo(options, { originalEvent: new KeyboardEvent("keydown", { key, shiftKey }) });
+    });
+  await move("-", { zoom: 14 });
+  await move("ArrowRight", { bearing: 15 }, true);
+  expect($(".live-banner .link-button")).toBeNull();
+
+  await move("ArrowRight", { center: [13.409, 52.52] });
+  await click(button("Re-centre"));
+  expect(map.getCenter().toArray()).toEqual(BERLIN);
+  expect($(".live-banner .link-button")).toBeNull();
 });
 
 test("a link without its key says so", async () => {
@@ -192,4 +219,70 @@ test("the aerial photos of the sharer's area name their publisher", async () => 
   expect(asked("/api/places/v1/imagery/sources").at(-1)?.searchParams.get("bbox")).toMatch(
     /^13\.\d+,52\.\d+,13\.\d+,52\.\d+$/,
   );
+});
+
+async function shareWithSlowUpdate() {
+  const pending = later();
+  const puts: { request: Request; at: number }[] = [];
+  const { $, device } = await openApp("/", {
+    now: NOW,
+    routes: {
+      "/api/places/v1/live": {
+        id: ID,
+        token: "t",
+        expiresAt: new Date(NOW + 3_600_000).toISOString(),
+      },
+      [`/api/places/v1/live/${ID}`]: (request) => {
+        puts.push({ request, at: Date.now() });
+        return puts.length === 2 ? pending.promise : {};
+      },
+    },
+  });
+  await click(button("Settings"));
+  await click(button("Start sharing"));
+  await screen.findByText(/^Last update/);
+  expect(puts).toHaveLength(1);
+  return { $, device, puts, pending };
+}
+
+test("a slow live update sends only the latest fix when movement stops", async () => {
+  const { $, device, puts, pending } = await shareWithSlowUpdate();
+  const key = await importKey(new URL($(".live-share")?.dataset.url ?? "").hash.slice(3));
+  if (!key) throw new Error("no key in the link");
+
+  await tick(10_000);
+  await device.move([13.406, 52.52]);
+  await waitFor(() => expect(puts).toHaveLength(2));
+  await tick(2000);
+  await device.move([13.4064, 52.52]);
+  await tick(2000);
+  await device.move([13.4066, 52.52]);
+  const repliedAt = Date.now();
+  await pending.resolve({});
+  await tick(3000);
+  await waitFor(() => expect(puts).toHaveLength(3));
+  const latest = puts[2];
+  if (!latest) throw new Error("no final update");
+  expect(latest.at - repliedAt).toBeGreaterThanOrEqual(2500);
+  expect(await decryptPosition(key, await latest.request.json())).toMatchObject({
+    lon: 13.4066,
+    lat: 52.52,
+  });
+});
+
+test("a still phone keeps sharing until GPS fails, then waits for a new fix", async () => {
+  const { $, device, puts, pending } = await shareWithSlowUpdate();
+
+  // The phone is still. The relay answers its next update only after GPS has failed.
+  await tick(120_000);
+  await waitFor(() => expect(puts).toHaveLength(2));
+  await device.move("timeout");
+  await pending.resolve({});
+  expect($(".live-share .hint")?.textContent).toContain("not available");
+  await tick(120_000);
+  expect(puts).toHaveLength(2);
+
+  await device.move(BERLIN);
+  await screen.findByText(/^Last update/);
+  expect(puts).toHaveLength(3);
 });

@@ -18,7 +18,7 @@ test("Berlin Hbf → Potsdam Hbf lists connections, with the Berlin ABC single t
   const connections = page.locator(".itinerary-option");
   // (at some times one card: departures from the same stops are grouped)
   await expect(connections.first()).toBeVisible(LIVE);
-  // S7 and RE1 stop only in Berlin and Potsdam (fares.ts, DE_SINGLES). From 2028 this fails
+  // S7 and RE1 stop only in Berlin and Potsdam (fares.rs, DE_SINGLES). From 2028 this fails
   // until next year's prices are added: the yearly upkeep (docs/data-sources/transit.md)
   const priced = connections.filter({ hasText: "(Berlin ABC)" }).first();
   await expect(priced).toContainText("€");

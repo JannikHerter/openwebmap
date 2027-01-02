@@ -16,6 +16,7 @@ pub mod index;
 mod json;
 mod kinds;
 pub mod model;
+pub mod pack;
 pub mod rerank;
 pub mod search;
 mod sight;

@@ -2,9 +2,10 @@
 import type { EventsResponse, FlowShapesResponse, FlowSpeedsResponse } from "@openwebmap/shared";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
+import { distanceM, type LngLat, type Snap, snapToLine } from "../lib/geo.ts";
 import {
   type AppOptions,
+  button,
   click,
   goBack,
   later,
@@ -14,6 +15,7 @@ import {
   waitFor,
 } from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
+import { straightRoutes } from "../test/router.ts";
 
 const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6) as LngLat[];
 const DIR = "9.402225,48.234986;9.211414,48.491951";
@@ -22,9 +24,11 @@ const DIR = "9.402225,48.234986;9.211414,48.491951";
 async function simulate(
   routes: AppOptions["routes"] = {},
   url = DRIVE.replace("?", "?simulate=1&"),
+  stored: AppOptions["stored"] = {},
 ) {
   const app = await openApp(url, {
     now: "2026-03-10T12:00:00Z",
+    stored,
     routes: { ...driveRoutes, ...routes },
   });
   const start = await screen.findByRole("button", { name: "Start" });
@@ -38,6 +42,48 @@ async function simulate(
 async function drive(seconds: number) {
   for (let i = 0; i < seconds; i++) await tick(1_000);
 }
+
+// A 210 m street. At four times 60 km/h the first fix is within parking range.
+const street = "/?dir=6.95,50.94;6.953,50.94&mode=auto";
+
+const parked = () => JSON.parse(localStorage.getItem("owm:parking") ?? "null");
+
+test("simulated arrival and End leave the parked car and its ticket alone", async () => {
+  const parking = {
+    lngLat: [6.9583, 50.9413],
+    at: "2026-03-10T11:00:00Z",
+    note: "Level 3",
+    until: "2026-03-10T13:00:00Z",
+  };
+  const { $ } = await simulate(straightRoutes(), `${street}&simulate=1`, { parking });
+  await drive(4);
+  expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect(parked()).toEqual(parking);
+  await click(button("End"));
+  expect(parked()).toEqual(parking);
+});
+
+test("ending a simulated drive near the destination creates no parked car", async () => {
+  const { $ } = await simulate(straightRoutes(), `${street}&simulate=offroute`);
+  await drive(1);
+  expect($(".nav-eta")?.textContent).toContain("150 m");
+  await click(button("End"));
+  expect(parked()).toBeNull();
+});
+
+test("device GPS still parks the car on arrival or End nearby", async () => {
+  for (const arrive of [true, false]) {
+    const { device } = await openApp(street, { position: null, routes: straightRoutes() });
+    await click(await screen.findByRole("button", { name: "Start" }));
+    const at: LngLat = [arrive ? 6.953 : 6.951, 50.94];
+    await device.move(at);
+    if (!arrive) {
+      expect(parked()).toBeNull();
+      await click(button("End"));
+    }
+    expect(parked()?.lngLat).toEqual(at);
+  }
+});
 
 test("the trip stays in the URL while driving, the way driven is grey, and Back ends both", async () => {
   const { $, map } = await simulate();
@@ -190,4 +236,72 @@ test("a report ahead is shown with its delay, and a clearly faster way is taken"
   expect(map.data("owm-routes").map((f) => f.geometry.coordinates)).toEqual([
     decodePolyline(encodePolyline(faster, 6), 6),
   ]);
+});
+
+test.each([
+  ["old", false],
+  ["shared", true],
+])("back to the old route after a faster one, with the %s rules", async (_, sharedRules) => {
+  let checks = 0;
+  /** From where the car is: 5 km along the route, then off it. 30 min faster. */
+  const faster = (from: LngLat) => {
+    const start = snapToLine(shape, from) as Snap;
+    let along = 0;
+    const kept = [start.point, ...shape.slice(start.index + 1)].filter((p, i, line) => {
+      along += distanceM(line[i - 1] ?? p, p);
+      return along < 5_000;
+    });
+    const end = kept.length + 1;
+    const leg = {
+      shape: encodePolyline([...kept, [9.1, 48.4], shape.at(-1) as LngLat], 6),
+      summary: { length: 30, time: 1_200 },
+      maneuvers: [
+        [1, 0, kept.length - 1, 5, 200],
+        [10, kept.length - 1, end, 25, 1_000],
+        [4, end, end, 0, 0],
+      ].map(([type, begin_shape_index, end_shape_index, length, time]) => ({
+        ...{ type, begin_shape_index, end_shape_index, length, time },
+        instruction: "Another way.",
+      })),
+    };
+    return { trip: { legs: [leg], summary: leg.summary } };
+  };
+  const { $, map, speech } = await simulate(
+    {
+      "/api/route/route": async (request) => {
+        const body = await bodyOf(request);
+        const live = body.costing_options.auto?.speed_types.includes("current");
+        if (body.exclude_locations) return Response.json({ error_code: 442 }, { status: 400 });
+        if (!live || body.alternates) return { trip: recorded.trip };
+        checks++;
+        return faster([body.locations[0].lon, body.locations[0].lat]);
+      },
+      "/api/route/trace_route": async (request) => {
+        const { encoded_polyline } = await bodyOf(request);
+        const another = decodePolyline(encoded_polyline, 6).some(([lon]) => lon === 9.1);
+        return { trip: { summary: { time: another ? 1_200 : 3_000 } } };
+      },
+    },
+    undefined,
+    { sharedNavigationRules: sharedRules },
+  );
+  const driven = () =>
+    map.data("owm-routes").find((f) => f.properties?.selected)?.geometry.coordinates as LngLat[];
+  await drive(22);
+  await waitFor(() => expect($(".nav-faster")?.textContent).toContain("Faster route found"));
+  expect(driven()).toContainEqual([9.1, 48.4]);
+
+  await click(button("Back to the old route"));
+  expect($(".nav-faster")).toBeNull();
+  expect(speech.said.at(-1)).toBe("Back to the old route");
+  // what is left of it, from where the car is
+  expect(driven().length).toBeLessThan(shape.length);
+  expect(driven().slice(1)).toEqual(shape.slice(1 - driven().length));
+
+  // the same faster way is found again at the next look, and is not taken again
+  await drive(25);
+  await waitFor(() => expect(checks).toBe(2));
+  await drive(2);
+  expect($(".nav-faster")).toBeNull();
+  expect(driven().slice(1)).toEqual(shape.slice(1 - driven().length));
 });

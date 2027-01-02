@@ -58,7 +58,7 @@ describe("the Android app's map styles", () => {
         expect(ids.indexOf("owm-shore")).toBeGreaterThan(ids.indexOf("water"));
         expect(ids.indexOf("water_river")).toBeGreaterThan(ids.indexOf("water"));
         expect(style.sources["owm-imagery"]).toMatchObject({
-          tileSize: 2048,
+          tileSize: 512,
           minzoom: 15,
           maxzoom: 17,
           tiles: [expect.stringContaining("&ground=1")],

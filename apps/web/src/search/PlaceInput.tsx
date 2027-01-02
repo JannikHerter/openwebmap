@@ -7,18 +7,20 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { LngLat } from "../lib/geo.ts";
 import { type Failure, failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { ownLink, parseShared } from "../lib/incoming.ts";
 import { isViewingLive } from "../live/LiveShare.tsx";
 import { currentView } from "../map/MapView.tsx";
+import { focusReturn } from "../map/mapA11y.ts";
 import { routePosition } from "../nav/gps.ts";
 import { listsOf, splitEmoji, withoutExtraDot } from "../place/lists.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { useDispatch } from "../state.tsx";
-import { AddressText } from "../ui/AddressText.tsx";
+import { placeDetail } from "../ui/AddressText.tsx";
 import { CATEGORIES, categoryIcon } from "../ui/categories.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { scheduleSearch, searchDelay, stillMatching } from "./asYouType.ts";
@@ -97,6 +99,18 @@ const ownWords = (p: Place): string[] => {
   const { ownLabel } = p as SavedPlace;
   return [...(ownLabel ? [ownLabel] : []), ...listsOf(p as SavedPlace)];
 };
+
+function optionDetails(place: Place) {
+  const parts = [
+    ...ownWords(place),
+    place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
+    placeDetail(place),
+  ].filter(Boolean);
+  return parts.length ? (
+    <div className="result-address">{parts.flatMap((part, i) => (i ? [" · ", part] : [part]))}</div>
+  ) : null;
+}
+
 // Keep the browser's casing for search (in Turkish, I → ı). List identity is device-independent.
 const savedNameKey = (name: string) => withoutExtraDot(name.toLocaleLowerCase());
 /** A list's name or a label as typed: with or without its emoji. */
@@ -792,7 +806,8 @@ export function PlaceInput({
             if (!quiet) onFocusChange?.(true);
             e.target.select();
           }}
-          onBlur={() => {
+          onBlur={(e) => {
+            if (focusReturn.search?.field === e.currentTarget) focusReturn.search = null;
             // delay so clicks on results register
             blurTimer.current = setTimeout(() => {
               setFocused(false);
@@ -838,6 +853,18 @@ export function PlaceInput({
                 void choose(option);
               }
             } else if (e.key === "Escape") {
+              if (focusReturn.search?.field === e.currentTarget) {
+                e.preventDefault();
+                const { canvas } = focusReturn.search;
+                enterPending.current = false;
+                // Hide the list before the map numbers the places it no longer covers.
+                flushSync(() => {
+                  setFocused(false);
+                  setText(value?.name ?? "");
+                });
+                canvas.focus({ preventScroll: true });
+                return;
+              }
               // A search input can clear itself after blur, removing an unchanged waypoint.
               if (text === value?.name) e.preventDefault();
               inputRef.current?.blur();
@@ -923,19 +950,7 @@ export function PlaceInput({
               />
               <div>
                 <div className="result-name">{place.name}</div>
-                {ownWords(place).length || place.address || kindLabel(place.category) ? (
-                  <div className="result-address">
-                    {[
-                      ...ownWords(place),
-                      place.id.startsWith(BRAND_PREFIX) ? undefined : kindLabel(place.category),
-                      place.address ? (
-                        <AddressText key="address" text={place.address} country={place.country} />
-                      ) : undefined,
-                    ]
-                      .filter(Boolean)
-                      .flatMap((part, i) => (i ? [" · ", part] : [part]))}
-                  </div>
-                ) : null}
+                {optionDetails(place)}
               </div>
             </div>
           ))}

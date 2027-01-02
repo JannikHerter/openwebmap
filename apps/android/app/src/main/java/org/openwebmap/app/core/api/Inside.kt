@@ -5,6 +5,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.categoryOf
+import org.openwebmap.app.core.model.levelParts
 
 /*
  * "At this place": the shops, cafés and services inside a venue, from the geocoder's /inside
@@ -67,7 +68,7 @@ private val LEVEL = Regex("^-?\\d+(\\.\\d+)?$")
 
 /** The single levels of an OSM `level` value: "0;1" → ["0", "1"], "-1" → ["-1"]. */
 fun levelsOfPlace(place: Place): List<String> =
-    place.tags["level"]?.split(';')?.map { it.trim() }?.filter { LEVEL.matches(it) }.orEmpty()
+    place.tags["level"]?.let(::levelParts)?.distinct()?.filter { LEVEL.matches(it) }.orEmpty()
 
 /** One floor's places; `level` null: places without a (usable) level. */
 data class FloorGroup(val level: String?, val places: List<Place>)

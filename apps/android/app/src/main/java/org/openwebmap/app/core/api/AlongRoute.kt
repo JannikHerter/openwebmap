@@ -29,7 +29,7 @@ import kotlin.math.min
 /*
  * "Search along the route" (fuel, charging, food, a chain …). A port of the web app's
  * directions/alongRoute.ts: one question to the geocoder for the whole route (`/along`), and the
- * places it answers in the order they come. Charging adds stations from the public feeds.
+ * places it answers in the order they come. Public feeds add charging stations and toilets.
  */
 
 /** What to look for along a route. */
@@ -75,8 +75,8 @@ private const val MAX_OFF_ROUTE_M = 1500.0
 /** At most this many places are listed (the web app's `limit`). */
 const val MAX_ALONG = 40
 
-/** Charging stations asked for, the geocoder's most: some are for bikes only. */
-private const val MAX_CHARGERS = 100
+/** The geocoder's most, before matching registers or filtering out bike chargers. */
+private const val MAX_INDEX = 100
 
 /**
  * Points to search around: every ~4 km, at most MAX_QUERIES, start and end included. `fromM`:
@@ -138,18 +138,38 @@ suspend fun searchAlongRoute(
     aheadOfM: Double? = null,
     carChargersOnly: Boolean = false,
     charging: AlongCharging? = null,
+    facilitiesHttp: Http? = null,
 ): AlongAnswer {
     val part = if (aheadOfM == null) shape else partAhead(shape, aheadOfM) ?: return AlongAnswer(emptyList(), 0, true)
     val whole = lineToSend(part)
     fun near(places: List<Place>, maxM: Double) =
         if (aheadOfM == null) alongTheLine(shape, places, maxM) else placesAhead(shape, aheadOfM, places, maxM)
-    suspend fun fromIndex(): AlongAnswer {
+    suspend fun fromIndex(limit: Int = if (carChargersOnly) MAX_INDEX else MAX_ALONG): AlongAnswer {
         val withinM = MAX_OFF_ROUTE_M + whole.offM
-        val found = geocoder.placesAlong(whole.line, withinM, query, if (carChargersOnly) MAX_CHARGERS else MAX_ALONG)
+        val found = geocoder.placesAlong(whole.line, withinM, query, limit)
             ?: return searchAroundPoints(geocoder, shape, query, aheadOfM, carChargersOnly)
         val places = if (carChargersOnly) found.places.filter { isCarCharger(it.tags) } else found.places
         // The line sent may be off to one side of the route, and the place to the other.
         return AlongAnswer(near(places, withinM + whole.offM), found.total, found.complete)
+    }
+    // Trip planning only. One circle covers the whole corridor up to the service's 25 km limit.
+    if (facilitiesHttp != null && aheadOfM == null && query == AlongQuery(Category.TOILETS.osmTags)) {
+        val metres = cumulative(shape)
+        val length = metres.last()
+        val km = (length / 2 + MAX_OFF_ROUTE_M) / 1000
+        if (km > 25) return fromIndex()
+        val center = pointAlong(shape, metres, length / 2).point
+        return coroutineScope {
+            val rows = async { facilitiesHttp.facilities(center, km).filter { it.kind == "toilets" } }
+            // Match against up to 100 OSM hits before choosing the 40 to show.
+            val known = fromIndex(MAX_INDEX)
+            val toilets = rows.await()
+            val merged = withFacilities(known.places.map { it.place }, toilets, query.osmTags, center, km)
+            val mapped = known.places.mapIndexed { i, p -> p.copy(place = merged[i]) }
+            val added = alongTheLine(shape, merged.drop(mapped.size))
+            val complete = known.complete && toilets.size < 100 && (added.isEmpty() || known.total <= mapped.size)
+            AlongAnswer(spreadPlaces(mapped + added, length, null, MAX_ALONG), known.total + added.size, complete)
+        }
     }
     // The feed doesn't know names or OSM filters. A chip and a typed kind ask the same question.
     if (charging == null || query != AlongQuery(Category.CHARGING.osmTags)) return fromIndex()
@@ -200,14 +220,14 @@ suspend fun searchAlongRoute(
             return@coroutineScope known.copy(complete = complete)
         }
         val all = known.places + extra
-        val shown = spreadChargers(all, length, aheadOfM, charging.limit)
+        val shown = spreadPlaces(all, length, aheadOfM, charging.limit)
         // Count distinct candidates. Unlisted geocoder hits can include the same sites.
         AlongAnswer(shown.map { it.copy(charging = sites[it.place.id]) }, all.size, complete)
     }
 }
 
 /** As in the geocoder's along.rs: the nearest per stretch, then the next nearest, in route order. */
-private fun spreadChargers(places: List<AlongPlace>, length: Double, startM: Double?, limit: Int): List<AlongPlace> {
+private fun spreadPlaces(places: List<AlongPlace>, length: Double, startM: Double?, limit: Int): List<AlongPlace> {
     if (places.size <= limit) return places.sortedBy { it.alongM }
     // While driving, keep the next stop even when a later one is closer to the road.
     val next = startM?.let { places.minBy { it.alongM } }

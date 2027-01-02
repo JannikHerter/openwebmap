@@ -1,4 +1,4 @@
-import { distanceM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
+import { distanceM, EARTH_RADIUS_M, lineLengthM } from "@openwebmap/shared/geo";
 
 export type LngLat = [lon: number, lat: number];
 
@@ -118,12 +118,7 @@ export function snapWithin(line: LngLat[], maxM: number) {
   };
 }
 
-export function lineLength(line: LngLat[]): number {
-  let total = 0;
-  for (let i = 1; i < line.length; i++)
-    total += distanceM(line[i - 1] as LngLat, line[i] as LngLat);
-  return total;
-}
+export const lineLength = (line: LngLat[]): number => lineLengthM(line);
 
 /**
  * The line with points added on it wherever two neighbours are more than `maxGapM` apart

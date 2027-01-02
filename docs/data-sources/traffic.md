@@ -22,10 +22,16 @@ Quirks:
 - `isBlocked` is always `"false"` and `future` is unreliable. Whether a closure is active is
   derived from the German validity text (`schedule.ts`), e.g.
   `Jeden Montag … zwischen dem 17.11.26 und dem 28.11.26 von 20:00 bis 05:00 Uhr.`
+- Some closed slip roads come as `CLOSURE`, not `CLOSURE_ENTRY_EXIT` (2 of 17 on 2026-12-28). Their
+  place, the paragraph after the times, says so: "Auffahrt auf die A…", "Abfahrt von der A…", "Von
+  Auffahrt auf die A… nach A…" (`closesSlipRoad`). A closed carriageway's is "A59: Köln ->
+  Düsseldorf, zwischen …".
 - Warnings with `source: "inrix"` are produced by INRIX for Autobahn GmbH. ⚠️ Redistribution
   [terms for these remain unclear](../research/2026-12-licences-traffic.md#germany-and-commercial-traffic), so they are left out unless `TRAFFIC_AUTOBAHN_INRIX=1`.
 - `CLOSURE_ENTRY_EXIT` describes ramps; only matched edges with `use = ramp` are closed, so a
-  bad match can't close the main carriageway.
+  bad match can't close the main carriageway. Some slip roads come as plain `CLOSURE`. For every
+  source, a closure matched mostly to ramps is marked `rampOnly` (`mostlyRamps`), so that the apps'
+  voice doesn't call the motorway closed.
 
 **Official alternative:** Autobahn GmbH publishes the same data as DATEX II on
 [Mobilithek](https://mobilithek.info). That needs a (free) registration and, for some offers,
@@ -282,7 +288,7 @@ Rules (`src/sources/bw-roadworks.ts`):
   `<id>-gegen-sperrung` (the opposite direction). Each closure record is matched along its
   own line only (`closureEdges(…, { oneWay: true })`), so a closure covers exactly the
   directions it has records for — also on dual carriageways. The two directions are one
-  report. A few "gegen" lines are drawn like the forward one; they are turned round.
+  report. Many "gegen" lines are drawn like the forward one; they are turned round.
 - Only mandatory `roadClosed` / `carriagewayClosures` close a road, and only during their
   `validPeriod`s, however long they run: the long ones are real works (15 of 15 checked,
   docs/research/2026-12-long-closures.md; with the 5 km/h penalty they had before, routes ran
@@ -1236,20 +1242,34 @@ An app decides itself whether a report is on its route: the report's line within
 and in its direction. The feeds' lines need that much room, but it can't tell a closed road from an
 open one beside it. So a closure that is placed carries `closedRoads`: each directed stretch that was
 closed, in the road network's own shape (polylines, from the matched edges). A route on that road has
-the same shape there, so the apps also want the route within 3 m of it for 50 m, or for half of a
-shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only scheduled get it
-too (`placeScheduled`), for trips planned ahead. Without it (jams, a closure with a line that
-couldn't be placed) the 40 m and the line's direction decide.
+the same shape there, so the apps go by it alone: the route has to run within 3 m of it for 50 m, or
+for half of a shorter road (`routeEventMatcher`, Android `eventOnRoute`). Closures that are only
+scheduled get it too (`placeScheduled`), for trips planned ahead. Navigation measures the distance to
+the closed road as well (`closedStretches`), and a detour leaves out spots on it (`closureSpots`), not on
+the report's line: that can lie on a road beside it.
 
-The direction is compared where the line comes onto the route. Where the route turns into the reported
-road, the road before the turn is just as near there, so it is compared again 100 m along the line. With
-`closedRoads` it isn't compared: driving along the road proves it. Measured 2026-12-28 on 4,792 routes
-past 300 placed closures, 1,412 of them along the closed road (within 3 m, as above): 1,038 are told so
-(809 before). With `closedRoads` ignored, 1,002 are (809), and wrongly 242 of the 3,380 others (237).
-Of the 374 still missed with it, 327 have a line that runs against the route.
+Without it (jams, a closure with a line that couldn't be placed) the report's line decides, within 40 m
+and in its direction. The direction is compared where the line comes onto the route. Where the route
+turns into the reported road, the road before the turn is just as near there, so it is compared again
+100 m along the line.
 
-Measured 2026-12-24 with that morning's 560 different placed closures and 2,114 routes past or over them,
-the edges of each route compared with the closed ones:
+Where the road is known, the direction of the publisher's line says nothing: a two-way road closed both
+ways is one line, drawn from whichever end. The apps wanted it to run with the drive all the same, so
+the driver coming from the other end wasn't told. Measured on 2026-12-29 with the 1,207 placed closures
+of all sources, a route from end to end of each line in both directions, as many as drive along the
+closed road (within 3 m, as above):
+
+| | drive along it | told before | told now |
+|---|---|---|---|
+| with the line | 1,133 | 1,133 | 1,133 |
+| against the line | 800 | 0 | 800 |
+
+Compared with the edge ids of a quarter of these routes and of detours round the closures, 3 of 988 are
+told without using a closed edge, two of them before too. The third is a closure 2 m long, where the edge
+lookup took the road beside it.
+
+Measured 2026-12-24, when the line had to fit too, with that morning's 560 different placed closures and
+2,114 routes past or over them, the edges of each route compared with the closed ones:
 
 | | 40 m only | with `closedRoads` |
 |---|---|---|

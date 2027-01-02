@@ -65,9 +65,8 @@ No square the grid calls certain was wrong. A lookup in the borders takes about 
 - **Arrival times** are on the destination's clock (Tallinn → Helsinki, Spain → Portugal).
 - **Public transport** times are on each stop's clock, with a note when it isn't the device's.
 - **Opening hours, parking charts and the forecast** use the zone of the place.
+- **Rain radar, wind and temperature maps** use the clock at the map center for the selected frame.
+  During web navigation the camera seldom settles, so radar keeps the device clock.
 - **Not** the feeds of one country (`air/uba.ts`, `fuel/official.ts`, the traffic service's
   schedules, transit fares): they keep their publisher's zone. Times about the device itself
   (when a shared location ends, "parked since") stay on its clock.
-
-A known limit: the `opening_hours` library reckons in the device's zone. In the hour the
-device's clock skips in spring, a place in another zone can be an hour off.

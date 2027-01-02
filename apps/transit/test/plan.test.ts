@@ -1,5 +1,5 @@
 import { setImmediate } from "node:timers/promises";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { describe, expect, it, vi } from "vitest";
 import type { IfMissed } from "../src/changes.ts";
 import { packFeed } from "../src/gbfs/packed.ts";
@@ -17,7 +17,10 @@ import {
   withoutSteps,
 } from "../src/plan.ts";
 import { RentalPlanner, type RentalTrip } from "../src/rental.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import type { ChancesOf } from "../src/strategy/chances.ts";
+import { Valhalla } from "../src/valhalla.ts";
+import { Calls } from "./calls.ts";
+import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 const T0 = Date.parse("2026-12-02T07:30:00Z");
@@ -28,52 +31,13 @@ function motisAnswer(from: PlanOffset[], to: PlanOffset[], busS = 1200): MotisPl
   const b = to[0] as PlanOffset;
   const dep = T0 + 10 * 60_000;
   const arr = dep + busS * 1000;
-  const leg = (
-    mode: string,
-    f: { name: string; stopId?: string },
-    t: { name: string; stopId?: string },
-    s: number,
-    e: number,
-  ): MotisLeg => ({
-    mode,
-    from: { ...f, lat: 0, lon: 0 },
-    to: { ...t, lat: 0, lon: 0 },
-    duration: (e - s) / 1000,
-    startTime: iso(s),
-    endTime: iso(e),
-    scheduledStartTime: iso(s),
-    scheduledEndTime: iso(e),
-    realTime: false,
-    legGeometry: { points: "", precision: 7, length: 0 },
+  return singleRidePlan(a, b, {
+    access: "WALK",
+    ride: "BUS",
+    dep,
+    arr,
+    duration: a.duration + busS + b.duration,
   });
-  return {
-    direct: [],
-    itineraries: [
-      {
-        duration: a.duration + busS + b.duration,
-        startTime: iso(dep - a.duration * 1000),
-        endTime: iso(arr + b.duration * 1000),
-        transfers: 0,
-        legs: [
-          leg(
-            "WALK",
-            { name: "START" },
-            { name: "A", stopId: a.stopId },
-            dep - a.duration * 1000,
-            dep,
-          ),
-          leg("BUS", { name: "A", stopId: a.stopId }, { name: "B", stopId: b.stopId }, dep, arr),
-          leg(
-            "WALK",
-            { name: "B", stopId: b.stopId },
-            { name: "END" },
-            arr,
-            arr + b.duration * 1000,
-          ),
-        ],
-      },
-    ],
-  };
 }
 
 function setup(origin: { lat: number; lon: number }) {
@@ -139,10 +103,6 @@ describe("plan", () => {
   describe("with shared bikes nobody waits for any more", () => {
     // each test its own places: walks are cached between plans
     let north = 0;
-    /** Lets everything that can go on now do so (no clock: a few turns of the event loop). */
-    const settled = async () => {
-      for (let i = 0; i < 20; i++) await setImmediate();
-    };
     /** One plan at a time has its turn: the first asked for holds it until `release`. */
     const setup = async () => {
       const from = offset({ lat: 47, lon: 7 }, 5000 * north++, 0);
@@ -168,9 +128,12 @@ describe("plan", () => {
       const released = new Promise<void>((resolve) => {
         release = resolve;
       });
+      const queued = new Calls();
+      const started = new Calls();
       const held = {
-        freshen: async () => {},
+        freshen: async () => queued.record(),
         near: async (...q: Parameters<GbfsStore["near"]>) => {
+          started.record();
           await released;
           return store.near(...q);
         },
@@ -191,9 +154,9 @@ describe("plan", () => {
           signal,
         );
       const first = ask(0);
-      await settled();
+      await started.waitFor();
       const walks = valhalla.calls.length; // (for all plans of the test)
-      return { ask, first, release, asked: () => valhalla.calls.length - walks };
+      return { ask, first, release, queued, asked: () => valhalla.calls.length - walks };
     };
     const byBike = (p: MotisPlan) => p.direct.some((d) => d.legs.some((l) => l.mode === "RENTAL"));
     const aborted = { name: "AbortError" };
@@ -205,26 +168,26 @@ describe("plan", () => {
       const perPlan = one.asked();
       expect(perPlan).toBeGreaterThan(0);
 
-      const { ask, first, release, asked } = await setup();
+      const { ask, first, release, queued, asked } = await setup();
       const gone = Array.from({ length: 5 }, () => new AbortController());
       const waits = Promise.allSettled(gone.map((c, i) => ask(1 + i, c.signal)));
-      await settled();
+      await queued.waitFor(1 + gone.length);
       for (const c of gone) c.abort();
       expect(await waits).toMatchObject(gone.map(() => ({ status: "rejected", reason: aborted })));
       release();
       expect(byBike(await first)).toBe(true);
-      await settled();
+      await setImmediate(); // Give the cancelled promises a chance to start an unwanted trip.
       expect(asked()).toBe(perPlan);
       expect(byBike(await ask(1))).toBe(true);
       expect(asked()).toBeGreaterThan(perPlan);
     });
 
     it("answers the other one of two who wait", async () => {
-      const { ask, first, release } = await setup();
+      const { ask, first, release, queued } = await setup();
       const gone = new AbortController();
       const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
       const other = ask(1);
-      await settled();
+      await queued.waitFor(2);
       gone.abort();
       await waits;
       release();
@@ -233,14 +196,13 @@ describe("plan", () => {
     });
 
     it("answers who joins before its turn", async () => {
-      const { ask, first, release } = await setup();
+      const { ask, first, release, queued } = await setup();
       const gone = new AbortController();
       const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
-      await settled();
+      await queued.waitFor(2);
       gone.abort();
       await waits;
       const joins = ask(1);
-      await settled();
       release();
       expect(byBike(await joins)).toBe(true);
       await first;
@@ -249,7 +211,7 @@ describe("plan", () => {
     it("answers who asks the moment it is skipped, and those after them", async () => {
       const { ask, first, release } = await setup();
       release();
-      await first;
+      const planned = new Calls();
       const jobs: Array<{ wanted: () => boolean; fail: () => void; answer: () => void }> = [];
       const ride = await first;
       const rent = vi.spyOn(RentalPlanner.prototype, "plan").mockImplementation(
@@ -257,21 +219,22 @@ describe("plan", () => {
           new Promise<RentalTrip>((resolve, reject) => {
             const fail = () => reject(new Error("skipped"));
             jobs.push({ wanted, fail, answer: () => resolve({ direct: ride.direct }) });
+            planned.record();
           }),
       );
       try {
         const gone = new AbortController();
         const waits = expect(ask(1, gone.signal)).rejects.toMatchObject(aborted);
-        await settled();
+        await planned.waitFor();
         gone.abort();
         await waits;
         expect(jobs[0]?.wanted()).toBe(false);
         const next = ask(1); // before the skipped one has failed
-        await settled();
+        await planned.waitFor(2);
         jobs[0]?.fail();
-        await settled();
+        await expect(rent.mock.results[0]?.value).rejects.toThrow("skipped");
         const after = ask(1);
-        await settled();
+        await setImmediate(); // A duplicate trip would have reached the planner by now.
         expect(jobs).toHaveLength(2); // the two share one
         jobs[1]?.answer();
         expect((await Promise.all([next, after])).map(byBike)).toEqual([true, true]);
@@ -355,7 +318,16 @@ describe("plan", () => {
       fromStop: 700,
       post: 7,
       access: ["WALK", "WALK"],
-      closed: true,
+      closed: { byBike: "open", onFoot: "closed" },
+    },
+    {
+      long: "the suggested bikes closed",
+      toStop: 700,
+      pre: 7,
+      fromStop: 700,
+      post: 7,
+      access: ["WALK", "WALK"],
+      closed: { byBike: "closed", onFoot: "open" },
     },
     { long: "neither", toStop: 700, pre: 7, fromStop: 700, post: 7, access: ["BIKE", "BIKE"] },
     { long: "the first", toStop: 1000, pre: 13, fromStop: 700, post: 7, access: ["WALK", "BIKE"] },
@@ -382,7 +354,7 @@ describe("plan", () => {
           const trips = ["open", "closed"].flatMap((tripId) =>
             itineraries.map((it) => ({
               ...it,
-              recommended: tripId === (a.mode === "BIKE" ? "open" : "closed"),
+              recommended: tripId === (a.mode === "BIKE" ? c.closed.byBike : c.closed.onFoot),
               legs: it.legs.map((l) => (l.mode === "BUS" ? { ...l, tripId } : l)),
             })),
           );
@@ -412,11 +384,13 @@ describe("plan", () => {
         start: side("s1", c.pre),
         dest: side("s2", c.post),
       });
+      const chances = new Map<string, ChancesOf>();
       const res = await plan(
         {
           motis: motis.asMotis(),
           valhalla,
           rental,
+          chances,
           maxPrePostS: 2700,
           maxDirectS: 7200,
           ...(c.closed && {
@@ -433,9 +407,16 @@ describe("plan", () => {
           postTransitModes: "WALK,RENTAL",
           directModes: "WALK,RENTAL",
           numItineraries: "1",
+          chances: "true",
         }),
       );
       if (c.closed) {
+        // the chances go by the order of these trips, not of a plan before the closed rides went
+        const of = chances.get(res.chancesId as string);
+        expect(chances.size).toBe(1);
+        expect(of?.trips.map((t) => t.minutes * 60)).toEqual(
+          res.itineraries.map((i) => i.duration),
+        );
         expect(res.nextPageCursor).toBe(`LATER|${T0 / 1000 + 1800}`);
         expect(res.itineraries.filter((it) => it.recommended)).toHaveLength(1);
         expect(res.itineraries).toHaveLength(2);
@@ -707,6 +688,102 @@ describe("plan", () => {
     expect(stuck?.legs[0]?.steps).toBe(true);
   });
 
+  it.each([
+    "start",
+    "end",
+    "direct",
+    "platform",
+    "far",
+    "escalator",
+    "steps",
+    "unmatched",
+    "other error",
+  ])("tries a path beside a pin on an escalator, keeping a warning (%s)", async (which) => {
+    // The pin at Berlin Hbf snaps to an escalator. Another walkway leads to a lift.
+    const pin = { name: "START", vertexType: "NORMAL", lat: 52.524945, lon: 13.369661 };
+    const stop = { name: "Hbf", stopId: "a", lat: 52.52507, lon: 13.369501 };
+    const back = which === "end";
+    const reverse = back || which === "platform";
+    const ends = back ? ([stop, pin] as const) : ([pin, stop] as const);
+    const shape = (lon: number, lat: number, endLon = stop.lon) => {
+      const path: [number, number][] = [
+        [lon, lat],
+        [13.3697, 52.52485],
+        [endLon, stop.lat],
+      ];
+      return encodePolyline(back ? path.reverse() : path, 6);
+    };
+    const old = shape(13.369614, 52.524924);
+    // For a short direct walk the tree and /route project the destination 2 m apart.
+    const lift = shape(
+      which === "far" ? 13.3694 : 13.369621,
+      52.524911,
+      which === "direct" ? stop.lon + 0.00003 : stop.lon,
+    );
+    const { itineraries } = motisAnswer(
+      [{ stopId: "a", duration: 120, mode: "WALK" }],
+      [{ stopId: "b", duration: 120, mode: "WALK" }],
+    );
+    const index = back ? 2 : 0;
+    const leg = itineraries[0]?.legs[index] as MotisLeg;
+    [leg.from, leg.to] = ends;
+    if (which === "direct") {
+      leg.to = { ...pin, name: "END", lon: stop.lon, lat: stop.lat };
+      itineraries[0]?.legs.splice(1);
+    }
+    leg.legGeometry.points = old;
+    const routes: { locations: { radius?: number }[] }[] = [];
+    const valhalla = new Valhalla({
+      baseUrl: "http://valhalla",
+      walkSpeed: 1.2,
+      bikeSpeed: 4.2,
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body));
+        if (String(url).endsWith("/trace_attributes")) {
+          const first = body.encoded_polyline === old;
+          const use = first ? "escalator" : which === "steps" ? "steps" : "footway";
+          const begin = first && reverse ? 1 : 0;
+          const edge = { use, begin_shape_index: begin, end_shape_index: first ? begin + 1 : 2 };
+          return Response.json({
+            shape: first ? old : lift,
+            edges: !first && which === "unmatched" ? [] : [edge],
+          });
+        }
+        routes.push(body);
+        if (routes.length === 1) {
+          const error_code = which === "other error" ? 154 : 442;
+          return Response.json({ error_code }, { status: 400 });
+        }
+        const type = which === "escalator" ? 41 : 39;
+        const maneuvers = [
+          { type, begin_shape_index: 0, instruction: "Go up" },
+          { type: 4, begin_shape_index: 2, instruction: "Arrive" },
+        ];
+        const summary = { time: 57, length: 0.064 };
+        return Response.json({ trip: { summary, legs: [{ shape: lift, maneuvers }] } });
+      },
+    });
+    const [trip] = await withoutSteps(valhalla, itineraries);
+    const result = trip?.legs[index];
+    const retry = which !== "platform" && which !== "other error";
+    expect(routes).toHaveLength(retry ? 2 : 1);
+    if (retry) {
+      expect(routes[1]?.locations.map((p) => p.radius)).toEqual(
+        back ? [undefined, 5] : [5, undefined],
+      );
+      expect(routes[1]).toMatchObject({
+        costing_options: { pedestrian: { type: "wheelchair", elevator_penalty: 0 } },
+      });
+    }
+    if (which === "start" || back || which === "direct") {
+      expect(result).toMatchObject({ distance: 64, duration: 57, stepsUnchecked: true });
+      expect(result?.steps).toBeUndefined();
+      expect(back ? result?.from : result?.to).toMatchObject(back ? leg.from : leg.to);
+    } else {
+      expect(result).toMatchObject({ steps: true, legGeometry: { points: old } });
+    }
+  });
+
   it("doesn't let a walk with steps keep public transport out in a wheelchair", async () => {
     const O = { lat: 52.65, lon: 13.3 };
     const ask = async (profile: string, steps: boolean) => {
@@ -730,6 +807,30 @@ describe("plan", () => {
     expect(stairs.asked).toBe(true);
     // the walk is still offered, marked
     expect(stairs.res.direct[0]?.legs[0]?.steps).toBe(true);
+  });
+
+  it("still recommends a connection when a quicker walk the whole way has steps", async () => {
+    const O = { lat: 52.66, lon: 13.3 };
+    const X = offset(O, 0, 2400);
+    const { motis, valhalla, deps } = setup(O);
+    const q = new URLSearchParams({
+      fromPlace: `${O.lat},${O.lon}`,
+      toPlace: `${X.lat},${X.lon}`,
+      time: iso(T0),
+      directModes: "WALK",
+      maxDirectTime: "3600",
+      pedestrianProfile: "WHEELCHAIR",
+      missedChanges: "true",
+    });
+    const walk = (await plan(deps, q)).direct[0];
+    valhalla.steps.add(walk?.legs[0]?.legGeometry.points ?? "");
+    motis.answer = (from, to) => ({
+      direct: [],
+      itineraries: [1800, 2100].flatMap((s) => motisAnswer(from, to, s).itineraries),
+    });
+    const res = await plan(deps, q);
+    expect(res.direct[0]?.legs[0]?.steps).toBe(true);
+    expect(res.itineraries.map((it) => it.recommended)).toEqual([true, undefined]);
   });
 
   it("asks MOTIS nothing when no stop is in reach of a side", async () => {

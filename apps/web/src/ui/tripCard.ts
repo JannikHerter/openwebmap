@@ -50,7 +50,7 @@ export function useClosePlace(): () => void {
   const inHistory = !!(
     state.nearbyList ||
     state.fromDirectory ||
-    (state.overTrip && state.rentals && !small)
+    (state.overTrip && (state.rentals || state.following) && !small)
   );
   const close = useCallback(() => {
     leaveTripCard();

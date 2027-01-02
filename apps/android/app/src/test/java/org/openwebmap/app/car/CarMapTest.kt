@@ -283,7 +283,7 @@ class CarMapTest : CarTest() {
         assertEquals(state.progress!!.bearingDeg, renderer.me!!.bearing!!, 1e-9)
         assertEquals(17.0, follow.zoom, 1e-9)
         assertEquals(50.0, follow.tilt, 1e-9)
-        assertEquals(state.progress!!.bearingDeg, follow.bearing, 1e-9)
+        assertEquals(state.progress.bearingDeg, follow.bearing, 1e-9)
         // the position sits in the lower part of what the templates leave free
         assertEquals(listOf(300, 120, 0, 80), renderer.padding)
 
