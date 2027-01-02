@@ -30,7 +30,7 @@
 	unhealthy_request_count 100
 }
 
-# Limits per client for routing, search and the map's tiles (ADR 0030). Before such a request goes
+# Limits per client for routing, search, the map's tiles and the engine's packs (ADR 0030). Before such a request goes
 # on, the gateway asks the limits container (apps/geocoder/src/limits.rs) whether the client may:
 # it says how much the request costs and counts, and its 429 goes to the client as it is. So do 400
 # and 431, for a header that it can't read: such a request must not be free. Any other answer lets
@@ -132,6 +132,9 @@ http://:8004 {
 &(limit-archive) {
 	# (with an If-Range that doesn't fit the answer is all of it)
 	import limit /archive X-Range "{header.Range} {header.If-Range}"
+}
+&(limit-pack) {
+	import limit /pack X-Range "{header.Range} {header.If-Range}"
 }
 &(limit-file) {
 	import limit /file X-Size 0
@@ -247,6 +250,15 @@ http://:8080 {$OWM_SITE} {
 	request_header @sliced Range "bytes={query.s}"
 	# a browser may ask for the rest of a cancelled download: it gets all of it again
 	request_header @sliced -If-Range
+	# (the same for the engine's packs, whose names change with their bytes: no `b`)
+	@slicedPack {
+		path /data/packs/*
+		expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+	}
+	request_header @slicedPack Range "bytes={query.s}"
+	request_header @slicedPack -If-Range
+	@packs path /data/packs/*
+	invoke @packs limit-pack
 	# (whole regions are under /tiles/offline, next to their lists)
 	@archives {
 		path_regexp (?i)^/tiles/(offline/.*|[^/]*\.pmtiles)$
@@ -459,6 +471,58 @@ http://:8080 {$OWM_SITE} {
 			# who the client is, for the service's rate limit: set here, whatever the client sent
 			header_up X-Client-IP {client_ip}
 			header_down -Access-Control-Allow-Origin
+		}
+	}
+
+	# The engine's data (ADR 0026): packs, read in pieces by byte range, and the releases that name them.
+	# scripts/data/publish-packs.py puts them there. In a hidden folder of the tiles', which are mounted already.
+	handle_path /data/* {
+		# only what a release has: nothing hidden, nothing that is still being written
+		@known path_regexp ^/(current\.json|[a-z][a-z0-9-]*/[0-9]{8}-[0-9]{6}\.json|packs/[a-z][a-z0-9.]*-[0-9a-f]{32}\.pack)$
+		handle @known {
+			root * /srv/tiles/.engine
+			@none not file
+			# (not for long: the next release may be on its way)
+			header @none Cache-Control no-store
+			@now {
+				path /current.json
+				file
+			}
+			header @now Cache-Control no-cache
+			@release {
+				not path /current.json
+				file
+			}
+			# another content always has another name
+			header @release Cache-Control "public, max-age=31536000, immutable"
+			@pack path *.pack
+			# (or Go guesses gzip from the first bytes, and `encode` must leave the bytes as they are)
+			header @pack Content-Type application/octet-stream
+			# ?s=<first>-<last>: these bytes as a file of their own, as for the map's archives (@slice below)
+			@packSlice {
+				path *.pack
+				file
+				expression {query.s}.matches("^[0-9]{1,12}-[0-9]{1,12}$")
+			}
+			handle @packSlice {
+				# (its Range is set above, before the limits)
+				header {
+					>Accept-Ranges none
+					-Content-Range
+					X-Owm-Slice {query.s}
+				}
+				intercept {
+					@partial status 206
+					replace_status @partial 200
+				}
+				file_server
+			}
+			handle {
+				file_server
+			}
+		}
+		handle {
+			respond 404
 		}
 	}
 

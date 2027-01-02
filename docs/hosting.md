@@ -1075,10 +1075,26 @@ visitors one by one: if one embed draws a lot of traffic, a CDN in front of the 
   time and 16 plans overall (64 more wait, then 503); a rate limit on `/api/transit` still
   helps.
 
+### The engine's packs
+
+The files that search and routes on the user's own device read ([ADR 0026](decisions/0026-engine-on-the-device.md)). Nothing makes them
+on the server yet, and the apps don't ask for them. They are below `data/tiles/.engine`, and the gateway serves them as `/data/…`:
+`current.json` names the release in service, a release names its packs, and a file's content never changes under its name.
+
+```bash
+python3 -I scripts/data/publish-packs.py data/tiles/.engine publish europe graph=<file> hierarchy.car=<file>
+python3 -I scripts/data/publish-packs.py data/tiles/.engine back
+```
+
+The first one checks the packs as a whole, moves them in and switches to the new release at the very end; datasets that aren't
+named stay as they are. It needs the packs on the same disk, and about 15 s for all of Europe's roads _(estimate from Belgium's)_. The release before stays, so that `back` can
+return to it, and so does one that was in service in the last 24 hours. Before a new release there must be room for its packs next to
+all of these. Packs that didn't change are there once.
+
 ### Limits per client
 
-Before the gateway passes on a request to `/api/route`, `/api/search` or `/tiles`, it asks the `limits`
-container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has three
+Before the gateway passes on a request to `/api/route`, `/api/search`, `/tiles` or `/data/packs`, it asks the `limits`
+container ([ADR 0030](decisions/0030-limits-per-client.md), `apps/geocoder/src/limits.rs`) whether this client may. Each client has four
 buckets of points that fill up again by the second, and a request costs more the more work it is:
 
 | Variable (`infra/.env`) | Default: points at once / back per second | A point is about |
@@ -1086,11 +1102,12 @@ buckets of points that fill up again by the second, and a request costs more the
 | `LIMIT_ROUTE` | `3000/100` | 20 ms of one of the router's threads (a short route: 5) |
 | `LIMIT_SEARCH` | `2400/80` | one search |
 | `LIMIT_TILES` | `10000/200` | one tile, or 1 MB of a download |
+| `LIMIT_PACKS` | `10000/200` | one piece of the engine's packs (`/data/packs`), or 1 MB of a larger one |
 
 After a change: `docker compose … up -d limits`. All clients then start with full buckets.
 
 - **Is somebody being refused?** `docker compose … logs limits` has a line for every minute in which it happened:
-  `refused in the last minute: route 412, search 0, tiles 0 (clients: 1)`. Never an address: one that the server
+  `refused in the last minute: route 412, search 0, tiles 0, packs 0 (clients: 1)`. Never an address: one that the server
   never writes down can't leak. One client with hundreds is a script. Many clients with a few each means that the limits are
   too low, or that the gateway takes many visitors for one ([below](#client-addresses-behind-a-cdn)).
 - **Without the container** the map works, without limits: the gateway goes on when it gets no answer. To switch the

@@ -88,7 +88,7 @@ The script got 119 routes and 57,653 refusals, and none of the 20 people's 2,042
 ## Consequences
 - A script still gets a lot: all of the router for its first seconds (3,000 points are 60 s of one thread), then a
   third of it. Three such clients at once still make routing slow. The limits can be changed without a new
-  version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`).
+  version (`LIMIT_ROUTE`, `LIMIT_SEARCH`, `LIMIT_TILES`, `LIMIT_PACKS`).
 - The price is an estimate from the question. Where a car's destination can't be reached (closed off, a private road), the
   router looks at up to 500,000 roads before it gives up ([ADR 0023](0023-lower-bounds-for-long-routes.md)), which takes 0.5 to 3 s of a
   thread _(estimate)_ and costs as little as any short route. One script that builds

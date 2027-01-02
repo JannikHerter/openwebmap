@@ -170,6 +170,17 @@ try {
       "GET /archive bytes=0- 9",
     ],
     ["a region", () => get("/tiles/offline/nl.1.routing.tar.gz"), "GET /archive"],
+    [
+      "a piece of the engine's data",
+      () => get("/data/packs/graph-1.pack", { range: "bytes=0-9" }),
+      "GET /pack bytes=0-9",
+    ],
+    [
+      "… as a slice, whatever its header says",
+      () => get("/data/packs/graph-1.pack?s=0-9999999", { range: "bytes=0-9", "if-range": "9" }),
+      "GET /pack bytes=0-9999999",
+    ],
+    ["what the engine has", () => get("/data/current.json"), undefined],
     ["the regions' list", () => get("/tiles/offline/regions.json"), "GET /file  0"],
     ["a route's area", () => get("/tiles/offline/corridor/1-2.json"), "GET /file  0"],
     ["a small file", () => get("/tiles/region.json"), "GET /file  0"],

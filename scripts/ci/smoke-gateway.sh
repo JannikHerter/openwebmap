@@ -166,6 +166,29 @@ mkdir -p "$EMPTY/tiles/.next"
 cp "$EMPTY/tiles/basemap.pmtiles" "$EMPTY/tiles/.next/basemap.pmtiles"
 tile_cache "/tiles/.next/basemap.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
 tile_cache "/tiles/none.pmtiles?s=0-1&b=x" "404 public, max-age=86400"
+# the engine's packs: whole, by range and as a slice, kept for good; what names them isn't
+id=0123456789abcdef0123456789abcdef
+pack="/data/packs/graph-$id.pack" engine="$EMPTY/tiles/.engine"
+mkdir -p "$engine/packs" "$engine/europe"
+cp "$EMPTY/tiles/basemap.pmtiles" "$engine/packs/graph-$id.pack"
+cp "$EMPTY/tiles/basemap.pmtiles" "$engine/packs/graph-$id.pack.new"
+echo '{}' | tee "$engine/current.json" >"$engine/europe/20261228-135157.json"
+tile_cache /data/current.json "200 no-cache"
+tile_cache /data/europe/20261228-135157.json "200 public, max-age=31536000, immutable"
+tile_cache /data/europe/20261228-135158.json "404 no-store"
+tile_cache "$pack" "200 public, max-age=31536000, immutable"
+tile_cache "$pack?s=1000-2999" "200 public, max-age=31536000, immutable"
+tile_cache "$pack.new" "404 "
+tile_cache /data/.lock "404 "
+tile_cache "/tiles/.engine/packs/graph-$id.pack" "404 public, max-age=86400"
+for how in "$pack" "$pack?s=1000-2999"; do
+  if curl -s --compressed -H 'Range: bytes=1000-2999' "http://$HTTP$how" |
+    cmp -s - <(tail -c +1001 "$EMPTY/tiles/basemap.pmtiles" | head -c 2000); then
+    echo "ok   $how has its bytes"
+  else
+    echo "FAIL $how has other bytes"; fail=1
+  fi
+done
 tile_cache /tiles/junctions/cycling-10-104.json "200 public, max-age=86400"
 tile_cache /tiles/junctions/cycling-10-105.json "404 public, max-age=300"
 # the region the apps read at every start: a server with older tiles has none, no error
