@@ -1,4 +1,5 @@
-import type { ChargeConnectors, ChargeLocation, PlugType } from "@openwebmap/shared";
+import type { ChargeConnectors, ChargeLocation } from "@openwebmap/shared";
+import { clean, OCPI_PLUGS } from "./fields.ts";
 import { KeyIndex, Texts } from "./packed.ts";
 
 /**
@@ -18,17 +19,6 @@ export type FeedLocation = ChargeLocation & { evseIds?: string };
 
 /** EVSE id without `*` and spaces, upper case (DE*EBW*E914081*1 → DEEBWE9140811). */
 export const evseKey = (id: string) => id.replace(/[*\s]/g, "").toUpperCase();
-
-const OCPI_PLUGS: Record<string, PlugType> = {
-  IEC_62196_T2: "type2",
-  IEC_62196_T2_COMBO: "ccs",
-  CHADEMO: "chademo",
-  IEC_62196_T1: "type1",
-  IEC_62196_T1_COMBO: "ccs",
-};
-
-const clean = (v: unknown, max = 200) =>
-  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
 
 interface DotNlFeature {
   id?: string | number;
@@ -245,9 +235,6 @@ function xmlText(s: string): string {
     .replace(/&amp;/g, "&");
 }
 
-/** Chargy connector states that mean "free to use now". */
-const CHARGY_FREE = new Set(["AVAILABLE"]);
-
 export function parseChargy(kml: string): ChargeLocation[] {
   const out: ChargeLocation[] = [];
   for (const m of kml.matchAll(/<Placemark>([\s\S]*?)<\/Placemark>/g)) {
@@ -284,7 +271,7 @@ export function parseChargy(kml: string): ChargeLocation[] {
           available: 0,
         };
         entry.total += 1;
-        if (CHARGY_FREE.has(c.description ?? "")) entry.available = (entry.available ?? 0) + 1;
+        if (c.description === "AVAILABLE") entry.available = (entry.available ?? 0) + 1;
         byPower.set(kw, entry);
       }
     }

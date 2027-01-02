@@ -35,9 +35,6 @@ export interface Station {
 
 export type OnStation = (station: Station) => void;
 
-export const clean = (v: unknown, max = 200) =>
-  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
-
 /**
  * A copy of a string. V8 makes a field cut out of a file's text a reference into it: the ids and
  * names kept until the end of the French file held 80 MB of its text.

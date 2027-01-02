@@ -1,15 +1,6 @@
-import {
-  appendFileSync,
-  closeSync,
-  existsSync,
-  openSync,
-  renameSync,
-  statSync,
-  utimesSync,
-} from "node:fs";
+import { existsSync, renameSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { setImmediate as nextTurn } from "node:timers/promises";
 import { createInflateRaw } from "node:zlib";
 import type { ChargeLocation } from "@openwebmap/shared";
 import { type Feed, feedOf, type PlacesFeedId } from "../feeds.ts";
@@ -35,6 +26,7 @@ import {
 import { evseKey, JsonArrayItems, type PieceParser } from "./parse.ts";
 import { type OnStation, SiteCollector } from "./site-collector.ts";
 import { type ChargingStore, readInPieces } from "./store.ts";
+import { writeSites } from "./write-sites.ts";
 
 /**
  * The countries that publish all operators' charge points in one place and their states in
@@ -57,8 +49,6 @@ export interface LiveFeedSpec {
   country: string;
   /** Neighbours the feed has too. */
   also?: string[];
-  sitesEveryS: number;
-  statesEveryS: number;
   sites: (load: Load, onStation: OnStation) => Promise<void>;
   /** All states; those that came in since `since` (ms, 0: all) from a feed that has `changesOnly`. */
   states: (load: Load, onState: (state: PointState) => void, since: number) => Promise<void>;
@@ -196,8 +186,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
     source: "bfe",
     country: "ch",
     also: ["li"],
-    sitesEveryS: 6 * 3600,
-    statesEveryS: 120,
     changesOnly: true,
     async sites(load, onStation) {
       const prices = new Map() as Prices;
@@ -240,8 +228,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
     source: "irve",
     country: "fr",
     // written once a night
-    sitesEveryS: 86_400,
-    statesEveryS: 300,
     async sites(load, onStation) {
       await load(`${IRVE}/consolidation-transport-irve-statique`, new IrveStationParser(onStation));
     },
@@ -252,8 +238,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
   {
     source: "fintraffic",
     country: "fi",
-    sitesEveryS: 6 * 3600,
-    statesEveryS: 300,
     async sites(load, onStation) {
       const prices = new Map() as Prices;
       await load(
@@ -295,8 +279,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
   {
     source: "vialietuva",
     country: "lt",
-    sitesEveryS: 6 * 3600,
-    statesEveryS: 300,
     async sites(load, onStation) {
       const prices = new Map() as Prices;
       await load(
@@ -321,8 +303,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
   {
     source: "tii",
     country: "ie",
-    sitesEveryS: 6 * 3600,
-    statesEveryS: 300,
     async sites(load, onStation) {
       const prices = new Map() as Prices;
       await load(
@@ -359,8 +339,6 @@ export const LIVE_FEEDS: LiveFeedSpec[] = [
     source: "yme",
     country: "gr",
     // written once a day, the states every ten minutes
-    sitesEveryS: 86_400,
-    statesEveryS: 600,
     async sites(load, onStation) {
       // the tariffs are in the file of the states, at each connector
       const prices = new Map() as Prices;
@@ -459,7 +437,7 @@ export class LiveFeed {
    * go after two polls without news, but not within a quarter of an hour.
    */
   private get maxAgeMs(): number {
-    return Math.max(MIN_STATES_MAX_AGE_MS, this.spec.statesEveryS * 3000 + LATE_MS);
+    return Math.max(MIN_STATES_MAX_AGE_MS, this.status.live.pollIntervalS * 3000 + LATE_MS);
   }
 
   private readonly load: Load = async (url, parser) => {
@@ -551,7 +529,7 @@ export class LiveFeed {
     if (Date.now() >= this.due) {
       try {
         await this.status.sites.watch(() => this.refreshSites());
-        this.due = this.sitesAt + this.spec.sitesEveryS * 1000;
+        this.due = this.sitesAt + this.status.sites.pollIntervalS * 1000;
         this.failures = 0;
         this.log(`${this.sites?.added} sites, ${this.sites?.pointCount} charge points`);
       } catch (err) {
@@ -597,18 +575,7 @@ export class LiveFeed {
     const file = this.file();
     if (!file) return;
     try {
-      const fd = openSync(`${file}.part`, "w");
-      try {
-        appendFileSync(fd, '{"sites":[');
-        for (let i = 0; i < sites.order.length; i += 500) {
-          const rows = Array.from(sites.order.subarray(i, i + 500), (row) => sites.siteJson(row));
-          appendFileSync(fd, `${i ? "," : ""}${rows.join(",")}`);
-          await nextTurn();
-        }
-        appendFileSync(fd, "]}");
-      } finally {
-        closeSync(fd);
-      }
+      await writeSites(`${file}.part`, sites, '{"sites":[');
       utimesSync(`${file}.part`, new Date(this.sitesAt), new Date(this.sitesAt));
       renameSync(`${file}.part`, file);
     } catch {
@@ -632,7 +599,7 @@ export class LiveFeed {
       this.sites = sites;
       this.sitesAt = at;
       this.status.sites.ok(sites.added, { at });
-      this.due = at + this.spec.sitesEveryS * 1000;
+      this.due = at + this.status.sites.pollIntervalS * 1000;
       this.log(`${sites.added} sites from cache`);
     } catch {
       this.sites = undefined;
@@ -670,7 +637,7 @@ export class LiveFeed {
         });
     };
     run();
-    setInterval(run, this.spec.statesEveryS * 1000).unref();
+    setInterval(run, this.status.live.pollIntervalS * 1000).unref();
     setInterval(() => this.dropOldCounts(), LATE_MS).unref();
   }
 }

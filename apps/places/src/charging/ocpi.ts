@@ -1,8 +1,9 @@
-import type { ChargePrice, PlugType } from "@openwebmap/shared";
+import type { ChargePrice } from "@openwebmap/shared";
+import { clean, OCPI_PLUGS } from "./fields.ts";
 import { type PointState, timeOf } from "./live-states.ts";
 import { notPublic } from "./not-public.ts";
 import { sameOperator } from "./ocpdb.ts";
-import { clean, MAX_AC_KW, type Plug, type Station } from "./site-collector.ts";
+import { MAX_AC_KW, type Plug, type Station } from "./site-collector.ts";
 
 /**
  * Locations, states and tariffs in OCPI's shape, as Switzerland and Lithuania (2.3.0), Ireland
@@ -10,14 +11,6 @@ import { clean, MAX_AC_KW, type Plug, type Station } from "./site-collector.ts";
  * GeoJSON) give them. Pure, fixtures in test/fixtures/ocpi-*. The OCPDB has fields and prices of its own
  * (ocpdb.ts). Feed texts are untrusted (kept as plain strings).
  */
-
-const PLUGS: Record<string, PlugType> = {
-  IEC_62196_T2: "type2",
-  IEC_62196_T2_COMBO: "ccs",
-  CHADEMO: "chademo",
-  IEC_62196_T1: "type1",
-  IEC_62196_T1_COMBO: "ccs",
-};
 
 export interface OcpiConnector {
   id?: string;
@@ -105,7 +98,7 @@ export function ocpiStation(
     if (!id || e.status === "REMOVED" || e.status === "PLANNED") continue;
     const plugs = (e.connectors ?? []).map((c): Plug => {
       const plug: Plug = {
-        plug: PLUGS[c.standard ?? ""] ?? "other",
+        plug: OCPI_PLUGS[c.standard ?? ""] ?? "other",
         powerKw: powerOf(c),
         dc: c.power_type === "DC",
       };

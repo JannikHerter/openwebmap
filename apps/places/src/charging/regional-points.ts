@@ -1,9 +1,9 @@
 import { childrenOf, parseXml, textOf, type XmlNode } from "@openwebmap/shared/xml";
+import { clean } from "./fields.ts";
 import { applyStates, type PointState, timeOf } from "./live-states.ts";
 import { type OcpiLocation, ocpiStation } from "./ocpi.ts";
 import { evseKey } from "./parse.ts";
 import {
-  clean,
   isIn,
   MAX_AC_KW,
   type Plug,

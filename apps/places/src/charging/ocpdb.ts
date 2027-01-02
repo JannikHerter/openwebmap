@@ -1,4 +1,5 @@
-import type { ChargeConnectors, ChargeLocation, ChargePrice, PlugType } from "@openwebmap/shared";
+import type { ChargeConnectors, ChargeLocation, ChargePrice } from "@openwebmap/shared";
+import { clean, OCPI_PLUGS } from "./fields.ts";
 import { evseKey } from "./parse.ts";
 
 /**
@@ -101,17 +102,6 @@ export function sameOperator(a: string | undefined, b: string | undefined): bool
   const jb = wb.join(" ");
   return wa.some((w) => jb.includes(w)) || wb.some((w) => ja.includes(w));
 }
-
-const clean = (v: unknown, max = 200) =>
-  typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : undefined;
-
-const PLUGS: Record<string, PlugType> = {
-  IEC_62196_T2: "type2",
-  IEC_62196_T2_COMBO: "ccs",
-  CHADEMO: "chademo",
-  IEC_62196_T1: "type1",
-  IEC_62196_T1_COMBO: "ccs",
-};
 
 /** EVSE states that are a live report (STATIC: the register's entry, no live data). */
 const LIVE = new Set(["AVAILABLE", "CHARGING", "BLOCKED", "RESERVED", "OUTOFORDER", "INOPERATIVE"]);
@@ -235,9 +225,9 @@ export function parseOcpdbLocation(
     if (e.uid) evse.uid = e.uid;
     const connectors = e.connectors ?? [];
     // a household socket next to a Type 2 one is no extra place to charge
-    const hasPlug = connectors.some((c) => PLUGS[c.standard ?? ""]);
+    const hasPlug = connectors.some((c) => OCPI_PLUGS[c.standard ?? ""]);
     for (const c of connectors) {
-      const plug = PLUGS[c.standard ?? ""] ?? "other";
+      const plug = OCPI_PLUGS[c.standard ?? ""] ?? "other";
       if (plug === "other" && hasPlug) continue;
       const dc = c.power_type === "DC";
       const powerKw = Math.round((c.max_electric_power ?? 0) / 100) / 10;
@@ -293,7 +283,7 @@ interface RawPriceComponent {
   vat?: number;
 }
 
-interface RawTariff {
+export interface RawTariff {
   original_id?: string;
   currency?: string;
   type?: string;
