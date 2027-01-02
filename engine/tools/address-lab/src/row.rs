@@ -117,8 +117,10 @@ pub fn read_dump(from: impl BufRead, mut each: impl FnMut(Row, &Value)) -> io::R
 /// ones, so those don't count here either.
 pub fn ours(theirs: &Row, thing: &Thing, answer: &Answer, by_id: &HashMap<Id, &Thing>) -> Row {
     let names = |id: &Id| -> Vec<String> {
-        let tags = by_id.get(id).into_iter().flat_map(|t| t.tags.iter());
-        tags.filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string()).collect()
+        let Some(Thing { tags, .. }) = by_id.get(id) else { return Vec::new() };
+        let shown = tags.iter().filter(|(k, _)| is_shown(k)).map(|(_, v)| v.to_string());
+        // (of a road the suffix is no part of its name)
+        shown.chain(tags.full_name().filter(|_| tags.get("highway").is_none())).collect()
     };
     let named = |n: &Named| match n {
         Named::Object(id) => names(id),

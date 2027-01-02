@@ -90,14 +90,30 @@ pub fn is_local(country: &str, level: u8) -> bool {
     (3..=level).any(|l| role(country, l) == Some(Role::Municipality))
 }
 
-/// Where people write the village into an address, not the municipality it belongs to. Measured in OSM itself: of the
-/// objects with `addr:city` that stand in a village of another name than the municipality, how many name which
-/// (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %. The Netherlands aren't measured: their borders
-/// of level 10 are the "woonplaatsen" of addresses (https://wiki.openstreetmap.org/wiki/Template:Admin_level).
-const VILLAGE_IS_TOWN: [&str; 3] = ["be", "lu", "nl"];
+/// Which place people write into an address as the town.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Town {
+    Municipality,
+    /// The village, not the municipality it belongs to.
+    Village,
+    /// The town of the post office, which the postcode belongs to. It can be in another municipality, and the village isn't it.
+    Post,
+}
 
-pub fn village_is_town(country: &str) -> bool {
-    VILLAGE_IS_TOWN.contains(&country)
+/// Belgium, Luxembourg: measured in OSM itself. Of the objects with `addr:city` that stand in a village of another name than the
+/// municipality, how many name which (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %. The
+/// Netherlands: their borders of level 10 are the "woonplaatsen" of addresses
+/// (https://wiki.openstreetmap.org/wiki/Template:Admin_level).
+///
+/// Denmark: "By (Postdistrikt)" (https://wiki.openstreetmap.org/wiki/Da:Adresser). Slovenia: "postal area name"
+/// (https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import). Switzerland and Liechtenstein: an "Ortschaft" is
+/// the area of a postcode and no municipality (swisstopo, Empfehlung Gebäudeadressierung und Schreibweise von Strassennamen).
+pub fn town(country: &str) -> Town {
+    match country {
+        "be" | "lu" | "nl" => Town::Village,
+        "ch" | "dk" | "li" | "si" => Town::Post,
+        _ => Town::Municipality,
+    }
 }
 
 /// How postcodes look: `9` is a digit, `A` a letter or, in Ireland, a digit, everything else itself. Each row agrees with
