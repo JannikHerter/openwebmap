@@ -132,6 +132,37 @@ impl Bounds {
         }))
     }
 
+    /// The longer side.
+    pub fn size(self) -> u32 {
+        (self.max.x - self.min.x).max(self.max.y - self.min.y)
+    }
+
+    /// The smallest bounds with both in them.
+    pub fn and(self, other: Bounds) -> Bounds {
+        Bounds {
+            min: Spot { x: self.min.x.min(other.min.x), y: self.min.y.min(other.min.y) },
+            max: Spot { x: self.max.x.max(other.max.x), y: self.max.y.max(other.max.y) },
+        }
+    }
+
+    /// What both have in common.
+    pub fn common(self, other: Bounds) -> Option<Bounds> {
+        let min = Spot { x: self.min.x.max(other.min.x), y: self.min.y.max(other.min.y) };
+        let max = Spot { x: self.max.x.min(other.max.x), y: self.max.y.min(other.max.y) };
+        (min.x <= max.x && min.y <= max.y).then_some(Bounds { min, max })
+    }
+
+    /// Whether the line from `a` to `b` has a point in them.
+    pub fn touches(self, a: Spot, b: Spot) -> bool {
+        let d = |a: u32, b: u32| i128::from(a) - i128::from(b);
+        let side = |x: u32, y: u32| (d(b.x, a.x) * d(y, a.y) - d(b.y, a.y) * d(x, a.x)).signum();
+        let Bounds { min, max } = self;
+        let corners = [side(min.x, min.y), side(min.x, max.y), side(max.x, min.y), side(max.x, max.y)];
+        // all four corners on one side of the line: it passes by
+        Bounds::of([&a, &b]).and_then(|line| self.common(line)).is_some()
+            && corners.iter().sum::<i128>().abs() < 4
+    }
+
     pub fn has(self, p: Spot) -> bool {
         (self.min.x..=self.max.x).contains(&p.x) && (self.min.y..=self.max.y).contains(&p.y)
     }
@@ -156,8 +187,7 @@ fn square(level: u32, x: u32, y: u32) -> u64 {
 
 impl Grid {
     pub fn add(&mut self, b: Bounds, number: u32) {
-        let size = (b.max.x - b.min.x).max(b.max.y - b.min.y);
-        let level = (32 - size.leading_zeros()).clamp(SMALLEST, 31);
+        let level = (32 - b.size().leading_zeros()).clamp(SMALLEST, 31);
         self.levels |= 1 << level;
         for x in b.min.x >> level..=b.max.x >> level {
             for y in b.min.y >> level..=b.max.y >> level {

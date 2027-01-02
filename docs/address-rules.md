@@ -240,6 +240,32 @@ roads, which have no address of their own, say more there than houses do.
 border. If something changes, the answers inside its reach (before and after the change) are computed anew, no others. `Thing::evidence()` is the object with only the tags
 the rules read: if an edit leaves that as it was, only the object itself is asked again.
 
+When somebody moves a piece of a border, that would be everything inside it. `change::felt()` knows the old and the new state and says
+where answers can really differ. An answer reads three things of a border besides its tags:
+
+- whether the object is inside: only in the strip between the old and the new line;
+- whether a house or a village near the object is inside: only within the reach of the houses and villages in the strip;
+- its middle, for finding the town it is the border of. The middle would move with every corner, so `centre()` rounds it to about 50 m, or
+  to a 64th of the outline's size if that is more (**assumed**; the scores of the eleven regions are the table's in "Results" with it too).
+  If it moves all the same: 15 km around it.
+
+An outline of a settlement works alike, but if its rounded middle moves, its whole reach is felt. Changed tags also mean the whole reach.
+`address-lab moves` moves corners of a tenth of a region's outlines and compares all answers before and after:
+
+963 outlines moved in seven regions, **0 answers differ where nothing was felt**. Asked again per move, by `reach()` → by `felt()`:
+
+| | Moved | Corners by up to 5 m | 50 m | 500 m |
+|---|---|---|---|---|
+| Luxembourg | 281 | 45,000–59,000 → 4,600–8,600 | 50,000–56,000 → 7,200–7,800 | 38,000–40,000 → 28,200–28,900 |
+| Brussels | 48 | 84,694 → 2,724 | 130,281 → 3,456 | 72,006 → 68,186 |
+| Namur | 83 | 6,174 → 111 | 10,382 → 1,094 | 2,874 → 708 |
+| Vysočina | 86 | 12,272 → 43 | 5,060 → 15 | 12,137 → 5,990 |
+| Waldviertel | 237 | 373 → 24 | 2,092 → 40 | 1,220 → 96 |
+| Eifel | 206 | 17,084 → 1,899 | 19,233 → 3,994 | 20,738 → 18,252 |
+| Finistère | 22 | 38,956 → 22 | 18,164 → 123 | 4,778 → 1,625 |
+
+Moves by hundreds of metres save less: more villages change sides, and more middles move, and each of them is felt for 15 km.
+
 `address-lab pieces` proves it. It cuts a country into squares, gives each square only what its reach can feel, and compares with the
 answers of the whole at once, for everything with a name or an address. Luxembourg in 46 pieces (237,071 objects), Namur in 406
 (149,418) and Tirol in 428 (126,786): **0 differ**. With a reach

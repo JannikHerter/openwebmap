@@ -259,6 +259,19 @@ pub fn middle(shape: &Shape) -> Option<Spot> {
     }
 }
 
+/// Where an object is asked about, and measured from: its [`middle`]. For the outline of a border or settlement rounded to about 50 m
+/// (in Europe), or to a 64th of its size if that is more: when somebody moves a corner of it by some metres, everything that was
+/// measured from there stays as it was.
+pub fn centre(thing: &Thing) -> Option<Spot> {
+    let (middle, u) = (middle(&thing.shape)?, uses(&thing.tags));
+    let (Shape::Area(rings), true) = (&thing.shape, u.area || u.settlement) else { return Some(middle) };
+    let step =
+        Bounds::of(rings.iter().flatten()).map_or(0, |b| b.size() / 64).max(1 << 13).isolate_highest_one();
+    let round = |v: u32| v.saturating_add(step / 2) / step * step;
+    let rounded = Spot { x: round(middle.x), y: round(middle.y) };
+    Some(if inside(rings, rounded) { rounded } else { middle })
+}
+
 /// The middle of the widest piece of an area along a horizontal line.
 fn across(rings: &[Vec<Spot>], y: u32) -> Option<Spot> {
     let mut cuts: Vec<f64> = Vec::new();
@@ -284,7 +297,8 @@ pub enum RoadUse {
     Never,
 }
 
-fn size(place: &str) -> Option<Size> {
+/// The kind of settlement, of a value of `place`. `None`: a square, a farm's field, an island.
+pub(crate) fn size(place: &str) -> Option<Size> {
     Some(match place {
         "city" => Size::City,
         "town" => Size::Town,
@@ -434,7 +448,7 @@ impl Evidence {
     fn add_area(&mut self, t: &Thing) {
         let Shape::Area(rings) = &t.shape else { return };
         let Some(bounds) = Bounds::of(rings.iter().flatten()) else { return };
-        let Some(middle) = middle(&t.shape) else { return };
+        let Some(middle) = centre(t) else { return };
         let postal = t.tags.get("boundary") == Some("postal_code");
         let level = t.tags.get("admin_level").and_then(|l| l.parse().ok()).unwrap_or(0);
         if !postal && !(2..=11).contains(&level) {
@@ -466,7 +480,7 @@ impl Evidence {
 
     fn add_settlement(&mut self, t: &Thing) {
         let Some(size) = t.tags.get("place").and_then(size) else { return };
-        let Some(at) = middle(&t.shape) else { return };
+        let Some(at) = centre(t) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
         let called = self.called(&t.tags);
         let [keys, shown] = self.keys(&t.tags);
@@ -492,7 +506,7 @@ impl Evidence {
     }
 
     fn add_witness(&mut self, t: &Thing) {
-        let Some(at) = middle(&t.shape) else { return };
+        let Some(at) = centre(t) else { return };
         let mut word = |keys: &[&str]| t.tags.first(keys).map(|v| self.words.number(v));
         let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
         let street = word(&["addr:street"]);

@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 
 use crate::country::{self, Role};
 use crate::evidence::{
-    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, middle, spellings,
+    Area, Evidence, Fact, PART, Road, RoadUse, Settlement, Size, Witness, Word, centre, spellings,
 };
 use crate::geo::{Bounds, Spot, distance2, inside, is_left, lines_distance2, metres_per_unit, units};
 use crate::names::{abbreviates, alike, extends, key, numbered};
@@ -184,7 +184,7 @@ const STEPS: [f64; 3] = [60.0, 200.0, 500.0];
 impl Evidence {
     /// The address of an object. `home` is the country if no border says (an extract without its country's).
     pub fn ask(&self, rules: &Rules, thing: &Thing, home: &str) -> Option<Answer> {
-        let at = middle(&thing.shape)?;
+        let at = centre(thing)?;
         let around = self.around(at);
         let country = self.country(&around).map_or(home.to_string(), String::from);
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
