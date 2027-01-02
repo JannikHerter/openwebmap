@@ -1,0 +1,15 @@
+[package]
+name = "owm-places"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Makes the geocoder's records from OSM, and compares them with those of a dump"
+publish.workspace = true
+
+# Every dependency needs a reason (AGENTS.md):
+[dependencies]
+# reads OSM's files and change files
+owm-living = { path = "../owm-living" }
+# reads and writes the files between the programs
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
