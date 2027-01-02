@@ -311,7 +311,10 @@ export class LiveTrafficWriter {
         if (value === CLOSED) count.closedShortcuts++;
       }
     }
-    const next = new EdgeValues(ids.slice(0, kept), values.slice(0, kept));
+    const next =
+      kept === ids.length
+        ? new EdgeValues(ids, values)
+        : new EdgeValues(ids.slice(0, kept), values.slice(0, kept));
     const nextValue = next.ascendingLookup();
     for (let k = 0; k < this.written.size; k++) {
       const edgeId = this.written.idAt(k);

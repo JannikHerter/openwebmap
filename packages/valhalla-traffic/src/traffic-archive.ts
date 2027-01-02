@@ -76,9 +76,7 @@ export class TrafficArchive {
   }
 
   /** Byte offset of the speed slot for an edge, or undefined if the edge is not in the archive. */
-  private slotOffset(edgeId: number): number | undefined {
-    const tile = this.tileFor(edgeId);
-    if (!tile) return undefined;
+  private slotOffset(edgeId: number, tile: TrafficTileInfo): number | undefined {
     const { id } = decodeGraphId(edgeId);
     if (id >= tile.edgeCount) return undefined;
     return tile.offset + HEADER_BYTES + id * SPEED_BYTES;
@@ -89,12 +87,11 @@ export class TrafficArchive {
    * tile marks it dirty first (call `markDirty` before a batch: it makes the marks durable).
    */
   writeRaw(edgeId: number, raw: bigint): boolean {
-    const offset = this.slotOffset(edgeId);
+    const tile = this.tileFor(edgeId);
+    if (!tile) return false;
+    const offset = this.slotOffset(edgeId, tile);
     if (offset === undefined) return false;
-    if (raw !== NO_TRAFFIC) {
-      const tile = this.tileFor(edgeId) as TrafficTileInfo;
-      if (!tile.dirty) this.setDirty(tile);
-    }
+    if (raw !== NO_TRAFFIC && !tile.dirty) this.setDirty(tile);
     this.scratch.writeBigUInt64LE(raw, 0);
     writeSync(this.fd, this.scratch, 0, SPEED_BYTES, offset);
     return true;
@@ -105,7 +102,8 @@ export class TrafficArchive {
   }
 
   readRaw(edgeId: number): bigint | undefined {
-    const offset = this.slotOffset(edgeId);
+    const tile = this.tileFor(edgeId);
+    const offset = tile && this.slotOffset(edgeId, tile);
     if (offset === undefined) return undefined;
     const buf = Buffer.alloc(SPEED_BYTES);
     readSync(this.fd, buf, 0, SPEED_BYTES, offset);
