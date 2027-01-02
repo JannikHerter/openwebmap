@@ -142,6 +142,7 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.servedRegion
+import org.openwebmap.app.core.geo.styleWithNamedTiles
 import org.openwebmap.app.core.geo.styleForRegion
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.model.CongestionLevel
@@ -671,7 +672,7 @@ class MapController(
         // A signal drop alone must leave the map and guidance overlays in place.
         // A different region file or a failed shield archive still needs a new style.
         val missingShields = offlineMap == null && archives.useLocalShields(serverUrl)
-        val region = servedRegion.value.boxes
+        val region = servedRegion.value.boxes to servedRegion.value.tiles
         syncMinZoom()
         val key = "$region|$kind|$serverUrl|$language|$offlineMap|$missingShields|${layers.styleSelection}|${archives.generation}"
         val online = !offline && offlineMap == null && serverUrl.isNotEmpty()
@@ -762,7 +763,7 @@ class MapController(
                 json = json.replace("pmtiles://$STYLE_ORIGIN/tiles/overlays.pmtiles", "pmtiles://file://$pois")
             }
         }
-        json = json
+        json = styleWithNamedTiles(json, STYLE_ORIGIN, servedRegion.value.tiles, again)
             .replace(STYLE_ORIGIN, serverUrl.ifEmpty { STYLE_ORIGIN })
             .replace(STYLE_LANG, "name:$language")
         return if (serverUrl.isNotEmpty()) withArchiveTokens(json) { archives.token(it) + if (it.endsWith("/basemap.pmtiles")) "" else again } else json

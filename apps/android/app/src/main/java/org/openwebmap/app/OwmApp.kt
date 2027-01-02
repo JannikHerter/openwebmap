@@ -141,7 +141,7 @@ class AppContainer(
     val archiveVersions: ArchiveVersions by lazy { ArchiveVersions.of(context) }
 
     /** The one HTTP client of every map view (phone and car): see `mapHttpClient` and `ContourCalls`. */
-    val mapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http) } }
+    val mapHttp: Call.Factory by lazy { ContourCalls(mapHttpClient({ settings.serverUrl }, archiveVersions)) { terrainDem(http, it) } }
 
     /** Android's view of the connection, and the regions downloaded for when there is none. */
     val connectivity = Connectivity(context, onlineOverride)

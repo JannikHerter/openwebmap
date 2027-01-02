@@ -409,6 +409,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tile-serve"
+version = "0.1.0"
+dependencies = [
+ "libdeflater",
+ "map-pack",
+ "openwebmap-tiles",
+ "owm-heights",
+ "owm-map",
+ "owm-store",
+]
+
+[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

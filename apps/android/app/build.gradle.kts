@@ -234,7 +234,8 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            // (-Powm.debugSuffix=.mine: a build beside the debug app that is there, which keeps its data)
+            applicationIdSuffix = providers.gradleProperty("owm.debugSuffix").getOrElse(".debug")
             versionNameSuffix = "-debug"
             buildConfigField("String", "DEFAULT_SERVER_URL", "\"http://localhost:8080\"")
             // (the local stack's links, e.g. `adb shell am start -d "http://localhost:8080/?place=…"`)

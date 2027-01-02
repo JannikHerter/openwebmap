@@ -4,12 +4,16 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.BUILT_IN_REGION
+import org.openwebmap.app.core.geo.NamedTiles
 import org.openwebmap.app.core.geo.ServedRegion
+import org.openwebmap.app.core.geo.parseRegion
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.geo.styleWithNamedTiles
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.FakeHttp
@@ -72,5 +76,22 @@ class RegionStoreTest {
         store.refresh()
         assertEquals(BUILT_IN_REGION, servedRegion.value)
         assertNull(kept)
+    }
+
+    @Test
+    fun `tiles by name replace the archive in the style`() {
+        val tiles = """"tiles":{"basemap":{"path":"/tiles/basemap/1a2b","minzoom":0,"maxzoom":15},"terrain":{"path":"//evil.example/x","minzoom":0,"maxzoom":12}}"""
+        val region = checkNotNull(parseRegion(answer.body.dropLast(1) + ",$tiles}"))
+        assertEquals(mapOf("basemap" to NamedTiles("/tiles/basemap/1a2b", 0, 15)), region.tiles)
+        val style = """{"a":{"url":"pmtiles://https://s/tiles/basemap.pmtiles"},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}"""
+        assertEquals(
+            """{"a":{"tiles":["https://s/tiles/basemap/1a2b/{z}/{x}/{y}"],"minzoom":0,"maxzoom":15},"b":{"url":"pmtiles://https://s/tiles/terrain.pmtiles"}}""",
+            styleWithNamedTiles(style, "https://s", region.tiles),
+        )
+        // "Try again" asks at a new address, but not for the base map
+        val terrain = mapOf("terrain" to NamedTiles("/tiles/terrain/3c", 0, 12), "basemap" to NamedTiles("/tiles/basemap/1a2b", 0, 15))
+        val again = styleWithNamedTiles(style, "https://s", terrain, "&again=1")
+        assertTrue("/tiles/terrain/3c/{z}/{x}/{y}?&again=1\"" in again && "/tiles/basemap/1a2b/{z}/{x}/{y}\"" in again)
+        assertEquals(more, parseRegion(answer.body))
     }
 }

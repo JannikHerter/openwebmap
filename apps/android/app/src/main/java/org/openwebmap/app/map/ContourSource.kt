@@ -24,8 +24,11 @@ import org.openwebmap.app.core.contours.ContourTiles
 import org.openwebmap.app.core.contours.DemSource
 import org.openwebmap.app.core.contours.contourVectorTile
 import org.openwebmap.app.core.contours.decodeTerrarium
+import org.openwebmap.app.core.geo.COARSER_TILE
+import org.openwebmap.app.core.geo.NamedTiles
 import org.openwebmap.app.core.geo.PmTilesException
 import org.openwebmap.app.core.geo.PmTilesReader
+import org.openwebmap.app.core.geo.servedRegion
 import java.io.IOException
 import java.net.URLEncoder
 
@@ -44,8 +47,8 @@ private const val CONTOUR_HOST = "contours.invalid"
 /** The contour tiles of a server, for a map whose requests go through [ContourCalls]. */
 fun contourTilesUrl(serverUrl: String) = "https://$CONTOUR_HOST/{z}/{x}/{y}?server=${URLEncoder.encode(serverUrl, "UTF-8")}"
 
-/** The terrain tiles (terrarium WebP) of the server's archive, decoded. */
-fun terrainDem(http: Http): DemSource {
+/** The terrain tiles (terrarium WebP or PNG) of the server, by name or out of its archive, decoded. */
+fun terrainDem(http: Http, named: NamedTiles?): DemSource {
     val archive = PmTilesReader { offset, length -> http.getRange("/tiles/terrain.pmtiles", offset, length) }
     val options = BitmapFactory.Options().apply {
         inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -54,7 +57,12 @@ fun terrainDem(http: Http): DemSource {
         inScaled = false
     }
     return DemSource { z, x, y ->
-        val bytes = archive.tile(z, x, y) ?: return@DemSource null
+        val bytes = when {
+            named == null -> archive.tile(z, x, y)
+            z !in named.minZoom..named.maxZoom -> null
+            else -> (http.getTile("${named.path}/$z/$x/$y") ?: throw PmTilesException("no answer for terrain tile $z/$x/$y"))
+                .takeUnless { it.isEmpty() || it.contentEquals(COARSER_TILE) }
+        } ?: return@DemSource null
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: throw PmTilesException("terrain tile $z/$x/$y not an image")
         try {
             val pixels = IntArray(bitmap.width * bitmap.height)
@@ -67,19 +75,21 @@ fun terrainDem(http: Http): DemSource {
 }
 
 /** The map's HTTP client: computes the tiles of [contourTilesUrl], the rest goes to [client]. */
-class ContourCalls(private val client: Call.Factory, private val terrain: () -> DemSource) : Call.Factory {
+class ContourCalls(private val client: Call.Factory, private val terrain: (NamedTiles?) -> DemSource) : Call.Factory {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     // each tile holds up to nine terrain tiles of 1 MB
     private val inFlight = Semaphore(4)
-    private var kept: Pair<String, ContourTiles>? = null
+    private var kept: Pair<Pair<String, NamedTiles?>, ContourTiles>? = null
 
     override fun newCall(request: Request): Call =
         if (request.url.host == CONTOUR_HOST) TileCall(request) else client.newCall(request)
 
-    /** Kept while it is the server: the tiles' caches, and the archive's header. */
+    /** Kept while it is the server and its build of the tiles by name: the tiles' caches, and the archive's header. */
     @Synchronized
-    private fun tilesOf(server: String): ContourTiles =
-        kept?.takeIf { it.first == server }?.second ?: ContourTiles(terrain()).also { kept = server to it }
+    private fun tilesOf(server: String): ContourTiles {
+        val from = server to servedRegion.value.tiles["terrain"]
+        return kept?.takeIf { it.first == from }?.second ?: ContourTiles(terrain(from.second)).also { kept = from to it }
+    }
 
     private suspend fun answer(request: Request): Response {
         // (terrain that can't be read fails the call: a failed tile, not an empty one)

@@ -15,6 +15,8 @@ use std::path::Path;
 pub const HEADER_BYTES: usize = 127;
 /// Clients read the header and the root directory with one request for this many bytes.
 pub const ROOT_END: usize = 16384;
+/// More than any directory, metadata or tile has: a damaged length mustn't take all the memory.
+const MOST: usize = 64 << 20;
 const GZIP: u8 = 2;
 
 /// The header as stored; the fields we need by name, the others are kept as they are.
@@ -135,7 +137,7 @@ impl Reader {
         let header = Header::check(h).map_err(|e| format!("{}: {e}", path.display()))?;
         let (at, len) = header.data();
         let m = file.metadata()?;
-        if at + len > m.len() {
+        if at.checked_add(len).is_none_or(|end| end > m.len()) {
             return Err(format!("{}: truncated", path.display()).into());
         }
         let identity = format!("{} bytes, {}.{}", m.len(), m.mtime(), m.mtime_nsec());
@@ -223,6 +225,11 @@ impl Reader {
     fn bytes(&self, at: u64, len: usize) -> Result<Vec<u8>> {
         match &self.store {
             Store::File(file) => {
+                // (before there is memory for it: a damaged archive can ask for any length)
+                let all = file.metadata()?.len();
+                if len > MOST || at.checked_add(len as u64).is_none_or(|end| end > all) {
+                    return Err("a damaged archive: a part too long or past its end".into());
+                }
                 let mut buf = vec![0; len];
                 file.read_exact_at(&mut buf, at)?;
                 Ok(buf)
@@ -240,7 +247,8 @@ impl Reader {
         self.directory(at, len as usize)
     }
 
-    fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
+    /// The directory at a place in the archive: the header's root, or a leaf that an entry points to.
+    pub fn directory(&self, at: u64, len: usize) -> Result<Vec<Entry>> {
         parse_directory(&gunzip(&self.bytes(at, len)?)?)
     }
 }

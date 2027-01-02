@@ -168,6 +168,12 @@ fn decode(bytes: &[u8]) -> Result<(Vec<u8>, i32, i32)> {
 }
 
 fn encode(rgb: &[u8], width: i32, height: i32) -> Result<Vec<u8>> {
+    image(rgb, width, height, QUALITY, METHOD)
+}
+
+/// A lossless WebP image of red, green and blue, with libwebp's `quality` (0 to 100) and `method` (0 to 6) as its
+/// effort. A server that draws a tile when it is asked for can't take as long as the archive's build.
+pub fn image(rgb: &[u8], width: i32, height: i32, quality: f32, method: i32) -> Result<Vec<u8>> {
     assert_eq!(rgb.len(), width as usize * height as usize * 3);
     // SAFETY: libwebp initialises both structs, `rgb` has the size asserted
     // above, and the writer's memory is copied before it is freed.
@@ -176,8 +182,8 @@ fn encode(rgb: &[u8], width: i32, height: i32) -> Result<Vec<u8>> {
         let mut config = webp::WebPConfig::new().map_err(|_| "libwebp has another version")?;
         let mut picture = webp::WebPPicture::new().map_err(|_| "libwebp has another version")?;
         config.lossless = 1;
-        config.quality = QUALITY;
-        config.method = METHOD;
+        config.quality = quality;
+        config.method = method;
         picture.use_argb = 1;
         picture.width = width;
         picture.height = height;

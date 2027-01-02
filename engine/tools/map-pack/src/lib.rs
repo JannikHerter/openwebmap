@@ -31,7 +31,7 @@ use tables::TableFile;
 const FORMAT: &str = "owm-map 2";
 const METADATA: &str = "openwebmap:tiles";
 /// In the header: not compressed, of a type that PMTiles doesn't know.
-const TILES: [u8; 2] = [1, 0];
+pub const TILES: [u8; 2] = [1, 0];
 const GZIPPED_MVT: [u8; 2] = [2, 1];
 
 /// Opens an archive with ordinary vector tiles.

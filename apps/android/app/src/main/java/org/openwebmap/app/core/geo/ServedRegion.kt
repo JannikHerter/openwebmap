@@ -24,6 +24,8 @@ data class ServedRegion(
      * around everything, which would be half ocean.
      */
     val islands: List<BBox> = emptyList(),
+    /** Layers whose tiles the server hands out one by one, by name ("basemap"). The others are read out of their archives. */
+    val tiles: Map<String, NamedTiles> = emptyMap(),
 ) {
     /** Every box with the detailed map, the large one first. */
     val boxes: List<BBox> get() = listOf(bounds) + islands
@@ -34,6 +36,14 @@ data class ServedRegion(
     /** Larger than the seven countries it began with: the whole of it needs a smaller scale. */
     val wide: Boolean get() = bounds.east - bounds.west > 30
 }
+
+/**
+ * Tiles with an address each, `<path>/<z>/<x>/<y>`. The path names the build, so a tile never
+ * changes and may be kept for good. It is how an app gets tiles that the server stores packed
+ * (engine/tools/tile-serve). The server needs the archive as well: the 3D view, offline regions and
+ * older apps read it.
+ */
+data class NamedTiles(val path: String, val minZoom: Int, val maxZoom: Int)
 
 val BUILT_IN_REGION = ServedRegion(REGION_CODES, REGION_BOUNDS, ROAD_ROUTE_LIMIT_M, REGION_ISLANDS)
 
@@ -51,10 +61,19 @@ private class RegionFile(
     val countries: List<String>, val bounds: List<Double>, val roadLimitM: Double,
     // (a server's data from before the islands has no such field)
     val islands: List<List<Double>> = emptyList(),
+    val tiles: Map<String, TilesFile> = emptyMap(),
 )
+
+@Serializable
+private class TilesFile(val path: String, val minzoom: Int, val maxzoom: Int)
 
 private val regionJson = Json { ignoreUnknownKeys = true }
 private val CODE = Regex("[a-z]{2}")
+
+private val LAYER = Regex("[a-z-]+")
+
+/** Only a path of the tiles' own: it goes into the style, and requests to the server follow from it. */
+private val TILES_PATH = Regex("/tiles/[a-z0-9-]+/[0-9a-z]+")
 
 private fun boxOf(sides: List<Double>): BBox? {
     if (sides.size != 4) return null
@@ -69,8 +88,22 @@ fun parseRegion(text: String): ServedRegion? {
     val bounds = boxOf(file.bounds) ?: return null
     val islands = file.islands.map { boxOf(it) ?: return null }
     if (!(file.roadLimitM > 0 && file.roadLimitM.isFinite())) return null
-    return ServedRegion(file.countries.toSet(), bounds, file.roadLimitM, islands)
+    val tiles = file.tiles.filter { (layer, t) -> LAYER.matches(layer) && TILES_PATH.matches(t.path) && t.minzoom in 0..t.maxzoom && t.maxzoom <= 24 }
+        .mapValues { (_, t) -> NamedTiles(t.path, t.minzoom, t.maxzoom) }
+    return ServedRegion(file.countries.toSet(), bounds, file.roadLimitM, islands, tiles)
 }
+
+/**
+ * A style that asks `origin` for the tiles by name where it can, and reads the other layers' archives.
+ * `again`: what "Try again" adds to the addresses of all but the base map.
+ */
+fun styleWithNamedTiles(style: String, origin: String, tiles: Map<String, NamedTiles>, again: String = ""): String =
+    tiles.entries.fold(style) { json, (layer, t) ->
+        json.replace(
+            """"url":"pmtiles://$origin/tiles/$layer.pmtiles"""",
+            """"tiles":["$origin${t.path}/{z}/{x}/{y}${if (layer == "basemap" || again.isEmpty()) "" else "?$again"}"],"minzoom":${t.minZoom},"maxzoom":${t.maxZoom}""",
+        )
+    }
 
 /** Placeholders of the exported styles (apps/web/scripts/export-native-style.ts), with their quotes. */
 private const val STYLE_REGION = "\"owm:region\""

@@ -58,6 +58,11 @@ private const val TRANSIT_PLAN_TIMEOUT_S = 45L
 /** The tile archives a range of bytes may be asked of (the terrain, for contour lines). */
 private val RANGE_PATH = Regex("^/tiles/[a-z0-9-]+\\.pmtiles$")
 
+private const val MAX_TILE_BYTES = 4 * 1024 * 1024
+
+/** The tiles that have an address of their own (`NamedTiles`). */
+private val TILE_PATH = Regex("^/tiles/[a-z0-9-]+/[0-9a-z]+/\\d+/\\d+/\\d+$")
+
 /** The path of the configured server's address ("" for https://example.org, "/maps" for …/maps). */
 internal fun basePath(serverUrl: String): String = serverUrl.toHttpUrlOrNull()?.encodedPath?.trimEnd('/').orEmpty()
 
@@ -264,30 +269,42 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                 // forecast pictures (under the server's own path, if it has one: https://example.org/maps)
                 listOf("image", "weather-map").any { kind -> it.encodedPath.startsWith(basePath(base) + "/api/places/v1/$kind/") } && !it.encodedPath.contains("%2e", ignoreCase = true) && !it.encodedPath.contains("%2f", ignoreCase = true)
         } ?: return null
-        return suspendCancellableCoroutine { cont ->
-            val call = client.newCall(Request.Builder().url(url).build())
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(
-                object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resume(null)
-                    }
+        return bytesOf(Request.Builder().url(url).build()) { it.bytesUpTo(maxBytes) }
+    }
 
-                    override fun onResponse(call: Call, response: Response) {
-                        val bytes = try {
-                            response.use {
-                                val source = it.body?.source()
-                                if (!it.isSuccessful || source == null || source.request(maxBytes.toLong() + 1)) null
-                                else source.readByteArray()
-                            }
-                        } catch (_: IOException) {
-                            null
-                        }
-                        if (cont.isActive) cont.resume(bytes)
+    override suspend fun getTile(path: String): ByteArray? {
+        val base = baseUrl()
+        checkServer(base)
+        if (base.isEmpty() || !TILE_PATH.matches(path)) return null
+        val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
+        return bytesOf(Request.Builder().url(url).build()) { if (it.code == 204) ByteArray(0) else it.bytesUpTo(MAX_TILE_BYTES) }
+    }
+
+    private fun Response.bytesUpTo(most: Int): ByteArray? {
+        val source = body?.source()
+        return if (!isSuccessful || source == null || source.request(most.toLong() + 1)) null else source.readByteArray()
+    }
+
+    /** What `read` takes from the answer; null without one. */
+    private suspend fun bytesOf(request: Request, read: (Response) -> ByteArray?): ByteArray? = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val bytes = try {
+                        response.use(read)
+                    } catch (_: IOException) {
+                        null
                     }
-                },
-            )
-        }
+                    if (cont.isActive) cont.resume(bytes)
+                }
+            },
+        )
     }
 
     override suspend fun getRange(path: String, offset: Long, length: Int): ByteArray? {
@@ -297,31 +314,12 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         val url = "$base$path".toHttpUrlOrNull()?.takeIf { onServer(it, base) } ?: return null
         val last = offset + length - 1
         val request = Request.Builder().url(url).header("Range", "bytes=$offset-$last").build()
-        return suspendCancellableCoroutine { cont ->
-            val call = client.newCall(request)
-            cont.invokeOnCancellation { call.cancel() }
-            call.enqueue(
-                object : Callback {
-                    override fun onFailure(call: Call, e: IOException) {
-                        if (cont.isActive) cont.resume(null)
-                    }
-
-                    override fun onResponse(call: Call, response: Response) {
-                        val bytes = try {
-                            response.use {
-                                // only the part asked for: a server that ignores the range would send the whole archive
-                                val range = contentRange(it.header("Content-Range"))
-                                val source = it.body?.source()
-                                if (it.code != 206 || range == null || range.start != offset || source == null) null
-                                else source.readByteArray(minOf(length.toLong(), range.end - range.start + 1))
-                            }
-                        } catch (_: IOException) {
-                            null
-                        }
-                        if (cont.isActive) cont.resume(bytes)
-                    }
-                },
-            )
+        return bytesOf(request) {
+            // only the part asked for: a server that ignores the range would send the whole archive
+            val range = contentRange(it.header("Content-Range"))
+            val source = it.body?.source()
+            if (it.code != 206 || range == null || range.start != offset || source == null) null
+            else source.readByteArray(minOf(length.toLong(), range.end - range.start + 1))
         }
     }
 
