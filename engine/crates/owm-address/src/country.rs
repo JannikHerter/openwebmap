@@ -105,12 +105,15 @@ pub enum Town {
 /// Netherlands: their borders of level 10 are the "woonplaatsen" of addresses
 /// (https://wiki.openstreetmap.org/wiki/Template:Admin_level).
 ///
+/// Croatia: about half name the municipality. Its ordinance on the register of spatial units has the settlement as a part of an address, and
+/// not the municipality (https://narodne-novine.nn.hr/clanci/sluzbeni/2025_11_137_2058.html).
+///
 /// Denmark: "By (Postdistrikt)" (https://wiki.openstreetmap.org/wiki/Da:Adresser). Slovenia: "postal area name"
 /// (https://wiki.openstreetmap.org/wiki/Slovenia_Address_and_Building_Import). Switzerland and Liechtenstein: an "Ortschaft" is
 /// the area of a postcode and no municipality (swisstopo, Empfehlung Gebäudeadressierung und Schreibweise von Strassennamen).
 pub fn town(country: &str) -> Town {
     match country {
-        "be" | "lu" | "nl" => Town::Village,
+        "be" | "hr" | "lu" | "nl" => Town::Village,
         "ch" | "dk" | "li" | "si" => Town::Post,
         _ => Town::Municipality,
     }

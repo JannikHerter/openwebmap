@@ -21,11 +21,11 @@ names() { local IFS=,; echo "array_to_string(list_distinct(list_filter([$*], lam
 post() { echo "regexp_replace(replace($1, '/', '|'), '(\s*\([^)]*\)|_)\$', '')"; }
 csv() { echo "read_csv('$1', delim='$2', header=$3, all_varchar=true, quote='\"', ignore_errors=true, union_by_name=true)"; }
 
-overture() { # a country's addresses as Overture hands them on (https://docs.overturemaps.org/guides/addresses/), as a.parquet
+overture() { # a country's addresses as Overture hands them on (https://docs.overturemaps.org/guides/addresses/), as a.parquet; $2: which, $3: also those without a street
   [[ -s $raw/a.parquet ]] || "$DUCKDB" -no-agent -c "INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'; SET memory_limit='4GB';
-    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above, postal_city post
+    COPY (SELECT DISTINCT bbox.xmin lon, bbox.ymin lat, street, number, postcode, address_levels[-1].value place, address_levels[-2].value above, postal_city post, len(address_levels) levels
       FROM read_parquet('s3://overturemaps-us-west-2/release/$OVERTURE/theme=addresses/type=address/*')
-      WHERE country = '$1' AND street <> '' AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
+      WHERE country = '$1' AND (street <> '' OR ${3:-false}) AND number <> '' AND ${2:-true}) TO '$raw/a.parquet'"
 }
 hauskoordinaten() { # the German states' common format, without a header; the coordinates' zone, the postcode, the municipality, the village
   local f="read_csv('$1', delim=';', header=false, all_varchar=true, quote='', ignore_errors=true, null_padding=true)"
@@ -148,6 +148,17 @@ case $region in
         sql "WITH m AS (SELECT naam, geom FROM ST_Read('$raw/nl.json'))
           SELECT lon, lat, number, street, place, coalesce(naam, ''), postcode, place FROM '$raw/a.parquet' LEFT JOIN m ON ST_Contains(geom, ST_Point(lon, lat))" ;;
     esac ;;
+  hr) # the place is the settlement; it doesn't say the municipality
+    overture HR
+    sql "SELECT lon, lat, lower(number), street, place, '', coalesce(postcode, '') FROM '$raw/a.parquet'" ;;
+  sk) # numbers as in Czechia, 2627/20: of the municipality and of the street. A village without street names has only the first, and its own
+    # name takes the street's place. "Bratislava-Petržalka", "Košice-Juh": districts of the two cities that have some
+    overture SK true true
+    sql "WITH a AS (SELECT *, if(levels > 2, above, place) town FROM '$raw/a.parquet')
+      SELECT lon, lat, CASE WHEN number LIKE '%/%' THEN number || '|' || split_part(number, '/', 2) || '|' || split_part(number, '/', 1) ELSE number END,
+        coalesce(nullif(street, ''), regexp_replace(place, '^(Bratislava|Košice)-', '')),
+        $(names place "regexp_replace(place, '^(Bratislava|Košice)-', '')"),
+        $(names town "regexp_extract(town, '^(Bratislava|Košice)-', 1)"), coalesce(postcode, '') FROM a" ;;
   *) echo "no register for $region" >&2; exit 2 ;;
 esac
 wc -l "$out"

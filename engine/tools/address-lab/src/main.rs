@@ -16,7 +16,7 @@ use owm_address::country::Role;
 use owm_address::evidence::{Settlement, Size, centre, middle};
 use owm_address::geo::{Bounds, Spot, distance2, length, metres_per_unit, units};
 use owm_address::importance::importance;
-use owm_address::names::key;
+use owm_address::names::{key, titled};
 use owm_address::postcodes::Postcodes;
 use owm_address::thing::{Id, Shape, Tags, Thing, uses};
 use owm_address::{Answer, Evidence, Named};
@@ -219,11 +219,13 @@ fn towns(store: &str, country: &str) -> io::Result<()> {
         let Some(m) = of(Role::Municipality) else { continue };
         let near = evidence.settlements_near(at, 15_000.0);
         let Some((_, place)) = near.iter().find(|(_, s)| s.size <= Size::Hamlet) else { continue };
-        if place.keys.iter().any(|k| m.keys.contains(k)) {
+        // (also of the border "Grad Samobor", which is around the town and its villages)
+        let of_town = |name: &str| m.name.is_some_and(|m| titled(evidence.words.text(m), name));
+        if place.keys.iter().any(|k| m.keys.contains(k) || of_town(evidence.words.text(*k))) {
             continue;
         }
         let who = match () {
-            () if named(&m.keys) => "municipality",
+            () if named(&m.keys) || of_town(town) => "municipality",
             () if named(&place.keys) => "place",
             () if of(Role::Section).is_some_and(|s| named(&s.keys)) => "section",
             () => "other",
