@@ -868,6 +868,7 @@ sources. The release APK includes the following native libraries for each of `ar
 | --- | --- |
 | `libandroidx.graphics.path.so` | `androidx.graphics:graphics-path` 1.1.0, Apache 2.0 in the AAR's `META-INF/androidx/graphics/graphics-path/LICENSE.txt`. |
 | `libmaplibre.so` | Our Vulkan build. Compare `LICENSE.md` and `LICENSES.core.md` in the Maven archive with the revision in `maplibre/build.sh`. Keep the core bundle intact, including its licence examples. Check the vendor targets in `CMakeLists.txt` and `platform/android/android.cmake`, including ICU and public-domain SQLite in the source tree, and the MapLibre Tile decoder, JNI, Vulkan, glslang, PMTiles and unordered_dense submodules. FreeType 2.13.3's README gives 2024 for the credit. |
+| `libowm.so` | Our own `engine/crates/owm-ffi`, with Rust's standard library (Apache 2.0 or MIT, `app/aboutlibraries/libraries/rust-std.json`: keep its version as in `engine/rust-toolchain.toml`). `cargo tree -p owm-ffi -e normal --no-default-features --features core,plan,nav` in `engine` shows other crates: today none, a new one needs its notice. |
 | `libvalhalla-wrapper.so` | [Valhalla Mobile's CMake build](https://github.com/Rallista/valhalla-mobile/blob/0.6.6/src/CMakeLists.txt), its pinned Valhalla submodule and the vcpkg baseline in `src/vcpkg.json`. Check the date library's individual file headers too. |
 
 For the terrain viewer, take the packages in the two production `.mjs.map` files in

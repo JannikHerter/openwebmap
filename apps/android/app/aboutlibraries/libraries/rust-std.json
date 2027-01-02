@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.rust-lang:std",
+  "name": "Rust standard library (in libowm.so)",
+  "artifactVersion": "1.100.1",
+  "developers": [{ "name": "The Rust Project Developers" }],
+  "website": "https://github.com/rust-lang/rust",
+  "licenses": ["Apache-2.0"]
+}
