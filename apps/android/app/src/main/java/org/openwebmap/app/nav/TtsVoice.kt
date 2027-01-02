@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.openwebmap.app.core.nav.Voice
+import org.openwebmap.app.core.text.voiceLocale
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -22,13 +23,13 @@ import java.util.concurrent.atomic.AtomicInteger
 private const val LOOK_AGAIN_MS = 5_000L
 
 private fun EngineVoice.installedFor(wanted: Locale): Boolean =
-    locale.language == wanted.language && !isNetworkConnectionRequired &&
+    voiceLocale(locale).language == voiceLocale(wanted).language && !isNetworkConnectionRequired &&
         features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
 
 /** Automatic prefers the app's region, then quality. The engine returns an unordered set. */
 internal fun offlineVoices(voices: Collection<EngineVoice>, wanted: Locale): List<EngineVoice> =
     voices.filter { it.installedFor(wanted) }
-        .sortedWith(compareByDescending<EngineVoice> { it.locale.country == wanted.country }
+        .sortedWith(compareByDescending<EngineVoice> { voiceLocale(it.locale).country == wanted.country }
             .thenByDescending { it.quality }.thenBy { it.name })
 
 internal fun List<EngineVoice>.chosenVoice(preferred: String?): EngineVoice? =

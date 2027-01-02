@@ -3,18 +3,11 @@ package org.openwebmap.app.ui
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
+import org.openwebmap.app.nav.offlineVoices
 import java.util.Locale
-
-internal fun localVoice(voices: Set<Voice>, locale: Locale): Voice? = voices
-    .filter {
-        it.locale.language == locale.language && !it.isNetworkConnectionRequired &&
-            it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
-    }
-    .maxWithOrNull(compareBy<Voice> { it.locale.country == locale.country }.thenBy { it.quality })
 
 /** One tap owns one TTS client. Switching rows or leaving the dialog cancels the caller,
  * including while the engine is starting. Never use navigation's queue, settings or audio channel. */
@@ -27,7 +20,7 @@ internal suspend fun speakPlace(context: Context, locale: Locale, text: String):
     }
     try {
         if (withTimeoutOrNull(10_000) { ready.await() } != TextToSpeech.SUCCESS) return false
-        val voice = localVoice(engine.voices.orEmpty(), locale) ?: return false
+        val voice = offlineVoices(engine.voices.orEmpty(), locale).firstOrNull() ?: return false
         if (engine.setVoice(voice) != TextToSpeech.SUCCESS || engine.voice?.name != voice.name) return false
         val done = CompletableDeferred<Boolean>()
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
