@@ -865,8 +865,8 @@ brings a new one to the box. When a merged change touches those patches (as the 
    MOTIS doesn't know them; the apps then show connections without chances, as before.
 
 **Helper threads.** On a quiet box other threads help a long search ([how](../scripts/data/transit-motis/README.md#several-threads-for-one-search)): half as many as the box has processors. Leave
-that alone on a box that is mostly idle, as ours is. When all its processors are busy for hours, set `NIGIRI_HELPERS=0` in `infra/.env` and run `docker compose $files up -d motis`. Measured on a
-runner with 4 processors (2027-01-02): one search at a time took 274 ms in the middle with 2 helpers and 305 ms without, 3 at once 617 and 508 ms, with a sixth more CPU. To go back to the default
+that alone on a box that is mostly idle, as ours is. When all its processors are busy for hours, set `NIGIRI_HELPERS=0` in `infra/.env` and run `docker compose $files up -d motis`. Measured on
+two runners with 4 processors each (2027-01-02): one search at a time took 274 ms in the middle with 2 helpers and 305 ms without, 3 at once 617 and 508 ms, with a sixth more CPU. To go back to the default
 delete the line: an empty value means 0.
 
 Back, with the same timetable format: `docker tag localhost/openwebmap-motis:before localhost/openwebmap-motis:2.11.4-mmap` and the same `up`. The old service and the old MOTIS each work with the new other one.
