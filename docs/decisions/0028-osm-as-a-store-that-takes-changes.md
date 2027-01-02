@@ -21,7 +21,8 @@ Looked at:
   `owm-living compare` checks that, and stays the judge of every change to this code.
 - `engine/tools/owm-living` keeps the objects by place in quadtree cells, each way with its nodes'
   positions in it. Blocks are never changed: a commit writes the new ones to a pack and switches a
-  small manifest, so a crash leaves the old version whole.
+  small manifest, so a crash leaves the old version whole. Small packs are put together, up to 4 GB: making one pack
+  of all of Europe's store filled a runner's disk. So what is replaced in a large pack stays there until the next build.
 - **Map tiles are a view of it**: Protomaps' basemap schema, ported to Rust and compared with the original
   Java. A tile depends only on what is inside its window: shapes are cut first and simplified
   after. A change is drawn as it was and as it is, and only tiles that see a difference are drawn.
