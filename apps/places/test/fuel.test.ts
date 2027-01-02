@@ -18,6 +18,7 @@ import { PackedStations } from "../src/fuel/packed.ts";
 import { FuelStore } from "../src/fuel/store.ts";
 import { NoteLimiter } from "../src/notes.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const fixtures = join(import.meta.dirname, "fixtures");
 const read = (name: string) => readFileSync(join(fixtures, name), "utf8");
@@ -184,9 +185,7 @@ describe("FuelStore and /v1/fuel", () => {
   it("checks the bbox", async () => {
     const app = createApp({
       images: {} as never,
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fuel: { inBbox: () => ({ stations: [], max: [] }), sourceOf: () => undefined },
     } as never);
     expect((await app.request("/v1/fuel")).status).toBe(400);
@@ -430,9 +429,7 @@ describe("open station prices", () => {
     await store.refreshFeeds(() => {}, now);
     const app = createApp({
       images: {} as never,
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fuel: store,
     } as never);
     const ask = async (query: string) =>
@@ -483,9 +480,7 @@ describe("wrong data reports", () => {
     const added: unknown[] = [];
     const app = createApp({
       images: {} as never,
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fuel: {
         inBbox: () => ({ stations: [], max: [] }),
         sourceOf: (id: string) => (known(id) ? "example" : undefined),

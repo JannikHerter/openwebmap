@@ -161,7 +161,7 @@ class GuidanceTest : CarTest() {
         assertTrue(lost.isLoading)
         assertTrue(lost.steps.isEmpty())
         assertEquals("Rudolfplatz", lost.destinations.single().name?.toString())
-        assertEquals(carDistance(state.progress!!.remainingM), trip.destinationTravelEstimates.single().remainingDistance)
+        assertEquals(carDistance(state.progress.remainingM), trip.destinationTravelEstimates.single().remainingDistance)
         assertTrue(trip.destinationTravelEstimates.single().remainingTimeSeconds in 300..420)
 
         // while a new route is looked for there are no steps to show

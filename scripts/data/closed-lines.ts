@@ -303,25 +303,28 @@ export function closedLines(entries: string[], osm: Osm): Closed {
       throw new Error(`"${entry}" is neither like "ge:2" nor like "am-az:3" or "am-az:3:trunk:1"`);
     const home = country(code);
     const around = rings(code, home.ways, osm);
+    const homeWays = new Set(home.ways);
     // the neighbours' extracts have the roads across the border too
     countries.add(code);
     for (const r of osm.relations) {
       const iso = r.tags.get("ISO3166-1")?.toLowerCase();
-      if (iso && r.ways.some((w) => home.ways.includes(w))) countries.add(iso);
+      if (iso && r.ways.some((w) => homeWays.has(w))) countries.add(iso);
     }
     if (other) {
       const theirs = country(other).ways;
-      const shared = new Set(theirs.filter((w) => home.ways.includes(w)));
+      const shared = new Set(theirs.filter((w) => homeWays.has(w)));
       if (!shared.size) throw new Error(`${entry}: the two countries have no border in OSM`);
       // The neighbour's outline goes on where the shared border ends. (The rest of it isn't in the
       // extract.) A border way that only its relation lost would open the road there
-      const ends = theirs.flatMap((w) => {
-        const nodes = osm.ways.get(w) ?? [];
-        return [nodes[0], nodes.at(-1)];
-      });
+      const ends = (w: number) => {
+        const nodes = osm.ways.get(w);
+        return [nodes?.[0], nodes?.at(-1)];
+      };
+      const count = new Map<number | undefined, number>();
+      for (const w of theirs) for (const end of ends(w)) count.set(end, (count.get(end) ?? 0) + 1);
       for (const w of shared)
-        for (const end of [osm.ways.get(w)?.[0], osm.ways.get(w)?.at(-1)])
-          if (ends.filter((n) => n === end).length < 2)
+        for (const end of ends(w))
+          if ((count.get(end) ?? 0) < 2)
             throw new Error(`the outline of ${other} has a gap at node ${end}`);
       // enclaves: the neighbour's land inside the country, rings within another one that are
       // only the neighbour's border

@@ -10,6 +10,7 @@
 - [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
 - [map-style.md](map-style.md) — our map style: POI categories and tiers, road shields, sprite, reference views
 - [data-sources/traffic.md](data-sources/traffic.md) — traffic feeds and OSM mapping
+- [data-sources/archive.md](data-sources/archive.md) — the recorded history of the traffic and realtime feeds: format, licences, size
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy
 - [data-sources/terrain.md](data-sources/terrain.md) — terrain (Mapterhorn), sizes, licences
 - [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)

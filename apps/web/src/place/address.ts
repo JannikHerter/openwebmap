@@ -1,6 +1,7 @@
 import type { PlaceContact } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
 import { countryName, type Place } from "../search/photon.ts";
+import { hasRoughLabel } from "./approximate.ts";
 
 /** What the card shows as the place's address, and where it comes from. */
 export interface CardAddress {
@@ -74,7 +75,7 @@ export function cardAddress(place: Place, contact?: PlaceContact): CardAddress |
       source: { name: "Wikidata", url: contact.url },
     };
   }
-  return place.address ? { text: place.address } : undefined;
+  return place.address && !hasRoughLabel(place) ? { text: place.address } : undefined;
 }
 
 /**

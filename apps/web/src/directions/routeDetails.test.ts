@@ -107,9 +107,9 @@ describe("speedLimitSpans", () => {
       { fromM: 1600, toM: 2600, limit: 120 },
       { fromM: 2600, toM: 4600, limit: "none" },
     ]);
-    expect(speedLimitAt(spans, 1200)).toBe(50);
+    expect(speedLimitAt(spans, 1200)?.limit).toBe(50);
     expect(speedLimitAt(spans, 1550)).toBeUndefined();
-    expect(speedLimitAt(spans, 3000)).toBe("none");
+    expect(speedLimitAt(spans, 3000)?.limit).toBe("none");
   });
 });
 
@@ -154,11 +154,11 @@ describe("fetchRouteDetails", () => {
     release(Response.json({ edges: [{ speed_limit: 80, length: 112 }] }));
     const { speedLimits } = await done;
     expect(updates).toEqual([speedLimits.slice(0, 1), speedLimits.slice(0, 2), speedLimits]);
-    for (const prefix of updates) expect(speedLimitAt(prefix, 111_500)).toBe(80);
+    for (const prefix of updates) expect(speedLimitAt(prefix, 111_500)?.limit).toBe(80);
     expect(speedLimits[1]?.fromM).toBe(cumulative(shape)[1]);
-    expect(speedLimitAt(speedLimits, 112_000)).toBe(50);
+    expect(speedLimitAt(speedLimits, 112_000)?.limit).toBe(50);
     expect(speedLimitAt(speedLimits, 300_000)).toBeUndefined();
-    expect(speedLimitAt(speedLimits, 334_000)).toBe("none");
+    expect(speedLimitAt(speedLimits, 334_000)?.limit).toBe("none");
   });
 
   it("gives the signs along the road their number, in mph up to the border", async () => {
@@ -176,6 +176,39 @@ describe("fetchRouteDetails", () => {
     );
     const { streets } = await fetchRouteDetails({ ...route, shape: line, mph: [[0, 3]] });
     expect(streets.map((s) => s.limit)).toEqual([30, 100]);
+  });
+
+  it("keeps the previous unit when its limit continues and omits ambiguous crossing signs", async () => {
+    const line: LngLat[] = [50, 50.001, 50.002, 50.003].map((lat) => [7, lat]);
+    for (const [crossing, after] of [
+      [50, 48],
+      [60, 48],
+      [50, 50],
+    ] as const) {
+      vi.stubGlobal("fetch", async (_: string, init: RequestInit) =>
+        Response.json({
+          shape: JSON.parse(String(init.body)).encoded_polyline,
+          admins: [{ country_code: "IE" }, { country_code: "GB" }],
+          edges: [50, crossing, after].map((speed_limit, i) => ({
+            speed_limit,
+            length: 0.111,
+            begin_shape_index: i,
+            end_shape_index: i + 1,
+            end_node: { admin_index: i === 0 ? 0 : 1 },
+          })),
+        }),
+      );
+      const { speedLimits, streets } = await fetchRouteDetails({
+        ...route,
+        shape: line,
+        mph: [[2, 3]],
+      });
+      const sign = speedLimitAt(speedLimits, 170);
+      if (crossing === 50 && after === 48) expect(sign?.mph).toBe(false);
+      else expect(sign).toBeUndefined();
+      expect(speedLimitAt(speedLimits, 260)?.mph).toBe(true);
+      expect(streets.map((s) => s.limit)).toEqual(after === 48 ? [30] : []);
+    }
   });
 
   it("stops publishing when navigation cancels even if the remaining responses still arrive", async () => {

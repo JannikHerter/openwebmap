@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.api.AirStation
 import java.time.Instant
+import java.time.ZoneId
 
 /** The web app's weather/air.test.ts, ported. */
 class AirTest {
@@ -32,6 +33,18 @@ class AirTest {
     fun `finds the newest reading`() {
         assertEquals("2026-12-06T09:00:00.000Z", newestReading(listOf(station("a", 0, "2026-12-06T08:00:00.000Z"), station("b", 0))))
         assertNull(newestReading(emptyList()))
+    }
+
+    @Test
+    fun `only the stations tied for latest decide the legend clock`() {
+        val london = station("London", 1).copy(lon = -0.125, lat = 51.522)
+        val calais = station("Calais", 0).copy(lon = 1.86, lat = 50.95)
+        val at = Instant.parse(london.measuredAt).toEpochMilli()
+        val local = AirReadingTime(at, ZoneId.of("Europe/London"))
+        assertEquals(local, latestAirTime(listOf(calais.copy(measuredAt = "2026-12-06T08:00:00.000Z"), london)))
+        assertEquals(local, latestAirTime(listOf(london, london.copy(lon = -0.2))))
+        assertEquals(AirReadingTime(at, null), latestAirTime(listOf(london, calais)))
+        assertNull(latestAirTime(emptyList()))
     }
 
     @Test

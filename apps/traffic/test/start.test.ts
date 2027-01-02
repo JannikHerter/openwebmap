@@ -107,17 +107,42 @@ it("answers for a view once every feed of its country has answered", async () =>
   // no feed of ours measures or reports anything there
   expect(await answers(WARSAW)).toEqual(known);
 
-  state.update("ndw-speed", { ...emptySnapshot(), flow: [flowCompactor()(segment)] }, Date.now());
+  state.update("ndw-speed", { ...emptySnapshot(), flow: [flowCompactor()(segment)] }, 0);
   expect(await answers(AMSTERDAM)).toEqual({ ...nothing, ...flowOnly });
-  state.update("ndw-closures", { ...emptySnapshot(), events: [closure] }, Date.now());
+  state.update("ndw-closures", { ...emptySnapshot(), events: [closure] }, 0);
   expect(await answers(AMSTERDAM)).toEqual({ ...nothing, ...flowOnly });
-  state.update("ndw-bridges", emptySnapshot(), Date.now());
+  state.update("ndw-bridges", emptySnapshot(), 0);
   expect(await answers(AMSTERDAM)).toEqual(known);
   expect((await app.request("/v1/events/ndw:2")).status).toBe(404);
+  // Only the bridges feed has expired. The other reports still count.
+  expect(state.expire(241_000)).toEqual(["ndw-bridges"]);
+  expect(state.summary(AMSTERDAM).reportsUnavailableFor).toBeUndefined();
 });
 
 it("doesn't wait for a feed that is down", async () => {
   state.markError("ndw-speed", new Error("HTTP 503"));
   state.markError("ndw-closures", new Error("HTTP 503"));
   expect(await answers(AMSTERDAM)).toEqual(known);
+  expect(state.summary(AMSTERDAM).reportsUnavailableFor).toBe("nl");
+  expect(state.summary(WARSAW).reportsUnavailableFor).toBeUndefined();
+});
+
+it("distinguishes expired reports from an empty poll, independently of live speeds", async () => {
+  const summary = async () => (await app.request(queries(AMSTERDAM).summary)).json();
+  state.update("ndw-closures", { ...emptySnapshot(), events: [closure] }, 0);
+  state.markError("ndw-closures", new Error("timeout"));
+  state.update("ndw-speed", { ...emptySnapshot(), flow: [flowCompactor()(segment)] }, 480_000);
+  state.expire(480_000);
+  const cached = await summary();
+  expect(cached).toMatchObject({ closures: 1 });
+  expect(cached).not.toHaveProperty("reportsUnavailableFor");
+  state.expire(480_001);
+  expect(await summary()).toMatchObject({
+    closures: 0,
+    top: [],
+    flow: { segments: 1 },
+    reportsUnavailableFor: "nl",
+  });
+  state.update("ndw-closures", emptySnapshot(), 600_000);
+  expect(await summary()).not.toHaveProperty("reportsUnavailableFor");
 });

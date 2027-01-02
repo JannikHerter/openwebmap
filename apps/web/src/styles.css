@@ -140,10 +140,23 @@ h3 {
   background: color-mix(in srgb, var(--accent) 85%, var(--fg));
 }
 
+dialog {
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
 /* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
 summary {
   min-height: 24px;
   padding-block: 3px;
+  list-style: none;
   cursor: pointer;
 }
 
@@ -360,15 +373,11 @@ summary {
 }
 
 /* disclosure: a chevron instead of the browser's triangle, the same everywhere */
-summary {
-  list-style: none;
-}
-
 summary::-webkit-details-marker {
   display: none;
 }
 
-summary:not(.plain)::after {
+summary::after {
   content: "";
   display: inline-block;
   width: 16px;
@@ -379,7 +388,7 @@ summary:not(.plain)::after {
   transition: transform 0.15s;
 }
 
-details[open] > summary:not(.plain)::after {
+details[open] > summary::after {
   transform: rotate(180deg);
 }
 
@@ -737,7 +746,6 @@ details[open] > summary:not(.plain)::after {
     border: 1px solid var(--border);
     border-radius: 999px;
     background: var(--bg-elevated);
-    color: var(--text);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
     cursor: pointer;
     pointer-events: auto;
@@ -1300,7 +1308,6 @@ details[open] > summary:not(.plain)::after {
 }
 
 .oh-week summary {
-  cursor: pointer;
   color: var(--fg-muted);
   font-size: 0.9em;
   margin-top: 4px;
@@ -2161,7 +2168,6 @@ details[open] > summary:not(.plain)::after {
   border-top: 1px solid var(--border);
 }
 
-.section-title,
 .elevation figcaption,
 .breakdown figcaption,
 .along-route h3,
@@ -2258,6 +2264,7 @@ details[open] > summary:not(.plain)::after {
 /* --- settings panel --------------------------------------------------------- */
 
 /* every panel's title: Settings, Traffic, Nearby, Reachable in … */
+.add-place h2,
 .settings-panel h2,
 .traffic-panel h2,
 .category h2,
@@ -2909,6 +2916,25 @@ details[open] > summary:not(.plain)::after {
   display: flex;
 }
 
+@media (width >= 768px) {
+  /* Count the tip when MapLibre first measures the menu, before its anchor
+     class sets the flex direction. */
+  :where(.context-menu) {
+    flex-direction: column;
+  }
+
+  .context-menu {
+    /* Above the search chips when opening upwards. */
+    z-index: 3;
+    /* Half the map is always free on one side. Allow for the 4px gap and rounding. */
+    max-block-size: calc(50dvh - 6px);
+  }
+
+  .context-menu .maplibregl-popup-content {
+    overflow-y: auto;
+  }
+}
+
 .context-menu .maplibregl-popup-content > div {
   display: flex;
   flex-direction: column;
@@ -2921,7 +2947,9 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  white-space: nowrap;
+  @media (width < 768px) {
+    white-space: nowrap;
+  }
 }
 
 .context-menu button:hover {
@@ -3210,17 +3238,8 @@ details[open] > summary:not(.plain)::after {
 .drive-search {
   inline-size: min(440px, 94vw);
   max-block-size: 90dvh;
-  border: 0;
-  border-radius: var(--radius);
   padding: 16px;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
   overflow-wrap: anywhere;
-}
-
-.drive-search::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .drive-search :is(header, form, footer) {
@@ -3449,13 +3468,7 @@ details[open] > summary:not(.plain)::after {
   }
 
   .directions-panel {
-    max-height: 55%;
-  }
-
-  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
-     the card fits above the route's Start bar */
-  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
-    max-height: 85%;
+    max-height: min(55%, var(--sheet-limit, 100%));
   }
 
   /* --sheet-h = current height of the bottom sheet, --attrib-h that of the map attribution
@@ -3797,19 +3810,9 @@ details[open] > summary:not(.plain)::after {
 
 .pronunciation-dialog,
 .qr-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   max-width: min(360px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
   text-align: center;
-}
-
-.pronunciation-dialog::backdrop,
-.qr-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .pronunciation-dialog h2,
@@ -3853,8 +3856,13 @@ details[open] > summary:not(.plain)::after {
 }
 
 .qr-code {
-  width: 240px;
-  max-width: 100%;
+  /* Center the loading message in the square allotted to the code. */
+  display: grid;
+  place-items: center;
+  inline-size: 240px;
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  margin-inline: auto;
   /* white quiet zone also in dark mode: scanners need it */
   border-radius: 8px;
 }
@@ -4028,10 +4036,6 @@ details[open] > summary:not(.plain)::after {
   margin: 8px 16px;
 }
 
-.nearby-photo-credit summary {
-  cursor: pointer;
-}
-
 .nearby-photo-credit ul {
   margin: 4px 0 0;
   padding-inline-start: 16px;
@@ -4120,6 +4124,13 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg);
   box-shadow: var(--shadow);
   font-size: 0.9em;
+}
+
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .offline-notice {
+  position: static;
+  transform: none;
+  overflow-y: auto;
 }
 
 /* a place that couldn't be saved, or that the browser may delete */
@@ -4279,9 +4290,7 @@ details[open] > summary:not(.plain)::after {
   font-variant-numeric: tabular-nums;
 }
 
-.radar-time.forecast {
-  /* (not the place card's .forecast margin, which made the bar jump while playing) */
-  margin: 0;
+.radar-time.is-forecast {
   color: var(--fg-muted);
 }
 
@@ -4326,7 +4335,7 @@ details[open] > summary:not(.plain)::after {
 
 @media (width < 768px) {
   .app {
-    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + var(--legend-gap, 40px));
   }
 
   .radar-bar,
@@ -4343,10 +4352,18 @@ details[open] > summary:not(.plain)::after {
     max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
-  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
-  .view-directions .layer-stack {
-    --legend-top: max(8px, env(safe-area-inset-top));
-    scrollbar-width: thin;
+  /* The area card can wrap or grow when its weather details open. */
+  .view-home:has(.area-card) .layer-stack {
+    --legend-top: calc(var(--map-top, 128px) + 8px);
+  }
+
+  /* In landscape let the home panel scroll, leaving a 56px legend row and an 8px gap.
+     The floor picker reserves more room. Search results can extend past the panel. */
+  .view-home:has(.area-card):not(:has(.indoor-levels, .place-results:not(.inline)))
+    .layer-stack:has(.radar-bar, .legend-folded)
+    ~ .home-panel {
+    max-block-size: calc(100dvh - var(--legend-bottom) - 64px);
+    overflow: auto;
   }
 
   .view-navigating:has(.nav-speed) {
@@ -4634,13 +4651,14 @@ details[open] > summary:not(.plain)::after {
   flex-wrap: wrap;
 }
 
+.air-quality,
 .forecast {
   margin: 8px 0;
   font-size: 0.92em;
 }
 
+.air-quality summary,
 .forecast summary {
-  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4692,19 +4710,6 @@ details[open] > summary:not(.plain)::after {
   margin: 4px 0 0;
 }
 
-.air-quality {
-  margin: 8px 0;
-  font-size: 0.92em;
-}
-
-.air-quality summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .air-quality p {
   margin-block: 4px 0;
   margin-inline: 18px 0;
@@ -4747,39 +4752,14 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
 }
 
-/* During guidance the stack is display: contents. Keep the legend itself below the report. */
-.view-navigating:has(.traffic-popup) .air-legend {
+/* During guidance the stack is display: contents. Keep the air legend and radar playback
+   below an open traffic report without lowering the warnings. */
+.view-navigating:has(.traffic-popup) .radar-bar:is(.air-legend, :has(> .radar-scale)) {
   z-index: 1;
 }
 
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
-}
-
-.air-scale {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72em;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.air-scale li {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.air-swatch {
-  height: 8px;
-  border-radius: 4px;
-  /* the light levels need an edge on a light bar, very poor on a dark one */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
 .air-note {
@@ -5347,20 +5327,11 @@ details[open] > summary:not(.plain)::after {
 
 .location-dialog,
 .report-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   width: min(440px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
 }
 
-.location-dialog::backdrop,
-.report-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-}
-
+.shortcuts-dialog h2,
 .location-dialog h2,
 .report-dialog h2 {
   margin: 0 0 4px;
@@ -5375,13 +5346,6 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* "Add a missing place" (ui/AddPlacePanel.tsx): a panel, the map beside it moves the pin */
-.add-place h2 {
-  font-size: 1.3em;
-  line-height: 1.25;
-  padding-top: 8px;
-  margin: 0 0 10px;
-}
-
 .add-place-pin {
   display: flex;
   gap: 8px;
@@ -5444,6 +5408,8 @@ details[open] > summary:not(.plain)::after {
   border-inline-start: 4px solid var(--warn);
 }
 
+.area-warning.severe,
+.area-warning.extreme,
 .weather-warning.severe,
 .weather-warning.extreme {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
@@ -5454,12 +5420,6 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 6px;
   align-items: flex-start;
-  cursor: pointer;
-  list-style: none;
-}
-
-.weather-warning summary::-webkit-details-marker {
-  display: none;
 }
 
 .weather-warning summary > svg {
@@ -5467,6 +5427,7 @@ details[open] > summary:not(.plain)::after {
   margin-top: 2px;
 }
 
+.area-warning p,
 .weather-warning p {
   margin: 6px 0 0;
 }
@@ -5477,6 +5438,7 @@ details[open] > summary:not(.plain)::after {
   white-space: pre-line;
 }
 
+.area-warning .small,
 .weather-warning .small {
   font-size: 0.8em;
 }
@@ -5539,31 +5501,11 @@ details[open] > summary:not(.plain)::after {
   border-inline-start: 4px solid var(--warn);
 }
 
-.area-warning.severe,
-.area-warning.extreme {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-inline-start-color: var(--danger);
-}
-
 .area-warning summary {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  cursor: pointer;
-  list-style: none;
-}
-
-.area-warning summary::-webkit-details-marker {
-  display: none;
-}
-
-.area-warning p {
-  margin: 6px 0 0;
-}
-
-.area-warning .small {
-  font-size: 0.8em;
 }
 
 .area-traffic {
@@ -5755,15 +5697,7 @@ details[open] > summary:not(.plain)::after {
   inline-size: min(440px, 94vw);
   max-block-size: 85dvh;
   padding: 0;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  border: none;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
   overflow-wrap: anywhere;
-}
-.journey-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 .journey-dialog header {
   padding: 12px 16px;
@@ -5918,7 +5852,6 @@ details[open] > summary:not(.plain)::after {
   margin-top: 4px;
 }
 .leg-stops summary {
-  cursor: pointer;
   color: var(--fg-muted);
 }
 .leg-stops ol {
@@ -6126,6 +6059,21 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
+  .directions-panel > .map-failed {
+    position: static;
+    flex: none;
+    padding: 4px 10px;
+
+    /* Below the map credits and the header, a wrapped warning can push Retry off screen. */
+    @media (height < 300px) {
+      display: grid;
+      grid-template-columns: 1fr max-content;
+      align-items: center;
+      padding-block: 0;
+      line-height: 1.2;
+    }
+  }
+
   /* Let the cards scroll on short screens, but let the search dropdown extend
      past the panel when it opens. */
   .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
@@ -6133,9 +6081,9 @@ details[open] > summary:not(.plain)::after {
     overflow-y: auto;
   }
 
-  /* The tile error already explains an unsaved offline area. The general notice
-     would cover Retry when the translation wraps. */
-  .view-home:has(.map-failed button) .offline-notice {
+  /* The tile error already explains an unsaved offline area. A second notice
+     would cover Retry on Home or take up room in the Directions sheet. */
+  .app:has(.panel .map-failed button) .offline-notice {
     display: none;
   }
 }
@@ -6556,12 +6504,6 @@ details[open] > summary:not(.plain)::after {
 .rental-chip {
   color: #0f766e;
 }
-.sharing-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.92em;
-}
 fieldset.indoor-levels {
   margin: 0;
   padding: 0;
@@ -6579,7 +6521,6 @@ fieldset.indoor-levels {
   font-size: 0.92em;
 }
 
-.energy-line,
 .route-signals {
   display: flex;
   align-items: center;
@@ -6681,33 +6622,19 @@ fieldset.indoor-levels {
 }
 
 .shortcuts-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   max-width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
 }
 
-.shortcuts-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-}
-
-.shortcuts-dialog h2 {
-  margin: 0 0 4px;
-  font-size: 1.1em;
-}
-
-.shortcuts {
+table.shortcuts {
   width: 100%;
   margin: 12px 0 16px;
   border-collapse: collapse;
 }
 
-.shortcuts th,
-.shortcuts td {
+table.shortcuts th,
+table.shortcuts td {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   vertical-align: top;
@@ -6716,19 +6643,19 @@ fieldset.indoor-levels {
 
 /* on a phone both columns wrap ("Menütaste / Umschalt + F10", "Verkehrsmeldung"), a key
    never: the table stays inside the dialog */
-.shortcuts th {
+table.shortcuts th {
   padding-inline-end: 16px;
   font-weight: normal;
 }
 
-.shortcuts td {
+table.shortcuts td {
   hyphens: auto;
   /* only long words ("Verkehrsmel-dung"), not "sa-gen" */
   hyphenate-limit-chars: 12 5 5;
   overflow-wrap: anywhere;
 }
 
-.shortcuts kbd {
+table.shortcuts kbd {
   display: inline-block;
   white-space: nowrap;
   padding: 1px 6px;
@@ -6774,8 +6701,7 @@ fieldset.indoor-levels {
 
 @media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner,
-  [dir="rtl"] .measure-bar {
+  [dir="rtl"] .live-banner {
     left: calc(50% - var(--panel-width) / 2);
   }
 }

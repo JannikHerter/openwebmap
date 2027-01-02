@@ -55,6 +55,7 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceLabel
 import org.openwebmap.app.core.model.SavedGroup
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.model.groupByList
 import org.openwebmap.app.core.model.listNames
 import org.openwebmap.app.core.model.lists
@@ -186,6 +187,7 @@ private fun SavedRow(vm: AppViewModel, s: SavedPlace, list: String?) {
 fun OwnRow(s: SavedPlace, onClick: () -> Unit) {
     val (emoji, words) = s.ownLabel?.let(::splitEmoji) ?: return PlaceRow(s.place, savedIcon(s.label), onClick)
     val title = words.ifEmpty { s.place.name }
+    if (isApproximate(s.place)) return PlaceRow(s.place.copy(name = title), savedIcon(s.label), onClick, emoji = emoji)
     val detail = listOfNotNull(s.place.name.takeIf { it != title && s.place.address?.startsWith(it) != true }, s.place.address)
     PlaceRow(s.place.copy(name = title, address = detail.joinToString(", ").ifEmpty { null }), savedIcon(s.label), onClick, emoji = emoji)
 }

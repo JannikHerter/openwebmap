@@ -7,7 +7,7 @@ import { setImmediate } from "node:timers/promises";
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { TtlCache } from "./cache.ts";
 import { distanceM, type LatLon, METRES_PER_DEG_LAT, metresPerDegLon } from "./geo.ts";
-import type { Motis } from "./motis.ts";
+import type { Motis, MotisStop } from "./motis.ts";
 import type { Valhalla } from "./valhalla.ts";
 
 /**
@@ -70,6 +70,12 @@ export interface Access {
   offM: number;
   /** From the trip's start to the stop (s); discovery only. */
   travelS?: number;
+}
+
+type RouteHit = Pick<Access, "alongM" | "offM">;
+
+function accessAt({ stopId, name, lat, lon }: MotisStop, hit: RouteHit, travelS?: number): Access {
+  return { stopId, name, lat, lon, ...hit, ...(travelS === undefined ? {} : { travelS }) };
 }
 
 export interface Stage {
@@ -425,14 +431,15 @@ export class HikingRoutes {
     return route;
   }
 
-  /** The routes passing within `radiusM` of `p`: for each its index and the nearest point on it. */
-  near(p: LatLon, radiusM: number): Map<number, { alongM: number; offM: number }> {
-    const out = new Map<number, { alongM: number; offM: number }>();
+  /** The nearest point on each route within `radiusM` of `p`, or just on the chosen route. */
+  near(p: LatLon, radiusM: number, onlyRoute?: number): Map<number, RouteHit> {
+    const out = new Map<number, RouteHit>();
     const kx = metresPerDegLon(p.lat);
     const dx = radiusM / kx;
     const dy = radiusM / METRES_PER_DEG_LAT;
     const visit = (first: number, extra: number) => {
       const r = this.grid.routeOfRange[Math.floor(first / RANGE)] as number;
+      if (onlyRoute !== undefined && r !== onlyRoute) return;
       const start = this.grid.firstSegment[r] as number;
       const route = this.at(r);
       const hit = nearestOnRun(p, route, first - start + 1, extra, kx, radiusM, out.get(r));
@@ -490,18 +497,11 @@ export class HikingRoutes {
    * The waymarked routes a stop is on, with where. Their network comes along: the lines were
    * just decoded here, and ranking all reachable routes later would decode them again.
    */
-  accessesOf(stop: { stopId: string; name: string; lat: number; lon: number }, travelS?: number) {
+  accessesOf(stop: MotisStop, travelS: number) {
     return [...this.near(stop, STOP_ROUTE_M)].map(([r, hit]) => ({
       r,
       network: this.at(r).network,
-      access: {
-        stopId: stop.stopId,
-        name: stop.name,
-        lat: stop.lat,
-        lon: stop.lon,
-        ...hit,
-        ...(travelS === undefined ? {} : { travelS }),
-      } as Access,
+      access: accessAt(stop, hit, travelS),
     }));
   }
 
@@ -535,7 +535,7 @@ function nearestOnRun(
   kx: number,
   radiusM: number,
   best?: { offM: number },
-): { alongM: number; offM: number } | undefined {
+): RouteHit | undefined {
   let offM = best?.offM ?? Number.POSITIVE_INFINITY;
   let alongM: number | undefined;
   const { coords, along } = route;
@@ -822,10 +822,7 @@ async function reachableRoutes(
   signal?: AbortSignal,
 ): Promise<ReachableRoutes> {
   // every stop reachable from them: the quickest way to each
-  const reach = new Map<
-    string,
-    { stop: { stopId: string; name: string; lat: number; lon: number }; travelS: number }
-  >();
+  const reach = new Map<string, { stop: MotisStop; travelS: number }>();
   // one after another: each answer is tens of thousands of stops (~10 MB), only what's
   // needed of it is kept
   for (const { s: start, walkS } of first) {
@@ -924,7 +921,7 @@ export async function stagesOfRoute(
   const route = deps.hikingRoutes.route(id);
   if (!route) return undefined;
   const r = route.index;
-  const hit = deps.hikingRoutes.near(at, 2000).get(r);
+  const hit = deps.hikingRoutes.near(at, 2000, r).get(r);
   if (!hit) return [];
   // the stops along the stretch a Stage can reach: circles every 2.5 km along it, each wide
   // enough for the stops within STOP_ROUTE_M of its part of the route
@@ -938,12 +935,13 @@ export async function stagesOfRoute(
     samples.map((p) => deps.motis.stopsNear(p, Math.hypot(SAMPLE_M / 2, STOP_ROUTE_M), signal)),
   );
   const stops = new Map<string, Access>();
-  for (const s of found.flat())
-    for (const { r: other, access } of deps.hikingRoutes.accessesOf(s))
-      if (other === r && access.alongM >= lo && access.alongM <= hi) {
-        const known = stops.get(s.name);
-        if (!known || access.offM < known.offM) stops.set(s.name, access);
-      }
+  for (const stop of found.flat()) {
+    const near = deps.hikingRoutes.near(stop, STOP_ROUTE_M, r).get(r);
+    if (near && near.alongM >= lo && near.alongM <= hi) {
+      const known = stops.get(stop.name);
+      if (!known || near.offM < known.offM) stops.set(stop.name, accessAt(stop, near));
+    }
+  }
   const list = candidates(
     r,
     [...stops.values()],

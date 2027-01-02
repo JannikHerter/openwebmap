@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -129,7 +131,18 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (tooMany) {
+                    Text(
+                        stringResource(R.string.shareListTooMany, shared.size.toString(), MAX_SHARED_PLACES.toString()),
+                        Modifier.padding(bottom = 8.dp).testTag("shareListTooMany"),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (link.length > LONG_LINK) {
+                    Text(stringResource(R.string.shareListLong), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
                 Text(
                     stringResource(R.string.shareListHint) + if (shared.size < places.size) " " + stringResource(R.string.shareListNoHome) else "",
                     style = MaterialTheme.typography.bodyMedium,
@@ -139,17 +152,6 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
                         Checkbox(checked = withNotes, onCheckedChange = { withNotes = it }, modifier = Modifier.testTag("shareListNotes"))
                         Text(stringResource(R.string.shareListNotes))
                     }
-                }
-                if (tooMany) {
-                    Text(
-                        stringResource(R.string.shareListTooMany, shared.size.toString(), MAX_SHARED_PLACES.toString()),
-                        Modifier.padding(top = 8.dp).testTag("shareListTooMany"),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (link.length > LONG_LINK) {
-                    Text(stringResource(R.string.shareListLong), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         },

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The app's device tests on an emulator made for them, on CI (android-ui.yml) and here:
 #
-#   apps/android/scripts/emulator-test.sh phone|tablet [<Class>[#<method>]]
+#   apps/android/scripts/emulator-test.sh phone|phone-13|tablet [<Class>[#<method>]]
 #
 # The class is one of org.openwebmap.app's, for example CarMapSurfaceTest. The emulator is
 # created, started and thrown away by each run, and boots while Gradle builds the APKs (one of
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: emulator-test.sh phone|tablet [<Class>[#<method>]]" >&2
+  echo "usage: emulator-test.sh phone|phone-13|tablet [<Class>[#<method>]]" >&2
   exit 64
 }
 (($# == 1 || $# == 2)) || usage
@@ -21,6 +21,9 @@ device=$1
 case $device in
   # a small phone on an older Android, like OWM_Phone_API_30 (docs/android.md)
   phone) image='system-images;android-30;google_apis;x86_64' width=1080 height=2340 density=440 ;;
+  # The same phone on Android 13, for the rules that hold only between the other two: a trip's alarm
+  # crashed the app on Android 12 and 13, which wanted a permission for it, and not on 11 or 17 (#1104).
+  phone-13) image='system-images;android-33;google_apis;x86_64' width=1080 height=2340 density=440 ;;
   # A wide screen on the Android the app targets: the panel at the side. Android Studio's small
   # tablet (960 x 600 dp), not the Pixel Tablet: drawn in software, the time the tests take
   # grows with the pixels, and the Pixel Tablet has 1.8 times as many.
@@ -63,7 +66,7 @@ emulator() {
     # the licences are accepted on CI's runners and wherever the app has been built
     "$sdk/cmdline-tools/latest/bin/sdkmanager" "${packages[@]}" </dev/null
   fi
-  # The Pixel 5's buttons and sensors for both. The tablet has the same but for its screen, and
+  # The Pixel 5's buttons and sensors for all. The tablet has the same but for its screen, and
   # the SDK tools on CI's runners don't know it.
   "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n "$name" -k "$image" -d pixel_5 <<<no
   local config="$work/avd/$name.avd/config.ini" setting

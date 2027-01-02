@@ -1,6 +1,6 @@
 # The Android app's UI tests on emulators (apps/android/scripts/emulator-test.sh): a small phone
-# on Android 11 and a small tablet on the target Android. They answer the server from recorded
-# files, so no stack is needed (docs/android.md#tests).
+# on Android 11 and on Android 13, and a small tablet on the target Android. They answer the
+# server from recorded files, so no stack is needed (docs/android.md#tests).
 #
 # A workflow of its own so it runs only when the app changes: the phone's job takes about 6
 # minutes (3 of them tests), and nothing outside apps/android goes into the UI tests (the map
@@ -8,9 +8,9 @@
 # ci.yml.
 #
 # A pull request runs them once it has the `ready-to-merge` label, not on every push before that
-# (AGENTS.md#merging), and the phone only, main both: the account runs 20 jobs at once, and the
-# required checks wait in the same queue (docs/development.md#ci-runners). For both on a
-# branch: Actions → Android UI tests → Run workflow.
+# (AGENTS.md#merging), and the phone on Android 11 only, main all three: the account runs 20 jobs
+# at once, and the required checks wait in the same queue (docs/development.md#ci-runners). For all
+# on a branch: Actions → Android UI tests → Run workflow.
 name: Android UI tests
 
 on:
@@ -18,11 +18,13 @@ on:
     branches: [main]
     paths:
       - apps/android/**
+      - engine/**
       - .github/workflows/android-ui.yml
   pull_request:
     types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/android/**
+      - engine/**
       - .github/workflows/android-ui.yml
   workflow_dispatch:
     inputs:
@@ -62,7 +64,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(github.event_name == 'pull_request' && '["phone"]' || '["phone","tablet"]') }}
+        device: ${{ fromJSON(github.event_name == 'pull_request' && '["phone"]' || '["phone","phone-13","tablet"]') }}
     env:
       DEVICE: ${{ matrix.device }}
     steps:
@@ -88,6 +90,9 @@ jobs:
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB: android
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_INSTANCE: shared
           GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION: ui1-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/gradle.properties', 'apps/android/settings.gradle.kts', 'apps/android/build.gradle.kts') }}
+      - uses: ./.github/actions/engine
+        with:
+          for: android-device
       # Continues main's newest build (the android job of ci.yml saves it, see there), so that
       # Gradle is done about when the emulator has booted. Not on main: its build
       # doesn't continue an older one, so a mistake in that reuse that only a device shows comes

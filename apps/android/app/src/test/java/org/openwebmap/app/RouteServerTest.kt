@@ -1,9 +1,12 @@
 package org.openwebmap.app
 
 import android.os.Looper
+import androidx.lifecycle.viewModelScope
 import java.time.Duration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withContext
@@ -21,6 +24,7 @@ import org.openwebmap.app.core.geo.decodePolyline
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.fixtureJson
 import org.openwebmap.app.testing.ok
@@ -244,6 +248,73 @@ class RouteServerTest : ViewModelTestBase() {
         assertEquals(listOf("L387", "B312"), shown.route?.via)
         assertSame(chosen.shape, shown.route?.shape)
         assertSame(shown.route, shown.ev?.route)
+    }
+
+    @Test
+    fun `comparing the same choices traces each once until a refresh`() {
+        http.on(labels) {
+            if ("edge.surface" in it.body.orEmpty()) ok("""{"edges":[{"length":1,"surface":"paved"}]}""") else null
+        }
+        fun requests() = http.to(labels).count { "edge.surface" in it.body.orEmpty() }
+        fun chart(index: Int) = runBlocking {
+            vm.selectRoute(index)
+            val chosen = checkNotNull(vm.ui.value.route)
+            checkNotNull(vm.roadBreakdown(chosen, container.settings.serverUrl))
+        }
+        vm.openDirections(to = to)
+        for ((mode, file) in listOf(TravelMode.CAR to "koeln-duesseldorf-alternatives", TravelMode.WALK to "koeln-walk-de")) {
+            http.on(route) { ok(fixture("route/$file.json")) }
+            vm.setMode(mode)
+            idle()
+            val before = requests()
+            val first = chart(0)
+            val second = chart(1)
+            assertSame(first, chart(0))
+            assertSame(second, chart(1))
+            assertEquals(before + 2, requests())
+            vm.loadRoutes()
+            idle()
+            chart(0)
+            assertEquals(before + 3, requests())
+        }
+    }
+
+    @Test
+    fun `a shared trace stops with its last reader and a missing answer can be retried`() {
+        http.on(route) { ok(fixture("route/koeln-car.json")) }
+        vm.directionsTo(to)
+        idle()
+        val chosen = checkNotNull(vm.ui.value.route)
+        val server = container.settings.serverUrl
+        var requests = 0
+        var cancelled = false
+        http.on(labels) {
+            if ("edge.surface" !in it.body.orEmpty()) return@on null
+            when (++requests) {
+                1 -> try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+                2 -> HttpResponse(500, "")
+                else -> ok("""{"edges":[{"length":7.736}]}""")
+            }
+        }
+        val chart = vm.viewModelScope.launch { vm.roadBreakdown(chosen, server) }
+        val plan = vm.viewModelScope.launch { vm.roadBreakdown(chosen, server) }
+        idle()
+        chart.cancel()
+        idle()
+        assertEquals(1, requests)
+        assertTrue(!cancelled)
+        plan.cancel()
+        idle()
+        assertTrue(cancelled)
+        runBlocking {
+            assertNull(vm.roadBreakdown(chosen, server))
+            checkNotNull(vm.roadBreakdown(chosen, server))
+        }
+        assertEquals(3, requests)
     }
 
     @Test

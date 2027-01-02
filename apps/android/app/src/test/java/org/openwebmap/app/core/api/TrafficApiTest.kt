@@ -155,13 +155,13 @@ class TrafficApiTest {
 
     @Test
     fun `reads the facts the event card shows`() {
-        val e = feature("""{"id":"x","kind":"roadworks","title":"A3","averageSpeedKph":41.6,"maxSpeedKph":60,"advisory":true,"penalized":true,"notPlaced":true,"cause":"roadMaintenance"}""")!!
+        val e = feature("""{"id":"x","kind":"roadworks","title":"A3","averageSpeedKph":41.6,"maxSpeedKph":60,"advisory":true,"penalized":true,"notPlaced":true,"ferry":true,"cause":"roadMaintenance"}""")!!
         assertEquals(42, e.averageSpeedKph)
         assertEquals(60, e.maxSpeedKph)
-        assertTrue(e.advisory && e.penalized && e.notPlaced)
+        assertTrue(e.advisory && e.penalized && e.notPlaced && e.ferry)
         val bare = feature("""{"id":"x","kind":"roadworks"}""")!!
         assertNull(bare.averageSpeedKph)
-        assertFalse(bare.advisory || bare.penalized || bare.notPlaced)
+        assertFalse(bare.advisory || bare.penalized || bare.notPlaced || bare.ferry)
     }
 
     @Test
@@ -231,6 +231,18 @@ class TrafficApiTest {
         // The same report spans a stop at 7.05. Only the time spent driving counts.
         val across = listOf(shape[1], LngLat(7.05, 51.0), shape[0])
         assertEquals(listOf("return"), traffic.plannedOnRoute(across, legs).map { it.id })
+        // Where the closed road is known, its directions count on each drive, not the line's.
+        val (west, east) = listOf(LngLat(7.08, 51.0), LngLat(7.02, 51.0)).let { listOf(encodePolyline(it, 6), encodePolyline(it.reversed(), 6)) }
+        suspend fun closed(from: String, to: String, vararg roads: String): List<List<String>> {
+            val named = roads.joinToString { "\"" + it.replace("\\", "\\\\") + "\"" }
+            val times = """"startsAt":"2026-12-10T$from:00Z","endsAt":"2026-12-10T$to:00Z","closedRoads":[$named]"""
+            http.on("/api/traffic/v1/events/along") { ok("""{"features":[${report("x", "closure", times)}]}""") }
+            return traffic.plannedOnRoute(shape, legs).map { it.closedRoads }
+        }
+        assertEquals(listOf(listOf(east)), closed("09:10", "10:00", west, east))
+        assertEquals(listOf(listOf(west)), closed("11:10", "12:00", west, east))
+        assertEquals(listOf(listOf(east, west)), closed("09:10", "12:00", west, east))
+        assertEquals(emptyList<List<String>>(), closed("11:10", "12:00", east))
     }
 
     // east along 51° N, 70 m per 0.001°
@@ -272,6 +284,32 @@ class TrafficApiTest {
         assertFalse(eventOnRoute(lineAt(LngLat(7.005, 50.99), road[5], LngLat(7.005, 51.01)), road))
         assertFalse(eventOnRoute(lineAt(), road))
         assertFalse(eventOnRoute(lineAt(road[5], road[8]), listOf(road[0])))
+    }
+
+    @Test
+    fun `a closure goes by the directions of its road, whichever way the publisher drew the line`() {
+        // the web app's test
+        val line = listOf(road[5], road[15])
+        val driven = encodePolyline(line, 6)
+        val back = encodePolyline(line.reversed(), 6)
+        fun closed(line: List<LngLat>, vararg roads: String) = closedRoadsOn(
+            recordedAlongA44()[0].copy(geometry = EventGeometry.Line(line), closedRoads = roads.toList()),
+            LineIndex(road),
+        )
+        assertEquals(listOf(driven), closed(line, driven, back))
+        assertEquals(listOf(driven), closed(line.reversed(), driven, back))
+        // only the other direction is closed, or the road isn't known
+        assertNull(closed(line.reversed(), back))
+        assertNull(closed(line.reversed()))
+    }
+
+    @Test
+    fun `a drive that ends at the pier is not told that the ferry does not run`() {
+        // the web app's test
+        val ferry = listOf(road.last(), LngLat(7.03, 51.0))
+        val suspended = EventGeometry.Point(road.last())
+        assertFalse(eventOnRoute(suspended, road, ferry, ferry.reversed()))
+        assertTrue(eventOnRoute(suspended, road + ferry.last(), ferry, ferry.reversed()))
     }
 
     @Test

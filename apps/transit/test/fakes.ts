@@ -1,6 +1,14 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { distanceM, type LatLon } from "../src/geo.ts";
-import type { Departure, Motis, MotisPlan, MotisStop, PlanOffset, Turn } from "../src/motis.ts";
+import type {
+  Departure,
+  Motis,
+  MotisLeg,
+  MotisPlan,
+  MotisStop,
+  PlanOffset,
+  Turn,
+} from "../src/motis.ts";
 import { type CompactExpansion, ExpansionTree } from "../src/tree.ts";
 import { type Costing, Valhalla } from "../src/valhalla.ts";
 
@@ -247,5 +255,66 @@ export function offset(p: LatLon, northM: number, eastM: number): LatLon {
   return {
     lat: p.lat + northM / 110_574,
     lon: p.lon + eastM / (111_320 * Math.cos((p.lat * Math.PI) / 180)),
+  };
+}
+
+/** One public transport ride with a first and last mile, as returned by MOTIS. */
+export function singleRidePlan(
+  a: PlanOffset,
+  b: PlanOffset,
+  {
+    access,
+    ride,
+    dep,
+    arr,
+    duration,
+  }: { access: string; ride: string; dep: number; arr: number; duration: number },
+): MotisPlan {
+  const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
+  const leg = (
+    mode: string,
+    f: { name: string; stopId?: string },
+    t: { name: string; stopId?: string },
+    s: number,
+    e: number,
+  ): MotisLeg => ({
+    mode,
+    from: { ...f, lat: 0, lon: 0 },
+    to: { ...t, lat: 0, lon: 0 },
+    duration: (e - s) / 1000,
+    startTime: iso(s),
+    endTime: iso(e),
+    scheduledStartTime: iso(s),
+    scheduledEndTime: iso(e),
+    realTime: false,
+    legGeometry: { points: "", precision: 7, length: 0 },
+  });
+  return {
+    direct: [],
+    itineraries: [
+      {
+        duration,
+        startTime: iso(dep - a.duration * 1000),
+        endTime: iso(arr + b.duration * 1000),
+        transfers: 0,
+        legs: [
+          leg(
+            access,
+            { name: "START" },
+            { name: "A", stopId: a.stopId },
+            dep - a.duration * 1000,
+            dep,
+          ),
+          leg(ride, { name: "A", stopId: a.stopId }, { name: "B", stopId: b.stopId }, dep, arr),
+          leg(
+            "WALK",
+            { name: "B", stopId: b.stopId },
+            { name: "END" },
+            arr,
+            arr + b.duration * 1000,
+          ),
+        ],
+      },
+    ],
   };
 }

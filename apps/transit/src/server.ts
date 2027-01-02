@@ -15,7 +15,7 @@ import type { EndedStops } from "./ended.ts";
 import type { GbfsStore } from "./gbfs/store.ts";
 import { discoverHikes, type Heights, type HikingRoutes, stagesOfRoute } from "./hikes.ts";
 import { Line, MAX_FAR_SEARCHES, MAX_SEARCHES, type Owner, reachOf, turnsIn } from "./line.ts";
-import { MotisError, type MotisPlan } from "./motis.ts";
+import { MotisError, type MotisPlan, STRATEGY_S } from "./motis.ts";
 import { nameTrains } from "./names.ts";
 import { boardNotices, planNotices } from "./notices.ts";
 import { type PlanDeps, PlanError, parsePlace, plan } from "./plan.ts";
@@ -25,6 +25,8 @@ import { type RtRelay, readCopy } from "./realtime.ts";
 import type { SharingCredits, SharingPublisher } from "./sharing-credits.ts";
 import { creditVehicles, forOldApps, namesPublishers } from "./sharing-credits.ts";
 import { transitSources } from "./sources.ts";
+import { askForChances, type ChancesOf, type TripChances } from "./strategy/chances.ts";
+import { follow, parseFollowed } from "./strategy/follow.ts";
 import { servedTimetable } from "./timetables.ts";
 import { tourStarts } from "./tourstarts.ts";
 import { ValhallaError } from "./valhalla.ts";
@@ -91,6 +93,13 @@ function remoteOf(c: { env?: unknown }): string | undefined {
 
 /** A plan waits this long at most, then 503: the apps say so, and give up by themselves at 15 s. */
 const MAX_WAIT_MS = 10_000;
+/** Shared vehicles take their own look at Valhalla: such plans have a limit of their own. */
+const isSharing = (params: URLSearchParams) =>
+  ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
+    (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
+  );
+/** Characters of a trip to follow: one of ten rides has 2,500. */
+const MAX_FOLLOWED = 20_000;
 
 /** A Tour to a goal starts at most this far (hiking time) from it: 4 h up, 4 h down. */
 const MAX_TOUR_HALF_S = 4 * 3600;
@@ -130,6 +139,14 @@ export function createApp(deps: AppDeps): Hono {
     deps.maxFarSearches ?? MAX_FAR_SEARCHES,
   );
   const limits = deps.limits ?? defaultLimits();
+  // One at a time, and not in the line of the plans, which never wait for them: a search looks at
+  // everything that runs between two places, with up to some 350 MB
+  const chanceSearches = new Line(1, 1);
+  /** By the plan's `chancesId`: the apps ask as soon as the plan is there. */
+  const chances = new TtlCache<{ of: ChancesOf; trips?: Promise<TripChances[] | undefined> }>(
+    200,
+    5 * 60_000,
+  );
   // (some 20 MB each, and the import asks once a day)
   const fileLimit = deps.fileLimit ?? new RateLimiter(5, 1 / 60);
   const sharingCredits: SharingCredits = deps.sharingCredits ?? new Map();
@@ -160,10 +177,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get("/api/v6/plan", async (c) => {
     const params = new URL(c.req.url).searchParams;
     const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
-    const sharing = ["preTransitModes", "postTransitModes", "directModes"].some((p) =>
-      (params.get(p) ?? "").toUpperCase().includes("RENTAL"),
-    );
-    if (!limits.plans.take(client) || (sharing && !limits.sharing.take(client)))
+    if (!limits.plans.take(client) || (isSharing(params) && !limits.sharing.take(client)))
       return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
     const from = parsePlace(params.get("fromPlace"));
     const to = parsePlace(params.get("toPlace"));
@@ -175,7 +189,16 @@ export function createApp(deps: AppDeps): Hono {
       leave = await plans.enter(reach, until, signal);
       const turn = turnsIn(searches, reach, until);
       // (`deps` as it is now: main.ts replaces the car parks and airports when their files change)
-      const res = await plan({ ...deps, forOldApps: oldApps, turn }, params, signal);
+      const res = await plan(
+        {
+          ...deps,
+          forOldApps: oldApps,
+          turn,
+          chances: { set: (id, of) => chances.set(id, { of }) },
+        },
+        params,
+        signal,
+      );
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
@@ -200,6 +223,74 @@ export function createApp(deps: AppDeps): Hono {
       console.error(`${new Date().toISOString()} plan failed:`, e instanceof Error ? e.message : e);
       const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
       return c.json({ error: "plan failed" }, status);
+    } finally {
+      leave?.();
+    }
+  });
+
+  // When one gets there with each trip of a plan that was asked for with `chances=true`, by its
+  // `chancesId`, in the same order
+  app.get("/api/v6/chances", async (c) => {
+    if (!limits.plans.take(clientKey(c.req.header("x-client-ip"), remoteOf(c))))
+      return c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    const plan = chances.get(c.req.query("id") ?? "");
+    if (!plan) return c.json({ error: "unknown plan" }, 404);
+    const { of } = plan;
+    // (one search a plan, however often it is asked for, also when who asked first has gone)
+    plan.trips ??= askForChances(of, Date.now(), (query, question) => {
+      const signal = AbortSignal.timeout(MAX_WAIT_MS);
+      // (one that starts still has the time MOTIS may take)
+      const turn = turnsIn(chanceSearches, "near", Date.now() + MAX_WAIT_MS - STRATEGY_S * 1000);
+      return deps.motis.strategy(query, question, of.fromOffsets, of.toOffsets, signal, turn);
+    });
+    try {
+      const trips = await plan.trips;
+      return trips ? c.json({ trips }) : c.json({ error: "no chances" }, 501);
+    } catch (e) {
+      delete plan.trips;
+      if (e instanceof PlanError || (e as Error).name === "TimeoutError")
+        return c.json({ error: "busy" }, 503);
+      // (such a question, with stops on the way for example, it doesn't take)
+      if (e instanceof MotisError && e.status < 500) return c.json({ error: "no chances" }, 501);
+      console.error(`${new Date().toISOString()} chances failed:`, e);
+      return c.json({ error: "chances failed" }, 502);
+    }
+  });
+
+  // How a trip does that somebody is on, and what else they can do from where they are. In a body:
+  // the trip is nobody's business but theirs, and a query would be in logs
+  app.post("/api/v6/follow", async (c) => {
+    const client = clientKey(c.req.header("x-client-ip"), remoteOf(c));
+    const tooMany = () =>
+      c.json({ error: "too many requests, try later" }, 429, { "retry-after": "10" });
+    if (!limits.plans.take(client)) return tooMany();
+    const text = await c.req.text();
+    const trip = text.length <= MAX_FOLLOWED ? parseFollowed(text) : undefined;
+    if (!trip) return c.json({ error: "bad trip" }, 400);
+    if (isSharing(trip.query) && !limits.sharing.take(client)) return tooMany();
+    const until = Date.now() + MAX_WAIT_MS;
+    const { signal } = c.req.raw;
+    let leave: (() => void) | undefined;
+    try {
+      const reach = reachOf(trip.from, trip.to);
+      leave = await plans.enter(reach, until, signal);
+      const turn = turnsIn(searches, reach, until);
+      const keep = { set: (id: string, of: ChancesOf) => chances.set(id, { of }) };
+      const res = await follow({ ...deps, turn, chances: keep }, trip, signal);
+      if (res.plan) {
+        for (const { legs } of res.plan.itineraries) nameTrains(legs);
+        planNotices(res.plan.itineraries);
+      }
+      return c.json({ ...res, credits: TRANSIT_CREDITS });
+    } catch (e) {
+      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
+      if (signal.aborted) return c.body(null, 499 as 400);
+      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
+      console.error(
+        `${new Date().toISOString()} follow failed:`,
+        e instanceof Error ? e.message : e,
+      );
+      return c.json({ error: "follow failed" }, 502);
     } finally {
       leave?.();
     }

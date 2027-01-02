@@ -5,6 +5,24 @@ import { click, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 const LUXEMBOURG: [number, number] = [6.131898, 49.6116];
 const REVERSE = "/api/search/reverse";
 
+test("after a blocked location request, explain how to allow it and wait for another tap", async () => {
+  const { device } = await openApp("/", { position: "denied" });
+  const locate = screen.getByRole("button", { name: "Show my location" });
+  expect(device.watching()).toBe(0);
+  await click(locate);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Allow location access for this site in your browser");
+  await click(screen.getByRole("button", { name: "Close" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await click(locate);
+  await screen.findByRole("alert");
+  await device.move(LUXEMBOURG);
+  expect(device.watching()).toBe(0);
+  await click(locate);
+  await screen.findByRole("button", { name: "Your location" });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 /** The dialog behind the blue dot, after the position got vaguer than the one tapped. */
 async function tapDot(mobile: boolean) {
   const app = await openApp("/#map=15/49.6116/6.1319", {

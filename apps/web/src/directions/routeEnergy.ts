@@ -40,7 +40,7 @@ export function routeEnergy(
       !r.timeRestricted &&
       !r.passesClosure &&
       r.plannedAvoided !== "impossible" &&
-      !r.plannedIncomplete &&
+      !r.plannedLookupFailed &&
       !(options.avoidPlanned && r.departAt !== undefined) &&
       (!electric || rangeCovers((estimates[index] ?? 0) * high, battery))
     );

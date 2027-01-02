@@ -106,7 +106,11 @@ internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         floor.level?.let { level ->
-                            TextButton(onClick = { vm.showIndoorFloor(level, floor.places) }, Modifier.testTag("floorPlan")) {
+                            TextButton(onClick = {
+                                focus.clearFocus()
+                                vm.setCollapsed(true)
+                                vm.showIndoorFloor(level, floor.places)
+                            }, Modifier.testTag("floorPlan")) {
                                 Text(stringResource(R.string.floorPlan))
                             }
                         }
@@ -168,7 +172,7 @@ private fun InsideRow(vm: AppViewModel, p: Place, onClick: () -> Unit) {
         onClick = onClick,
         testTag = "insidePlace",
         extra = {
-            p.tags["opening_hours"]?.let { openState(vm, it, zoneAt(p.lngLat)) }?.let { (open, text) ->
+            openState(vm, vm.openingHours(p), zoneAt(p.lngLat))?.let { (open, text) ->
                 Text(
                     text,
                     color = goodOrBad(open),

@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { fetchLiveRoute, type RouteOptions, type StreetMode } from "../directions/valhalla.ts";
+import {
+  fetchJunctionRoute,
+  type RouteOptions,
+  RoutingError,
+  type StreetMode,
+} from "../directions/valhalla.ts";
 import { type GpxTrack, MAX_TRACK_FILE_BYTES, MAX_TRACK_M, parseTracks } from "../importer/gpx.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatDuration } from "../lib/format.ts";
-import { type LngLat, lineLength } from "../lib/geo.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
-import { activeTrack, isLoop, tripKey, useAppState, useDispatch } from "../state.tsx";
+import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import {
   type JunctionNetwork,
@@ -17,7 +22,7 @@ import {
   planJunctions,
 } from "./junctions.ts";
 import { findMeetingPlaces, type MeetingPlace } from "./meeting.ts";
-import { roundTripPoints } from "./roundTrip.ts";
+import { isLoop, roundTripPoints } from "./roundTrip.ts";
 import { pin, TrackDialog, useFollowTrack } from "./TrackDialog.tsx";
 
 const LOOP_KM: Record<StreetMode, number[]> = {
@@ -27,11 +32,19 @@ const LOOP_KM: Record<StreetMode, number[]> = {
 };
 function RoundTrip({ mode }: { mode: StreetMode }) {
   const { formatDistance } = useDistances();
-  const { waypoints } = useAppState();
+  const { waypoints, routes, selectedRoute, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const choices = LOOP_KM[mode];
   const [km, setKm] = useState(choices[1] ?? 10);
-  const bearing = useRef(45);
+  const [planned, setPlanned] = useState<{ bearing: number; km: number; drive?: Place[] }>();
+  const route = routeStatus === "ready" ? routes[selectedRoute] : undefined;
+  // Only compare the generated drive. Edits replace the waypoint array.
+  const longDrive =
+    mode === "auto" &&
+    planned?.drive === waypoints &&
+    planned.km === km &&
+    route &&
+    route.lengthM >= 1.5 * km * 1000;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a sensible length for the new mode
   useEffect(() => setKm(choices[1] ?? 10), [mode]);
   const start = waypoints[0];
@@ -40,12 +53,11 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
 
   const plan = () => {
     if (!start) return;
-    bearing.current = (bearing.current + 137) % 360; // a new direction on every click
-    const stops = roundTripPoints(start.lngLat, km * 1000, bearing.current, mode);
-    dispatch({
-      type: "setWaypoints",
-      waypoints: [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start],
-    });
+    const bearing = ((planned?.bearing ?? 45) + 137) % 360; // a new direction on every click
+    const stops = roundTripPoints(start.lngLat, km * 1000, bearing, mode);
+    const points = [start, ...stops.map((p) => pin(p, t("roundTripPoint"))), start];
+    setPlanned({ bearing, km, drive: mode === "auto" ? points : undefined });
+    dispatch({ type: "setWaypoints", waypoints: points });
   };
 
   return (
@@ -68,6 +80,11 @@ function RoundTrip({ mode }: { mode: StreetMode }) {
           <span>{loop ? t("roundTripAnother") : t("roundTripPlan")}</span>
         </button>
       </div>
+      {longDrive ? (
+        <p className="hint" role="status">
+          {t("roundTripLong", { distance: formatDistance(route.lengthM) })}
+        </p>
+      ) : null}
       {!start ? <p className="hint">{t("roundTripNeedsStart")}</p> : null}
       {start && replaces ? <p className="hint">{t("roundTripReplaces")}</p> : null}
     </div>
@@ -270,13 +287,9 @@ function FollowTrack() {
   );
 }
 
-/** Valhalla's service_limits allow 10 locations per bike or walking route. */
-const LOCATIONS_PER_REQUEST = 10;
-
 /**
  * A bike or walking trip by junction numbers (fietsknooppunten, wandelknooppunten,
- * Knotenpunkte): routed junction to junction and then followed like a GPX track, so it can
- * have more junctions than a trip has stops.
+ * Knotenpunkte). Only the ends are stops, so there can be up to 40 junctions.
  */
 function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOptions }) {
   const { formatDistance } = useDistances();
@@ -304,6 +317,7 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
     const stale = () => run.current !== mine;
     setError(undefined);
     const numbers = parseJunctionNumbers(text);
+    if (!numbers) return setError(t("junctionsInvalid"));
     if (numbers.length < 2) return setError(t("junctionsTooFew"));
     if (numbers.length > MAX_JUNCTIONS) return setError(t("junctionsTooMany"));
     const center = map?.getCenter();
@@ -321,29 +335,28 @@ function JunctionRoute({ mode, options }: { mode: StreetMode; options: RouteOpti
             ? t("junctionNotNear", { n: found.missing, after: found.after })
             : t("junctionNotFound", { n: found.missing }),
         );
-      // junction to junction, at most 10 per request (each request starts where one ended)
-      const parts: LngLat[][] = [];
-      for (let i = 0; i < found.points.length - 1; i += LOCATIONS_PER_REQUEST - 1)
-        parts.push(found.points.slice(i, i + LOCATIONS_PER_REQUEST));
-      const routes = await Promise.all(parts.map((pts) => fetchLiveRoute(pts, mode, options)));
+      const track = found.points;
+      const junctionRoute = await fetchJunctionRoute(track, mode, options);
       if (stale()) return;
-      const track = routes.flatMap((r, i) => (i === 0 ? r.shape : r.shape.slice(1)));
-      if (lineLength(track) > MAX_TRACK_M)
-        return setError(t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) }));
-      // the track's own ends (on the road): the trip follows the track only between them
       const first = track[0] as LngLat;
       const last = track[track.length - 1] as LngLat;
       dispatch({
         type: "setTrack",
         basedOn,
         track,
+        junctionRoute,
         waypoints: [
           pin(first, t("junctionN", { n: numbers[0] ?? "" })),
           pin(last, t("junctionN", { n: numbers[numbers.length - 1] ?? "" })),
         ],
       });
-    } catch {
-      if (!stale()) setError(t("junctionsFailed"));
+    } catch (err) {
+      if (!stale())
+        setError(
+          err instanceof RoutingError && err.tooFar
+            ? t("trackTooLong", { distance: formatDistance(MAX_TRACK_M) })
+            : t("junctionsFailed"),
+        );
     } finally {
       if (!stale()) setBusy(false);
     }

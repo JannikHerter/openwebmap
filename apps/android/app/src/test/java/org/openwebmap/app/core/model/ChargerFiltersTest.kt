@@ -47,6 +47,21 @@ class ChargerFiltersTest {
     fun `combines plug and fast charging`() {
         assertTrue(matchesCharger(dc, on(ChargerFilter.CCS, ChargerFilter.FAST)))
         assertFalse(matchesCharger(ac, on(ChargerFilter.TYPE2, ChargerFilter.FAST)))
+        val mixed = ac + dc + ("socket:type2_combo:output" to "50 kW")
+        assertFalse(matchesCharger(mixed, on(ChargerFilter.TYPE2, ChargerFilter.FAST)))
+        assertTrue(matchesCharger(mixed, on(ChargerFilter.TYPE2, ChargerFilter.CCS, ChargerFilter.FAST)))
+        assertTrue(matchesCharger(mixed, on(ChargerFilter.FAST)))
+    }
+
+    @Test
+    fun `uses the station rating or DC fallback only for sockets without an output`() {
+        val both = mapOf("socket:type2" to "1", "socket:chademo" to "1")
+        val type2 = on(ChargerFilter.TYPE2, ChargerFilter.FAST)
+        assertFalse(matchesCharger(both, type2))
+        assertTrue(matchesCharger(both, on(ChargerFilter.CHADEMO, ChargerFilter.FAST)))
+        val rated = mapOf("socket:type2_cable" to "1", "charging_station:output" to "50 kW")
+        assertTrue(matchesCharger(rated, type2))
+        assertFalse(matchesCharger(rated + ("socket:type2_cable:output" to "22 kW"), type2))
     }
 
     @Test

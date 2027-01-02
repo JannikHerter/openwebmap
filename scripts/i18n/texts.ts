@@ -10,6 +10,7 @@ import {
   FOLLOWING_LANGUAGES,
   fitsEnglish,
   isFollowing,
+  isLabel,
   type LanguageId,
 } from "../../apps/web/src/lib/languages.ts";
 import { ATTRIBUTES } from "../../apps/web/src/place/attributes.ts";
@@ -142,8 +143,6 @@ export function labelTable(lang: "en" | "de" | "fr"): Texts {
   return out;
 }
 
-const isLabel = (key: string) => /^(?:kind|cuisine|attribute|missingKind)\./.test(key);
-
 /**
  * English in every language that may miss texts: the addresses of the legal pages, which nobody
  * has translated, and the lists of data sources, whose credits must be complete at any time.
@@ -159,15 +158,18 @@ export const requiredTexts = (root: string, lang: "en" | "de" | "fr"): AllTexts 
   ),
 });
 
-/** What a following language has now. */
-export function translatedTexts(root: string, lang: string): AllTexts {
+function translatedWeb(root: string, lang: string) {
   const path = join(root, LOCALES, `${lang}.json`);
   const web = existsSync(path) ? Object.entries(json(path)) : [];
   return {
     web: Object.fromEntries(web.filter(([key]) => !isLabel(key))),
     labels: Object.fromEntries(web.filter(([key]) => isLabel(key))),
-    android: androidTexts(root, lang),
   };
+}
+
+/** What a following language has now. */
+export function translatedTexts(root: string, lang: string): AllTexts {
+  return { ...translatedWeb(root, lang), android: androidTexts(root, lang) };
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 8);
@@ -182,9 +184,8 @@ export function sources(root: string, lang: string): AllTexts {
 }
 
 /** English's keys as a language needs them: with its own plural forms, from the `other` text. */
-export function neededTexts(english: Texts, lang: string): Texts {
+export function neededTexts(english: Texts, forms: string[]): Texts {
   const out: Texts = {};
-  const forms = pluralForms(lang);
   for (const [key, text] of Object.entries(english)) {
     const [, base, mark, form] = PLURAL.exec(key) ?? [];
     const other = `${base}${mark}other`;
@@ -223,9 +224,8 @@ export function report(
   english: Texts,
   texts: Texts,
   source: Texts,
-  lang: string,
+  needed: Texts,
 ): Report {
-  const needed = neededTexts(english, lang);
   const own = Object.keys(texts);
   const gone = own.filter((key) => englishOf(needed, key) === undefined);
   const broken = own.filter(
@@ -306,7 +306,7 @@ function webKeyFor(shared: Map<string, string>, key: string, forms: string[]): s
 
 /** A web translation as Android's: `{name}` becomes what stands in its place in English. */
 export function toAndroid(webEnglish: string, androidEnglish: string, text: string): string {
-  const names = webEnglish.match(WEB_PLACEHOLDER) ?? [];
+  const names: string[] = webEnglish.match(WEB_PLACEHOLDER) ?? [];
   const theirs = androidEnglish.match(ANDROID_PLACEHOLDER) ?? [];
   return xmlText(theirs.length ? text.replaceAll("%", "%%") : text).replace(
     WEB_PLACEHOLDER,
@@ -316,10 +316,10 @@ export function toAndroid(webEnglish: string, androidEnglish: string, text: stri
 
 // --- writing -----------------------------------------------------------------------------
 
-function kotlinLabels(root: string): string {
+function kotlinLabels(labelsFor: (lang: LanguageId) => Texts): string {
   const quote = (s: string) => `"${s.replace(/[\\"$]/g, "\\$&")}"`;
   const tables = FOLLOWING_LANGUAGES.map(({ id }) => {
-    const labels = Object.entries(translatedTexts(root, id).labels);
+    const labels = Object.entries(labelsFor(id));
     return `private val ${id.toUpperCase()} by lazy {
     mapOf(
 ${labels.map(([key, text]) => `        ${quote(key)} to ${quote(text)},`).join("\n")}
@@ -355,22 +355,50 @@ const inOrder = (needed: Texts, texts: Texts): Texts => {
   return out;
 };
 
-/**
- * Adds these translations to a language, drops the ones that no longer fit English, fills the
- * Android app's gaps with the web app's translation of the same text, and writes all files.
- * Returns the new translations that don't fit: they are left out.
- */
-export function applyTexts(root: string, lang: LanguageId, added: Partial<AllTexts>): string[] {
+/** Keeps translations that fit English, fills Android gaps from the web and returns refused additions. */
+export function applyTexts(
+  root: string,
+  updates: readonly { id: LanguageId; added?: Partial<AllTexts> }[],
+): string[] {
   const english = requiredTexts(root, "en");
   const shared = sharedTexts(english, requiredTexts(root, "de"));
+  const template = readAndroid(root, "en");
+  // Read each input before writing anything. A malformed language file must not leave the
+  // other languages half updated.
+  const prepared = updates.map(({ id, added = {} }) =>
+    prepareLanguage(root, id, added, english, shared),
+  );
+  const labels = new Map(prepared.map(({ lang, result }) => [lang, result.labels]));
+  const kotlin = kotlinLabels((id) => labels.get(id) ?? translatedWeb(root, id).labels);
+  const lines = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  for (const { lang, result, from } of prepared) {
+    save(join(root, LOCALES, `${lang}.json`), lines({ ...result.web, ...result.labels }));
+    save(
+      join(root, TRANSLATIONS, `values-${lang}/strings.xml`),
+      writeStrings(template, result.android, lang),
+    );
+    save(sourceFile(root, lang), lines(from));
+  }
+  save(join(root, KOTLIN), kotlin);
+  return prepared.flatMap(({ refused }) => refused);
+}
+
+function prepareLanguage(
+  root: string,
+  lang: LanguageId,
+  added: Partial<AllTexts>,
+  english: AllTexts,
+  shared: Map<string, string>,
+) {
   const now = translatedTexts(root, lang);
   const before = sources(root, lang);
   const refused: string[] = [];
   const result = { web: {}, labels: {}, android: {} } as AllTexts;
   const from = { web: {}, labels: {}, android: {} } as AllTexts;
-  const neededWeb = neededTexts(english.web, lang);
+  const forms = pluralForms(lang);
+  const neededWeb = neededTexts(english.web, forms);
   for (const part of PARTS) {
-    const regular = neededTexts(english[part], lang);
+    const regular = part === "web" ? neededWeb : neededTexts(english[part], forms);
     const needed = { ...regular };
     // forms the language has beyond those for whole numbers up to 1000 ("4,5 hvězdičky")
     for (const key of Object.keys({ ...now[part], ...added[part] })) {
@@ -397,7 +425,7 @@ export function applyTexts(root: string, lang: LanguageId, added: Partial<AllTex
     }
     if (part === "android")
       for (const key of Object.keys(needed)) {
-        const webKey = webKeyFor(shared, key, pluralForms(lang));
+        const webKey = webKeyFor(shared, key, forms);
         const web = webKey && result.web[webKey];
         const webEnglish = webKey && englishOf(neededWeb, webKey);
         if (!web || !webEnglish || from.web[webKey] !== hash(webEnglish) || current(key)) continue;
@@ -407,15 +435,5 @@ export function applyTexts(root: string, lang: LanguageId, added: Partial<AllTex
     result[part] = inOrder(needed, texts);
     from[part] = inOrder(needed, source);
   }
-  const lines = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-  save(join(root, LOCALES, `${lang}.json`), lines({ ...result.web, ...result.labels }));
-  save(
-    join(root, TRANSLATIONS, `values-${lang}/strings.xml`),
-    writeStrings(readAndroid(root, "en"), result.android, lang),
-  );
-  save(sourceFile(root, lang), lines(from));
-  writeKotlin(root);
-  return refused;
+  return { lang, result, from, refused };
 }
-
-export const writeKotlin = (root: string) => save(join(root, KOTLIN), kotlinLabels(root));

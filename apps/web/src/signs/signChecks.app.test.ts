@@ -15,10 +15,12 @@ import {
   openApp,
   type Routes,
   screen,
+  tick,
   waitFor,
   within,
 } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
+import { straightRoutes } from "../test/router.ts";
 
 const LIST = "/tiles/speed-signs.json";
 const PHOTO = {
@@ -104,8 +106,15 @@ const seePhoto = async () => {
   });
   return photo;
 };
+/** Yes, after a look below the sign. */
+const yes = async () => {
+  await click(screen.getByRole("radio", { name: "Nothing" }));
+  await click(button("Yes"));
+};
 const disabled = (name: string) => (button(name) as HTMLButtonElement).disabled;
 const card = () => screen.getByRole("region", { name: "Speed limits to check" });
+/** The card's: the notice about live traffic has such a button too, a moment later. */
+const tryAgain = () => click(within(card()).getByRole("button", { name: "Try again" }));
 
 test("the layer is offered only where the server has the list", async () => {
   const without = await openApp(HERE, {
@@ -119,6 +128,47 @@ test("the layer is offered only where the server has the list", async () => {
   await click(button("Map layers"));
   await click(await screen.findByRole("button", { name: "Speed limits to check" }));
   await waitFor(() => expect(drawn(app)).toEqual(["30 open", "70 open", "70 confirmed"]));
+});
+
+test("turning the phone keeps the sign in view over Directions until the map is moved", async () => {
+  const { map } = await openApp("/?dir=6.1,50.7;6.4,50.7&names=A|B&mode=auto", {
+    routes: { ...straightRoutes(), ...routes([next]) },
+    stored: { "map-layers": { speedSigns: true } },
+    now: "2026-03-10T12:00:00Z",
+  });
+  await waitFor(() => expect(map.moves.some((m) => m.kind === "fitBounds")).toBe(true));
+  await tick(1000);
+  const [feature] = map.data("owm-signs");
+  await act(async () => {
+    map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
+    map.pointer("click", next.lngLat);
+  });
+  const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: object): void } };
+  const resize = async (width: number, height: number, cardHeight: number) => {
+    await act(async () => happyDOM.setViewport({ width, height }));
+    await act(async () => {
+      map.resize();
+      // The folded sheet's height reaches the card after MapLibre's resize.
+      card().getBoundingClientRect = () => new DOMRect(8, 126, width - 16, cardHeight);
+    });
+    await tick(1000); // let Directions refit the route if it will
+    return map.moves.at(-1)?.options;
+  };
+  const sideways = await resize(844, 390, 180);
+  expect(sideways).toMatchObject({ center: next.lngLat, duration: 0 });
+  const upright = await resize(390, 844, 526);
+  expect(document.querySelector(".directions-panel.collapsed")).not.toBeNull();
+  expect(upright).toMatchObject({ center: next.lngLat, duration: 0 });
+  const { top, bottom } = map.getPadding();
+  const y = (844 + top - bottom) / 2 + upright.offset[1];
+  expect(y).toBeGreaterThan(card().getBoundingClientRect().bottom);
+  expect(y).toBeLessThan(844);
+  await act(async () => {
+    map.resize();
+    map.easeTo({ center: near.lngLat });
+  });
+  await resize(844, 390, 180);
+  expect(map.getCenter().toArray()).toEqual(near.lngLat);
 });
 
 test("one question after the other, from the nearest; the answers stay here", async () => {
@@ -135,7 +185,7 @@ test("one question after the other, from the nearest; the answers stay here", as
   // the road it is about, as an arrow
   expect(app.map.data("owm-sign-road")).toHaveLength(1);
   const before = app.requests.length;
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toEqual(["Hauptstraße: right (photo)"]);
   // one person's yes: no more a question for them, but not "confirmed"
   await waitFor(() => expect(drawn(app)).toEqual(["30 said", "70 open", "70 confirmed"]));
@@ -163,15 +213,43 @@ test("Yes and No wait for the photo, or for somebody who knows the place", async
   await screen.findByRole("img", { name: "The sign in the street photo" });
   expect([disabled("Yes"), disabled("No"), disabled("Can’t tell")]).toEqual([true, true, false]);
   await seePhoto();
-  expect([disabled("Yes"), disabled("No")]).toEqual([false, false]);
+  expect([disabled("Yes"), disabled("No")]).toEqual([true, false]);
   expect(screen.queryByRole("checkbox", { name: /I know this place/ })).toBeNull();
-  await click(button("Yes"));
+  await yes();
   // no photo here: only what the person knows. The next question asks again
   expect(card().textContent).toContain("Kerkstraat");
   expect(disabled("Yes")).toBe(true);
   await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toEqual(["Hauptstraße: right (photo)", "Kerkstraat: right (place)"]);
+});
+
+test("Yes needs a look below the sign, and a panel with hours rules it out", async () => {
+  await open([near, { ...near, id: "30@50.70100,6.10000/20", way: 5, lngLat: [6.1, 50.701] }]);
+  await click(await screen.findByRole("button", { name: "Start" }));
+  const choose = (name: RegExp) => click(screen.getByRole("radio", { name }));
+  expect(screen.getByRole("group", { name: "What hangs below the sign?" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+  await seePhoto();
+  expect(disabled("Yes")).toBe(true);
+  await choose(/Hours/);
+  expect([disabled("Yes"), disabled("No")]).toEqual([true, false]);
+  expect(card().textContent).toContain("the answer is no");
+  await choose(/Something else/);
+  expect(disabled("Yes")).toBe(false);
+  await choose(/Hours/);
+  await click(button("No"));
+  // the next sign is a question of its own
+  await seePhoto();
+  expect(disabled("Yes")).toBe(true);
+  await choose(/Something else/);
+  await click(button("Yes"));
+  expect(stored()?.answers.map((a) => [a.answer, a.below])).toEqual([
+    ["wrong", "limits"],
+    ["right", "other"],
+  ]);
 });
 
 test("answers stay with their sign when a later list has another one on the road", async () => {
@@ -194,7 +272,7 @@ test("answers the browser has no room for aren't lost: a warning, and all of the
   await click(await screen.findByRole("button", { name: "Start" }));
   for (const n of [2, 3]) {
     await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-    await click(button("Yes"));
+    await yes();
     expect(screen.getByRole("alert").textContent).toContain("no room for your answers");
     expect(button(`Save answers (${n})`)).not.toBeNull();
   }
@@ -262,10 +340,10 @@ test("one answer stays with one of two signs that look alike", async () => {
   const app = await open([near, beside]);
   await click(await screen.findByRole("button", { name: "Start" }));
   await seePhoto();
-  await click(button("Yes"));
+  await yes();
   expect(drawn(app)).toEqual(["30 said", "30 open"]);
   await seePhoto();
-  await click(button("Yes"));
+  await yes();
   expect(answers()).toHaveLength(2);
   expect(drawn(app)).toEqual(["30 said", "30 said"]);
 });
@@ -347,7 +425,7 @@ test("a photo that doesn't load says so, and is asked for again", async () => {
   await click(await screen.findByRole("button", { name: "Start" }));
   await screen.findByText("The photo can’t be loaded.");
   up = true;
-  await click(button("Try again"));
+  await tryAgain();
   await screen.findByRole("img", { name: "The sign in the street photo" });
 });
 
@@ -368,7 +446,7 @@ test("taking back the only answer can be saved too: it replaces an older file", 
   await click(await screen.findByRole("button", { name: "Start" }));
   expect(screen.queryByRole("button", { name: /Save answers/ })).toBeNull();
   await click(screen.getByRole("checkbox", { name: /I know this place/ }));
-  await click(button("Yes"));
+  await yes();
   await click(button("Undo"));
   await click(button("Save answers (0)"));
   const file = JSON.parse((await files[0]?.blob.text()) ?? "");
@@ -386,7 +464,7 @@ test("a list that can't be loaded says so, and is asked for again", async () => 
   });
   await screen.findByText("The list of signs can’t be loaded right now.");
   up = true;
-  await click(button("Try again"));
+  await tryAgain();
   await screen.findByRole("button", { name: "Start" });
   // the list's licence, and whom it is from
   expect(card().textContent).toContain("Test source (CC BY 4.0)");

@@ -204,6 +204,59 @@ test("names the town in view with its weather, warnings and traffic", async () =
   expect(within(reports()).getAllByRole("button")).toHaveLength(2);
 });
 
+test("tapping overlapping traffic icons opens the report picked from the list", async () => {
+  const top: TrafficSummaryResponse["top"] = [79, 83].map((number, i) => ({
+    id: `gipod:${number}`,
+    source: "gipod",
+    kind: "closure",
+    title: `Essex Scottishlaan ${number}`,
+    blocking: true,
+    description: [],
+    point: [2.76465 + i * 0.00032, 51.161],
+  }));
+  const features = top.map(({ point, ...report }) => ({
+    layer: { id: "owm-events-icon" },
+    geometry: { type: "Point", coordinates: point },
+    properties: { ...report, active: true, updatedAt: inHours(0) },
+  }));
+  const app = await open(at([2.124, 50.9146], 9), {
+    [SUMMARY]: summary({ jams: 0, top }),
+    ...Object.fromEntries(
+      features.map((f) => [`/api/traffic/v1/events/${encodeURIComponent(f.properties.id)}`, f]),
+    ),
+  });
+  await shows(app, ".area-traffic", "2 closures");
+  await click(app.$(".area-traffic"));
+  await shows(app, ".area-reports", "Essex Scottishlaan 79");
+  const row = screen.getByRole("button", { name: "Essex Scottishlaan 79" });
+  await click(row);
+  await tick(800);
+  await focused(() => row);
+  // Both icons are under the pointer, with number 83 on top.
+  app.map.features = features.toReversed();
+  // A numbered shortcut explicitly chooses the announced report, even after a list pick.
+  const canvas = app.map.getCanvas();
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, app.map.width, app.map.height);
+  await act(async () => canvas.focus());
+  await tick(400);
+  expect(screen.getByTestId("map-announcement").textContent).toContain("1: Essex Scottishlaan 83");
+  await press("1");
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 83");
+  await press("Escape");
+
+  // Closing the list to see more of the map still leaves the marker selected.
+  await click(row);
+  await click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(app.$(".area-reports")).toBeNull());
+  const tap = () => act(async () => app.map.pointer("click", [2.76465, 51.161]));
+  await tap();
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 79");
+  // Once the user pans, the usual topmost icon wins again.
+  await moveTo(app, [2.765, 51.161], 14);
+  await tap();
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 83");
+});
+
 test("says how busy it is only from the speeds of the place's own country", async () => {
   const measured = { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 };
   const quiet = { jams: 0, closures: 0, top: [], flow: measured };
@@ -217,6 +270,21 @@ test("says how busy it is only from the speeds of the place's own country", asyn
     await shows(app, ".area-traffic", headline);
     expect(text(app, ".area-traffic")).toContain(detail);
   }
+});
+
+test("the area card and report list distinguish unavailable reports from a quiet view", async () => {
+  const quiet = summary({ jams: 0, closures: 0, roadworks: 0, top: [] });
+  let available = false;
+  const app = await open(at([-21.94, 64.14]), {
+    [REVERSE]: address({ city: "Reykjavík", countrycode: "IS" }),
+    [SUMMARY]: () => (available ? quiet : { ...quiet, reportsUnavailableFor: "is" }),
+  });
+  await shows(app, ".area-traffic .result-name", "Traffic reports unavailable");
+  await click(app.$(".area-traffic"));
+  await shows(app, ".area-reports", "Traffic reports unavailable for Iceland.");
+  available = true;
+  await tick(120_000);
+  await shows(app, ".area-reports", "No jams, accidents or closures reported in view.");
 });
 
 test("asks once per area: panning within a town reuses the name", async () => {

@@ -6,17 +6,13 @@
 #                                                 healthcare places the basemap leaves out and the
 #                                                 Overture places OSM lacks (cut from
 #                                                 data/tiles/pois.pmtiles, build-overlays.sh)
-#   data/tiles/offline/<id>.<build>.routing.tar   Valhalla's routing tiles of the region
-#   data/tiles/offline/<id>.<build>.routing.tar.gz  the same packed (gzip members, ~42 %): what
+#   data/tiles/offline/<id>.<build>.routing.tar.gz  Valhalla routing tiles (gzip members, ~42 %) that
 #                                                 the app downloads and unpacks
 #   data/tiles/offline/<id>.<build>.search.sqlite its search index (cut from data/geocoder/index
 #                                                 by `geocoder offline`, with Wikipedia's short
 #                                                 texts of its places; ADR 0014)
 #   data/tiles/offline/<id>.<build>.json          what the build was cut with (name, box)
 #   data/tiles/offline/regions.json               the list the app shows, with sizes and builds
-#
-# (Both routing files: apps up to 0.3 download the .routing.tar, newer ones the
-# .routing.tar.gz, docs/android.md#offline.)
 #
 # The maps and the routing files are recipes, not copies (ADR 0018, scripts/data/offline-virtual.py):
 # `<file>.virtual` says which bytes of the main archives make the file, and the gateway has the
@@ -25,7 +21,7 @@
 # to the maps, and the routing tiles, packed once per graph. After the monthly update renamed new
 # archives into place, they stay for the builds still listed, until this script lists new builds
 # and removes them. OFFLINE_FILES=1 writes the files
-# themselves instead, as before (a gateway without the places service; 2.3x the routing graph).
+# themselves instead, as before (a gateway without the places service).
 #
 # <build> is the time of the build and a random part (20261128T130623Z3f9a1c0b: no two
 # servers' builds share a name). A build's files never change: the app
@@ -122,9 +118,9 @@ exec 9>"$OUT/.build.lock"
 flock -n 9 || { echo "waiting for a running offline build or data swap in $OUT" >&2; flock 9; }
 # packs a build's routing tiles beside them, at a low priority (on a serving box the live
 # services come first)
-pack_routing() { # id build
-  nice -n 10 python3 "$scripts/pack-routing.py" "$OUT/$1.$2.routing.tar" "$OUT/$1.$2.routing.tar.gz.part"
-  mv "$OUT/$1.$2.routing.tar.gz.part" "$OUT/$1.$2.routing.tar.gz"
+pack_routing() { # tar output
+  nice -n 10 python3 "$scripts/pack-routing.py" "$1" "$2.part"
+  mv "$2.part" "$2"
 }
 if [[ $PACK_ONLY != 0 ]]; then
   [[ $SEARCH_ONLY == 0 ]] || { echo "PACK_ONLY and SEARCH_ONLY: one at a time" >&2; exit 1; }
@@ -144,10 +140,10 @@ PY
     [[ -z $id ]] && continue
     [[ $id =~ ^[a-z0-9][a-z0-9-]{0,63}$ && $build =~ ^[0-9A-Za-z]+$ ]] || { echo "not a region build: $id.$build" >&2; exit 1; }
     echo "==> $id, packed routing tiles for build $build"
-    pack_routing "$id" "$build"
+    pack_routing "$OUT/$id.$build.routing.tar" "$OUT/$id.$build.routing.tar.gz"
   done <"$OUT/.pack-only.part"
   rm -f "$OUT/.pack-only.part"
-  # the list as it was, with the packed files there are (one that is gone: the tar again)
+  # Add newly packed files. A published download that disappeared needs a new build.
   python3 - "$OUT" <<'PY'
 import json, os, sys
 out = sys.argv[1]
@@ -164,8 +160,8 @@ for r in listed["regions"]:
     gz = fsize(f"{out}/{r['id']}.{r['built']}.routing.tar.gz")
     if gz is not None:
         r["routingGzBytes"] = gz
-    else:
-        r.pop("routingGzBytes", None)
+    elif "routingGzBytes" in r:
+        sys.exit(f"{r['id']}: missing packed routing tiles — rebuild the region")
 tmp = f"{out}/regions.json.part"
 json.dump(listed, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
 os.replace(tmp, f"{out}/regions.json")
@@ -456,7 +452,7 @@ for line in lines:
         {
             m.group(1)
             for m in (re.fullmatch(re.escape(rid) + r"\.([0-9A-Za-z]+)\.pmtiles(\.virtual)?", os.path.basename(p)) for p in glob.glob(f"{out}/{rid}.*.pmtiles*"))
-            if m and fsize(f"{out}/{rid}.{m.group(1)}.routing.tar") is not None
+            if m
         }
     )
     # the newest build that says what it was cut with (its own record, or an earlier list's
@@ -464,9 +460,11 @@ for line in lines:
     def cut_with(build):
         try:
             meta = json.load(open(f"{out}/{rid}.{build}.json", encoding="utf-8"))
-            return {"name": meta["name"], "bbox": meta["bbox"], "pois": meta.get("pois"), "country": meta.get("country")}
-        except (OSError, ValueError, KeyError):
-            return said.get((rid, build))
+            if "name" in meta and "bbox" in meta:
+                return meta
+        except (OSError, ValueError):
+            pass
+        return said.get((rid, build))
     known = [(b, cut_with(b)) for b in builds]
     known = [(b, m) for b, m in known if m]
     if not known:
@@ -484,7 +482,8 @@ for line in lines:
         "name": meta["name"],
         "bbox": meta["bbox"],
         "mapBytes": fsize(pm),
-        "routingBytes": fsize(rt),
+        # Previous builds record this size only in the plain tar or its recipe.
+        "routingBytes": meta.get("routingBytes") or fsize(rt),
         "built": build,
     }
     if meta.get("country"):
@@ -493,11 +492,18 @@ for line in lines:
     poi_bytes = fsize(po)
     if poi_bytes is not None:
         entry["poisBytes"] = poi_bytes
-    # its routing tiles packed (a build from before them has none: the app downloads the tar)
-    if fsize(rt + ".gz") is not None:
-        entry["routingGzBytes"] = fsize(rt + ".gz")
-    # its search index (a build from before them has none): the app downloads it when it reads its format
+    # Only a build from before packing can still offer a static tar alone.
     earlier = said.get((rid, build), {})
+    gz = fsize(rt + ".gz")
+    if not entry["routingBytes"] or ("routingGzBytes" in earlier and earlier["routingGzBytes"] != gz):
+        refuse(f"{rid}: missing or changed routing tiles in {build}")
+        continue
+    if gz:
+        entry["routingGzBytes"] = gz
+    elif not os.path.isfile(rt):
+        refuse(f"{rid}: missing packed routing tiles in {build}")
+        continue
+    # its search index (a build from before them has none): the app downloads it when it reads its format
     if (meta.get("pois") and not poi_bytes) or ("poisBytes" in earlier and earlier["poisBytes"] != poi_bytes):
         refuse(f"{rid}: missing or changed POI tiles in {build}")
         continue
@@ -578,8 +584,18 @@ while IFS=$'\t' read -r id name bbox country; do
   echo "==> $id ($name, $bbox), build $build"
   # the routing tiles first (as recipes, see above): the build counts once its map is there
   files="$OUT/$id.$build"
-  python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual"
-  [[ $OFFLINE_FILES != 0 ]] || python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$files.routing.tar.virtual" "$files.routing.tar.gz.virtual"
+  if [[ $OFFLINE_FILES == 0 ]]; then
+    routing_bytes=$(python3 "$scripts/offline-virtual.py" packed "$ROUTING_SRC" "$bbox" "$files.routing.tar.gz.virtual")
+  else
+    python3 "$scripts/offline-virtual.py" routing "$ROUTING_SRC" "$bbox" "$files.routing.tar.virtual.part"
+    # The previous build no longer includes the temporary tar. Allow room for it and
+    # the packed download together before writing either one.
+    routing_bytes=$(python3 "$scripts/offline-virtual.py" size "$files.routing.tar.virtual.part")
+    room_for $((2 * routing_bytes)) "$id"
+    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual.part" "$files.routing.tar.part"
+    pack_routing "$files.routing.tar.part" "$files.routing.tar.gz"
+    rm "$files.routing.tar.virtual.part" "$files.routing.tar.part"
+  fi
   if [[ -n $OFFLINE_SEARCH ]]; then take_search "$id" "$build" "$bbox"; else cut_search "$id" "$build" "$bbox"; fi
   with_pois=0
   if [[ -n $POIS_SRC ]]; then
@@ -593,20 +609,17 @@ while IFS=$'\t' read -r id name bbox country; do
       rm "$files.pois.pmtiles.virtual"
     fi
     # the files themselves, out of the recipes (the map still as .part: see below)
-    nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.routing.tar.virtual" "$files.routing.tar"
-    rm "$files.routing.tar.virtual"
-    pack_routing "$id" "$build"
     nice -n 10 python3 "$scripts/offline-virtual.py" write "$files.pmtiles.virtual.part" "$files.pmtiles.part"
     rm "$files.pmtiles.virtual.part"
   fi
   # what this build was cut with, beside it: the list takes the box from here, never from a
   # line of offline-regions.tsv edited since
-  python3 - "$name" "$bbox" "$with_pois" "$country" "$OUT/$id.$build.json" <<'PY'
+  python3 - "$name" "$bbox" "$with_pois" "$country" "$routing_bytes" "$OUT/$id.$build.json" <<'PY'
 import json, sys
-_, name, box, pois, country, path = sys.argv
+_, name, box, pois, country, routing, path = sys.argv
 with open(path, "w", encoding="utf-8") as f:
     json.dump({"name": name, "bbox": list(map(float, box.split(","))), "pois": pois == "1",
-               **({"country": country} if country else {})}, f, ensure_ascii=False)
+               "routingBytes": int(routing), **({"country": country} if country else {})}, f, ensure_ascii=False)
 PY
   if [[ $OFFLINE_FILES != 0 ]]; then
     mv "$files.pmtiles.part" "$files.pmtiles"

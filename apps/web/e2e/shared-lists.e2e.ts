@@ -14,9 +14,9 @@ const SAVED = [
 ];
 
 /** Sharing, opening and copying a list: src/place/sharedList.app.test.ts. */
-test("a long list name leaves the actions in reach and the QR code stays in view", {
+test("the list QR code stays in view after a retry, even with a long name", {
   tag: "@desktop",
-}, async ({ page }) => {
+}, async ({ page, context }) => {
   await page.addInitScript((s) => localStorage.setItem("owm:saved", JSON.stringify(s)), SAVED);
   await page.goto("/");
   const panel = page.locator(".panel-body");
@@ -31,9 +31,17 @@ test("a long list name leaves the actions in reach and the QR code stays in view
   await expect(page.getByRole("heading", { name })).toBeVisible();
   expect(await fits()).toBe(true);
   await page.setViewportSize({ width: 568, height: 240 });
-  await page.getByRole("button", { name: "Share list" }).click();
+  const share = page.getByRole("button", { name: "Share list" });
+  await share.waitFor();
+  await context.setOffline(true);
+  await share.click();
   const dialog = page.getByRole("dialog", { name: `Share “${name}”` });
   const code = dialog.getByRole("img", { name: "QR code" });
+  const retry = dialog.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Copy link" })).toBeEnabled();
+  await context.setOffline(false);
+  await retry.click();
   await expect(code).toBeInViewport({ ratio: 1 });
   const close = dialog.getByRole("button", { name: "Close", exact: true });
   await close.scrollIntoViewIfNeeded();

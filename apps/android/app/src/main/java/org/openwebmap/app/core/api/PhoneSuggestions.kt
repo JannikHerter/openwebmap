@@ -53,7 +53,13 @@ internal class PhoneSuggestions(
     private var lastPreview: Long? = null
     private var lastEdit = 0L
     private var text = ""
+    // The last query these rows answered or were narrowed to, even across intervening edits.
+    private var rowsFor = ""
     private var rows = emptyList<Place>()
+        set(value) {
+            field = value
+            rowsFor = text
+        }
 
     /** `showing`: what the list shows instead, without a search (typed coordinates). */
     fun cancel(showing: List<Place> = emptyList()) {
@@ -69,7 +75,7 @@ internal class PhoneSuggestions(
         allowPreview: Boolean,
         find: suspend (SuggestionKey) -> Found,
         done: (Found) -> Unit,
-        failed: (Exception) -> Unit,
+        failed: (Exception, List<Place>) -> Unit,
     ) {
         // A postcode like 50667 would match "Domkloster 5" even at house 4.
         // Leave numbers to the exact search, which understands addresses.
@@ -126,7 +132,10 @@ internal class PhoneSuggestions(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isActive) failed(e)
+                if (!isActive) return@launch
+                // Rows held only while waiting must not become destinations under the error.
+                if (rowsFor != query) rows = emptyList()
+                failed(e, rows)
                 return@launch
             }
             if (!isActive) return@launch

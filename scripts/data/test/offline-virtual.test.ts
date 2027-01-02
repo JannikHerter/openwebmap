@@ -250,18 +250,12 @@ import os; os.replace(sys.argv[2] + ".part", sys.argv[2])
       join(dir, "lu-before.routing.tar"),
       BBOX,
     );
-    // from the packed store, and from the graph itself (OFFLINE_FILES=1)
-    for (const [src, name, format] of [
-      [packedStore(), "lu.routing.tar", 2],
-      [GRAPH(), "lu-files.routing.tar", 1],
-    ] as const) {
-      const recipe = join(dir, `${name}.virtual`);
-      tool("routing", src, BBOX, recipe);
-      expect(JSON.parse(readFileSync(recipe, "utf8").split("\n")[0] as string).format).toBe(format);
-      tool("write", recipe, join(dir, name));
-      expect(sha(join(dir, name))).toBe(sha(join(dir, "lu-before.routing.tar")));
-      expect(tool("size", recipe).trim()).toBe(String(readFileSync(join(dir, name)).length));
-    }
+    const recipe = join(dir, "lu-files.routing.tar.virtual");
+    const tar = join(dir, "lu-files.routing.tar");
+    tool("routing", GRAPH(), BBOX, recipe);
+    tool("write", recipe, tar);
+    expect(sha(tar)).toBe(sha(join(dir, "lu-before.routing.tar")));
+    expect(Number(tool("size", recipe))).toBe(readFileSync(tar).length);
   });
 
   it("packs a tile piece by piece into the same bytes, and a cut tile not at all", () => {
@@ -415,17 +409,13 @@ ov.store(sys.argv[1], sys.argv[2])
 
   it("packs the graph once, and each region's packed file unpacks into its tar", () => {
     const src = packedStore();
-    tool("routing", src, BBOX, join(dir, "lu.routing.tar.virtual"));
+    tool("routing", GRAPH(), BBOX, join(dir, "lu.routing.tar.virtual"));
     tool("write", join(dir, "lu.routing.tar.virtual"), join(dir, "lu.routing.tar"));
-    tool(
-      "packed",
-      src,
-      join(dir, "lu.routing.tar.virtual"),
-      join(dir, "lu.routing.tar.gz.virtual"),
-    );
+    const bytes = tool("packed", src, BBOX, join(dir, "lu.routing.tar.gz.virtual"));
     tool("write", join(dir, "lu.routing.tar.gz.virtual"), join(dir, "lu.routing.tar.gz"));
     const packed = readFileSync(join(dir, "lu.routing.tar.gz"));
     const tar = readFileSync(join(dir, "lu.routing.tar"));
+    expect(Number(bytes)).toBe(tar.length);
     expect(gunzipSync(packed).equals(tar)).toBe(true);
     // gzip members, none of more than 4 MiB of the tar (the app goes on from a member's end)
     const sizes = py(
@@ -610,6 +600,11 @@ PY
     const saved = readFileSync(catalog, "utf8");
     const entry = JSON.parse(saved).regions[0];
     expect(entry.searchFormat).toBe(2);
+    const routing = join(out, `luxembourg.${entry.built}.routing.tar`);
+    expect(existsSync(`${routing}.virtual`)).toBe(false);
+    expect(Number(tool("size", `${routing}.gz.virtual`))).toBe(entry.routingGzBytes);
+    tool("write", `${routing}.gz.virtual`, join(root, "download.gz"));
+    expect(gunzipSync(readFileSync(join(root, "download.gz"))).length).toBe(entry.routingBytes);
     const pois = join(out, `luxembourg.${entry.built}.pois.pmtiles.virtual`);
     expect(entry.poisBytes).toBeGreaterThan(0);
     expect(Number(tool("size", pois))).toBe(entry.poisBytes);
@@ -790,9 +785,16 @@ PY
 
     // a region whose files somebody deleted leaves the list with the next run of another one
     for (const f of files(readdirSync(out), "two")) rmSync(join(out, f));
-    const without = build({ REGION: "" });
+    const without = build({ REGION: "", OFFLINE_FILES: "1", PACK_JOBS: "1" });
     expect(without.status, without.stdout + without.stderr).toBe(0);
     expect(listed().map((r) => r.id)).toEqual(["luxembourg"]);
+    const tar = join(out, `luxembourg.${listed()[0]?.built}.routing.tar`);
+    expect(existsSync(tar)).toBe(false);
+    const download = readFileSync(`${tar}.gz`);
+    expect(listed()[0]).toMatchObject({
+      routingBytes: gunzipSync(download).length,
+      routingGzBytes: download.length,
+    });
   }, 600_000);
 
   it("takes the search files of a release, only whole ones of the index that is live here", () => {

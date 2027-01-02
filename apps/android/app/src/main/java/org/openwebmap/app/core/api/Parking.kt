@@ -158,12 +158,12 @@ fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>): Map<String, Pa
     val pairs = ArrayList<Pair>()
     for (park in parks) {
         for (site in sites) {
-            val d = distanceM(site.at, park.at)
             if (park.id == site.id && site.source == "city") {
                 pairs += Pair(park.id, site, -2000.0)
                 continue
             }
             if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id != site.id) continue
+            val d = distanceM(site.at, park.at)
             if (site.source == "vdl" || site.source == "city") {
                 if (!matchesParkingSite(park.name, site, d)) continue
             } else if (d > 120) continue

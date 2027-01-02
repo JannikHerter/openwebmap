@@ -1,6 +1,7 @@
 import type {
   SignAnswer,
   SignAnswered,
+  SignBelow,
   SignCheck,
   SignChecks as SignList,
   StreetPicture,
@@ -8,7 +9,7 @@ import type {
 } from "@openwebmap/shared";
 import { answersTo } from "@openwebmap/shared/signs";
 import type { MapLayerMouseEvent } from "maplibre-gl";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { download } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
@@ -20,7 +21,7 @@ import { StreetViewer } from "../street/StreetPhotosLayer.tsx";
 import { compassPoint } from "../street/walk.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
+import { isMobile, mapPadding, SheetExpanded, useIsMobile } from "../ui/layout.ts";
 import { SIGNS_URL } from "./available.ts";
 import {
   loadSignChecks,
@@ -44,6 +45,11 @@ const ROAD = "owm-sign-road";
 const NUMBER_ZOOM = 12;
 const SIGN_ZOOM = 17;
 
+const BELOW: Array<[SignBelow, MessageKey]> = [
+  ["nothing", "signBelowNothing"],
+  ["limits", "signBelowLimits"],
+  ["other", "signBelowOther"],
+];
 const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
 
 /**
@@ -68,6 +74,11 @@ export function SignChecks() {
   const { mine, lost, answer: keep } = useAnswers();
   const said = useMemo(() => answersTo(signs ?? [], mine.answers), [signs, mine]);
   const [current, setCurrent] = useState<SignCheck>();
+  // A sign tapped beside the sidebar can still be open when it becomes a bottom sheet.
+  const mobile = useIsMobile();
+  useLayoutEffect(() => {
+    if (mobile && current && !atHome.current) setSheet(false);
+  }, [mobile, current, setSheet]);
   /** Answered or skipped since the layer was opened, newest last, with the answer before: for "Undo". */
   const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswered }>>([]);
   const [photos, setPhotos] = useState(false);
@@ -215,10 +226,10 @@ export function SignChecks() {
     const now = value ? new Map([...said, [from.id, value]]) : said;
     setCurrent(nearestOpen(signs ?? [], now, from.lngLat, new Set(seen.map((d) => d.sign.id))));
   };
-  const answer = (sign: SignCheck, value: SignAnswer, by: SignAnswered["by"]) => {
+  const answer = (sign: SignCheck, value: SignAnswer, how: Pick<SignAnswered, "by" | "below">) => {
     const { id, way, name, sign: kph, lngLat, heading } = sign;
     const on = new Date().toISOString().slice(0, 10);
-    const given = { id, way, name, sign: kph, lngLat, heading, answer: value, by, on };
+    const given = { id, way, name, sign: kph, lngLat, heading, answer: value, ...how, on };
     keep(signs ?? [], sign, given);
     goOn(sign, given);
   };
@@ -265,7 +276,7 @@ export function SignChecks() {
         photosOpen={photos}
         onPhotos={setPhotos}
         warning={warning}
-        onAnswer={(value, by) => answer(current, value, by)}
+        onAnswer={(value, how) => answer(current, value, how)}
         onClose={() => setCurrent(undefined)}
       >
         <button type="button" className="link-button" onClick={() => goOn(current)}>
@@ -370,7 +381,7 @@ function SignCard({
   photosOpen: boolean;
   warning: React.ReactNode;
   onPhotos: (open: boolean) => void;
-  onAnswer: (answer: SignAnswer, by: SignAnswered["by"]) => void;
+  onAnswer: (answer: SignAnswer, how: Pick<SignAnswered, "by" | "below">) => void;
   onClose: () => void;
   children: React.ReactNode;
 }) {
@@ -379,29 +390,62 @@ function SignCard({
   /** Yes and No need something to go by: the photo on the screen, or a person who knows. */
   const [photoSeen, setPhotoSeen] = useState(false);
   const [knows, setKnows] = useState(false);
-  const by = photoSeen ? "photo" : "place";
   const blind = !photoSeen && !knows;
+  /** Yes needs a look below the sign too: a panel with hours is easy to miss. */
+  const [below, setBelow] = useState<SignBelow>();
+  const how = { by: photoSeen ? ("photo" as const) : ("place" as const), ...(below && { below }) };
 
   // to the sign, in the part of the map that the card and the panel leave
   useEffect(() => {
-    const rect = card.current?.getBoundingClientRect();
-    if (!map || !rect) return;
-    const box = map.getContainer().getBoundingClientRect();
-    const { top = 0, bottom = 0, left = 0, right = 0 } = mapPadding();
-    const own = map.getPadding();
+    const el = card.current;
+    if (!map || !el) return;
+    const zoom = Math.max(map.getZoom(), SIGN_ZOOM);
     const middle = (from = 0, to = 0) => (from - to) / 2;
-    const above = Math.max(top, rect.bottom - box.top + 24);
+    // MapLibre would keep padding when the card is closed.
+    const offset = (): [number, number] => {
+      const rect = el.getBoundingClientRect();
+      const container = map.getContainer();
+      const box = container.getBoundingClientRect();
+      const credit = container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect();
+      const { top, bottom, left, right } = mapPadding();
+      const own = map.getPadding();
+      const above = Math.max(top, rect.bottom - box.top + 24);
+      const below =
+        credit?.height && !isMobile() ? Math.max(bottom, box.bottom - credit.top + 16) : bottom;
+      return [
+        middle(left, right) - middle(own.left, own.right),
+        middle(above, below) - middle(own.top, own.bottom),
+      ];
+    };
     map.flyTo({
       center: sign.lngLat,
-      zoom: Math.max(map.getZoom(), SIGN_ZOOM),
-      // an offset, not padding: MapLibre would keep the padding when the card is closed
-      offset: [
-        middle(left, right) - middle(own.left, own.right),
-        middle(above, bottom) - middle(own.top, own.bottom),
-      ],
+      zoom,
+      offset: offset(),
       // a far one at once: a flight across the country loads all the tiles on the way
       maxDuration: 1500,
     });
+
+    // Turning the phone can move both the card and the panel. Keep the sign in view
+    // until the user moves the map. A resize itself fires movestart with the map still.
+    let frame = 0;
+    const resize = () => {
+      // The sheet's ResizeObserver can still change the card height in this frame.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        map.easeTo({ center: sign.lngLat, zoom, offset: offset(), duration: 0 }, { toSign: true });
+      });
+    };
+    const moved = (event: { type: string; toSign?: boolean }) => {
+      if (map.isMoving() && !event.toSign) stop();
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      map.off("resize", resize);
+      map.off("movestart", moved);
+    };
+    map.on("resize", resize);
+    map.on("movestart", moved);
+    return stop;
   }, [map, sign]);
 
   useEffect(() => {
@@ -458,18 +502,6 @@ function SignCard({
             </button>
           </div>
         </div>
-        <p className="sign-question">
-          <strong>
-            {t(
-              state === "confirmed"
-                ? "signConfirmed"
-                : state === "said"
-                  ? "signSaid"
-                  : "signQuestion",
-            )}
-          </strong>{" "}
-          <span className="muted">{t("signLook")}</span>
-        </p>
         {photoSeen ? null : (
           <label className="sign-knows">
             <input
@@ -480,12 +512,38 @@ function SignCard({
             {t("signKnows")}
           </label>
         )}
+        <fieldset className="sign-below" disabled={blind}>
+          <legend>{t("signBelow")}</legend>
+          {BELOW.map(([value, text]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name="sign-below"
+                checked={below === value}
+                onChange={() => setBelow(value)}
+              />
+              {t(text)}
+            </label>
+          ))}
+        </fieldset>
+        <p className="sign-question">
+          <strong>
+            {t(
+              state === "confirmed"
+                ? "signConfirmed"
+                : state === "said"
+                  ? "signSaid"
+                  : "signQuestion",
+            )}
+          </strong>{" "}
+          <span className="muted">{t(below === "limits" ? "signBelowNo" : "signLook")}</span>
+        </p>
         <div className="sign-answers">
           <button
             type="button"
             className="action primary"
-            disabled={blind}
-            onClick={() => onAnswer("right", by)}
+            disabled={blind || !below || below === "limits"}
+            onClick={() => onAnswer("right", how)}
           >
             {t("signYes")}
           </button>
@@ -493,11 +551,11 @@ function SignCard({
             type="button"
             className="action"
             disabled={blind}
-            onClick={() => onAnswer("wrong", by)}
+            onClick={() => onAnswer("wrong", how)}
           >
             {t("signNo")}
           </button>
-          <button type="button" className="action" onClick={() => onAnswer("unclear", by)}>
+          <button type="button" className="action" onClick={() => onAnswer("unclear", how)}>
             {t("signUnclear")}
           </button>
         </div>

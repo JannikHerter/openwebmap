@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import type { HistorySnapshot } from "../lib/url.ts";
-import { requestIndoorLevel } from "../map/indoor.ts";
+import { requestIndoorLevel, showIndoorPlaces } from "../map/indoorPlan.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
@@ -22,7 +22,7 @@ import {
   placesInside,
 } from "./inside.ts";
 import { OpenLine } from "./OpenLine.tsx";
-import { evaluateOpenStates, type OpenState } from "./openingHours.ts";
+import { evaluateOpenStates, type OpenState, placesWithHours } from "./openingHours.ts";
 import { cuisineLabel, kindLabel } from "./osmLabels.ts";
 
 /** Places shown before "View all". */
@@ -79,17 +79,7 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
   useEffect(() => {
     let cancelled = false;
     let stop: (() => void) | undefined;
-    const items = inside.places
-      .filter((p) => p.tags?.opening_hours)
-      .map((p) => ({
-        id: p.id,
-        value: p.tags?.opening_hours ?? "",
-        lngLat: p.lngLat,
-        region: {
-          ...(p.country ? { country: p.country } : {}),
-          ...(p.state ? { state: p.state } : {}),
-        },
-      }));
+    const items = placesWithHours(inside.places);
     const refresh = () =>
       evaluateOpenStates(items)
         .then((states) => {
@@ -108,13 +98,29 @@ export function AtThisPlace({ inside }: { inside: Inside }) {
     };
   }, [inside]);
 
+  useEffect(() => showIndoorPlaces(inside.places), [inside]);
   const expanded = !!filters;
-  useEffect(() => {
-    const body = section.current?.closest(".panel-body");
-    if (!expanded || !section.current || !body) return;
+  useLayoutEffect(() => {
+    const list = section.current;
+    const card = list?.closest(".place-card");
+    const body = card?.closest(".panel-body");
+    if (!expanded || !list || !card || !body) return;
     // Only the card: scrollIntoView would also push the whole app up, under the search bar.
-    const offset = section.current.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    body.scrollTo(0, body.scrollTop + offset);
+    // Details can still arrive above the directory. Keep it in view until the user takes over.
+    const align = () => {
+      body.scrollTop += list.getBoundingClientRect().top - body.getBoundingClientRect().top;
+    };
+    const size = new ResizeObserver(align);
+    size.observe(card);
+    align();
+    const input = new AbortController();
+    const stop = () => {
+      size.disconnect();
+      input.abort();
+    };
+    for (const event of ["pointerdown", "wheel", "keydown"])
+      window.addEventListener(event, stop, { capture: true, passive: true, signal: input.signal });
+    return stop;
   }, [expanded]);
   const kinds = useMemo(() => {
     const present = new Set(inside.places.map(insideKind));

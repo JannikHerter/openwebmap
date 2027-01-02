@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { isApproximate } from "../place/approximate.ts";
 import { useSaved } from "../place/savedStore.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
@@ -328,7 +329,13 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
               onEdit={isFirst ? cancelStart : undefined}
               placeholder={label}
               ariaLabel={label}
-              description={drag ? undefined : legs[i - 1]?.durationFrom}
+              description={
+                wp && isApproximate(wp)
+                  ? t("importRoughAddress")
+                  : drag
+                    ? undefined
+                    : legs[i - 1]?.durationFrom
+              }
               allowMyLocation
               // the panel is only as tall as its fields: the list goes past its bottom edge
               floating

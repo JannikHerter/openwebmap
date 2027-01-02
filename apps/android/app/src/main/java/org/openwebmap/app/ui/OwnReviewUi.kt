@@ -36,7 +36,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import org.openwebmap.app.R
 import org.openwebmap.app.core.api.OwnReview
 import org.openwebmap.app.core.api.ReviewOriginal
@@ -44,7 +43,6 @@ import org.openwebmap.app.core.api.ReviewPhoto
 import org.openwebmap.app.core.model.Place
 
 /** A review of this phone in the form, as it was signed. */
-@Serializable
 data class ReviewEdit(val review: OwnReview, val original: ReviewOriginal)
 
 enum class EditResult { PUBLISHED, UNCHANGED, FAILED }

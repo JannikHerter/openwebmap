@@ -3,7 +3,7 @@
  * against real responses in test/fixtures.
  */
 
-import type { PhotoVia } from "@openwebmap/shared";
+import type { PhotoVia, PlacePhoto } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { licenseUrl as knownLicense } from "@openwebmap/shared/licenses";
 
@@ -11,21 +11,10 @@ import { licenseUrl as knownLicense } from "@openwebmap/shared/licenses";
 export type CommonsVia = PhotoVia | "view";
 
 /** A photo before its URL is turned into one of our proxy URLs. */
-export interface RawPhoto {
+export interface RawPhoto extends Omit<PlacePhoto, "url" | "smallUrl" | "thumbUrl"> {
   src: string;
   /** A smaller version for the card, where the source has one (Panoramax's thumbnail). */
   smallSrc?: string;
-  width?: number;
-  height?: number;
-  kind: "photo" | "street";
-  author?: string;
-  license?: string;
-  licenseUrl?: string;
-  sourceUrl: string;
-  source: "Wikimedia Commons" | "Panoramax";
-  takenAt?: string;
-  /** How it was found (see PlacePhoto.via). */
-  via?: PhotoVia;
 }
 
 // --- Wikimedia Commons -----------------------------------------------------------------
@@ -512,7 +501,6 @@ interface PanoramaxSearchResponse {
     properties?: { datetime?: string; license?: string; "view:azimuth"?: number };
     assets?: { thumb?: { href?: string }; sd?: { href?: string } };
     providers?: Array<{ name?: string }>;
-    links?: Array<{ rel?: string; href?: string }>;
   }>;
 }
 

@@ -64,7 +64,7 @@ describe("buildStyle", () => {
     const style = buildStyle(tilted);
     expect(style.sources[IMAGERY_SOURCE]).toMatchObject({
       type: "raster",
-      tileSize: 2048,
+      tileSize: 512,
       minzoom: 15,
       maxzoom: 17,
       tiles: ["https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11&ground=1"],
@@ -382,10 +382,13 @@ describe("lite style for software WebGL", () => {
   it("shows land use from zoom 11, forests and parks from 10, water at every zoom", () => {
     const layers = buildStyle({ ...options, lite: true }).layers;
     const landuse = layers.filter((l) => l.type === "fill" && l.id.startsWith("landuse"));
-    expect(landuse.length).toBeGreaterThan(0);
     expect(landuse.every((l) => (l.minzoom ?? 0) >= (l.id === "landuse_park" ? 10 : 11))).toBe(
       true,
     );
-    expect(layers.find((l) => l.id === "water")?.minzoom ?? 0).toBeLessThan(11);
+    expect(landuse.find((l) => l.id === "landuse_park")?.minzoom).toBe(10);
+    expect(landuse.find((l) => l.id === "landuse_residential")?.minzoom).toBe(11);
+    const water = layers.find((l) => l.id === "water");
+    expect(water).toBeDefined();
+    expect(water?.minzoom ?? 0).toBe(0);
   });
 });
