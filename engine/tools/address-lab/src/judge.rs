@@ -47,7 +47,7 @@ impl Truth {
 }
 
 pub struct Register {
-    list: Vec<Truth>,
+    pub list: Vec<Truth>,
     grid: Grid,
     /// Every place name of the register: a name that is one of them, but not of this address, is wrong.
     places: BTreeSet<Box<str>>,

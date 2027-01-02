@@ -13,7 +13,7 @@ use address_lab::row::{self, CITY, FIELDS, Row, STREET, Sort};
 use owm_address::answer::{Rules, numbers};
 use owm_address::change::{changed, felt};
 use owm_address::country::Role;
-use owm_address::evidence::{Size, centre, middle};
+use owm_address::evidence::{Settlement, Size, centre, middle};
 use owm_address::geo::{Bounds, Spot, distance2, length, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::key;
@@ -42,6 +42,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
   twins <store> <country>                      borders and settlements that are the same place
   towns <store> <country>                      whether addresses name the municipality or the place in it
+  level <store> <level> <register.tsv>         are borders of a level the register's places? Only sums, by what else has their name
   spelled <store>                              streets that houses and roads spell differently
   postcodes <store> <country> [<register.tsv>]   the list of postcodes, each at the middle of its houses, with its town;
                                                with a register: how often is that right, and how often the town at
@@ -64,6 +65,7 @@ fn main() -> ExitCode {
         ["postcodes", store, country] => list_postcodes(store, country, None),
         ["postcodes", store, country, register] => list_postcodes(store, country, Some(register)),
         ["tag", store, key] => tag(store, key),
+        ["level", store, level, register] => level_is_place(store, level, register),
         ["borders", store] => {
             osm::borders(Path::new(store)).map(|lines| lines.iter().for_each(|l| println!("{l}")))
         }
@@ -231,6 +233,77 @@ fn towns(store: &str, country: &str) -> io::Result<()> {
     let all: u64 = counts.values().sum();
     for (who, n) in counts {
         println!("{who:14}{:6.1} % of {all}", 100.0 * n as f64 / all as f64);
+    }
+    Ok(())
+}
+
+/// Of the register's addresses in a border of this level, how many are in a place of its name? By what else has the name: a settlement
+/// in it at most 7.5 km from its middle, or the houses in it. Whether it lies in a border of the next level is asked at its middle.
+fn level_is_place(store: &str, level: &str, register: &str) -> io::Result<()> {
+    let level: u8 = level.parse().map_err(|_| io::Error::other("a level is a number"))?;
+    let register = Register::read(open(register)?)?;
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
+    let evidence = Evidence::new(&things, &groups);
+    let of = |at| {
+        evidence
+            .around(at)
+            .into_iter()
+            .filter(|a| a.level == level && a.postcode.is_none())
+            .collect::<Vec<_>>()
+    };
+    // how many houses in each border have an address with a place, and how many of those name the border
+    let mut written: BTreeMap<Id, (u64, u64)> = BTreeMap::new();
+    for w in &evidence.witnesses {
+        let texts: Vec<_> = [w.town, w.part, w.place].into_iter().flatten().collect();
+        if texts.is_empty() {
+            continue;
+        }
+        // (a name that nothing on the map has isn't in the list of words)
+        let keys: Vec<_> =
+            texts.iter().filter_map(|t| evidence.words.find(&key(evidence.words.text(*t)))).collect();
+        for a in of(w.at) {
+            let n = written.entry(a.id).or_default();
+            n.0 += 1;
+            n.1 += u64::from(keys.iter().any(|k| a.keys.contains(k)));
+        }
+    }
+    // each border with a name: what kind it is
+    let mut kinds: BTreeMap<Id, (&str, &str, &str)> = BTreeMap::new();
+    let mut sums: BTreeMap<(&str, &str, &str), [u64; 4]> = BTreeMap::new();
+    for a in evidence.areas.iter().filter(|a| a.level == level && a.postcode.is_none() && a.name.is_some()) {
+        let inside = |s: &Settlement| {
+            s.id != a.id && evidence.is_in(s.at, a) && s.keys.iter().any(|k| a.keys.contains(k))
+        };
+        let place = evidence.settlements_near(a.middle, 7_500.0).iter().any(|(_, s)| inside(s));
+        let (all, its) = written.get(&a.id).copied().unwrap_or_default();
+        let named = match its * 100 / all.max(1) {
+            _ if its == 0 => "no house names it",
+            0..5 => "under 5 % of the houses name it",
+            5..50 => "5 to 50 % name it",
+            _ => "most name it",
+        };
+        let larger = evidence.around(a.middle).iter().any(|b| b.level == level - 1 && b.postcode.is_none());
+        let within = if larger { "in one of the next level" } else { "in none of the next level" };
+        let kind = (if place { "place inside" } else { "no place" }, within, named);
+        kinds.insert(a.id, kind);
+        let sum = sums.entry(kind).or_default();
+        sum[0] += 1;
+        sum[1] += all;
+    }
+    for t in register.list.iter().filter(|t| !t.place.is_empty()) {
+        for a in of(t.at) {
+            let (Some(kind), Some(name)) = (kinds.get(&a.id), a.name) else { continue };
+            let sum = sums.entry(*kind).or_default();
+            sum[2] += 1;
+            sum[3] += u64::from(same_place(&[evidence.words.text(name).to_string()], &t.place));
+        }
+    }
+    println!(
+        "borders  houses that name a place  the register's addresses  in its place of the border's name"
+    );
+    for ((place, within, named), [borders, houses, all, right]) in sums {
+        let share = 100.0 * right as f64 / all.max(1) as f64;
+        println!("{borders:7}  {houses:24}  {all:24}  {share:6.2} %  {place}, {within}, {named}");
     }
     Ok(())
 }

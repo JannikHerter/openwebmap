@@ -227,7 +227,7 @@ impl Evidence {
         let country = self.country(&around).map_or(home.to_string(), String::from);
         let is_road = uses(&thing.tags).road && !matches!(thing.shape, Shape::Point(_));
         let metres = metres_per_unit(at);
-        let mut parts = self.parts(&country, &around);
+        let parts = self.parts(&country, &around);
         let last = |role| parts.iter().rfind(|(r, _)| *r == role).map(|(_, a)| *a);
         let mut case = Case {
             e: self,
@@ -248,7 +248,6 @@ impl Evidence {
             let mut larger = parts.iter().rev().filter(|(role, _)| *role < Role::Municipality);
             case.municipality = larger.find(|(_, a)| case.is_city(a)).map(|(_, a)| *a);
         }
-        parts.retain(|(_, a)| !country::needs_place(&case.country, a.level) || case.seat(a).is_some());
         let mut answer = Answer { country: case.country.clone(), ..Answer::default() };
         let street_keys = if is_road {
             thing.tags.iter().filter(|(k, _)| crate::evidence::is_name(k)).map(|(_, v)| key(v)).collect()
@@ -665,7 +664,10 @@ impl<'a> Case<'a> {
             let silent = |w: &Witness| w.postcode.is_none();
             let (on, names) = (on(street), |w: &Witness| !w.village_only);
             // (the post doesn't care for municipalities: who has the same postcode has the same town, but not country)
-            let country = borders.iter().find(|(role, _)| *role == Role::Country).map(|(_, a)| *a);
+            // Without the country's border, the province that says the country is all that is surely in it.
+            let mut large = borders.iter().map(|(_, a)| *a);
+            let country =
+                large.clone().find(|a| a.level == 2).or_else(|| large.find(|a| a.state_of.is_some()));
             let of_the_post = |p: Spot| country.is_none_or(|a| self.e.is_in(p, a));
             let here = |p: Spot| self.is_here(p);
             let (all, one): (&dyn Fn(Spot) -> bool, &dyn Fn(Spot) -> bool) = (&of_the_post, &here);
@@ -877,7 +879,7 @@ impl<'a> Case<'a> {
                 Some(_) => return Kind::District,
                 None => {}
             }
-            let level = level.parse().ok().filter(|l| !country::needs_place(&self.country, *l));
+            let level = level.parse().ok();
             return match level.and_then(|l| country::role(&self.country, l)) {
                 Some(Role::Country) => Kind::Country,
                 Some(Role::State) => Kind::State,
@@ -948,10 +950,7 @@ impl<'a> Case<'a> {
                             distance2(own.middle, a.middle) <= units(a.middle, SEAT).powi(2)
                                 && self.seat_of(a).is_some_and(|its| its.id == s.id)
                         }
-                        None => {
-                            country::role(&self.country, a.level).is_some()
-                                && !country::needs_place(&self.country, a.level)
-                        }
+                        None => country::role(&self.country, a.level).is_some(),
                     }
             };
             return (borders.find(same).map(|a| a.id), seat.map(|s| s.id));

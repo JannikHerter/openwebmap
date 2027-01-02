@@ -56,7 +56,7 @@ pub struct Area {
     pub shown: Vec<Word>,
     pub country: Option<Box<str>>,
     /// The country that a state or province is in.
-    state_of: Option<Box<str>>,
+    pub state_of: Option<Box<str>>,
 }
 
 /// How large a kind of settlement is (https://wiki.openstreetmap.org/wiki/Key:place).
