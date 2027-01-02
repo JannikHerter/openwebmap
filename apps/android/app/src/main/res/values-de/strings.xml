@@ -1510,6 +1510,29 @@
         <item quantity="one">%d Ort</item>
         <item quantity="other">%d Orte</item>
     </plurals>
+    <!-- recorded drives (docs/android.md#recorded-drives) -->
+    <string name="driveRecord">Fahrten aufzeichnen</string>
+    <string name="driveRecordHint">Zur Fehlersuche: behält jede Navigation mit GPS, um die tatsächlichen Zeiten mit den geplanten zu vergleichen. Ab der nächsten Fahrt, nur auf diesem Telefon.</string>
+    <string name="drives">Aufgezeichnete Fahrten</string>
+    <string name="drivesEmpty">Noch keine Fahrt aufgezeichnet. Schalten Sie „Fahrten aufzeichnen“ ein und starten Sie die Navigation. Simulierte Fahrten werden nicht aufgezeichnet.</string>
+    <string name="driveUnreadable">Diese Fahrt kann nicht gelesen werden.</string>
+    <string name="driveExport">Exportieren</string>
+    <string name="driveDeleteAsk">Diese Aufzeichnung von diesem Telefon löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="driveDeleteAll">Alle aufgezeichneten Fahrten löschen</string>
+    <string name="driveDeleteAllAsk">Alle aufgezeichneten Fahrten von diesem Telefon löschen? Das lässt sich nicht rückgängig machen.</string>
+    <string name="drivePlanned">Geplant</string>
+    <string name="driveActual">Tatsächlich</string>
+    <string name="driveTime">Fahrzeit</string>
+    <string name="driveArrival">Ankunft</string>
+    <string name="driveDistance">Strecke</string>
+    <string name="driveLater">%1$s später als geplant</string>
+    <string name="driveEarlier">%1$s früher als geplant</string>
+    <string name="driveOnTime">Wie geplant</string>
+    <string name="driveEndedEarly">Vor dem Ziel beendet: Die tatsächliche Ankunft ist die am Ende erwartete.</string>
+    <string name="driveStanding">Stillstand: %1$s</string>
+    <string name="driveNewRoutes">Neue Routen unterwegs: %1$d</string>
+    <string name="driveDelays">Verspätung während der Fahrt</string>
+    <string name="driveSteps">Schritt für Schritt</string>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelSnapshot">Stand %1$s</string>
     <string name="fuelPrices">Spritpreise</string>

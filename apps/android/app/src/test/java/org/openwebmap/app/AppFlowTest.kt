@@ -363,6 +363,63 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aRecordedDriveIsComparedWithItsPlan() {
+        fakeHttp().routeFixture = "route/koeln-car.json"
+        launch()
+        compose.onNodeWithContentDescription(app.getString(R.string.settings)).performClick()
+        waitForTag("settingsPanel")
+        tap("openDrives")
+        waitForTag("drivesEmpty")
+        pressBack()
+        tap("driveRecord")
+        assertTrue(Settings(app).prefs.value.recordDrives)
+
+        val navigation = app.container.navigation
+        val phone = app.container.location as FakeLocation
+        val stops = listOf(Place("start", "Ehrenfeld", LngLat(6.9183, 50.9512)), Place("goal", "Koelnmesse", LngLat(6.9805, 50.9423)))
+        val drive = runBlocking { app.container.router.liveRoute(stops.map { it.lngLat }, TravelMode.CAR, RouteOptions(), id = "drive") }
+        val along = cumulative(drive.shape)
+        runBlocking { phone.moveTo(drive.shape.first()) }
+        scenario!!.onActivity { navigation.start(drive, stops, RouteOptions()) }
+        // at two thirds of the planned speed, and ended before the destination
+        val ticks = (drive.timeS * 1.5 / 20).roundToInt()
+        for (i in 1..ticks * 3 / 4) {
+            shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
+            runBlocking { phone.moveTo(pointAlong(drive.shape, along, along.last() * i / ticks).point, speedMps = 5.0) }
+        }
+        compose.waitUntil(10_000) { navigation.state.value?.progress?.onRoute == true }
+        scenario!!.onActivity { navigation.stop() }
+
+        waitForTag("settingsPanel")
+        tap("openDrives")
+        // (the file is closed off the main thread: the list may have been read before)
+        compose.waitUntil(20_000) {
+            if (shown("drivesEmpty") > 0) {
+                pressBack()
+                tap("openDrives")
+            }
+            shown("driveRow") > 0
+        }
+        saveScreen("drives")
+        compose.onNodeWithTag("driveRow").assertTextContains("Koelnmesse")
+        tap("driveRow")
+        waitForTag("driveOverview")
+        compose.onNodeWithTag("driveLateness").assertTextContains("later than planned", substring = true)
+        compose.onNodeWithText(app.getString(R.string.driveEndedEarly)).assertExists()
+        saveScreen("drive")
+        assertEquals(drive.timeS, app.container.drives.list().single().let { (it.plannedArrival - it.startedAt) / 1000.0 }, 2.0)
+        val expand = compose.onNodeWithContentDescription(app.getString(R.string.expandPanel))
+        if (expand.isDisplayed()) expand.performClick()
+        settle(500)
+        compose.onNodeWithTag("drivePanel").performScrollToNode(hasTestTag("driveStep"))
+        saveScreen("drive-steps")
+        compose.onNodeWithTag("drivePanel").performScrollToNode(hasTestTag("driveDelete"))
+        tap("driveDelete")
+        tap("timelineDeleteConfirm")
+        waitForTag("drivesEmpty")
+    }
+
+    @Test
     fun settingsChangeTheAccentColour() {
         // the light scheme, whatever the device's: the colours below are its
         app.container.settings.update { it.copy(theme = ThemeChoice.LIGHT) }
