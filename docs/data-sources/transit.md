@@ -2734,6 +2734,14 @@ only in GitHub's Actions cache, which is full: on 2026-12-29 the list with its 3
 between two imports, and nothing said so. Now a run without a list, or with one much shorter than the
 last, says so in its summary and fails after the upload.
 
+On 2026-12-30 the list was filled once on a GitHub runner, with our map's graph and a Valhalla there: 823,138 pairs
+in five rounds of asking and importing, 399,096 of them walks of at most 7 minutes. (A pair that turns
+out too far makes the import want the next stop, hence the rounds.) About 140 pairs got no answer in any
+round. They are asked for again every day, which costs seconds. Against a list of 29 December's size
+the complete one adds 5 MB to `tt.bin` and 1 to 4 % to the p95 of a search. It is in the store since 2027-01-01.
+The tools are on the branch `t3/transit-walks-trial`: the workflows `tw-fill.yml` (fills the list) and
+`tw-measure.yml` (asks MOTIS the same questions with several lists, as our transit service does: `trial/ask.ts`).
+
 A local import asks the local Valhalla for up to 20 minutes (`TRANSIT_WALKS_URL`,
 `TRANSIT_WALKS_MINUTES`; the whole list took 11 minutes here). `import-transit.sh walks` only asks.
 
