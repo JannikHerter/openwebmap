@@ -3,8 +3,9 @@
 //   osmium cat in.osm.pbf -f opl | node hide.ts <changed.tsv> | osmium cat -F opl -o out.osm.pbf -
 //
 // Every tenth object with an address loses everything but its number ("one"), and every twentieth street loses the
-// addresses of all its houses ("street"): then no neighbour can tell. Which ones depends only on the seed, so the
-// same extract always gives the same file. Nothing else changes; the list has what was taken from each object.
+// addresses of all its houses ("street"): then no neighbour can tell. A street is its name in small letters without
+// spaces and signs, wherever it is: neighbours that write another town or spell it a little differently lose theirs too.
+// Which ones depends only on the seed, so the same extract always gives the same file. Nothing else changes; the list has what was taken from each object.
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { createInterface } from "node:readline";
@@ -16,6 +17,32 @@ const NUMBERS = new Set(["addr:housenumber", "addr:conscriptionnumber", "addr:st
 const chosen = (text: string, n: number) =>
   createHash("sha256").update(`${SEED}|${text}`).digest().readUInt32BE(0) % n === 0;
 
+// "ü" is "ue": what `names::key` of the rules takes for one letter, so that a neighbour the rules listen to isn't left
+const LETTERS: [RegExp, string][] = [
+  [/[äæ]/g, "ae"],
+  [/å/g, "aa"],
+  [/[öøœ]/g, "oe"],
+  [/ü/g, "ue"],
+  [/ß/g, "ss"],
+  [/ł/g, "l"],
+  [/ı/g, "i"],
+  [/ħ/g, "h"],
+  [/[đð]/g, "d"],
+  [/þ/g, "th"],
+];
+
+/** The name of a street as OPL writes it (" " is %20%, "é" itself), reduced to letters and digits. */
+export function plain(tag: string): string {
+  const text = tag
+    .slice(tag.indexOf("=") + 1)
+    .replaceAll(/%([0-9a-f]+)%/g, (_, code) => String.fromCodePoint(Number.parseInt(code, 16)))
+    .toLowerCase();
+  return LETTERS.reduce((name, [from, to]) => name.replaceAll(from, to), text)
+    .normalize("NFKD")
+    .replaceAll(/[^\p{L}\p{N}]/gu, "")
+    .replaceAll("strasse", "str");
+}
+
 /** What a line of OPL (https://osmcode.org/opl-file-format/) becomes, and why. */
 export function hide(line: string): { line: string; why: string; taken: string[] } | undefined {
   const fields = line.split(" ");
@@ -24,10 +51,11 @@ export function hide(line: string): { line: string; why: string; taken: string[]
   // OPL writes ":" as it is and "=" "," and " " in a tag as %xx%
   const address = tags.filter((t) => t.startsWith("addr:"));
   if (address.length === 0) return;
-  const street = address.find((t) => t.startsWith("addr:street=") || t.startsWith("addr:place="));
-  const town = address.find((t) => t.startsWith("addr:city="));
+  const named = (key: string) => address.find((t) => t.startsWith(`${key}=`));
+  // the place only where there is no street, whatever the order
+  const street = named("addr:street") ?? named("addr:place");
   const why =
-    street && chosen(`${street}|${town ?? ""}`, 20)
+    street && chosen(plain(street), 20)
       ? "street"
       : chosen(fields[0] ?? "", 10)
         ? "one"

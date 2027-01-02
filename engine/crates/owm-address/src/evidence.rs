@@ -90,7 +90,8 @@ pub struct Road {
     pub key: Word,
     /// The names of its two sides where a border runs along it
     /// (https://wiki.openstreetmap.org/wiki/Multilingual_names#Combination_with_name:left_and_name:right).
-    pub sides: Option<[Word; 2]>,
+    /// Left and right, each as written and its key.
+    pub sides: Option<[(Word, Word); 2]>,
     /// Of all its names, `key` too.
     pub keys: Vec<Word>,
     pub postcode: Option<Word>,
@@ -530,7 +531,8 @@ impl Evidence {
         let [keys, _] = self.keys(&t.tags);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
         let sides = t.tags.get("name:left").zip(t.tags.get("name:right"));
-        let sides = sides.map(|(l, r)| [self.words.number(l), self.words.number(r)]);
+        let sides = sides
+            .map(|(l, r)| [l, r].map(|n| (self.words.number(n), self.words.number(&crate::names::key(n)))));
         self.roads.push(Road { id: t.id, lines, class, name, key, sides, keys, postcode });
     }
 

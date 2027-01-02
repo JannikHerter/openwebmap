@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead};
 
+use owm_address::answer::numbers;
 use owm_address::country::Role;
 use owm_address::geo::Spot;
-use owm_address::thing::{Id, Tags, Thing};
+use owm_address::thing::{Id, Tags, Thing, uses};
 use owm_address::{Answer, Named};
 use owm_living::cell::World;
 use owm_living::model::Pos;
@@ -39,6 +40,33 @@ pub struct Row {
     pub parts: [Vec<String>; 8],
     /// The places smaller than a county, one by one: the field, and its names in all languages.
     pub places: Vec<(usize, Vec<String>)>,
+}
+
+impl Row {
+    /// Everything it says, to sort by.
+    pub fn content(&self) -> impl Ord + '_ {
+        (&self.number, &self.postcode, &self.parts, &self.country, (self.at.x, self.at.y))
+    }
+}
+
+/// What the map says an object is. Not what the dump makes of it: that is an answer too. Places, borders, land and water are
+/// `Other` and not asked about, nor is a line of `addr:interpolation`.
+pub fn sort(tags: &Tags) -> Sort {
+    let has = |keys: &[&str]| keys.iter().any(|k| tags.get(k).is_some());
+    let green = ["park", "garden", "nature_reserve", "common"];
+    if has(&["addr:interpolation"]) {
+        Sort::Other
+    } else if !numbers(tags).is_empty() {
+        Sort::House
+    } else if uses(tags).road {
+        Sort::Street
+    } else if has(&["place", "boundary", "landuse", "natural", "waterway", "geological"])
+        || tags.get("leisure").is_some_and(|v| green.contains(&v))
+    {
+        Sort::Other
+    } else {
+        Sort::Poi
+    }
 }
 
 /// The fields of [`Row::places`]: counties and states are often named after a town.
@@ -167,4 +195,20 @@ pub fn shown(tags: &Tags) -> Vec<String> {
 /// `name` and `name:<language>`.
 fn is_shown(tag: &str) -> bool {
     tag == "name" || tag.strip_prefix("name:").is_some_and(|l| l.len() <= 3)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_map_says_what_an_object_is() {
+        let is = |tags: &[(&str, &str)]| sort(&Tags::new(tags.iter().copied()));
+        assert_eq!(is(&[("place", "farm"), ("name", "Hof"), ("addr:housenumber", "7")]), Sort::House);
+        assert_eq!(is(&[("highway", "residential"), ("name", "Weg")]), Sort::Street);
+        assert_eq!(is(&[("highway", "bus_stop"), ("name", "Weg")]), Sort::Poi);
+        assert_eq!(is(&[("shop", "bakery")]), Sort::Poi);
+        assert_eq!(is(&[("natural", "wood"), ("name", "Tann")]), Sort::Other);
+        assert_eq!(is(&[("addr:interpolation", "odd"), ("addr:housenumber", "1-9")]), Sort::Other);
+    }
 }

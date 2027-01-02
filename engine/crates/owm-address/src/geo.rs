@@ -58,6 +58,17 @@ pub fn lines_distance2(p: Spot, lines: &[Vec<Spot>]) -> f64 {
     lines.iter().map(|l| line_distance2(p, l)).fold(f64::INFINITY, f64::min)
 }
 
+/// From one end to the other, in units, whichever way it lies: the widest of eight directions, at most 3 % too little.
+pub fn length(lines: &[Vec<Spot>]) -> f64 {
+    let directions = [(1, 0), (0, 1), (1, 1), (1, -1), (2, 1), (1, 2), (2, -1), (1, -2)];
+    let wide = directions.map(|(x, y): (i64, i64)| {
+        let along = lines.iter().flatten().map(|p| i64::from(p.x) * x + i64::from(p.y) * y);
+        let (min, max) = along.fold((i64::MAX, i64::MIN), |(min, max), v| (min.min(v), max.max(v)));
+        max.saturating_sub(min).max(0) as f64 / ((x * x + y * y) as f64).sqrt()
+    });
+    wide.into_iter().fold(0.0, f64::max)
+}
+
 /// Whether a point is on the left of the piece of these lines that is nearest to it.
 pub fn is_left(p: Spot, lines: &[Vec<Spot>]) -> bool {
     let pieces = lines.iter().flat_map(|l| l.windows(2));
@@ -85,6 +96,43 @@ fn crosses(a: Spot, b: Spot, p: Spot) -> bool {
 
 pub fn inside(rings: &[Vec<Spot>], p: Spot) -> bool {
     rings.iter().flat_map(|r| r.windows(2)).filter(|w| crosses(w[0], w[1], p)).count() % 2 == 1
+}
+
+/// Whether an area has all of a line or outline in it, but for less than `near` units: walls that two share are seldom drawn
+/// exactly alike.
+pub fn covers(area: &[Vec<Spot>], what: &[Vec<Spot>], near: f64) -> bool {
+    let near = near * near;
+    let has = |p: Spot| inside(area, p) || lines_distance2(p, area) <= near;
+    let closed = |ring: &Vec<Spot>| ring.len() > 3 && ring.first() == ring.last();
+    // a yard in the middle of it
+    let holds = |p: Spot| inside(what, p) && lines_distance2(p, what) > near;
+    let every = |lines: &[Vec<Spot>], others: &[Vec<Spot>], fine: &dyn Fn(Spot) -> bool| {
+        lines.iter().all(|line| {
+            line.iter().all(|p| fine(*p)) && line.windows(2).all(|w| middles(w, others).all(fine))
+        })
+    };
+    every(what, area, &has) && !(what.iter().all(closed) && !every(area, what, &|p| !holds(p)))
+}
+
+/// An edge cut where it crosses these lines, and of each part the middle: between two crossings of an outline an edge is all
+/// inside or all outside.
+fn middles(edge: &[Spot], lines: &[Vec<Spot>]) -> impl Iterator<Item = Spot> {
+    let d = |a: u32, b: u32| f64::from(a) - f64::from(b);
+    let from = edge[0];
+    let (x, y) = (d(edge[1].x, from.x), d(edge[1].y, from.y));
+    let mut cuts = vec![0.0, 1.0];
+    for e in lines.iter().flat_map(|r| r.windows(2)) {
+        let (ex, ey) = (d(e[1].x, e[0].x), d(e[1].y, e[0].y));
+        let across = x * ey - y * ex;
+        if across != 0.0 {
+            let (sx, sy) = (d(e[0].x, from.x), d(e[0].y, from.y));
+            cuts.push(((sx * ey - sy * ex) / across).clamp(0.0, 1.0));
+        }
+    }
+    cuts.sort_by(f64::total_cmp);
+    let parts: Vec<f64> = cuts.windows(2).map(|c| c[0].midpoint(c[1])).collect();
+    let at = |a: u32, by: f64, t: f64| (f64::from(a) + by * t) as u32;
+    parts.into_iter().map(move |t| Spot { x: at(from.x, x, t), y: at(from.y, y, t) })
 }
 
 /// The edges of an outline, sorted into strips from west to east: whether a point is inside depends only on those in its
@@ -245,6 +293,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_as_long_in_every_direction() {
+        for (x, y) in [(1000, 0), (0, 1000), (707, 707), (866, 500), (966, 259), (259, 966)] {
+            for line in [[(0, 0), (x, y)], [(x, 0), (0, y)]] {
+                let length = length(&[line.map(|(x, y)| Spot { x, y }).to_vec()]);
+                assert!((970.0..1001.0).contains(&length), "{x} {y}: {length}");
+            }
+        }
+        assert_eq!(length(&[]), 0.0);
+    }
+
+    #[test]
     fn a_hole_is_outside() {
         let square = |a: u32, b: u32| {
             [(a, a), (b, a), (b, b), (a, b), (a, a)].iter().map(|&(x, y)| Spot { x, y }).collect::<Vec<_>>()
@@ -253,6 +312,52 @@ mod tests {
         assert!(inside(&rings, Spot { x: 20, y: 50 }));
         assert!(!inside(&rings, Spot { x: 50, y: 50 }));
         assert!(!inside(&rings, Spot { x: 150, y: 50 }));
+    }
+
+    #[test]
+    fn a_house_has_what_is_in_all_of_it() {
+        let ring = |corners: &[(u32, u32)]| -> Vec<Spot> {
+            corners.iter().chain(&corners[..1]).map(|c| Spot { x: c.0, y: c.1 }).collect()
+        };
+        let square = |x: u32, y: u32, to: u32| ring(&[(x, y), (to, y), (to, to), (x, to)]);
+        // an L, a U on its side, and a house around a yard
+        let l = [ring(&[(0, 0), (90, 0), (90, 30), (30, 30), (30, 90), (0, 90)])];
+        let u = [ring(&[(0, 0), (90, 0), (90, 30), (30, 30), (30, 60), (90, 60), (90, 90), (0, 90)])];
+        let yard = [square(0, 0, 90), square(30, 30, 60)];
+        let fits = |house: &[Vec<Spot>], what: Vec<Spot>| covers(house, &[what], 2.0);
+        assert!(fits(&l, square(5, 5, 25)));
+        assert!(fits(&l, ring(&[(0, 0), (90, 0), (90, 30), (0, 30)])));
+        // one that covers the corner, and one between the ends, each with all corners in the house
+        assert!(!fits(&l, square(5, 5, 60)));
+        assert!(!fits(&l, ring(&[(80, 5), (10, 85), (5, 80)])));
+        assert!(!fits(&u, ring(&[(70, 5), (80, 5), (80, 85), (70, 85)])));
+        assert!(!fits(&yard, square(10, 10, 80)));
+        assert!(fits(&yard, square(5, 5, 25)));
+        // a yard is one wherever its outline starts, also if a corner of it is on the wall of what is around it
+        for start in 0..4 {
+            let mut corners = [(30, 30), (60, 30), (60, 60), (30, 60)];
+            corners.rotate_left(start);
+            assert!(!fits(
+                &[square(0, 0, 90), ring(&corners)],
+                ring(&[(29, 10), (80, 10), (80, 80), (29, 80)])
+            ));
+        }
+        // nor does it matter whether a wall of the yard has a point more: a shop around it, just beside its corners
+        let shop = ring(&[(29, 29), (61, 29), (61, 140), (29, 140)]);
+        let house = ring(&[(0, 0), (90, 0), (90, 150), (0, 150)]);
+        for corners in [
+            &[(30, 30), (60, 30), (60, 60), (30, 60)][..],
+            &[(30, 30), (60, 30), (60, 60), (45, 60), (30, 60)],
+        ] {
+            assert!(!fits(&[house.clone(), ring(corners)], shop.clone()));
+        }
+        // a line that ends outside
+        assert!(!covers(&l, &[vec![Spot { x: 20, y: 20 }, Spot { x: 20, y: 95 }]], 2.0));
+        // walls that are drawn a little apart
+        assert!(fits(&l, ring(&[(0, 0), (91, 1), (91, 31), (0, 29)])));
+        assert!(!fits(&l, ring(&[(0, 0), (95, 0), (95, 30), (0, 30)])));
+        // a road through the notch
+        assert!(!covers(&l, &[vec![Spot { x: 80, y: 20 }, Spot { x: 20, y: 80 }]], 2.0));
     }
 
     #[test]
