@@ -6,10 +6,10 @@
 # itself, so a tag it asks for has to be here too (test/filter-layer.test.ts checks that).
 # shellcheck disable=SC2054 # the commas are osmium's
 LAYER_FILTERS=(
-  # build-overlays.sh: routes, indoor maps, junctions, extra POIs, car parks
+  # build-overlays.sh: routes, indoor maps, junctions, extra POIs, car parks, metro entrances
   r/route=hiking,foot,bicycle,mtb nwr/indoor=room,corridor,area,level n/rcn_ref n/rwn_ref
   nwr/healthcare nwr/office nwr/amenity=place_of_worship wr/amenity=toilets
-  nwr/leisure=playground nwr/park_ride nwr/hiking=yes
+  nwr/leisure=playground nwr/park_ride nwr/hiking=yes n/railway=subway_entrance
   # build-venues.sh
   wr/shop=mall,department_store wr/building=train_station wr/public_transport=station
   wr/railway=station wr/aeroway=terminal,aerodrome wr/tourism=museum,zoo,theme_park

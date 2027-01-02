@@ -221,6 +221,7 @@ const OVERLAYS = [
   "junctions-cycling.json",
   "junctions-hiking.json",
   "carparks.json",
+  "subway-entrances.json",
   "hiking-routes.json",
 ];
 

@@ -15,6 +15,8 @@
 # (countries to districts) that the web app draws around a selected place, and
 # data/tiles/carparks.json, the park-and-ride and hikers' car parks the transit service drives
 # to (docs/data-sources/transit.md#park-and-ride; it reloads the file when it changes), and
+# data/tiles/subway-entrances.json, the entrances of metro stations for the timetable import
+# (docs/data-sources/map-layers.md), and
 # data/tiles/hiking-routes.json, the hiking routes as one line each for hikes by public
 # transport (docs/data-sources/transit.md#hikes; reloaded the same way), and
 # data/tiles/pois.pmtiles, the `pois` layer alone, for the Android app's offline regions
@@ -30,7 +32,7 @@
 #       routes indoor junctions pois   each leaves data/overlays/<part>.mbtiles for join
 #                                      (routes also writes hiking-routes.json, junctions the
 #                                      junction files)
-#       carparks boundaries            each writes its own file in data/tiles
+#       carparks entrances boundaries  each writes its own file in data/tiles
 #       join                           overlays.pmtiles from the four .mbtiles, and pois.pmtiles
 #     No part but join needs another one, so each can have a machine of its own
 #     (.github/workflows/region-data.yml).
@@ -41,9 +43,9 @@ DATA="${OWM_DATA:-$ROOT/data}"
 OUT="$DATA/overlays"
 IMAGE="openwebmap/datatools:local"
 parts=("$@")
-((${#parts[@]})) || parts=(routes indoor junctions pois carparks boundaries join)
+((${#parts[@]})) || parts=(routes indoor junctions pois carparks entrances boundaries join)
 for p in "${parts[@]}"; do
-  [[ $p =~ ^(routes|indoor|junctions|pois|carparks|boundaries|join)$ ]] ||
+  [[ $p =~ ^(routes|indoor|junctions|pois|carparks|entrances|boundaries|join)$ ]] ||
     { echo "unknown part: $p" >&2; exit 1; }
 done
 # before 24.2 Node has no import.meta.main: hiking-routes.ts, extra-pois.ts and
@@ -91,7 +93,7 @@ publish() {
 }
 source "$ROOT/scripts/data/filter-layer.sh"
 source "$ROOT/scripts/data/regions.sh"
-if [[ "${parts[*]}" =~ (routes|indoor|junctions|pois|carparks) ]]; then layers_input; fi
+if [[ "${parts[*]}" =~ (routes|indoor|junctions|pois|carparks|entrances) ]]; then layers_input; fi
 
 # Every tile layer of overlays.pmtiles goes up to zoom 15, the archive's maximum (indoor):
 # beyond the last zoom a layer has, MapLibre finds nothing in the archive's deeper tiles
@@ -176,6 +178,12 @@ build_carparks() {
     -o carparks.osm.pbf --overwrite
   run osmium export carparks.osm.pbf -a type,id -f geojsonseq -o carparks.geojsonseq --overwrite
   python3 "$ROOT/scripts/data/transit-carparks.py" "$OUT/carparks.geojsonseq" "$DATA/tiles/carparks.json"
+}
+
+build_entrances() {
+  run osmium tags-filter "/data/$LAYERS_PBF" n/railway=subway_entrance -o entrances.osm.pbf --overwrite
+  run osmium export entrances.osm.pbf -f geojsonseq -o entrances.geojsonseq --overwrite
+  python3 "$ROOT/scripts/data/transit-entrances.py" "$OUT/entrances.geojsonseq" "$DATA/tiles/subway-entrances.json"
 }
 
 build_boundaries() {

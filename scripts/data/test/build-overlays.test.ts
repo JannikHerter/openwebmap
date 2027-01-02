@@ -38,7 +38,7 @@ beforeEach(() => {
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq {carparks,entrances}.geojsonseq
 if [[ $* =~ (tippecanoe|tile-join).*" -o "([a-z.]+) ]]; then
   echo tiles >"\${BASH_REMATCH[2]}"
   [[ \${BASH_REMATCH[2]} != \${FAILS:-}.* ]] || exit 110
@@ -111,10 +111,11 @@ it("refuses a Node without import.meta.main before it changes anything", () => {
 });
 
 it("builds single parts, each without the others' files", () => {
-  const r = build("carparks", "boundaries");
+  const r = build("carparks", "entrances", "boundaries");
   expect(r.code, r.out).toBe(0);
   expect(readFileSync(tiles("boundaries.pmtiles"), "utf8")).toBe("new\n");
   expect(existsSync(tiles("carparks.json"))).toBe(true);
+  expect(existsSync(tiles("subway-entrances.json"))).toBe(true);
   expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
   expect(readFileSync(join(root, "docker.log"), "utf8")).not.toContain("routes");
 });

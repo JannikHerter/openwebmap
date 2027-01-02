@@ -50,6 +50,10 @@ and indoor maps the app switches off offline). The monthly update pushes it with
 car parks the transit service drives to (1.2 MB; also served at `/tiles/carparks.json`, ODbL
 like the tiles): [transit.md#park-and-ride](transit.md#park-and-ride).
 
+**Entrances of metro stations.** And `data/tiles/subway-entrances.json`, the places of OSM's
+`railway=subway_entrance` that people may use (16,000 in Europe, about 0.4 MB; served at
+`/tiles/subway-entrances.json`, ODbL like the tiles). The timetable import gets them from there.
+
 **Hiking routes.** And `data/tiles/hiking-routes.json`, the hiking route relations as one
 line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts`):
 [transit.md#hikes](transit.md#hikes).
