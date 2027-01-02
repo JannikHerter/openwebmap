@@ -229,7 +229,7 @@ pub fn along(e: &Engine, p: &AlongParams) -> Result<Along, String> {
         let searcher = e.searcher();
         let stores = |row| {
             let query = BooleanQuery::intersection(vec![chain.query.box_clone(), e.cells(row)]);
-            e.all(&searcher, &query, MAX_ROW)
+            e.first_k(&searcher, &query, MAX_ROW)
         };
         found = near_line(e, &corridor, stores, |id, d| {
             let (k, v) = e.kv(d);

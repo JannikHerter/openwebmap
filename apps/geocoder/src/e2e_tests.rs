@@ -59,10 +59,7 @@ fn first(e: &Engine, query: &str, reverse: bool) -> Value {
 
 #[test]
 fn builds_and_answers_queries() {
-    let dir = TempDir::new("e2e");
-    let opts = options(&dir);
-    build::build(FIXTURE.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("e2e", FIXTURE.as_bytes());
 
     // The import checks the final index, including merged streets and houses of named places.
     let m = &e.meta;
@@ -181,8 +178,6 @@ fn builds_and_answers_queries() {
 /// A full global batch can miss a nearby match. A typo must still find it in the local cells.
 #[test]
 fn local_typo_match_beyond_the_global_limit() {
-    let dir = TempDir::new("local-typo");
-    let opts = options(&dir);
     let mut dump: Vec<_> = FIXTURE.lines().take(2).map(str::to_owned).collect();
     let local = owm_search::weights::Weights::default().k_global + 1;
     for id in 1..=local {
@@ -197,8 +192,7 @@ fn local_typo_match_beyond_the_global_limit() {
         // Photon writes the record type first (the parser only reads it from the prefix).
         dump.push(format!(r#"{{"type":"Place","content":[{place}]}}"#));
     }
-    build::build(dump.join("\n").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("local-typo", dump.join("\n").as_bytes());
     let p = first(&e, "q=glocknturm&lat=50.941&lon=6.958&zoom=15", false);
     assert_eq!(p["osm_id"], local);
 }
@@ -222,16 +216,13 @@ fn refuses_bad_input_and_existing_index() {
 #[test]
 fn offline_grid_matches_a_full_scan() {
     use crate::offline::{Options, write};
-    let dir = TempDir::new("offline-grid");
-    let opts = options(&dir);
     // At z12 the meridian at 6.943359375 separates the café from its street centre.
     // The café's number is deliberately absent from the reverse grid. The other point
     // rounds onto the prime meridian in docs.bin from the cell just west of it.
     let dump = FIXTURE
         .replace("[6.951,50.9401]", "[6.94,50.9401]")
         .replace("[13.3889,52.517]", "[-0.00000004,52.517]");
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let mut e = Engine::open(&opts.out).unwrap();
+    let (dir, mut e) = open_dump("offline-grid", dump.as_bytes());
     assert_eq!(e.meta.offline_zoom, crate::store::OFFLINE_ZOOM);
     let indexed = dir.0.join("indexed.sqlite");
     let scan = dir.0.join("scan.sqlite");
@@ -258,10 +249,7 @@ fn offline_grid_matches_a_full_scan() {
 #[test]
 fn cuts_an_offline_region() {
     use std::io::Read;
-    let dir = TempDir::new("offline");
-    let opts = options(&dir);
-    build::build(FIXTURE.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (dir, e) = open_dump("offline", FIXTURE.as_bytes());
     let out = dir.0.join("koeln.search.sqlite");
     // Köln's box: Berlin's places stay out
     let stats = crate::offline::write(
@@ -383,10 +371,7 @@ fn cuts_an_offline_region() {
 #[test]
 fn adds_register_addresses_osm_lacks() {
     use crate::conflate::{self, Address};
-    let dir = TempDir::new("conflate");
-    let opts = options(&dir);
-    build::build(FIXTURE.as_bytes(), &opts).unwrap();
-    let osm = Engine::open(&opts.out).unwrap();
+    let (_dir, osm) = open_dump("conflate", FIXTURE.as_bytes());
     let addr = |street: &str, n: &str, city: &str, lon: f64, lat: f64| -> String {
         serde_json::json!({ "c": "de", "s": { "default": street }, "n": n, "city": { "default": city },
             "lon": lon, "lat": lat, "src": "test" })
@@ -422,11 +407,8 @@ fn adds_register_addresses_osm_lacks() {
     let _: Address = serde_json::from_str(&lines[2]).unwrap();
 
     // an index of OSM + the register: the new numbers are found, attached to the OSM street
-    let dir2 = TempDir::new("conflate2");
-    let opts2 = options(&dir2);
     let input = format!("{FIXTURE}\n{extra}");
-    build::build(input.as_bytes(), &opts2).unwrap();
-    let e = Engine::open(&opts2.out).unwrap();
+    let (_dir2, e) = open_dump("conflate2", input.as_bytes());
     let p = first_of(&e, "q=Hauptstra%C3%9Fe+9+K%C3%B6ln");
     assert_eq!((p["housenumber"].as_str(), p["district"].as_str()), (Some("9"), Some("Altstadt-Nord")), "{p}");
     assert!(p["osm_id"].is_null(), "a register house has no OSM id: {p}");
@@ -452,10 +434,7 @@ fn adds_register_addresses_osm_lacks() {
 
     // a dump newer than the index conflate read: the build drops the register's copy
     let newer = r#"{"type":"Place","content":[{"object_type":"N","object_id":1009,"osm_key":"building","osm_value":"yes","address_type":"house","housenumber":"9","address":{"street":"Hauptstraße","city":"Köln","suburb":"Altstadt-Nord","state":"Nordrhein-Westfalen"},"postcode":"50667","country_code":"de","centroid":[6.95301,50.94021]}]}"#;
-    let dir3 = TempDir::new("conflate3");
-    let opts3 = options(&dir3);
-    build::build(format!("{FIXTURE}\n{newer}\n{extra}").as_bytes(), &opts3).unwrap();
-    let e = Engine::open(&opts3.out).unwrap();
+    let (_dir3, e) = open_dump("conflate3", format!("{FIXTURE}\n{newer}\n{extra}").as_bytes());
     let nines = features(&e, "q=Hauptstra%C3%9Fe+9+K%C3%B6ln", false);
     let nines: Vec<_> = nines.iter().filter(|f| f["properties"]["housenumber"] == "9").collect();
     assert_eq!(nines.len(), 1, "{nines:?}");
@@ -468,10 +447,7 @@ fn a_named_place_with_the_address_is_osm_having_it() {
     // a hotel at Hauptstraße 13 whose addr:city isn't the street's: its number sits under a
     // street of its own, not Köln's Hauptstraße, and has no reverse point apart from the hotel
     let hotel = r#"{"type":"Place","content":[{"object_type":"N","object_id":44,"osm_key":"tourism","osm_value":"hotel","address_type":"other","importance":0.0001,"name":{"name":"Hotel am Dom"},"housenumber":"13;15","address":{"street":"Hauptstraße","city":"Köln-Altstadt","state":"Nordrhein-Westfalen"},"postcode":"50667","country_code":"de","centroid":[6.9541,50.9401]}]}"#;
-    let dir = TempDir::new("conflate-place");
-    let opts = options(&dir);
-    build::build(format!("{FIXTURE}\n{hotel}").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("conflate-place", format!("{FIXTURE}\n{hotel}").as_bytes());
     let mut c = Conflater::new(&e);
     let at = |street: &str, n: &str, lon: f64, lat: f64| -> crate::conflate::Address {
         serde_json::from_value(serde_json::json!({ "c": "de", "s": { "default": street }, "n": n,
@@ -521,10 +497,7 @@ fn finds_the_osm_street_under_the_registers_spelling() {
     add(6, "sk", "Letná", None, 10.3);
     add(7, "sk", "Letná", Some("240/4"), 10.3005);
     add(8, "de", "Kolodvorska ulica", None, 10.4);
-    let dir = TempDir::new("conflate-spelling");
-    let opts = options(&dir);
-    build::build(dump.join("\n").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("conflate-spelling", dump.join("\n").as_bytes());
     let mut c = Conflater::new(&e);
     let mut at = |cc: &str, street: &str, n: &str, lon: f64| {
         let a = serde_json::json!({ "c": cc, "s": { "default": street }, "n": n,
@@ -607,10 +580,7 @@ fn house_numbers_in_street_names() {
     dump.push(house(4001, years, "22", "Alzingen", 6.1596, 49.5702));
     let dump = dump.join("\n") + "\n";
 
-    let dir = TempDir::new("hn-names");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("hn-names", dump.as_bytes());
     let p = first(&e, "q=Rue+de+Strassen+14&lang=fr", false);
     assert_eq!((p["osm_id"].as_u64(), p["housenumber"].as_str()), (Some(2000), Some("14")), "{p}");
     // … also seen from the town, 1 km away
@@ -695,10 +665,7 @@ fn house_whose_city_is_not_its_streets() {
     dump.push(house(2002, None, "Rue de Luxembourg", "189", "Rollingen", 6.1107, 49.7302));
     let dump = dump.join("\n") + "\n";
 
-    let dir = TempDir::new("hn-city");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("hn-city", dump.as_bytes());
     for (q, id) in [
         ("q=Rue+de+Luxembourg+187%2C+Rollingen", 2001),
         ("q=Rue+de+Luxembourg+187+Rollingen", 2001),
@@ -1202,10 +1169,7 @@ fn addresses_with_a_village_and_a_postcode() {
     ];
     // a name that many streets have, one of them in 1910
     lines.extend((0..200).map(|n| street("be", 1000 + 2 * n, "Kerkstraat", &format!("Stad {n}"), &(1800 + n).to_string())));
-    let dir = TempDir::new("village");
-    let opts = options(&dir);
-    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("village", (lines.join("\n") + "\n").as_bytes());
     for (q, id) in [
         ("Hospitaalstraat+31,+9940+Sleidinge", 11),
         ("9940+Sleidinge,+Hospitaalstraat+31", 11),
@@ -1352,10 +1316,7 @@ fn numbered_streets() {
             lines.push(house(1001 + 10 * n + i as u64, &format!("{}. Sokak", 2200 + n), hn, "Fener"));
         }
     }
-    let dir = TempDir::new("tr");
-    let opts = options(&dir);
-    build::build((lines.join("\n") + "\n").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("tr", (lines.join("\n") + "\n").as_bytes());
     for (q, id) in [
         ("1974+Sokak+22,+07160+Antalya", 11),
         ("1974+sokak+22&lat=36.86&lon=30.76&zoom=14", 11),
@@ -1403,10 +1364,7 @@ fn house_number_ranges() {
     ]
     .join("\n")
         + "\n";
-    let dir = TempDir::new("hn-ranges");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("hn-ranges", dump.as_bytes());
     let hn = |q: &str| {
         let p = first(&e, &format!("q={}", q.replace(' ', "+")), false);
         (p["osm_id"].as_u64(), p["housenumber"].as_str().map(str::to_string))
@@ -1525,10 +1483,7 @@ fn a_street_without_the_number_in_the_town_typed() {
     ]
     .join("\n")
         + "\n";
-    let dir = TempDir::new("other-town");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("other-town", dump.as_bytes());
     for (q, id) in [
         ("Gartenstraße 17 Tübingen", 10),
         ("Gartenstraße 17, 72074 Tübingen", 10),
@@ -1609,10 +1564,7 @@ fn letters_of_the_canton_behind_a_town() {
     ]
     .join("\n")
         + "\n";
-    let dir = TempDir::new("letters");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("letters", dump.as_bytes());
     for (q, id) in [
         ("Hauptstrasse 11 Reinach AG", 10),
         ("Hauptstrasse Reinach AG", 1),
@@ -1643,10 +1595,7 @@ fn letters_of_the_canton_behind_a_town() {
 /// (OfflineSearchTest, fixtures/README.md).
 #[test]
 fn streets_by_their_names_abroad() {
-    let dir = TempDir::new("street-names");
-    let opts = options(&dir);
-    build::build(include_str!("../testdata/street-names.jsonl").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("street-names", include_str!("../testdata/street-names.jsonl").as_bytes());
     let ask = |q: &str, lang: &str| {
         let near = if q.contains("Rustaveli") { "lat=41.7&lon=44.8" } else { "lat=37.977&lon=23.726" };
         ids(&e, &format!("q={}&{near}&zoom=14&lang={lang}", q.replace(' ', "+")))
@@ -1699,10 +1648,7 @@ fn czech_addresses() {
     ]
     .join("\n")
         + "\n";
-    let dir = TempDir::new("czech");
-    let opts = options(&dir);
-    build::build(dump.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("czech", dump.as_bytes());
     let hn = |q: &str| first(&e, &format!("q={}", q.replace(' ', "+")), false)["housenumber"].as_str().map(str::to_string);
     let found = |hn: &str| Some(hn.to_string());
     assert_eq!(hn("Vodickova 681/18, 110 00 Praha"), found("681/18"));
@@ -1779,10 +1725,7 @@ fn hidden_street_takes_the_first_address_in_the_dump() {
     let building = r#"{"object_type":"N","object_id":9,"osm_key":"building","osm_value":"yes","centroid":[5.9,49.9],"country_code":"lu"}"#;
     dump.resize(1024, format!(r#"{{"type":"Place","content":[{}]}}"#, vec![building; 300].join(",")));
     dump.push(house(2, "2", "Am Bahnhof"));
-    let dir = TempDir::new("template");
-    let opts = options(&dir);
-    build::build((dump.join("\n") + "\n").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("template", (dump.join("\n") + "\n").as_bytes());
     let hidden: Vec<_> = (0..e.n_docs)
         .filter_map(|id| e.doc(id))
         .filter(|d| d.flags & crate::store::F_HIDDEN != 0)
@@ -1891,10 +1834,7 @@ fn names_churches_from_other_sources() {
 
 #[test]
 fn lists_the_places_inside_a_venue() {
-    let dir = TempDir::new("inside");
-    let opts = options(&dir);
-    build::build(FIXTURE.as_bytes(), &opts).unwrap();
-    let mut e = Engine::open(&opts.out).unwrap();
+    let (_dir, mut e) = open_dump("inside", FIXTURE.as_bytes());
     let inside = |e: &Engine, q: &str| -> Value { serde_json::from_str(&server::handle_inside(e, q).unwrap()).unwrap() };
     // no venues loaded: nothing, no error
     assert_eq!(inside(&e, "lat=50.9401&lon=6.951&osm=W9")["features"].as_array().unwrap().len(), 0);
@@ -2055,10 +1995,7 @@ fn a_former_name_is_no_exact_match() {
         ),
     ]
     .join("\n");
-    let dir = TempDir::new("old-name");
-    let opts = options(&dir);
-    build::build(input.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("old-name", input.as_bytes());
     let ids = |at: (f64, f64)| -> Vec<u64> {
         features(&e, &format!("q=L%C3%B6wen&lat={}&lon={}&limit=5", at.1, at.0), false)
             .iter()
@@ -2081,13 +2018,17 @@ fn dumped(cc: &str, id: usize, kv: &str, importance: f64, name: &str, at: (f64, 
     format!(r#"{{"type":"Place","content":[{c}]}}"#)
 }
 
-fn index_of(name: &str, places: Vec<String>) -> (TempDir, Engine) {
+fn open_dump(name: &str, dump: &[u8]) -> (TempDir, Engine) {
     let dir = TempDir::new(name);
     let opts = options(&dir);
-    let input: Vec<String> = std::iter::once(FIXTURE.trim_end().to_string()).chain(places).collect();
-    build::build(input.join("\n").as_bytes(), &opts).unwrap();
+    build::build(dump, &opts).unwrap();
     let e = Engine::open(&opts.out).unwrap();
     (dir, e)
+}
+
+fn index_of(name: &str, places: Vec<String>) -> (TempDir, Engine) {
+    let input: Vec<String> = std::iter::once(FIXTURE.trim_end().to_string()).chain(places).collect();
+    open_dump(name, input.join("\n").as_bytes())
 }
 
 fn ids(e: &Engine, query: &str) -> Vec<u64> {
@@ -2145,10 +2086,7 @@ fn distant_shop_does_not_hide_a_nearby_sight_spelled_almost_the_same() {
 /// branches and its head office, and of streets, whatever their class, the nearest is first.
 #[test]
 fn a_sight_before_its_stops_in_the_town_typed() {
-    let dir = TempDir::new("sights-and-stops");
-    let opts = options(&dir);
-    build::build(include_str!("../testdata/sights-and-stops.jsonl").as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("sights-and-stops", include_str!("../testdata/sights-and-stops.jsonl").as_bytes());
     let first = |q: &str, at: &str| ids(&e, &format!("q={}{at}", q.replace(' ', "+")))[0];
     let near = "&lon=13.388&lat=52.517&zoom=12&location_bias_scale=0.3";
     for at in ["", near] {
@@ -2434,10 +2372,7 @@ fn the_nearest_in_the_country() {
 /// without the house.
 #[test]
 fn address_with_a_typo() {
-    let dir = TempDir::new("address-typo");
-    let opts = options(&dir);
-    build::build(FIXTURE.as_bytes(), &opts).unwrap();
-    let e = Engine::open(&opts.out).unwrap();
+    let (_dir, e) = open_dump("address-typo", FIXTURE.as_bytes());
     // (the street in Köln has a 3, the one in Berlin too)
     for (q, id) in [
         ("Hautpstra%C3%9Fe+3+K%C3%B6ln", 1002),

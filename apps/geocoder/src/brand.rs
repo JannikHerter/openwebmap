@@ -247,7 +247,7 @@ pub fn chain(e: &Engine, query: &str, read: usize) -> Option<Chain> {
         Box::new(TermQuery::new(Term::from_field_text(f.t, t), IndexRecordOption::Basic))
     };
     let shown = |q: Box<dyn Query>| BooleanQuery::new(vec![(Occur::Must, q), (Occur::MustNot, term("hidden"))]);
-    let tagged = e.all(&e.searcher(), &shown(term(&format!("{TERM_PREFIX}{q}"))), MAX_DOCS);
+    let tagged = e.first_k(&e.searcher(), &shown(term(&format!("{TERM_PREFIX}{q}"))), MAX_DOCS);
     let mut class_count: HashMap<u32, u32> = HashMap::new();
     for id in tagged.iter().step_by(tagged.len().div_ceil(read).max(1)) {
         if let Some(d) = e.doc(*id) {
@@ -270,7 +270,7 @@ pub fn chain(e: &Engine, query: &str, read: usize) -> Option<Chain> {
 /// The stores of the chain the query names, most important first: (id, longitude, latitude).
 fn documents(e: &Engine, query: &str) -> Vec<(u32, f64, f64)> {
     let Some(chain) = chain(e, query, MAX_DOCS) else { return Vec::new() };
-    let ids = e.all(&e.searcher(), chain.query.as_ref(), MAX_DOCS);
+    let ids = e.first_k(&e.searcher(), chain.query.as_ref(), MAX_DOCS);
     let mut found = Vec::with_capacity(ids.len());
     let (mut w, mut s, mut east, mut n) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
     for (i, id) in ids.iter().copied().enumerate() {

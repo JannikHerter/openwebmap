@@ -270,7 +270,7 @@ impl<'a> Conflater<'a> {
                 cell_terms(Cells::around(a.lon, a.lat, 12, 1)).iter().map(|c| (Occur::Should, term(f.g, c))).collect();
             must.push((Occur::Must, Box::new(BooleanQuery::new(cells))));
             must.push((Occur::Must, term(f.t, "street")));
-            for id in self.e.all(&self.searcher, &BooleanQuery::new(must), 500) {
+            for id in self.e.first_k(&self.searcher, &BooleanQuery::new(must), 500) {
                 if out.iter().any(|n| n.doc == id) {
                     continue;
                 }

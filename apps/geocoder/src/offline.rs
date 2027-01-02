@@ -637,7 +637,7 @@ pub fn write(e: &Engine, out: &Path, opts: &Options) -> io::Result<Stats> {
                     } else {
                         osm_key(h.osm)
                     };
-                    let (hloc, hdist) = e.hn_parts(i);
+                    let (hloc, hdist) = e.hn_parts(h.parts);
                     let pc = e.string(h.postcode).map(|s| pcs.id(s.to_string())).unwrap_or(0);
                     rows.push(HnRow {
                         text: e.hn_text(&h),
