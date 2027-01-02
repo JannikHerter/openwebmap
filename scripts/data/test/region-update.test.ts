@@ -74,7 +74,11 @@ function tarEntry(name: string, content: Buffer) {
 }
 
 /** Publishes a generation; `change` replaces files in it, `only`: a release of these parts. */
-function publish(name = GENERATION, change: Record<string, string> = {}, only?: string[]) {
+function publish(
+  name = GENERATION,
+  change: Record<string, string> = {},
+  only = ["layers", "routing", "search"],
+) {
   const parts: Record<string, Record<string, string>> = {
     layers: {
       "tiles/overlays.pmtiles": "new overlays",
@@ -92,11 +96,12 @@ function publish(name = GENERATION, change: Record<string, string> = {}, only?: 
       "valhalla-next/region.inputs": INPUTS,
     },
     search: { "geocoder/index/meta.json": meta(1000), "geocoder/index/data": "new index" },
+    packs: { "packs/graph.pack": "roads", "packs/hierarchy.car.pack": "routes" },
   };
   const described: Record<string, unknown> = {};
   mkdirSync(join(root, "web", name), { recursive: true });
   for (const [part, files] of Object.entries(parts)) {
-    if (only && !only.includes(part)) continue;
+    if (!only.includes(part)) continue;
     const list = [];
     const tar = [];
     for (const [path, original] of Object.entries(files)) {
@@ -504,6 +509,31 @@ it("does a swap again that was cut before its health check passed", async () => 
   expectInService();
   expect(log()).toMatch(/build-routing\.sh rollback\n(.*\n)*build-routing\.sh swap/);
   expect(log()).not.toContain("routing.tar.zst");
+});
+
+it("hands the engine's packs of a release to publish-packs.py, also after a cut", async () => {
+  publish(GENERATION, {}, ["packs"]);
+  // (the packs themselves: publish-packs.test.ts) Takes one and dies, the first time.
+  write(
+    "scripts/data/publish-packs.py",
+    `import os, sys
+files = [a.partition("=") for a in sys.argv[4:]]
+print(sys.argv[1:4], [(name, open(path).read()) for name, _, path in files])
+if not os.path.exists("${root}/cut"):
+    os.remove(files[0][2])
+    open("${root}/cut", "w")
+    sys.exit("cut")`,
+  );
+  expect((await run(["wait", "packs"], { GENERATION })).code).not.toBe(0);
+  // (as the service starts it again: a release of nothing else needs none of the other steps)
+  const r = await run();
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain(
+    `['${data("tiles/.engine")}', 'publish', 'europe'] [('graph', 'roads'), ('hierarchy.car', 'routes')]`,
+  );
+  expect(existsSync(data(`jobs/region-update/${GENERATION}/packs`))).toBe(false);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
 });
 
 it("forgets a run that failed for good: the next call starts another", async () => {

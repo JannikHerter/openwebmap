@@ -31,7 +31,7 @@ on:
         type: string
         default: ""
       parts:
-        description: "layers routing search, or some of them"
+        description: "layers routing search packs, or some of them"
         type: string
         default: "layers routing search"
       osm_date:
@@ -128,13 +128,13 @@ jobs:
       - id: name
         env:
           GENERATION: ${{ inputs.generation }}
-          PARTS: ${{ github.event_name == 'pull_request' && 'layers routing search' || inputs.parts }}
+          PARTS: ${{ github.event_name == 'pull_request' && 'layers routing search packs' || inputs.parts }}
           DATE: ${{ steps.plan.outputs.osm_date }}
         run: |
           GENERATION="${GENERATION:-data-20$DATE-$GITHUB_RUN_ID}"
           [[ $GENERATION =~ ^data-[a-z0-9-]{1,80}$ ]] || { echo "::error::not a name for a release: $GENERATION"; exit 1; }
           for p in $PARTS; do
-            [[ $p =~ ^(layers|routing|search)$ ]] || { echo "::error::unknown part: $p"; exit 1; }
+            [[ $p =~ ^(layers|routing|search|packs)$ ]] || { echo "::error::unknown part: $p"; exit 1; }
           done
           echo "generation=$GENERATION" >>"$GITHUB_OUTPUT"
           echo "parts=$(jq -cn --arg p "$PARTS" '$p | split(" ") | map(select(. != ""))')" >>"$GITHUB_OUTPUT"
@@ -353,7 +353,7 @@ jobs:
   # all countries' extracts in one file
   region-osm:
     needs: [plan, extracts]
-    if: contains(fromJSON(needs.plan.outputs.parts), 'routing')
+    if: contains(fromJSON(needs.plan.outputs.parts), 'routing') || contains(fromJSON(needs.plan.outputs.parts), 'packs')
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 180
     steps:
@@ -424,7 +424,8 @@ jobs:
           retention-days: 3
 
   routing:
-    needs: graph
+    needs: [plan, graph]
+    if: contains(fromJSON(needs.plan.outputs.parts), 'routing')
     runs-on: ubuntu-latest
     timeout-minutes: 355
     steps:
@@ -447,6 +448,44 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: part-routing
+          path: part
+          compression-level: 0
+          retention-days: 3
+
+  # The same roads as the files that our own routing engine reads (ADR 0026), for cars. For all of Europe about
+  # three and a half hours and 10 GB of memory. Only when asked for: no app reads them yet.
+  packs:
+    needs: [plan, graph]
+    if: contains(fromJSON(needs.plan.outputs.parts), 'packs')
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - *space
+      - run: cd engine && cargo build --release --locked -p graph-pack -p route-build
+      - timeout-minutes: 60
+        env: *token
+        run: scripts/ci/download-artifact.sh graph graph
+      - env:
+          GENERATION: ${{ needs.plan.outputs.generation }}
+        run: |
+          source scripts/data/regions.sh
+          cat graph/graph.tar.zst.* | zstd -dc | tar x --strip-components=1 valhalla-next/valhalla_tiles.tar
+          rm -rf graph
+          bin=engine/target/release
+          scripts/ci/measure.sh "engine: roads" $bin/graph-pack-all valhalla_tiles.tar roads.pack --name "$GENERATION"
+          scripts/ci/measure.sh "engine: routes by car" $bin/route-build roads.pack "$TILES_BBOX" out \
+            --fast 262144 --part 1000000 --tiles valhalla_tiles.tar
+          rm roads.pack valhalla_tiles.tar
+          mkdir -p data/packs
+          mv out/graph.pack out/hierarchy.car.pack data/packs/
+          scripts/ci/measure.sh "pack the packs" scripts/data/region-release.py pack packs data part packs
+          ls -la data/packs part
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: part-packs
           path: part
           compression-level: 0
           retention-days: 3
@@ -596,7 +635,7 @@ jobs:
   # the only jobs that may write to the repository: they run nothing but this checkout's
   # region-release.py and gh, on files the jobs above made (actions pinned by commit)
   publish:
-    needs: [plan, layers, routing, search]
+    needs: [plan, layers, routing, search, packs]
     # (a part nobody asked for is skipped; one that failed stops the release)
     if: ${{ !cancelled() && !failure() && inputs.publish }}
     runs-on: ubuntu-latest

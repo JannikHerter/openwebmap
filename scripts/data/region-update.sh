@@ -28,6 +28,8 @@
 #            (DROP_PREVIOUS_GRAPH=1: doesn't stop)
 #   offline  the Android app's regions of them (build-offline.sh; it also frees the previous
 #            basemap and graph, which the recipes of the old regions hold)
+#   packs    the files our own engine reads on the user's device, if the release has them
+#            (publish-packs.py: a release of its own, next to the one before)
 #
 # Only by name: graph-back goes back to the graph in data/valhalla-previous, in a minute. After
 # basemap has deleted it: GENERATION=<the release before> scripts/data/region-update.sh wait graph
@@ -42,6 +44,7 @@
 #                                     write (without: only GENERATION=… works)
 #   REGION_UPDATE_REPO=owner/repo     default: the checkout's origin
 #   REGION_UPDATE_COUNTRIES="de nl"   default: all of regions.sh
+#   REGION_UPDATE_PARTS="…"           what GitHub builds; default: layers routing search
 # Env: DISK_MARGIN_GB (10: kept free by every step), ALLOW_SHRINK=1 (accept much smaller layers
 #      or fewer search documents than the live ones: after taking a country out, or going back),
 #      OFFLINE_SEARCH (where the offline regions' search files are; default: the release
@@ -63,7 +66,7 @@ log() { echo "==> $(date +%H:%M:%S) $*"; }
 drop() { "$SCRIPTS/packed-files.sh" drop "$@"; }
 fail() { echo "ERROR: $*" >&2; exit 1; }
 
-STEPS=(start wait search layers terrain graph basemap offline)
+STEPS=(start wait search layers terrain graph basemap offline packs)
 case "${1:-}" in -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit ;; esac
 for s in "$@"; do
   [[ " ${STEPS[*]} graph-back disk " == *" $s "* ]] || fail "unknown step: $s (${STEPS[*]}, graph-back, disk)"
@@ -204,6 +207,7 @@ start() {
   [[ $image == ghcr.io/* ]] && inputs+=("geocoder_image=$image")
   [[ -z ${REGION_UPDATE_COUNTRIES:-} ]] || inputs+=("countries=$REGION_UPDATE_COUNTRIES")
   [[ -z ${REGION_BBOX:-} ]] || inputs+=("bbox=$REGION_BBOX")
+  [[ -z ${REGION_UPDATE_PARTS:-} ]] || inputs+=("parts=$REGION_UPDATE_PARTS")
   mkdir -p "$STATE/$new"
   release start "$repo" "$new" "$STATE/$new/state.json" "${inputs[@]}"
   generation=$new RUN="$STATE/$new"
@@ -507,11 +511,37 @@ PY
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 
+# The files that our own engine reads on the user's device: a new release of them, next to the one before
+# (docs/hosting.md#the-engines-packs)
+packs() {
+  has_part packs || { log "packs: not part of $generation"; return 0; }
+  local files file sets=()
+  files="$(python3 -I -c 'import json, sys; print(*(f["path"] for f in json.load(open(sys.argv[1]))["parts"]["packs"]["files"]))' "$RUN/generation.json")"
+  for file in $files; do
+    # (cut while publish-packs.py took them: from the start)
+    [[ -e $RUN/packs/$file ]] || rm -rf "${RUN:?}/packs"
+    sets+=("$(basename "$file" .pack)=$RUN/packs/$file")
+  done
+  fetch_part packs
+  "${low[@]}" python3 -I "$SCRIPTS/publish-packs.py" "$DATA/tiles/.engine" publish europe "${sets[@]}"
+  rm -rf "${RUN:?}/packs"
+}
+
+# Steps that count as done: "packs" for a release without them (most), all the others for one that has nothing else
+nothing_to_do() {
+  [[ -s $RUN/generation.json ]] || return 0
+  if ! has_part packs; then
+    touch "$RUN/packs.done"
+  elif ! has_part search && ! has_part layers && ! has_part routing; then
+    touch "$RUN"/{search,layers,terrain,graph,basemap,offline}.done
+  fi
+}
+
 disk() {
   local part old packing=()
   [[ -s $RUN/generation.json ]] || fail "no published generation under way (GENERATION=data-… for one)"
   echo "$generation, $(gb "$(free)") free, $(gb $((${DISK_MARGIN_GB:-10} * GB))) kept free by every step"
-  for part in search layers routing; do
+  for part in search layers packs routing; do
     has_part "$part" || continue
     if [[ $part == routing ]] && can_pack; then
       packing=(valhalla-next "${PACKED_GRAPH[@]}")
@@ -532,10 +562,11 @@ if [[ $# == 0 && -n $generation && -s $WENT_BACK && $(cut -d' ' -f1 "$WENT_BACK"
 fi
 log "${generation:-a new generation}: ${steps[*]}"
 for step in "${steps[@]}"; do
+  nothing_to_do
   if [[ -n $generation && -f $RUN/$step.done && $# == 0 ]]; then continue; fi
   if [[ $step == basemap && $# == 0 && -d $PREVIOUS && ${DROP_PREVIOUS_GRAPH:-0} != 1 ]]; then
     log "The new routing graph is live. Look at it for some hours, then:"
-    log "  $0 basemap offline   (deletes the previous graph, $(gb "$(freed_by "$PREVIOUS")"), for the new basemap)"
+    log "  $0 basemap offline$(has_part packs && echo " packs")   (deletes the previous graph, $(gb "$(freed_by "$PREVIOUS")"), for the new basemap)"
     log "  $0 graph-back        (back to the previous graph)"
     exit 10
   fi
@@ -555,7 +586,7 @@ for step in "${steps[@]}"; do
       REGION_ISLANDS="$(field islands)"
       export REGION_ISLANDS
       # A map that needs a newer web app than the one that runs: said before any part goes live
-      if [[ $step != offline && $step != graph-back ]]; then
+      if [[ $step != offline && $step != graph-back && $step != packs ]]; then
         (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||
           fail "nothing of the step $step was changed"
       fi
