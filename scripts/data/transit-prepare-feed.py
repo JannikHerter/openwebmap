@@ -787,14 +787,22 @@ def filter_stops(src, dst, stops):
 def sncf_classes(z, keep=None):
     """SNCF's file (3. above): ({route_id: its route_types, the most frequent one first},
     {trip_id: the route_id of its class}, only of the trips that aren't on their line's first
-    type). Lines that aren't plain rail are left as they are."""
+    type, whether all kept headsigns are train numbers). Non-rail lines keep their class."""
     with z.open("routes.txt") as raw:
         head = header(raw.readline())
         rid, rt = head.index("route_id"), head.index("route_type")
         # (the rows classify_routes changes)
         rail = {r[rid] for r in map(fields, raw) if len(r) == len(head) and r[rt] == "2"}
-    route = {r["trip_id"]: r["route_id"] for r in read_rows(z, "trips.txt")
-             if r.get("route_id") in rail and (keep is None or r.get("trip_id") in keep)}
+    route = {}
+    seen, numbers = False, True
+    for r in read_rows(z, "trips.txt"):
+        if keep is not None and r.get("trip_id") not in keep:
+            continue
+        seen = True
+        if "trip_short_name" in r or not trim(r.get("trip_headsign", "")).isdecimal():
+            numbers = False
+        if r.get("route_id") in rail:
+            route[r["trip_id"]] = r["route_id"]
     types, unknown = {}, set()
     for r in read_rows(z, "stop_times.txt"):
         t = r.get("trip_id")
@@ -805,7 +813,7 @@ def sncf_classes(z, keep=None):
                 unknown.add(product[1] if product else r.get("stop_id", ""))
     if unknown:
         print(f"    SNCF products without a class (SNCF_CLASS), taken as regional: {', '.join(sorted(unknown)[:5])}")
-    return lines_by_class(types, route)
+    return (*lines_by_class(types, route), seen and numbers)
 
 
 def number_classes(z, keep=None, hzpp=False):
@@ -832,14 +840,6 @@ def lines_by_class(types, route):
         count[route[t]][ty] += 1
     of = {r: sorted(c, key=lambda ty: (-c[ty], ty)) for r, c in count.items()}
     return of, {t: f"{route[t]}:{ty}" for t, ty in types.items() if ty != of[route[t]][0]}
-
-
-def numbers_for_headsigns(z, keep=None):
-    """Whether the headsign of every trip (of `keep`) is a number, and no column has the train's
-    number."""
-    trips = [r for r in read_rows(z, "trips.txt") if keep is None or r.get("trip_id") in keep]
-    return bool(trips) and all(
-        "trip_short_name" not in r and trim(r.get("trip_headsign", "")).isdecimal() for r in trips)
 
 
 def csv_line(row, like):
@@ -1878,13 +1878,11 @@ def prepare(feed, out, first_day=None, days=None, drop_agencies=(), only_agencie
         if others is not None:
             keep = others if keep is None else keep & others
         stops = stops_of(z, keep) if only_agencies and keep is not None else None
-        types, moved = None, None
+        types, moved, numbers = None, None, False
         if rail_class in ("numbers", "hzpp"):
             types, moved = number_classes(z, keep, hzpp=rail_class == "hzpp")
         elif rail_class == "sncf":
-            types, moved = sncf_classes(z, keep)
-        numbers = rail_class == "sncf" and numbers_for_headsigns(z, keep)
-        if rail_class == "sncf":
+            types, moved, numbers = sncf_classes(z, keep)
             print("    the headsigns are train numbers: trip_headsign named trip_short_name" if numbers
                   else "    not every headsign is a train number any more: trip_headsign stays")
         # (a column name MOTIS doesn't know: it then shows the last stop)

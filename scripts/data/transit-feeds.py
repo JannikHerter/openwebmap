@@ -370,6 +370,7 @@ def shell():
     "prepare id|option|value" (of transit-prepare-feed.py) and "keep id"."""
     known = hosts()
     feeds, state = active(), load_state()
+    by_id = {f["id"]: f for f in feeds}
     stands = [f for f in feeds if (f.get("replaces") or f.get("replaces_lines")) and replaces(f, state)]
     for f in feeds:
         print("feed", "|".join((f["id"], f["url"], f.get("licence", ""), f.get("credit", ""))))
@@ -388,23 +389,12 @@ def shell():
             print("prepare", f"{f['id']}|--drop-line|{line}")
         for name in f.get("only_agencies", []):
             print("prepare", f"{f['id']}|--only-agency|{name}")
-        if f.get("rail_class"):
-            print("prepare", f"{f['id']}|--rail-class|{f['rail_class']}")
-        if f.get("rail_name"):
-            print("prepare", f"{f['id']}|--rail-name|{f['rail_name']}")
-        if f.get("rail_lines"):
-            print("prepare", f"{f['id']}|--rail-lines|{f['rail_lines']}")
-        if f.get("bus_class"):
-            print("prepare", f"{f['id']}|--bus-class|{f['bus_class']}")
-        if f.get("bus_lines"):
-            print("prepare", f"{f['id']}|--bus-lines|{f['bus_lines']}")
-        if f.get("headsigns"):
-            print("prepare", f"{f['id']}|--headsigns|{f['headsigns']}")
-        if f.get("trip_transfers"):
-            print("prepare", f"{f['id']}|--trip-transfers|{f['trip_transfers']}")
-        if f.get("filler_transfer"):
-            print("prepare", f"{f['id']}|--filler-transfer|{f['filler_transfer']}")
-        other = next((g for g in feeds if g["id"] == f.get("not_in")), None)
+        for key in ("rail_class", "rail_name", "rail_lines", "bus_class", "bus_lines",
+                    "headsigns", "trip_transfers", "filler_transfer"):
+            if f.get(key):
+                option = key.replace("_", "-")
+                print("prepare", f"{f['id']}|--{option}|{f[key]}")
+        other = by_id.get(f.get("not_in"))
         if other and replaces(other, state):
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
             if f.get("not_in_m"):
@@ -2107,11 +2097,8 @@ def main(argv):
     elif command == "check" and len(args) == 2:  # (its own process per file: see fetch)
         try:
             print(json.dumps(check(args[0], dt.date.fromisoformat(args[1]))))
-        except (Bad, OSError, EOFError, ValueError, KeyError, csv.Error, zipfile.BadZipFile, NotImplementedError, RuntimeError) as e:
-            print(e if isinstance(e, Bad) else f"unreadable: {e!r}", file=sys.stderr)
-            return 1
         except Exception as e:  # noqa: BLE001 (zlib.error and whatever a damaged zip brings)
-            print(f"unreadable: {e!r}", file=sys.stderr)
+            print(e if isinstance(e, Bad) else f"unreadable: {e!r}", file=sys.stderr)
             return 1
     else:
         print(__doc__, file=sys.stderr)
