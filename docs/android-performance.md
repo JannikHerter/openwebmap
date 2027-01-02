@@ -142,11 +142,12 @@ with the same JVM settings and takes the same arguments.
 
 `.github/workflows/android-perf.yml` (“Android speed”) times a PR's host benchmarks against
 main's and fails when the PR is clearly slower. It is advisory, not a required check. It
-runs on PRs with the `perf` label that change `core/`, `map/StyleLayers.kt`, the benchmarks or
+runs when a PR gets the `perf` label and once more when it gets `ready-to-merge`, if it changes `core/`, `map/StyleLayers.kt`, the benchmarks or
 the job itself ([why not on all](development.md#ci-runners)), and by hand (Actions → Android
 speed → Run workflow: a branch against its merge base with main). A Kotlin or library update
 in `libs.versions.toml` doesn't start it: run it by hand for one. A run takes about 18
-minutes on one runner, and a newer push cancels the older run.
+minutes on one runner. A push doesn't start it: to time a later commit, take `perf` off and set it
+again.
 
 How it measures (`scripts/ci/android-bench-ab.sh`):
 

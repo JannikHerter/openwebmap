@@ -4,6 +4,7 @@ import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.maps.MapLibreMap
@@ -70,6 +71,8 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
     private var resend = false
     /** The view's tiles whose parts are known: the same tiles hold the same buildings. */
     private var tiles: String? = null
+    private var churchTiles: String? = null
+    private val churches = LinkedHashSet<Pair<Double, Double>>()
     /** The zoom of the tiles drawn last. */
     private var tilesZoom = 0
     /** Tiles of another zoom may still be fading out, and be scanned too: scan again after that. */
@@ -118,12 +121,19 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
         if (!style.isFullyLoaded || map.cameraPosition.zoom < BUILDINGS_MIN_ZOOM) return
         val source = style.getSourceAs<VectorSource>(SRC_BASEMAP) ?: return
         val inView = tilesInView()
+        if (rest && tilesZoom >= TILES_MAX_ZOOM && inView != churchTiles && style.getLayer("owm-canopy") != null) {
+            churchTiles = inView
+            extraChurches(style)
+        }
         val new = inView != tiles || mixed && faded
         // (the view can grow without a move: a phone turned round)
         if (seen && !new) return
         if (new) {
             val found = source.querySourceFeatures(arrayOf(BUILDINGS), eq(get("kind"), "building_part"))
-            parts.load(found.mapNotNull { tilePart(polygonsOf(it.geometry()), Point::longitude, Point::latitude) })
+            parts.load(found.mapNotNull { part ->
+                val elevated = (part.getNumberProperty("min_height")?.toDouble() ?: 0.0) > 0.0
+                tilePart(polygonsOf(part.geometry()), Point::longitude, Point::latitude, part.id(), elevated)
+            })
             tiles = inView
             if (faded) mixed = false
         }
@@ -133,6 +143,25 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
         if (running) return
         running = true
         handler.post { slice(source, false) }
+    }
+
+    /** A church may be identified only in the separate overlay archive.
+     * Like extraChurches on the web, only publish newly encountered sites.
+     * Use world coordinates so neighbouring tiles also recognise them. */
+    private fun extraChurches(style: Style) {
+        val source = style.getSourceAs<VectorSource>(SRC_OVERLAYS) ?: return
+        val filter = all(eq(get("kind"), "place_of_worship"), eq(get("kind_detail"), "christian"))
+        var changed = false
+        for (f in source.querySourceFeatures(arrayOf("pois"), filter)) {
+            val point = f.geometry() as? Point ?: continue
+            val r = Math.toRadians(point.latitude().coerceIn(-85.0511, 85.0511))
+            val here = (point.longitude() + 180) / 360 to (1 - ln(tan(r) + 1 / cos(r)) / PI) / 2
+            if (churches.add(here)) changed = true
+            if (churches.size > 128) churches.remove(churches.first())
+        }
+        if (changed) style.setGlobalStateProperty("owmChurches", JsonArray().apply {
+            for ((x, y) in churches) { add(x); add(y) }
+        })
     }
 
     /** Looks up some groups, lets the input and the next frame in, and goes on. */
@@ -200,6 +229,8 @@ internal class BuildingParts3d(private val map: MapLibreMap) {
         stop()
         parts.clear()
         tiles = null
+        churchTiles = null
+        churches.clear()
         full = false
         resend = true
     }

@@ -1,20 +1,15 @@
 //! `owm-tiles`: rewrites a downloaded PMTiles archive tile by tile into a smaller one.
 //! One subcommand per archive; the reading, writing and resuming is shared (`convert.rs`).
 
-mod convert;
-mod filter;
-mod mvt;
-mod pmtiles;
-mod remote;
-mod slim;
-mod terrain;
-
-use crate::pmtiles::Reader;
+use openwebmap_tiles::pmtiles::{Reader, parse_areas};
+use openwebmap_tiles::{convert, leave_out, slim, terrain};
 use std::path::Path;
 
 const USAGE: &str = "usage: owm-tiles slim <in.pmtiles> <out.pmtiles> <threads> <keep.json>
-       owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>
-       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads]";
+       owm-tiles slim <url> <out.pmtiles> <threads> <keep.json> <west,south,east,north>[;…]
+       owm-tiles terrain <in.pmtiles> <out.pmtiles> [threads [<west,south,east,north>[;…]]]
+Before the command, --coarse-outside=<zoom>:<west,south,east,north>[;…] leaves the deeper tiles out
+that touch none of these areas. The areas after terrain's threads are what the archive was cut to: only noted.";
 
 fn main() {
     if let Err(e) = run() {
@@ -30,21 +25,24 @@ fn run() -> convert::Result<()> {
         Some(n) => n.parse().map_err(|_| USAGE),
         None => Ok(std::thread::available_parallelism().map_or(1, usize::from)),
     };
-    match args[..] {
+    let coarse = args.first().and_then(|a| a.strip_prefix("--coarse-outside="));
+    let rule = coarse.map(leave_out::Rule::parse).transpose()?;
+    let rule = rule.as_ref();
+    match args[usize::from(coarse.is_some())..] {
         ["slim", input, output, ref n, keep, ref area @ ..] => {
             let reader = match area {
                 [] => Reader::open(Path::new(input))?,
-                [area] => {
-                    let area: Vec<f64> = area.split(',').map(str::parse).collect::<Result<_, _>>()?;
-                    let area = area.try_into().map_err(|_| USAGE)?;
-                    Reader::open_remote(input, area)?
-                }
+                [areas] => Reader::open_remote(input, &parse_areas(areas).map_err(|_| USAGE)?)?,
                 _ => return Err(USAGE.into()),
             };
-            slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep))
+            slim::run(&reader, Path::new(output), threads(Some(n))?, Path::new(keep), rule)
         }
-        ["terrain", input, output, ref rest @ ..] if rest.len() < 2 => {
-            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?)
+        ["terrain", input, output, ref rest @ ..] if rest.len() < 3 => {
+            let boxes = rest.get(1).copied();
+            if let Some(boxes) = boxes {
+                parse_areas(boxes).map_err(|_| USAGE)?;
+            }
+            terrain::run(Path::new(input), Path::new(output), threads(rest.first())?, rule, boxes)
         }
         _ => Err(USAGE.into()),
     }

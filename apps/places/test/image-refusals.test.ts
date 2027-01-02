@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ImageCache, sign, UpstreamBusy } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const HOST = "https://panoramax.openstreetmap.fr";
 
@@ -135,9 +136,7 @@ describe("an image server that refuses us", () => {
 it("a refused image is a 503 to come back to, not a missing one", async () => {
   const src = `${HOST}/a.jpg`;
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {
       get: async () => {
         throw new UpstreamBusy(12_000);

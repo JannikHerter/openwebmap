@@ -1,6 +1,6 @@
 import type { Position } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { decodePolyline } from "@openwebmap/shared/polyline";
+import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { lineLengthM } from "./polyline.ts";
 
 export interface MatchedEdge {
@@ -15,6 +15,8 @@ export interface MatchedEdge {
   use?: string;
   beginShapeIndex: number;
   endShapeIndex: number;
+  /** Road names and numbers, if `MatchOptions.names` asked for them. */
+  names?: string[];
 }
 
 export interface MatchResult {
@@ -44,6 +46,8 @@ export interface MatchOptions {
   /** Max distance (m) between two input points before the trace is split. */
   breakageDistanceM?: number;
   costing?: "auto" | "bicycle" | "pedestrian";
+  /** With the edges' names. The matcher keeps such a match as JSON, three times as big. */
+  names?: true;
 }
 
 interface TraceAttributesEdge {
@@ -117,7 +121,7 @@ interface LocateEdge {
 const EDGE_ATTRIBUTES = [
   "edge.id",
   "edge.way_id",
-  "edge.length",
+  "edge.length", // Also returns source_percent_along and target_percent_along on partial edges.
   "edge.speed",
   "edge.speed_limit",
   "edge.road_class",
@@ -126,13 +130,7 @@ const EDGE_ATTRIBUTES = [
   "edge.end_shape_index",
   "shape",
 ];
-const TRACED_ATTRIBUTES = [
-  ...EDGE_ATTRIBUTES,
-  "edge.names",
-  "edge.source_percent_along",
-  "edge.target_percent_along",
-  "edge.traversability",
-];
+const TRACED_ATTRIBUTES = [...EDGE_ATTRIBUTES, "edge.names", "edge.traversability"];
 
 export class ValhallaClient {
   readonly baseUrl: string;
@@ -154,7 +152,9 @@ export class ValhallaClient {
    * the directed edges it runs over. Returns undefined if no match was found.
    */
   async match(coords: Position[], options: MatchOptions = {}): Promise<MatchResult | undefined> {
-    return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    if (!options.names) return this.traceAttributes(coords, options, EDGE_ATTRIBUTES, () => ({}));
+    const attributes = [...EDGE_ATTRIBUTES, "edge.names"];
+    return this.traceAttributes(coords, options, attributes, (e) => ({ names: e.names ?? [] }));
   }
 
   /** Like `match`, with what `placeStretch` checks: names, the covered part, two-way or not. */
@@ -292,6 +292,32 @@ export function connectedParts(match: MatchResult, joinM = 30): Position[][] {
   }
   if (current.length >= 2) parts.push(current);
   return parts.length ? parts : [match.shape];
+}
+
+export const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
+
+/**
+ * Whether a closure on `edges` is one of a slip road (`TrafficEvent.rampOnly`): more than half of
+ * its length. Few feeds say so, and a line drawn for a ramp may begin on the road it leaves.
+ */
+export function mostlyRamps(edges: readonly MatchedEdge[]): boolean {
+  let ramps = 0;
+  let total = 0;
+  for (const e of edges) {
+    total += e.lengthM;
+    if (isRamp(e)) ramps += e.lengthM;
+  }
+  return ramps > total / 2;
+}
+
+/** The stretches of `edges` (some of the match's), as `TrafficEvent.closedRoads` has them. */
+export function closedRoadsOf(match: MatchResult, edges: readonly MatchedEdge[]): string[] {
+  const drawn = edges.filter((e) => e.endShapeIndex > e.beginShapeIndex);
+  if (!drawn.length) return [];
+  // (half a metre: far less than two roads are apart, and half the points)
+  return connectedParts({ ...match, edges: drawn }).map((part) =>
+    encodePolyline(simplifyLine(part, 0.5), 6),
+  );
 }
 
 /** A flow segment per connected piece (`id~1`, `id~2` … when there are several). */

@@ -9,9 +9,8 @@ import java.time.Instant
 import java.time.ZoneId
 
 /*
- * Live free spaces of car parks from our places service (`/v1/parking`: MobiData BW in
- * Germany, RDW in the Netherlands, Ghent in Belgium). A port of the web app's parking/parking.ts and the types
- * of packages/shared ("ParkingSite").
+ * Live free spaces of car parks from our places service (`/v1/parking`).
+ * A port of the web app's parking/parking.ts and the types of packages/shared ("ParkingSite").
  */
 
 @Serializable
@@ -29,10 +28,12 @@ data class ParkingSite(
     val updated: String? = null,
     /** The operator's page. */
     val url: String? = null,
-    /** mobidata-bw, rdw or gent. */
+    /** mobidata-bw, rdw, gent, vdl or city. */
     val source: String = "rdw",
     /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
     val publisher: String? = null,
+    /** Ordinary spaces reserved for this network's riders. */
+    val standardSpacesFor: String? = null,
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -45,6 +46,8 @@ val PARKING_SOURCES = mapOf(
     "mobidata-bw" to "via MobiData BW (DL-DE-BY-2.0, CC BY 4.0, CC0)",
     "rdw" to "RDW (CC0)",
     "gent" to "Mobiliteitsbedrijf Gent (Modellicentie Gratis Hergebruik)",
+    "vdl" to "data.public.lu",
+    "city" to "OpenWebMap",
 )
 
 /** Answers of the last minute are reused (counts change every few minutes). */
@@ -90,7 +93,10 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
     }
 
     /** The car parks with live counts in a box; none when the service has no answer. */
-    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> {
+    suspend fun inBox(box: BBox, cachedOnly: Boolean = false): List<ParkingSite> = inBoxOrNull(box, cachedOnly).orEmpty()
+
+    /** On the card a failed check (null) keeps the last count. An empty answer withdraws it. */
+    suspend fun inBoxOrNull(box: BBox, cachedOnly: Boolean = false): List<ParkingSite>? {
         // the list's area answers the availability of its car parks and a card opened from it
         val boxes = box.feedBoxes()
         val stored = cachedOnly || boxes.size > 1
@@ -102,8 +108,8 @@ class ParkingApi(private val http: Http, private val nowMs: () -> Long = System:
         }
         if (hit != null) return hit.sites.filter { box.contains(it.at) }
         val replies = http.feedReplies<ParkingResponse>("/api/places/v1/parking", boxes, cache.server,
-            parameter = if (stored) "cachedBbox" else "bbox")
-        if (replies.isEmpty() || cache !== areas.current()) return emptyList()
+            parameter = if (stored) "cachedBbox" else "bbox", extra = listOf("riders" to "1"))
+        if (replies.isEmpty() || cache !== areas.current()) return null
         val sites = replies.singleOrNull()?.sites ?: replies.flatMap { it.sites }.distinctBy { it.id }
         if (replies.size == boxes.size) synchronized(recent) {
             recent.add(0, Recent(box, now, sites, stored))
@@ -129,22 +135,38 @@ fun sameCarPark(a: String?, b: String?): Boolean {
     return x.length >= 3 && x == bare(b)
 }
 
+private val CITY_PREFIX = Regex("""^(?:parking|parkhaus|parcheggio|parkiraliste|(?:javna )?garaza|p\+r|liityntapysakointi|p-)\s+""")
+private fun cityName(name: String) = normalize(name).replace(CITY_PREFIX, "")
+
+/** In Luxembourg, distinct garages can be 45 m apart but two entrances can be 185 m apart. */
+fun matchesParkingSite(name: String?, site: ParkingSite, d: Double): Boolean =
+    if (site.source == "city") d < 200 && name != null && sameCarPark(cityName(name), cityName(site.name))
+    else if (site.source == "vdl") d < 20 || (d < 200 && sameCarPark(name?.replace(Regex("^parking\\s+", RegexOption.IGNORE_CASE), ""), site.name))
+    else d < 120 || (d < 300 && sameCarPark(name, site.name))
+
 /** An OSM car park (or any place) to give a feed site to. */
 data class ParkSpot(val id: String, val name: String?, val at: LngLat)
 
 /**
- * Feed sites for a list of OSM car parks, each site to at most one car park, within `maxM`
+ * Feed sites for a list of OSM car parks, each site to at most one car park, normally within 120 m
  * (RDW locates a facility by its entrance, OSM by the car park's middle). Pairs with the same
  * P-number first, then the closest pairs: in a cluster (Hoog Catharijne's P2–P5 within 100 m)
  * nearest-per-car-park gave one garage its neighbour's count.
  */
-fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>, maxM: Double = 120.0): Map<String, ParkingSite> {
+fun assignSites(parks: List<ParkSpot>, sites: List<ParkingSite>): Map<String, ParkingSite> {
     data class Pair(val park: String, val site: ParkingSite, val score: Double)
     val pairs = ArrayList<Pair>()
     for (park in parks) {
         for (site in sites) {
+            if (park.id == site.id && site.source == "city") {
+                pairs += Pair(park.id, site, -2000.0)
+                continue
+            }
+            if ((park.id.startsWith("vdl:") || park.id.startsWith("city:")) && park.id != site.id) continue
             val d = distanceM(site.at, park.at)
-            if (d > maxM) continue
+            if (site.source == "vdl" || site.source == "city") {
+                if (!matchesParkingSite(park.name, site, d)) continue
+            } else if (d > 120) continue
             val p = pNumber(park.name)
             val q = pNumber(site.name)
             // a different P-number is another car park, whatever the distance

@@ -6,11 +6,12 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import type { Map as DevMap, JumpToOptions } from "maplibre-gl";
 
 export { expect, type Locator, type Page, type Request, type Route } from "@playwright/test";
 
 /**
- * The test runner the e2e suites use: Playwright's, with seven additions.
+ * The test runner the e2e suites use: Playwright's, with eight additions.
  *
  * 1. Every `page.goto()` and `page.reload()` returns only once the app's lazily loaded code is
  *    in (dev build; in the test bundle all views only for a process's first page, `codeLoaded`
@@ -43,6 +44,10 @@ export { expect, type Locator, type Page, type Request, type Route } from "@play
  *    one client).
  * 6. The map isn't drawn, except in a test tagged `@draws`: `undrawn` below.
  * 7. The map has one worker, except in a test tagged `@draws` or `@workers`: `oneMapWorker` below.
+ * 8. The server's region (`/tiles/region.json`) is always the one the app is built with. Between a
+ *    new country's code and its data they differ, and then the app updates the map's style some
+ *    time after the first map: in the middle of a test that compared two pictures of a layer.
+ *    What the app does with another region is tested in src/lib/servedRegion.app.test.ts.
  *
  * And the `devBuild` fixture: whether the server under test serves the dev build (which has
  * `window.__owmMap` and `__owmLoadAll`), asked from the server, not from OWM_BASE_URL. That
@@ -94,6 +99,7 @@ export const test = base.extend<{ settled: undefined }, { devBuild: boolean }>({
       await page.route(TRANSIT_PLAN, transitPlan);
       await page.route(PLACES_LIMITED, (route) => withoutRateLimit(route));
       await page.route(TRAFFIC_API, (route) => withoutRateLimit(route));
+      await page.route(REGION, (route) => route.fulfill({ status: 204 }));
       const networkChanged: string[] = [];
       const limited: string[] = [];
       const at = () => new Date().toISOString();
@@ -182,6 +188,9 @@ async function oneMapWorker(context: BrowserContext): Promise<void> {
     Object.defineProperty(Navigator.prototype, "hardwareConcurrency", { get: () => 2 });
   });
 }
+
+/** 204: the server has no such file, the app keeps the region it was built with. */
+const REGION = /^https?:\/\/[^/]+\/tiles\/region\.json$/;
 
 const TRANSIT_PLAN = /^https?:\/\/[^/]+\/api\/transit\/v6\/plan(\?|$)/;
 
@@ -289,9 +298,14 @@ async function codeLoaded(page: Page): Promise<void> {
         const bundled = Boolean(document.querySelector('meta[name="owm-e2e"]'));
         // The static homepage test deliberately disables JavaScript.
         if (matchMedia("(scripting: none)").matches) return { entryRan: true, bundled: false };
-        const app = window as unknown as { __owmLoadAll?: (views: boolean) => Promise<unknown> };
-        if (app.__owmLoadAll) {
-          await app.__owmLoadAll(first || !bundled);
+        // The start file imports the entry (startApp in first-plugin.ts): the page's load event
+        // doesn't wait for that. The same module here, so it still runs once.
+        const entry = document.querySelector<HTMLLinkElement>(
+          'link[rel="modulepreload"][href^="/assets/main-"]',
+        );
+        if (bundled && entry) await import(entry.href);
+        if (window.__owmLoadAll) {
+          await window.__owmLoadAll(first || !bundled);
           return { entryRan: true, bundled };
         }
         // A dev server that saw a file change since it started names it "/src/main.tsx?t=<time>".
@@ -315,9 +329,9 @@ async function codeLoaded(page: Page): Promise<void> {
 
 // MapLibre returns the map from jumpTo. Keep it in the browser: serializing it for
 // Playwright can stall the very requests that a move is meant to trigger.
-export function jumpTo(page: Page, options: import("maplibre-gl").JumpToOptions): Promise<void> {
+export function jumpTo(page: Page, options: JumpToOptions): Promise<void> {
   return page.evaluate((camera) => {
-    (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap.jumpTo(camera);
+    (window.__owmMap as DevMap).jumpTo(camera);
   }, options);
 }
 
@@ -329,13 +343,11 @@ export function jumpTo(page: Page, options: import("maplibre-gl").JumpToOptions)
  * by some time.
  */
 export async function mapIdle(page: Page): Promise<void> {
-  await page.waitForFunction(() => Boolean((window as unknown as { __owmMap?: unknown }).__owmMap));
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
-        map.once("idle", () => resolve());
-        map.triggerRepaint();
-      }),
-  );
+  await page.waitForFunction(() => Boolean(window.__owmMap));
+  await page.evaluate(async () => {
+    const map = window.__owmMap as DevMap;
+    const idle = map.once("idle");
+    map.triggerRepaint();
+    await idle;
+  });
 }

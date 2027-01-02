@@ -92,8 +92,8 @@ reproducible from public downloads, so that matters little.
   requests per second _(not load-tested)_.
 - Cloudflare in front is **optional**: useful for DDoS protection and its free rate-limiting
   rule, but not for tile caching (see above), and it sees all traffic. Without it, rate limits
-  for `/api/route`, `/api/search` and `/api/transit` have to live in the gateway (still an
-  open item) and IPv6 needs the Docker fix in `docs/hosting.md`.
+  for `/api/route`, `/api/search` and `/api/transit` have to live in the gateway (they do since
+  2026-12: [limits per client](../hosting.md#limits-per-client)) and IPv6 needs the Docker fix in `docs/hosting.md`.
 
 **Cheaper, if available:** Hetzner CX53 (32 GB, €29.99) or netcup VPS 4000 (32 GB, €38.12 on a
 12-month term). Enough to serve; rebuilds then compete with live traffic for CPU and RAM, so

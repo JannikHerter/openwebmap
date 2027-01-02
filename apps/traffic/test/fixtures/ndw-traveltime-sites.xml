@@ -1,0 +1,209 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mc:messageContainer xmlns:mc="http://datex2.eu/schema/3/messageContainer" xmlns:nlxe="http://datex2.eu/schema/3/nlxExtensions" xmlns:inf="http://datex2.eu/schema/3/informationManagement" xmlns:roa="http://datex2.eu/schema/3/roadTrafficData" xmlns:ex="http://datex2.eu/schema/3/exchangeInformation" xmlns:olb="http://datex2.eu/schema/3/openlrBinary" xmlns:nlx="http://datex2.eu/schema/3/nlExtensions" xmlns:loc="http://datex2.eu/schema/3/locationReferencing" xmlns:com="http://datex2.eu/schema/3/common" modelBaseVersion="3">
+ <mc:payload xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="roa:MeasurementSiteTablePublication" lang="nl" modelBaseVersion="3">
+  <com:publicationTime>2026-12-24T08:47:00.002063411Z</com:publicationTime>
+  <com:publicationCreator>
+   <com:country>nl</com:country>
+   <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+  </com:publicationCreator>
+  <roa:headerInformation>
+   <com:confidentiality>noRestriction</com:confidentiality>
+   <com:informationStatus>real</com:informationStatus>
+  </roa:headerInformation>
+  <roa:measurementSiteTable id="NDW01_AVG_TRAVELTIME" version="latest">
+   <roa:measurementSite id="GEH01_EIN_RING_O16" version="59">
+    <roa:measurementSiteRecordVersionTime>2026-12-21T14:15:36Z</roa:measurementSiteRecordVersionTime>
+    <roa:measurementEquipmentTypeUsed>
+     <com:values>
+      <com:value lang="nl">fcd</com:value>
+     </com:values>
+    </roa:measurementEquipmentTypeUsed>
+    <roa:measurementSiteName>
+     <com:values>
+      <com:value lang="nl">RING_Gestelsestraat_Aalsterweg</com:value>
+     </com:values>
+    </roa:measurementSiteName>
+    <roa:measurementSiteNumberOfLanes>1</roa:measurementSiteNumberOfLanes>
+    <roa:measurementSpecificCharacteristics index="1">
+     <roa:measurementSpecificCharacteristics>
+      <roa:computationMethod>arithmeticAverageOfSamplesInATimePeriod</roa:computationMethod>
+      <roa:period>60.0</roa:period>
+      <roa:specificMeasurementValueType>travelTimeInformation</roa:specificMeasurementValueType>
+      <roa:specificVehicleCharacteristics>
+       <com:vehicleType>anyVehicle</com:vehicleType>
+      </roa:specificVehicleCharacteristics>
+     </roa:measurementSpecificCharacteristics>
+    </roa:measurementSpecificCharacteristics>
+    <roa:measurementSiteLocation xsi:type="loc:ItineraryByIndexedLocations">
+     <loc:locationContainedInItinerary index="0">
+      <loc:location xsi:type="loc:LinearLocation">
+       <loc:supplementaryPositionalDescription>
+        <loc:lengthAffected>202.315</loc:lengthAffected>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:supplementaryPositionalDescription>
+       <loc:gmlLineString>
+        <loc:posList>51.424147 5.48263 51.423893 5.48551</loc:posList>
+       </loc:gmlLineString>
+       <loc:secondarySupplementaryDescription>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:secondarySupplementaryDescription>
+      </loc:location>
+     </loc:locationContainedInItinerary>
+    </roa:measurementSiteLocation>
+   </roa:measurementSite>
+   <roa:measurementSite id="ABM01_1084_1086" version="10">
+    <roa:measurementSiteRecordVersionTime>2026-12-21T15:19:29Z</roa:measurementSiteRecordVersionTime>
+    <roa:measurementEquipmentTypeUsed>
+     <com:values>
+      <com:value lang="nl">fcd</com:value>
+     </com:values>
+    </roa:measurementEquipmentTypeUsed>
+    <roa:measurementSiteName>
+     <com:values>
+      <com:value lang="nl">Heemstedestraat_Hoofddorpplein_Westlandgracht</com:value>
+     </com:values>
+    </roa:measurementSiteName>
+    <roa:measurementSiteNumberOfLanes>1</roa:measurementSiteNumberOfLanes>
+    <roa:measurementSpecificCharacteristics index="1">
+     <roa:measurementSpecificCharacteristics>
+      <roa:computationMethod>arithmeticAverageOfSamplesInATimePeriod</roa:computationMethod>
+      <roa:period>60.0</roa:period>
+      <roa:specificMeasurementValueType>travelTimeInformation</roa:specificMeasurementValueType>
+      <roa:specificVehicleCharacteristics>
+       <com:vehicleType>anyVehicle</com:vehicleType>
+      </roa:specificVehicleCharacteristics>
+     </roa:measurementSpecificCharacteristics>
+    </roa:measurementSpecificCharacteristics>
+    <roa:measurementSiteLocation xsi:type="loc:ItineraryByIndexedLocations">
+     <loc:locationContainedInItinerary index="0">
+      <loc:location xsi:type="loc:LinearLocation">
+       <loc:supplementaryPositionalDescription>
+        <loc:lengthAffected>237.707</loc:lengthAffected>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:supplementaryPositionalDescription>
+       <loc:gmlLineString>
+        <loc:posList>52.351594 4.849505 52.351614 4.849387 52.351618 4.849119 52.351596 4.848483 52.35158 4.846023</loc:posList>
+       </loc:gmlLineString>
+       <loc:secondarySupplementaryDescription>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:secondarySupplementaryDescription>
+      </loc:location>
+     </loc:locationContainedInItinerary>
+    </roa:measurementSiteLocation>
+   </roa:measurementSite>
+   <roa:measurementSite id="GRT03_MORO_2486_2" version="34">
+    <roa:measurementSiteRecordVersionTime>2022-09-19T23:33:15Z</roa:measurementSiteRecordVersionTime>
+    <roa:measurementEquipmentReference>NULL</roa:measurementEquipmentReference>
+    <roa:measurementEquipmentTypeUsed>
+     <com:values>
+      <com:value lang="nl">anpr</com:value>
+     </com:values>
+    </roa:measurementEquipmentTypeUsed>
+    <roa:measurementSiteName>
+     <com:values>
+      <com:value lang="nl">Boompjes - Erasmusbrug --&gt; Schiedamsedijk - Schilderstraat (richting Blaak - Posthoornstraat)</com:value>
+     </com:values>
+    </roa:measurementSiteName>
+    <roa:measurementSiteNumberOfLanes>1</roa:measurementSiteNumberOfLanes>
+    <roa:measurementSpecificCharacteristics index="1">
+     <roa:measurementSpecificCharacteristics>
+      <roa:computationMethod>arithmeticAverageOfSamplesInATimePeriod</roa:computationMethod>
+      <roa:period>60.0</roa:period>
+      <roa:specificMeasurementValueType>travelTimeInformation</roa:specificMeasurementValueType>
+      <roa:specificVehicleCharacteristics>
+       <com:vehicleType>anyVehicle</com:vehicleType>
+      </roa:specificVehicleCharacteristics>
+     </roa:measurementSpecificCharacteristics>
+    </roa:measurementSpecificCharacteristics>
+    <roa:measurementSiteLocation xsi:type="loc:ItineraryByIndexedLocations">
+     <loc:locationContainedInItinerary index="0">
+      <loc:location xsi:type="loc:LinearLocation">
+       <loc:supplementaryPositionalDescription>
+        <loc:lengthAffected>411.0</loc:lengthAffected>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:supplementaryPositionalDescription>
+       <loc:gmlLineString>
+        <loc:posList>51.9127918 4.4821799 51.9132267 4.4821273 51.913868 4.4820889 51.9142436 4.4820709 51.9157174 4.4820294 51.9162118 4.482022 51.9162999 4.4820784 51.9164181 4.4821108 51.9165333 4.4821124 51.9166782 4.4820253 51.9164896 4.4820185</loc:posList>
+       </loc:gmlLineString>
+       <loc:secondarySupplementaryDescription>
+        <loc:carriageway>
+         <loc:carriageway>mainCarriageway</loc:carriageway>
+        </loc:carriageway>
+       </loc:secondarySupplementaryDescription>
+      </loc:location>
+     </loc:locationContainedInItinerary>
+    </roa:measurementSiteLocation>
+   </roa:measurementSite>
+   <roa:measurementSite id="ABM01_ASL_001HRL10_OP" version="36">
+    <roa:measurementSiteRecordVersionTime>2026-12-21T15:15:15Z</roa:measurementSiteRecordVersionTime>
+    <roa:measurementEquipmentTypeUsed>
+     <com:values>
+      <com:value lang="nl">fcd</com:value>
+     </com:values>
+    </roa:measurementEquipmentTypeUsed>
+    <roa:measurementSiteName>
+     <com:values>
+      <com:value lang="nl">A1 HRL Oprit 10</com:value>
+     </com:values>
+    </roa:measurementSiteName>
+    <roa:measurementSiteNumberOfLanes>1</roa:measurementSiteNumberOfLanes>
+    <roa:measurementSpecificCharacteristics index="1">
+     <roa:measurementSpecificCharacteristics>
+      <roa:computationMethod>arithmeticAverageOfSamplesInATimePeriod</roa:computationMethod>
+      <roa:period>60.0</roa:period>
+      <roa:specificMeasurementValueType>travelTimeInformation</roa:specificMeasurementValueType>
+      <roa:specificVehicleCharacteristics>
+       <com:vehicleType>anyVehicle</com:vehicleType>
+      </roa:specificVehicleCharacteristics>
+     </roa:measurementSpecificCharacteristics>
+    </roa:measurementSpecificCharacteristics>
+    <roa:measurementSiteLocation xsi:type="loc:ItineraryByIndexedLocations">
+     <loc:locationContainedInItinerary index="0">
+      <loc:location xsi:type="loc:LinearLocation">
+       <loc:supplementaryPositionalDescription>
+        <loc:lengthAffected>258.956</loc:lengthAffected>
+        <loc:carriageway>
+         <loc:carriageway>entrySlipRoad</loc:carriageway>
+        </loc:carriageway>
+       </loc:supplementaryPositionalDescription>
+       <loc:gmlLineString>
+        <loc:posList>52.2381208 5.231671 52.2384481 5.2310402 52.2385565 5.2308149 52.2386419 5.2306003 52.2387043 5.2303213 52.2387142 5.230096 52.2387 5.2299 52.2385992 5.2292216 52.2385926 5.229007 52.238609 5.2288367 52.23865 5.22865 52.2387872 5.2282758</loc:posList>
+       </loc:gmlLineString>
+       <loc:secondarySupplementaryDescription>
+        <loc:carriageway>
+         <loc:carriageway>entrySlipRoad</loc:carriageway>
+        </loc:carriageway>
+       </loc:secondarySupplementaryDescription>
+      </loc:location>
+     </loc:locationContainedInItinerary>
+    </roa:measurementSiteLocation>
+   </roa:measurementSite>
+  </roa:measurementSiteTable>
+ </mc:payload>
+ <mc:exchangeInformation modelBaseVersion="3">
+  <ex:exchangeContext>
+   <ex:codedExchangeProtocol>snapshotPull</ex:codedExchangeProtocol>
+   <ex:exchangeSpecificationVersion>3</ex:exchangeSpecificationVersion>
+   <ex:supplierOrCisRequester>
+    <ex:internationalIdentifier>
+     <com:country>nl</com:country>
+     <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+    </ex:internationalIdentifier>
+   </ex:supplierOrCisRequester>
+  </ex:exchangeContext>
+  <ex:dynamicInformation>
+   <ex:exchangeStatus>online</ex:exchangeStatus>
+   <ex:messageGenerationTimestamp>2026-12-24T08:47:00.002063411Z</ex:messageGenerationTimestamp>
+  </ex:dynamicInformation>
+ </mc:exchangeInformation>
+</mc:messageContainer>

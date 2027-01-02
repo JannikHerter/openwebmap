@@ -29,7 +29,7 @@
 #   scripts/data/update-region.sh                 everything except transit
 #   UPDATE_SERIAL=1 scripts/data/update-region.sh   one step at a time
 #   STEPS="search routing" scripts/data/update-region.sh
-#   STEPS="download tiles terrain overture worship search routing overlays transit" ...   with transit
+#   STEPS="download tiles terrain overture worship facilities search routing overlays transit" ...   with transit
 #   SWAP=0 scripts/data/update-region.sh          build host (remote-build.sh): leave the
 #        new routing graph in data/valhalla-next and the MOTIS build in data/transit/build
 #        instead of swapping them in (and starting Valhalla/MOTIS) here
@@ -54,7 +54,7 @@ serial=${UPDATE_SERIAL:-0}
 LOGS="$ROOT/data/logs"
 mkdir -p "$LOGS" && rm -f "$LOGS"/.*.result || exit 1
 # unset = everything; set (even empty) = only the steps listed
-STEPS="${STEPS-download tiles terrain overture worship search routing overlays venues}"
+STEPS="${STEPS-download tiles terrain overture worship facilities search routing overlays venues}"
 STEPS=" ${STEPS} "
 STEPS="${STEPS// photon / search }"
 # The search index: the own geocoder once it exists, Photon until then
@@ -126,10 +126,11 @@ extra_input() { # step, script
 extra_input overture build-overture.sh
 # names for the places of worship OSM has none for, from the fresh extract (~2 min)
 extra_input worship build-worship-names.sh
+extra_input facilities build-facilities.sh
 # waits_for <step>: until the step (if it runs at all) has ended, well or not
 waits_for() { while has "$1" && [[ ! -f "$LOGS/.$1.result" ]]; do sleep 5; done; }
 # the address registers first (house numbers OSM lacks): one that fails keeps its previous
-# conversion. Without one the step stops here and the live index stays: the import would
+# conversion. Without one (and without Overture's copy, which German states have) the step stops here and the live index stays: the import would
 # build an index without that register's house numbers and swap it in
 # (ADDRESSES_ALLOW_MISSING=1 goes on without it)
 # shellcheck disable=SC2329 # called by step
@@ -142,6 +143,12 @@ search_step() {
   fi
   waits_for overture
   waits_for worship
+  if has facilities; then
+    waits_for facilities
+    local code
+    read -r _ code <"$LOGS/.facilities.result"
+    [[ $code == 0 ]] || { echo "facilities failed: search index not rebuilt"; return 1; }
+  fi
   "$SEARCH_IMPORT"
 }
 has search && run_bg search search_step

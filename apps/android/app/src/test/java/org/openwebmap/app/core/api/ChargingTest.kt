@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.ChargerFilter
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
@@ -43,6 +44,12 @@ class ChargingTest {
         val at = LngLat(10.53, 52.27)
         val a = loc("ocpdb:1", at).copy(source = "ocpdb")
         val b = loc("ocpdb:2", at).copy(source = "ocpdb")
+        val register = loc("bnetza:2", at).copy(source = "bnetza")
+        val city = register.copy(source = "hamburg")
+        val saved = placeFromLocation(city, "Station")
+        assertEquals(placeFromLocation(register, "Station").id, saved.id)
+        assertEquals(register, locationFor(listOf(a, register), saved))
+        assertEquals(city, locationFor(listOf(a, city), saved))
         assertEquals("ocpdb:2", locationFor(listOf(a, b), Place("charging:ocpdb:ocpdb:2", "B", at))?.id)
         assertEquals("ocpdb:1", locationFor(listOf(a, b), Place("osm:node:1", "Station", at))?.id)
     }
@@ -51,6 +58,24 @@ class ChargingTest {
     fun `sums availability only when live data is there`() {
         assertEquals(Availability(1, 2), availability(loc("a", LngLat(0.0, 0.0), 1)))
         assertNull(availability(loc("b", LngLat(0.0, 0.0))))
+    }
+
+    @Test
+    fun `counts only the connectors the driver selected`() {
+        val station = loc("mixed", LngLat(4.9, 52.37)).copy(connectors = listOf(
+            ChargeConnectors("type2", 22.0, false, 3, 2),
+            ChargeConnectors("ccs", 50.0, true, 1, 0),
+        ))
+        val ccs = setOf(ChargerFilter.CCS)
+        assertEquals(Availability(2, 4), availability(station))
+        assertEquals(Availability(0, 1), availability(station, ccs))
+        assertEquals(Availability(0, 1), availability(station, ccs + ChargerFilter.FAST))
+        assertEquals(Availability(0, 1), availability(station, setOf(ChargerFilter.FAST)))
+        assertNull(availability(station, setOf(ChargerFilter.CHADEMO)))
+        val partial = station.copy(connectors = station.connectors + ChargeConnectors("ccs", 24.0, true, 1))
+        assertNull(availability(partial, ccs))
+        assertEquals(Availability(0, 1), availability(partial, ccs + ChargerFilter.FAST))
+        assertEquals(Availability(2, 3), availability(partial, setOf(ChargerFilter.TYPE2)))
     }
 
     @Test
@@ -82,7 +107,7 @@ class ChargingTest {
         assertEquals(listOf("in"), inner.locations.map { it.id })
         assertEquals("4.80000,52.30000,5.00000,52.40000", http.to("/api/places/v1/charging").single().param("bbox"))
         // only the publishers this build credits (the service leaves the others out)
-        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement", http.to("/api/places/v1/charging").single().param("sources"))
+        assertEquals("ndw,chargy,ocpdb,bnetza,bfe,ecomovement,irve,fintraffic,vialietuva,tii,yme,hamburg,belib,letel,greenmobility,evolt,chargyuk,indigo", http.to("/api/places/v1/charging").single().param("sources"))
         // a minute later the counts are old
         now = 61_000
         api.inBox(org.openwebmap.app.core.geo.BBox(4.89, 52.36, 4.91, 52.38))

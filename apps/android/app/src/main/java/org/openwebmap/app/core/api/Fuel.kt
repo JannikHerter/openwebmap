@@ -9,18 +9,18 @@ import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.text.kindLabel
+import java.text.Normalizer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /*
- * Fuel prices from our places service (`/v1/fuel`): a station's own prices (FR, IT, PT: the
- * state's open data; DE: MTS-K, once we are an approved consumer information service) and the
+ * Fuel prices from our places service (`/v1/fuel`): a station's own prices and the
  * official maximum prices of Belgium and Luxembourg. A port of the web app's fuel/fuel.ts and
  * the types of packages/shared ("FuelStation", "FuelSource", "FuelMaxPrices", "FuelComplaint").
  */
 
-/** e10, e5, diesel, super98, lpg, e85 → €/l including VAT, as published (3 decimals). */
+/** Per litre in the station’s currency. Caps are in euros. */
 typealias FuelPrices = Map<String, Double>
 
 @Serializable
@@ -43,6 +43,7 @@ data class FuelStation(
     val served: List<String> = emptyList(),
     /** mtsk: live data; example: the development fixture, never real prices; else see `sources`. */
     val source: String = "mtsk",
+    val currency: String = "EUR",
 ) {
     val at: LngLat get() = LngLat(lngLat.getOrElse(0) { 0.0 }, lngLat.getOrElse(1) { 0.0 })
 }
@@ -60,6 +61,7 @@ data class FuelSource(
     val names: Map<String, String> = emptyMap(),
     /** What they call a price with service ("servito"). */
     val served: String? = null,
+    val snapshot: Boolean = false,
 )
 
 @Serializable
@@ -82,11 +84,11 @@ data class FuelResponse(
 )
 
 /** The fuels a driver picks between, in the order the web app's chips show them. */
-val FUEL_KINDS = listOf("e10", "e5", "diesel", "super98", "lpg", "e85")
+val FUEL_KINDS = listOf("e10", "e5", "petrol", "diesel", "super98", "lpg", "e85")
 
 /** Names on the pumps in Germany and the Benelux; the open feeds bring their countries' own. */
 val FUEL_LABELS = mapOf(
-    "e10" to "Super E10", "e5" to "Super E5", "super98" to "Super Plus 98", "diesel" to "Diesel", "lpg" to "LPG", "e85" to "E85",
+    "petrol" to "95", "e10" to "Super E10", "e5" to "Super E5", "super98" to "Super Plus 98", "diesel" to "Diesel", "lpg" to "LPG", "e85" to "E85",
 )
 
 /** "Gazole", "Benzina (servito)": a fuel as the pumps of a station's country name it. */
@@ -114,8 +116,12 @@ fun isFeedStation(id: String) = id.startsWith("mtsk:") || id.startsWith("fuel:")
 
 fun isFuelStation(place: Place) = place.category == "amenity=fuel" || isFeedStation(place.id)
 
-/** 1.789 → "1.789 €" / "1,789 €" (pump prices have three decimals). */
-fun formatFuelPrice(price: Double, locale: Locale): String = String.format(locale, "%.3f €", price)
+/** Prices travel in major currency units. UK pumps display pence per litre. */
+fun formatFuelPrice(price: Double, locale: Locale, currency: String = "EUR"): String = when (currency) {
+    "GBP" -> String.format(locale, "%.1fp", price * 100)
+    "EUR" -> String.format(locale, "%.3f €", price)
+    else -> String.format(locale, "%.2f %s", price, currency)
+}
 
 /** "1,749" or "1.749" → 1.749; null for anything that isn't a pump price (web: `parsePumpPrice`). */
 fun parsePumpPrice(value: String): Double? {
@@ -155,7 +161,7 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
         if (hit != null) return hit.res.copy(stations = hit.res.stations.filter { box.contains(it.at) })
         val boxes = box.feedBoxes()
         // credits=1: we name the publishers in the answer's `sources` (without it only MTS-K's stations come)
-        val replies = http.feedReplies<FuelResponse>("/api/places/v1/fuel", boxes, cache.server, extra = listOf("credits" to "1"))
+        val replies = http.feedReplies<FuelResponse>("/api/places/v1/fuel", boxes, cache.server, extra = listOf("credits" to "1", "currencies" to "1"))
         if (replies.isEmpty() || cache !== areas.current()) return null
         // Each reply carries every country's price caps.
         val answer = replies.singleOrNull() ?: replies.last().copy(
@@ -190,13 +196,18 @@ class FuelApi(private val http: Http, private val nowMs: () -> Long = System::cu
     }
 }
 
-private fun simple(s: String?) = (s ?: "").lowercase().replace(Regex("[^a-z0-9]+"), "")
+private fun simple(s: String?) = Normalizer.normalize(s.orEmpty(), Normalizer.Form.NFD).lowercase().replace(Regex("[^a-z0-9]+"), "")
+
+// Older feeds often use a former name (e.g. CEPSA for Moeve in Spain).
+private val checkBrands = setOf("gb", "is", "ro", "cy")
 
 /** OSM's "Aral" or brand=Aral and MTS-K's "ARAL". */
-private fun sameBrand(place: Place, station: FuelStation): Boolean {
+private fun sameBrand(place: Place, station: FuelStation, strict: Boolean): Boolean {
     val brand = simple(station.brand)
     if (brand.length < 2) return false
-    return listOf(place.tags["brand"], place.name).any { n ->
+    val tag = place.tags["brand"]
+    val names = if (strict && !tag.isNullOrEmpty()) tag.split(";") else listOf(tag, place.name)
+    return names.any { n ->
         val s = simple(n)
         s.length >= 2 && (s == brand || s.startsWith(brand) || brand.startsWith(s))
     }
@@ -213,8 +224,12 @@ fun assignStations(places: List<Place>, stations: List<FuelStation>, nearM: Doub
     val pairs = ArrayList<Pair>()
     for (place in places) {
         for (station in stations) {
+            if (place.country != null && place.country != (station.country ?: "de")) continue
             val d = distanceM(place.lngLat, station.at)
-            val brand = sameBrand(place, station)
+            if (d > maxOf(brandM, nearM, 100.0)) continue
+            val strict = station.country in checkBrands
+            val brand = sameBrand(place, station, strict)
+            if (strict && !brand && !place.tags["brand"].isNullOrEmpty() && !station.brand.isNullOrEmpty()) continue
             if (d > if (brand) brandM else if (station.name.isEmpty()) 100.0 else nearM) continue
             pairs += Pair(place.id, station, d - if (brand) 1000 else 0)
         }

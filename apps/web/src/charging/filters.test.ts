@@ -34,6 +34,20 @@ describe("matchesCharger", () => {
   it("combines plug and fast charging", () => {
     expect(matchesCharger(dc, on("ccs", "fast"))).toBe(true);
     expect(matchesCharger(ac, on("type2", "fast"))).toBe(false);
+    const mixed = { ...ac, ...dc, "socket:type2_combo:output": "50 kW" };
+    expect(matchesCharger(mixed, on("type2", "fast"))).toBe(false);
+    expect(matchesCharger(mixed, on("type2", "ccs", "fast"))).toBe(true);
+    expect(matchesCharger(mixed, on("fast"))).toBe(true);
+  });
+  it("uses the station rating or DC fallback only for sockets without an output", () => {
+    const both = { "socket:type2": "1", "socket:chademo": "1" };
+    expect(matchesCharger(both, on("type2", "fast"))).toBe(false);
+    expect(matchesCharger(both, on("chademo", "fast"))).toBe(true);
+    const rated = { "socket:type2_cable": "1", "charging_station:output": "50 kW" };
+    expect(matchesCharger(rated, on("type2", "fast"))).toBe(true);
+    expect(
+      matchesCharger({ ...rated, "socket:type2_cable:output": "22 kW" }, on("type2", "fast")),
+    ).toBe(false);
   });
   it("counts a DC plug without a power tag as fast, a tagged slow one not", () => {
     expect(matchesCharger({ "socket:type2_combo": "2" }, on("fast"))).toBe(true);

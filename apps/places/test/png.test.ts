@@ -2,7 +2,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { clearCollar, decodePng, encodePng, PngError, type Rgba, stack } from "../src/png.ts";
+import {
+  clearCollar,
+  crop,
+  decodePng,
+  encodePng,
+  enlarge,
+  PngError,
+  type Rgba,
+  stack,
+} from "../src/png.ts";
 
 const dir = join(import.meta.dirname, "fixtures", "png");
 const read = (name: string) => new Uint8Array(readFileSync(join(dir, `${name}.png`)));
@@ -175,5 +184,36 @@ describe("stacking", () => {
 
   it("refuses layers of different sizes", () => {
     expect(() => stack([one(0, 0, 0, 0), decodePng(read("rgb"))])).toThrow(PngError);
+  });
+});
+
+describe("parts of a tile", () => {
+  const image = (side: number, pixel: (x: number, y: number) => Pixel): Rgba => ({
+    width: side,
+    height: side,
+    data: Uint8Array.from(
+      Array.from({ length: side * side }, (_, i) => pixel(i % side, Math.floor(i / side))).flat(),
+    ),
+  });
+
+  it("cuts one out", () => {
+    const whole = image(8, (x, y) => [x, y, 0, 255]);
+    expect(crop(whole, 4, 2, 2)).toEqual(image(2, (x, y) => [x + 4, y + 2, 0, 255]));
+  });
+
+  it("draws it larger, without the colour of what is transparent", () => {
+    // left half: a grey photo; right half: transparent, stored as white
+    const half = image(4, (x) => (x < 2 ? [60, 60, 60, 255] : [255, 255, 255, 0]));
+    const { width, data } = enlarge(half, 8);
+    expect(width).toBe(8);
+    const row = Array.from({ length: 8 }, (_, x) => Array.from(data.subarray(x * 4, x * 4 + 4)));
+    expect(row.map((p) => p[3])).toEqual([255, 255, 255, 191, 64, 0, 0, 0]);
+    expect(row.slice(0, 5).every((p) => p[0] === 60)).toBe(true);
+    // smooth between two colours
+    const steps = enlarge(
+      image(2, (x) => [x * 100, 0, 0, 255]),
+      4,
+    ).data;
+    expect([0, 1, 2, 3].map((x) => steps[x * 4])).toEqual([0, 25, 75, 100]);
   });
 });

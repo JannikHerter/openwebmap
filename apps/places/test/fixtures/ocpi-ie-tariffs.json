@@ -1,0 +1,564 @@
+{
+  "cpo": [
+    {
+      "idro_id": "IE-ESB",
+      "tariffs": [
+        {
+          "country_code": "IE",
+          "party_id": "ESB",
+          "id": "c3375a8197e0abe31600fb9ca9b26277",
+          "currency": "EUR",
+          "type": null,
+          "tariff_alt_text": [
+            {
+              "language": "en",
+              "text": "OTP tariff for chargers greater than 50kW"
+            }
+          ],
+          "tariff_alt_url": null,
+          "min_price": null,
+          "max_price": null,
+          "elements": [
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.78,
+                  "vat": null,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 88200,
+                "day_of_week": [
+                  "MONDAY",
+                  "TUESDAY",
+                  "WEDNESDAY",
+                  "THURSDAY",
+                  "FRIDAY",
+                  "SATURDAY",
+                  "SUNDAY"
+                ],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.52,
+                  "vat": null,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.78,
+                  "vat": null,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 2700,
+                "max_duration": 5400,
+                "day_of_week": [
+                  "MONDAY",
+                  "TUESDAY",
+                  "WEDNESDAY",
+                  "THURSDAY",
+                  "FRIDAY",
+                  "SATURDAY",
+                  "SUNDAY"
+                ],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.78,
+                  "vat": null,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 5400,
+                "max_duration": 88200,
+                "day_of_week": ["MONDAY"],
+                "reservation": null
+              }
+            }
+          ],
+          "start_date_time": null,
+          "end_date_time": null,
+          "energy_mix": null,
+          "last_updated": "2026-12-22T12:31:31Z"
+        }
+      ]
+    },
+    {
+      "idro_id": "IE-WNI",
+      "tariffs": [
+        {
+          "country_code": "GB",
+          "party_id": "WNI",
+          "id": "b10e183c07369865d4468096c5f81644",
+          "currency": "EUR",
+          "type": null,
+          "tariff_alt_text": [
+            {
+              "language": "en",
+              "text": "100kw and Above Chargers (07:00 - 22:00)"
+            }
+          ],
+          "tariff_alt_url": null,
+          "min_price": null,
+          "max_price": null,
+          "elements": [
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["WEDNESDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["WEDNESDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["THURSDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["THURSDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["FRIDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["FRIDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["SATURDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["SATURDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["SUNDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["SUNDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["MONDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["MONDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 0,
+                "max_duration": 3898,
+                "day_of_week": ["TUESDAY"],
+                "reservation": null
+              }
+            },
+            {
+              "price_components": [
+                {
+                  "type": "TIME",
+                  "price": 27.522,
+                  "vat": 9.0,
+                  "step_size": 60
+                },
+                {
+                  "type": "ENERGY",
+                  "price": 0.6514,
+                  "vat": 9.0,
+                  "step_size": 1000
+                }
+              ],
+              "restrictions": {
+                "start_time": "00:00",
+                "end_time": "23:59",
+                "start_date": null,
+                "end_date": null,
+                "min_kwh": null,
+                "max_kwh": null,
+                "min_current": null,
+                "max_current": null,
+                "min_power": null,
+                "max_power": null,
+                "min_duration": 3898,
+                "max_duration": 86698,
+                "day_of_week": ["TUESDAY"],
+                "reservation": null
+              }
+            }
+          ],
+          "start_date_time": null,
+          "end_date_time": null,
+          "energy_mix": null,
+          "last_updated": "2026-12-03T00:02:07Z"
+        }
+      ]
+    }
+  ]
+}

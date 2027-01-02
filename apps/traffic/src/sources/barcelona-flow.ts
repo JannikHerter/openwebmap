@@ -1,4 +1,8 @@
+import { hash } from "node:crypto";
+import { readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
 import type { Matcher } from "../matcher.ts";
 import { distanceToLineM } from "../polyline.ts";
@@ -50,9 +54,10 @@ const STATES: Record<string, HamburgClass> = {
 export interface Section {
   id: string;
   line: Position[];
+  historyKey: string;
 }
 
-interface NamedSection extends Section {
+interface NamedSection extends Omit<Section, "historyKey"> {
   street: string;
   from: string;
   to: string;
@@ -139,7 +144,14 @@ export function orientSections(sections: readonly NamedSection[]): Section[] {
     const asDrawn = away(first, s.from, s) + away(last, s.to, s);
     const turned = away(last, s.from, s) + away(first, s.to, s);
     if (Math.abs(asDrawn - turned) < MIN_CLEAR_M) return [];
-    return { id: s.id, line: asDrawn < turned ? s.line : s.line.toReversed() };
+    const line = asDrawn < turned ? s.line : s.line.toReversed();
+    // The city can reuse a number. Only the same street, extent and direction inherit its history.
+    const historyKey = hash(
+      "sha256",
+      JSON.stringify([s.id, s.street, s.from, s.to, line]),
+      "base64url",
+    );
+    return { id: s.id, line, historyKey };
   });
 }
 
@@ -160,14 +172,52 @@ export function parseStates(
 
 /**
  * Which slow states to believe: those of sections that were free within the last day. A broken one
- * never is. After a restart a jam is missing until its street has been free once.
+ * never is. Keep just the last free measurement, never a speed or a match from an old graph.
  */
 export class FreeSections {
-  private readonly lastFree = new Map<string, number>();
+  private lastFree = new Map<string, number>();
 
-  believes(id: string, state: string, at: number): boolean {
-    if (STATES[state] === "fliessend") this.lastFree.set(id, at);
-    return at - (this.lastFree.get(id) ?? Number.NEGATIVE_INFINITY) <= FREE_WITHIN_MS;
+  believes(key: string, state: string, at: number): boolean {
+    if (STATES[state] === "fliessend") this.lastFree.set(key, at);
+    const free = this.lastFree.get(key);
+    return free !== undefined && free <= at && at - free <= FREE_WITHIN_MS;
+  }
+
+  async restore(ctx: SourceContext): Promise<void> {
+    if (!ctx.stateDir) return;
+    try {
+      const saved = JSON.parse(await readFile(join(ctx.stateDir, "barcelona-free.json"), "utf8"));
+      for (const [key, at] of Object.entries(saved)) {
+        if (typeof at === "number" && Number.isSafeInteger(at)) this.lastFree.set(key, at);
+      }
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT")
+        ctx.log(`barcelona-flow: cannot read free states: ${describeError(err)}`);
+    }
+  }
+
+  async save(
+    ctx: SourceContext,
+    sections: ReadonlyMap<string, Section>,
+    measuredAt: number,
+  ): Promise<void> {
+    const recent = new Map<string, number>();
+    const latest = ctx.now() + MAX_AGE_MS;
+    for (const { historyKey } of sections.values()) {
+      const at = this.lastFree.get(historyKey);
+      if (at !== undefined && at >= measuredAt - FREE_WITHIN_MS && at <= latest)
+        recent.set(historyKey, at);
+    }
+    this.lastFree = recent;
+    if (!ctx.stateDir) return;
+    const file = join(ctx.stateDir, "barcelona-free.json");
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      await writeFile(tmp, JSON.stringify(Object.fromEntries(recent)));
+      await rename(tmp, file);
+    } catch (err) {
+      ctx.log(`barcelona-flow: cannot save free states: ${describeError(err)}`);
+    }
   }
 }
 
@@ -177,10 +227,9 @@ export function barcelonaSegments(
   free: FreeSections,
 ): HamburgSegment[] {
   return states.flatMap(({ id, state, at }) => {
-    const believed = free.believes(id, state, at);
     const section = sections.get(id);
     const known = STATES[state];
-    if (!section || !known || !believed) return [];
+    if (!section || !known || !free.believes(section.historyKey, state, at)) return [];
     return {
       key: segmentKey(section.line),
       id: `barcelona-flow:${id}`,
@@ -252,12 +301,13 @@ export function createBarcelonaFlowSource(): TrafficSource {
     try {
       const loaded = orientSections(parseSections(await fetchText(SECTIONS_URL, ctx)));
       if (!loaded.length) throw new Error("no sections in the file");
+      if (!sections.size) await free.restore(ctx);
       sections = new Map(loaded.map((s) => [s.id, s]));
       loadedAt = ctx.now();
     } catch (err) {
       if (!sections.size) throw err;
       loadedAt = ctx.now() - SECTIONS_MAX_AGE_MS + SECTIONS_RETRY_MS;
-      ctx.log(`barcelona-flow: keeping the old sections: ${(err as Error).message}`);
+      ctx.log(`barcelona-flow: keeping the old sections: ${describeError(err)}`);
     }
   }
 
@@ -266,9 +316,9 @@ export function createBarcelonaFlowSource(): TrafficSource {
       id: "barcelona-flow",
       name: "Barcelona – estat del trànsit",
       country: "ES",
-      publisher: "Ajuntament de Barcelona",
-      license: "CC BY 4.0",
-      // (the wording the terms ask for; km/h and directions are ours)
+      // Both apps show publisher and license. Keep the city's required wording there too.
+      publisher: "Source of the data: Barcelona City Council",
+      license: "CC BY 4.0 · modified by OpenWebMap",
       attribution: "Source of the data: Barcelona City Council (CC BY 4.0), modified",
       homepage: "https://opendata-ajuntament.barcelona.cat/data/en/dataset/trams",
       provides: ["flow"],
@@ -279,9 +329,13 @@ export function createBarcelonaFlowSource(): TrafficSource {
       const states = parseStates(await fetchText(STATES_URL, ctx), ctx.now());
       // a file that is no longer written must not look like a city without traffic
       if (!states.length) throw new Error("barcelona-flow: no current states");
+      const segments = barcelonaSegments(sections, states, free);
+      // Expire by measurement time like believes(): two polls can see the same delayed file.
+      const measuredAt = states.reduce((latest, s) => Math.max(latest, s.at), 0);
+      await free.save(ctx, sections, measuredAt);
       const readings: EdgeReading[] = [];
       const { matchErrors, pending, ...snapshot } = await hamburgSnapshot(
-        barcelonaSegments(sections, states, free),
+        segments,
         followingMatcher(ctx.matcher),
         ctx.now(),
         undefined,

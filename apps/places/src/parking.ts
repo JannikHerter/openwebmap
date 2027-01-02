@@ -1,13 +1,17 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ParkingResponse, ParkingSite, ParkingTypical } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import { zoneAt } from "@openwebmap/shared/zone-at";
+import { feedOf, VDL_DATASET } from "./feeds.ts";
 import type { OccupancyHistory } from "./occupancy-history.ts";
+import { cities } from "./parking/cities.ts";
+import { fintraffic, utrecht } from "./parking/directories.ts";
+import { ParkingPoll } from "./parking/poll.ts";
 
 /**
- * Live free spaces in car parks.
+ * Live free spaces in car parks. Smaller public feeds are in parking/cities.ts and parking/directories.ts.
  * - Germany: MobiData BW's ParkAPI (Baden-Württemberg and some other cities, Datenlizenz
  *   Deutschland – Namensnennung 2.0), one paged list, polled every 5 minutes.
  * - Netherlands: RDW's open parking data (SPDP, CC0): ~300 facilities publish open live
@@ -16,6 +20,7 @@ import type { OccupancyHistory } from "./occupancy-history.ts";
  *   all of them every 15 minutes.
  * - Belgium: Ghent's 15 city car parks (data.stad.gent, Modellicentie Gratis Hergebruik:
  *   name Mobiliteitsbedrijf Gent), one small list, polled every 5 minutes.
+ * - Luxembourg City: Ville de Luxembourg (CC BY 4.0), one list every 5 minutes.
  */
 
 const MOBIDATA = "https://api.mobidata-bw.de/park-api/api/public/v3/parking-sites";
@@ -23,6 +28,7 @@ const MOBIDATA_SOURCES = "https://api.mobidata-bw.de/park-api/api/public/v3/sour
 const RDW = "https://npropendata.rdw.nl/parkingdata/v2/";
 const GENT =
   "https://data.stad.gent/api/explore/v2.1/catalog/datasets/bezetting-parkeergarages-real-time/records?limit=100";
+const VDL = "https://feed.vdl.lu/circulation/parking/feed.json";
 /**
  * Pages of 1000 sites read from MobiData BW per refresh. The list had ~27,500 car sites on 28
  * pages in December 2026; the ceiling only guards against a list that never ends.
@@ -160,6 +166,72 @@ export function parseGent(items: GentGarage[]): ParkingSite[] {
   return out;
 }
 
+interface LuxembourgParking {
+  last_build_date?: string;
+  parking?: Record<
+    string,
+    {
+      id: number;
+      titre: string;
+      total: number;
+      actuel: number;
+      ouvert: boolean;
+      complet: boolean;
+      panne: boolean;
+      localisation?: { latitude: number; longitude: number };
+    }
+  >;
+}
+
+/** The city dates the whole list. A faulty counter (panne) also reports zero free and full. */
+export function parseLuxembourg(data: LuxembourgParking): ParkingSite[] {
+  const at = Date.parse(data.last_build_date ?? "");
+  if (!Number.isFinite(at)) return [];
+  const updated = new Date(at).toISOString();
+  const out: ParkingSite[] = [];
+  for (const [key, p] of Object.entries(data.parking ?? {})) {
+    if (p?.panne !== false || !p.localisation) continue;
+    const { latitude, longitude } = p.localisation;
+    if (
+      !Number.isSafeInteger(p.id) ||
+      p.id <= 0 ||
+      String(p.id) !== key ||
+      typeof p.titre !== "string" ||
+      !p.titre.trim() ||
+      !Number.isFinite(latitude) ||
+      // City garages and the surrounding park-and-ride sites, including the airport.
+      latitude < 49.5 ||
+      latitude > 49.7 ||
+      !Number.isFinite(longitude) ||
+      longitude < 6 ||
+      longitude > 6.3 ||
+      !Number.isSafeInteger(p.total) ||
+      p.total <= 0 ||
+      !Number.isSafeInteger(p.actuel) ||
+      p.actuel < 0 ||
+      p.actuel > p.total ||
+      typeof p.ouvert !== "boolean" ||
+      typeof p.complet !== "boolean"
+    )
+      continue;
+    out.push({
+      id: `vdl:${p.id}`,
+      source: "vdl",
+      // Older apps also show the publisher, even without a name for the new source.
+      publisher: "Ville de Luxembourg (CC BY 4.0), modified",
+      url: VDL_DATASET,
+      name: p.titre.trim(),
+      lngLat: [longitude, latitude],
+      capacity: p.total,
+      free: p.actuel,
+      open: p.ouvert,
+      full: p.complet,
+      updated,
+    });
+  }
+  return out;
+}
+
 interface RdwStatic {
   parkingFacilityInformation?: {
     name?: string;
@@ -230,10 +302,24 @@ export function withoutStale(site: ParkingSite, now = Date.now()): ParkingSite {
   return rest;
 }
 
+/** The newest of the operators' own reports (ms). */
+const newestReport = (sites: ParkingSite[]) =>
+  sites.reduce((max, s) => Math.max(max, Date.parse(s.updated ?? "") || 0), 0) || undefined;
+
 export class ParkingStore {
+  readonly polls = [...cities, fintraffic(), utrecht()].map((source) => new ParkingPoll(source));
+  private readonly status = {
+    de: feedOf("mobidata-bw"),
+    nl: feedOf("rdw"),
+    counts: feedOf("rdw-live"),
+    gent: feedOf("gent"),
+    vdl: feedOf("vdl"),
+  };
+  private countsNl = false;
   private de: ParkingSite[] = [];
   private nl: Array<ParkingSite & { live: string }> = [];
   private gent: ParkingSite[] = [];
+  private vdl: ParkingSite[] = [];
   private counting = false;
   private readonly live = new Map<string, { at: number; okAt: number; site: ParkingSite }>();
   private readonly userAgent: string;
@@ -294,6 +380,8 @@ export class ParkingStore {
       this.de.map((s) => withoutStale(s, now)),
       now,
     );
+    if (sites.length) this.status.de.ok(this.de.length, { dataAt: newestReport(this.de) });
+    else this.status.de.fail("no car parks with live counts");
     // the loop only runs out (no break) while the list still has a next page
     return { cut: page === MOBIDATA_MAX_PAGES };
   }
@@ -303,11 +391,28 @@ export class ParkingStore {
     const sites = parseGent(data.results ?? []);
     if (!sites.length) throw new Error("gent: no car parks");
     this.gent = sites;
+    this.status.gent.ok(sites.length, { dataAt: newestReport(sites) });
     const now = Date.now();
     this.history?.record(
       sites.map((s) => withoutStale(s, now)),
       now,
     );
+  }
+
+  async refreshLuxembourg(): Promise<void> {
+    const data = await this.json<LuxembourgParking>(VDL);
+    const sites = parseLuxembourg(data);
+    const at = newestReport(sites);
+    const age = Date.now() - (at ?? 0);
+    if (!at || age < -LIVE_TTL_MS || age > STALE_COUNT_MS)
+      throw new Error("vdl: no current counts");
+    // All counters share one timestamp. Don't teach the chart the same bulletin
+    // again in another hour if publication stalls.
+    const previous = newestReport(this.vdl) ?? 0;
+    if (at < previous) throw new Error("vdl: older bulletin");
+    this.vdl = sites;
+    this.status.vdl.ok(sites.length, { dataAt: at });
+    if (at > previous) this.history?.record(sites, at);
   }
 
   /** Locations of the Dutch facilities with live counts (index + one static file each). */
@@ -339,6 +444,7 @@ export class ParkingStore {
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     if (!sites.length) throw new Error("rdw: no facilities");
     this.nl = sites;
+    this.status.nl.ok(sites.length);
     if (this.cacheDir) {
       const file = join(this.cacheDir, "parking-rdw.json");
       writeFileSync(`${file}.part`, JSON.stringify(sites));
@@ -396,15 +502,47 @@ export class ParkingStore {
         })
       : await this.liveSites(dutch.slice(0, MAX_LIVE_PER_REQUEST));
     const now = Date.now();
-    const polled = [...this.de, ...this.gent].filter(inside);
-    return { sites: [...polled, ...current].map((s) => withoutStale(s, now)) };
+    const polled = [...this.de, ...this.gent, ...this.vdl].filter(inside);
+    // Both apps show the city's credit with the count. Don't list a Luxembourg garage
+    // from an expired bulletin on its own, without that credit.
+    const sites = [...polled, ...current].map((s) => withoutStale(s, now));
+    for (const poll of this.polls) {
+      for (const { site, expires } of poll.current) {
+        if (expires <= now || !inside(site)) continue;
+        // A national directory may pick up a local counter under a different id.
+        if (poll.source.country === "NL" || poll.source.country === "DE") {
+          const twin = sites.findIndex(
+            (other) =>
+              other.source !== "city" &&
+              distanceM(site.lngLat, other.lngLat) <= 100 &&
+              (other.capacity === site.capacity ||
+                other.name.toLowerCase() === site.name.toLowerCase()),
+          );
+          if (twin !== -1) {
+            if (sites[twin]?.free === undefined) sites[twin] = site;
+            continue;
+          }
+        }
+        sites.push(site);
+      }
+    }
+    return { sites: sites.filter((s) => s.source !== "vdl" || s.free !== undefined) };
   }
 
   /** How full a car park usually is, from the counts recorded so far. */
   typical(id: string): ParkingTypical | undefined {
-    const site = [this.de, this.gent, this.nl].flat().find((s) => s.id === id);
+    if (!this.history) return undefined;
+    // City ids are city:<feed>.<local id>. The local part can itself contain dots.
+    const site = id.startsWith("city:")
+      ? this.polls
+          .find((p) => id.startsWith(`city:${p.source.id}.`))
+          ?.current.find((c) => c.site.id === id)?.site
+      : (this.de.find((s) => s.id === id) ??
+        this.gent.find((s) => s.id === id) ??
+        this.vdl.find((s) => s.id === id) ??
+        this.nl.find((s) => s.id === id));
     // (a car park the feeds have dropped is only asked for from an old card)
-    return this.history?.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
+    return this.history.typical(id, site ? zoneAt(site.lngLat) : REGION_TIME_ZONE);
   }
 
   /**
@@ -417,6 +555,7 @@ export class ParkingStore {
     if (this.counting) return;
     this.counting = true;
     let next = 0;
+    const counted: ParkingSite[] = [];
     const worker = async () => {
       while (next < this.nl.length) {
         const f = this.nl[next++];
@@ -424,12 +563,28 @@ export class ParkingStore {
         // its own count, not one a view fetched minutes ago, and not one kept after a failure
         const before = Date.now();
         const site = await this.liveSite(f, true);
-        if ((this.live.get(f.id)?.okAt ?? 0) >= before) this.history?.record([withoutStale(site)]);
+        if ((this.live.get(f.id)?.okAt ?? 0) < before) continue;
+        counted.push(site);
+        this.history?.record([withoutStale(site)]);
       }
     };
     await Promise.all(Array.from({ length: 2 }, worker)).finally(() => {
       this.counting = false;
     });
+    if (!this.nl.length) return;
+    // a few facilities are always down
+    if (counted.length * 2 >= this.nl.length)
+      this.status.counts.ok(counted.length, { dataAt: newestReport(counted) });
+    else this.status.counts.fail(`${counted.length} of ${this.nl.length} facilities answered`);
+  }
+
+  feeds() {
+    const { counts, ...lists } = this.status;
+    return [
+      ...Object.values(lists),
+      ...(this.countsNl ? [counts] : []),
+      ...this.polls.map((p) => p.feed),
+    ];
   }
 
   /** `countNl`: count all Dutch facilities every 15 minutes for the history. */
@@ -439,12 +594,14 @@ export class ParkingStore {
       if (existsSync(file))
         try {
           this.nl = JSON.parse(readFileSync(file, "utf8")) as typeof this.nl;
+          this.status.nl.ok(this.nl.length, { at: statSync(file).mtimeMs });
         } catch {
           // a broken cache is refetched below
         }
     }
     const de = () =>
-      this.refreshGermany()
+      this.status.de
+        .watch(() => this.refreshGermany())
         .then(({ cut }) => {
           log(`parking mobidata-bw: ${this.de.length} car parks with live counts`);
           if (cut)
@@ -454,19 +611,34 @@ export class ParkingStore {
         })
         .catch((err: unknown) => log(`parking mobidata-bw failed: ${String(err)}`));
     const nl = () =>
-      this.refreshNetherlands()
+      this.status.nl
+        .watch(() => this.refreshNetherlands())
         .then(() => log(`parking rdw: ${this.nl.length} facilities with live counts`))
         .catch((err: unknown) => log(`parking rdw failed: ${String(err)}`));
-    const gent = () =>
-      this.refreshGhent()
-        .then(() => log(`parking gent: ${this.gent.length} car parks with live counts`))
-        .catch((err: unknown) => log(`parking gent failed: ${String(err)}`));
+    const pollCity = (city: "gent" | "vdl", refresh: () => Promise<void>) => {
+      const poll = () =>
+        this.status[city]
+          .watch(refresh)
+          .then(() => log(`parking ${city}: ${this[city].length} car parks with live counts`))
+          .catch((err: unknown) => log(`parking ${city} failed: ${String(err)}`));
+      void poll();
+      setInterval(poll, 5 * 60_000).unref();
+    };
+    for (const poll of this.polls) {
+      const refresh = () =>
+        poll
+          .refresh(this.fetchImpl, this.userAgent, this.history)
+          .catch((err: unknown) => log(`parking ${poll.source.id} failed: ${String(err)}`));
+      void refresh();
+      setInterval(refresh, poll.feed.status.pollIntervalS * 1000).unref();
+    }
     void de();
     void nl();
-    void gent();
+    pollCity("gent", () => this.refreshGhent());
+    pollCity("vdl", () => this.refreshLuxembourg());
     setInterval(de, 5 * 60_000).unref();
-    setInterval(gent, 5 * 60_000).unref();
     setInterval(nl, 24 * 3600_000).unref();
+    this.countsNl = options.countNl ?? false;
     if (options.countNl)
       setInterval(
         () =>

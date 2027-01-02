@@ -2,6 +2,10 @@ package org.openwebmap.app.ui
 
 import android.content.Context
 import android.content.Intent
+import android.icu.text.MeasureFormat
+import android.icu.text.NumberFormat
+import android.icu.util.Measure
+import android.icu.util.MeasureUnit
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -12,9 +16,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -27,10 +33,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +47,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle as ComposeTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.LocaleList
@@ -50,18 +63,22 @@ import org.openwebmap.app.core.api.Forecast
 import org.openwebmap.app.core.api.PlaceDescription
 import org.openwebmap.app.core.api.PlaceMedia
 import org.openwebmap.app.core.api.PlacePhoto
+import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.zoneAt
+import org.openwebmap.app.core.model.HourAhead
 import org.openwebmap.app.core.model.Place
-import org.openwebmap.app.core.text.nextChange
-import org.openwebmap.app.core.text.openAt
+import org.openwebmap.app.core.model.hoursAhead
+import org.openwebmap.app.core.text.DayHours
+import org.openwebmap.app.core.text.DistanceUnits
+import org.openwebmap.app.core.text.OpenState
+import org.openwebmap.app.core.text.OpeningHours
 import org.openwebmap.app.core.text.foreignLanguageName
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.weekAhead
 import org.openwebmap.app.core.text.hoursClock
-import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.text.openingHours
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -71,49 +88,48 @@ internal fun openPage(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
 }
 
-/** "Open now · closes 18:00" for opening hours simple enough to work out; null otherwise. */
+/** Whether the place is open now, and when that changes; asked again every minute. */
 @Composable
-internal fun openState(hours: String, zone: ZoneId): Pair<Boolean, String>? {
+internal fun AppViewModel.openingHours(place: Place, week: Boolean = false, zone: ZoneId = zoneAt(place.lngLat)): OpeningHours? {
+    val at = currentMinute()
+    return remember(place, at, week, zone) { place.openingHours(at, week, zone) }
+}
+
+/** "Open now · closes 18:00", on the place's clock; null when nobody knows (web: OpenLine.tsx). */
+@Composable
+internal fun openState(vm: AppViewModel, hours: OpeningHours?, zone: ZoneId): Pair<Boolean, String>? {
+    if (hours == null || hours.state == OpenState.UNKNOWN) return null
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val week = remember(hours) { simpleSchedule(hours) } ?: return null
-    // on the place's clock, also for someone looking from another time zone (web: `placeNow`)
-    val now = placeNow(zone)
-    val open = openAt(week, now)
-    val change = nextChange(week, now)
+    val today = Instant.ofEpochMilli(vm.currentMinute()).atZone(zone).toLocalDate()
+    val open = hours.state == OpenState.OPEN
     val word = stringResource(if (open) R.string.openNow else R.string.closedNow)
-    if (change == null) return open to word
+    val change = hours.nextChange ?: return open to word
     // today: the time; another day: with its name
-    val at = placeNow(zone, change)
-    val sameDay = at.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR) && at.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+    val day = Instant.ofEpochMilli(change).atZone(zone).toLocalDate()
     val time = clockTime(context, change, zone)
-    val whenText = if (sameDay) time else "${at.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale)} $time"
+    val whenText = if (day == today) time else "${day.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)} $time"
     return open to "$word · ${stringResource(if (open) R.string.closesAt else R.string.opensAt, whenText)}"
 }
 
 /**
  * The seven days from today with their opening times, today in bold (web: PlaceCard.tsx's
- * `oh-week` table); for the simple values only, as the state above it.
+ * `oh-week` table).
  */
 @Composable
-internal fun WeekHours(hours: String, zone: ZoneId) {
-    val week = remember(hours) { simpleSchedule(hours) } ?: return
+internal fun WeekHours(week: List<DayHours>, zone: ZoneId) {
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    val now = placeNow(zone)
     Column(Modifier.padding(start = 56.dp, end = 16.dp, bottom = 8.dp).testTag("weekHours")) {
-        for (day in weekAhead(week, now)) {
-            val name = (now.clone() as Calendar).apply { set(Calendar.DAY_OF_WEEK, day.dayOfWeek) }.getDisplayName(Calendar.DAY_OF_WEEK, Calendar.SHORT, locale).orEmpty()
+        for ((d, day) in week.withIndex()) {
+            val name = day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale)
             val ranges = day.ranges.joinToString(", ") { r ->
                 fun clock(minutes: Int) = if (minutes >= 24 * 60) hoursClock(minutes)
-                else clockTime(context, (now.clone() as Calendar).apply {
-                    set(Calendar.HOUR_OF_DAY, minutes / 60)
-                    set(Calendar.MINUTE, minutes % 60)
-                }.timeInMillis, zone)
-                "${clock(r.first)}–${clock(r.last + 1)}"
+                else clockTime(context, day.date.atTime(minutes / 60, minutes % 60).atZone(zone).toInstant().toEpochMilli(), zone)
+                "${clock(r.from)}–${clock(r.to)}${if (r.sure) "" else "?"}"
             }.ifEmpty { "–" }
             Row {
-                val weight = if (day.today) FontWeight.SemiBold else FontWeight.Normal
+                val weight = if (d == 0) FontWeight.SemiBold else FontWeight.Normal
                 Text(name, Modifier.width(56.dp), fontWeight = weight, style = MaterialTheme.typography.bodyMedium)
                 Text(ranges, fontWeight = weight, style = MaterialTheme.typography.bodyMedium)
             }
@@ -252,6 +268,7 @@ private fun skyWord(sky: String): Int = when (sky) {
 
 private fun skyIcon(sky: String): Int = when (sky) {
     "drizzle", "rain", "sleet", "snow", "showers", "thunder" -> R.drawable.ic_rain
+    "clear" -> R.drawable.ic_sun
     else -> R.drawable.ic_cloud
 }
 
@@ -259,22 +276,87 @@ private fun skyIcon(sky: String): Int = when (sky) {
 internal fun stationName(name: String): String =
     name.lowercase(Locale.ROOT).replace(Regex("(^|[\\s/(.-])(\\p{L})")) { it.groupValues[1] + it.groupValues[2].uppercase(Locale.ROOT) }
 
-/** The weather now and of the next days. */
+/**
+ * The next 24 hours in a row that scrolls, on the clock of the place, and said so where the
+ * phone's shows another time (web: Forecast.tsx `ForecastHours`).
+ */
 @Composable
-internal fun ForecastSection(forecast: Forecast) {
-    val now = forecast.hours.firstOrNull() ?: return
+private fun ForecastHours(hours: List<HourAhead>, zone: ZoneId) {
+    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("placeForecast")) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OwmIcon(skyIcon(now.sky), null, size = 20.dp)
+    val units = LocalDistanceUnits.current
+    val measures = remember(locale) {
+        MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT, NumberFormat.getInstance(locale).apply { maximumFractionDigits = 1 })
+    }
+    // a dry day needs no empty line
+    val rainLine = hours.any { it.wet }
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    if (hours.any { isElsewhere(it.start, zone) }) {
+        Text(
+            "${stringResource(R.string.forecastHours)} · ${stringResource(R.string.localTimeLabel)}",
+            style = MaterialTheme.typography.labelMedium,
+            color = quiet,
+        )
+    }
+    LazyRow(Modifier.padding(top = 2.dp, bottom = 6.dp).testTag("forecastHours"), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items(hours) { hour ->
+            val time = clockTime(context, hour.start, zone)
+            val degrees = "${hour.tempC.roundToInt()}°"
+            val rain = if (hour.wet) measures.format(Measure(hour.precipMm, MeasureUnit.MILLIMETER)) else null
+            val wind = hour.windKph?.let {
+                val unit = if (units == DistanceUnits.MILES) MeasureUnit.MILE_PER_HOUR else MeasureUnit.KILOMETER_PER_HOUR
+                measures.format(Measure((it / units.kmPerUnit).roundToInt(), unit))
+            }
+            val spoken = listOfNotNull(
+                time,
+                stringResource(skyWord(hour.sky)),
+                degrees,
+                rain?.let { "${stringResource(R.string.forecastRain)} $it" },
+                wind?.let { "${stringResource(R.string.forecastWind)} $it" },
+            ).joinToString(", ")
+            Column(Modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(time, style = MaterialTheme.typography.labelMedium, color = quiet)
+                OwmIcon(skyIcon(hour.sky), null, size = 18.dp)
+                Text(degrees, style = MaterialTheme.typography.bodyMedium)
+                // a dry hour keeps the line, so that the wind stays in its row
+                if (rainLine) Text(rain.orEmpty(), style = MaterialTheme.typography.labelSmall)
+                Text(wind.orEmpty(), style = MaterialTheme.typography.labelSmall, color = quiet)
+            }
+        }
+    }
+}
+
+/** The weather now and of the next days; a tap on it opens the next hours. */
+@Composable
+internal fun ForecastSection(forecast: Forecast, placeId: String, zone: ZoneId, at: Long) {
+    val hours = remember(forecast, at) { hoursAhead(forecast.hours, at) }
+    if (hours.isEmpty()) return
+    val now = hours.first().takeIf { it.start <= at }
+    val today = remember(zone, at) { Instant.ofEpochMilli(at).atZone(zone).toLocalDate().toString() }
+    val locale = LocalConfiguration.current.locales[0]
+    var open by rememberSaveable(placeId) { mutableStateOf(false) }
+    val toggle = { open = !open }
+    Column(Modifier.padding(start = 16.dp, end = 16.dp).testTag("placeForecast")) {
+        Row(
+            Modifier.fillMaxWidth()
+                .clickable(onClickLabel = stringResource(R.string.forecastHours), role = Role.Button, onClick = toggle)
+                .semantics { if (open) collapse { toggle(); true } else expand { toggle(); true } }
+                .heightIn(min = 48.dp)
+                .testTag("forecastNow"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (now != null) OwmIcon(skyIcon(now.sky), null, size = 20.dp)
             Text(
-                "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
-                Modifier.padding(start = 8.dp),
+                if (now == null) stringResource(R.string.forecast)
+                else "${stringResource(R.string.forecast)}: ${now.tempC.roundToInt()}° ${stringResource(skyWord(now.sky))}",
+                Modifier.weight(1f, fill = false).padding(horizontal = 8.dp),
                 fontWeight = FontWeight.SemiBold,
             )
+            OwmIcon(R.drawable.ic_chevron_down, null, Modifier.rotate(if (open) 180f else 0f), size = 18.dp)
         }
+        if (open) ForecastHours(hours, zone)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            for (day in forecast.days.take(6)) {
+            for (day in forecast.days.filter { it.date >= today }.take(6)) {
                 val weekday = runCatching { LocalDate.parse(day.date).dayOfWeek.getDisplayName(TextStyle.SHORT, locale) }.getOrDefault("")
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(weekday, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

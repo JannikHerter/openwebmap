@@ -21,6 +21,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 const SCRIPT = resolve(import.meta.dirname, "../update-stack.sh");
 const IMAGES = "ghcr.example/owner/openwebmap";
+const unsupportedManifest =
+  "unsupported manifest format: &{{{2 application/vnd.oci.image.manifest.v1+json} ...}";
 
 let tmp = "";
 let main = "";
@@ -66,14 +68,18 @@ case $1 in
     esac ;;
   inspect) echo sha256:old ;;
   image) grep -qxF "$3" "$T/images" 2>/dev/null; exit ;;
-  manifest) grep -qxF "$3" "$T/registry" 2>/dev/null || { echo "manifest unknown" >&2; exit 1; } ;;
-  pull) echo "$3" >>"$T/images" ;;
+  manifest)
+    grep -qxF "$3" "$T/registry" 2>/dev/null || { echo "manifest unknown" >&2; exit 1; }
+    if [[ $3 == */valhalla:* && -n $STUB_MANIFEST_ERROR ]]; then echo "$STUB_MANIFEST_ERROR" >&2; exit 1; fi ;;
+  pull)
+    if [[ $3 == */valhalla:* && -n $STUB_PULL_ERROR ]]; then echo "$STUB_PULL_ERROR" >&2; exit 1; fi
+    echo "$3" >>"$T/images" ;;
   run) [[ -e $T/index-bad ]] && { echo "error: index version 9 (expected 3): rebuild the index" >&2; exit 1; }
        echo '{"features":[{"type":"Feature"}]}' ;;
   compose)
     case $args in
       *"config --images"*) echo "$IMAGES_PREFIX/places:x" ;;
-      *"config --services"*) printf '%s\n' geocoder traffic places transit valhalla gateway motis photon ;;
+      *"config --services"*) printf '%s\n' geocoder traffic places transit archive valhalla gateway motis photon ;;
       *" up "*)
         if [[ $args == *rollback.yml* ]]; then v=@COMMIT_A@; touch "$T/rolled-back"
         else v=$(sed -n 's/^OWM_VERSION=//p' "@MAIN@/infra/.env"); fi
@@ -141,7 +147,7 @@ beforeEach(() => {
   writeFileSync(join(stub, "running"), `places\t${commitA}\ngateway\t${commitA}\n`);
   writeFileSync(
     join(stub, "registry"),
-    ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"]
+    ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"]
       .map((s) => `${IMAGES}/${s}:${commitB}`)
       .join("\n"),
   );
@@ -203,6 +209,7 @@ describe("update-stack.sh", () => {
     expect(envFile()).toContain("PLACES_OSM_API=https://master.apis.dev.openstreetmap.org");
     // data a feature needs: said, no failure
     expect(r.out).toContain("data: the road shields");
+    expect(r.out).toContain("data: unnamed facilities for Nearby");
     expect(r.out).toContain("the stack runs origin/main");
 
     // the second run finds it current
@@ -210,6 +217,38 @@ describe("update-stack.sh", () => {
     expect(again.code).toBe(0);
     expect(again.out).toContain("nothing to do");
     expect(calls().match(/ up -d/g)).toHaveLength(1);
+  });
+
+  it("pulls a published image even when manifest inspect can't display its OCI manifest", async () => {
+    const r = await run({ STUB_MANIFEST_ERROR: unsupportedManifest });
+    expect(r.code, r.out).toBe(0);
+    expect(calls()).toContain(`pull -q ${IMAGES}/valhalla:${commitB}`);
+    expect(r.out).not.toContain("building them here");
+    expect(r.out).not.toContain(unsupportedManifest);
+    expect(running()).toBe(`places\t${commitB}\ngateway\t${commitB}\n`);
+  });
+
+  it("stops before switching if the pull also fails after an unsupported manifest", async () => {
+    const r = await run({
+      STUB_MANIFEST_ERROR: `WARNING: Docker CLI warning\n${unsupportedManifest}`,
+      STUB_PULL_ERROR: "denied",
+    });
+    expect(r.code).toBe(2);
+    expect(r.out).toContain(`pulling ${IMAGES}/valhalla:${commitB} failed: denied`);
+    expect(r.out).not.toContain("building them here");
+    expect(calls()).not.toContain(" up -d");
+    expect(running()).toContain(commitA);
+  });
+
+  it("still stops on a registry connection error during manifest inspection", async () => {
+    const r = await run({ STUB_MANIFEST_ERROR: "connection refused" });
+    expect(r.code).toBe(2);
+    expect(r.out).toContain(
+      `can't reach the registry for ${IMAGES}/valhalla:${commitB}: connection refused`,
+    );
+    expect(r.out).not.toContain("building them here");
+    expect(calls()).not.toContain("pull -q");
+    expect(calls()).not.toContain(" up -d");
   });
 
   it("takes the size file by RAM for a stack started without one, after an earlier rollback", async () => {
@@ -282,7 +321,7 @@ describe("update-stack.sh", () => {
     git(dev, "add", "-A");
     git(dev, "commit", "-qm", "C");
     git(dev, "push", "-q", "origin", "HEAD:main");
-    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
     const head = git(dev, "rev-parse", "HEAD");
     writeFileSync(
       join(tmp, "stub/registry"),
@@ -300,13 +339,43 @@ describe("update-stack.sh", () => {
     expect(running()).toContain(head);
   });
 
+  it("sees an area the maps lack inside the box around the region and its islands", async () => {
+    const header = Buffer.alloc(127);
+    header.write("PMTiles");
+    header[7] = 3;
+    [-30, 30, 20, 55].forEach((deg, i) => {
+      header.writeInt32LE(deg * 1e7, 102 + 4 * i);
+    });
+    for (const f of ["basemap", "terrain"])
+      writeFileSync(join(main, `data/tiles/${f}.pmtiles`), header);
+    write(
+      join(main, "data/tiles/region.json"),
+      '{"bounds":[0,45,20,55],"islands":[[-30,30,-29,31]]}',
+    );
+    write(join(dev, "scripts/data/regions.sh"), 'TILES_BOXES="-2,45,20,55;-30,30,-29,31"\n');
+    write(join(dev, "scripts/data/download-terrain.sh"), "exit 1\n");
+    git(dev, "add", "-A");
+    git(dev, "commit", "-qm", "C");
+    git(dev, "push", "-q", "origin", "HEAD:main");
+    const head = git(dev, "rev-parse", "HEAD");
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
+    writeFileSync(
+      join(tmp, "stub/registry"),
+      images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),
+    );
+    const r = await run();
+    expect(r.code, r.out).toBe(0);
+    for (const map of ["the basemap", "the terrain"])
+      expect(r.out).toContain(`${map} of the whole region`);
+  });
+
   it("builds the images here when CI hasn't pushed them yet", async () => {
     writeFileSync(join(tmp, "stub/registry"), "");
     // main's build script, a stand-in that "builds" by listing the images
     const build = join(dev, "scripts/ci/build-images.sh");
     write(
       build,
-      `#!/usr/bin/env bash\nfor s in geocoder traffic places transit valhalla gateway; do echo "$1/$s:$2" >>"$STUB_DIR/images"; done\n`,
+      `#!/usr/bin/env bash\nfor s in geocoder traffic places transit archive valhalla gateway; do echo "$1/$s:$2" >>"$STUB_DIR/images"; done\n`,
     );
     chmodSync(build, 0o755);
     git(dev, "add", "-A");
@@ -324,7 +393,7 @@ describe("update-stack.sh", () => {
     // C is merged while the script asks for B's run, which is cancelled: only C gets images
     git(dev, "commit", "-q", "--allow-empty", "-m", "C");
     const head = git(dev, "rev-parse", "HEAD");
-    const images = ["geocoder", "traffic", "places", "transit", "valhalla", "gateway"];
+    const images = ["geocoder", "traffic", "places", "transit", "archive", "valhalla", "gateway"];
     writeFileSync(
       join(tmp, "stub/registry"),
       images.map((s) => `${IMAGES}/${s}:${head}`).join("\n"),

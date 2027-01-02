@@ -18,6 +18,7 @@ WORK="$(realpath "$WORK")"
 "$ROOT/scripts/data/download.sh" pmtiles
 docker build -q -t "$IMAGE" "$ROOT/infra/datatools" >/dev/null
 source "$ROOT/scripts/data/filter-layer.sh"
+source "$ROOT/scripts/data/regions.sh"
 if [[ -z ${IN:-} ]]; then
   # (with a run of its own: the one below has no data folder)
   LAYERS_PBF="$(
@@ -58,7 +59,7 @@ echo "==> tiles"
 # lines must not get gaps: no dropping; tippecanoe simplifies them per zoom instead
 run tippecanoe -t /work -o transit.mbtiles -Z5 -z14 --simplification=4 --force \
   -L lines:lines.geojsonl -L stops:stops.geojsonl
-"$DATA/bin/pmtiles" convert "$WORK/transit.mbtiles" "$OUT.tmp"
+lean_pmtiles convert "$WORK/transit.mbtiles" "$OUT.tmp"
 mv "$OUT.tmp" "$OUT"
 ls -la "$OUT"
 # intermediates are a few GB

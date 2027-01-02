@@ -1,0 +1,71 @@
+name: Street weather recorder
+
+# Writes down what the road weather stations measured and what the forecasts said at that time
+# (scripts/research/street-weather/recorder.py). DWD keeps its road stations for two days and its
+# forecasts for one, so a night with ice that isn't recorded can't be used to check our own ice
+# forecast later. Twice a day is enough to miss nothing.
+#
+# The days are artifacts (street-weather-<run>), kept for 90 days: DWD open data and
+# Digitraffic / Fintraffic, both CC BY 4.0. A run starts from the last one's artifact, also when
+# that one failed or ran out of time (DWD's server is slow on some evenings): a row is there completely
+# or not at all. So it only asks for what is new; without it, it fetches the last one to two days again. (Not the
+# cache: that is full, and entries are gone before twelve hours are over.)
+
+on:
+  schedule:
+    - cron: "20 5 * * *"
+    - cron: "20 17 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/street-weather-record.yml
+      - scripts/research/street-weather/recorder.py
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: street-weather-record-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Take over the last run's days
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p recordings
+          # not from a pull request: a fork's branch can be called main as well
+          for run in $(gh run list --workflow street-weather-record.yml --branch main --status completed --limit 20 \
+              --json databaseId,event --jq 'map(select(.event != "pull_request"))[:5][].databaseId'); do
+            rm -rf last
+            if gh run download "$run" --dir last; then
+              # the newest attempt only: a -wal file next to another attempt's database destroys it
+              mv "$(ls -dv last/* | tail -1)"/* recordings/
+              break
+            fi
+            echo "::warning::no recordings of run $run"
+          done
+      - run: pip install --quiet numpy==2.5.5 eccodes==2.51.0 eccodeslib==2.50.2.38
+      - name: Leave out the days that earlier artifacts have
+        run: |
+          for file in recordings/*-20??-??-??.sqlite; do
+            [[ "${file: -17:10}" > "$(date -u -d '4 days ago' +%F)" ]] || rm -f "$file"*  # (a cut run leaves -wal and -shm files)
+          done
+      # ended before the job's limit, which would upload files that are still being written
+      - run: timeout 75m python scripts/research/street-weather/recorder.py recordings --once
+      - run: ls -l recordings
+        if: always()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: street-weather-${{ github.run_id }}-${{ github.run_attempt }}
+          path: recordings
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 90 }}
+          compression-level: 0

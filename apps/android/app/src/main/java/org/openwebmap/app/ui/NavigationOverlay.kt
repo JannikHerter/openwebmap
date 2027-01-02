@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -29,15 +30,18 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalView
@@ -62,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -72,11 +78,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import org.openwebmap.app.R
 import org.openwebmap.app.core.geo.isElsewhere
+import org.openwebmap.app.core.geo.toMph
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
@@ -123,8 +131,9 @@ fun BoxScope.NavigationOverlay(
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
     onSearch: () -> Unit = {},
+    onBackToOldRoute: () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
-    card: @Composable (Modifier) -> Unit = {},
+    card: (@Composable (Modifier) -> Unit)? = null,
     /** Under "You have arrived": the question how it was (ArrivalRating), if any. */
     arrival: @Composable () -> Unit = {},
 ) {
@@ -165,24 +174,35 @@ fun BoxScope.NavigationOverlay(
     }
     // on the clock of the destination: a drive to Finland arrives on Finnish time
     val arrivalZone = remember(state.destination) { state.destination?.lngLat?.let(::zoneAt) ?: ZoneId.systemDefault() }
-    val arrivalAt = now + (state.remainingS * 1000).toLong()
-    val eta = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
-        .let { if (isElsewhere(arrivalAt, arrivalZone)) stringResource(R.string.localTime, it) else it }
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, arrival) }
+    val arrivalAt = state.arrivesAt(now)
+    val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
+    val elsewhere = isElsewhere(arrivalAt, arrivalZone)
+    val eta = if (elsewhere) stringResource(R.string.localTime, clock) else clock
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onBackToOldRoute, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
-        Footer(state, strings, locale, eta, onVoiceMode, onStop, modifier, compact)
+        val label = if (compact && elsewhere) stringResource(R.string.navLocalTime, clock) else eta
+        Footer(state, strings, locale, label, state.remainingAt(now), onVoiceMode, onStop, modifier, compact)
     }
     when (layout) {
         PaneLayout.Sheet -> {
-            banner(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { onTopHeight(it.height) }
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                    .padding(8.dp),
-            )
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                // (not part of what the map keeps clear: the camera stays where it was; weighted:
-                // the controls are measured first, a long report scrolls in what they leave)
-                card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(horizontal = 8.dp))
+            Column(Modifier.fillMaxSize()) {
+                // Measure the controls first, then the turn. The report fits in the
+                // remaining gap and stays out of the map's camera padding.
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+                    banner(
+                        Modifier.fillMaxWidth()
+                            // Even with a long sign, leave room for Close and some text.
+                            .layout { measurable, constraints ->
+                                val reserve = if (card == null) 0 else 64.dp.roundToPx()
+                                val turn = measurable.measure(constraints.offset(vertical = -reserve))
+                                layout(turn.width, turn.height) { turn.place(0, 0) }
+                            }
+                            .onSizeChanged { onTopHeight(it.height) }
+                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                            .padding(8.dp),
+                    )
+                    card?.invoke(Modifier.fillMaxWidth().padding(horizontal = 8.dp))
+                }
                 Column(Modifier.fillMaxWidth().onSizeChanged { onBottomHeight(it.height) }) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                         Speed(state, Modifier.padding(12.dp))
@@ -206,7 +226,7 @@ fun BoxScope.NavigationOverlay(
                     banner(Modifier.fillMaxWidth())
                     if (!compact) {
                         Column {
-                            card(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = gap))
+                            card?.invoke(Modifier.weight(1f, fill = false).fillMaxWidth().padding(bottom = gap))
                             mapButtons(Modifier)
                             Speed(state, Modifier)
                         }
@@ -220,14 +240,18 @@ fun BoxScope.NavigationOverlay(
                         .windowInsetsPadding(WindowInsets.safeDrawing).padding(gap),
                     horizontalAlignment = Alignment.End,
                 ) {
-                    Speed(state, Modifier)
+                    // Leave the footer to the destination clock and End on a short phone.
+                    FlowRow(horizontalArrangement = Arrangement.End) {
+                        Speed(state, Modifier)
+                        VoiceButton(state.voiceMode, onVoiceMode, onMap = true)
+                    }
                     if (state.simulated && state.progress != null) {
                         Surface(Modifier.padding(top = 4.dp), shape = RoundedCornerShape(8.dp)) {
                             Text(stringResource(R.string.simulation), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.BottomEnd) {
-                        card(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(top = gap))
+                        card?.invoke(Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(top = gap))
                     }
                     mapButtons(Modifier)
                 }
@@ -250,7 +274,7 @@ fun BoxScope.NavigationOverlay(
                 Surface(Modifier.fillMaxWidth().weight(1f), color = MaterialTheme.colorScheme.surface) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         footer(Modifier.fillMaxWidth())
-                        card(Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth().padding(8.dp))
+                        card?.invoke(Modifier.weight(1f, fill = false).widthIn(max = 520.dp).fillMaxWidth().padding(8.dp))
                     }
                 }
             }
@@ -259,17 +283,15 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onBackToOldRoute: () -> Unit, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
         // Extra notices or a long sign can exceed the space above End.
-        val content = if (compact) {
-            // Always start a new turn at the top, even after scrolling a long notice.
-            val scroll = key(next, state.arrived) { rememberScrollState() }
-            Modifier.verticalScroll(scroll).padding(8.dp)
-        } else Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-        Column(content) {
+        // Always start a new turn at the top, even after scrolling a long notice.
+        val scroll = key(next, state.arrived) { rememberScrollState() }
+        val padding = if (compact) Modifier.padding(8.dp) else Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        Column(Modifier.verticalScroll(scroll).then(padding)) {
             val voiceWarning: @Composable () -> Unit = {
                 if (voiceUnavailable && !state.muted && !state.arrived) Text(
                     stringResource(R.string.noLocalVoice),
@@ -303,10 +325,13 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             when {
                 state.arrived -> Column {
+                    val gap = state.destinationGapM
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OwmIcon(R.drawable.ic_arrive, null, size = 44.dp)
                         Column(Modifier.padding(start = 16.dp)) {
-                            Text(stringResource(R.string.arrived), Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                            val message = gap?.let { stringResource(R.string.routeEndsShort, displayDistance(it, locale)) }
+                                ?: stringResource(R.string.arrived)
+                            Text(message, Modifier.testTag("navArrived"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                             val side = when (state.arrivalSide) {
                                 Side.RIGHT -> stringResource(R.string.destinationRight)
                                 Side.LEFT -> stringResource(R.string.destinationLeft)
@@ -315,7 +340,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                             Text(listOfNotNull(state.destination?.name, side).joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    arrival()
+                    if (gap == null) arrival()
                 }
                 // no position for a while: where the car is on the way to that turn is not
                 // known, so it is told as the turn of the last position, without a distance
@@ -330,7 +355,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     overflow = TextOverflow.Ellipsis,
                 )
                 next != null && state.turnShown == TurnShown.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    OwmIcon(maneuverIcon(next.type), null, size = if (compact) 36.dp else 52.dp)
+                    OwmIcon(maneuverIcon(next.type, next.driveOnLeft), null, size = if (compact) 36.dp else 52.dp)
                     Column(Modifier.padding(start = if (compact) 8.dp else 16.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -340,7 +365,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                                 fontWeight = FontWeight.Bold,
                             )
                             Box(Modifier.weight(1f))
-                            StepsButton(state.route.maneuvers, progress, strings, locale, eta)
+                            StepsButton(state.maneuvers, progress, strings, locale, eta)
                         }
                         Text(
                             tidyInstruction(withOneLanguage(next.instruction, next.streetNames, strings.language), strings.language),
@@ -367,14 +392,36 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
             }
             if (compact) voiceWarning()
             else if (state.turnShown == TurnShown.LIVE) state.lanes?.let { Lanes(it, compact = false) }
+            // A reroute can pick a path beside steps after the user left the planner.
+            if (state.status == RouteStatus.READY) {
+                for (i in state.route.wheelchairEnds) {
+                    if (i == 0 && (state.arrived || (state.progress?.nextIndex ?: 0) > 1)) continue
+                    val name = state.waypoints.getOrNull(i)?.name ?: stringResource(R.string.myLocation)
+                    NoticeLine(R.drawable.ic_warning, stringResource(R.string.wheelchairNearbyPath, name), maxLines = 3)
+                }
+            }
             if (!state.arrived) {
                 if (state.route.timeRestricted) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeTimeRestricted))
                 else if (state.route.passesClosure) NoticeLine(R.drawable.ic_warning, stringResource(R.string.routePassesClosure))
+                else if (state.route.trafficIncomplete) {
+                    val full = stringResource(R.string.routeTrafficIncomplete)
+                    NoticeLine(
+                        R.drawable.ic_warning, stringResource(R.string.routeTrafficIncompleteNav),
+                        Modifier.clearAndSetSemantics { contentDescription = full },
+                    )
+                } else if (state.route.onPhone && state.route.mode.motorised && state.notice == null && state.ahead == null) {
+                    NoticeLine(R.drawable.ic_warning, stringResource(R.string.routeOnPhone), maxLines = 3)
+                }
                 when (val notice = state.notice) {
                     is NavNotice.Faster -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.fasterRoute, (notice.savingS / 60).roundToInt()))
                     NavNotice.ClosedAhead -> NoticeLine(R.drawable.ic_directions, stringResource(R.string.closedAhead))
                     null -> Unit
                 }
+                if (state.wayBack != null) TextButton(
+                    onClick = onBackToOldRoute,
+                    modifier = Modifier.testTag("navBackToOldRoute").padding(top = 4.dp).heightIn(min = 48.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = Color.White.copy(alpha = 0.18f), contentColor = Color.White),
+                ) { Text(stringResource(R.string.backToOldRoute), style = MaterialTheme.typography.labelLarge) }
                 state.ahead?.let { ahead ->
                     val delay = ahead.event.delayMinutes?.takeIf { it > 0 }?.let { " · " + stringResource(R.string.delay, it) } ?: ""
                     NoticeLine(R.drawable.ic_traffic, "${eventTitle(ahead.event, strings)}$delay · ${displayDistance(ahead.aheadM, locale)}")
@@ -387,7 +434,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                         Text(stringResource(R.string.thenLabel), Modifier.padding(end = 6.dp), style = MaterialTheme.typography.bodyMedium)
                         // for a screen reader the arrow is the instruction it stands for
                         OwmIcon(
-                            maneuverIcon(after.type),
+                            maneuverIcon(after.type, after.driveOnLeft),
                             tidyInstruction(withOneLanguage(after.instruction, after.streetNames, strings.language), strings.language),
                             size = 20.dp,
                         )
@@ -433,7 +480,7 @@ private fun StepsButton(turns: List<Maneuver>, progress: Progress, strings: AppS
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                OwmIcon(maneuverIcon(turn.type), null, size = 26.dp)
+                                OwmIcon(maneuverIcon(turn.type, turn.driveOnLeft), null, size = 26.dp)
                                 Column(Modifier.padding(start = 16.dp)) {
                                     Text(displayDistance(distance, locale), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
                                     Text(tidyInstruction(withOneLanguage(turn.instruction, turn.streetNames, strings.language), strings.language))
@@ -486,37 +533,42 @@ private fun SignLine(sign: ManeuverSign) {
 }
 
 @Composable
-private fun NoticeLine(icon: Int, text: String) {
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun NoticeLine(icon: Int, text: String, modifier: Modifier = Modifier, maxLines: Int = 2) {
+    Row(modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         OwmIcon(icon, null, size = 18.dp)
-        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(text, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
     }
 }
 
-/** Round speed-limit sign and the current speed (red when clearly above the limit). */
+/**
+ * Round speed-limit sign and the current speed (red when clearly above the limit), both in the
+ * unit of the signs at the road, whatever unit distances are shown in.
+ */
 @Composable
 private fun Speed(state: NavState, modifier: Modifier) {
-    if (state.arrived) return
-    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { (it * 3.6).roundToInt() }
+    if (state.arrived || state.gps != null) return
+    val kmh = state.fix?.speedMps?.takeIf { it >= 0 }?.let { it * 3.6 }
     val limit = state.speedLimit?.takeIf { it.known }
     if (kmh == null && limit == null) return
-    val over = limit?.kph != null && kmh != null && kmh > limit.kph * 1.05 + 2
+    val over = limit?.kph != null && kmh != null && kmh.roundToInt() > limit.kph * 1.05 + 2
+    val posted = limit?.kph?.let { if (state.mph) toMph(it.toDouble()) else it }
     Row(modifier.testTag("navSpeed"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (limit != null) {
-            val label = limit.kph?.let { stringResource(R.string.speedLimit, it) } ?: stringResource(R.string.noSpeedLimit)
+            val label = posted?.let { stringResource(if (state.mph) R.string.speedLimitMph else R.string.speedLimit, it) }
+                ?: stringResource(R.string.noSpeedLimit)
             Box(
                 Modifier.size(52.dp).clip(CircleShape).background(if (limit.kph != null) Color(0xFFDC2626) else Color(0xFF374151))
                     .padding(5.dp).clip(CircleShape).background(Color.White).semantics { contentDescription = label },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(limit.kph?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text(posted?.toString() ?: "∕", color = Color(0xFF111827), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         }
         if (kmh != null) {
             Surface(shape = RoundedCornerShape(14.dp), shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$kmh", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                    Text("km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${if (state.mph) toMph(kmh) else kmh.roundToInt()}", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                    Text(if (state.mph) "mph" else "km/h", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -555,11 +607,23 @@ internal fun VoiceMenu(mode: VoiceMode, onSelect: (VoiceMode) -> Unit, anchor: @
 }
 
 @Composable
+private fun VoiceButton(mode: VoiceMode, onVoiceMode: (VoiceMode) -> Unit, onMap: Boolean = false) {
+    VoiceMenu(mode, onVoiceMode) { label, open ->
+        IconButton(
+            onClick = open,
+            modifier = Modifier.testTag("navVoice").semantics { stateDescription = label },
+            colors = if (onMap) IconButtonDefaults.filledTonalIconButtonColors() else IconButtonDefaults.iconButtonColors(),
+        ) { OwmIcon(voiceIcon(mode), stringResource(R.string.voiceGuidance)) }
+    }
+}
+
+@Composable
 private fun Footer(
     state: NavState,
     strings: AppStrings,
     locale: Locale,
     eta: String,
+    remainingS: Double,
     onVoiceMode: (VoiceMode) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier,
@@ -568,16 +632,25 @@ private fun Footer(
     Surface(modifier.testTag("navFooter"), color = MaterialTheme.colorScheme.surface, shadowElevation = 12.dp) {
         Row(
             Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(start = 16.dp, end = 12.dp).padding(vertical = if (compact) 4.dp else 10.dp),
+                .padding(start = if (compact) 8.dp else 16.dp, end = if (compact) 8.dp else 12.dp)
+                .padding(vertical = if (compact) 4.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
                 val progress = state.progress
                 if (progress != null && !state.arrived) {
-                    // one line each, never broken inside a word (large fonts: cut off at the end)
-                    Text(eta, Modifier.testTag("navEta"), fontSize = if (compact) 20.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    // Keep the destination clock and its qualifier on one line without displacing the lanes.
                     Text(
-                        "${formatDuration(state.remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
+                        eta, Modifier.testTag("navEta"),
+                        fontSize = if (compact) 20.sp else 22.sp,
+                        letterSpacing = if (compact) 0.sp else TextUnit.Unspecified,
+                        autoSize = if (compact) TextAutoSize.StepBased(14.sp, 20.sp, 1.sp) else null,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = if (compact) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${formatDuration(remainingS, strings)} · ${displayDistance(progress.remainingM, locale)}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
@@ -590,14 +663,12 @@ private fun Footer(
                     Text(stringResource(R.string.simulation), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            VoiceMenu(state.voiceMode, onVoiceMode) { label, open ->
-                IconButton(onClick = open, Modifier.testTag("navVoice").semantics { stateDescription = label }) {
-                    OwmIcon(voiceIcon(state.voiceMode), stringResource(R.string.voiceGuidance))
-                }
-            }
+            if (!compact) VoiceButton(state.voiceMode, onVoiceMode)
             Button(
                 onClick = onStop,
-                Modifier.testTag("navStop"),
+                // Keep a generous target for "End" while letting longer translations use the padding.
+                (if (compact) Modifier.widthIn(min = 88.dp) else Modifier).testTag("navStop"),
+                contentPadding = if (compact) PaddingValues(8.dp) else ButtonDefaults.ContentPadding,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
             ) { Text(stringResource(R.string.stopNavigation)) }
         }
@@ -648,18 +719,20 @@ internal fun NavEventCard(event: TrafficEvent, load: Load, strings: AppStrings, 
         shape = RoundedCornerShape(16.dp),
         shadowElevation = 6.dp,
     ) {
-        Column(Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A short window may leave only a few lines. Scroll the heading with the
+        // details so both remain readable, but keep Close in reach throughout.
+        Row(Modifier.heightIn(max = 260.dp).padding(start = 16.dp, end = 4.dp)) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 8.dp, bottom = 12.dp)) {
                 Text(
                     eventHeading(event, strings),
-                    Modifier.weight(1f).semantics { heading() },
+                    Modifier.padding(bottom = 4.dp).semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                IconButton(onClick = onClose, Modifier.testTag("navEventClose")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
+                EventDetails(event, load, strings)
             }
-            EventDetails(event, load, strings, Modifier.padding(horizontal = 16.dp))
+            IconButton(onClick = onClose, Modifier.testTag("navEventClose")) { OwmIcon(R.drawable.ic_close, stringResource(R.string.close)) }
         }
     }
 }

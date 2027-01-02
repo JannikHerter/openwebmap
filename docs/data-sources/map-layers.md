@@ -19,10 +19,25 @@ together.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
-| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); toilets and playgrounds mapped as an area without a name (`kind` only, not `access=private/no`), which the basemap leaves out; places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); unnamed toilet areas except `access=private/no`, and public playgrounds (see below); places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
+
+A region with no routes, indoor maps or numbered junctions (Georgia has none of the last) gets an
+`overlays.pmtiles` without that layer: the part leaves an empty `.mbtiles`, and `join` leaves it
+out. The apps draw nothing for it. A `.mbtiles` that is missing still stops `join`.
+
+**Playgrounds.** Only this layer supplies playground icons on web and Android. The builder
+applies the [Nearby access rules](../research/2026-12-nearby-facilities.md#access-and-identity)
+to the object's own tags before dropping them. A missing access tag is common and allowed.
+The overlay and geocoder share the cases in `apps/geocoder/testdata/playground-access.json`.
+
+Rebuild the overlays (`scripts/data/build-overlays.sh`) before releasing the style, then
+refresh the Android offline regions. Older overlays have only unnamed playground areas
+and checked only `access=private/no`. Older apps can still draw the basemap's unfiltered
+points. Web downloads save only the basemap and shields, so playground icons need a
+connection there, like other extra POIs.
 
 **Extra POIs offline.** The same build writes the `pois` layer alone into
 `data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
@@ -42,9 +57,17 @@ line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts
 **Junction routes.** Trip tools → "Cycle junction numbers" or "Walking junction numbers"
 turns "31 28 16" into a trip. The first junction is the one with that number nearest to the
 start (or the middle of the map, within 30 km), each next one the nearest to the junction
-before (within 15 km). Valhalla routes junction to junction (10 locations per request), and the app
-follows the joined shape like a GPX track (≤ 195 km), so a trip can have up to 40 junctions —
-more than the 6 stops of a normal trip. Numbers repeat across a country. A junction mapped as
+before (within 15 km). A trip can have up to 40 junctions (≤ 195 km). The apps ask Valhalla
+for directions through them in order, with up to 10 locations per request and one shared
+junction between requests. Interior points are `via` so the rider gets a turn instruction
+even when reaching a sign means turning round. Matching the line a second time as a GPX
+can cut off that turn. The apps check that the directions meet at the shared junction and
+pass within 25 m of each number in order (a sign can be across the road from the cycle lane).
+If two sections meet on different roads or the rider must turn back at the join, the apps
+try once more. They move the breaks up to three numbers earlier to avoid splitting at a
+U-turn. A continuous route can still use the next section's departure instruction there.
+The apps refuse a route with a gap between roads.
+Numbers repeat across a country. A junction mapped as
 several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
 walking route, which usually but not always follows the signposted network link.
 
@@ -71,7 +94,7 @@ its main checkout. The container needs no project dependencies.
 source scripts/data/regions.sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
   -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
-  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BOXES"
 ```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
@@ -192,7 +215,7 @@ contributors, ODbL), and must be rebuilt with every new basemap: see
 
 ## World overview beyond the region
 
-The basemap is an extract of our region (full detail, 9.4 GB). Beyond it, and on the globe,
+The detailed basemap covers the [configured region](../architecture.md#the-region). Beyond it, and on the globe,
 the map draws the **whole world at zoom 0–8** from the same Protomaps build
 (`data/tiles/world-low.pmtiles`, ~560 MB, extracted by `download.sh tiles`): land, water,
 towns, motorways and main roads, rivers, borders and place names. Zoomed in further than 8 it
@@ -207,6 +230,68 @@ is drawn larger (coarser), never empty.
   view, so the file's size doesn't slow the map. Inside the region a view also loads one or
   two world tiles (at most zoom 8) for the areas under the regional ones. Saved offline areas
   don't include the world file.
-- **Other sizes** of the same extract: zoom 7 190 MB, zoom 9 1.6 GB; all of Europe at full
-  detail would be 49 GB. (Merging region and world into one archive with `pmtiles merge`
-  needs about as much memory as the 9 GB basemap.)
+- **World overview sizes** at other zoom levels were 190 MB at zoom 7 and 1.6 GB at zoom 9.
+  The [regional basemap sizes](../rollout-europe.md#disk) depend on the countries selected.
+
+## Legends and states
+
+A layer has to say what its colours mean, and why the map shows nothing of it. Every layer
+does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
+
+- **`LayerLegend`**, the card: the layer's icon and name, its state in words, "Try again", and
+  the legend (its children) while there is something to explain. With an `id` it folds to a
+  round button, and stays folded on this device (`owm:legends-folded`). A folded button turns
+  red when the layer failed. A `note` stands in the card in every state. A credit the
+  licence asks for goes there, and the card gets no `id`: sun and shade doesn't fold.
+- **`LayerState`**, one of `loading`, `failed`, `zoom` (drawn further in only), `empty` (we have
+  data for this area, and there is nothing), `notHere` (we have no data for this area) or
+  `{ old: <ISO time> }` (the newest data is too old for this layer). `undefined`: all is well.
+  Each has one wording for all layers, which follows the layer's name. A legend with controls in
+  it (the time of the weather warnings, of wind and temperature) stays in every state: it is the `note` (Android: `always`).
+- **`LegendKey`** (`ui/LegendKey.tsx`) for lines, dots and boxes with a name, **`LegendScale`** for an ordered scale:
+  steps with names (air quality), or a band of colours between two words (rain).
+
+A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
+map (`LayerStack`, once in `App.tsx`), so cards never cover each other. On phones, once Directions
+has two stops, the map style's keys start folded without changing the saved choice. When only
+buttons remain, they sit at the top, clear of the trip pins. Something of another shape goes in
+with `InLayerStack` (the radar's time bar, the card of a place opened beside the directions).
+
+**A layer of tiles** gets its state from `useDrawnState(map, { source, layers, from })`
+(`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it
+in view, the country decides between `empty` and `notHere`. **A layer of our own requests** knows
+better itself: `airState` (`weather/air.ts`), `stateOf` (`weather/RadarLayer.tsx`) and `lookAt`
+(`weather/warningsMap.ts`). Sun and shade (`sky/SkyLayer.tsx`) needs both: its table first, then
+what the map has drawn.
+
+**A layer of the map's style** needs only an entry in `LEGEND_LAYERS` (`map/legend.ts`: source,
+style layers, first zoom, key) and its icon and title in `map/MapLegends.tsx`. The key takes its
+colours from the constants the style draws with, and `legend.test.ts` compares the two in the
+light, dark and satellite look. A key lists what is drawn at the current zoom only.
+
+**A new layer with a component of its own**, all of it:
+
+```tsx
+const [state, retry] = useDrawnState(map, { source: "owm-pistes", layers: ["owm-pistes"], from: 9 });
+return (
+  <LayerLegend id="pistes" icon="ski" title={t("layerPistes")} state={state} onRetry={retry}>
+    <LegendKey items={PISTE_KEY} />
+  </LayerLegend>
+);
+```
+
+On purpose without one: live traffic has its legend in the traffic panel, and only its failure is
+a card. The credit of the aerial photos (`ImageryCredit`) is not a legend: the licences ask for
+it at all times, so it doesn't fold. Relief, globe and 3D buildings explain themselves. While
+navigating, only the rain radar, the air quality and failures are shown, never folded, each in
+its own place on the screen (`.view-navigating .radar-bar` in `styles.css`).
+
+**The Android app has the same parts** (`ui/LayerLegend.kt`: `LegendCard`, `LegendKey`,
+`LegendSteps`, `LegendBand`) and the same states (`core/model/LayerState.kt`). `ui/MapLegends.kt`
+lists the cards: a new layer adds one `LegendCard` there. The keys of the style's layers come
+from the web app: `export-native-style` writes `LEGEND_LAYERS` to `assets/style/legend.json`
+next to the styles, and a new text needs a line in `legendLabel`. What differs: `DrawnState`
+learns from MapLibre's tile events whether tiles failed (`MapController.onTileAction`), and
+"Try again" loads the style anew with other addresses for the layers' sources, because MapLibre
+Native keeps the failed tiles of a source that hasn't changed. It doesn't say when it can't read an archive's index: that shows as no tile asked for within ten
+seconds.

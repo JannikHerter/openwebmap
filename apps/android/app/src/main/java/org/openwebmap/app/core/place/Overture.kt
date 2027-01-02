@@ -18,6 +18,7 @@ const val OVERTURE_ID = "overture:id"
  */
 val OVERTURE_SOURCES = listOf(
     "meta", "BrightQuery", "Microsoft", "Foursquare", "Uberall", "AllThePlaces", "Krick", "PinMeTo", "DAC", "OpenTravel",
+    "RenderSEO", "Birdeye",
 )
 
 private val NAMES = mapOf("meta" to "Meta", "AllThePlaces" to "All the Places")

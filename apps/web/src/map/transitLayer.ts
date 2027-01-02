@@ -2,7 +2,7 @@ import type { ExpressionSpecification, FilterSpecification, LayerSpecification }
 import { POI_LAYERS } from "./basemap/pois.ts";
 
 /**
- * The "Public transport" map layer: train, S-Bahn, U-Bahn, tram and bus lines from OSM route
+ * The "Public transport" map layer: train, S-Bahn, U-Bahn, tram, bus and ferry lines from OSM route
  * relations, bundled per stretch of track (scripts/data/build-transit-lines.sh,
  * docs/data-sources/map-layers.md#public-transport).
  *
@@ -15,13 +15,35 @@ export const TRANSIT_SOURCE = "owm-pt";
 /** The badge behind a line's ref, tinted per line (an SDF image made by MapView). */
 export const TRANSIT_BADGE = "owm-pt-badge";
 /** Layers a click on the map lands on (for the popup and to skip the POI lookup). */
-export const TRANSIT_CLICK_LAYERS = ["owm-pt-urban", "owm-pt-rail", "owm-pt-bus"];
+export const TRANSIT_CLICK_LAYERS = ["owm-pt-urban", "owm-pt-rail", "owm-pt-bus", "owm-pt-ferry"];
 
 /** "S11" and "S11: Düsseldorf – Bergisch Gladbach" → the name; "4" and "Lijn 4" → both. */
 export function lineName(ref = "", name = ""): string | undefined {
   if (!name || name === ref) return ref || undefined;
   return !ref || name.startsWith(ref) ? name : `${ref} ${name}`;
 }
+
+/** `sample`: three lines' colours, for the legend (each line has its own on the map). */
+export const TRANSIT_COLORS = {
+  light: {
+    casing: "#ffffff",
+    rail: "#4b5563",
+    bus: "#7c3aed",
+    ferry: "#0369a1",
+    stop: "#ffffff",
+    stopRing: "#1f2937",
+    sample: ["#e2001a", "#008d4f", "#0063b0"],
+  },
+  dark: {
+    casing: "#15171b",
+    rail: "#a3a9b4",
+    bus: "#a78bfa",
+    ferry: "#7dd3fc",
+    stop: "#e5e7eb",
+    stopRing: "#111418",
+    sample: ["#e2001a", "#008d4f", "#0063b0"],
+  },
+};
 
 /** Width of one urban line, by zoom; a bundle is as wide as its lines together. */
 const URBAN_WIDTH: Array<[number, number]> = [
@@ -82,10 +104,7 @@ export function transitPois(layer: LayerSpecification): LayerSpecification {
 
 function layers(dark: boolean): LayerSpecification[] {
   const ground = dark ? "#1d2025" : "#f3eee4";
-  const casing = dark ? "#15171b" : "#ffffff";
-  const rail = dark ? "#a3a9b4" : "#4b5563";
-  const bus = dark ? "#a78bfa" : "#7c3aed";
-  const ferry = dark ? "#7dd3fc" : "#0369a1";
+  const { casing, rail, bus, ferry, stop, stopRing } = TRANSIT_COLORS[dark ? "dark" : "light"];
   const halo = dark ? "#111418" : "#ffffff";
   const text = dark ? "#e5e7eb" : "#374151";
   const colour: ExpressionSpecification = dark ? ["get", "cd"] : ["get", "c"];
@@ -209,8 +228,8 @@ function layers(dark: boolean): LayerSpecification[] {
       source: TRANSIT_SOURCE,
       "source-layer": "stops",
       paint: {
-        "circle-color": dark ? "#e5e7eb" : "#ffffff",
-        "circle-stroke-color": dark ? "#111418" : "#1f2937",
+        "circle-color": stop,
+        "circle-stroke-color": stopRing,
         "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 9, 1, 14, 1.8],
         "circle-radius": [
           "interpolate",

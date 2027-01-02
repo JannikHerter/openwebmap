@@ -32,7 +32,9 @@ class RouteAreasTest {
         assertNull(larger.region(json, "Wrong box"))
         assertEquals(larger, OfflineBox.fromId(larger.id))
         assertEquals(listOf(-1441, -1440, -1, 0, 1439, 1440), larger.cells.map { it - cellAt(munich) })
-        assertFalse(OfflineBox.around(LngLat(-3.7, 40.4)).supported)
+        assertFalse(OfflineBox.around(LngLat(-74.0, 40.7)).supported)
+        assertTrue(OfflineBox.around(LngLat(-16.25, 28.47)).supported) // Tenerife
+        assertFalse(OfflineBox.around(LngLat(-12.0, 32.0)).supported) // the sea before Morocco
         assertNull(OfflineBox.fromId("box-${cellAt(munich)}-16-17"))
     }
 
@@ -80,6 +82,18 @@ class RouteAreasTest {
         assertEquals(listOf(area.bounds), area.copy(cells = emptyList()).coverageBoxes())
         assertEquals(areaId(listOf(a, b)), area.id)
         assertTrue(isRegionId(area.id))
+    }
+
+    @Test
+    fun `panning past a downloaded town keeps its map in a gap between route cells`() {
+        val town = OfflineRegion(bbox = listOf(7.25, 51.75, 7.5, 52.0))
+        val cells = cellsAlong(listOf(LngLat(7.1, 50.1), LngLat(9.1, 52.1)))
+        val route = areaRegion(cells, info().copy(bbox = listOf(7.0, 50.0, 9.25, 52.25)))!!
+        val maps = listOf(town, route)
+        assertSame(town, regionNear(maps, LngLat(7.251, 51.83)))
+        assertSame(town, regionNear(maps, LngLat(7.249, 51.83)))
+        // Just beyond the last route cell, the route's map is nearer.
+        assertSame(route, regionNear(maps, LngLat(9.251, 52.1)))
     }
 
     @Test

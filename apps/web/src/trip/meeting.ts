@@ -1,11 +1,11 @@
 import {
-  costingFor,
-  costingOptions,
+  fetchPlaceDuration,
+  MAX_MATRIX_PAIRS,
   type RouteOptions,
   type StreetMode,
+  travelTimes,
 } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
 import { nearbyPlaces, type Place } from "../search/photon.ts";
 
 /** A place to meet and how long each person needs to get there. */
@@ -15,9 +15,8 @@ export interface MeetingPlace {
 }
 
 const MEETING_TAGS = ["amenity:cafe", "amenity:restaurant", "amenity:pub"];
-/** Router limit for one matrix request (scripts/data/valhalla-limits.sh). */
-const MAX_MATRIX_PAIRS = 100;
 const MAX_CANDIDATES = 12;
+const MAX_DIRECT_ROUTES = 3;
 
 export function meetingCentre(people: LngLat[]): LngLat {
   const lon = people.reduce((sum, p) => sum + p[0], 0) / people.length;
@@ -56,39 +55,53 @@ export function rankMeetingPlaces(
     .map(({ place, timesS }) => ({ place, timesS }));
 }
 
-async function travelTimes(
+/**
+ * The driving matrix can miss every way out of a street with restricted access, even when
+ * Directions can leave it. Try only a few direct routes, without moving or omitting anyone.
+ * Prefer places needing the fewest checks, breaking ties by the longest known trip.
+ */
+async function checkMissingDrives(
   people: LngLat[],
-  places: Place[],
-  mode: StreetMode,
+  targets: LngLat[],
+  times: (number | null)[][],
   options: RouteOptions,
   signal?: AbortSignal,
-): Promise<Array<Array<number | null>>> {
-  const at = ([lon, lat]: LngLat) => ({ lon, lat });
-  const res = await fetch("/api/route/sources_to_targets", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      sources: people.map(at),
-      targets: places.map((p) => at(p.lngLat)),
-      costing: costingFor(mode, options),
-      costing_options: costingOptions(mode, options, true),
+) {
+  const places = targets.map((to, column) => ({
+    to,
+    column,
+    missing: people.flatMap((from, i) => {
+      const row = times[i];
+      return row && row[column] === null ? [{ from, row }] : [];
     }),
-    signal: withTimeout(signal),
-  });
-  if (!res.ok) throw new Error(`meeting point: HTTP ${res.status}`);
-  const data = (await res.json()) as {
-    sources_to_targets: Array<Array<{ time?: number | null }>>;
-  };
-  return data.sources_to_targets.map((row) => row.map((cell) => cell.time ?? null));
+    longest: Math.max(...times.map((row) => row[column] ?? 0)),
+  }));
+  places.sort((a, b) => a.missing.length - b.missing.length || a.longest - b.longest);
+  // As for detours, time all drives at the matrix's usual motorway speed.
+  const usual = { ...options, speeds: {} };
+  const checks: Promise<void>[] = [];
+  for (const { to, column, missing } of places) {
+    if (checks.length + missing.length > MAX_DIRECT_ROUTES) break;
+    for (const { from, row } of missing) {
+      checks.push(
+        fetchPlaceDuration(from, to, "auto", usual, signal, true)
+          .then((time) => {
+            row[column] = time;
+          })
+          .catch(() => signal?.throwIfAborted()),
+      );
+    }
+  }
+  await Promise.all(checks);
 }
 
-/** Cafés and restaurants around the middle, best for everyone first. */
+/** Empty if the search found no venues, null if no venue has a route for everyone. */
 export async function findMeetingPlaces(
   people: LngLat[],
   mode: StreetMode,
   options: RouteOptions,
   signal?: AbortSignal,
-): Promise<MeetingPlace[]> {
+): Promise<MeetingPlace[] | null> {
   const centre = meetingCentre(people);
   const radiusKm = meetingRadiusKm(people, centre);
   const search = (km: number) =>
@@ -101,6 +114,13 @@ export async function findMeetingPlaces(
   const candidates = [...found]
     .sort((a, b) => distanceM(a.lngLat, centre) - distanceM(b.lngLat, centre))
     .slice(0, limit);
-  const times = await travelTimes(people, candidates, mode, options, signal);
-  return rankMeetingPlaces(candidates, times).slice(0, 3);
+  const targets = candidates.map((p) => p.lngLat);
+  const times = await travelTimes(people, targets, mode, options, true, signal);
+  let ranked = rankMeetingPlaces(candidates, times);
+  if (!ranked.length && mode === "auto") {
+    signal?.throwIfAborted();
+    await checkMissingDrives(people, targets, times, options, signal);
+    ranked = rankMeetingPlaces(candidates, times);
+  }
+  return ranked.length ? ranked.slice(0, 3) : null;
 }

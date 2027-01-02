@@ -3,13 +3,12 @@
 //! the first zooms. It hardly changes, so it is taken from a finished archive of the same schema, Protomaps'
 //! monthly one, and put into our tiles as it is.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::blocks::gunzip;
 use crate::bytes::Reader;
@@ -30,10 +29,10 @@ pub struct Base {
     file: File,
     /// Of the header and the first directory, which know where everything else is: another archive has another one.
     pub fingerprint: u64,
-    root: Rc<Vec<Entry>>,
+    root: Arc<Vec<Entry>>,
     leaves_at: u64,
     tiles_at: u64,
-    leaves: RefCell<HashMap<u64, Rc<Vec<Entry>>>>,
+    leaves: Mutex<HashMap<u64, Arc<Vec<Entry>>>>,
 }
 
 /// A feature out of the archive, its geometry still packed.
@@ -88,14 +87,14 @@ impl Base {
         let base = Base {
             file,
             fingerprint: 0,
-            root: Rc::new(Vec::new()),
+            root: Arc::new(Vec::new()),
             leaves_at: number(40),
             tiles_at: number(56),
-            leaves: RefCell::default(),
+            leaves: Mutex::default(),
         };
         let root = base.bytes(number(8), number(16))?;
         let fingerprint = (libdeflater::crc32(&head) as u64) << 32 | libdeflater::crc32(&root) as u64;
-        Ok(Base { root: Rc::new(directory(&root)?), fingerprint, ..base })
+        Ok(Base { root: Arc::new(directory(&root)?), fingerprint, ..base })
     }
 
     fn bytes(&self, at: u64, len: u64) -> io::Result<Vec<u8>> {
@@ -108,24 +107,30 @@ impl Base {
     }
 
     fn tile(&self, tile: TileId) -> io::Result<Option<Vec<u8>>> {
-        let number = tile.number();
+        let Some((offset, len)) = self.find(tile.number())?.0 else { return Ok(None) };
+        gunzip(&self.bytes(self.tiles_at.saturating_add(offset), len)?).map(Some)
+    }
+
+    /// Where a tile's bytes are, if it has any, and the first tile after it for which the answer can be another one.
+    pub fn find(&self, number: u64) -> io::Result<(Option<(u64, u64)>, u64)> {
         let mut list = self.root.clone();
+        let mut until = u64::MAX;
         for _ in 0..4 {
             let after = list.partition_point(|e| e.tile <= number);
-            let Some(e) = after.checked_sub(1).map(|at| &list[at]) else { return Ok(None) };
+            until = list.get(after).map_or(until, |e| e.tile.min(until));
+            let Some(e) = after.checked_sub(1).map(|at| &list[at]) else { return Ok((None, until)) };
             if e.run > 0 {
-                if number - e.tile >= e.run {
-                    return Ok(None);
-                }
-                return gunzip(&self.bytes(self.tiles_at.saturating_add(e.offset), e.len)?).map(Some);
+                let end = e.tile.saturating_add(e.run);
+                return Ok(if number < end { (Some((e.offset, e.len)), end) } else { (None, until) });
             }
-            let known = self.leaves.borrow().get(&e.offset).cloned();
+            let leaves = || self.leaves.lock().unwrap_or_else(PoisonError::into_inner);
+            let known = leaves().get(&e.offset).cloned();
             list = match known {
                 Some(leaf) => leaf,
                 None => {
                     let leaf = self.bytes(self.leaves_at.saturating_add(e.offset), e.len)?;
-                    let leaf = Rc::new(directory(&leaf)?);
-                    self.leaves.borrow_mut().insert(e.offset, leaf.clone());
+                    let leaf = Arc::new(directory(&leaf)?);
+                    leaves().insert(e.offset, leaf.clone());
                     leaf
                 }
             };

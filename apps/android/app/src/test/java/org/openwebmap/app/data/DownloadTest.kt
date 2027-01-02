@@ -253,6 +253,7 @@ class DownloadTest {
         assertNull(api.getBytes("/api/places/v1/image/../../route/route"))
         assertNull(api.getBytes("/api/places/v1/image/%2e%2e/%2e%2e/route/route"))
         assertNull(api.getBytes("/api/places/v1/image/\t../x"))
+        assertNull(api.getBytes("/api/places/v1/weather-map/../../../route/route"))
         assertNull(api.getBytes("/api/search/api?q=x"))
         assertEquals(asked, ranges.size)
     }

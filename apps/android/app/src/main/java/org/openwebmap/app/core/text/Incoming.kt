@@ -1,8 +1,12 @@
 package org.openwebmap.app.core.text
 
+import org.openwebmap.app.core.api.CHARGING_SOURCE_IDS
+import org.openwebmap.app.core.api.MIN_AC_KW
+import org.openwebmap.app.core.api.visitFrom
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.live.LiveLink
 import org.openwebmap.app.core.live.parseLiveLink
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.place.OVERTURE_ID
@@ -127,6 +131,7 @@ fun placeLinkIn(text: String): Incoming.Open? {
             osmType = osmType.takeIf { osmId != null },
             osmId = osmId.takeIf { osmType != null },
             isPin = osmId == null && name == null,
+            approximate = params["approx"] == "1",
             tags = overture.orEmpty(),
         ),
     )
@@ -137,6 +142,26 @@ private val WEB_MODES = setOf("auto", "bicycle", "pedestrian", "transit")
 /** At most a start, 25 stops and a destination, as the app plans them. */
 private const val MAX_STOPS = 27
 
+/** Web: lib/tripNames.ts. An old link can contain a literal "%7C". */
+private fun tripNamesFrom(params: Map<String, String>, count: Int): List<String> {
+    val raw = params["names"].orEmpty()
+    var names = raw.split('|')
+    if (params["nameEsc"] != "1") {
+        if (names.size <= count) return names
+        // Older links joined trimmed names. Recover spaced bars only if all slots line up.
+        names = raw.replace("%", "%25").replace(" | ", " %7C ").split('|')
+    }
+    if (names.size != count) return emptyList()
+    return names.map { it.replace("%7C", "|").replace("%25", "%") }
+}
+
+private fun chargerFrom(value: String): Charger? {
+    val source = value.substringBefore(':')
+    if (source !in CHARGING_SOURCE_IDS) return null
+    val kw = number(value.substringAfter(':', "")) ?: return null
+    return if (kw.isFinite() && kw >= MIN_AC_KW) Charger(source, kw) else null
+}
+
 /**
  * The trip in a link of the web app (`https://…/?dir=6.95,50.94;6.97,50.93&names=A|B&mode=auto`),
  * as its lib/url.ts reads it; null for any other link, or one without a destination. Of any
@@ -146,8 +171,15 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
     val link = Regex("\\bhttps?://\\S*[?&]dir=\\S*", RegexOption.IGNORE_CASE).find(text)?.value ?: return null
     val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
     val parts = params["dir"]?.split(';')?.takeIf { it.size in 2..MAX_STOPS } ?: return null
-    val names = params["names"].orEmpty().split('|')
-    val charging = params["chg"].orEmpty().split(',').mapNotNull { it.toIntOrNull() }.toSet()
+    val names = tripNamesFrom(params, parts.size)
+    val approximate = params["approx"].orEmpty().split(',')
+    // chgKw follows chg, including empty slots. Match both before dropping broken waypoints.
+    val powers = params["chgKw"].orEmpty().split(',')
+    val charging = mutableMapOf<Int, Charger?>()
+    params["chg"].orEmpty().split(',').forEachIndexed { j, raw ->
+        val i = raw.toIntOrNull() ?: return@forEachIndexed
+        if (i in 1 until parts.lastIndex) charging[i] = powers.getOrNull(j)?.let(::chargerFrom)
+    }
     val stops = parts.mapIndexed { i, part ->
         val xy = part.split(',')
         if (xy.size != 2 || xy.any { it.isBlank() }) return@mapIndexed null
@@ -159,7 +191,10 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
             name = names.getOrNull(i)?.take(MAX_NAME)?.ifBlank { null } ?: "%.5f, %.5f".format(java.util.Locale.ROOT, lat, lon),
             lngLat = LngLat(lon, lat),
             isPin = true,
-            category = "amenity=charging_station".takeIf { i in charging && i > 0 && i < parts.size - 1 },
+            category = "amenity=charging_station".takeIf { i in charging },
+            charger = charging[i],
+            approximate = i.toString() in approximate,
+            visit = visitFrom(params, i).takeIf { i > 0 },
         )
     }
     // the app plans to a destination; stops on the way that aren't places are left out
@@ -226,8 +261,8 @@ private val MAP_HASH = Regex("map=\\d+(?:\\.\\d+)?/(-?\\d+\\.\\d+)/(-?\\d+\\.\\d
 
 /**
  * Coordinates in a map link from another app: Google Maps (`/@lat,lon,17z`, `?q=lat,lon`,
- * `!3dlat!4dlon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon`, `#map=z/lat/lon`), OsmAnd
- * (`pin=`). Short links (maps.app.goo.gl) can't be read without asking their server: null.
+ * `!3dlat!4dlon`), Apple Maps (`/place?coordinate=`, `ll=`), OpenStreetMap (`mlat`/`mlon`,
+ * `#map=z/lat/lon`), OsmAnd (`pin=`). Short links need a server lookup: null.
  */
 fun coordinatesInLink(link: String): LngLat? {
     if (!Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(link)) return null
@@ -235,6 +270,11 @@ fun coordinatesInLink(link: String): LngLat? {
     val beforeHash = link.substringBefore('#')
     val path = beforeHash.substringBefore('?')
     val params = queryParams(beforeHash.substringAfter('?', ""))
+    val coordinate = params["coordinate"]
+    if (coordinate != null && path.equals("https://maps.apple.com/place", ignoreCase = true)) {
+        val point = PAIR.find(coordinate) ?: return null
+        return latLon(point.groupValues[1], point.groupValues[2])
+    }
     PLACE_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
     AT_IN_PATH.find(path)?.let { return latLon(it.groupValues[1], it.groupValues[2]) }
     for (key in listOf("q", "ll", "query", "pin", "daddr", "destination")) {

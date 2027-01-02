@@ -1,8 +1,9 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
-import { lineLengthM } from "../polyline.ts";
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
+import { cutLine, lineLengthM } from "../polyline.ts";
 import { localParts } from "../schedule.ts";
-import { cutLine } from "./detectors.ts";
 import { applyItems, type Classified } from "./situations.ts";
 import {
   mapConcurrent,
@@ -43,6 +44,10 @@ export const messagesUrl = (type: "TRAFFIC_ANNOUNCEMENT" | "ROAD_WORK") =>
 const TIME_ZONE = "Europe/Helsinki";
 const WEEKDAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 const ROAD_CLOSED = "tie on suljettu liikenteeltä";
+const FERRY_SUSPENDED = new Set([
+  "lauttaliikenne keskeytetään huoltotyön ajaksi",
+  "lauttaliikenne on keskeytetty",
+]);
 /** Announcements that are over, or that nobody has checked yet. */
 const NOT_IN_FORCE = new Set(["ENDED", "RETRACTED"]);
 const UNCONFIRMED = "UNCONFIRMED_OBSERVATION";
@@ -50,6 +55,8 @@ const UNCONFIRMED = "UNCONFIRMED_OBSERVATION";
 const LINE_SNAP_M = 12;
 /** An accident's point is on its road: anything further away is another road. */
 const POINT_SNAP_M = 15;
+/** A ferry's point can be on the pier, 17 m short of the crossing in the fixture. */
+const FERRY_SNAP_M = 25;
 
 interface RoadPoint {
   roadAddress?: { road?: number; roadSection?: number; distance?: number } | null;
@@ -106,9 +113,9 @@ export interface DigitrafficFeature {
   };
 }
 
-/** A report, and for a closure at a point the road it must lie on. */
+/** A point closure must lie on either the numbered road or a ferry crossing. */
 export interface DigitrafficItem extends Classified {
-  at?: { point: Position; road: string };
+  at?: { point: Position; road: string } | { point: Position; ferry: true };
 }
 
 const isPosition = (p: unknown): p is Position =>
@@ -318,6 +325,26 @@ export function parseDigitraffic(f: DigitrafficFeature, now: number): Digitraffi
   if (!event) return [];
   if (situationType === "ROAD_WORK") return roadwork(event, a, lines, now);
 
+  if (a.features?.some((x) => FERRY_SUSPENDED.has(clean(x.name).toLowerCase()))) {
+    const direction = a.locationDetails?.roadAddressLocation?.direction;
+    const item: DigitrafficItem = { event, lines: [], rampOnly: false };
+    // The point is often on the approach. Never use it to close a road, even for
+    // planned trips, which exclude the road nearest the publisher's coordinates.
+    if (
+      situationType === "TRAFFIC_ANNOUNCEMENT" &&
+      type === "GENERAL" &&
+      event.geometry.type === "Point" &&
+      (direction === "UNKNOWN" || direction === "BOTH") &&
+      Date.parse(event.startsAt ?? "") <= now &&
+      (a.timeAndDuration?.endTime == null || Date.parse(a.timeAndDuration.endTime) > now)
+    ) {
+      event.kind = "closure";
+      event.blocking = true;
+      item.at = { point: event.geometry.coordinates, ferry: true };
+    }
+    return [item];
+  }
+
   const accident = type === "ACCIDENT_REPORT" || type === "PRELIMINARY_ACCIDENT_REPORT";
   if (accident) event.cause = "accident";
   const closed =
@@ -362,6 +389,7 @@ function closure(
   return {
     event,
     lines: trust ? ways : [],
+    allLines: ways,
     rampOnly: false,
     oneWay,
     maxSnapM: LINE_SNAP_M,
@@ -430,6 +458,24 @@ export async function pointEdges(
   return both ? pair.map((e) => e.id) : [];
 }
 
+/** A single car ferry in both directions. The pier can have the very same name. */
+async function ferryEdges(
+  point: Position,
+  matcher: SourceContext["matcher"],
+  event: TrafficEvent,
+): Promise<number[]> {
+  const ferries = (await matcher.locate(point, FERRY_SNAP_M)).filter(
+    (e) => e.use === "ferry" && e.distanceM <= FERRY_SNAP_M,
+  );
+  const [a, b, extra] = ferries;
+  if (!a || !b || extra || !a.wayId || a.wayId !== b.wayId || a.forward === b.forward) return [];
+  if (!a.polyline || a.polyline !== b.polyline) return [];
+  // A route that only comes up to the pier shouldn't get a blocked-road warning.
+  event.closedRoads = [a.polyline, encodePolyline(decodePolyline(a.polyline, 6).reverse(), 6)];
+  event.ferry = true;
+  return [a.id, b.id];
+}
+
 export async function digitrafficSnapshot(
   items: DigitrafficItem[],
   ctx: SourceContext,
@@ -441,11 +487,15 @@ export async function digitrafficSnapshot(
     "digitraffic",
   );
   await mapConcurrent(atPoint, 4, async ({ event, at }) => {
+    if (!at) return;
     let edges: number[] = [];
     try {
-      edges = at ? await pointEdges(at, ctx.matcher) : [];
+      edges =
+        "ferry" in at
+          ? await ferryEdges(at.point, ctx.matcher, event)
+          : await pointEdges(at, ctx.matcher);
     } catch (err) {
-      ctx.log(`digitraffic: locating ${event.id} failed: ${(err as Error).message}`);
+      ctx.log(`digitraffic: locating ${event.id} failed: ${describeError(err)}`);
     }
     for (const id of edges)
       snapshot.edgeSpeeds.set(id, { speedKph: 0, closed: true, origin: event.id });

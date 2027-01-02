@@ -62,7 +62,7 @@ fun searchScenarios(): Map<String, () -> Any> {
             for (text in prefixes) {
                 val query = parseQuery(text)
                 digest = 31 * digest + query.searchText.hashCode()
-                digest = 31 * digest + (query.intent?.categories?.firstOrNull()?.ordinal ?: -1)
+                digest = 31 * digest + (query.intent?.categories?.firstOrNull()?.osmTags?.hashCode() ?: -1)
                 digest = 31 * digest + (parseCoordinates(text)?.hashCode() ?: findPlusCode(text).hashCode())
             }
             digest

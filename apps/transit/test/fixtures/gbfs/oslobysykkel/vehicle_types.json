@@ -1,0 +1,26 @@
+{
+  "last_updated": 1798186965,
+  "ttl": 15,
+  "version": "2.3",
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "bike",
+        "form_factor": "bicycle",
+        "default_pricing_plan_id": "bike",
+        "propulsion_type": "human",
+        "name": "Traditional bike",
+        "rider_capacity": 1
+      },
+      {
+        "vehicle_type_id": "ebike",
+        "form_factor": "bicycle",
+        "default_pricing_plan_id": "ebike",
+        "propulsion_type": "electric_assist",
+        "max_range_meters": 70000,
+        "name": "Electric bike",
+        "rider_capacity": 1
+      }
+    ]
+  }
+}

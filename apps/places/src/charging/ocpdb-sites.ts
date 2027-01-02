@@ -61,6 +61,11 @@ export class OcpdbSites extends PackedLocations {
     return this.byKey?.size ?? 0;
   }
 
+  /** All charge points, numbered from 0. */
+  get pointCount(): number {
+    return this.siteOf.length;
+  }
+
   addSite({ loc, evses, stopped }: OcpdbSite): void {
     const row = this.added;
     // the counts and the time come from the states, also for a site from the cache
@@ -141,6 +146,21 @@ export class OcpdbSites extends PackedLocations {
     return this.byKey?.get(key);
   }
 
+  /** A partially reported group has no count. Its individual reports still rule out
+   * an older, conflicting city count. */
+  conflicts(id: string, row: number, free: boolean, at: number): boolean {
+    const p = this.point(id);
+    if (p === undefined || this.siteOf.array[p] !== row) return true;
+    const status = this.statuses.array[p];
+    return (
+      !!status && (status === FREE) !== free && (this.times.array[p] ?? 0) >= Math.floor(at / 1000)
+    );
+  }
+
+  override evseIdsOf(row: number): string[] {
+    return this.pointsOf(row).map((p) => this.ids.get(p));
+  }
+
   override rowOfEvse(id: string): number | undefined {
     const p = this.byId?.get(id);
     return p === undefined ? undefined : this.siteOf.array[p];
@@ -159,6 +179,15 @@ export class OcpdbSites extends PackedLocations {
     this.times.array[point] = plain ? seconds : 0;
     if (state.at && !plain) this.otherTimes.set(point, state.at);
     return changed;
+  }
+
+  /** `setState` for a feed that sends all states each time (`at` in ms); whether it has one now. */
+  setStatus(point: number, status: string | undefined, at: number): boolean {
+    const value = STATUSES.indexOf(status ?? "") + 1;
+    this.statuses.array[point] = value;
+    this.times.array[point] = value ? Math.floor(at / 1000) : 0;
+    if (this.otherTimes.size) this.otherTimes.delete(point);
+    return value > 0;
   }
 
   modified(point: number): number {

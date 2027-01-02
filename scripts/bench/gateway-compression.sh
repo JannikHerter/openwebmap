@@ -43,7 +43,7 @@ docker run --rm -i --network "container:$gateway" -v "$stat:/memory.stat:ro" \
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer, get } from "node:http";
+import { createServer, request as ask } from "node:http";
 import { zstdDecompressSync } from "node:zlib";
 
 const route = readFileSync("/route.json");
@@ -66,10 +66,11 @@ server.listen(8002, "127.0.0.1");
 await once(server, "listening");
 
 async function request() {
-  const req = get("http://127.0.0.1:8080/api/route/route", {
+  const req = ask("http://127.0.0.1:8080/api/route/route", {
+    method: "POST",
     headers: { "Accept-Encoding": "gzip, deflate, br, zstd" },
     signal: AbortSignal.timeout(5000),
-  });
+  }).end("{}");
   const [res] = await once(req, "response");
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers["content-encoding"], "zstd");

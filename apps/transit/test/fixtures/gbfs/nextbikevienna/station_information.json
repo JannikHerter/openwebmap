@@ -1,0 +1,54 @@
+{
+  "last_updated": 1798186953,
+  "ttl": 60,
+  "data": {
+    "stations": [
+      {
+        "station_id": "105011519",
+        "name": "Karlsplatz U / TU Wien",
+        "short_name": "32088",
+        "lat": 48.199877,
+        "lon": 16.368227,
+        "region_id": "748",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=105011519",
+          "ios": "https://app.nextbike.net/station?id=105011519",
+          "web": "https://nxtb.it/p/105011519"
+        },
+        "is_virtual_station": false,
+        "capacity": 19
+      },
+      {
+        "station_id": "110420108",
+        "name": "Kärntner Ring",
+        "short_name": "32061",
+        "lat": 48.202161,
+        "lon": 16.3713,
+        "region_id": "748",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=110420108",
+          "ios": "https://app.nextbike.net/station?id=110420108",
+          "web": "https://nxtb.it/p/110420108"
+        },
+        "is_virtual_station": false,
+        "capacity": 17
+      },
+      {
+        "station_id": "68578292",
+        "name": "Oper / Karlsplatz U",
+        "short_name": "32002",
+        "lat": 48.202683,
+        "lon": 16.369702,
+        "region_id": "748",
+        "rental_uris": {
+          "android": "https://app.nextbike.net/station?id=68578292",
+          "ios": "https://app.nextbike.net/station?id=68578292",
+          "web": "https://nxtb.it/p/68578292"
+        },
+        "is_virtual_station": false,
+        "capacity": 21
+      }
+    ]
+  },
+  "version": "2.3"
+}

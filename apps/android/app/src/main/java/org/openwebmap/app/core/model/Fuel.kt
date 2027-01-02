@@ -30,6 +30,9 @@ private fun interpolate(curve: List<Pair<Double, Double>>, kmh: Double): Double 
     return curve.last().second
 }
 
+/** An electric mid-size car at a steady speed on a flat road in mild weather. */
+fun evKwhPer100Km(kmh: Double): Double = interpolate(EV_KWH, kmh)
+
 /** Litres of fuel (with the CO₂ they make) or kWh, for a route's maneuvers. */
 data class Energy(val amount: Double, val co2Kg: Double? = null)
 
@@ -38,7 +41,7 @@ fun energyEstimate(maneuvers: List<Maneuver>, electric: Boolean, fuel: CarFuel =
     for (m in maneuvers) {
         if (m.lengthM <= 0 || m.timeS <= 0) continue
         val kmh = m.lengthM / 1000 / (m.timeS / 3600)
-        val rate = if (electric) interpolate(EV_KWH, kmh) else interpolate(PETROL_L, kmh) * when (fuel) {
+        val rate = if (electric) evKwhPer100Km(kmh) else interpolate(PETROL_L, kmh) * when (fuel) {
             CarFuel.PETROL -> 1.0
             CarFuel.DIESEL -> 0.80
             CarFuel.HYBRID -> interpolate(HYBRID_FACTOR, kmh)

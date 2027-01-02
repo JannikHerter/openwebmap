@@ -1,0 +1,100 @@
+{
+  "cpo": [
+    {
+      "idro_id": "IE-ESB",
+      "locations": [
+        {
+          "id": "9f4f6a68-3a98-11f1-9e4a-42010aa400b8",
+          "country_code": "IE",
+          "party_id": "ESB",
+          "last_updated": "2026-12-24T23:33:00Z",
+          "evses": [
+            {
+              "uid": "5032",
+              "evse_id": "IE*ESB*E4125*1",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T11:35:32Z"
+            },
+            {
+              "uid": "5038",
+              "evse_id": "IE*ESB*E4128*1",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T15:20:27Z"
+            },
+            {
+              "uid": "5039",
+              "evse_id": "IE*ESB*E4128*2",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T19:53:58Z"
+            },
+            {
+              "uid": "5035",
+              "evse_id": "IE*ESB*E4126*2",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T20:37:24Z"
+            },
+            {
+              "uid": "5033",
+              "evse_id": "IE*ESB*E4125*2",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T14:54:10Z"
+            },
+            {
+              "uid": "5036",
+              "evse_id": "IE*ESB*E4127*1",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-23T20:04:15Z"
+            },
+            {
+              "uid": "5037",
+              "evse_id": "IE*ESB*E4127*2",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T23:33:00Z"
+            },
+            {
+              "uid": "5034",
+              "evse_id": "IE*ESB*E4126*1",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-24T00:50:35Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "idro_id": "IE-WNI",
+      "locations": [
+        {
+          "id": "615",
+          "country_code": "GB",
+          "party_id": "WNI",
+          "last_updated": "2026-12-23T16:33:45Z",
+          "evses": [
+            {
+              "uid": "1425",
+              "evse_id": "IE*WNI*E1013*2",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-23T16:33:45Z"
+            },
+            {
+              "uid": "1424",
+              "evse_id": "IE*WNI*E1013*1",
+              "status": "AVAILABLE",
+              "status_schedule": [],
+              "last_updated": "2026-12-17T21:06:13Z"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

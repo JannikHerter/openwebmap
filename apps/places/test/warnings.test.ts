@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/server.ts";
 import { mergeChains, parseDwd, WarningStore } from "../src/weather/dwd.ts";
 
@@ -341,12 +341,14 @@ describe("MeteoLux warnings (hand-written in the API's structure)", async () => 
     const poll = store.refreshMeteolux().then(() => {
       done = true;
     });
-    await new Promise((r) => setTimeout(r, 20));
     const at = Date.parse("2026-12-12T10:00:00Z");
-    expect(done).toBe(false);
-    expect(store.at([[6.03, 50.055]], at).warnings).toHaveLength(2);
-    release();
-    await poll;
+    try {
+      await vi.waitFor(() => expect(store.at([[6.03, 50.055]], at).warnings).toHaveLength(2));
+      expect(done).toBe(false);
+    } finally {
+      release();
+      await poll;
+    }
     expect(done).toBe(true);
   });
 });
@@ -395,7 +397,36 @@ describe("chains of warnings", () => {
 });
 
 describe("GET /v1/warnings", () => {
-  it("sends a client only the publishers it can credit; an app that names none gets DWD's and KNMI's", async () => {
+  it("does not mark a broken feed as a fresh empty list", async () => {
+    const store = new WarningStore("test", async () => Response.json({ error: "unavailable" }));
+    await expect(store.refresh()).rejects.toThrow("no list");
+    await expect(store.refreshGeosphere()).rejects.toThrow("no list");
+    expect(
+      store.at([
+        [7, 51],
+        [16.37, 48.21],
+      ]).coverage,
+    ).toEqual(["none", "none"]);
+  });
+
+  it("reports coverage for each point, even when there are no warnings", async () => {
+    const store = new WarningStore("test", async () => Response.json({ features: [] }));
+    const answer = async (warnings?: WarningStore, sources = "dwd,knmi") => {
+      const app = createApp({ userAgent: "test", images: {}, warnings } as never);
+      const res = await app.request(`/v1/warnings?points=7,51;5.1,52.09;0,0&sources=${sources}`);
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    expect(await answer()).toMatchObject({ warnings: [], coverage: ["none", "none", "none"] });
+    await store.refresh();
+    expect(await answer(store)).toMatchObject({
+      warnings: [],
+      coverage: ["covered", "none", "none"],
+    });
+    expect(await answer(store, "knmi")).toMatchObject({ coverage: ["none", "none", "none"] });
+  });
+
+  it("sends warnings only from publishers the client names", async () => {
     const warning = (id: string, source: string) => ({
       id,
       group: "WIND",
@@ -424,7 +455,7 @@ describe("GET /v1/warnings", () => {
           warnings: { id: string }[];
         }
       ).warnings.map((w) => w.id);
-    expect(await ids("")).toEqual(["a", "b"]);
+    expect(await ids("")).toEqual([]);
     expect(await ids("&sources=dwd,knmi,geosphere,meteolux")).toEqual(["a", "b", "c", "d"]);
     expect(await ids("&sources=geosphere")).toEqual(["c"]);
   });

@@ -20,6 +20,7 @@ const ICONS: Record<string, string> = {
   directions: "route",
   car: "car",
   bike: "bike",
+  scooter: "scooter",
   walk: "footprints",
   swap: "arrow-down-up",
   refresh: "rotate-cw",
@@ -49,6 +50,8 @@ const ICONS: Record<string, string> = {
   cloud: "cloud-sun",
   rain: "cloud-rain",
   wind: "wind",
+  wind_down: "wind-arrow-down",
+  thermometer: "thermometer",
   accessibility: "accessibility",
   home: "house",
   work: "briefcase-business",
@@ -72,7 +75,7 @@ const ICONS: Record<string, string> = {
   post: "mailbox",
   warning: "triangle-alert",
   info: "info",
-  // a place's features (place/osmLabels.ts) and its card's footer
+  // a place's features (place/attributes.ts) and its card's footer
   leaf: "leaf",
   sun: "sun",
   bag: "shopping-bag",
@@ -80,8 +83,6 @@ const ICONS: Record<string, string> = {
   wifi: "wifi",
   card: "credit-card",
   edit: "pencil",
-  // the route's traffic lights (RoadBreakdown.tsx)
-  traffic_light: "traffic-cone",
   download: "download",
   // the reachable area and distance measuring (reach/ReachPanel.tsx, measure/MeasureTool.tsx)
   timer: "timer",
@@ -99,6 +100,9 @@ const ICONS: Record<string, string> = {
   volume: "volume-2",
   bell: "bell",
   volume_off: "volume-x",
+  eye: "eye",
+  eye_off: "eye-off",
+  map: "map",
   traffic: "custom:traffic",
   // maneuvers (directions/maneuvers.ts)
   arrow_straight: "arrow-up",
@@ -119,6 +123,8 @@ const ICONS: Record<string, string> = {
   keep_right: "custom:keep-right",
   roundabout_enter: "custom:roundabout-enter",
   roundabout_exit: "custom:roundabout-exit",
+  roundabout_enter_clockwise: "custom:roundabout-enter-clockwise",
+  roundabout_exit_clockwise: "custom:roundabout-exit-clockwise",
   ferry: "ship",
   // route options (directions/DirectionsPanel.tsx)
   eco: "gauge",

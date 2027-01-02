@@ -7,6 +7,9 @@ import {
   type RouteOptions,
   type TravelMode,
 } from "./directions/valhalla.ts";
+import { withOwnVehicle } from "./directions/vehicleDefaults.ts";
+import type { TripTime, Visit } from "./directions/visits.ts";
+import type { GpxTrack } from "./importer/gpx.ts";
 import type { LngLat } from "./lib/geo.ts";
 import type { NavigationLink } from "./lib/incoming.ts";
 import type { TripImport } from "./lib/sharedDirections.ts";
@@ -15,8 +18,20 @@ import type { OutingSettings } from "./outing/outing.ts";
 import type { DirectoryFilters } from "./place/inside.ts";
 import type { CuisineId, FilterId, QueryIntent } from "./search/intent.ts";
 import type { BrandMatch, Place } from "./search/photon.ts";
-import type { TransitItinerary, VehicleKind } from "./transit/motis.ts";
-import { storedModes, usesPreferredMode } from "./transit/preferences.ts";
+import type { FollowedTrip } from "./transit/following.ts";
+import type {
+  Chances,
+  TransitItinerary,
+  TransitPlan,
+  TripChances,
+  VehicleKind,
+} from "./transit/motis.ts";
+import {
+  storedModes,
+  usesPreferredMode,
+  usesSharing,
+  withinTransitTime,
+} from "./transit/preferences.ts";
 import type { FilterKey } from "./ui/nearbyRank.ts";
 
 export type CategoryId =
@@ -40,6 +55,11 @@ export type CategoryId =
   | "bank"
   | "museum"
   | "bar";
+
+/** A kind of place only the search knows, by its OSM tag: "leisure=playground" (placeKinds.ts). */
+export type KindId = `${string}=${string}`;
+/** What a nearby list can show. */
+export type ListedId = CategoryId | KindId;
 
 /** What a search like "vegan pizza open now" asked of the nearby list (search/intent.ts). */
 export type NearbyIntent = Pick<QueryIntent, "filters" | "notes"> & {
@@ -70,11 +90,15 @@ export type View =
   | "category"
   | "traffic"
   | "settings"
+  | "saved"
   | "reach"
   | "hikes"
   | "addPlace"
   | "navigating";
 
+/** The connections before or after the ones in a list. */
+export type TransitPage = "earlier" | "later";
+export type TransitCursors = { earlier?: string | undefined; later?: string | undefined };
 export type RouteStatus = "idle" | "loading" | "ready" | "no-route" | "too-far" | "error";
 
 /**
@@ -94,6 +118,8 @@ export interface Report {
 export interface FollowedTrack {
   points: LngLat[];
   stageName?: string;
+  /** These points are the requested junctions, in order, rather than a recorded line. */
+  junctions?: true;
 }
 
 export interface AppState {
@@ -104,26 +130,33 @@ export interface AppState {
   /** What the pending label covers: dismissing it shows this again. */
   underLabel?: Pick<
     AppState,
-    "view" | "place" | "fromAlongRoute" | "nearbyList" | "directory" | "fromDirectory"
+    "view" | "place" | "overTrip" | "details" | "nearbyList" | "directory" | "fromDirectory"
   >;
-  /** This card was opened from an along-route result. Back resumes the trip. */
-  fromAlongRoute?: boolean;
+  /** This card was opened in directions: the trip stays on the map, and closing resumes it. */
+  overTrip?: boolean;
+  /** Over a trip, the whole card was asked for, not only the small one (`tripCard`). */
+  details?: boolean;
   /** The list being resumed, or the one immediately behind a result's card in history. */
   nearbyList?: NearbyList;
-  /** The venue directory to restore, or a result with its venue immediately behind it. */
+  /**
+   * The venue directory to restore, or a result with its venue immediately behind it. A place
+   * opened from a list of saved places has that list behind it too (`fromDirectory`).
+   */
   directory?: DirectoryFilters;
   fromDirectory?: boolean;
   /** This card's place was picked in the search (map/QuietPois.tsx). */
   searched?: boolean;
   /** The place card whose tags MapInteractions is looking up (a tapped map label). */
   lookingUp?: string;
+  /** The id the open place had until the search index said what it is: still the same card. */
+  resolvedFrom?: string;
   /**
    * The place card whose lookup of tags (MapInteractions' enrichPoi, PlaceView's lookupPlace)
    * ended without any to add: not found, or failed. Its photos wait for no tags (PlaceMedia).
    */
   lookedUp?: string;
   /** Categories shown in the "nearby" view (several can be active at once). */
-  categories: CategoryId[];
+  categories: ListedId[];
   /** A chain's stores shown in the "nearby" view instead of categories ("IKEA · All locations"). */
   brand?: BrandMatch;
   /**
@@ -134,7 +167,7 @@ export interface AppState {
   /** "Search this area" in a place's list: the middle it searched (kept in history). */
   areaCenter?: LngLat;
   /** …and the place's list it came from: the app's Back returns there (as on Android). */
-  areaFrom?: { place: Place; categories: CategoryId[] };
+  areaFrom?: { place: Place; categories: ListedId[] };
   /** Counts lists opened afresh (not a chip toggled, an area searched or Back): their own sort. */
   categoryOpens?: number;
   /** Cuisine and filters of the nearby list, when a search asked for them. */
@@ -142,6 +175,8 @@ export interface AppState {
   /** External directions being confirmed. Kept out of the URL and history. */
   tripImport?: TripImport;
   waypoints: Array<Place | null>;
+  /** The shortcut's GPS request for Start, including a fix received under an open card. */
+  startRequest?: symbol;
   /** Initial search in the destination field of a navigation link. */
   destinationQuery?: string;
   mode: TravelMode;
@@ -161,23 +196,57 @@ export interface AppState {
     itineraries: TransitItinerary[];
     selectedRoute: number;
   };
+  /**
+   * The trip somebody is on (transit/Following.tsx), over the plan it is from, as `rentals` is. `query`:
+   * the plan's, for what else one can do on the way.
+   */
+  following?: FollowedTrip;
   /** Paging cursors of the current transit plan (earlier / later connections). */
-  transitCursors?: { earlier?: string | undefined; later?: string | undefined };
+  transitCursors?: TransitCursors;
+  /** Around the start or destination of the plan. */
+  noTimetable?: TransitPlan["noTimetable"];
+  /**
+   * Two lists with independent pages. The first can contain both rentals and ordinary trips,
+   * so its length in `itineraries` marks the start of the second. Unset: there is one list.
+   */
+  sharing?: {
+    status: "loading" | "ready" | "error";
+    firstCount: number;
+    rentalsFirst: boolean;
+    cursors?: TransitCursors;
+    /** Ask for arrival estimates only if the second answer added trips. */
+    chances?: TransitPlan["chances"];
+    /** Pages of the first list still to be looked at for the second (transit/pages.ts). */
+    behind?: { page: TransitPage }[];
+  };
+  /**
+   * Went from the line above the trips to that list: a page of its own, Back returns. How far (px)
+   * that line was under the panel's top then.
+   */
+  atSharing?: number;
   /** Departure / arrival time for public transport (undefined time = now). */
   transitTime: TransitTime;
-  /** Bumped by "Try again" and "Refresh route", so the same trip is requested once more. */
+  /** Request a new route even with the same stops, e.g. on refresh or reversing a loop. */
   routeAttempt?: number;
   /**
-   * The request key (`routeRequestKey`) of routes that came in ready-made (navigation took a
-   * faster way it had already looked up): the router isn't asked again for them.
+   * The request key (`routeRequestKey`) of a junction trip or a faster way in navigation.
+   * Both come with directions, so the router isn't asked again.
    */
   takenRoute?: string;
   /** Track to follow while its ends match the trip (see `activeTrack`). */
   track?: FollowedTrack;
+  /** A local view of the file, before asking for directions. */
+  gpxPreview?: GpxTrack[];
   selectedRoute: number;
+  /** Somebody has picked it, be it the suggested one: nothing else is selected by itself then. */
+  isRouteChosen?: boolean;
   routeStatus: RouteStatus;
+  /** With "error": the server has had enough of this connection for now, and nothing is broken. */
+  tooManyRequests?: boolean;
   /** With "too-far": the router's limit in metres, if it named one. */
   tooFarM?: number;
+  /** With "error": the transit service has too many plans to make, everyone's together. */
+  transitBusy?: boolean;
   /** Index of the waypoint the next map click will set. */
   picking?: number;
   /**
@@ -185,9 +254,13 @@ export interface AppState {
    * live position; URL, history and "end navigation" use this so the planned trip survives.
    */
   plannedWaypoints?: Array<Place | null>;
+  /** Automatic stays for this drive only. Reroutes keep the waypoint objects still ahead. */
+  charging?: ReadonlyMap<Place, Visit>;
   /** A trip planned for later that is being driven now: its time, to return to afterwards. */
   plannedTransitTime?: TransitTime;
   trafficVisible: boolean;
+  /** View "saved": the open list, "" for the places on none. Unset: all the lists. */
+  savedList?: string;
   /** "Reachable within" view: travel time in minutes (around `place`, by `mode`). */
   reachMinutes: number;
   /** Points of the distance measurement while measuring (map clicks add points). */
@@ -196,19 +269,18 @@ export interface AppState {
   report?: Report;
   /** "Add a missing place" (view "addPlace"). */
   addPlace?: AddPlace;
-  /** How many of its forms were opened: each one's `form`, never used twice. */
-  addPlaceForms?: number;
+  /** In this tab only: a note can finish while its form is off screen. */
+  addPlaceForms?: AddPlace[];
   /**
    * An Outing (GLOSSARY.md) around the trip, which is its Tour (on foot or by bike): how the
    * Approach and the Return go and where they start. Its time is `transitTime`.
    */
   outing?: OutingSettings;
   /**
-   * What a designed Tour, a two-wheeler link or a pinned route changed for its trip only:
-   * the options and time from before, back on the next trip and kept on this device
-   * (Android: `linkOptions`).
+   * Device settings to resume after a shared trip, a designed Tour, a two-wheeler link
+   * or a pinned route. On a shared trip we still remember the user's own edits.
    */
-  beforeTour?: { options: RouteOptions; transitTime: TransitTime };
+  beforeTour?: { options: RouteOptions; transitTime: TransitTime; linked?: true };
   /**
    * Hikes by public transport (outing/HikesPanel.tsx): Stages of the waymarked routes a trip
    * reaches, or, with `route`, the Stages of that route around `at` (picked on the map).
@@ -222,7 +294,15 @@ export interface TransitTime {
   time?: number;
 }
 
-export const REACH_MINUTES = [10, 15, 30, 60] as const;
+const REACH_MINUTES = [10, 15, 30, 60] as const;
+/** By public transport: less is mostly the walk to the stop, more half a country. */
+const REACH_TRANSIT_MINUTES = [30, 45, 60, 90] as const;
+
+/** The times offered for a mode, and the one of them for `minutes` chosen in another mode. */
+export function reachChoice(mode: TravelMode, minutes: number): [readonly number[], number] {
+  const offered = mode === "transit" ? REACH_TRANSIT_MINUTES : REACH_MINUTES;
+  return [offered, offered.find((m) => m >= minutes) ?? 60];
+}
 
 export type Action =
   | { type: "home" }
@@ -233,19 +313,26 @@ export type Action =
       place: Place;
       forLabel?: Place;
       lookingUp?: true;
-      fromAlongRoute?: true;
+      /** The place is what the open one, with this id, turned out to be. */
+      resolves?: string;
       fromNearby?: NearbyList;
       fromDirectory?: true;
       searched?: boolean | undefined;
+      /** Picked on the map: over a trip the small card again, also from the whole one. */
+      tapped?: true;
     }
+  /** Over a trip on a big screen: the whole card instead of the small one. */
+  | { type: "showDetails" }
+  /** The card's place became a stop of the trip under it (`waypoints`, with it). */
+  | { type: "addCardStop"; waypoints: Array<Place | null> }
   /** Close the card. A pending label only uncovers what was there before the tap. */
   | { type: "closePlace" }
   /** Open the nearby view with one category, optionally around a place. */
   | {
       type: "showCategory";
-      category: CategoryId;
+      category: ListedId;
       /** More categories at once ("Bäckerei oder Café"). */
-      also?: CategoryId[];
+      also?: ListedId[];
       anchor?: Place;
       intent?: NearbyIntent;
     }
@@ -254,12 +341,14 @@ export type Action =
   /** Back from a searched area to the place's list it came from. */
   | { type: "backFromArea" }
   /** Add/remove a category in the nearby view. */
-  | { type: "toggleCategory"; category: CategoryId }
+  | { type: "toggleCategory"; category: ListedId }
   /** Open the nearby view with a chain's stores, nearest first, optionally around a place. */
   | { type: "showBrand"; brand: BrandMatch; anchor?: Place }
   | { type: "showTraffic" }
   | { type: "showSettings" }
-  | { type: "openDirections"; to?: Place; from?: Place }
+  /** The saved places by list, or one list (place/SavedPanel.tsx). */
+  | { type: "showSaved"; list?: string }
+  | { type: "openDirections"; to?: Place; from?: Place; startRequest?: symbol }
   | { type: "openNavigation"; link: NavigationLink }
   | { type: "importDirections"; trip?: TripImport }
   /** A designed Tour (outing/design.ts): start → goal → end as a hike, with an Outing. */
@@ -272,20 +361,30 @@ export type Action =
       track?: FollowedTrack;
     }
   | { type: "showHikes"; route?: { id: string; name: string }; at?: LngLat }
-  | { type: "setWaypoint"; index: number; place: Place | null }
+  /** `moved`: the same stop, dragged on the map (it keeps its visit). */
+  | { type: "setWaypoint"; index: number; place: Place | null; moved?: boolean }
   /** A click in Directions with no waypoint pin selected. */
   | { type: "fillNextWaypoint"; basedOn: AppState["waypoints"]; place: Place }
   | { type: "nameWaypoint"; pin: Place; place: Place }
-  /** The start, unless the user has chosen one meanwhile (a position that came in late). */
-  | { type: "fillStart"; place: Place }
+  /** A shortcut's GPS reply, or cancellation when the user edits Start. */
+  | { type: "fillStart"; request: symbol; place?: Place }
+  /** How long to stay at a stop, and its times (none: it is only passed). */
+  | { type: "setVisit"; index: number; visit?: Visit | undefined }
   | { type: "addWaypoint" }
   | { type: "removeWaypoint"; index: number }
   | { type: "swapWaypoints" }
   | { type: "setWaypoints"; waypoints: Array<Place | null> }
   /** Apply a drag or optimised order to the same trip, including any newly named pins. */
   | { type: "reorderWaypoints"; order: number[]; basedOn: string }
-  /** Follow an imported GPX track between its two ends instead of routing freely. */
-  | { type: "setTrack"; track: LngLat[]; waypoints: Place[]; basedOn?: string }
+  /** Junction trips already have directions when the plan is accepted. */
+  | {
+      type: "setTrack";
+      track: LngLat[];
+      waypoints: Place[];
+      basedOn?: string;
+      junctionRoute?: Route;
+    }
+  | { type: "previewGpx"; tracks: GpxTrack[] }
   | { type: "clearTrack" }
   | { type: "showReach"; place: Place }
   | { type: "startMeasure"; at: [number, number] }
@@ -296,44 +395,75 @@ export type Action =
   | { type: "closeReport" }
   | { type: "openAddPlace"; lngLat: LngLat; name?: string; placed?: boolean }
   | { type: "moveAddPlace"; lngLat: LngLat }
-  | { type: "addPlaceSending"; form: number; sending: boolean }
+  | { type: "addPlaceDraft"; form: number; draft: AddPlaceDraft }
+  | { type: "addPlaceSending"; form: number }
+  | { type: "addPlaceFailed"; form: number; error: NonNullable<AddPlace["error"]> }
   | { type: "addPlaceSent"; form: number; sent: NonNullable<AddPlace["sent"]> }
   /** Back from "Add a missing place": to the card it came from, else the map. */
   | { type: "closeAddPlace" }
   | { type: "setReachMinutes"; minutes: number }
   | { type: "setMode"; mode: TravelMode }
   | { type: "openRentals" }
+  /** Sets out on a trip, or goes on another way. */
+  | ({ type: "followTrip" } & FollowedTrip)
+  | { type: "endTrip" }
   | { type: "rentalsLoaded"; itineraries?: TransitItinerary[] }
   | { type: "selectRental"; index: number }
-  | { type: "setOptions"; options: Partial<RouteOptions> }
+  | {
+      type: "setOptions";
+      options: Partial<RouteOptions>;
+      /** The own vehicle just changed or deleted: that also counts after a Tour or pinned route. */
+      edited?: string;
+    }
   | { type: "routesLoading" }
   /** More about the place being shown (looked up after it came from a link). */
   | { type: "enrichPlace"; place: Place }
   | { type: "lookedUp"; id: string }
   /** While navigating: a new trip from here, keeping the current route until the new one is in. */
   | { type: "reroute"; waypoints: Array<Place | null> }
-  /** While navigating: switch to a route already looked up (from here, with the traffic of now). */
-  | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route }
+  /**
+   * While navigating: switch to a route already looked up (from here, with the traffic of now), or
+   * back to the one `among` those it was chosen from.
+   */
+  | { type: "takeRoute"; waypoints: Array<Place | null>; route: Route; among?: Route[] }
   /**
    * Ask the router again with the same trip: after a failure, or to refresh it (traffic,
    * departures from now). `here`: a fresh position for the stops at "my location".
    */
-  | { type: "retryRoutes"; here?: LngLat }
+  | { type: "retryRoutes"; here?: LngLat; locationError?: Place["locationRefreshError"] }
   | { type: "routesLoaded"; routes: Route[] }
+  | { type: "routeCompared"; shape: LngLat[]; baselineTimeS: number }
   /**
    * The same routes with their extras (time without traffic, road labels), maybe followed by
    * alternatives we found ourselves. `inspecting`: a turn of the shown route is open on the map.
    */
   | { type: "routesEnriched"; routes: Route[]; inspecting?: boolean }
-  | { type: "routesFailed"; noRoute: boolean; tooFar?: boolean; limitM?: number }
+  | {
+      type: "routesFailed";
+      noRoute: boolean;
+      tooFar?: boolean;
+      limitM?: number;
+      tooMany?: boolean;
+      busy?: boolean;
+    }
   | {
       type: "itinerariesLoaded";
       itineraries: TransitItinerary[];
       requestedAt?: number;
-      cursors?: { earlier?: string | undefined; later?: string | undefined };
+      cursors?: TransitCursors;
+      noTimetable?: TransitPlan["noTimetable"];
       /** Earlier/later page: add to the list instead of replacing it. */
-      page?: "earlier" | "later";
+      page?: TransitPage;
+      /** Waiting for the other answer. With `page`: a page of the second list. */
+      sharing?: "loading" | "page" | undefined;
     }
+  /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
+  | { type: "chancesLoaded"; asked: string; trips: Map<string, TripChances> }
+  /** The second answer. None: it failed. */
+  | { type: "sharingLoaded"; plan?: TransitPlan }
+  | { type: "showSharing"; from: number }
+  | { type: "leaveSharing" }
+  | { type: "sharedPageFailed"; page: TransitPage; noRoute?: boolean }
   | { type: "setTransitTime"; time: TransitTime }
   | { type: "setFewerTransfers"; on: boolean }
   | { type: "setPreferredModes"; modes: VehicleKind[] }
@@ -341,15 +471,24 @@ export type Action =
   | { type: "setOuting"; outing?: OutingSettings }
   | { type: "selectRoute"; index: number }
   | { type: "pickOnMap"; index: number | undefined }
-  | { type: "startNavigation" }
+  | { type: "startNavigation"; charging?: AppState["charging"] }
   | { type: "stopNavigation" }
   | { type: "setTrafficVisible"; visible: boolean }
-  | { type: "restore" | "openPinnedRoute"; snapshot: import("./lib/url.ts").HistorySnapshot };
+  | {
+      type: "restore" | "openPinnedRoute";
+      snapshot: import("./lib/url.ts").HistorySnapshot;
+      startRequest?: symbol;
+      /** The trip somebody is on, when that page showed it. */
+      following?: FollowedTrip | undefined;
+    };
 
 const OPTIONS_KEY = "route-options";
 
-/** Route options (vehicle, bike type, avoid …) are remembered on this device. */
-export function storeRouteOptions(options: RouteOptions): void {
+/**
+ * Route options (vehicle, bike type, avoid …) are remembered on this device, but not how full
+ * the battery is: tomorrow's trips start with another charge.
+ */
+export function storeRouteOptions({ evStartPct: _, ...options }: RouteOptions): void {
   writeStored(OPTIONS_KEY, options);
 }
 
@@ -377,16 +516,17 @@ const TRACK_KEY = "owm:track";
 export function restoredTrack(): FollowedTrack | undefined {
   try {
     const raw = JSON.parse(sessionStorage.getItem(TRACK_KEY) ?? "null") as
-      | { points?: unknown; stageName?: unknown }
+      | { points?: unknown; stageName?: unknown; junctions?: unknown }
       | unknown[]
       | null;
     // Older tabs stored the points alone.
-    const { points, stageName } = Array.isArray(raw) ? { points: raw } : (raw ?? {});
+    const { points, stageName, junctions } = Array.isArray(raw) ? { points: raw } : (raw ?? {});
     if (!Array.isArray(points) || points.length < 2) return undefined;
     const ok = points.every(
       (p) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === "number"),
     );
     if (!ok) return undefined;
+    if (junctions === true) return { points, junctions };
     return { points, ...(typeof stageName === "string" ? { stageName } : {}) };
   } catch {
     return undefined;
@@ -402,31 +542,19 @@ export function rememberTrack(track: FollowedTrack | undefined): void {
   }
 }
 
-/** True for a round trip: back at the start, with stops in between. */
-export function isLoop(waypoints: Array<Place | null>): boolean {
-  const first = waypoints[0];
-  const last = waypoints[waypoints.length - 1];
-  return (
-    waypoints.length >= 4 &&
-    !!first &&
-    !!last &&
-    first.lngLat[0] === last.lngLat[0] &&
-    first.lngLat[1] === last.lngLat[1]
-  );
-}
-
 /** The track, as long as the trip still runs between its two ends. */
-export function activeTrack(state: AppState): LngLat[] | undefined {
-  const track = state.track?.points;
-  const { waypoints } = state;
+export function activeTrack(state: AppState): FollowedTrack | undefined {
+  const { track, waypoints } = state;
   if (!track || waypoints.length !== 2) return undefined;
+  const { points } = track;
   // On reload the directions URL has six decimals, but the stored track keeps full precision.
   const same = (stop: LngLat | undefined, end: LngLat | undefined) =>
     !!stop &&
     !!end &&
     ((stop[0] === end[0] && stop[1] === end[1]) ||
       (stop[0] === Number(end[0].toFixed(6)) && stop[1] === Number(end[1].toFixed(6))));
-  return same(waypoints[0]?.lngLat, track[0]) && same(waypoints[1]?.lngLat, track[track.length - 1])
+  return same(waypoints[0]?.lngLat, points[0]) &&
+    same(waypoints[1]?.lngLat, points[points.length - 1])
     ? track
     : undefined;
 }
@@ -446,8 +574,26 @@ function withWaypoints(
 }
 
 function clearRoutes(state: AppState): AppState {
-  const { transitCursors: _cursors, destinationQuery: _query, rentals: _rentals, ...rest } = state;
-  return { ...rest, routes: [], itineraries: [], selectedRoute: 0, routeStatus: "idle" };
+  const {
+    gpxPreview: _preview,
+    transitCursors: _cursors,
+    sharing: _sharing,
+    atSharing: _at,
+    destinationQuery: _query,
+    rentals: _rentals,
+    following: _following,
+    // (without its route there is something to ask the router again)
+    takenRoute: _taken,
+    ...rest
+  } = state;
+  return {
+    ...rest,
+    routes: [],
+    itineraries: [],
+    selectedRoute: 0,
+    isRouteChosen: false,
+    routeStatus: "idle",
+  };
 }
 
 /**
@@ -464,8 +610,18 @@ export function tripKey(state: AppState): string {
  */
 export function routeRequestKey(state: AppState): string {
   const { waypoints, mode, options, transitTime } = state;
-  // Fuel and battery range only change estimates and charging stops along the current route.
-  const { evRangeKm: _range, carFuel: _fuel, ...street } = options;
+  // Fuel and battery only change estimates and charging stops along the current route.
+  const {
+    evRangeKm: _range,
+    evStartPct: _start,
+    evReservePct: _reserve,
+    evBatteryKwh: _battery,
+    evMaxKw: _maxKw,
+    evPlugs: _plugs,
+    ownVehicle: _own,
+    carFuel: _fuel,
+    ...street
+  } = options;
   // Empty fields pause RouteController. Once complete, MOTIS receives just the endpoints.
   const points = waypoints.map((w) => w?.lngLat ?? null);
   const endpointsOnly = mode === "transit" && points.length > 2 && !points.includes(null);
@@ -478,19 +634,58 @@ export function routeRequestKey(state: AppState): string {
           sharing: options.sharing,
           wheelchair: options.wheelchair,
           regionalOnly: options.regionalOnly,
+          excludedModes: options.excludedModes,
           bikeOnBoard: options.bikeOnBoard,
           parkRide: options.parkRide,
+          chances: options.chances,
         }
       : street,
-    mode === "transit" || mode === "auto" ? transitTime : null,
+    mode === "transit"
+      ? transitTime
+      : mode === "auto"
+        ? { ...transitTime, ...visitsOf(state) }
+        : null,
     state.routeAttempt ?? 0,
   ]);
+}
+
+/**
+ * What moves a drive's departures from its stops, by their place in the trip; nothing without
+ * any. A time to be there by does only on the way to an arrival (the drive leaves earlier): else
+ * it is nothing to ask the router about.
+ */
+function visitsOf(state: AppState): Pick<TripTime, "visits"> {
+  const { waypoints, transitTime } = state;
+  // Start keeps the chosen route. Include charging when asking for a new one from here.
+  const charging =
+    waypoints !== state.plannedWaypoints || state.plannedTransitTime ? state.charging : undefined;
+  const toArrival = transitTime.arriveBy && transitTime.time !== undefined;
+  const visits = waypoints.map((w, i) => {
+    if (!w || i === 0 || i === waypoints.length - 1) return null;
+    const stop = charging?.get(w) ?? w.visit;
+    if (!stop) return null;
+    const { arriveBy, ...visit } = stop;
+    const moves = toArrival && arriveBy !== undefined ? { ...visit, arriveBy } : visit;
+    return Object.keys(moves).length ? moves : null;
+  });
+  return visits.some(Boolean) ? { visits } : {};
 }
 
 /** Whether the card is a tapped town's name that the search hasn't found yet. */
 export function labelPending(state: AppState): boolean {
   return state.view === "place" && state.pendingLabel !== undefined;
 }
+
+/** Whether the map shows the trip being planned: in directions, or under a card opened there. */
+export const tripShown = ({ view, overTrip }: AppState): boolean =>
+  view === "directions" || (view === "place" && !!overTrip);
+
+/**
+ * A card opened over the trip, without its details asked for: on big screens a small one on the
+ * map, beside the directions (ui/tripCard.ts).
+ */
+export const tripCard = ({ view, overTrip, details }: AppState): boolean =>
+  view === "place" && !!overTrip && !details;
 
 /** The view, card and trip from before a town's name was tapped. */
 function dismissLabel(state: AppState): AppState {
@@ -508,10 +703,12 @@ function dismissLabel(state: AppState): AppState {
 /** Back to the start: no card, no trip. */
 function home(state: AppState): AppState {
   const {
+    startRequest: _start,
     place: _place,
     pendingLabel: _label,
     underLabel: _under,
-    fromAlongRoute: _along,
+    overTrip: _overTrip,
+    details: _details,
     nearbyList: _nearby,
     directory: _directory,
     fromDirectory: _fromDirectory,
@@ -520,6 +717,7 @@ function home(state: AppState): AppState {
     areaFrom: _from,
     picking: _picking,
     brand: _brand,
+    savedList: _list,
     nearbyIntent: _intent,
     addPlace: _addPlace,
     ...rest
@@ -527,10 +725,26 @@ function home(state: AppState): AppState {
   return { ...clearRoutes(rest), view: "home", waypoints: [null, null], categories: [] };
 }
 
-/** The options and time from before a designed Tour (`beforeTour`) again. */
+/** Resume the device settings when leaving a trip with its own options. */
 function afterTour(state: AppState): AppState {
   const { beforeTour, ...rest } = state;
-  return beforeTour ? { ...rest, ...beforeTour } : state;
+  if (!beforeTour) return state;
+  const { options, transitTime } = beforeTour;
+  return { ...rest, options, transitTime };
+}
+
+/** Design and start a new Tour with our own settings when coming from a shared trip. */
+export function forNewTour(state: AppState): AppState {
+  return state.beforeTour?.linked ? afterTour(state) : state;
+}
+
+interface AddPlaceDraft {
+  name: string;
+  kindId: string;
+  hours: string;
+  website: string;
+  phone: string;
+  note: string;
 }
 
 /** The form of "Add a missing place" (ui/AddPlacePanel.tsx). */
@@ -542,8 +756,8 @@ export interface AddPlace {
    * isn't where the place is: the note waits until a tap or drag placed it.
    */
   placed: boolean;
-  /** The name searched for, if it came from a search. */
-  name?: string;
+  draft: AddPlaceDraft;
+  error?: "reportTooMany" | "reportFailed";
   /** The view it was opened from, which Cancel and Close go back to. */
   from: View;
   /**
@@ -555,6 +769,20 @@ export interface AddPlace {
   sending?: boolean;
   /** The note it became, and what "Save" keeps of the form. */
   sent?: { url: string; name: string; category?: string };
+}
+
+/** Update the original form even when Back has taken us to another page. */
+function updateAddPlace(state: AppState, form: number, patch: Partial<AddPlace>): AppState {
+  const forms = state.addPlaceForms;
+  if (!forms?.[form]) return state;
+  const updated = { ...forms[form], ...patch };
+  const addPlaceForms = [...forms];
+  addPlaceForms[form] = updated;
+  return {
+    ...state,
+    addPlaceForms,
+    ...(state.addPlace?.form === form ? { addPlace: updated } : {}),
+  };
 }
 
 export function reducer(state: AppState, action: Action): AppState {
@@ -601,20 +829,20 @@ export function reducer(state: AppState, action: Action): AppState {
     case "openDirections": {
       const waypoints: Array<Place | null> = [action.from ?? null, action.to ?? null];
       const { outing: _outing, picking: _picking, ...rest } = clearRoutes(afterTour(state));
-      return { ...rest, view: "directions", waypoints };
+      return { ...rest, view: "directions", waypoints, startRequest: action.startRequest };
     }
     case "planTour": {
-      const { track: _track, picking: _picking, ...rest } = clearRoutes(state);
+      const { track: _track, picking: _picking, ...rest } = clearRoutes(forNewTour(state));
       return {
         ...rest,
         view: "directions",
         waypoints: action.waypoints,
         mode: "pedestrian",
-        options: { ...state.options, walkType: "hike", wheelchair: false },
+        options: { ...rest.options, walkType: "hike", wheelchair: false },
         outing: action.outing,
         // the Outing leaves when the Tour was designed to
         transitTime: { arriveBy: false, time: action.leave },
-        beforeTour: state.beforeTour ?? { options: state.options, transitTime: state.transitTime },
+        beforeTour: rest.beforeTour ?? { options: rest.options, transitTime: rest.transitTime },
         ...(action.track ? { track: action.track } : {}),
       };
     }
@@ -629,13 +857,14 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case "showLabel": {
       const { place, ...rest } = labelPending(state) ? dismissLabel(state) : state;
-      const { view, fromAlongRoute, nearbyList, directory, fromDirectory } = rest;
+      const { view, overTrip, details, nearbyList, directory, fromDirectory } = rest;
       return {
         ...rest,
         view: "place",
         pendingLabel: action.label,
-        underLabel: { view, place, fromAlongRoute, nearbyList, directory, fromDirectory },
-        fromAlongRoute: false,
+        underLabel: { view, place, overTrip, details, nearbyList, directory, fromDirectory },
+        overTrip: tripShown(rest),
+        details: false,
         nearbyList: undefined,
         directory: undefined,
         fromDirectory: false,
@@ -650,13 +879,21 @@ export function reducer(state: AppState, action: Action): AppState {
         underLabel: _under,
         lookedUp: _lookedUp,
         lookingUp: _lookingUp,
+        resolvedFrom: _resolved,
         ...rest
       } = state;
+      // the same card, now with more in it: it closes to where it was opened from
+      if (action.resolves) return { ...rest, place: action.place, resolvedFrom: action.resolves };
       return {
         ...rest,
         view: "place",
         place: action.place,
-        fromAlongRoute: action.fromAlongRoute ?? false,
+        // (also back from what was looked for around such a card)
+        overTrip:
+          tripShown(state) ||
+          ((state.view === "category" || state.view === "reach") && !!state.overTrip),
+        // (looked for from a whole card, or its place found in the search meanwhile: still whole)
+        details: !action.tapped && state.view !== "directions" && !!state.details,
         directory: undefined,
         fromDirectory: action.fromDirectory ?? false,
         searched: action.searched ?? false,
@@ -664,10 +901,33 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(action.lookingUp ? { lookingUp: action.place.id } : {}),
       };
     }
+    case "showDetails":
+      return tripCard(state) ? { ...state, details: true } : state;
+    case "addCardStop": {
+      const {
+        place: _place,
+        overTrip: _overTrip,
+        details: _details,
+        nearbyList: _nearby,
+        directory: _directory,
+        fromDirectory: _fromDirectory,
+        ...rest
+      } = state;
+      return withWaypoints({ ...rest, view: "directions" }, action.waypoints);
+    }
     case "closePlace": {
       if (labelPending(state)) return dismissLabel(state);
-      if (!state.fromAlongRoute) return home(afterTour(state));
-      const { place: _place, fromAlongRoute: _along, ...rest } = state;
+      if (!state.overTrip) return home(afterTour(state));
+      // back to the small card the details were opened from
+      if (state.details)
+        return {
+          ...state,
+          details: false,
+          nearbyList: undefined,
+          directory: undefined,
+          fromDirectory: false,
+        };
+      const { place: _place, overTrip: _overTrip, ...rest } = state;
       return { ...rest, view: "directions" };
     }
     case "lookedUp":
@@ -744,19 +1004,23 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, view: "traffic" };
     case "showSettings":
       return { ...state, view: "settings" };
+    case "showSaved":
+      return { ...state, view: "saved", savedList: action.list };
     case "setWaypoint": {
       const waypoints = [...state.waypoints];
-      waypoints[action.index] = action.place;
+      const visit = action.moved && waypoints[action.index]?.visit;
+      waypoints[action.index] = action.place && visit ? { ...action.place, visit } : action.place;
       // A GPS fix can arrive while a different stop is being picked on the map.
       const picking =
         action.place?.isMyLocation && state.picking !== action.index ? state.picking : undefined;
       return {
         ...withWaypoints(state, waypoints, picking),
+        startRequest: action.index === 0 ? undefined : state.startRequest,
         view: state.view === "navigating" ? "navigating" : "directions",
       };
     }
     case "fillNextWaypoint": {
-      if (state.view !== "directions" || state.picking !== undefined) return state;
+      if (!tripShown(state) || state.picking !== undefined) return state;
       // Edits replace the array. Even a blank at the same index may now be a different stop.
       if (state.waypoints !== action.basedOn) return state;
       const index = state.waypoints.indexOf(null);
@@ -766,10 +1030,15 @@ export function reducer(state: AppState, action: Action): AppState {
     case "nameWaypoint": {
       // The row may have moved or been replaced, even with a pin at the same spot.
       // Keep navigation's original plan in sync without turning a rename into a reroute.
-      if (state.view !== "directions" && state.view !== "navigating") return state;
+      if (!tripShown(state) && state.view !== "navigating") return state;
+      // (its coordinates are the pin's own: a stay set meanwhile made it another object)
+      const isPin = (p: Place | null) =>
+        p === action.pin || (!!p?.visit && p.lngLat === action.pin.lngLat);
       const rename = (points: AppState["waypoints"]) =>
-        points.includes(action.pin)
-          ? points.map((p) => (p === action.pin ? action.place : p))
+        points.some(isPin)
+          ? points.map((p) =>
+              isPin(p) ? (p?.visit ? { ...action.place, visit: p.visit } : action.place) : p,
+            )
           : points;
       const waypoints = rename(state.waypoints);
       const plan = state.plannedWaypoints;
@@ -778,17 +1047,36 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, waypoints, ...(plannedWaypoints ? { plannedWaypoints } : {}) };
     }
     case "fillStart": {
-      if (state.view !== "directions" || state.waypoints[0]) return state;
-      return reducer(state, { type: "setWaypoint", index: 0, place: action.place });
+      if (state.startRequest !== action.request) return state;
+      if (!action.place || !tripShown(state) || state.waypoints[0])
+        return { ...state, startRequest: undefined };
+      // A card opened meanwhile stays open.
+      return {
+        ...reducer(state, { type: "setWaypoint", index: 0, place: action.place }),
+        view: state.view,
+        startRequest: state.view === "place" ? action.request : undefined,
+      };
     }
+    case "setVisit":
+      return withWaypoints(
+        state,
+        state.waypoints.map((p, i) => {
+          if (i !== action.index || !p) return p;
+          const { visit: _visit, ...place } = p;
+          return action.visit ? { ...place, visit: action.visit } : place;
+        }),
+        state.picking,
+      );
     case "addWaypoint": {
       if (state.waypoints.length >= 6) return state;
       const waypoints = [...state.waypoints];
       const destination = waypoints.length - 1;
       waypoints.splice(destination, 0, null);
       const picking = state.picking === destination ? destination + 1 : state.picking;
-      const { rentals: _rentals, ...rest } = state;
-      return { ...rest, waypoints, picking };
+      // The blank row pauses routing. A destination search from a navigation link moves
+      // down with its field.
+      const { destinationQuery } = state;
+      return { ...clearRoutes(state), waypoints, picking, destinationQuery };
     }
     case "removeWaypoint": {
       const waypoints = [...state.waypoints];
@@ -799,8 +1087,19 @@ export function reducer(state: AppState, action: Action): AppState {
       } else waypoints[action.index] = null;
       return withWaypoints(state, waypoints, picking);
     }
-    case "swapWaypoints":
-      return withWaypoints(state, [...state.waypoints].reverse());
+    case "swapWaypoints": {
+      const waypoints = state.waypoints.toReversed();
+      const track = activeTrack(state);
+      if (!track) return withWaypoints(state, waypoints);
+      return {
+        ...clearRoutes(state),
+        waypoints,
+        picking: undefined,
+        track: { ...track, points: track.points.toReversed() },
+        // A loop's endpoints alone wouldn't change the request key.
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
+    }
     case "setWaypoints":
       return withWaypoints(state, action.waypoints);
     case "reorderWaypoints":
@@ -809,9 +1108,18 @@ export function reducer(state: AppState, action: Action): AppState {
         state,
         action.order.map((i) => state.waypoints[i] ?? null),
       );
+    case "previewGpx": {
+      const { track: _track, ...base } = reducer(state, { type: "openDirections" });
+      return { ...base, gpxPreview: action.tracks };
+    }
     case "setTrack": {
       if (action.basedOn !== undefined && action.basedOn !== tripKey(state)) return state;
       const { picking: _picking, ...rest } = clearRoutes(state);
+      if (action.junctionRoute)
+        return reducer(
+          { ...rest, view: "directions", track: { points: action.track, junctions: true } },
+          { type: "takeRoute", waypoints: action.waypoints, route: action.junctionRoute },
+        );
       return {
         ...rest,
         view: "directions",
@@ -853,34 +1161,28 @@ export function reducer(state: AppState, action: Action): AppState {
     case "openAddPlace": {
       // (map taps put the pin, not measuring points)
       const { measure: _measure, ...rest } = state;
-      return {
-        ...rest,
-        view: "addPlace",
-        addPlace: {
-          lngLat: action.lngLat,
-          placed: action.placed ?? true,
-          ...(action.name ? { name: action.name } : {}),
-          from: state.view === "addPlace" ? (state.addPlace?.from ?? "home") : state.view,
-          form: (state.addPlaceForms ?? 0) + 1,
-        },
-        addPlaceForms: (state.addPlaceForms ?? 0) + 1,
+      const forms = state.addPlaceForms ?? [];
+      const addPlace: AddPlace = {
+        lngLat: action.lngLat,
+        placed: action.placed ?? true,
+        draft: { name: action.name ?? "", kindId: "", hours: "", website: "", phone: "", note: "" },
+        from: state.view === "addPlace" ? (state.addPlace?.from ?? "home") : state.view,
+        form: forms.length,
       };
+      return { ...rest, view: "addPlace", addPlace, addPlaceForms: [...forms, addPlace] };
     }
     case "moveAddPlace":
       return state.addPlace && !state.addPlace.sent && !state.addPlace.sending
-        ? { ...state, addPlace: { ...state.addPlace, lngLat: action.lngLat, placed: true } }
+        ? updateAddPlace(state, state.addPlace.form, { lngLat: action.lngLat, placed: true })
         : state;
-    // (the answer for a form closed meanwhile isn't another one's)
-    case "addPlaceSending": {
-      if (state.addPlace?.form !== action.form) return state;
-      const { sending: _sending, ...addPlace } = state.addPlace;
-      return { ...state, addPlace: action.sending ? { ...addPlace, sending: true } : addPlace };
-    }
-    case "addPlaceSent": {
-      if (state.addPlace?.form !== action.form) return state;
-      const { sending: _sending, ...addPlace } = state.addPlace;
-      return { ...state, addPlace: { ...addPlace, sent: action.sent } };
-    }
+    case "addPlaceDraft":
+      return updateAddPlace(state, action.form, { draft: action.draft });
+    case "addPlaceSending":
+      return updateAddPlace(state, action.form, { sending: true, error: undefined });
+    case "addPlaceFailed":
+      return updateAddPlace(state, action.form, { sending: false, error: action.error });
+    case "addPlaceSent":
+      return updateAddPlace(state, action.form, { sending: false, sent: action.sent });
     case "closeAddPlace": {
       // back to where it was opened (directions keep their routes)
       const { addPlace, ...rest } = state;
@@ -910,10 +1212,37 @@ export function reducer(state: AppState, action: Action): AppState {
     case "setOptions": {
       // options that ask nothing new keep the routes: nothing would fetch them again
       const next = { ...state, options: { ...state.options, ...action.options } };
+      const before = state.beforeTour;
+      // Only the fields the user changed can become defaults. The rest may be from a link.
+      if (
+        before &&
+        (before.linked || (action.edited && action.edited === before.options.ownVehicle))
+      ) {
+        const updated = { ...before.options, ...action.options };
+        // Changing another car's range or a truck's size must leave a named vehicle intact.
+        const choseVehicle = action.options.vehicle || action.edited;
+        next.beforeTour = {
+          ...before,
+          options: choseVehicle ? updated : withOwnVehicle(updated, before.options),
+        };
+      }
       return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
     }
     case "openRentals":
-      return { ...state, rentals: { status: "loading", itineraries: [], selectedRoute: 0 } };
+      return {
+        ...state,
+        // (a page of its own, so the small card beside the directions closes)
+        view: "directions",
+        rentals: { status: "loading", itineraries: [], selectedRoute: 0 },
+      };
+    case "followTrip": {
+      const { type: _type, ...following } = action;
+      return { ...state, view: "directions", following };
+    }
+    case "endTrip": {
+      const { following: _following, ...rest } = state;
+      return rest;
+    }
     case "rentalsLoaded":
       if (!state.rentals) return state;
       return {
@@ -929,24 +1258,38 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...state, rentals: { ...state.rentals, selectedRoute: action.index } }
         : state;
     case "retryRoutes": {
-      const { here } = action;
+      const { here, locationError } = action;
+      // Keep the warning with the stop, so moving or replacing it also moves or clears it.
+      const waypoints =
+        here || locationError
+          ? state.waypoints.map((w) =>
+              w?.isMyLocation
+                ? { ...w, lngLat: here ?? w.lngLat, locationRefreshError: locationError }
+                : w,
+            )
+          : state.waypoints;
       // Refresh only the preview unless the underlying trip also has a new GPS position.
       const next = state.rentals ? reducer(state, { type: "openRentals" }) : state;
-      if (state.rentals && !here) return next;
+      if (state.rentals && !here) return { ...next, waypoints };
       return {
         ...next,
-        ...(here
-          ? {
-              // The route still on screen belongs to the previous GPS position.
-              routeStatus: state.routeStatus === "ready" ? "loading" : state.routeStatus,
-              waypoints: state.waypoints.map((w) => (w?.isMyLocation ? { ...w, lngLat: here } : w)),
-            }
-          : {}),
+        waypoints,
+        // The route still on screen belongs to the previous GPS position.
+        routeStatus: here && state.routeStatus === "ready" ? "loading" : state.routeStatus,
+        ...(state.sharing && { sharing: { ...state.sharing, behind: [] } }),
         routeAttempt: (state.routeAttempt ?? 0) + 1,
       };
     }
     case "routesLoading":
       return { ...state, routeStatus: "loading" };
+    case "routeCompared":
+      // Cache it for this preview only. Even a refresh of the same drive has a new shape.
+      return {
+        ...state,
+        routes: state.routes.map((r) =>
+          r.shape === action.shape ? { ...r, baselineTimeS: action.baselineTimeS } : r,
+        ),
+      };
     case "routesEnriched":
       // only onto the routes they belong to (a newer request has replaced or cleared them
       // otherwise); the alternatives we found ourselves come after them
@@ -966,17 +1309,17 @@ export function reducer(state: AppState, action: Action): AppState {
         // faster one found late mustn't take away the turn someone is looking at.
         selectedRoute:
           state.mode === "auto" &&
-          state.view === "directions" &&
+          tripShown(state) &&
           state.routes.length === 1 &&
           !action.inspecting
-            ? routeChoices(action.routes).fastest
+            ? (routeChoices(action.routes).fastest ?? 0)
             : state.selectedRoute,
       };
     case "routesLoaded":
       return {
         ...state,
         routes: action.routes,
-        selectedRoute: state.mode === "auto" ? routeChoices(action.routes).fastest : 0,
+        selectedRoute: state.mode === "auto" ? (routeChoices(action.routes).fastest ?? 0) : 0,
         routeStatus: action.routes.length ? "ready" : "no-route",
       };
     case "routesFailed":
@@ -984,33 +1327,72 @@ export function reducer(state: AppState, action: Action): AppState {
         ...state,
         // while navigating, the old route is better than nothing until a retry works
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
+        // (nor may a page of the old list still come in)
+        transitCursors: undefined,
+        noTimetable: undefined,
+        sharing: undefined,
+        atSharing: undefined,
         routeStatus: action.tooFar ? "too-far" : action.noRoute ? "no-route" : "error",
         tooFarM: action.limitM,
+        tooManyRequests: action.tooMany,
+        transitBusy: action.busy,
       };
     case "reroute":
-      return { ...state, waypoints: action.waypoints, routeStatus: "loading" };
+      return {
+        ...state,
+        waypoints: action.waypoints,
+        routeStatus: "loading",
+        // asked also from exactly where the route began
+        routeAttempt: (state.routeAttempt ?? 0) + 1,
+      };
     case "takeRoute": {
       const next: AppState = {
         ...state,
         waypoints: action.waypoints,
-        routes: [action.route],
-        selectedRoute: 0,
+        routes: action.among ?? [action.route],
+        selectedRoute: action.among?.indexOf(action.route) ?? 0,
         routeStatus: "ready",
       };
       return { ...next, takenRoute: routeRequestKey(next) };
     }
     case "itinerariesLoaded": {
       if (action.page) {
+        // (the list it belongs to is gone)
+        if (!(action.sharing === "page" ? state.sharing?.cursors : state.transitCursors))
+          return state;
         // keep the selection on the same itinerary while the list grows
         const selected = state.itineraries[state.selectedRoute];
-        const merged = mergeItineraries(state.itineraries, action.itineraries);
-        const cursors = { ...state.transitCursors };
+        const { sharing } = state;
+        const second = action.sharing === "page";
+        const split = sharing?.firstCount ?? state.itineraries.length;
+        const firstList = state.itineraries.slice(0, split);
+        const secondList = state.itineraries.slice(split);
+        const other = second ? firstList : secondList;
+        const page = sharing?.rentalsFirst
+          ? missingTrips(action.itineraries, other)
+          : action.itineraries;
+        const grown = mergeItineraries(second ? secondList : firstList, page);
+        const merged = second ? [...other, ...grown] : [...grown, ...other];
+        const cursors = { ...(second ? sharing?.cursors : state.transitCursors) };
         if (action.page === "earlier") cursors.earlier = action.cursors?.earlier;
         else cursors.later = action.cursors?.later;
         return {
           ...state,
           itineraries: merged,
-          transitCursors: cursors,
+          ...(second
+            ? sharing && {
+                sharing: { ...withoutPage(sharing, action.page), status: "ready", cursors },
+              }
+            : {
+                transitCursors: cursors,
+                ...(sharing && {
+                  sharing: {
+                    ...sharing,
+                    firstCount: grown.length,
+                    behind: [...(sharing.behind ?? []), { page: action.page }],
+                  },
+                }),
+              }),
           selectedRoute: Math.max(
             0,
             merged.findIndex((i) => i.id === selected?.id),
@@ -1023,10 +1405,87 @@ export function reducer(state: AppState, action: Action): AppState {
         routes: [],
         itineraries: action.itineraries,
         transitRequestedAt: action.requestedAt ?? 0,
+        noTimetable: action.noTimetable,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
+        sharing:
+          action.sharing === "loading"
+            ? {
+                status: "loading",
+                firstCount: action.itineraries.length,
+                rentalsFirst: action.itineraries.some(usesSharing),
+              }
+            : undefined,
+        atSharing: undefined,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
     }
+    case "chancesLoaded": {
+      const suggests = [...action.trips.values()].some((c) => c.recommended);
+      // (not the same train of a search with another time, or one with the option off)
+      const isAsked = ({ chances }: TransitItinerary) =>
+        !!chances && "asked" in chances && chances.asked === action.asked;
+      // (what is known live goes by the trips' objects: those with nothing new stay the same ones)
+      if (!state.itineraries.some(isAsked)) return state;
+      const itineraries = state.itineraries.map((it) => {
+        if (!isAsked(it)) return it;
+        const { chances: _asked, recommended: before, ...trip } = it;
+        const { chances, recommended = false } = action.trips.get(it.id) ?? {};
+        return {
+          ...trip,
+          ...(chances ? { chances } : {}),
+          ...((suggests ? recommended : before) ? { recommended: true } : {}),
+        };
+      });
+      // Only the first list's own estimates can update its suggestion.
+      const split = state.sharing?.firstCount ?? itineraries.length;
+      const first = state.itineraries.slice(0, split);
+      if (!first.some(isAsked)) return { ...state, itineraries };
+      const next = {
+        ...state,
+        itineraries: [...suggestInTime(itineraries.slice(0, split)), ...itineraries.slice(split)],
+      };
+      // Don't move a manual selection, one in the second list or one read while paging.
+      const follows =
+        !state.isRouteChosen && state.selectedRoute < split && !first.some(knownChances);
+      return follows ? selectTransitDefault(next, true) : next;
+    }
+    case "sharingLoaded": {
+      const { plan } = action;
+      const { sharing } = state;
+      if (!sharing) return state;
+      if (!plan) return { ...state, sharing: { ...sharing, status: "error" } };
+      const cursors = { earlier: plan.earlierCursor, later: plan.laterCursor };
+      const added = sharing.rentalsFirst
+        ? missingTrips(plan.itineraries, state.itineraries)
+        : plan.itineraries.filter(usesSharing);
+      return {
+        ...state,
+        // after the others: their order and the selected one stay as they are
+        itineraries: [...state.itineraries, ...added],
+        sharing: {
+          ...sharing,
+          status: "ready",
+          cursors,
+          chances: added.length ? plan.chances : undefined,
+        },
+      };
+    }
+    case "showSharing":
+      // (a page of its own, so the small card beside the directions closes)
+      return { ...state, view: "directions", atSharing: action.from };
+    case "sharedPageFailed":
+      // The first list succeeded. A later page can still check the other list with the same cursor.
+      return state.sharing
+        ? {
+            ...state,
+            sharing: {
+              ...withoutPage(state.sharing, action.page),
+              status: action.noRoute ? "ready" : "error",
+            },
+          }
+        : state;
+    case "leaveSharing":
+      return { ...state, atSharing: undefined };
     case "setFewerTransfers": {
       // Restoring timetable order keeps the chosen trip. After paging, the first or
       // last trip in the list can be outside the requested time.
@@ -1044,7 +1503,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ? { ...clearRoutes(state), transitTime: action.time }
         : { ...state, transitTime: action.time };
     case "selectRoute":
-      return { ...state, selectedRoute: action.index };
+      return { ...state, selectedRoute: action.index, isRouteChosen: true };
     case "pickOnMap":
       if (action.index === undefined) {
         const { picking: _picking, ...rest } = state;
@@ -1058,6 +1517,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...rest,
         view: "navigating" as const,
         plannedWaypoints: state.waypoints,
+        charging: action.charging,
       };
       // Driving now: the route (and every reroute) must use today's traffic and closures, not
       // those of the time the trip was planned for. The new route replaces it when it's there.
@@ -1069,7 +1529,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
     case "stopNavigation": {
-      const { plannedWaypoints, plannedTransitTime, ...rest } = state;
+      const { plannedWaypoints, plannedTransitTime, charging: _charging, ...rest } = state;
       // back to the trip as planned (a reroute replaced the start with the live position)
       const rerouted = plannedWaypoints && plannedWaypoints !== state.waypoints;
       const back = rerouted
@@ -1084,15 +1544,23 @@ export function reducer(state: AppState, action: Action): AppState {
       // the same endpoints, but isn't part of the pin.
       const { track: _track, ...rest } = state;
       const beforeTour = { options: state.options, transitTime: state.transitTime };
-      return reducer(rest, { type: "restore", snapshot: { ...action.snapshot, beforeTour } });
+      return reducer(rest, {
+        ...action,
+        type: "restore",
+        snapshot: { ...action.snapshot, beforeTour },
+      });
     }
     case "restore": {
       const {
+        gpxPreview: _preview,
         destinationQuery: _query,
         // Back can leave navigation without Stop. The snapshot already has the planned trip.
         plannedTransitTime: _plannedTime,
         plannedWaypoints: _plannedStops,
+        charging: _charging,
         rentals: _rentals,
+        following: _following,
+        atSharing: _at,
         tripImport: _pending,
         place: _place,
         pendingLabel: _label,
@@ -1102,48 +1570,72 @@ export function reducer(state: AppState, action: Action): AppState {
         areaFrom: _from,
         picking: _picking,
         brand: _brand,
+        savedList: _list,
         nearbyIntent: _intent,
         // the lookups of the card of then: a restored card waits only for PlaceView's own
         lookingUp: _lookingUp,
         lookedUp: _lookedUp,
+        resolvedFrom: _resolved,
         outing: _outing,
         beforeTour: _beforeTour,
         addPlace: _addPlace,
         ...rest
       } = state;
-      // Back restores the trip, but our personal speeds and fuel apply to every trip.
-      const { speeds, carFuel } = state.beforeTour?.options ?? state.options;
-      const options = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, carFuel };
+      // Back restores the trip with this device's personal speeds, and whether to show how sure an
+      // arrival is applies to every trip.
+      const device = state.beforeTour?.options ?? state.options;
+      const { speeds, carFuel, chances } = device;
+      const tour = action.snapshot.beforeTour;
+      const planned = { ...DEFAULT_ROUTE_OPTIONS, ...action.snapshot.options, speeds, chances };
+      // The engine chosen for a link's car can differ from our own vehicle's.
+      if (!tour?.linked || !device.ownVehicle) planned.carFuel = carFuel;
+      // A reloaded trip can still be ours. Use later edits to that same vehicle.
+      const ours = tour?.linked && planned.ownVehicle && planned.ownVehicle === device.ownVehicle;
+      const options = tour && !ours ? planned : withOwnVehicle(planned, device);
       const next: AppState = {
         ...rest,
         view: action.snapshot.view,
-        fromAlongRoute: action.snapshot.fromAlongRoute ?? false,
+        overTrip: action.snapshot.overTrip ?? false,
+        details: action.snapshot.details ?? false,
         nearbyList: action.snapshot.nearbyList,
         directory: action.snapshot.directory,
         fromDirectory: action.snapshot.fromDirectory ?? false,
         searched: action.snapshot.searched ?? false,
         waypoints: action.snapshot.waypoints,
+        startRequest: action.startRequest,
         mode: action.snapshot.mode,
         options,
         reachMinutes: action.snapshot.reachMinutes ?? rest.reachMinutes,
         transitTime: action.snapshot.transitTime ?? initialState.transitTime,
       };
+      if (action.snapshot.atSharing !== undefined) next.atSharing = action.snapshot.atSharing;
+      if (action.snapshot.gpxPreview && state.gpxPreview) next.gpxPreview = state.gpxPreview;
       if (action.snapshot.place) next.place = action.snapshot.place;
       next.categories = action.snapshot.categories ?? [];
       if (action.snapshot.anchor) next.anchor = action.snapshot.anchor;
       if (action.snapshot.areaCenter) next.areaCenter = action.snapshot.areaCenter;
       if (action.snapshot.areaFrom) next.areaFrom = action.snapshot.areaFrom;
       if (action.snapshot.brand) next.brand = action.snapshot.brand;
+      if (action.snapshot.savedList !== undefined) next.savedList = action.snapshot.savedList;
       if (action.snapshot.nearbyIntent) next.nearbyIntent = action.snapshot.nearbyIntent;
       if (action.snapshot.outing) next.outing = action.snapshot.outing;
-      const tour = action.snapshot.beforeTour;
-      if (tour) next.beforeTour = { ...tour, options: { ...tour.options, speeds, carFuel } };
-      if (action.snapshot.addPlace) next.addPlace = action.snapshot.addPlace;
-      // (a page of the form whose pin is gone: the map)
-      else if (next.view === "addPlace") next.view = "home";
+      if (tour) {
+        const before = { ...tour.options, speeds, carFuel, chances };
+        // Back to a link may follow another edit. Keep the current defaults for the next trip.
+        next.beforeTour = {
+          ...tour,
+          options: tour.linked ? device : withOwnVehicle(before, device),
+        };
+      }
+      if (next.view === "addPlace") {
+        const form = action.snapshot.addPlaceForm?.form;
+        if (form !== undefined) next.addPlace = state.addPlaceForms?.[form];
+        if (!next.addPlace) next.view = "home";
+      }
       // Going back across a change such as EV range won't trigger a new request.
       // Compare the same inputs as RouteController, including incomplete stop rows.
-      return routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      const page = routeRequestKey(next) === routeRequestKey(state) ? next : clearRoutes(next);
+      return action.following ? { ...page, following: action.following } : page;
     }
   }
 }
@@ -1161,33 +1653,89 @@ export function transitOrder(state: AppState) {
 }
 
 /** Prefer usable public transport within the requested minute before counting transfers. */
-function byTransfers({ transitTime, transitRequestedAt }: AppState) {
-  const minute = (ms: number) => Math.floor(ms / 60_000);
-  const at = minute(transitTime.time ?? transitRequestedAt);
-  const outside = (it: TransitItinerary) =>
-    transitTime.arriveBy ? minute(it.end) > at : minute(it.start) < at;
+function byTransfers(state: AppState) {
   const transit = (it: TransitItinerary) => it.legs.some((leg) => leg.kind === "transit");
   return ([i, a]: [number, TransitItinerary], [j, b]: [number, TransitItinerary]) =>
     Number(a.cancelled) - Number(b.cancelled) ||
-    Number(outside(a)) - Number(outside(b)) ||
+    Number(withinTransitTime(b, state)) - Number(withinTransitTime(a, state)) ||
     Number(transit(b)) - Number(transit(a)) ||
     a.transfers - b.transfers ||
-    (transitTime.arriveBy ? j - i : i - j);
+    (state.transitTime.arriveBy ? j - i : i - j);
 }
 
-function selectTransitDefault(state: AppState): AppState {
-  const rows = transitOrder(state);
-  const preferred = rows.filter(([, it]) => usesPreferredMode(it, state));
+function selectTransitDefault(state: AppState, onlyFirst = false): AppState {
+  const all = transitOrder(state);
+  // From the first list, unless only trips in the second use a preferred mode.
+  const { sharing } = state;
+  const rows = sharing ? all.filter(([index]) => index < sharing.firstCount) : all;
+  const prefers = ([, it]: (typeof all)[number]) => usesPreferredMode(it, state);
+  const preferred = (onlyFirst || rows.some(prefers) ? rows : all).filter(prefers);
   const choices = preferred.length ? preferred : rows;
-  // Normally "arrive by" selects the last connection. With "fewer transfers" on, the
-  // latest of the equally simple trips is already at the top.
-  const choice = state.transitTime.arriveBy && !state.fewerTransfers ? choices.at(-1) : choices[0];
-  return { ...state, selectedRoute: choice?.[0] ?? 0 };
+  // The one the service suggests. Else (an older one) "arrive by" selects the last connection.
+  // With "fewer transfers" on, the latest of the equally simple trips is already at the top.
+  const last = state.transitTime.arriveBy && !state.fewerTransfers;
+  const suggested = state.fewerTransfers
+    ? undefined
+    : choices.find(([, it]) => it.recommended && !it.cancelled);
+  const choice = suggested ?? (last ? choices.at(-1) : choices[0]);
+  return { ...state, selectedRoute: choice?.[0] ?? 0, isRouteChosen: false };
+}
+
+/** What counts as sure. */
+export const SURE = 0.95;
+
+/** How sure the arrival is, once it is known. */
+export const knownChances = ({ chances }: TransitItinerary): Chances | undefined =>
+  chances && !("asked" in chances) ? chances : undefined;
+
+/** Walking the whole way is in the list (`withWalk`) and takes no longer than any connection. */
+export function isWalkAsQuick(all: TransitItinerary[]): boolean {
+  const walk = all.find(({ legs }) => legs.every((l) => l.kind === "walk"));
+  return walk !== undefined && all.every((it) => it.durationS >= walk.durationS);
+}
+
+/**
+ * To be there by a time: the last one to leave that is there in time in 95 of 100 cases, or the
+ * surest, of all pages (the service, which has the same rule, only knows the first).
+ */
+function suggestInTime(all: TransitItinerary[]): TransitItinerary[] {
+  const chance = (it: TransitItinerary) => (it.cancelled ? 0 : (knownChances(it)?.inTime ?? 0));
+  // (nor does it suggest one where walking is as quick)
+  if (isWalkAsQuick(all) || !all.some((it) => chance(it) > 0)) return all;
+  const sure = all.filter((it) => chance(it) >= SURE);
+  const [top] = sure.length
+    ? sure.sort((a, b) => b.start - a.start)
+    : all.toSorted((a, b) => chance(b) - chance(a) || b.start - a.start);
+  return all.map((it) => {
+    const isTop = it.id === top?.id;
+    if (isTop === !!it.recommended) return it;
+    const { recommended: _before, ...trip } = it;
+    return isTop ? { ...trip, recommended: true } : trip;
+  });
+}
+
+/** One page less to be looked at for the second list. */
+function withoutPage(sharing: NonNullable<AppState["sharing"]>, page: TransitPage) {
+  const behind = [...(sharing.behind ?? [])];
+  const at = behind.findIndex((asked) => asked.page === page);
+  if (at >= 0) behind.splice(at, 1);
+  return { ...sharing, behind };
+}
+
+/** Keep trips common to both answers in the list where they first appeared. */
+function missingTrips(trips: TransitItinerary[], shown: TransitItinerary[]) {
+  const known = new Set(shown.map((trip) => trip.id));
+  return trips.filter((trip) => !known.has(trip.id));
 }
 
 /** Itineraries of two pages, without duplicates, sorted by departure. */
 function mergeItineraries(a: TransitItinerary[], b: TransitItinerary[]): TransitItinerary[] {
   const byId = new Map([...a, ...b].map((i) => [i.id, i]));
+  // (those of a page there may be no answer for)
+  for (const it of a) {
+    const [chances, again] = [knownChances(it), byId.get(it.id)];
+    if (chances && again) byId.set(it.id, { ...again, chances });
+  }
   return [...byId.values()].sort((x, y) => x.start - y.start || x.end - y.end);
 }
 

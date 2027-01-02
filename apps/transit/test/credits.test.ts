@@ -37,6 +37,16 @@ it("names every publisher once, by country, with licence and date, and trusts no
   expect(page).not.toContain("javascript:");
 });
 
+it("names who the stations' positions are from, and that we changed them", () => {
+  const era = { country: "ro", credit: "ERA", licence: "CC BY 4.0", positions: true };
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    expect(creditsPage([era], lang), lang).toMatch(
+      /<bdi>ERA<\/bdi> \([^)]{20,}\)<\/td><td>CC BY 4\.0/,
+    );
+  }
+  expect(creditsPage([era], "de")).toContain("(Lage der Bahnhöfe, teils von uns korrigiert)");
+});
+
 it("says how the timetable is made, and that ODbL databases stay under the ODbL", () => {
   const odbl = 'href="https://opendatacommons.org/licenses/odbl/1-0/"';
   for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
@@ -54,6 +64,35 @@ it("puts our own rights under CC BY-SA once a timetable under it is loaded, not 
     expect(creditsPage(FEEDS, lang), lang).not.toContain(bySa);
     expect(creditsPage([...FEEDS, slovenia], lang), lang).toContain(bySa);
   }
+});
+
+it("credits a database under the Licence Mobilités in the licence's own words, both linked", () => {
+  const paris = {
+    country: "fr",
+    credit: "Réseau de Paris",
+    url: "https://a.example/paris",
+    licence: "Licence Mobilités",
+    licenceUrl: "https://cloud.fabmob.io/s/CJCEzKosfqqNBEx",
+  };
+  const sentence =
+    '<p lang="fr">Contient des informations de <a href="https://a.example/paris" rel="noopener noreferrer">Réseau de Paris</a>, ' +
+    'présentement mises à disposition aux conditions de la « <a href="https://cloud.fabmob.io/s/CJCEzKosfqqNBEx" rel="noopener noreferrer">Licence Mobilités</a> »</p>';
+  expect(creditsPage([...FEEDS, paris, paris], "de").split(sentence)).toHaveLength(2);
+  expect(creditsPage(FEEDS, "de")).not.toContain("Contient des informations");
+});
+
+it("shows the logo a publisher asks for, from our own server, while its timetable is loaded", () => {
+  const cyprus = {
+    country: "cy",
+    credit: "CYNAP, Republic of Cyprus, Public Works Department",
+    licence: "CC BY 4.0",
+  };
+  const logo = /<a class="logo"[^>]*><img src="\/cynap-logo\.png" alt="CYNAP"/g;
+  expect(creditsPage(FEEDS, "en")).not.toMatch(logo);
+  // (once for its seven files, and before the long lists)
+  const page = creditsPage([...FEEDS, cyprus, cyprus], "en");
+  expect(page.match(logo)).toHaveLength(1);
+  expect(page.search(logo)).toBeLessThan(page.indexOf("<table>"));
 });
 
 it("speaks the language asked for, then the browser's", async () => {
@@ -83,4 +122,32 @@ it("reads the running import's list, and names the build's publishers without on
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("shows the operators' notices with the timetables that require them", () => {
+  const feeds = loadCredits("/missing");
+  const imported = creditsPage([{ credit: "POLREGIO S.A. — English notice" }], "de");
+  expect(imported).not.toContain("English notice");
+  expect(imported).toContain("haftet nicht");
+  for (const lang of ["en", "de", "nl", "fr", "tr", "ar"]) {
+    const page = creditsPage(feeds, lang);
+    expect(page).toContain("Sadrži informacije tijela javne vlasti u skladu s Otvorenom dozvolom");
+    expect(page).toContain('href="https://www.dati.gov.it/iodl/2.0/"');
+    expect(page).toMatch(/<p>[^<]*HŽ Passenger Transport Ltd\.[^<]*OpenWebMap[^<]*<\/p>/);
+    expect(page).toMatch(/<p>[^<]*POLREGIO S\.A\.[^<]*GTFS[^<]*<\/p>/);
+    expect(creditsPage(FEEDS, lang)).not.toMatch(/HŽ Passenger Transport|POLREGIO/);
+  }
+});
+
+it("shows the latest served live file alongside the publisher, separately from the timetable day", () => {
+  const listing = { id: "pl-city", credit: "Transit", updated: "2026-12-02" };
+  const page = creditsPage(
+    [listing, { id: listing.id, credit: listing.credit, realtime: true }],
+    "en",
+    [],
+    [{ id: "pl-city-1", served: true, feedAgeS: 24, confirmedAgeS: 0 }],
+  );
+  expect(page).toContain('datetime="2026-12-02"');
+  expect(page).toContain(" UTC</time>");
+  expect(page).toContain("Adapted live data");
 });

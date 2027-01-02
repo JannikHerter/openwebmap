@@ -26,6 +26,7 @@ beforeEach(() => {
     "download-addresses",
     "build-overture",
     "build-worship-names",
+    "build-facilities",
     "import-geocoder",
     "build-overlays",
     "build-transit-lines",
@@ -49,7 +50,10 @@ echo "${step}\${1:+ $1}" >>ran
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-function run(fail = "", steps = "download search routing tiles terrain overlays venues transit") {
+function run(
+  fail = "",
+  steps = "download facilities search routing tiles terrain overlays venues transit",
+) {
   return spawnSync("bash", ["scripts/data/update-region.sh"], {
     cwd: root,
     env: {
@@ -68,8 +72,9 @@ function run(fail = "", steps = "download search routing tiles terrain overlays 
 it.each([
   ["build-overture", "build-overture\n"],
   ["build-worship-names", "build-overture\nbuild-worship-names\n"],
+  ["build-facilities", "build-overture\nbuild-worship-names\nbuild-facilities\n"],
 ])("stops a serial update before search or overlays use the last result of %s", (step, ran) => {
-  const result = run(step, "overture worship search overlays");
+  const result = run(step, "overture worship facilities search overlays");
   expect(result.status).toBe(1);
   expect(readFileSync(join(root, "ran"), "utf8")).toBe(ran);
 });
@@ -82,6 +87,7 @@ it("runs all selected build steps in order, including address registers and over
     "download photon",
     "download tiles",
     "download-terrain",
+    "build-facilities",
     "download-addresses",
     "import-geocoder",
     "download lez",
@@ -119,6 +125,7 @@ it("sends this month's offline region definitions even with an older checkout on
   writeFileSync(older, "old");
   for (const name of [
     "offline-regions.tsv",
+    "offline-search-files.py",
     "offline-virtual.py",
     "offline-wiki-texts.py",
     "pack-routing.py",
@@ -134,16 +141,26 @@ cd "$(dirname "$0")/../.."
 [[ -d data/tiles && -f infra/.env ]]
 # The worker must keep the launcher lock while it owns the log.
 if flock -n data/logs/build-offline.lock true; then exit 1; fi
-echo "$WIKI_USER_AGENT"
+echo "$WIKI_USER_AGENT allowed=$OFFLINE_LIMIT_SPEEDS from <$OFFLINE_SEARCH>"
 cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
 `,
   );
-  // Execute the remote shell locally and wait for its detached worker.
-  writeFileSync(join(root, "test-ssh"), '#!/bin/bash\neval "$2"\nwait\n', { mode: 0o755 });
+  // Execute the remote shell locally, without our environment like ssh, and wait for its detached worker.
+  writeFileSync(
+    join(root, "test-ssh"),
+    '#!/bin/bash\nunset OFFLINE_LIMIT_SPEEDS OFFLINE_SEARCH\neval "$2"\nwait\n',
+    { mode: 0o755 },
+  );
   const launch = () =>
     spawnSync("bash", ["scripts/data/monthly-update.sh", "test-box", "offline"], {
       cwd: root,
-      env: { PATH: process.env.PATH, SSH: join(root, "test-ssh"), SERVE_DIR: host },
+      env: {
+        PATH: process.env.PATH,
+        SSH: join(root, "test-ssh"),
+        SERVE_DIR: host,
+        OFFLINE_LIMIT_SPEEDS: "1",
+        OFFLINE_SEARCH: "",
+      },
       encoding: "utf8",
       timeout: 30_000,
     });
@@ -165,9 +182,9 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
   const result = whileLocked("data/tiles/offline/.build.lock");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(readFileSync(join(host, "data/logs/build-offline.log"), "utf8")).toContain(
-    "https://maps.example.org",
+    "(https://maps.example.org) allowed=1 from <>",
   );
-  expect(readFileSync(join(host, "data/built"), "utf8")).toBe("current".repeat(4));
+  expect(readFileSync(join(host, "data/built"), "utf8")).toBe("current".repeat(5));
   expect(readFileSync(older, "utf8")).toBe("old");
   expect(readdirSync(join(host, "data/jobs"))).toEqual([]);
 });

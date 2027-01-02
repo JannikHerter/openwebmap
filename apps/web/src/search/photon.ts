@@ -1,8 +1,12 @@
-import type { ChargeLocation } from "@openwebmap/shared";
+import type { ChargeLocation, Facility } from "@openwebmap/shared";
 import { streetLine, townLine } from "@openwebmap/shared/addresses";
+import type { Visit } from "../directions/visits.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
-import { withTimeout } from "../lib/http.ts";
+import { checkShare, withTimeout } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
+import { kindLabel, servesFood } from "../place/osmLabels.ts";
+import { railStationName } from "./railStation.ts";
+import { isStation, STATION_M, stationsForListings } from "./stationListings.ts";
 
 /** A place shown in the UI (search result, POI, dropped pin, ...). */
 export interface Place {
@@ -13,8 +17,14 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
+  /** The coordinates are only a rough hint, even if the file also supplied an address. */
+  approximate?: boolean;
   /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
+  /** An address's street in the other languages: the name on the sign, when the app's is another. */
+  streetNames?: string[];
+  /** Its abbreviations and official names ("KaDeWe"): searched by, not shown. */
+  otherNames?: string[];
   /** OSM main tag, e.g. "amenity=restaurant". */
   category?: string;
   /** Other tags the same object was found under (nearby search: a museum that is an attraction). */
@@ -24,6 +34,9 @@ export interface Place {
   hiking?: boolean;
   /** Fast charger selected by the EV planner. Time depends on the route and range. */
   charger?: { source: ChargeLocation["source"]; powerKw: number };
+  facility?: Facility;
+  /** As a stop of the trip: how long to stay there, and its times. */
+  visit?: Visit;
   tags?: Record<string, string>;
   /** [west, south, east, north] for areas like cities. */
   bbox?: [number, number, number, number];
@@ -32,6 +45,10 @@ export interface Place {
   /** A pin named after the place of the index nearest to it: "Near …" on its card. */
   namedNear?: boolean;
   isMyLocation?: boolean;
+  /** The car's direction of travel there: a route asked for while driving begins in it. */
+  headingDeg?: number;
+  /** A route refresh had to keep this stop's previous GPS position. */
+  locationRefreshError?: "denied" | "unavailable";
   /** Photon result type: house, street, city, district, county, state, country, other … */
   kind?: string;
   /** ISO country code, lower case ("de"), and the state as the search named it. */
@@ -51,6 +68,8 @@ interface PhotonProperties {
   local_name?: string;
   housenumber?: string;
   street?: string;
+  street_names?: string[];
+  other_names?: string[];
   postcode?: string;
   city?: string;
   district?: string;
@@ -63,8 +82,15 @@ interface PhotonProperties {
   extra?: Record<string, string>;
 }
 
+export interface PhotonFeature {
+  geometry: { coordinates: LngLat };
+  properties: PhotonProperties;
+}
+
 interface PhotonResponse {
-  features: Array<{ geometry: { coordinates: LngLat }; properties: PhotonProperties }>;
+  /** The query is the word for a kind of place ("museum", in any language): only when it is. */
+  kind_word?: boolean;
+  features: PhotonFeature[];
 }
 
 const OSM_TYPES = { N: "node", W: "way", R: "relation" } as const;
@@ -111,10 +137,21 @@ export function formatAddress(p: PhotonProperties, includeName = false): string 
 /** OSM's list values as text: "Bahnhofsgarage;Konzerthausgarage" → "Bahnhofsgarage / Konzerthausgarage". */
 export const tidyName = (name: string) => name.replace(/\s*;\s*/g, " / ").trim();
 
-export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
+// A numbered facility can be the result of an address search. Keep its address as the title.
+const FACILITIES = new Set([
+  "amenity=drinking_water",
+  "amenity=toilets",
+  "amenity=atm",
+  "leisure=playground",
+]);
+
+export function placeFromPhoton(f: PhotonFeature): Place {
   const p = f.properties;
+  const category = p.osm_key && p.osm_value ? `${p.osm_key}=${p.osm_value}` : undefined;
   const name = tidyName(
-    p.name ?? (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
+    p.name ??
+      (!p.housenumber && category && FACILITIES.has(category) ? kindLabel(category) : undefined) ??
+      (streetLine(p.countrycode, p.street, p.housenumber) || p.city || p.country || "?"),
   );
   // (an Overture place by its own id: stays the same bookmark when the data is rebuilt)
   const overture = p.extra?.["overture:id"];
@@ -139,8 +176,13 @@ export function placeFromPhoton(f: PhotonResponse["features"][number]): Place {
     ...((p.city ?? p.locality) ? { city: p.city ?? p.locality } : {}),
   };
   if (Object.keys(addr).length) place.addr = addr;
-  if (p.osm_key && p.osm_value) place.category = `${p.osm_key}=${p.osm_value}`;
-  if (p.type) place.kind = p.type;
+  if (p.street_names?.length) place.streetNames = p.street_names;
+  if (p.other_names?.length) place.otherNames = p.other_names;
+  if (category) place.category = category;
+  // Photon has no type for the municipality of many cities, most of Poland's: Łódź is "other", and a
+  // village called so a "city"
+  if (p.type)
+    place.kind = p.type === "other" && category === "boundary=administrative" ? "city" : p.type;
   if (p.countrycode) place.country = p.countrycode.toLowerCase();
   if (p.state) place.state = p.state;
   if (p.city && p.city !== name) place.city = p.city;
@@ -160,6 +202,8 @@ export const photonLang: string = language;
 /** Photon types of places people search for by name from far away. */
 const MAJOR_KINDS = new Set(["city", "state", "country"]);
 const SETTLEMENT_KINDS = new Set([...MAJOR_KINDS, "county", "district", "locality"]);
+
+export const isSettlement = (place: Place) => SETTLEMENT_KINDS.has(place.kind ?? "");
 
 /** The first city, town or district among search results, else the first result: the town a short plus code names. */
 export const firstSettlement = (places: Place[]): Place | undefined =>
@@ -184,6 +228,25 @@ function wholeWord(text: string, q: string): boolean {
   for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1))
     if (boundary(text[at - 1]) && boundary(text[at + q.length])) return true;
   return false;
+}
+
+/** Allow one spelling difference ("Cruyff" / "Cruijff"). Keep short qualifiers and numbers exact. */
+function closeSpelling(typed: string[], name: string[]): boolean {
+  if (!typed.length || typed.length !== name.length) return false;
+  let changed = false;
+  for (const [i, a] of typed.entries()) {
+    const b = name[i] ?? "";
+    if (a === b) continue;
+    const n = Math.min(a.length, b.length);
+    if (changed || n < 5 || /\p{N}/u.test(a + b)) return false;
+    let start = 0;
+    while (start < n && a[start] === b[start]) start++;
+    let end = 0;
+    while (start + end < n && a.at(-1 - end) === b.at(-1 - end)) end++;
+    if (Math.max(a.length, b.length) - start - end > 2) return false;
+    changed = true;
+  }
+  return true;
 }
 
 /**
@@ -218,7 +281,108 @@ const PART_OF_STATION = new Set([
   "building=train_station",
 ]);
 
-const STATION = new Set(["railway=station", "public_transport=station"]);
+function inBounds([lon, lat]: LngLat, [w, s, e, n]: NonNullable<Place["bbox"]>) {
+  return lon >= w && lon <= e && lat >= s && lat <= n;
+}
+
+function called(p: Place, text: string, key = normalize) {
+  return key(p.name) === text || (!!p.localName && key(p.localName) === text);
+}
+
+const STATION_QUALIFIER = / (?:central|main)$/i;
+
+function railResults(
+  query: string,
+  name: string,
+  filtered: Place[],
+  results: Place[],
+  global: Place[],
+  hasWord: (p: Place) => boolean,
+) {
+  const first = results[0];
+  const key = (s: string) => brandWords(s).join(" ");
+  const text = key(query);
+  if (
+    first &&
+    (hasWord(first) ||
+      called(first, text, key) ||
+      called(first, text.replace(/ station$/, ""), key))
+  )
+    return results;
+  // Match the whole name even across punctuation ("Brussels-Central"). A prefix
+  // would also accept "Värnamo" for "Varna".
+  const typed = key(name);
+  const town = typed.replace(STATION_QUALIFIER, "");
+  // A station may outrank a city of the same name elsewhere ("Victoria").
+  const match = filtered.find((p) => called(p, town, key));
+  const city = match?.category === "place=city" ? match : undefined;
+  const named = (p: Place) =>
+    called(p, typed, key) ||
+    called(p, `${typed} station`, key) ||
+    p.otherNames?.some((n) => key(n) === typed);
+  const inTown = (p: Place) =>
+    called(p, town, key) ||
+    (!!p.city &&
+      (key(p.city) === town ||
+        (city && city.country === p.country && (p.city === city.name || p.city === city.city))));
+  const station = (p: Place) => p.category === "railway=station";
+  const building = (p: Place) => p.category === "building=train_station";
+  if (first && (station(first) || building(first)) && (named(first) || inTown(first)))
+    return results;
+  // A station named like the city can be in another country.
+  const sameCountry = (p: Place) => !city || p.country === city.country;
+  const stations = filtered.filter((p) => station(p) && sameCountry(p));
+  // The address can name the city in the UI language ("Nürnberg" for
+  // "Nuremberg"). Use its bounds only as a fallback for ordinary results.
+  const fallback = (city ? results.concat(global) : results).filter((p) => {
+    if ((!building(p) && !station(p)) || !sameCountry(p)) return false;
+    return named(p) || inTown(p) || (city?.bbox && inBounds(p.lngLat, city.bbox));
+  });
+  const found =
+    stations.find(named) ?? stations.find(inTown) ?? fallback.find(building) ?? fallback[0];
+  if (found) return [results.find((p) => p.id === found.id) ?? found, ...results];
+  // When the city is known but its station isn't, don't let Enter choose a place
+  // matching only "railway station".
+  return city ? results.filter(hasWord) : results;
+}
+
+const STATION_TYPE =
+  /^(air|airport|bus|coach|train|railway|charging|gas|petrol|filling|service|fire|police)$/i;
+
+/** A name followed by "Station". Leave searches for a kind of station alone. */
+function stationQuery(query: string): string | undefined {
+  const words = query.trim().split(/\s+/);
+  if (words.pop()?.toLowerCase() !== "station") return;
+  const last = words.at(-1);
+  if (!last || STATION_TYPE.test(last)) return;
+  return words.join(" ");
+}
+
+const stationService = (p: Place) =>
+  /^amenity=(atm|telephone|taxi|bicycle_rental)$/.test(p.category ?? "");
+
+/**
+ * Shops can have "Station" in their address when the station's name lacks it. Only add
+ * the missing station beside the first result, with the entire name before "Station".
+ * The filtered search can drop words too, including a shop's name.
+ */
+function missingStation(query: string, name: string, filtered: Place[], results: Place[]) {
+  const first = results[0];
+  if (!first) return;
+  const matches = (p: Place) => isStation(p) && called(p, name);
+  // A service may carry the station's name, or appear a second time as its address.
+  const service =
+    stationService(first) ||
+    (first.category === "place=house" &&
+      first.address &&
+      results.some(
+        (p) => p.name === first.name && p.address === first.address && stationService(p),
+      ));
+  const shop = first.category?.startsWith("shop=") || servesFood(first.category);
+  if (!service && (!shop || called(first, query.replace(/\s+/g, " ")))) return;
+  if (results.some(matches)) return;
+  return filtered.find((p) => matches(p) && distanceM(p.lngLat, first.lngLat) < 500);
+}
 
 /**
  * What has a station's name because it is part of the station: its building, its heritage
@@ -330,6 +494,19 @@ function besideStore(p: Place, chain: string[]): boolean {
 /** Stores beyond this many times the nearest one's distance (+ 30 km, at most + 100 km) aren't suggested. */
 const STORE_SPREAD = 3;
 
+/** A place called what was typed counts as around the map up to here, also beyond the view: in the country the next doctor is 24 km away. */
+const AROUND_KM = 100;
+
+/** An airport's terminals are at most this far from the middle of it, in metres. */
+const TERMINAL_M = 5000;
+
+/**
+ * Villages, mountains, stations and sights: whoever types a word of their name often means one far
+ * away ("eiffel"). Every town has the rest, like a cinema (the geocoder's `geographic`).
+ */
+const GEOGRAPHIC =
+  /^(place|boundary|natural|water|waterway|mountain_pass|railway|aeroway|tourism|historic|man_made)=/;
+
 /** A store this near (and in the view) leads whatever else is called so, at any zoom. */
 const NEAR_STORE_KM = 15;
 
@@ -403,33 +580,84 @@ function brandUrl(query: string, near: LngLat | undefined, limit: number): strin
   return `/api/search/brand?${params}`;
 }
 
-const TOWN_NODES = new Set(["place=city", "place=town", "place=village"]);
+/** The geocoder's `/along`: what to look for close to a line. */
+export interface AlongQuery {
+  osmTags?: string[];
+  /** Filters on extra tags (`osm_extra`): "cuisine:pizza". */
+  extra?: string[];
+  /** A chain, or words of a name. */
+  name?: string;
+}
+
+/**
+ * Places within `withinM` of an encoded line (5 decimals), spread over all of it, and how many
+ * there are. Undefined when the search server doesn't know `/along` (an older one, or Photon).
+ */
+export async function placesAlong(
+  line: string,
+  withinM: number,
+  query: AlongQuery,
+  signal?: AbortSignal,
+  limit = 40,
+): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
+  const params = new URLSearchParams({
+    line,
+    within: String(withinM),
+    limit: String(limit),
+    lang: photonLang,
+  });
+  for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);
+  for (const extra of query.extra ?? []) params.append("osm_extra", extra);
+  if (query.name) params.set("q", query.name);
+  const res = await fetch(`/api/search/along?${params}`, { signal: withTimeout(signal) });
+  if (res.status === 404) return undefined;
+  checkShare(res);
+  if (!res.ok) throw new Error(`search along the route failed: ${res.status}`);
+  const data = (await res.json()) as PhotonResponse & { total: number; complete: boolean };
+  // (what somebody typed may begin with a number: "7-Eleven")
+  const places = data.features.map(placeFromPhoton).filter((p) => query.name || hasName(p));
+  return { places, total: data.total, complete: data.complete };
+}
+
+/** Not only a number. (A place without a name is called by its address, "12 Rue Haute".) */
+const hasName = (p: Place) =>
+  !!p.name &&
+  (!/^-?\d/.test(p.name) ||
+    (!!p.addr?.street &&
+      p.name === tidyName(streetLine(p.country, p.addr.street, p.addr.housenumber))));
+
+const TOWNS = new Set(["place=city", "place=town"]);
+const TOWN_PLACES = new Set([...TOWNS, "place=village"]);
+
+/**
+ * People search for it by name from far away. (The node of a city whose municipality is called
+ * otherwise is a "district" to Photon: Konya, in the province of that name.)
+ */
+const isMajor = (p: Place) => MAJOR_KINDS.has(p.kind ?? "") || TOWNS.has(p.category ?? "");
 
 /**
  * A municipality's representative point can be kilometres from town (Oberstdorf).
  * Keep its card and outline, but use the settlement for directions. The node can be
  * a "district" and only appear in one of the queries, or in several under the same id.
+ * Without a node it can be the town's own area (Toruń is a municipality and a place=city).
  */
 function townCenters(places: Place[], candidates = places): Place[] {
-  const nodes = candidates.filter(
-    (p) => p.osm?.type === "node" && TOWN_NODES.has(p.category ?? ""),
-  );
-  if (!nodes.length) return places;
+  const towns = candidates.filter((p) => TOWN_PLACES.has(p.category ?? ""));
+  if (!towns.length) return places;
   const centers = new Map<string, Place>();
   for (const p of places) {
     if (p.kind !== "city" || p.category !== "boundary=administrative" || !p.bbox || !p.country)
       continue;
-    const [w, s, e, n] = p.bbox;
-    const matches = new Map<string, Place>();
-    for (const node of nodes) {
-      const [lon, lat] = node.lngLat;
-      if (lon < w || lon > e || lat < s || lat > n) continue;
+    const bounds = p.bbox;
+    const inside = towns.filter((town) => {
+      if (!inBounds(town.lngLat, bounds)) return false;
       // placeFromPhoton keeps city only when it names a different municipality.
-      if (node.country !== p.country || node.name !== p.name || node.city) continue;
-      matches.set(node.id, node);
-    }
-    const [town] = matches.values();
-    if (!town || matches.size !== 1) continue;
+      return town.country === p.country && town.name === p.name && !town.city;
+    });
+    const nodes = inside.filter((town) => town.osm?.type === "node");
+    const found = new Map((nodes.length ? nodes : inside).map((town) => [town.id, town]));
+    const [town] = found.values();
+    if (!town || found.size !== 1) continue;
     const centered = { ...p, lngLat: town.lngLat };
     centers.set(p.id, centered);
     centers.set(town.id, centered);
@@ -451,38 +679,105 @@ export function mergeResults(
    */
   native: Place[] = [],
   /**
-   * An airport for the query (a query filtered to aerodromes): "Schiphol" means Amsterdam
-   * Airport Schiphol, which Photon ranks below the hamlet, station and tunnels of that name.
+   * A lookup filtered to stations for a station name, otherwise to aerodromes: "Schiphol"
+   * means Amsterdam Airport Schiphol, which Photon ranks below the hamlet of that name.
    */
-  airports: Place[] = [],
+  filtered: Place[] = [],
   /**
    * The nearest stores of the chain the query names (geocoder `/brand`, nearest first): "IKEA"
    * means the IKEA stores near the map, not the tower or bus stop called "IKEA".
    */
   brand: Place[] = [],
+  /**
+   * The query is the word for a kind of place ("museum", "airport"), as the geocoder says: the ones
+   * around are meant, not the best known one anywhere (the Louvre, Heathrow). Only a town of
+   * exactly that name in the view leads; one in the same country is second, if the geocoder has it first.
+   */
+  kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const lead = global[0] && MAJOR_KINDS.has(global[0].kind ?? "") ? [global[0]] : [];
+  const near = (p: Place, minKm = 0) =>
+    !view || distanceM(p.lngLat, view.center) <= Math.max(view.radiusKm, minKm) * 1000;
+  const around = (p: Place) => near(p, AROUND_KM);
+  function closest(places: Place[], center: LngLat, max = Infinity) {
+    let best: Place | undefined;
+    for (const p of places) {
+      const m = distanceM(p.lngLat, center);
+      if (m < max) {
+        best = p;
+        max = m;
+      }
+    }
+    return best;
+  }
+  // our country: that of the nearest place found
+  const home =
+    kind && view
+      ? closest(
+          biased.filter((p) => p.country && around(p)),
+          view.center,
+        )?.country
+      : undefined;
+  // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
+  // "city" too: with a pool in Piscina, that is what is meant)
+  const calledSo = (p: Place) => TOWNS.has(p.category ?? "") && normalize(p.name) === q;
+  const mayLead = (p: Place) => !kind || (calledSo(p) && near(p));
+  // … and one the geocoder has first anywhere, in our country, is second: Çeşme in Turkey is a resort
+  // and "fountain", Burg a town and "castle", but in France "stade" is no town in Germany
+  const outside = (p: Place) => kind && calledSo(p) && !near(p);
+  // a county the geocoder has before a village of its name in it (a "city" to Photon): Doubs is the
+  // département
+  const beforeItsVillage = (p: Place) => {
+    if (p.kind !== "county" || !p.bbox || normalize(p.name) !== q) return false;
+    const bounds = p.bbox;
+    return global.some(
+      (o) =>
+        inBounds(o.lngLat, bounds) &&
+        isMajor(o) &&
+        o.category === "place=village" &&
+        normalize(o.name) === q,
+    );
+  };
+  const town = global
+    .slice(0, 1)
+    .find((p) => outside(p) && (!home || !p.country || p.country === home));
+  const lead = global.slice(0, 1).filter((p) => (isMajor(p) || beforeItsVillage(p)) && mayLead(p));
+  // (typed with an accent it isn't the name without: "tüv" is no village called Tuv)
+  const accents = (s: string) => normalize(s) !== s.toLocaleLowerCase();
   const exact = global
-    .filter((p) => MAJOR_KINDS.has(p.kind ?? "") && normalize(p.name) === q)
+    .filter(
+      (p) =>
+        isMajor(p) &&
+        normalize(p.name) === q &&
+        mayLead(p) &&
+        (accents(p.name) || !accents(query.trim())),
+    )
     .slice(0, 2);
   const others = global
-    .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
+    .filter((p) => isSettlement(p) && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
   const isStreet = (p: Place) => p.category?.startsWith("highway=") ?? false;
   // every typed word as a whole word, in any order ("Munich airport" → "Munich
   // International Airport")
   const words = q.split(/\s+/).filter(Boolean);
+  // "Notre-Dame" can be written "Notre Dame". Only relax a full name, so a
+  // hyphenated word can't match scattered parts of a longer airport name.
+  const spaced = (s: string) => s.replace(/(\p{L})[-\u2010](?=\p{L})/gu, "$1 ");
+  const fullName = spaced(q);
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
+  // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
+  // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
+  const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    [normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
-      words.every((w) => wholeWord(name, w)),
-    );
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some(
+      (name) =>
+        words.every((w) => wholeWord(name, w)) || (fullName !== q && spaced(name) === fullName),
+    ) ||
+      (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
-  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
   // parts of a station (platforms, entrances, stop positions, the railway "site") come after
   // the station itself and everything else with that name
   const aboutParking = /park|halte|stop|bus/i.test(q);
@@ -501,30 +796,49 @@ export function mergeResults(
     PART_OF_STATION.has(p.category ?? "") || (!aboutParking && BESIDE_PLACES.has(p.category ?? ""))
       ? 1
       : 0;
+  // A well-known place far away stays behind those around the map the geocoder ranked before it:
+  // it knows how well known. "aok" near Riedlingen is the office there, not one 188 km away.
+  const firstAround = biased.findIndex((p) => hasWord(p) && !isStreet(p) && around(p));
+  const wellKnownHere = (p: Place, i: number) =>
+    wellKnown(p) && (firstAround < 0 || i < firstAround || around(p));
+  const score = (p: Place, i: number) => (hasWord(p) ? (wellKnownHere(p, i) ? 3 : 2) : 0);
   // within a group, places near the view before far ones (Photon's bias can still put Halle's
   // Hauptbahnhof before Cologne's), then Photon's order
-  const score = (p: Place) => (hasWord(p) ? 2 : 0) + (hasWord(p) && wellKnown(p) ? 1 : 0);
-  const ranked = biased
-    .map((p, i) => ({ p, i, s: score(p) - part(p) * 2, far: near(p) ? 0 : 1 }))
-    .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
-    .map(({ p }) => p);
+  // (of a kind of place the geocoder's order stays: it knows which ones are of the kind, whatever
+  // they are called: "Lukaskirche" before the bus stop "Kirche")
+  const ranked = kind
+    ? biased
+    : biased
+        .map((p, i) => ({ p, i, s: score(p, i) - part(p) * 2, far: near(p) ? 0 : 1 }))
+        .sort((a, b) => b.s - a.s || a.far - b.far || a.i - b.i)
+        .map(({ p }) => p);
   const free = (p: Place | undefined) => !!p && !lead.includes(p) && !exact.includes(p);
   // Photon's own best unbiased guess, when it is a well-known place: it matches every
   // language's name, so it finds "Kölner Dom" in an English UI (shown as "Cologne
   // Cathedral", which our word match can't see)
   const top = global[0] && wellKnown(global[0]) && free(global[0]) ? global[0] : undefined;
   const exactFar = global.find((p) => normalize(p.name) === q && wellKnown(p) && free(p));
-  const nearWord = biased.filter((p) => hasWord(p) && !isStreet(p) && near(p));
+  const nearWord = biased.some((p) => hasWord(p) && !isStreet(p) && near(p));
+  // "hno" in the country: the doctors around, not Hnojné in Slovakia, whose name only begins so.
+  // With nothing around that is called so ("eiffelt"), it is the landmark being typed.
+  // "kino" is the next one too, not "Kino International" in Berlin: if one around would lead instead.
+  const next = brand[0] ?? ranked.slice(0, 1).find(hasWord);
+  const nextAround = !!next && !isStreet(next) && around(next);
+  const givesWay = (p: Place) =>
+    nextAround && p.id !== next.id && p.id !== nativeHit?.id && !GEOGRAPHIC.test(p.category ?? "");
+  const localWord = (p: Place) =>
+    nearWord || (firstAround >= 0 && normalize(p.name).includes(q) && (!hasWord(p) || givesWay(p)));
   // the well-known place named exactly so in its own language, as the UI names it if we can
   const nativeHit = native.find((p) => normalize(p.name) === q && wellKnown(p));
   const shown = nativeHit && [...global, ...biased].find((p) => p.id === nativeHit.id);
   const nativeLandmark = nativeHit && free(shown ?? nativeHit) ? (shown ?? nativeHit) : undefined;
   const strong = nativeLandmark ?? top;
   const landmark =
-    // in the view anyway, or nothing near the view has that word: what the user means
-    strong && ((!!view && near(strong)) || !nearWord.length)
+    // in the view anyway, or nothing near the view has that word: what the user means (of a kind of
+    // place the geocoder knows whether it is: the Louvre, but not the best known bakery)
+    strong && ((!!view && !kind && near(strong)) || (mayLead(strong) && !localWord(strong)))
       ? strong
-      : exactFar && !nearWord.length
+      : exactFar && !nearWord && mayLead(exactFar)
         ? exactFar
         : undefined;
   const fallback = landmark ? undefined : (nativeLandmark ?? exactFar);
@@ -539,19 +853,56 @@ export function mergeResults(
     : ranked;
   const first = ofBrand(landmark) ? undefined : landmark;
   const after = ofBrand(fallback) ? undefined : fallback;
-  const local = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  const merged = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  // On a city map the geocoder's first hit can be a landmark whose spelling differs
+  // or whose town is part of the query. A literal match far away needn't be better.
+  function keepsLead(here: Place, away: Place): boolean {
+    if (here.id === away.id || !view || view.radiusKm > AROUND_KM || kind || brand.length)
+      return false;
+    if (!here.tags?.wikidata || part(here) || isSettlement(here) || !near(here) || near(away))
+      return false;
+    // A street can be a sight too, but only by its exact name and with no other global winner.
+    if (isStreet(here))
+      return normalize(here.name) === q && (!global.length || global[0]?.id === here.id);
+    // Keep an explicit request for another landmark. A shared word or town alone isn't enough.
+    if (away.tags?.wikidata && hasWord(away)) return false;
+    const matches = (name: string, city?: string) => {
+      const label = brandWords(name);
+      return (
+        closeSpelling(chainWords, label) ||
+        (!!city && closeSpelling(chainWords, [...label, ...brandWords(city)]))
+      );
+    };
+    const own = native.find((p) => p.id === here.id);
+    return (
+      matches(here.name, here.city) ||
+      matches(own?.name ?? here.localName ?? here.name, own?.city ?? here.city)
+    );
+  }
+  const here = biased[0];
+  const local = here && merged[0] && keepsLead(here, merged[0]) ? [here, ...merged] : merged;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
   // station it named stays itself.
   const candidates = [...global, ...biased, ...native];
-  const stations = candidates.filter((p) => STATION.has(p.category ?? ""));
+  const stations = candidates.filter(isStation);
   const asStation = (p: Place) =>
-    STATION.has(p.category ?? "") || !OF_STATION.test(p.category ?? "")
+    isStation(p) || !OF_STATION.test(p.category ?? "")
       ? p
       : (stations.find(
-          (s) => normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < 500,
+          (s) =>
+            normalize(s.name) === normalize(p.name) && distanceM(s.lngLat, p.lngLat) < STATION_M,
         ) ?? p);
+  const rail = railStationName(q);
+  const stationName = !rail && filtered.length ? stationQuery(q) : undefined;
+  const airports = rail || stationName ? [] : filtered;
+  // … and the airport itself instead of its terminal, if both are among the answers to "airport"
+  const airfields = kind
+    ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
+    : [];
+  const asAirport = (p: Place) =>
+    p.category === "aeroway=terminal" ? (closest(airfields, p.lngLat, TERMINAL_M) ?? p) : p;
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -564,24 +915,61 @@ export function mergeResults(
   const aName =
     !!code &&
     query.trim() !== code &&
-    [...biased, ...global, ...native].some(
-      (p) =>
-        (SETTLEMENT_KINDS.has(p.kind ?? "") || wellKnown(p)) && normalize(p.name).startsWith(q),
-    );
+    candidates.some((p) => (isSettlement(p) || wellKnown(p)) && normalize(p.name).startsWith(q));
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
   // "Hof"): "Bad" and "Den" are the start of many names, and of an airfield's
-  const airport = airports
-    .filter((p) => byCode(p) || (hasWord(p) && (q.length >= 5 || exact.length > 0)))
-    .slice(0, 1);
-  const codeFirst = airport.some(byCode);
+  // (of a kind of place only if the geocoder has none in the view: it knows the next one)
+  const hasAirport =
+    kind && biased.some((p) => near(p) && /^aeroway=(aerodrome|terminal)$/.test(p.category ?? ""));
+  const airport = airports.find(
+    (p) =>
+      byCode(p) ||
+      (hasWord(p) && (q.length >= 5 || exact.length > 0) && (!kind || (near(p) && !hasAirport))),
+  );
   // (Photon calls the IKEA land use in Bielefeld a "locality": no settlement for a chain)
   const settlements = others.filter((p) => !notAStore(p));
-  const order = codeFirst
-    ? [...airport, ...lead, ...exact, ...local, ...settlements]
-    : [...lead, ...exact, ...airport, ...local, ...settlements];
-  for (const p of order.map(asStation)) {
+  const order = [...lead, ...exact, ...local, ...settlements];
+  if (airport) {
+    // A distant airfield can share the words of a nearby landmark. Keep the landmark
+    // first and still offer the airfield, unless the airport is well known or named in full.
+    const best = local[0];
+    let index = lead.length + exact.length;
+    if (byCode(airport)) index = 0;
+    else if (
+      index === 0 &&
+      !wellKnown(airport) &&
+      !around(airport) &&
+      spaced(normalize(airport.name)) !== fullName &&
+      best &&
+      wellKnown(best) &&
+      around(best) &&
+      hasWord(best)
+    ) {
+      index = 1;
+    }
+    order.splice(index, 0, airport);
+  }
+  // of a kind of place, whatever else is far away comes after all that is around
+  const tooFar = (p: Place) => !mayLead(p) && !around(p);
+  const rest = stationsForListings(order, stations)
+    .map((p) => asAirport(asStation(p)))
+    .filter((p) => p.id !== town?.id);
+  let close = rest.filter((p) => !tooFar(p));
+  let station: Place | undefined;
+  if (!kind && !brand.length) {
+    if (rail) close = railResults(q, rail, filtered, close, global, hasWord);
+    else if (stationName) station = missingStation(q, stationName, filtered, close);
+  }
+  // (nor does one 40 km away lead, that the geocoder has first around the map, in whatever country)
+  const head = station ?? close.find((p) => !outside(p)) ?? close[0];
+  for (const p of [
+    ...(head ? [head] : []),
+    ...(town ? [town] : []),
+    ...close,
+    ...rest.filter(tooFar),
+  ]) {
     const looks = `${normalize(p.name)}|${p.address ?? ""}`;
     if (seen.has(p.id) || seen.has(looks)) continue;
     seen.add(p.id);
@@ -603,7 +991,9 @@ export function queryAsAirportCode(query: string): string | undefined {
 /**
  * "Alexanderplatz 1", "Damrak 1, Amsterdam": someone typing a house number wants that
  * address, not the station or canal of the street's name that Photon ranks first. Results at
- * exactly that address come first (the address itself before shops in it), near before far.
+ * exactly that address come first (the address itself before shops in it), near before far. The
+ * street can be typed by any of its names: "Viru 5" is shown as "Lehmstraße 5" in German. A
+ * town typed after a comma goes before all of that ("Viru 5, Rakvere" with the map on Tallinn).
  * French ones are "1 Place Bellecour", however they are typed; a name that only starts with a
  * number ("3 Fonteinen") is no address.
  */
@@ -614,8 +1004,18 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
   if (!m && !/^\d+\s?(?:[a-z]|bis|ter|quater)?\s+\D/i.test(typed)) return places;
   const targets = [key(typed), ...(m ? [key(`${m[2]}${m[1]}`)] : [])];
   const named = (p: Place) => !!m && targets.includes(key(p.name));
-  const at = (p: Place) => named(p) || targets.includes(key(p.address?.split(",")[0]));
-  const rank = (p: Place) => (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2);
+  const byStreetName = (p: Place) => {
+    const n = p.addr?.housenumber;
+    return (
+      !!n && !!p.streetNames?.some((s) => [s + n, n + s].some((a) => targets.includes(key(a))))
+    );
+  };
+  const at = (p: Place) =>
+    named(p) || targets.includes(key(p.address?.split(",")[0])) || byStreetName(p);
+  const town = key(query.split(",").slice(1).join(","));
+  const inTown = (p: Place) => !!p.addr?.city && town.includes(key(p.addr.city));
+  const rank = (p: Place) =>
+    (p.category === "place=house" || named(p) ? 0 : 1) + (near(p) ? 0 : 2) + (inTown(p) ? 0 : 4);
   const hits = places.filter(at).sort((a, b) => rank(a) - rank(b));
   return hits.length ? [...hits, ...places.filter((p) => !at(p))] : places;
 }
@@ -625,7 +1025,14 @@ function addressFirst(places: Place[], query: string, near: (p: Place) => boolea
  * suggestions again at once, and the same query from the same spot isn't sent twice. Back from
  * a card to a nearby list shows its rows at once.
  */
-const recentSearches = new Map<string, { at: number; places: Place[]; radiusKm?: number }>();
+const recentSearches = new Map<string, KeptAnswer>();
+interface KeptAnswer {
+  at: number;
+  places: Place[];
+  radiusKm?: number;
+  /** `kind_word` */
+  kind?: boolean;
+}
 const RECENT_SEARCHES = 100;
 const RECENT_SEARCH_MS = 5 * 60_000;
 
@@ -634,8 +1041,13 @@ function cachedAnswer(url: string) {
   return hit && Date.now() - hit.at < RECENT_SEARCH_MS ? hit : undefined;
 }
 
-function keepAnswer(url: string, places: Place[], radiusKm?: number) {
-  const answer = { at: Date.now(), places, ...(radiusKm === undefined ? {} : { radiusKm }) };
+function keepAnswer(url: string, places: Place[], radiusKm?: number, kind?: boolean): KeptAnswer {
+  const answer = {
+    at: Date.now(),
+    places,
+    ...(radiusKm === undefined ? {} : { radiusKm }),
+    ...(kind ? { kind } : {}),
+  };
   recentSearches.delete(url);
   recentSearches.set(url, answer);
   // the oldest first (a Map keeps insertion order)
@@ -648,13 +1060,18 @@ function keepAnswer(url: string, places: Place[], radiusKm?: number) {
 
 /** The places a search endpoint answers, from `recentSearches` while recent. */
 async function recentPlaces(url: string, signal?: AbortSignal, brand = false): Promise<Place[]> {
+  return (await recentAnswer(url, signal, brand)).places;
+}
+
+async function recentAnswer(url: string, signal?: AbortSignal, brand = false): Promise<KeptAnswer> {
   const hit = cachedAnswer(url);
-  if (hit) return hit.places;
+  if (hit) return hit;
   const res = await fetch(url, { signal: withTimeout(signal) });
+  checkShare(res);
   if (!res.ok && !(brand && res.status === 404))
     throw new Error(`${brand ? "brand " : ""}search failed: ${res.status}`);
-  const places = res.ok ? ((await res.json()) as PhotonResponse).features.map(placeFromPhoton) : [];
-  return keepAnswer(url, places).places;
+  const data: PhotonResponse = res.ok ? await res.json() : { features: [] };
+  return keepAnswer(url, data.features.map(placeFromPhoton), undefined, data.kind_word);
 }
 
 const photonUrl = (params: URLSearchParams) => `/api/search/api?${params}`;
@@ -695,17 +1112,27 @@ async function findOsm(
   osm: NonNullable<Place["osm"]>,
   lang: string,
 ): Promise<Place | undefined> {
+  const found = await placesNamed(place.name, place.lngLat, undefined, lang);
+  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+}
+
+/** What the index has under a name near a point: one request, for a place whose name is known. */
+export async function placesNamed(
+  name: string,
+  near: LngLat,
+  signal?: AbortSignal,
+  lang: string = photonLang,
+): Promise<Place[]> {
   const params = new URLSearchParams({
-    q: place.name,
+    q: name,
     limit: "15",
     lang,
-    lon: place.lngLat[0].toFixed(5),
-    lat: place.lngLat[1].toFixed(5),
+    lon: near[0].toFixed(5),
+    lat: near[1].toFixed(5),
     zoom: "16",
     location_bias_scale: "0.1",
   });
-  const found = await recentPlaces(photonUrl(params));
-  return found.find((p) => p.osm?.type === osm.type && p.osm?.id === osm.id);
+  return recentPlaces(photonUrl(params), signal);
 }
 
 /**
@@ -738,7 +1165,7 @@ interface SearchUrls {
   local: string;
   global?: string;
   native?: string;
-  airports?: string;
+  filtered?: string;
   brand?: string;
 }
 
@@ -757,6 +1184,20 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
   biased.set("location_bias_scale", "0.3");
   // Far and native-name matches need a few letters to mean anything.
   const length = query.trim().length;
+  const rail = railStationName(q);
+  const station = rail?.replace(STATION_QUALIFIER, "") ?? stationQuery(q);
+  // Match an English rail query against English and local names even in another UI
+  // language ("Athens" is "Athen" in German and "Αθήνα" on the sign).
+  let stationParams: URLSearchParams | undefined;
+  if (station) {
+    stationParams = new URLSearchParams({
+      q: station,
+      lang: rail ? "en" : photonLang,
+      limit: "5",
+      osm_tag: "railway:station",
+    });
+    if (rail) stationParams.append("osm_tag", "place:city");
+  }
   const urls = {
     local: photonUrl(biased),
     // At this zoom the position only says which country we look at: "Freiburg" is the German one
@@ -779,9 +1220,10 @@ function searchRequests(query: string, opts: SearchOptions): { q: string; urls: 
       length >= 3
         ? photonUrl(new URLSearchParams({ ...Object.fromEntries(biased), lang: "default" }))
         : undefined,
-    // A word of an airport's name or its code. "Bonn" also offers Köln/Bonn Airport.
-    airports:
-      length >= 5 || queryAsAirportCode(query)
+    // One filtered lookup: the named station, else an airport by name or code.
+    filtered: stationParams
+      ? photonUrl(stationParams)
+      : length >= 5 || queryAsAirportCode(query)
         ? photonUrl(new URLSearchParams({ ...base, limit: "1", osm_tag: "aeroway:aerodrome" }))
         : undefined,
     // A chain's nearest stores: two letters already name one ("dm").
@@ -828,8 +1270,8 @@ export async function search(
 
 async function onlineSearch(query: string, opts: SearchOptions) {
   const { q, urls } = searchRequests(query, opts);
-  const nearby = recentPlaces(urls.local, opts.signal);
-  if (!opts.near) return { places: townCenters(await nearby) };
+  const nearby = recentAnswer(urls.local, opts.signal);
+  if (!opts.near) return { places: townCenters(stationsForListings((await nearby).places)) };
   const near = opts.near;
   // Keep the local results even if an optional lookup fails or takes over 1.2 s.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -840,19 +1282,19 @@ async function onlineSearch(query: string, opts: SearchOptions) {
     if (!url) return [];
     // Turkish and Arabic already search in the local language (lang=default).
     const request =
-      url === urls.local ? nearby : recentPlaces(url, opts.signal, url === urls.brand);
+      url === urls.local ? nearby : recentAnswer(url, opts.signal, url === urls.brand);
     try {
-      return await Promise.race([request, deadline]);
+      return await Promise.race([request.then((answer) => answer.places), deadline]);
     } catch (err) {
       if ((err as Error).name === "AbortError") throw err;
       return [];
     }
   };
-  const [local, global, native, airports, found] = await Promise.all([
+  const [{ places: local, kind }, global, native, filtered, found] = await Promise.all([
     nearby,
     optional(urls.global),
     optional(urls.native),
-    optional(urls.airports),
+    optional(urls.filtered),
     optional(urls.brand),
   ]).finally(() => clearTimeout(timer));
   // about half the width of the view: what the user is looking at
@@ -860,11 +1302,11 @@ async function onlineSearch(query: string, opts: SearchOptions) {
   // no chain when a city of that name is what the search found first ("Essen" the city,
   // whatever a chain is called): its stores would push the city's other places out
   const city = global[0];
-  const cityNamed =
-    !!city && MAJOR_KINDS.has(city.kind ?? "") && normalize(city.name) === normalize(q.trim());
+  const cityNamed = !!city && isMajor(city) && normalize(city.name) === normalize(q.trim());
   const view = { center: near, radiusKm };
   const stores = !cityNamed && chainLeads(found, local, q, view) ? nearStores(found, near) : [];
-  const places = mergeResults(local, global, q, opts.limit ?? 8, view, native, airports, stores);
+  const limit = opts.limit ?? 8;
+  const places = mergeResults(local, global, q, limit, view, native, filtered, stores, kind);
   const brand = brandMatch(q, stores);
   const shown = new Set(stores.map((p) => p.id));
   return brand ? { places, brand, stores: places.filter((p) => shown.has(p.id)) } : { places };
@@ -1007,6 +1449,7 @@ export async function nearbyStep(
         params.delete("min_results");
         res = await request();
       }
+      checkShare(res);
       if (!res.ok) throw new Error(`nearby search failed: ${res.status}`);
       const data = (await res.json()) as PhotonResponse & { radius_km?: number };
       return keepAnswer(url, data.features.map(placeFromPhoton), data.radius_km);
@@ -1033,12 +1476,7 @@ export async function nearbyStep(
       .slice(0, limit);
   const km = answers[0]?.radiusKm;
   return {
-    // (a place without a name is called by its address, "12 Rue Haute")
-    answer: places.filter(
-      (p) =>
-        p.name &&
-        (!/^-?\d/.test(p.name) || p.name === tidyName(`${p.addr?.housenumber} ${p.addr?.street}`)),
-    ),
+    answer: places.filter(hasName),
     km: km === radius || (km !== undefined && widen?.steps.includes(km)) ? km : undefined,
     full: places.length >= limit || answers.some((a) => a.places.length >= limit),
   };

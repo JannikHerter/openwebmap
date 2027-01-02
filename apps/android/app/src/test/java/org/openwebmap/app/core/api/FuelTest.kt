@@ -40,6 +40,32 @@ class FuelTest {
     }
 
     @Test
+    fun `never matches across a known border even for the same brand`() {
+        val pump = station("fuel:gb:a", esso.lngLat, "Esso").copy(country = "gb")
+        assertNull(assignStations(listOf(esso.copy(country = "ie")), listOf(pump))[esso.id])
+        assertEquals(pump, assignStations(listOf(esso.copy(country = "gb")), listOf(pump))[esso.id])
+    }
+
+    @Test
+    fun `keeps conflicting forecourt brands separate even at the same point`() {
+        val pump = station("fuel:is:ob_010", esso.lngLat, "ÓB").copy(country = "is")
+        val place = esso.copy(name = "ÓB", tags = mapOf("brand" to "Olís"))
+        assertNull(assignStations(listOf(place), listOf(pump))[place.id])
+        assertEquals(pump, assignStations(listOf(place.copy(tags = mapOf("brand" to "OB"))), listOf(pump))[place.id])
+        val italian = station("fuel:it:1", esso.lngLat, "Agip Eni").copy(country = "it")
+        val eni = esso.copy(name = "Eni", tags = mapOf("brand" to "Eni"))
+        assertEquals(italian, assignStations(listOf(eni), listOf(italian))[eni.id])
+    }
+
+    @Test
+    fun `formats the station's currency including UK pence`() {
+        assertEquals("134.9p", formatFuelPrice(1.349, Locale.UK, "GBP"))
+        assertEquals("232,10 ISK", formatFuelPrice(232.1, Locale.GERMAN, "ISK"))
+        assertEquals("10.19 RON", formatFuelPrice(10.19, Locale.ENGLISH, "RON"))
+        assertEquals("1.789 €", formatFuelPrice(1.789, Locale.ENGLISH))
+    }
+
+    @Test
     fun `gives a feed station to one OSM station only (two forecourts of one station)`() {
         val twin = esso.copy(id = "osm:3", lngLat = LngLat(13.39047, 52.49278))
         val pairs = assignStations(listOf(esso, twin), listOf(station("mtsk:a", LngLat(13.39037, 52.49276))))
@@ -110,6 +136,7 @@ class FuelTest {
         }
         val res = api.inBox(BBox(6.6, 43.6, 7.4, 44.0))!!
         assertEquals(listOf("1", "1"), http.to("/api/places/v1/fuel").map { it.param("credits") })
+        assertEquals(listOf("1", "1"), http.to("/api/places/v1/fuel").map { it.param("currencies") })
         assertEquals(setOf("fr", "it"), res.sources.keys)
         assertEquals("Publisher it", res.sources[res.stations.last().source]?.name)
     }

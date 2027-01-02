@@ -15,11 +15,13 @@
 #include <valhalla/baldr/graphid.h>
 #include <valhalla/baldr/graphreader.h>
 #include <valhalla/proto/options.pb.h>
+#include <valhalla/thor/lower_bounds_format.h>
 #include <valhalla/thor/pathinfo.h>
 
 #include <boost/property_tree/ptree_fwd.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <string>
@@ -47,24 +49,10 @@ const std::vector<LowerBoundsMetric>& LowerBoundsMetrics();
 // The costing of a profile with all defaults filled in, as a request's would be.
 Costing LowerBoundsCosting(const LowerBoundsProfile& profile);
 
-// A memory-mapped file.
-class LowerBoundsFile {
+// A memory-mapped file, plain or packed (lower_bounds_format.h).
+class LowerBoundsFile : public LowerBoundsFormat {
 public:
-  static constexpr uint64_t kMagic = 0x3253444e554f4257; // "WBOUNDS2"
-  static constexpr uint32_t kNone = std::numeric_limits<uint32_t>::max();
   static constexpr float kUnitsPerSecond = 100.f;
-
-  struct Header {
-    uint64_t magic, tiles, nodes, edges, vertices, arcs, costs, unused;
-  };
-  // Where a tile's nodes and edges start in their tables, and what the tile must look like.
-  struct Tile {
-    uint64_t id, first_node, nodes, first_edge, edges, fingerprint;
-  };
-  // From a vertex to one that was contracted later. kNone: closed in that direction.
-  struct Arc {
-    uint32_t head, out, in;
-  };
 
   // The cheapest turn into an edge, in a byte per edge: steps of 0.05 s up to 10 s, then of 10 %.
   // The code for the next lower cost, and that cost in units.
@@ -78,8 +66,10 @@ public:
 
   // The bounds for a metric if there are any for exactly this road graph, else null. A file is
   // opened once per process and stays open.
-  static std::shared_ptr<const LowerBoundsFile>
-  Get(const std::string& directory, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
+  static std::shared_ptr<const LowerBoundsFile> Get(const std::string& directory,
+                                                    const LowerBoundsMetric& metric,
+                                                    baldr::GraphReader& reader,
+                                                    const std::function<void()>* interrupt = nullptr);
 
   ~LowerBoundsFile();
   LowerBoundsFile(const LowerBoundsFile&) = delete;
@@ -88,18 +78,22 @@ public:
 private:
   friend class LowerBounds;
   LowerBoundsFile() = default;
+  using Fingerprints = std::unordered_map<uint64_t, uint64_t>; // by tile id, for all profiles
   // What is wrong, or "".
-  std::string
-  Open(const std::string& path, const LowerBoundsMetric& metric, baldr::GraphReader& reader);
+  std::string Open(const std::string& path,
+                   const LowerBoundsMetric& metric,
+                   baldr::GraphReader& reader,
+                   Fingerprints& fingerprints,
+                   const std::function<void()>* interrupt);
 
+  // Has the disk fetch a block without waiting for it. Does nothing if it is in memory.
+  void Fetch(size_t block) const;
+
+  int fd_ = -1;
   void* map_ = nullptr;
   size_t size_ = 0;
   std::unordered_map<uint64_t, const Tile*> tiles_;
-  const uint32_t* vertex_ = nullptr; // per node; its copies on the hierarchy levels share one
-  const uint8_t* turns_ = nullptr;   // per edge
-  const uint32_t* first_arc_ = nullptr;
-  const Arc* arcs_ = nullptr;
-  uint64_t vertices_ = 0;
+  LowerBoundsTables tables_;
 };
 
 // The file for a request's costs, and how much of its costs the request's are at least: less
@@ -137,14 +131,41 @@ public:
   // example, and the search would settle an edge before it has found the best way to it.
   float Turn(const baldr::GraphId& edge);
 
+  // The cost between the two sets of ends in the empty network, in the file's units.
+  // Both searches use the same file and scale, in opposite directions. Zero if disconnected.
+  uint32_t Between(const LowerBounds& other) const;
+  // A lower bound on the other search's Get(node), from this search's cached cost there.
+  float Opposite(const baldr::GraphId& node, uint32_t between);
+
 private:
   static constexpr uint32_t kNone = LowerBoundsFile::kNone;
   static constexpr uint32_t kUnknown = kNone - 1;
+  static constexpr uint32_t kFetched = kNone - 2; // unknown too, but its arcs are on their way
   static constexpr uint32_t kPageBits = 10;
 
   const LowerBoundsFile::Tile* TileOf(const baldr::GraphId& id);
   uint32_t VertexOf(const baldr::GraphId& node);
   uint32_t Evaluate(uint32_t vertex);
+  // Everything in the file but the small table of tiles has to be fetched before it is read (see
+  // LowerBoundsFile::Open).
+  void Fetch(const void* from, size_t bytes);
+  void Fetch(const LowerBoundsTables::Span& span) {
+    if (span.bytes) {
+      Fetch(span.from, span.bytes);
+    }
+  }
+  // The arcs of these vertices and of all that `reach` adds while it looks at them, the whole way
+  // up. In rounds, so that the disk has many blocks to fetch at the same time.
+  template <typename Reach> void FetchUpwards(std::vector<uint32_t>& vertices, const Reach& reach);
+  // use(arc) for each arc of a vertex. An arc leads to a vertex with a lower number. One that
+  // doesn't is damaged: it could lead out of the tables, or round in circles.
+  template <typename Use> void Arcs(uint32_t vertex, const Use& use) const {
+    file_->tables_.Arcs(vertex, [&](const LowerBoundsFile::Arc& arc) {
+      if (arc.head < vertex) {
+        use(arc);
+      }
+    });
+  }
   uint32_t& Slot(uint32_t vertex);
 
   std::shared_ptr<const LowerBoundsFile> file_;
@@ -153,9 +174,12 @@ private:
   const LowerBoundsFile::Tile* last_ = nullptr;
   std::unordered_map<uint32_t, uint32_t> from_ends_;
   std::vector<std::unique_ptr<uint32_t[]>> pages_;
+  std::vector<bool> fetched_;     // the file's blocks this request has fetched
+  std::vector<uint32_t> upwards_; // Get's, to keep its memory
 };
 
-// Finds the file for a request's costs, by the settings in thor.lower_bounds:
+// Finds the file for a request's costs, the first that fits and is there, by the settings in
+// thor.lower_bounds:
 //   directory        where the files are, none: search without bounds
 //   required_beyond  per costing, in meters (as the crow flies, over all stops): a longer route
 //                    without bounds would keep a thread and its memory busy for minutes, so it
@@ -164,7 +188,9 @@ class LowerBoundsFinder {
 public:
   explicit LowerBoundsFinder(const boost::property_tree::ptree& thor);
   // No file: nothing fits, go by the distance.
-  LowerBoundsFit Find(const Options& options, baldr::GraphReader& reader) const;
+  LowerBoundsFit Find(const Options& options,
+                      baldr::GraphReader& reader,
+                      const std::function<void()>* interrupt) const;
 
 private:
   std::string directory_;

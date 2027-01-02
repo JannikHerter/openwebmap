@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { lambert72ToWgs84 } from "@openwebmap/shared/lambert72";
 import { describe, expect, it } from "vitest";
 import { type Crs, parseDatex3Record, parsePosList } from "../src/datex3.ts";
-import { lambert72ToWgs84 } from "../src/lambert72.ts";
 import { classifyCita } from "../src/sources/cita.ts";
 import { jamEdges } from "../src/sources/situations.ts";
 import { classifyVerkeerscentrum } from "../src/sources/verkeerscentrum.ts";

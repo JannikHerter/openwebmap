@@ -12,7 +12,7 @@ import kotlin.math.tan
  * OSM convention for 3D buildings: when a building has `building:part`s, only the parts are
  * drawn; the outline usually carries the height of the tallest part (Kölner Dom: a 157 m block
  * over the whole cathedral). The tiles don't say which outlines have parts, so they are found
- * geometrically: an outline has parts if the middle of one lies inside it. The web app
+ * geometrically. Require a ground floor and enough parts to cover half the outline. The web app
  * (map/buildings3d.ts) compares all parts and outlines of the loaded tiles. Here every feature
  * MapLibre hands over costs time on the main thread, so only the few outlines around the parts
  * are asked for, group by group (`map/BuildingParts3d.kt`). The result is the same.
@@ -72,7 +72,23 @@ class PointGrid(points: Collection<LngLat>) {
 }
 
 /** A building part of the tiles: where it is, and whether it may be from a tile of zoom 14 or less ([isFar]). */
-data class TilePart(val at: LngLat, val far: Boolean = false)
+data class TilePart(val at: LngLat, val far: Boolean, val area: Double, val ground: Boolean, val id: String? = null)
+
+/** Degrees squared are enough when both sides of the comparison are in the same building.
+ * The first ring of each polygon is its exterior. Subtract the courtyards. */
+private fun <P> footprint(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> Double): Double {
+    var area = 0.0
+    for (rings in polygons) for ((index, ring) in rings.withIndex()) {
+        var twice = 0.0
+        for (i in 1 until ring.size) {
+            val a = ring[i - 1]
+            val b = ring[i]
+            twice += (lon(a) - lon(b)) * (lat(a) + lat(b))
+        }
+        area += if (index == 0) abs(twice) else -abs(twice)
+    }
+    return maxOf(0.0, area * 0.5)
+}
 
 /** A tile's coordinates at zoom 14, for the whole world: 4096 steps a tile. */
 private const val ZOOM_14_STEPS = 4096.0 * (1 shl 14)
@@ -81,7 +97,13 @@ private const val ZOOM_14_STEPS = 4096.0 * (1 shl 14)
  * Where a building part is: the average of its first outer ring's vertices, the closing one
  * included (web: `representativePoint`). Inside it for the compact shapes parts usually are.
  */
-fun <P> tilePart(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> Double): TilePart? {
+fun <P> tilePart(
+    polygons: List<List<List<P>>>,
+    lon: (P) -> Double,
+    lat: (P) -> Double,
+    id: String? = null,
+    elevated: Boolean = false,
+): TilePart? {
     val ring = polygons.firstOrNull()?.firstOrNull()?.takeIf { it.isNotEmpty() } ?: return null
     var x = 0.0
     var y = 0.0
@@ -89,7 +111,7 @@ fun <P> tilePart(polygons: List<List<List<P>>>, lon: (P) -> Double, lat: (P) -> 
         x += lon(p)
         y += lat(p)
     }
-    return TilePart(LngLat(x / ring.size, y / ring.size), isFar(polygons, lon, lat))
+    return TilePart(LngLat(x / ring.size, y / ring.size), isFar(polygons, lon, lat), footprint(polygons, lon, lat), !elevated, id)
 }
 
 /**
@@ -121,6 +143,8 @@ class PartOutlines {
     private val around = HashMap<LngLat, Set<Long>>()
     /** The outlines found so far around the parts whose own lookup is still to come. */
     private val early = HashMap<LngLat, MutableSet<Long>>()
+    private val areas = HashMap<Long, Double>()
+    private val pieces = HashMap<Any, TilePart>()
     /** The parts loaded that are in tiles of zoom 15 only. */
     private var near: Set<LngLat> = emptySet()
     /** Those of them whose lookup holds. */
@@ -137,15 +161,34 @@ class PartOutlines {
     val waiting: Collection<PartGroup> get() = queue
 
     /** The outlines with parts, as far as they are looked up. */
-    val outlines: Set<Long> get() = HashSet<Long>().apply {
-        around.values.forEach(::addAll)
-        early.values.forEach(::addAll)
-    }
+    val outlines: Set<Long>
+        get() {
+            val ground = HashSet<Long>()
+            val covered = HashMap<Long, Double>()
+            for (part in pieces.values) {
+                fun add(id: Long) {
+                    if (part.ground) ground.add(id)
+                    covered[id] = covered.getOrDefault(id, 0.0) + part.area
+                }
+                val knownIds = around[part.at].orEmpty()
+                for (id in knownIds) add(id)
+                for (id in early[part.at].orEmpty()) if (id !in knownIds) add(id)
+            }
+            return ground.filterTo(HashSet()) { covered.getValue(it) >= 0.5 * areas.getValue(it) }
+        }
 
     /** The parts of the tiles loaded now. What belonged to the others is forgotten. */
     fun load(parts: List<TilePart>) {
-        val loaded = parts.mapTo(HashSet()) { it.at }
+        // A tile buffer can carry another copy of a neighbouring part. Count
+        // the largest piece once, including while both zooms are on screen.
+        pieces.clear()
+        for (part in parts) {
+            val key = part.id ?: part.at
+            if (part.area > (pieces[key]?.area ?: 0.0)) pieces[key] = part
+        }
+        val loaded = pieces.values.mapTo(HashSet()) { it.at }
         around.keys.retainAll(loaded)
+        areas.keys.retainAll(around.values.flatten().toSet())
         early.clear()
         inFar.clear()
         big.clear()
@@ -172,6 +215,7 @@ class PartOutlines {
      */
     fun <P> found(group: PartGroup, outlines: List<TileOutline<P>>, sure: Boolean, lon: (P) -> Double, lat: (P) -> Double) {
         for (o in outlines) {
+            areas[o.id] = maxOf(areas[o.id] ?: 0.0, footprint(o.polygons, lon, lat))
             if (o.polygons.sumOf { rings -> rings.sumOf { it.size } } > BIG_OUTLINE) big.add(o.id)
             val far by lazy(LazyThreadSafetyMode.NONE) { isFar(o.polygons, lon, lat) }
             grid.forEachIn(o.polygons, lon, lat) { part ->

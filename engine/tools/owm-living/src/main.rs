@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use owm_living::base::Base;
 use owm_living::build::build;
 use owm_living::draw::MAX_ZOOM;
-use owm_living::follow::{Follow, Source, open_base, take, take_minutes};
+use owm_living::follow::{Follow, Source, next_file, open_base, take, take_minutes};
 use owm_living::kv::{Section, TilesFrom};
 use owm_living::model::Object;
 use owm_living::osc;
@@ -17,8 +17,8 @@ use owm_living::{far, places, pmtiles, tiles};
 
 const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
 
-  build <file.osm.pbf> <store> [<parts>]   a new store (more parts: slower, less memory)
-  apply <store> <changes.osc.gz>…          take change files, in this order, one version each
+  build <file.osm.pbf> <store> [<MB>]      a new store (more memory for sorting: a little faster)
+  apply <store> <sequence.osc.gz>…         take the change files that follow, in this order, one version each
   fork <store> <new store> <sequence>      a second store that starts as the first one: for the planet's minutely changes, with
                                            the sequence of the last one the first store has for sure
   minutes <store> <region.poly> <n> <sequence.osc.gz>…
@@ -29,16 +29,20 @@ const USAGE: &str = "owm-living: OSM as a store that takes OSM's changes
   tiles <store> [<base.pmtiles> [<zoom>]]  draw the map's tiles (from this zoom on), with the ocean and the landcover
                                            out of <base>; `apply` keeps them up to date from then on
   tile <store> <z> <x> <y> <file.mvt>      write one tile to a file
-  export <store> <file.pmtiles> <w,s,e,n>  all tiles as an archive
+  export <store> <file.pmtiles> <w,s,e,n>  all tiles as an archive, in the bounds also those with only ocean and
+                                           landcover
   compare <store> <store>                  are they equal, byte by byte?
   info <store>                             what is in it";
+
+/// What a build holds in memory before it writes, in bytes.
+const MEMORY: usize = 512 << 20;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     let result = match args[..] {
-        ["build", pbf, dir] => run_build(pbf, dir, 1),
-        ["build", pbf, dir, parts] => run_build(pbf, dir, parts.parse().unwrap_or(1).max(1)),
+        ["build", pbf, dir] => run_build(pbf, dir, MEMORY),
+        ["build", pbf, dir, mb] => run_build(pbf, dir, mb.parse().unwrap_or(512).max(16) << 20),
         ["apply", dir, ref files @ ..] if !files.is_empty() => run_apply(dir, files),
         ["fork", dir, new, sequence] => run_fork(dir, new, sequence),
         ["minutes", dir, region, n, ref files @ ..] if !files.is_empty() => {
@@ -78,9 +82,9 @@ fn peak_memory() -> Option<u64> {
     Some(line.trim().split(' ').next()?.parse::<u64>().ok()? / 1000)
 }
 
-fn run_build(pbf: &str, dir: &str, parts: usize) -> io::Result<bool> {
+fn run_build(pbf: &str, dir: &str, memory: usize) -> io::Result<bool> {
     let start = Instant::now();
-    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), parts)? };
+    let mut store = Store { kv: build(Path::new(pbf), Path::new(dir), memory)? };
     places::build(&mut store)?;
     store.kv.commit()?;
     println!("built in {:.1} s", start.elapsed().as_secs_f64());
@@ -92,8 +96,8 @@ fn run_apply(dir: &str, files: &[&str]) -> io::Result<bool> {
     let base = open_base(&store)?;
     for file in files {
         let start = Instant::now();
+        let sequence = next_file(Path::new(file), store.kv.sequence)?;
         let changes = osc::read(Path::new(file))?;
-        let sequence = store.kv.sequence + 1;
         let taken = take(&mut store, base.as_ref(), changes, sequence)?;
         println!("{file}: {taken}, {} ms", start.elapsed().as_millis());
     }
@@ -160,7 +164,7 @@ struct Curl;
 
 impl Source for Curl {
     fn get(&self, url: &str) -> io::Result<Vec<u8>> {
-        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "owm-living", "--", url];
+        let args = ["-fsSL", "--retry", "3", "--max-time", "120", "-A", "osm-replication-client", "--", url];
         let out = Command::new("curl").args(args).output()?;
         if !out.status.success() {
             return Err(io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_owned() + " " + url));
@@ -176,16 +180,18 @@ fn run_tiles(dir: &str, base: Option<&str>, min_zoom: u8) -> io::Result<bool> {
     let base = path.map(|path| Base::open(Path::new(path))).transpose()?;
     let path = path.map(std::fs::canonicalize).transpose()?.map(|path| path.to_string_lossy().into_owned());
     let from = path.zip(base.as_ref()).map(|(path, base)| (base.fingerprint, path));
-    store.kv.tiles = Some(TilesFrom { first_zoom: min_zoom, base: from });
+    store.kv.tiles = Some(TilesFrom { format: tiles::FORMAT, first_zoom: min_zoom, base: from });
     // all of them again: none of an earlier run stays
-    for old in store.kv.numbers(Section::Tiles, 0, u64::MAX) {
-        store.kv.put((Section::Tiles, old), Vec::new())?;
+    for section in [Section::Tiles, Section::Far] {
+        for old in store.kv.numbers(section, 0, u64::MAX) {
+            store.kv.put((section, old), Vec::new())?;
+        }
     }
-    far::build(&mut store, tiles::context())?;
+    far::build(&mut store, tiles::context(), MEMORY)?;
     println!("the map from far away: {:.1} s", start.elapsed().as_secs_f64());
     for zooms in [min_zoom..=far::NEAR - 1, min_zoom.max(far::NEAR)..=MAX_ZOOM] {
         let start = Instant::now();
-        let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone())?;
+        let drawn = tiles::build(&mut store, base.as_ref(), zooms.clone(), MEMORY)?;
         let time = start.elapsed().as_secs_f64();
         println!("zooms {zooms:?}: {} tiles, {} with content, {time:.1} s", drawn.tiles, drawn.changed);
     }
@@ -206,7 +212,8 @@ fn run_export(dir: &str, file: &str, bounds: &str) -> io::Result<bool> {
     let wrong = || io::Error::new(io::ErrorKind::InvalidInput, "the bounds are west,south,east,north");
     let bounds: Vec<f64> = bounds.split(',').filter_map(|v| v.parse().ok()).collect();
     let bounds = bounds.try_into().map_err(|_| wrong())?;
-    let size = pmtiles::export(&Store::open(Path::new(dir))?, Path::new(file), bounds)?;
+    let store = Store::open(Path::new(dir))?;
+    let size = pmtiles::export(&store, open_base(&store)?.as_ref(), Path::new(file), bounds)?;
     println!("{:.1} MB", size as f64 / 1e6);
     Ok(true)
 }
@@ -227,7 +234,7 @@ fn run_compare(a: &str, b: &str) -> io::Result<bool> {
         let what = |o: &Option<Object>| o.as_ref().map_or("not there".into(), |o| format!("{o:?}"));
         println!("  {}\n  {}\n", what(a), what(b));
     }
-    Ok(result.different.is_empty())
+    Ok(result.different.is_empty() && a.kv.sequence == b.kv.sequence)
 }
 
 fn info(dir: &str) -> io::Result<bool> {

@@ -19,6 +19,8 @@
 # VALHALLA_BUILD_IMAGE=upstream (build with the unpatched image, see below),
 # VALHALLA_BUILD_RELEASE_OSM=1 (empties region.osm.pbf once it is parsed, for a disposable
 # machine with a small disk; nothing else may need it, run download.sh osm before the next build),
+# VALHALLA_SEASON (the day whose winter limits count, MMDD, default in 15 days: the middle of the
+# month the graph is used; 0: without them),
 # VALHALLA_BUILD_CONTAINER (its name), VALHALLA_IMAGE (our Valhalla image with the program for
 # the lower bounds, default: built from this checkout). 24 min for DE + NL + BE + LU with 6 threads (incl.
 # the first elevation download); peak RAM ~10–12 GB with Valhalla's 1 GB tile cache.
@@ -45,7 +47,7 @@
 # router find long routes quickly. They belong to exactly this graph, so they are built with
 # it and swapped with it. Without them the router works as before, and refuses the routes that
 # would take it minutes (valhalla-limits.sh). So a failure here is only a warning: fix it, then
-# run `build-routing.sh bounds`.
+# run `build-routing.sh bounds`. LOWER_BOUNDS=0 leaves them for that command.
 #
 # Elevation (SRTM-based Skadi tiles, 1°×1°, from the public AWS "elevation-tiles-prod"
 # bucket) is stored in data/valhalla-elevation, outside the graph directory, so it survives
@@ -61,6 +63,9 @@
 #   - admins.sqlite    — only if extracts, country relations and ADMINS_VERSION are
 #                        unchanged (stamp file admins.regions)
 #   - elevation tiles  — see above
+# default_speeds.json (speeds per country and road class) is downloaded before the build: the
+# image would do it halfway through, with a single try. If it can't be had, the copy in
+# scripts/data/default-speeds is used (MIT, the publisher's last version, of February 2022).
 # admins.sqlite is built here (not by the image) from data/osm/admin-boundaries.osm.pbf:
 # the region's boundaries with complete country relations (download.sh boundaries).
 # After a swap (or rollback) the traffic service re-matches all feeds against the new graph
@@ -86,6 +91,8 @@ ADMINS_VERSION=2
 REGION_STAMP="$(printf '%s\n' "admins v$ADMINS_VERSION" "${GEOFABRIK_EXTRACTS[@]}" "${COUNTRY_RELATIONS[@]}")"
 OSM_INPUTS=()
 for extract in "${GEOFABRIK_EXTRACTS[@]}"; do OSM_INPUTS+=("${extract##*/}-latest.osm.pbf"); done
+# (the image's own address, its default_speeds_config_url)
+SPEEDS_URL=https://raw.githubusercontent.com/OpenStreetMapSpeeds/schema/master/default_speeds.json
 HGT_SIZE=25934402 # 3601 × 3601 × 2 bytes
 BUILD_CACHE_MB=200
 BUILD_CONTAINER="${VALHALLA_BUILD_CONTAINER:-owm-valhalla-build}"
@@ -100,6 +107,10 @@ build() {
   # boundaries can hide a missing road extract, so check the merge itself as well.
   if [[ ! -s "$CUR/region.inputs" || $(<"$CUR/region.inputs") != "${OSM_INPUTS[*]}" ]]; then
     echo "region.inputs is missing or disagrees with regions.sh — run scripts/data/download.sh osm" >&2
+    exit 1
+  fi
+  if [[ $(cat "$CUR/region.closed-ferries" 2>/dev/null) != "$CLOSED_STAMP" ]]; then
+    echo "region.osm.pbf was made with other CLOSED_FERRIES, CLOSED_AREAS or CLOSED_BORDERS than regions.sh has — run scripts/data/download.sh osm" >&2
     exit 1
   fi
   local variant="${VALHALLA_BUILD_IMAGE:-patched}" build_image="$IMAGE"
@@ -121,6 +132,10 @@ build() {
       cache_options=', "use_lru_mem_cache": true, "lru_mem_cache_hard_control": true' ;;
     *) echo "VALHALLA_BUILD_HARD_CACHE must be 0 or 1" >&2; exit 1 ;;
   esac
+  local season="${VALHALLA_SEASON:-$(date -d '+15 days' +%m%d)}"
+  # (a leap year: 29 February is a day)
+  [[ $season == 0 ]] || { [[ $season =~ ^[0-9]{4}$ ]] && date -d "2028$season" >/dev/null 2>&1; } ||
+    { echo "VALHALLA_SEASON must be a day as MMDD, or 0" >&2; exit 1; }
   local storage=${VALHALLA_BUILD_STORAGE:-plain}
   case "$storage" in
     plain) ;;
@@ -148,8 +163,10 @@ build() {
   fi
   ln "$CUR/region.osm.pbf" "$NEXT/region.osm.pbf" 2>/dev/null || cp "$CUR/region.osm.pbf" "$NEXT/"
   cp -p "$CUR/region.inputs" "$NEXT/"
+  [[ ! -s $CUR/region.closed-ferries ]] || cp -p "$CUR/region.closed-ferries" "$NEXT/"
 
   [[ -s "$CUR/timezones.sqlite" ]] && cp "$CUR/timezones.sqlite" "$NEXT/" && log "reusing timezones.sqlite"
+  fetch_default_speeds
   local admins_stamp="$REGION_STAMP"
   # With local outlines, use this extract's versions of the borders too.
   if [[ -z ${OSM_BOUNDARY_OVERPASS:-} && -s "$CUR/admins.sqlite" && -f "$CUR/admins.regions" && "$(<"$CUR/admins.regions")" == "$REGION_STAMP" ]] &&
@@ -174,6 +191,7 @@ build() {
   fi
 
   local threads="${VALHALLA_BUILD_THREADS:-$(nproc)}"
+  log "winter limits: those of $season (MMDD, 0: none)"
   log "building the routing graph with $threads threads (tile cache ${cache_mb} MB each${cache_options:+, hard LRU}${VALHALLA_BUILD_MEMORY:+, memory limit $VALHALLA_BUILD_MEMORY})"
   # The build's tile cache per thread (see the header): the image merges its defaults into
   # this file and keeps the value; it is set back to Valhalla's default for serving below
@@ -189,6 +207,7 @@ build() {
     -e use_tiles_ignore_pbf=False -e build_admins=True -e build_time_zones=True \
     -e build_elevation="$elev_env" -e traffic_name=traffic -e server_threads="$threads" \
     -e serve_tiles=False -e VALHALLA_EXTRACT_MOVE=1 -e VALHALLA_RELEASE_INPUT="$release_osm" \
+    -e VALHALLA_SEASON="$season" \
     -v "$NEXT:/custom_files" "${elevation[@]}" --entrypoint bash "$build_image" -c '
       /valhalla/scripts/docker-entrypoint.sh build_tiles; code=$?
       cg=/sys/fs/cgroup
@@ -203,7 +222,7 @@ build() {
     exit 1
   fi
   check_admins "$NEXT/admins.sqlite"
-  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" <<'PY'
+  python3 -I - "$NEXT/valhalla.json" "$hard_cache" "$cache_mb" "$variant" <<'PY'
 import json, os, sys
 c = json.load(open(sys.argv[1]))
 m = c["mjolnir"]
@@ -214,6 +233,9 @@ if sys.argv[2] == "1":
     for k in options:
         m[k] = False
 m["max_cache_size"] = 1000000000  # Valhalla's default: serving as before
+# speeds that follow the limits (valhalla-build/speed-limits.patch): build-offline.sh asks for it
+if sys.argv[4] == "patched":
+    m["owm_limit_speeds"] = True
 # (a new file renamed into place: a cut here leaves the whole old one, never half of one)
 with open(sys.argv[1] + ".part", "w") as f:
     json.dump(c, f, indent=2)
@@ -225,7 +247,7 @@ PY
   if [[ $elev_env == True ]]; then
     log "elevation: $(find "$ELEVATION/" -name '*.hgt' | wc -l) tiles, $(du -sh "$ELEVATION/" | cut -f1)"
   fi
-  build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
+  [[ ${LOWER_BOUNDS:-1} == 0 ]] || build_bounds "$NEXT" || echo "WARNING: no lower bounds, long routes won't work — fix it, then run $0 bounds" >&2
   mv -T "$NEXT" "$READY"
   log "graph built in $(((SECONDS - started) / 60)) min"
 }
@@ -249,6 +271,21 @@ build_bounds() {
     --entrypoint valhalla_build_lower_bounds "$image" \
     /custom_files/valhalla.json /custom_files/lower-bounds.building "$threads" ||
     { rm -rf "$graph/lower-bounds.building"; return 1; }
+  # LOWER_BOUNDS_PACKED=1: a third smaller (ADR 0023). Only for servers whose Valhalla image reads them (it
+  # has valhalla_pack_lower_bounds): an older one says "is no file of this version" and refuses long routes.
+  if [[ ${LOWER_BOUNDS_PACKED:-0} == 1 ]]; then
+    local file code
+    for file in "$graph"/lower-bounds.building/*.bounds; do
+      docker run --rm --user "$(id -u):$(id -g)" "${limit[@]}" -v "$graph/lower-bounds.building:/bounds" \
+        --entrypoint valhalla_pack_lower_bounds "$image" "/bounds/${file##*/}" "/bounds/${file##*/}" && continue
+      code=$?
+      # (3: the plain file itself is damaged)
+      if [[ $code == 3 ]]; then rm -rf "$graph/lower-bounds.building"; return 1; fi
+      # (the router reads both kinds, side by side too)
+      echo "WARNING: ${file##*/} stays plain" >&2
+      rm -f "$file.part"
+    done
+  fi
   rm -rf "$graph/lower-bounds"
   mv "$graph/lower-bounds.building" "$graph/lower-bounds" || return 1
   log "lower bounds: $(du -sh "$graph/lower-bounds" | cut -f1) in $(((SECONDS - started) / 60)) min"
@@ -266,6 +303,21 @@ bounds() {
   if [[ -n "$("${COMPOSE[@]}" ps -q valhalla 2>/dev/null)" ]]; then
     "${COMPOSE[@]}" restart valhalla
     wait_for_valhalla
+  fi
+}
+
+# default_speeds.json into $NEXT, where the image finds it and downloads nothing (see header).
+# Checked, because Valhalla would only log a broken one and build without it.
+fetch_default_speeds() {
+  local file="$NEXT/default_speeds.json"
+  if curl -fsSL --retry 5 --retry-max-time 300 --retry-all-errors --connect-timeout 30 --max-time 120 -o "$file" "$SPEEDS_URL" &&
+    python3 -I -c 'import json, sys
+speeds = json.load(open(sys.argv[1]))
+sys.exit(not (isinstance(speeds, list) and speeds))' "$file" 2>/dev/null; then
+    log "downloaded default_speeds.json"
+  else
+    echo "WARNING: couldn't download $SPEEDS_URL, using the copy in scripts/data/default-speeds" >&2
+    gzip -dc "$ROOT/scripts/data/default-speeds/default_speeds.json.gz" >"$file"
   fi
 }
 
@@ -339,8 +391,15 @@ wait_for_valhalla() {
 swap() {
   [[ -s "$READY/valhalla_tiles.tar" && -s "$READY/traffic.tar" && -s "$READY/region.inputs" ]] ||
     { echo "no finished build in $READY" >&2; exit 1; }
-  [[ $(<"$READY/region.inputs") == "${OSM_INPUTS[*]}" ]] ||
+  # (a published graph says itself what it was built from: regions.sh can have another list since)
+  [[ $(<"$READY/region.inputs") == "${STAGED_ROUTING_INPUTS:-${OSM_INPUTS[*]}}" ]] ||
     { echo "staged routing graph was built for different extracts" >&2; exit 1; }
+  # (a graph brings the list it was built with; none when nothing is closed)
+  local closed; closed="$(cat "$READY/region.closed-ferries" 2>/dev/null || true)"
+  [[ $closed == "$CLOSED_STAMP" ]] || {
+    echo "staged routing graph was built with \"$closed\" closed, but regions.sh has \"$CLOSED_STAMP\" (CLOSED_FERRIES, CLOSED_AREAS, CLOSED_BORDERS): build it again" >&2
+    exit 1
+  }
   check_admins "$READY/admins.sqlite"
   [[ -d $CUR ]] || { echo "no $CUR — check for an interrupted swap" >&2; exit 1; }
   # Zeros except where live speeds were written: only those blocks need the disk (the file's

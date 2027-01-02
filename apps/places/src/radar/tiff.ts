@@ -1,7 +1,6 @@
 /**
- * Just enough TIFF for EUMETNET OPERA's composites (radar/opera.ts): one little-endian image in
- * deflated tiles, each pixel some float32 samples next to each other. Anything else is refused:
- * a changed file must not be drawn as rain.
+ * OPERA's little-endian TIFF in deflated tiles. Radar-DPC uses the same tag reader but
+ * its own checks: LZW strips instead of tiles.
  */
 export interface TiledFloats {
   width: number;
@@ -24,7 +23,7 @@ export interface TiledFloats {
 const SIZES: Record<number, number> = { 2: 1, 3: 2, 4: 4, 12: 8 };
 const MAX_SIDE = 8192;
 
-export function parseTiff(body: Uint8Array): TiledFloats {
+export function tiffTags(body: Uint8Array) {
   const buf = Buffer.from(body.buffer, body.byteOffset, body.byteLength);
   if (buf.length < 8 || buf.toString("latin1", 0, 2) !== "II" || buf.readUInt16LE(2) !== 42)
     throw new Error("not a little-endian TIFF");
@@ -52,6 +51,17 @@ export function parseTiff(body: Uint8Array): TiledFloats {
   };
   const one = (tag: number, fallback = 0) => numbers(tag)[0] ?? fallback;
 
+  const ascii = (tag: number) => {
+    const t = tags.get(tag);
+    return t?.type === 2 && t.count <= 1024
+      ? buf.toString("latin1", t.at, t.at + t.count).replace(/\0$/, "")
+      : "";
+  };
+  return { buf, numbers, one, ascii };
+}
+
+export function parseTiff(body: Uint8Array): TiledFloats {
+  const { buf, numbers, one, ascii } = tiffTags(body);
   const [width, height] = [one(256), one(257)];
   const [tileWidth, tileHeight] = [one(322), one(323)];
   const samples = one(277, 1);
@@ -83,9 +93,7 @@ export function parseTiff(body: Uint8Array): TiledFloats {
   const [sx = 0, sy = 0] = numbers(33550);
   // (a pixel and the place it is tied to: the upper left corner)
   const [px = 0, py = 0, , x = Number.NaN, y = Number.NaN] = numbers(33922);
-  const none = tags.get(42113);
-  const text = none?.type === 2 ? buf.toString("latin1", none.at, none.at + none.count) : "";
-  const noData = Number.parseFloat(text);
+  const noData = Number.parseFloat(ascii(42113));
   return {
     width,
     height,

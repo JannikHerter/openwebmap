@@ -28,7 +28,10 @@ const linkValue = (link: string) => link.split("#list=")[1] ?? "";
 describe("shared lists", () => {
   it("round-trip through the link", async () => {
     const link = await linkOfJson(
-      encodeList({ name: "Köln", places: shareablePlaces([dom, pin], true) }),
+      encodeList({
+        name: "Köln",
+        places: shareablePlaces([dom, { ...pin, approximate: true }], true),
+      }),
       "https://owm.test",
     );
     expect(link.startsWith("https://owm.test/#list=")).toBe(true);
@@ -44,7 +47,12 @@ describe("shared lists", () => {
         address: "Domkloster 4, 50667 Köln",
         note: "Climb the tower\nbefore 10",
       },
-      { id: "pin:6.900000,50.900000", name: "Meeting point <3", lngLat: [6.9, 50.9] },
+      {
+        id: "pin:6.900000,50.900000",
+        name: "Meeting point <3",
+        lngLat: [6.9, 50.9],
+        approximate: true,
+      },
     ]);
   });
 
@@ -183,7 +191,11 @@ describe("shared lists", () => {
     const { saved: next, added, skipped } = withSavedCopy(saved, shared, "Shared list");
     expect(added).toBe(1);
     expect(skipped).toBe(0);
-    expect(next).toEqual([{ ...pin, list: "Köln" }, saved[0]]);
+    // (saved already: only on that list too)
+    expect(next).toEqual([
+      { ...pin, list: "Köln" },
+      { ...saved[0], moreLists: ["Köln"] },
+    ]);
     expect(withSavedCopy([], { name: "", places: [pin] }, "Shared list").saved[0]?.list).toBe(
       "Shared list",
     );

@@ -1,4 +1,5 @@
-//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand.
+//! HTTP server with Photon's API: GET /api, GET /reverse, GET /status; and our GET /brand and
+//! GET /along.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -10,6 +11,8 @@ use std::time::{Duration, Instant};
 use owm_search::Stop;
 use owm_search::api::{self, Params};
 
+use crate::ahead;
+use crate::along;
 use crate::brand;
 use crate::deadline;
 use crate::engine::Engine;
@@ -29,7 +32,7 @@ fn stopped(s: Stop) -> String {
 }
 
 pub fn handle_search(e: &Engine, query: &str) -> Result<String, String> {
-    api::search(e, query).map_err(message)
+    ahead::search(e, query).map_err(message)
 }
 
 pub fn handle_reverse(e: &Engine, query: &str) -> Result<String, String> {
@@ -92,6 +95,30 @@ pub fn handle_brand(e: &Engine, query: &str) -> Result<String, String> {
     format::collection(e, &brand::stores(e, &bp), &p.lang(e)).map_err(stopped)
 }
 
+/// `/along` (ours): the places along a route (along.rs). `line`: an encoded polyline with 5
+/// decimals; `within`: metres from it (default 1,500, at most 10,000); `osm_tag`, `osm_extra` as
+/// for /reverse; `q`: a chain or words of a name; `limit` (default 40, at most 100), `lang`. A
+/// Photon feature collection in the order the places come along the line, plus `total` (how many
+/// there are, `limit` of them spread over the line are answered) and `complete` (false: the time
+/// was up before the whole line was searched).
+pub fn handle_along(e: &Engine, query: &str) -> Result<String, String> {
+    let p = Params::new(query);
+    let line = along::decode_line(p.get("line").unwrap_or("")).ok_or("Invalid value for 'line' parameter.")?;
+    let ap = along::AlongParams {
+        line,
+        within_km: (p.float("within")?.unwrap_or(1500.0) / 1000.0).clamp(0.1, along::MAX_WITHIN_KM),
+        limit: p.num::<usize>("limit")?.unwrap_or(40).clamp(1, 100),
+        tags: p.tags()?,
+        extra: p.extra()?,
+        q: p.get("q").unwrap_or("").to_string(),
+    };
+    let found = along::along(e, &ap)?;
+    let mut answer = format::collection_value(e, &found.hits, &p.lang(e)).map_err(stopped)?;
+    answer["total"] = found.total.into();
+    answer["complete"] = found.complete.into();
+    Ok(answer.to_string())
+}
+
 /// Status, content type and body of a request (path and query string).
 pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
     let result = match path {
@@ -99,6 +126,7 @@ pub fn route(engine: &Engine, path: &str, query: &str) -> (u16, String) {
         "/reverse" | "/reverse/" => Some(handle_reverse(engine, query)),
         "/inside" => Some(handle_inside(engine, query)),
         "/brand" => Some(handle_brand(engine, query)),
+        "/along" => Some(handle_along(engine, query)),
         "/status" => {
             Some(Ok(format!("{{\"status\":\"Ok\",\"import_date\":\"{}\"}}", engine.meta.data_timestamp)))
         }
@@ -185,7 +213,8 @@ impl Drop for OpenGuard {
     }
 }
 
-fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
+/// `more`: header lines, each with its line end.
+fn response(status: u16, body: &str, more: &str, keep_alive: bool, head: bool) -> Vec<u8> {
     let reason = match status {
         200 => "OK",
         400 => "Bad Request",
@@ -193,12 +222,13 @@ fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
         405 => "Method Not Allowed",
         408 => "Request Timeout",
         414 => "URI Too Long",
+        429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
         503 => "Service Unavailable",
         _ => "Error",
     };
     let mut out = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\n{more}Connection: {}\r\n\r\n",
         body.len(),
         if keep_alive { "keep-alive" } else { "close" }
     )
@@ -209,15 +239,31 @@ fn response(status: u16, body: &str, keep_alive: bool, head: bool) -> Vec<u8> {
     out
 }
 
-fn error_body(msg: &str) -> String {
+pub(crate) fn error_body(msg: &str) -> String {
     serde_json::json!({ "message": msg }).to_string()
 }
 
 pub fn serve(engine: Arc<Engine>, addr: &str, limits: Limits) -> std::io::Result<()> {
-    let listener = TcpListener::bind(addr)?;
+    let slots = Slots::new(limits.workers);
     eprintln!("listening on {addr} ({} documents, {} workers)", engine.n_docs, limits.workers);
+    listen(addr, MAX_LINE, move |req| {
+        let (status, body) = answer(&engine, req, &slots, limits);
+        (status, body, String::new())
+    })
+}
+
+/// Status, body and more header lines (each with its line end).
+pub(crate) type Answer = (u16, String, String);
+
+/// Serves `answer` on `addr`. `max_line`: the longest request line or header line it takes.
+pub(crate) fn listen(
+    addr: &str,
+    max_line: usize,
+    answer: impl Fn(&Request) -> Answer + Send + Sync + 'static,
+) -> std::io::Result<()> {
+    let listener = TcpListener::bind(addr)?;
+    let answer = Arc::new(answer);
     let open = Arc::new(AtomicUsize::new(0));
-    let slots = Arc::new(Slots::new(limits.workers));
     // refused connections are closed a moment after their 503, once the client's request
     // arrived: closing a socket with unread data resets it, and the client would lose the 503
     let (reject_tx, reject_rx) = std::sync::mpsc::sync_channel::<(TcpStream, Instant)>(256);
@@ -245,17 +291,17 @@ pub fn serve(engine: Arc<Engine>, addr: &str, limits: Limits) -> std::io::Result
         if open.load(Ordering::Relaxed) >= max {
             // an answer, not a silent close: a proxy would mark us down
             let _ = stream.set_write_timeout(Some(Duration::from_millis(200)));
-            let _ = stream.write_all(&response(503, &error_body("too many connections"), false, false));
+            let _ = stream.write_all(&response(503, &error_body("too many connections"), "", false, false));
             let _ = stream.shutdown(std::net::Shutdown::Write);
             let _ = reject_tx.try_send((stream, Instant::now()));
             continue;
         }
         open.fetch_add(1, Ordering::Relaxed);
         let guard = OpenGuard(open.clone());
-        let (engine, slots, open) = (engine.clone(), slots.clone(), open.clone());
+        let (answer, open) = (answer.clone(), open.clone());
         let spawned = thread::Builder::new().stack_size(1 << 20).spawn(move || {
             let _guard = guard;
-            let _ = connection(&engine, &stream, &slots, limits, (&open, max));
+            let _ = connection(&stream, max_line, &*answer, (&open, max));
         });
         // on a failed spawn the closure (and the guard) was dropped already
         drop(spawned);
@@ -274,6 +320,20 @@ pub struct Request {
     pub method: String,
     pub target: String,
     pub keep_alive: bool,
+    /// the X- headers: name in lower case, value
+    extra: Vec<(String, String)>,
+}
+
+impl Request {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
+        self.extra.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of(target: &str, headers: &[(&str, String)]) -> Request {
+        let extra = headers.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        Request { method: "GET".into(), target: target.into(), keep_alive: true, extra }
+    }
 }
 
 /// Why a request can't be served: the status to answer with (the connection is closed after).
@@ -284,10 +344,10 @@ pub enum BadRequest {
     Status(u16, &'static str),
 }
 
-/// One line up to CRLF/LF, at most MAX_LINE bytes.
-fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> Result<bool, std::io::Error> {
+/// One line up to CRLF/LF, at most `max` bytes.
+fn read_line<R: BufRead>(r: &mut R, max: usize, buf: &mut Vec<u8>) -> Result<bool, std::io::Error> {
     buf.clear();
-    let n = r.take(MAX_LINE as u64 + 1).read_until(b'\n', buf)?;
+    let n = r.take(max as u64 + 1).read_until(b'\n', buf)?;
     Ok(n > 0)
 }
 
@@ -297,6 +357,7 @@ fn read_line<R: BufRead>(r: &mut R, buf: &mut Vec<u8>) -> Result<bool, std::io::
 /// `before_read` is called before each line (to set the socket's remaining read timeout).
 pub fn read_request<R: BufRead>(
     r: &mut R,
+    max_line: usize,
     mut before_read: impl FnMut() -> bool,
 ) -> Result<Request, BadRequest> {
     let mut buf = Vec::with_capacity(256);
@@ -306,10 +367,10 @@ pub fn read_request<R: BufRead>(
         }
         _ => BadRequest::Closed,
     };
-    if !read_line(r, &mut buf).map_err(io)? {
+    if !read_line(r, max_line, &mut buf).map_err(io)? {
         return Err(BadRequest::Closed);
     }
-    if buf.len() > MAX_LINE || !buf.ends_with(b"\n") {
+    if buf.len() > max_line || !buf.ends_with(b"\n") {
         return Err(BadRequest::Status(414, "request line too long"));
     }
     let line = std::str::from_utf8(&buf).map_err(|_| BadRequest::Status(400, "request line is not UTF-8"))?;
@@ -322,8 +383,12 @@ pub fn read_request<R: BufRead>(
     if !matches!(version, "HTTP/1.1" | "HTTP/1.0") || !target.starts_with('/') {
         return Err(BadRequest::Status(400, "bad request line"));
     }
-    let mut req =
-        Request { method: method.to_string(), target: target.to_string(), keep_alive: version == "HTTP/1.1" };
+    let mut req = Request {
+        method: method.to_string(),
+        target: target.to_string(),
+        keep_alive: version == "HTTP/1.1",
+        extra: Vec::new(),
+    };
     let mut content_length: Option<&'static str> = None;
     for n in 0.. {
         if n > MAX_HEADERS {
@@ -332,10 +397,10 @@ pub fn read_request<R: BufRead>(
         if !before_read() {
             return Err(BadRequest::Status(408, "request timeout"));
         }
-        if !read_line(r, &mut buf).map_err(io)? {
+        if !read_line(r, max_line, &mut buf).map_err(io)? {
             return Err(BadRequest::Closed);
         }
-        if buf.len() > MAX_LINE || !buf.ends_with(b"\n") {
+        if buf.len() > max_line || !buf.ends_with(b"\n") {
             return Err(BadRequest::Status(431, "header line too long"));
         }
         let h =
@@ -349,7 +414,12 @@ pub fn read_request<R: BufRead>(
         if k.is_empty() || k.ends_with(|c: char| c.is_whitespace()) || h.starts_with([' ', '\t']) {
             return Err(BadRequest::Status(400, "bad header line"));
         }
-        let (k, v) = (k.to_ascii_lowercase(), v.trim().to_ascii_lowercase());
+        let k = k.to_ascii_lowercase();
+        if k.starts_with("x-") {
+            req.extra.push((k, v.trim().to_string()));
+            continue;
+        }
+        let v = v.trim().to_ascii_lowercase();
         match k.as_str() {
             "transfer-encoding" => return Err(BadRequest::Status(400, "request bodies are not supported")),
             "content-length" => {
@@ -397,11 +467,34 @@ fn max_connections() -> usize {
     soft.map_or(MAX_CONNECTIONS, |n| n.saturating_sub(128).clamp(16, MAX_CONNECTIONS))
 }
 
+fn answer(engine: &Engine, req: &Request, slots: &Slots, limits: Limits) -> (u16, String) {
+    let t = Instant::now();
+    let (path, query) = req.target.split_once('?').unwrap_or((req.target.as_str(), ""));
+    let answer = if path == "/status" {
+        route(engine, path, query)
+    } else {
+        match slots.acquire(limits.queue_wait) {
+            Some(_slot) => {
+                deadline::set(Some(Instant::now() + limits.deadline));
+                let r = route(engine, path, query);
+                deadline::set(None);
+                crate::keep::check();
+                r
+            }
+            None => (503, error_body("busy, try again")),
+        }
+    };
+    let ms = t.elapsed().as_millis();
+    if ms >= limits.log_slow_ms {
+        eprintln!("slow {ms} ms: {}", log_target(&req.target));
+    }
+    answer
+}
+
 fn connection(
-    engine: &Engine,
     stream: &TcpStream,
-    slots: &Slots,
-    limits: Limits,
+    max_line: usize,
+    answer: &impl Fn(&Request) -> Answer,
     (open, max): (&AtomicUsize, usize),
 ) -> std::io::Result<()> {
     stream.set_nodelay(true)?;
@@ -415,7 +508,7 @@ fn connection(
         let idle = if open.load(Ordering::Relaxed) > max / 2 { BUSY_IDLE } else { IDLE };
         stream.set_read_timeout(Some(idle))?;
         let mut started: Option<Instant> = None;
-        let req = read_request(&mut reader, || {
+        let req = read_request(&mut reader, max_line, || {
             let start = *started.get_or_insert_with(Instant::now);
             match HEADER_DEADLINE.checked_sub(start.elapsed()) {
                 Some(left) if !left.is_zero() => stream.set_read_timeout(Some(left)).is_ok(),
@@ -426,33 +519,17 @@ fn connection(
             Ok(r) => r,
             Err(BadRequest::Closed) => return Ok(()),
             Err(BadRequest::Status(code, msg)) => {
-                let _ = writer.write_all(&response(code, &error_body(msg), false, false));
+                let _ = writer.write_all(&response(code, &error_body(msg), "", false, false));
                 return Ok(());
             }
         };
-        let t = Instant::now();
         let head = req.method == "HEAD";
-        let (path, query) = req.target.split_once('?').unwrap_or((req.target.as_str(), ""));
-        let (status, body) = if req.method != "GET" && !head {
-            (405, error_body("method not allowed"))
-        } else if path == "/status" {
-            route(engine, path, query)
+        let (status, body, more) = if req.method != "GET" && !head {
+            (405, error_body("method not allowed"), String::new())
         } else {
-            match slots.acquire(limits.queue_wait) {
-                Some(_slot) => {
-                    deadline::set(Some(Instant::now() + limits.deadline));
-                    let r = route(engine, path, query);
-                    deadline::set(None);
-                    r
-                }
-                None => (503, error_body("busy, try again")),
-            }
+            answer(&req)
         };
-        writer.write_all(&response(status, &body, req.keep_alive, head))?;
-        let ms = t.elapsed().as_millis();
-        if ms >= limits.log_slow_ms {
-            eprintln!("slow {ms} ms: {}", log_target(&req.target));
-        }
+        writer.write_all(&response(status, &body, &more, req.keep_alive, head))?;
         if !req.keep_alive {
             return Ok(());
         }
@@ -481,7 +558,7 @@ mod tests {
     }
 
     fn parse(raw: &[u8]) -> Result<Request, BadRequest> {
-        read_request(&mut std::io::Cursor::new(raw.to_vec()), || true)
+        read_request(&mut std::io::Cursor::new(raw.to_vec()), MAX_LINE, || true)
     }
 
     #[test]
@@ -522,7 +599,11 @@ mod tests {
         many.push_str("\r\n");
         assert!(matches!(parse(many.as_bytes()), Err(BadRequest::Status(431, _))));
         // a header deadline that has passed
-        let r = read_request(&mut std::io::Cursor::new(b"GET / HTTP/1.1\r\nA: b\r\n\r\n".to_vec()), || false);
+        let r = read_request(
+            &mut std::io::Cursor::new(b"GET / HTTP/1.1\r\nA: b\r\n\r\n".to_vec()),
+            MAX_LINE,
+            || false,
+        );
         assert_eq!(r, Err(BadRequest::Status(408, "request timeout")));
     }
 }

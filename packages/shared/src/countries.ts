@@ -1,5 +1,5 @@
 import { BORDER_LINES, BORDERS } from "./borders.ts";
-import type { Position } from "./index.ts";
+import type { BBox, Position } from "./index.ts";
 import { decodePolyline } from "./polyline.ts";
 
 /**
@@ -102,5 +102,46 @@ export function countryAt([x, y]: Position): string | undefined {
   return undefined;
 }
 
+/** The box around a country and its waters; undefined for one we don't know. */
+export function countryBox(code: string): BBox | undefined {
+  areas ??= decodeAreas();
+  const area = areas.find((a) => a.code === code);
+  return area && [area.west, area.south, area.east, area.north];
+}
+
 /** The countries whose borders we have. */
 export const KNOWN_COUNTRIES: ReadonlySet<string> = new Set(Object.keys(BORDERS));
+
+/** Points this close (degrees) are the same: the borders are rounded to 0.001. */
+const SAME = 1e-9;
+
+/**
+ * A country's borders as closed rings, territorial waters included: the lines above, put
+ * together at their ends. An island or an enclave is a ring of its own, so fill them even-odd.
+ */
+export function countryRings(code: string): Position[][] {
+  areas ??= decodeAreas();
+  const lines = (areas.find((a) => a.code === code)?.lines ?? []).map(({ points }) =>
+    Array.from(
+      { length: points.length / 2 },
+      (_, i): Position => [points[2 * i] as number, points[2 * i + 1] as number],
+    ),
+  );
+  const same = (a: Position | undefined, b: Position | undefined) =>
+    a !== undefined &&
+    b !== undefined &&
+    Math.abs(a[0] - b[0]) < SAME &&
+    Math.abs(a[1] - b[1]) < SAME;
+  const rings: Position[][] = [];
+  for (let ring = lines.pop(); ring; ring = lines.pop()) {
+    while (!same(ring[0], ring.at(-1))) {
+      const end = ring.at(-1);
+      const i = lines.findIndex((l) => same(l[0], end) || same(l.at(-1), end));
+      const [next] = i < 0 ? [] : lines.splice(i, 1);
+      if (!next) break;
+      ring.push(...(same(next[0], end) ? next : next.reverse()).slice(1));
+    }
+    rings.push(ring);
+  }
+  return rings;
+}

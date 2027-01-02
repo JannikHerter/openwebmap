@@ -30,6 +30,16 @@ function copyRow(from: SpeedTable, i: number, to: SpeedTable, k: number): void {
   to.closed[k] = from.closed[i] as number;
 }
 
+/**
+ * Puts a speed on an edge by the rule of `mergeSpeeds`: a closure wins, otherwise the slowest.
+ * For a source whose records can share an edge: their matches come back in any order.
+ */
+export function addSpeed(speeds: Map<number, EdgeSpeed>, id: number, speed: EdgeSpeed): void {
+  const known = speeds.get(id);
+  if (known && (known.closed || (!speed.closed && known.speedKph <= speed.speedKph))) return;
+  speeds.set(id, speed);
+}
+
 /** The columns of a snapshot's speeds, not in order yet (`sortSpeeds`, off the main thread). */
 export function packSpeeds(speeds: ReadonlyMap<number, EdgeSpeed>): SpeedTable {
   const out = table(speeds.size);
@@ -112,6 +122,11 @@ export class SourceSpeeds {
 
   clear(): void {
     this.tables.clear();
+  }
+
+  /** A successful poll may have found zero closures. That is still a snapshot. */
+  missing(): string[] {
+    return this.order.filter((id) => !this.tables.has(id));
   }
 
   merged(): SpeedTable {

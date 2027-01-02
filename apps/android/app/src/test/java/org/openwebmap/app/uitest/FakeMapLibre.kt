@@ -409,10 +409,13 @@ class ShadowNativeMapView {
 }
 
 /** Draws nothing on a plain view, and says at once that its surface is there. */
-private class NoRenderer(context: Context, onSurfaceCreated: Runnable) : MapRenderer(context, null) {
+internal class NoRenderer(context: Context, onSurfaceCreated: Runnable) : MapRenderer(context, null) {
     private val view = View(context)
     private val main = Handler(Looper.getMainLooper())
     private var mode = RenderingRefreshMode.WHEN_DIRTY
+    /** How many frames a second the app allows. */
+    var maximumFps = Int.MAX_VALUE
+        private set
 
     init {
         main.post(onSurfaceCreated)
@@ -424,6 +427,7 @@ private class NoRenderer(context: Context, onSurfaceCreated: Runnable) : MapRend
     override fun waitForEmpty() = Unit
     override fun setRenderingRefreshMode(mode: RenderingRefreshMode) { this.mode = mode }
     override fun getRenderingRefreshMode() = mode
+    override fun setMaximumFps(maximumFps: Int) { this.maximumFps = maximumFps }
 }
 
 @Implements(MapRenderer::class, isInAndroidSdk = false)

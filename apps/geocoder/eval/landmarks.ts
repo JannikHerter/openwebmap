@@ -14,6 +14,7 @@
  * - english: the English name, wide view, lang en
  * - typo: one random edit of the local name (gen.ts `typo`), wide view, lang en
  * - typo_hand: typos people make ("brandenburgr tor", "checkpoint charly"), wide view, lang en
+ * - short: what people there call it ("KaDeWe", "TUM"), in the town (3 km away, zoom 12), lang de
  *
  * Each place in landmarks.json was looked up in the index by hand (osm id), so a right answer is
  * that object or one listed in `also`, without the same-name rules of rules.ts (`exact`: a
@@ -30,6 +31,7 @@ import {
   type ItemExpect,
   mulberry32,
   normalizeName,
+  offsetPoint,
   parseArgs,
   type Query,
 } from "./common.ts";
@@ -42,6 +44,8 @@ export interface Landmark {
   en?: string;
   /** Typos people make. */
   typos?: string[];
+  /** Its abbreviation (OSM's `short_name`). */
+  short?: string;
   country: Country;
   place: ExpectedPlace;
   /** Other objects that are right too (a station's node and its building). */
@@ -98,6 +102,10 @@ export function landmarkQueries(list: Landmark[], seed: number): Query[] {
     const same = new Set([l.q, l.en].filter((n) => n !== undefined).map(asSearched));
     for (const h of l.typos ?? []) {
       if (!same.has(asSearched(h))) add(l, "typo_hand", h, "en", WIDE_VIEW);
+    }
+    if (l.short) {
+      const [lon, lat] = offsetPoint(l.place.lon, l.place.lat, 3000, i);
+      add(l, "short", l.short, "de", { lat: lat.toFixed(5), lon: lon.toFixed(5), zoom: "12" });
     }
   });
   return out;

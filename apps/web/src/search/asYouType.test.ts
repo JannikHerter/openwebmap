@@ -89,6 +89,9 @@ describe("stillMatching", () => {
     expect(stillMatching(cologne, "Köln", "Köln Hbf").map((p) => p.name)).toEqual([
       "Köln Hauptbahnhof",
     ]);
+    const hbf = { ...place("Dresden Hbf"), category: "railway=station" };
+    for (const typed of ["Dresden Hauptb", "Dresden Hb", "Dresden Hbf"])
+      expect(stillMatching([hbf], "Dresden H", typed)).toEqual([hbf]);
   });
 
   it("shows nothing of a query the typed text doesn't continue", () => {

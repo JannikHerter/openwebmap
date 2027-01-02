@@ -93,15 +93,15 @@ internal fun holds(event: TrafficEvent, heardAtMs: Long, nowMs: Long): Boolean {
     return nowMs - heardAtMs <= keep
 }
 
-private fun timeMs(iso: String): Long? = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+internal fun timeMs(iso: String): Long? = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
 
 /**
  * Where the phone's router must not go: spots on the closures nearest `from`, at most `max` of
  * them. In both directions: a report's line is drawn one way whichever side is closed (the
  * server matches its directions onto the roads, the phone has only the line).
  */
-fun phoneExclusions(closures: List<TrafficEvent>, from: LngLat, max: Int = PHONE_AVOIDED_CLOSURES): List<ExcludedSpot> =
+fun phoneExclusions(closures: List<TrafficEvent>, from: LngLat, max: Int = PHONE_AVOIDED_CLOSURES): List<List<ExcludedSpot>> =
     closures
         .sortedBy { e -> e.geometry.points.minOfOrNull { distanceM(it, from) } ?: Double.MAX_VALUE }
         .take(max)
-        .flatMap { e -> closureSpots(e.geometry).map { it.copy(heading = null, headingTolerance = null) } }
+        .map { e -> closureSpots(e.geometry).map { it.copy(heading = null, headingTolerance = null) } }

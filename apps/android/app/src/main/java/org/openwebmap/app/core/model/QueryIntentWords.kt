@@ -27,7 +27,7 @@ internal val FILTER_WORDS: Map<Filter, List<String>> = mapOf(
     ),
     Filter.OUTDOOR to listOf(
         "terrace", "terraces", "patio", "outdoor seating", "outside seating", "seating outside", "outdoor",
-        "terrasse", "terrassen", "draussen", "draussen sitzen", "aussenplatze", "aussenbereich", "im freien",
+        "terrasse", "terrassen", "draussen", "draussen sitzen", "aussenplatze", "aussenplatzen", "aussenbereich", "im freien",
         "terras", "terrasje", "buiten zitten", "en terrasse", "terrasses", "en plein air",
     ),
     Filter.WHEELCHAIR to listOf(

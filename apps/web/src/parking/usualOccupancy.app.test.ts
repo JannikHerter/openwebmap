@@ -6,7 +6,7 @@ import type {
   WeeklyOccupancy,
 } from "@openwebmap/shared";
 import { expect, test } from "vitest";
-import { change, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { change, openApp, screen, tick, waitFor, within } from "../test/app.tsx";
 
 /** A chart of the hours of a day, learnt from the operator's counts: car parks and other venues. */
 
@@ -26,12 +26,14 @@ test("a car park's card shows how full it usually is, from the operator's counts
     updated: "2026-12-20T09:38:00Z",
     source: "mobidata-bw",
   };
+  let online = true;
   const { $, $$, asked } = await openApp(
     "/?place=7.8429173,47.9989705&name=P4%20Am%20Bahnhof&cat=amenity=parking#map=17/47.999/7.843",
     {
       now: SUNDAY_1040,
       routes: {
-        "/api/places/v1/parking": { sites: [site] },
+        "/api/places/v1/parking": () =>
+          online ? { sites: [site] } : new Response("", { status: 503 }),
         // usually 40 % taken at every hour from 6 to 22: 90 % now is fuller than usual
         "/api/places/v1/parking/typical": {
           id: site.id,
@@ -50,6 +52,12 @@ test("a car park's card shows how full it usually is, from the operator's counts
   expect($(".usual-col")?.title).toMatch(/usually 40% full/);
   expect(usual.textContent).toContain("Learnt from the operator's live counts since");
   expect(usual.textContent).toContain("Fuller than usual");
+  // Keep the history, but stop comparing it with a count we couldn't refresh.
+  online = false;
+  await tick(120_000);
+  expect($(".usual-live")).toBeNull();
+  expect(usual.textContent).not.toContain("Fuller than usual");
+  expect($$(".usual-col")).toHaveLength(17);
   // another day keeps the same axis
   await change(within(usual).getByRole("combobox", { name: "Day" }), "Wednesday");
   expect($$(".usual-col")).toHaveLength(17);

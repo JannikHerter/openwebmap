@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterAll, describe, expect, it } from "vitest";
+import { COARSER_TILE } from "../coarser-tile.ts";
 import { terrainHeight } from "./height.ts";
 import { PmTiles, tileId } from "./pmtiles.ts";
 
@@ -136,6 +137,14 @@ describe("PmTiles", () => {
       await pm.close();
     });
   }
+
+  it("has none where one was left out on purpose", async () => {
+    const file = join(dir, "coarser.pmtiles");
+    writeFileSync(file, archive([[12, 2173, 1438, Buffer.from(COARSER_TILE)]]));
+    const pm = await PmTiles.open(file);
+    expect(await pm.tile(12, 2173, 1438)).toBeUndefined();
+    await pm.close();
+  });
 
   it("refuses other files", async () => {
     const file = join(dir, "not.pmtiles");

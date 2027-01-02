@@ -22,11 +22,11 @@ class RecordBlocksTest {
         return out.toByteArray()
     }
 
-    private class Records(private val blocks: List<ByteArray>, private val documents: List<ByteArray> = emptyList()) : IndexDb {
+    private class Records(private val blocks: List<ByteArray>, private val documents: List<ByteArray> = emptyList(), private val count: Int = 5000) : IndexDb {
         override fun <T> query(sql: String, args: Array<String>, row: (IndexRow) -> T): List<T> {
             val rows = when (sql) {
                 "SELECT k, v FROM meta" -> listOf(
-                    listOf("format", "2"), listOf("docs", "5000"), listOf("doc_block", "64"), listOf("word_block", "256"),
+                    listOf("format", "2"), listOf("docs", count.toString()), listOf("kv", """["amenity=drinking_water"]"""), listOf("doc_block", "64"), listOf("word_block", "256"),
                 )
                 "SELECT z FROM rec ORDER BY i" -> blocks.map { listOf(it) }
                 "SELECT z FROM doc WHERE b = ?" -> listOf(listOf(documents[args.single().toInt()]))
@@ -40,6 +40,24 @@ class RecordBlocksTest {
                 })
             }
         }
+    }
+
+    @Test
+    fun `category search skips a restricted facility before limiting the results`() {
+        val records = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN)
+        // The closer one has a name but is private. The public one has no name.
+        for (i in 0..1) {
+            records.putInt(90_000_000 + i * 100).putInt(480_000_000).putFloat(0f)
+            records.putShort(0).put(0).put(if (i == 0) 16 else 32)
+        }
+        fun zipped(bytes: ByteArray) = ByteArrayOutputStream().also { out ->
+            DeflaterOutputStream(out).use { it.write(bytes) }
+        }.toByteArray()
+        val docs = "{\"o\":\"N1\",\"n\":{\"default\":\"Private\"}}\n{\"o\":\"N2\"}\n"
+        val index = RegionIndex(Records(listOf(zipped(records.array())), listOf(zipped(docs.toByteArray())), 2))
+        val region = OfflineSearch(index)
+        val hits = region.reverse(ReverseParams(9.0, 48.0, 1.0, 1, listOf(TagFilter.parse("amenity:drinking_water")!!)))
+        assertEquals("N2", index.info(hits.single().target.doc)?.osm)
     }
 
     @Test

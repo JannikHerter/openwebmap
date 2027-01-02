@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { region } from "../src/region.ts";
+import { regionWithMargin } from "../src/region.ts";
 import { packForecast, unpackForecast } from "../src/weather/hours.ts";
 import {
   daysOf,
@@ -10,9 +10,9 @@ import {
   nearestStations,
   parseMosmix,
   skyOf,
-  unzipFirst,
   valhallaHeight,
 } from "../src/weather/mosmix.ts";
+import { unzipFirst } from "../src/zip.ts";
 
 // a real DWD file: Köln/Bonn airport, issued 2026-11-27 09 UTC (17 kB)
 const kmz = readFileSync(join(import.meta.dirname, "fixtures", "mosmix-10513.kmz"));
@@ -207,7 +207,7 @@ describe("MOSMIX", () => {
     // near stations whose files are missing: DWD's business, not MET Norway's
     expect(await service.at(6.958, 50.941, { now, credit })).toBeUndefined();
     // outside our map
-    expect(await service.at(region().west - 5, 40, { now, credit })).toBeUndefined();
+    expect(await service.at(regionWithMargin(5).west, 40, { now, credit })).toBeUndefined();
     expect(asked).toEqual([]);
 
     const f = await service.at(...sea, { now, credit });

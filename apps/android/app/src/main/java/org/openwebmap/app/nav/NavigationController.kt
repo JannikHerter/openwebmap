@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openwebmap.app.core.api.AlongPlace
+import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.FollowedTrack
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
@@ -29,11 +32,20 @@ import org.openwebmap.app.core.nav.NavigationSession
 import org.openwebmap.app.core.nav.Simulation
 import org.openwebmap.app.core.nav.StopPreview
 import org.openwebmap.app.core.nav.VoiceMode
+import org.openwebmap.app.core.outing.OutingSettings
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.location.GUIDANCE_MAX_ACCURACY_M
 import org.openwebmap.app.location.GUIDANCE_MAX_AGE_MS
 import org.openwebmap.app.location.LocationProvider
 import org.openwebmap.app.location.ageMs
+
+/** What the phone planned, independent of reroutes, passed stops and the activity's lifetime. */
+class PhonePlan(
+    val from: Place?, val via: List<Place>, val to: Place,
+    val routes: List<Route>, val selectedRoute: Int, val routesFrom: LngLat?, val routeServer: String?,
+    val linkOptions: RouteOptions?, val linkFuel: CarFuel?, val tripOnly: Boolean, val track: FollowedTrack?,
+    val tripTime: Long?, val arriveBy: Boolean, val outing: OutingSettings?,
+)
 
 /**
  * Starts and ends navigation for the phone and the car screen alike: the one session, the
@@ -49,6 +61,8 @@ class NavigationController(
     private val settings: Settings,
 ) {
     val state: StateFlow<NavState?> get() = session.state
+    var phonePlan: PhonePlan? = null
+        private set
     private var locationJob: Job? = null
 
     /** Car screens connected: they need the position while the phone shows something else. */
@@ -155,7 +169,9 @@ class NavigationController(
         options: RouteOptions,
         fastestTimeS: Double? = null,
         simulation: Simulation? = null,
+        phonePlan: PhonePlan? = null,
     ) {
+        this.phonePlan = phonePlan
         val mode = settings.prefs.value.voiceMode
         session.start(route, waypoints, options, fastestTimeS, simulation, voiceMode = mode)
         if (mode == VoiceMode.ALERTS_ONLY) voice.prepare()
@@ -192,6 +208,7 @@ class NavigationController(
     }
 
     fun stop() {
+        phonePlan = null
         // ended near the destination by car: that's where it's parked
         session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
         locationJob?.cancel()
@@ -222,6 +239,8 @@ class NavigationController(
     suspend fun previewStop(found: AlongPlace, route: Route) = session.previewStop(found, route)
 
     fun acceptStop(plan: StopPreview) = session.acceptStop(plan)
+
+    fun backToOldRoute() = session.backToOldRoute()
 
     /** Location access was just granted: fixes start flowing. */
     fun onPermissionChanged() {

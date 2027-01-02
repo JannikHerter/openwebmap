@@ -1,5 +1,5 @@
 import type { Place } from "../search/photon.ts";
-import { parsePlaces, toGeoJSON } from "./exchange.ts";
+import { toGeoJSON } from "./exchange.ts";
 
 /**
  * Moving saved places to another device without a server: the places travel compressed in
@@ -23,7 +23,13 @@ const unb64 = (text: string): Uint8Array<ArrayBuffer> => {
   );
 };
 
-/** Far more than 1000 saved places need; a crafted link can't exhaust the tab's memory. */
+/**
+ * The longest transfer link, for some 1000 places: chat apps cut longer texts, and Android
+ * can't pass much more to another app. More places go by file.
+ */
+export const MAX_TRANSFER_LENGTH = 100_000;
+
+/** In bytes, more than such a link holds: a crafted one can't exhaust the tab's memory. */
 const MAX_UNPACKED = 2_000_000;
 
 async function pipe(
@@ -74,15 +80,24 @@ export async function unpackText(value: string): Promise<string | undefined> {
   }
 }
 
+/** Undefined for more places than a link can carry (MAX_TRANSFER_LENGTH, or unpackText refuses it). */
 export async function transferLink(
   places: Place[],
   origin = window.location.origin,
-): Promise<string> {
-  return `${origin}/#${TRANSFER_PARAM}=${await packText(toGeoJSON(places))}`;
+): Promise<string | undefined> {
+  const text = toGeoJSON(places);
+  if (new TextEncoder().encode(text).length > MAX_UNPACKED) return undefined;
+  const link = `${origin}/#${TRANSFER_PARAM}=${await packText(text)}`;
+  return link.length <= MAX_TRANSFER_LENGTH ? link : undefined;
 }
 
 /** The places in a transfer value; empty for anything broken (it's user input). */
 export async function readTransfer(value: string): Promise<Place[]> {
   const text = await unpackText(value);
-  return text === undefined ? [] : parsePlaces(text);
+  if (text === undefined) return [];
+  // Only an incoming transfer needs the file importer on the start screen.
+  return import("../importer/geojson.ts").then(
+    ({ parsePlaces }) => parsePlaces(text),
+    () => [],
+  );
 }

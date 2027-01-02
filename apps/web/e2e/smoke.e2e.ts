@@ -1,3 +1,4 @@
+import type { Map as DevMap } from "maplibre-gl";
 import { REQUEST_TIMEOUT_MS } from "../src/lib/http.ts";
 import { expect, type Locator, mapIdle, retryRateLimit, test } from "./fixtures.ts";
 
@@ -14,11 +15,9 @@ test.describe("homepage without JavaScript", () => {
   });
 });
 
-test("the map downloads alongside the app and slow map code doesn't hold up search", async ({
-  page,
-  devBuild,
-  isMobile,
-}) => {
+test("the map downloads alongside the app and slow map code doesn't hold up search", {
+  tag: "@production",
+}, async ({ page, devBuild, isMobile }) => {
   test.skip(devBuild, "the production build splits the app and map into bundles");
   let releaseApp = () => {};
   const app = new Promise<void>((resolve) => {
@@ -34,7 +33,7 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   let cardRequested = false;
   let overviewRequested = false;
   page.on("request", (request) => {
-    if (/\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(request.url())) overviewRequested = true;
+    if (/\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(request.url())) overviewRequested = true;
     if (/\/assets\/de-.*\.js$/.test(request.url())) dictionaryRequested = true;
     if (/\/assets\/PlaceCard-.*\.js$/.test(request.url())) cardRequested = true;
   });
@@ -51,7 +50,8 @@ test("the map downloads alongside the app and slow map code doesn't hold up sear
   await expect.poll(() => mapRequested && dictionaryRequested).toBe(true);
   releaseApp();
   const search = page.getByRole("combobox", { name: "Orte und Adressen suchen" });
-  await search.focus();
+  // Not `focus()`: on a desktop the box has the focus already, and waits for a click or a key.
+  await search.click();
   await expect.poll(() => cardRequested).toBe(true);
   await search.fill("Amsterdam");
   await expect(page.getByRole("option").filter({ hasText: "Amsterdam" }).first()).toBeVisible();
@@ -88,14 +88,16 @@ test("the first map still draws when the browser ends its startup worker", {
       page.evaluate(() =>
         performance
           .getEntriesByType("resource")
-          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?r=[1-9]/.test(name)),
+          .some(({ name }) => /\/tiles\/basemap\.pmtiles\?[rs]=[1-9]/.test(name)),
       ),
     )
     .toBe(true);
   if (devBuild) await mapIdle(page);
 });
 
-test("a shared place looks up its details while the card downloads", async ({ page, devBuild }) => {
+test("a shared place looks up its details while the card downloads", {
+  tag: "@production",
+}, async ({ page, devBuild }) => {
   test.skip(devBuild, "the dev build loads all views up front");
   let release = () => {};
   const card = new Promise<void>((resolve) => {
@@ -137,20 +139,31 @@ test("search finds a town and outlines it on the map until its card closes", {
     // MapLibre's internals that map/hashGuard.ts patches: an update without them turns it off
     const missing = () =>
       page.evaluate(() => {
-        const hash = (window as unknown as { __owmMap: { _hash?: object } }).__owmMap._hash;
-        return ["_updateHash", "_updateHashUnthrottled", "_getCurrentHash", "_isValidHash"].filter(
-          (name) => typeof (hash as Record<string, unknown> | undefined)?.[name] !== "function",
-        );
+        const hash = window.__owmMap?._hash;
+        const methods = [
+          "_updateHash",
+          "_updateHashUnthrottled",
+          "_getCurrentHash",
+          "_isValidHash",
+        ] as const;
+        return methods.filter((name) => typeof hash?.[name] !== "function");
       });
     expect(await missing()).toEqual([]);
   }
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Gundremmingen");
+  // A contrast theme removes the background tint. The pointer can be over another option.
+  await page.emulateMedia({ forcedColors: "active" });
+  const other = page.getByRole("option", { selected: false }).first();
+  await other.hover();
+  await expect(other).toHaveCSS("outline-style", "dashed");
+  await expect(page.getByRole("option", { selected: true })).toHaveCSS("outline-style", "solid");
+  await page.emulateMedia({ forcedColors: "none" });
   await page.getByRole("option").filter({ hasText: "Gundremmingen" }).first().click();
   const card = page.getByRole("article", { name: /Gundremmingen/ });
   await expect(card).toBeVisible();
   const outline = () =>
     page.evaluate(() => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       if (!map.getLayer("owm-place-outline")) return 0;
       return map.queryRenderedFeatures({ layers: ["owm-place-outline"] }).length;
     });
@@ -195,7 +208,7 @@ test("a car route from a shared link has live traffic info, and guides along it"
   if (!devBuild) return;
   // Check the vehicle itself. Previously only the rim turned when the map rotated.
   const turn = await car.getByRole("img", { name: "Car" }).evaluate((svg) => {
-    const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+    const map = window.__owmMap as DevMap;
     const angle = () => {
       const matrix = (svg as SVGSVGElement).getScreenCTM();
       if (!matrix) throw new Error("Missing marker transform");
@@ -224,7 +237,12 @@ test("a nearby category lists places, also under a failed search", {
   await page.route("**/api/search/api?*", (route) => route.fulfill({ status: 502, body: "down" }));
   await page.goto("/#map=14/50.9375/6.9603");
   await page.getByRole("combobox", { name: "Search places and addresses" }).fill("Dom");
-  await expect(page.getByText("Search is not available right now.")).toBeVisible();
+  const error = page.getByText("Search is not available right now.");
+  await expect(error).toBeVisible();
+  // The light theme's red needs the list background even under the pointer.
+  const background = await error.evaluate((row) => getComputedStyle(row).backgroundColor);
+  await error.hover();
+  await expect(error).toHaveCSS("background-color", background);
   // must be clickable while the error is shown (no overlay on top of the chips)
   await page.getByRole("button", { name: "Restaurants" }).click({ timeout: 5_000 });
   await expect(page.locator(".category .list-item").first()).toBeVisible({ timeout: 15_000 });
@@ -238,7 +256,7 @@ test("a tap on the map opens what is drawn there: a café, an office, a house, o
   const drawn = async (layer: string) => {
     await mapIdle(page);
     return page.evaluate((layer) => {
-      const map = (window as unknown as { __owmMap: import("maplibre-gl").Map }).__owmMap;
+      const map = window.__owmMap as DevMap;
       const middle = map.project(map.getCenter());
       return map.queryRenderedFeatures({ layers: [layer] }).flatMap(({ geometry, properties }) => {
         if (geometry.type !== "Point" || !properties.name) return [];
@@ -314,7 +332,7 @@ test("mobile: the place sheet lets the map finish zooming to the search result",
     .toBe(true);
 });
 
-test("mobile: a long route and the traffic toggle stay above the bottom sheet", {
+test("mobile: a long route, the traffic toggle and the map menu stay in reach with Directions open", {
   tag: "@phone",
 }, async ({ page, devBuild }) => {
   // the map starts in Berlin: the markers are only on the screen once it has fitted the route
@@ -353,11 +371,16 @@ test("mobile: a long route and the traffic toggle stay above the bottom sheet", 
     expect(await positions()).toEqual(all);
   }
   await toggle.click({ timeout: 5_000 });
+
+  // The last action can be inside the viewport but behind Directions.
+  await page.mouse.click(width / 2, (await sheetTop()) / 2, { button: "right" });
+  await page.getByRole("button", { name: "Report a map problem here" }).tap();
+  await expect(page.getByRole("dialog", { name: "Report a problem" })).toBeVisible();
 });
 
-test("mobile: search results cover the sheet below them (settings)", { tag: "@phone" }, async ({
-  page,
-}) => {
+test("mobile: Settings reveals import errors and stays behind search results", {
+  tag: "@phone",
+}, async ({ page }) => {
   await page.route("**/api/search/api?*", (route) =>
     route.fulfill({
       json: {
@@ -373,6 +396,17 @@ test("mobile: search results cover the sheet below them (settings)", { tag: "@ph
   );
   await page.goto("/");
   await page.getByRole("button", { name: "Settings" }).click();
+  // Scroll just far enough to tap Import. The error appears below the instructions.
+  await page
+    .getByText("Import places", { exact: true })
+    .evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await page.getByLabel("Import places").setInputFiles({
+    name: "places.geojson",
+    mimeType: "application/geo+json",
+    buffer: Buffer.from('{"type":"FeatureCollection","features":['),
+  });
+  await expect(page.getByText(/Part of a file couldn’t be read/)).toBeInViewport({ ratio: 0.99 });
+
   // what showed through the list: the sheet's handle, the disabled (translucent) export buttons
   const exportButton = page.getByRole("button", { name: "Export saved places (GeoJSON)" });
   await expect(exportButton).toBeDisabled();
@@ -407,7 +441,7 @@ test("mobile: search results cover the sheet below them (settings)", { tag: "@ph
   expect(covered).toEqual([]);
 });
 
-test("at 400 % browser zoom a failing map's message and Try again stay reachable", {
+test("a failing map's Try again stays reachable at 400 % zoom and in Directions", {
   tag: "@desktop",
 }, async ({ page }) => {
   // the basemap's requests carry their byte range in the URL (src/map/pmtiles.ts)
@@ -415,11 +449,23 @@ test("at 400 % browser zoom a failing map's message and Try again stay reachable
     route.fulfill({ status: 503, body: "" }),
   );
   await page.goto("/#map=12/50.94/6.96");
-  const alert = page.getByRole("alert");
-  await expect(alert).toContainText("The map can't be loaded right now");
+  const alert = page.getByRole("alert").filter({ hasText: "The map can't be loaded right now" });
+  const retry = alert.getByRole("button", { name: "Try again" });
+  await expect(alert).toBeVisible();
   // the home panel used to cover the message and take the clicks meant for the button
   await page.setViewportSize({ width: 320, height: 203 });
   await expect(alert).toBeInViewport({ ratio: 1 });
   await page.getByRole("combobox").click({ trial: true, timeout: 5_000 });
-  await page.getByRole("button", { name: "Try again" }).click({ trial: true, timeout: 5_000 });
+  await retry.click({ trial: true, timeout: 5_000 });
+
+  // Opening Options makes the directions sheet reach past the middle of the phone.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Directions" }).click();
+  await page.locator(".options-toggle").click();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await retry.click({ trial: true, timeout: 5_000 });
+
+  // At 400% the warning wraps. Check before a click can scroll the sheet.
+  await page.setViewportSize({ width: 320, height: 203 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
 });

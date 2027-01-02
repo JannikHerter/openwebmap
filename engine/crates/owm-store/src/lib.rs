@@ -9,9 +9,11 @@
 //! The layout of a pack is in `pack.rs`.
 
 mod bytes;
+pub mod cell;
 mod crc;
 mod job;
 mod pack;
+mod patch;
 mod store;
 #[cfg(feature = "write")]
 mod write;
@@ -19,7 +21,7 @@ mod write;
 pub use bytes::{Reader, put_varint, unzigzag, zigzag};
 pub use crc::crc32;
 pub use job::{Job, Step, Traffic, drive, retry};
-pub use pack::{Codec, Kind, PAGE, Root, Section, TRAILER, Trailer};
-pub use store::{Block, Dataset, PackId, Range, Stop, Store, merge};
+pub use pack::{Codec, Kind, Link, PAGE, Root, SHEET, Section, TRAILER, Trailer};
+pub use store::{Block, Dataset, PackId, Range, Stop, Store, merge, unpack};
 #[cfg(feature = "write")]
 pub use write::{Built, PackWriter};

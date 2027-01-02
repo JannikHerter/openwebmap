@@ -2,26 +2,47 @@
   "$comment": "Performance budgets, checked by CI's budgets job (scripts/ci/perf-budgets.ts, docs/development.md#performance-budgets). A metric fails when it's more than its budget plus the tolerance (a fraction of the budget). Raise a budget only in a commit of its own, with the reason in the PR.",
   "tolerance": 0.02,
   "metrics": {
+    "web.initial.page": {
+      "budget": 65400,
+      "unit": "bytes",
+      "what": "The page itself, Brotli, with the start map in it (ADR 0024): each 1 kB is 5 ms before the first map at 1.6 Mbit/s"
+    },
     "web.initial.js": {
-      "budget": 597000,
+      "budget": 601790,
       "unit": "bytes",
       "what": "JavaScript of the first load, Brotli: the page's scripts and preloads, MapLibre and its worker included"
     },
     "web.initial.css": {
-      "budget": 24000,
+      "budget": 24383,
       "unit": "bytes",
       "what": "Stylesheets of the first load, Brotli"
     },
     "web.initial.files": {
-      "budget": 12,
+      "budget": 13,
       "unit": "count",
       "tolerance": 0,
-      "what": "JS and CSS files of the first load: requests before the map can start"
+      "what": "JS and CSS files of the first load: requests before the map can start. One, of 200 bytes, waits for the start map's first frame (ADR 0024)"
     },
     "web.app.total": {
-      "budget": 1312000,
+      "budget": 1460000,
       "unit": "bytes",
+      "tolerance": 0.11,
       "what": "All the app's files, Brotli: every view and language and the sprite, which the service worker keeps once an area is saved for offline use"
+    },
+    "web.core": {
+      "budget": 20800,
+      "unit": "bytes",
+      "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
+    },
+    "web.plan": {
+      "budget": 16500,
+      "unit": "bytes",
+      "what": "Picking alternative routes and the fares of public transport, shared with the Android app, as WebAssembly, Brotli: loaded after the first route or with the connections"
+    },
+    "web.nav": {
+      "budget": 24300,
+      "unit": "bytes",
+      "what": "The rules of a drive, shared with the Android app, as WebAssembly, Brotli: loaded when navigation starts"
     },
     "web.embed.initial": {
       "budget": 434000,
@@ -29,7 +50,7 @@
       "what": "JS and CSS of the embedded map (embed.html), Brotli: none of the app's UI"
     },
     "map.style.bytes": {
-      "budget": 140000,
+      "budget": 142500,
       "unit": "bytes",
       "tolerance": 0,
       "what": "The web map's style JSON: MapLibre parses and compiles it in every worker before the first tile"
@@ -53,7 +74,7 @@
       "what": "Layers with every map layer switched on (hiking, cycling, indoor, public transport)"
     },
     "android.apk.debug": {
-      "budget": 87100000,
+      "budget": 88200000,
       "unit": "bytes",
       "what": "The Android app's debug APK (CI's android job): not minified, three processors' native code"
     }

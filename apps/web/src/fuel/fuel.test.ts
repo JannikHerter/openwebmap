@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parsePumpPrice } from "./FuelComplaintDialog.tsx";
 import {
   assignStations,
+  formatFuelPrice,
   fuelLabel,
   maxPricesAt,
   placeFromStation,
@@ -71,6 +72,33 @@ describe("fuel", () => {
     ]);
     expect(sortByPrice(list, prices, "e10").map((p) => p.id)).toEqual(["z", "x", "y", "w"]);
     expect(sortByPrice(list, prices, "diesel").map((p) => p.id)).toEqual(["y", "x", "z", "w"]);
+  });
+
+  it("keeps distance order for unlike currencies, even when cheapest first was saved", () => {
+    const prices = new Map([
+      [esso.id, station("a", esso.lngLat, { currency: "RON", prices: { diesel: 10.19 } })],
+      [jet.id, station("b", jet.lngLat, { currency: "GBP", prices: { diesel: 1.639 } })],
+    ]);
+    expect(sortByPrice([esso, jet], prices, "diesel")).toEqual([esso, jet]);
+    expect(formatFuelPrice(1.639, "GBP")).toBe("163.9p");
+    expect(formatFuelPrice(1.455)).toBe("1.455 €");
+  });
+
+  it("rejects a matching brand across a known border", () => {
+    const uk = station("fuel:gb:a", esso.lngLat, { brand: "Esso", country: "gb" });
+    expect(assignStations([{ ...esso, country: "ie" }], [uk]).size).toBe(0);
+    expect(assignStations([{ ...esso, country: "gb" }], [uk]).size).toBe(1);
+  });
+
+  it("keeps conflicting forecourt brands separate even at the same point", () => {
+    const pump = station("fuel:is:ob_010", esso.lngLat, { brand: "ÓB", country: "is" });
+    const place = { ...esso, name: "ÓB", tags: { brand: "Olís" } };
+    expect(assignStations([place], [pump]).size).toBe(0);
+    expect(assignStations([{ ...place, tags: { brand: "OB" } }], [pump]).size).toBe(1);
+    const italian = station("fuel:it:1", esso.lngLat, { brand: "Agip Eni", country: "it" });
+    expect(assignStations([{ ...esso, name: "Eni", tags: { brand: "Eni" } }], [italian]).size).toBe(
+      1,
+    );
   });
 
   it("picks the country's caps", () => {

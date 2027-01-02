@@ -2,6 +2,8 @@
 // form of the parsed GBFS files. Names and semantics follow MOTIS' GBFS code
 // (motis/src/gbfs, motis/include/motis/gbfs/data.h); deviations are noted where they happen.
 
+import type { Credit } from "@openwebmap/shared/transit-attribution";
+
 export type FormFactor =
   | "BICYCLE"
   | "CARGO_BICYCLE"
@@ -79,16 +81,21 @@ export interface FeedStatus {
   systemName?: string;
   /** ISO time: the newest `last_updated` of the feed's files. */
   lastUpdate?: string;
+  /** ISO time of its newest station or vehicle status with something in it. */
+  liveAt?: string;
   /** Vehicles in vehicle_status / free_bike_status (0 when that file is stale). */
   vehicles: number;
   stations: number;
   zones: number;
   /**
-   * The feed's station_status or vehicle status is older than allowed (maxStatusAgeS after
-   * its ttl): its vehicles count as 0 and its stations are offered neither for pickups nor
-   * for returns.
+   * The feed's station_status or vehicle status is older than allowed (MAX_STATUS_AGE_S):
+   * its vehicles count as 0 and its stations are offered neither for pickups nor for returns.
    */
   stale?: true;
+  /** A file with its rules hasn't been read yet: nothing of it is offered. */
+  incomplete?: true;
+  /** Nobody asked for a plan near it lately: its files are looked at a few times a day only. */
+  idle?: true;
   error?: string;
 }
 
@@ -96,6 +103,26 @@ export interface FeedStatus {
 export interface FeedConfig {
   id: string;
   url: string;
+  /** Sent with every request to this feed: what its publisher asks for. */
+  headers?: Record<string, string>;
+  /** Whom to name for its data. */
+  credit?: Credit;
+  /** Where it is, a lower case ISO code. */
+  country?: string;
+  /** What the apps call it, where the feed only says its town. */
+  name?: string;
+  /** Its stations' num_docks_available is right: 0 means nothing can be returned there. */
+  docks?: true;
+  /** How often its publisher says the live files are made (s), where their ttl says something else. */
+  everyS?: number;
+  /** Bike systems with a checked system_id and individual station reports. */
+  bikes?: {
+    systemId: string;
+    name: string;
+    dublinRacks: boolean;
+    freeBikes: boolean;
+    hours?: { from: number; until: number; timeZone: string };
+  };
 }
 
 // ---- normalised GBFS data (output of ./parse.ts) ----
@@ -119,7 +146,6 @@ export interface SystemInformation {
   operator: string;
   url: string;
   purchaseUrl: string;
-  color: string;
   rentalApps: { android?: RentalApp; ios?: RentalApp };
 }
 
@@ -128,7 +154,7 @@ export interface VehicleType {
   name: string;
   formFactor: FormFactor;
   propulsionType: PropulsionType;
-  /** Undefined: the feed doesn't say (MOTIS then guesses from where the rental starts). */
+  /** Undefined: the feed doesn't say (store.ts, returnRules). */
   returnConstraint?: ReturnConstraint;
   maxRangeMeters?: number;
 }
@@ -159,6 +185,8 @@ export interface StationInformation {
 }
 
 export interface StationStatus {
+  /** ms since epoch. On systems with reliable station clocks, check this at query time too. */
+  reportedAt?: number;
   id: string;
   /** num_vehicles_available (3.x) or num_bikes_available (1.x/2.x). */
   numVehiclesAvailable: number;
@@ -166,12 +194,15 @@ export interface StationStatus {
   vehicleTypesAvailable?: Array<{ vehicleTypeId: string; count: number }>;
   /** vehicle_docks_available; undefined when the feed has none. */
   vehicleDocksAvailable?: Array<{ vehicleTypeIds: string[]; count: number }>;
+  /** num_docks_available, only of feeds where it can be believed (FeedConfig.docks). */
+  numDocksAvailable?: number;
   isInstalled: boolean;
   isRenting: boolean;
   isReturning: boolean;
 }
 
 export interface VehicleStatus {
+  reportedAt?: number;
   id: string;
   /** Undefined when the feed only gives a station_id (position = the station's). */
   lat?: number;
@@ -179,7 +210,8 @@ export interface VehicleStatus {
   /** "" when the feed doesn't give one. */
   vehicleTypeId: string;
   stationId?: string;
-  homeStationId?: string;
+  /** The feed names a station it belongs to (home_station_id). */
+  hasHome?: true;
   isReserved: boolean;
   isDisabled: boolean;
   rentalUris?: RentalUris;
@@ -225,18 +257,22 @@ export interface Discovery {
 
 /** The parsed files of one feed (the latest good version of each). */
 export interface ParsedFeed {
+  /** A change of operator or terms disables even previously loaded files. */
+  unverified?: boolean;
+  checkedStations?: boolean;
+  dublinRacks?: boolean;
   systemInformation?: SystemInformation;
   vehicleTypes?: VehicleType[];
   stationInformation?: StationInformation[];
   stationStatus?: StationStatus[];
   vehicleStatus?: VehicleStatus[];
   geofencingZones?: GeofencingZones;
+  /** The files with rules that gbfs.json lists: without one of them the others can mislead. */
+  rules?: string[];
   /** ms: newest last_updated of the files. */
   lastUpdated?: number;
   /** ms: how current station_status is (min of fetch time and its last_updated). */
   stationStatusAt?: number;
-  stationStatusTtlS?: number;
   /** ms: same for vehicle_status / free_bike_status. */
   vehicleStatusAt?: number;
-  vehicleStatusTtlS?: number;
 }

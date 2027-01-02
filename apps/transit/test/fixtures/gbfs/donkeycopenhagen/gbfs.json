@@ -1,0 +1,41 @@
+{
+  "ttl": 60,
+  "last_updated": "2026-12-25T08:22:50Z",
+  "data": {
+    "feeds": [
+      {
+        "name": "system_information",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_information.json"
+      },
+      {
+        "name": "station_information",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/station_information.json"
+      },
+      {
+        "name": "station_status",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/station_status.json"
+      },
+      {
+        "name": "system_regions",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_regions.json"
+      },
+      {
+        "name": "system_pricing_plans",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/system_pricing_plans.json"
+      },
+      {
+        "name": "vehicle_status",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/vehicle_status.json"
+      },
+      {
+        "name": "gbfs_versions",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/gbfs_versions.json"
+      },
+      {
+        "name": "vehicle_types",
+        "url": "https://stables.donkey.bike/api/public/gbfs/3.0/donkey_copenhagen/vehicle_types.json"
+      }
+    ]
+  },
+  "version": "3.0"
+}

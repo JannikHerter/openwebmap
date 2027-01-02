@@ -79,6 +79,12 @@ import java.util.Locale
  * wrong data" (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx, CategoryPanel.tsx).
  */
 
+@Composable
+private fun priceTime(station: FuelStation, kind: String, locale: Locale, source: FuelSource): String? {
+    val date = reportedAt(station, kind, locale) ?: return null
+    return if (source.snapshot) stringResource(R.string.fuelSnapshot, date) else date
+}
+
 /** `station` and `source`: an open feed's, each price with its time. */
 @Composable
 private fun PriceRows(prices: FuelPrices, locale: Locale, station: FuelStation? = null, source: FuelSource? = null) {
@@ -87,11 +93,11 @@ private fun PriceRows(prices: FuelPrices, locale: Locale, station: FuelStation? 
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(fuelLabel(kind, station, source))
-                if (station != null && source != null) reportedAt(station, kind, locale)?.let {
+                if (station != null && source != null) priceTime(station, kind, locale, source)?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            Text(formatFuelPrice(price, locale), fontWeight = FontWeight.SemiBold)
+            Text(formatFuelPrice(price, locale, station?.currency ?: "EUR"), fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -114,7 +120,7 @@ private fun Note(
 }
 
 /** "2026-12-05" → "5 Dec" / "5. Dez." (web: FuelInfo.tsx `formatDay`). */
-private fun formatDay(day: String, locale: Locale): String =
+internal fun formatDay(day: String, locale: Locale): String =
     runCatching { LocalDate.parse(day).format(DateTimeFormatter.ofPattern(if (locale.language == "de") "d. MMM" else "d MMM", locale)) }.getOrDefault(day)
 
 /**
@@ -122,11 +128,11 @@ private fun formatDay(day: String, locale: Locale): String =
  * nothing when neither is known.
  */
 @Composable
-fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: FuelMaxPrices?, nowMs: Long, locale: Locale) {
+fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: FuelMaxPrices?, nowMs: Long, locale: Locale, stale: Boolean) {
     var reporting by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("fuelInfo")) {
         if (station != null && station.prices.isNotEmpty()) {
-            Header(stringResource(R.string.fuelPrices))
+            Header(stringResource(if (stale) R.string.lastKnownPrices else R.string.fuelPrices))
             if (station.source == "example") Note(stringResource(R.string.fuelExample), MaterialTheme.colorScheme.error)
             PriceRows(station.prices, locale, station, source)
             // the station's master data, as § 7 MTSKraftV asks: prices go with their station
@@ -160,8 +166,8 @@ fun FuelInfo(vm: AppViewModel, station: FuelStation?, source: FuelSource?, max: 
 @Composable
 fun FuelPriceBadge(badge: FuelBadge, locale: Locale) {
     val label = fuelLabel(badge.kind, badge.station, badge.feed)
-    val price = formatFuelPrice(badge.price, locale)
-    val time = badge.station?.takeIf { badge.feed != null }?.let { reportedAt(it, badge.kind, locale) }
+    val price = formatFuelPrice(badge.price, locale, badge.station?.currency ?: "EUR")
+    val time = if (badge.station != null && badge.feed != null) priceTime(badge.station, badge.kind, locale, badge.feed) else null
     Text(
         if (badge.max) stringResource(R.string.fuelMaxBadge, label, price) else listOfNotNull("$label $price", time).joinToString(" · "),
         Modifier.testTag("fuelPrice"),
@@ -285,12 +291,12 @@ private fun FuelReportDialog(vm: AppViewModel, station: FuelStation, onClose: ()
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportDialogLayout(
+internal fun ReportDialogLayout(
     title: String,
     onDismissRequest: () -> Unit,
     modifier: Modifier,
     buttons: @Composable FlowRowScope.() -> Unit,
-    body: @Composable ColumnScope.() -> Unit,
+    body: @Composable ColumnScope.(short: Boolean) -> Unit,
 ) {
     BasicAlertDialog(
         onDismissRequest = onDismissRequest,
@@ -331,7 +337,7 @@ private fun ReportDialogLayout(
                         CompositionLocalProvider(
                             LocalContentColor provides AlertDialogDefaults.textContentColor,
                             LocalTextStyle provides MaterialTheme.typography.bodyMedium,
-                        ) { body() }
+                        ) { body(short) }
                         if (short) actions()
                     }
                     if (!short) actions()

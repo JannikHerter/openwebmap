@@ -1,0 +1,58 @@
+{
+  "last_updated": 1798186498,
+  "ttl": 120,
+  "version": "2.2",
+  "data": {
+    "stations": [
+      {
+        "station_id": "7151",
+        "num_bikes_available": 12,
+        "num_docks_available": 4,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186498,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "scooter",
+            "count": 2
+          },
+          {
+            "vehicle_type_id": "bbe",
+            "count": 10
+          }
+        ]
+      },
+      {
+        "station_id": "7153",
+        "num_bikes_available": 7,
+        "num_docks_available": 4,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186498,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "bbe",
+            "count": 7
+          }
+        ]
+      },
+      {
+        "station_id": "7160",
+        "num_bikes_available": 1,
+        "num_docks_available": 4,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "last_reported": 1798186498,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "bbe",
+            "count": 1
+          }
+        ]
+      }
+    ]
+  }
+}

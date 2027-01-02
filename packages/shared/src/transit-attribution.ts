@@ -36,7 +36,7 @@ export const TRANSIT_CREDITS: TransitCredits = {
 };
 
 /** The named publishers of a list; one without a usable address stays, unlinked. */
-function named(list: unknown): Credit[] {
+export function namedCredits(list: unknown): Credit[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((c: Partial<Record<keyof Credit, unknown>> | null) => {
     if (typeof c?.name !== "string" || !c.name.trim()) return [];
@@ -52,11 +52,11 @@ function named(list: unknown): Credit[] {
 /** The credits of an answer; undefined when it names no timetable's publisher. */
 export function parseTransitCredits(value: unknown): TransitCredits | undefined {
   const sent = (value ?? {}) as Partial<Record<keyof TransitCredits, unknown>>;
-  const sharing = named(sent.sharing);
+  const sharing = namedCredits(sent.sharing);
   const credits: TransitCredits = {
-    timetables: named(sent.timetables),
+    timetables: namedCredits(sent.timetables),
     // (a server from before this list relays the same feeds)
-    realtime: sent.realtime === undefined ? TRANSIT_CREDITS.realtime : named(sent.realtime),
+    realtime: sent.realtime === undefined ? TRANSIT_CREDITS.realtime : namedCredits(sent.realtime),
     sharing: sharing.length ? sharing : TRANSIT_CREDITS.sharing,
   };
   // a path on the server, not an address elsewhere

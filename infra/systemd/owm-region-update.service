@@ -12,5 +12,7 @@ WorkingDirectory=@ROOT@
 ExecStart=@ROOT@/scripts/data/region-update.sh
 # it waits for the workflow (hours), then cuts the offline regions (1-3 h)
 TimeoutStartSec=infinity
+# it stopped to let you look at the new routing graph
+SuccessExitStatus=10
 Nice=10
 IOSchedulingClass=idle

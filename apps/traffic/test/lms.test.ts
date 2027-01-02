@@ -221,19 +221,25 @@ describe("BW traffic reports (Landesmeldestelle, DATEX II v2)", () => {
   });
 });
 
-describe("Hamburg traffic reports (Polizei Hamburg, OGC API)", () => {
+describe("Hamburg traffic reports (Polizei Hamburg, WFS)", () => {
   const NOW = Date.parse("2026-12-05T08:00:00Z");
 
   it("asks for the reports in force now or within a week", () => {
-    const url = new URL(hamburgUrl(NOW, 1000));
-    expect(url.searchParams.get("filter")).toBe(
-      `"end" > '2026-12-05 08:00:00' AND "start" < '2026-12-12 08:00:00'`,
+    const url = new URL(hamburgUrl(NOW));
+    expect(url.pathname).toBe("/wfs_verkehrsinformation");
+    const q = url.searchParams;
+    expect(q.get("typeNames")).toBe("de.hh.up:meldungen_linien");
+    expect(q.get("srsName")).toBe("EPSG:4326");
+    expect(q.get("outputFormat")).toBe("application/geo+json");
+    expect(q.get("FILTER")).toContain(
+      "<fes:PropertyIsGreaterThan><fes:ValueReference>end</fes:ValueReference><fes:Literal>2026-12-05T08:00:00.000Z",
     );
-    expect(url.searchParams.get("offset")).toBe("1000");
-    expect(url.searchParams.get("filter-lang")).toBe("cql2-text");
+    expect(q.get("FILTER")).toContain(
+      "<fes:PropertyIsLessThan><fes:ValueReference>start</fes:ValueReference><fes:Literal>2026-12-12T08:00:00.000Z",
+    );
   });
 
-  it("closes a one-way report in its direction, the line turned round", () => {
+  it("keeps the WFS line in the reported driving direction", () => {
     const items = parseHamburgFeatures(hamburgFeatures(), NOW);
     const kai = find(items, "915388");
     expect(kai.event).toMatchObject({
@@ -241,15 +247,32 @@ describe("Hamburg traffic reports (Polizei Hamburg, OGC API)", () => {
       kind: "closure",
       title: "Hamburg, Am Dalmannkai in Richtung Osten",
       blocking: true,
-      endsAt: "2026-12-31T22:59:00.000Z",
+      startsAt: "2025-11-18T07:16:04.161Z",
+      endsAt: "2027-12-31T22:59:00.000Z",
     });
     expect(kai.event.penalized).toBeUndefined();
-    // entered for 13 months: closed all the same (the German authorities' long closures are
-    // real works), in the closed direction only
     expect(kai).toMatchObject({ closure: "hard", oneWay: true });
-    // "in Richtung Osten": east after turning the feed's line round
+    // "in Richtung Osten": longitude increases
     const [line] = kai.lines;
     expect(last(line)[0]).toBeGreaterThan(first(line)[0]);
+  });
+
+  it("only schedules dated lines in the seven-day window, never point reports", () => {
+    const kai = hamburgFeatures().find((f) =>
+      f.properties.id?.includes("915388"),
+    ) as HamburgFeature;
+    const future = { ...kai, properties: { ...kai.properties, start: "2026-12-06T08:00:00" } };
+    expect(parseHamburgFeatures([future], NOW)[0]).toMatchObject({
+      event: { active: false, blocking: false, routable: true },
+      lines: [],
+    });
+    for (const start of ["invalid", "2026-12-12T08:00:00"]) {
+      expect(
+        parseHamburgFeatures([{ ...kai, properties: { ...kai.properties, start } }], NOW),
+      ).toEqual([]);
+    }
+    const point = { ...kai, geometry: { type: "Point", coordinates: [9.99, 53.54] } };
+    expect(parseHamburgFeatures([point], NOW)).toEqual([]);
   });
 
   it("shows one lane closed with traffic taking turns as roadworks, not a closure", () => {
@@ -299,10 +322,10 @@ describe("Hamburg traffic reports (Polizei Hamburg, OGC API)", () => {
     const lorry = find(items, "796091");
     expect(lorry.event).toMatchObject({ kind: "hazard", cause: "vehicleObstruction" });
     expect(lorry.jamKph).toBeUndefined();
-    // over by now
-    const later = find(parseHamburgFeatures(hamburgFeatures(), NOW), "796066");
-    expect(later.event.active).toBe(false);
-    expect(later.jamKph).toBeUndefined();
+    // Both have since expired.
+    expect(
+      parseHamburgFeatures(hamburgFeatures(), NOW).some((i) => i.event.id === queue.event.id),
+    ).toBe(false);
   });
 
   it("shows roadworks without a closure", () => {

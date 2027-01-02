@@ -15,6 +15,10 @@ import org.openwebmap.app.core.model.MAX_NOTE
 import org.openwebmap.app.core.model.MAX_SAVED
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.SavedPlace
+import org.openwebmap.app.core.model.listNamed
+import org.openwebmap.app.core.model.listNames
+import org.openwebmap.app.core.model.lists
+import org.openwebmap.app.core.model.withLists
 import org.openwebmap.app.core.place.OVERTURE_ID
 import org.openwebmap.app.core.place.overtureId
 import org.openwebmap.app.core.place.overtureRef
@@ -31,7 +35,7 @@ import kotlin.math.roundToLong
  * docs/research/2026-12-shared-lists.md.
  *
  * The format is compact and versioned: `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm,
- * category, address, note, overture], …]}` with coordinates to 5 decimals (about 1 m) and empty
+ * category, address, note, overture, approximate], …]}` with coordinates to 5 decimals (about 1 m) and empty
  * strings for what a place doesn't have (trailing ones left out). `overture` is a place from
  * Overture Maps: "<source>/<id>" (overtureRef; older readers leave it out).
  */
@@ -41,7 +45,10 @@ const val LIST_PARAM = "list"
 /** A list of places someone shared. */
 data class SharedList(val name: String, val places: List<SavedPlace>)
 
-/** More than one person's saved places can hold (MAX_SAVED), for lists made elsewhere. */
+/**
+ * The most a link's list holds: a longer one would be cut by whoever opens it (also by the apps
+ * already released), so none is made of it.
+ */
 const val MAX_SHARED_PLACES = 200
 
 /** Above this a link gets cut by some apps: Telegram splits messages at 4096 characters. */
@@ -71,7 +78,7 @@ fun placeKey(p: Place): String = when {
  * The places of a list as they are shared: never home or work (that's where someone lives),
  * also not a copy of them saved under another id (`saved`: all the user's saved places),
  * notes only when the user says so (they are written as private), nothing else of what the
- * user added.
+ * user added: not their own label for a place ("Mum"), nor its other lists.
  */
 fun shareablePlaces(places: List<SavedPlace>, withNotes: Boolean, saved: List<SavedPlace> = places): List<SavedPlace> {
     // (by coordinates too: a copy of home saved as a place there)
@@ -89,6 +96,7 @@ fun encodeList(list: SharedList): String = buildJsonObject {
                 val p = s.place
                 val osm = OSM_LETTERS[p.osmType]?.let { letter -> p.osmId?.let { "$letter$it" } }.orEmpty()
                 val strings = mutableListOf(osm, p.category.orEmpty(), p.address.orEmpty(), s.note.orEmpty(), overtureRef(p).orEmpty())
+                if (p.approximate) strings.add("1")
                 while (strings.isNotEmpty() && strings.last().isEmpty()) strings.removeAt(strings.size - 1)
                 add(
                     buildJsonArray {
@@ -137,6 +145,7 @@ fun decodeList(json: String): SharedList? {
             name = placeName,
             lngLat = LngLat(lon, lat),
             address = address,
+            approximate = text(row.getOrNull(8), 2) == "1",
             category = category,
             osmType = osm?.let { OSM_TYPES[it.groupValues[1]] },
             osmId = osm?.groupValues?.get(2)?.toLongOrNull(),
@@ -165,20 +174,31 @@ private val LIST_IN_LINK = Regex("\\bhttps?://[^\\s#]*#(?:[^\\s]*&)?$LIST_PARAM=
  */
 fun sharedListIn(text: String): String? = LIST_IN_LINK.find(text)?.groupValues?.get(1)
 
-/** What "Save a copy" did: the saved places after it, how many were new, how many didn't fit. */
-data class SavedCopy(val saved: List<SavedPlace>, val added: Int, val skipped: Int)
+/**
+ * What "Save a copy" did: the saved places after it, how many were new, how many didn't fit, and
+ * the list they are on.
+ */
+data class SavedCopy(val saved: List<SavedPlace>, val added: Int, val skipped: Int, val name: String)
 
 /**
  * A shared list saved as a copy: its places go into the user's list of its name (`fallbackName`
  * for a list without one), with the sharer's notes, first (the newest). Places already saved
- * stay as they are. Only as many as fit into the saved places (MAX_SAVED): the user's own are
- * never dropped.
+ * stay as they are, and are on that list too. Only as many new ones as fit into the saved places
+ * (MAX_SAVED). `saved` itself when there is nothing to do.
  */
 fun withSavedCopy(saved: List<SavedPlace>, list: SharedList, fallbackName: String): SavedCopy {
-    val keys = saved.map { placeKey(it.place) }.toSet()
-    val fresh = list.places.filter { placeKey(it.place) !in keys }
+    val name = listNamed(listNames(saved), list.name.ifEmpty { fallbackName }) ?: fallbackName
+    val own = saved.mapTo(HashSet()) { placeKey(it.place) }
+    val shared = list.places.mapTo(HashSet()) { placeKey(it.place) }
+    val fresh = list.places.filter { placeKey(it.place) !in own }
     val room = (MAX_SAVED - saved.size).coerceAtLeast(0)
-    val name = list.name.ifEmpty { fallbackName }
     val added = fresh.take(room).map { it.copy(list = name) }
-    return SavedCopy(added + saved, added.size, fresh.size - added.size)
+    var changed = added.isNotEmpty()
+    val kept = saved.map { p ->
+        // (never home or work: they aren't in the list, a hand-made link may say otherwise)
+        if (p.label != null || placeKey(p.place) !in shared || name in p.lists) return@map p
+        changed = true
+        p.withLists(p.lists + name)
+    }
+    return SavedCopy(if (changed) added + kept else saved, added.size, fresh.size - added.size, name)
 }

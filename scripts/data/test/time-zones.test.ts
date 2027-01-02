@@ -3,8 +3,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Position } from "../../../packages/shared/src/index.ts";
 import { zoneLookup } from "../../../packages/shared/src/zone.ts";
+import { zoneAt } from "../../../packages/shared/src/zone-at.ts";
 import { ZONE_BORDERS } from "../../../packages/shared/src/zone-borders.ts";
-import { GRID_ROWS, GRID_ZONES } from "../../../packages/shared/src/zone-grid.ts";
+import {
+  GRID_ROWS,
+  GRID_SOUTH,
+  GRID_WEST,
+  GRID_ZONES,
+} from "../../../packages/shared/src/zone-grid.ts";
+import { countryTable } from "../offline-areas.ts";
 import {
   borderLines,
   encodeBorders,
@@ -117,4 +124,19 @@ describe("the time zone borders", () => {
 it("the Android app has the same borders", () => {
   const file = readFileSync(join(import.meta.dirname, "../../..", KOTLIN_DATA), "utf8");
   expect(file === kotlinData(ZONE_BORDERS, GRID_ZONES, GRID_ROWS)).toBe(true);
+});
+
+it("covers every country a build can take: outside it a place would get Berlin's clock", () => {
+  // (the generated table's box, not the script's: that one can be wider until somebody runs it)
+  const gridEast = GRID_WEST + (GRID_ROWS[0]?.length ?? 0);
+  const gridNorth = GRID_SOUTH + GRID_ROWS.length;
+  for (const { code, box, islands } of countryTable())
+    for (const [west, south, east, north] of [box, ...islands]) {
+      const inside =
+        west >= GRID_WEST && south >= GRID_SOUTH && east <= gridEast && north <= gridNorth;
+      // (Svalbard is outside, and has that clock)
+      const berlins = () =>
+        zoneAt([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]) === "Europe/Berlin";
+      expect([code, inside || berlins()]).toEqual([code, true]);
+    }
 });

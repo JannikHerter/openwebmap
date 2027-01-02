@@ -36,6 +36,13 @@ export const custom: Record<string, Array<{ d: string; faded?: boolean; filled?:
     { d: "M12 21v-5A6 6 0 0 0 18 10h4" },
     { d: "M19 7l3 3-3 3" },
   ],
+  // both mirrored, for left-hand traffic
+  "roundabout-enter-clockwise": [{ d: "M12 21v-5A6 6 0 1 1 18 10" }, { d: "M21 7l-3 3-3-3" }],
+  "roundabout-exit-clockwise": [
+    { d: "M6 10A6 6 0 1 1 12 16", faded: true },
+    { d: "M12 21v-5A6 6 0 0 1 6 10h-4" },
+    { d: "M5 7l-3 3 3 3" },
+  ],
   // merges: a lane joins the main stem
   "merge-right": [
     { d: "M5 21c0-6 10-6 10-11V3" },

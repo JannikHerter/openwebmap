@@ -1,7 +1,7 @@
 /**
  * WGS84 → the grids of the national rain products, to look up a map pixel's value: Swiss
- * LV95 (MeteoSwiss's radar composite) and Austria Lambert, EPSG:31287 (GeoSphere's nowcast).
- * Both grids have 1 km cells, so a few metres of approximation don't show. Also where DWD's
+ * LV95 (MeteoSwiss), Austria Lambert, EPSG:31287 (GeoSphere) and Radar-DPC's transverse
+ * Mercator. The grids have 1 km cells, so a few metres of approximation don't show. Also where DWD's
  * composite has its grid.
  */
 
@@ -130,4 +130,41 @@ export function beyondDwdGrid(lons: number[], lats: number[], mark: (i: number) 
       if (!(x >= -500 && x < 1_099_500 && y >= -1_199_500 && y < -500)) mark(i);
     }
   }
+}
+
+// Radar-DPC: transverse Mercator on WGS84, 42° N 12.5° E, unit scale, no false offsets.
+// Snyder, Map Projections – A Working Manual, equations 3-21, 8-9 and 8-10.
+function meridian(phi: number): number {
+  const e = WGS_E2;
+  return (
+    WGS_A *
+    ((1 - e / 4 - (3 * e ** 2) / 64 - (5 * e ** 3) / 256) * phi -
+      ((3 * e) / 8 + (3 * e ** 2) / 32 + (45 * e ** 3) / 1024) * Math.sin(2 * phi) +
+      ((15 * e ** 2) / 256 + (45 * e ** 3) / 1024) * Math.sin(4 * phi) -
+      ((35 * e ** 3) / 3072) * Math.sin(6 * phi))
+  );
+}
+
+const DPC_ORIGIN = meridian(42 * DEG);
+
+/** Radar-DPC grid coordinates, in 1 km cells from the upper left corner. */
+export function wgs84ToDpc(lon: number, lat: number): [number, number] {
+  const phi = lat * DEG;
+  const n = WGS_A / Math.sqrt(1 - WGS_E2 * Math.sin(phi) ** 2);
+  const a = (lon - 12.5) * DEG * Math.cos(phi);
+  const tan = Math.tan(phi);
+  const t = tan * tan;
+  const ep = WGS_E2 / (1 - WGS_E2);
+  const c = ep * Math.cos(phi) ** 2;
+  const x =
+    n * (a + ((1 - t + c) * a ** 3) / 6 + ((5 - 18 * t + t * t + 72 * c - 58 * ep) * a ** 5) / 120);
+  const y =
+    meridian(phi) -
+    DPC_ORIGIN +
+    n *
+      tan *
+      ((a * a) / 2 +
+        ((5 - t + 9 * c + 4 * c * c) * a ** 4) / 24 +
+        ((61 - 58 * t + t * t + 600 * c - 330 * ep) * a ** 6) / 720);
+  return [600 + x / 1000, 650 - y / 1000];
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { speechLanguage, speechLocale } from "../lib/i18n.ts";
+import { latin } from "../lib/latin.ts";
 import { useStored } from "../lib/storage.ts";
 
 export const voiceModes = [
@@ -88,7 +89,8 @@ export function speak(
   // A voice can disappear before the browser delivers voiceschanged.
   const current = availableVoices(speechLocale).find((v) => voiceId(v) === voiceId(voice));
   if (!current) return onError?.();
-  const utterance = new SpeechSynthesisUtterance(text);
+  // (a landmark or a stop may have a name in letters the voice doesn't read)
+  const utterance = new SpeechSynthesisUtterance(latin(text));
   utterance.lang = current.lang;
   utterance.voice = current;
   utterance.onerror = (event) => {

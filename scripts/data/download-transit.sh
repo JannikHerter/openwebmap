@@ -9,8 +9,8 @@
 # newer file, so running this daily is cheap (~1.1–1.3 GB for DE + NL + LU + CH: DELFI alone is
 # ~590 MB, the Swiss feed 130–350 MB: in December 2026 the new year's first file had 130 MB, the
 # old year's last 346 MB). A new file replaces the old one only if it is complete, hasn't
-# expired and its trips haven't collapsed; otherwise the old one is kept and the feed counts as
-# failed. What failed, and whether somebody should look: `transit-feeds.py report`
+# expired and its trips haven't collapsed or gone on several days (then the old one is kept for a week
+# at most); otherwise the old one is kept and the feed counts as failed. What failed, and whether somebody should look: `transit-feeds.py report`
 # (docs/data-sources/transit.md#feeds; the environment is described in transit-feeds.py).
 set -euo pipefail
 

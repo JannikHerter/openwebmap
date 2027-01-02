@@ -70,7 +70,7 @@ class RouteLabelsTest {
             phone += "${file.name} ${path.substringAfterLast('/')}$retry"
             engine.answer(file, path, body)
         },
-        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { closures },
+        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { listOf(closures) },
     )
     private val router = Router(routing, { "en" }) { "" }
 
@@ -186,9 +186,24 @@ class RouteLabelsTest {
             }
         }
         val found = router.routes(points, TravelMode.CAR, RouteOptions()).single()
+        assertTrue(found.passesClosure)
         assertEquals(listOf("B55a", "L100"), found.via)
         assertEquals(listOf("koeln.1 route", "koeln.1 route", "koeln.1 trace_attributes"), phone)
         assertTrue(http.to(trace).isEmpty())
+    }
+
+    @Test
+    fun `the phone's router doesn't send an eco car round the motorways`() = runTest {
+        http.on(route) { HttpResponse(503, "") }
+        http.on(trace) { HttpResponse(503, "") }
+        val asked = ArrayList<String>()
+        engine = RouteEngine { _, path, body -> if (path == route) directions.also { asked += body } else names }
+        router.routes(points, TravelMode.CAR, RouteOptions(eco = true))
+        fun car(body: String) = Json.parseToJsonElement(body).jsonObject.getValue("costing_options").jsonObject.getValue("auto").jsonObject
+        assertEquals("100", car(asked.single()).getValue("top_speed").jsonPrimitive.content)
+        assertEquals("0", car(asked.single()).getValue("speed_penalty_factor").jsonPrimitive.content)
+        // to the server without it: long routes need the options its lower bounds were made for
+        assertFalse("speed_penalty_factor" in http.to(route).first().json.toString())
     }
 
     @Test
@@ -200,7 +215,7 @@ class RouteLabelsTest {
         http.on("/api/traffic/v1/events/along") {
             ok(
                 """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$closed]},
-                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"blocking":true,"routable":true}}]}""",
+                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"startsAt":"2026-06-09T10:00:00Z","blocking":true,"routable":true}}]}""",
             )
         }
         val planning = Router(routing, { "en" }, TrafficApi(http)) { "" }

@@ -51,7 +51,10 @@ class OwmCarSession(private val createRenderer: (CarContext) -> CarMapRenderer =
         val renderer = createRenderer(carContext)
         // live traffic beyond the route: the speeds and reports of the car's view, as the phone's map has them
         val traffic = TrafficFeed(lifecycleScope, container.traffic, container.compute).apply { setPaused(true) }
-        val map = CarMap(renderer, container.settings, container::offlineMapHere, traffic::onView, container::offlineActive) { container.strings.language }
+        val map = CarMap(
+            renderer, container.settings, container::offlineMapHere, traffic::onView, container::offlineActive,
+            roundTripPoint = { container.strings.roundTripPoint },
+        ) { container.strings.language }
         lifecycleScope.launch {
             // The server can change on the phone even while the car shows another app.
             var lastServer = container.settings.serverUrl

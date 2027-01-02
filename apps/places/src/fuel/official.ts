@@ -75,7 +75,11 @@ export const STATEC_FLOWS = ["DF_E5301", "DF_E5302", "DF_E5305"].map(
   (flow) =>
     `https://lustat.statec.lu/rest/data/LU1,DSD_PRIX_ESSENCE@${flow},/all?lastNObservations=2`,
 );
-export const STATEC_ACCEPT = "application/vnd.sdmx.data+csv;version=2.0.0";
+export const STATEC_HEADERS = {
+  accept: "application/vnd.sdmx.data+csv;version=2.0.0",
+  // (without one Node sends "*", and LUSTAT answers that with HTTP 500 "languageTag1")
+  "accept-language": "en",
+};
 
 /** STATEC's codes → our fuel kinds. Luxembourg's "95" is E10 (MECO's own "Essence_E10"). */
 const STATEC_CODES: Record<string, FuelKind> = {

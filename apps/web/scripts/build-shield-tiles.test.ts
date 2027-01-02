@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { VectorTile } from "@mapbox/vector-tile";
 import { fromVectorTileJs, GeoJSONWrapper } from "@maplibre/vt-pbf";
+import { COARSER_TILE } from "@openwebmap/shared/coarser-tile";
 import { PbfReader as Pbf } from "pbf";
 import { tileIdToZxy, zxyToTileId } from "pmtiles";
 import { expect, it } from "vitest";
@@ -24,6 +25,20 @@ function directory(id: number, run: number, length: number) {
     b.push(n);
   }
   return gzipSync(Buffer.from(b));
+}
+
+/** A basemap of `count` tiles from `id` on that share one tile's bytes. */
+function basemap(id: number, count: number, data: Buffer) {
+  const leaf = directory(id, count, data.length);
+  const root = directory(id, 0, leaf.length);
+  const h = Buffer.alloc(127);
+  h.write("PMTiles\x03");
+  h.writeBigUInt64LE(127n, 8);
+  h.writeBigUInt64LE(BigInt(root.length), 16);
+  h.writeBigUInt64LE(BigInt(h.length + root.length), 40);
+  h.writeBigUInt64LE(BigInt(h.length + root.length + leaf.length), 56);
+  h[101] = 15;
+  return Buffer.concat([h, root, leaf, data]);
 }
 
 it("writes every shield in a long shared tile run across worker batches", () => {
@@ -46,17 +61,8 @@ it("writes every shield in a long shared tile run across worker batches", () => 
   ]);
   roads.name = "roads";
   const data = gzipSync(fromVectorTileJs({ layers: { roads } }));
-  const leaf = directory(id, count, data.length);
-  const root = directory(id, 0, leaf.length);
-  const h = Buffer.alloc(127);
-  h.write("PMTiles\x03");
-  h.writeBigUInt64LE(127n, 8);
-  h.writeBigUInt64LE(BigInt(root.length), 16);
-  h.writeBigUInt64LE(BigInt(h.length + root.length), 40);
-  h.writeBigUInt64LE(BigInt(h.length + root.length + leaf.length), 56);
-  h[101] = 15;
   try {
-    writeFileSync(file, Buffer.concat([h, root, leaf, data]));
+    writeFileSync(file, basemap(id, count, data));
     const built = spawnSync(process.execPath, [script, file, out, "--threads=2"], {
       encoding: "utf8",
       timeout: 45_000,
@@ -117,6 +123,29 @@ it("writes every shield in a long shared tile run across worker batches", () => 
       } finally {
         sample.close();
       }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+it("builds nothing for tiles that were left out of the basemap", () => {
+  const dir = mkdtempSync(join(tmpdir(), "owm-shields-"));
+  const file = join(dir, "test.pmtiles");
+  const out = join(dir, "result.mbtiles");
+  try {
+    writeFileSync(file, basemap(zxyToTileId(15, 17250, 11000), 3, gzipSync(COARSER_TILE)));
+    const built = spawnSync(process.execPath, [script, file, out, "--threads=1"], {
+      encoding: "utf8",
+      timeout: 45_000,
+    });
+    expect(built.status, built.stderr).toBe(0);
+    expect(built.stderr).toContain("3 tiles read");
+    const db = new DatabaseSync(out, { readOnly: true });
+    try {
+      expect(db.prepare("SELECT count(*) AS n FROM tiles").get()).toEqual({ n: 0 });
+    } finally {
+      db.close();
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

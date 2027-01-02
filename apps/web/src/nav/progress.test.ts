@@ -3,6 +3,7 @@ import type { Route } from "../directions/valhalla.ts";
 import { cumulative, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
+  firstSnap,
   passedStops,
   passedStopsOf,
   remainingTime,
@@ -327,8 +328,124 @@ describe("snapAhead", () => {
     // behind on the way out (a wrong way, to be rerouted to the stop), not beyond the stop
     expect(Math.abs((back?.alongM ?? 0) - 105)).toBeLessThan(1.5);
   });
+  it("keeps the stop ahead when a loop starts backwards, but accepts a return after a gap", () => {
+    const xy = (x: number, y: number): LngLat => [13 + x / 68_457, 52 + y / 111_195];
+    const home = xy(0, 0);
+    const stop = xy(300, 300);
+    const loop = [home, xy(300, 0), stop, xy(0, 300), home];
+    const cum = cumulative(loop);
+    const stops = [cum[2]];
+    const trip = [at(13), { ...at(13, "via"), lngLat: stop }, at(13)];
+    const last = firstSnap(loop, home, 50, 5, 0)?.snap.alongM;
+    const check = (p: LngLat, heading: number | undefined, expected: number, reached: number) => {
+      const along = snapAhead(loop, p, last, 50, heading, stops, cum)?.alongM;
+      expect(stopsReached(stops, trip, 0, along, p)).toBe(reached);
+      expect(along).toBeCloseTo(expected, 0);
+    };
+    check(xy(0, 40), 0, 0, 0);
+    check(xy(0, 45), 180, 0, 0); // correcting the wrong start
+    check(xy(0, 150), undefined, 0, 0);
+    // No fix at the stop. Far along the next street, or heading home on the last one.
+    check(xy(150, 300), undefined, 750, 1);
+    check(xy(0, 150), 180, 1050, 1);
+  });
+  it("does not match a car that drives away from its stop beyond it on the way back", () => {
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_640, 52 + side / 110_540];
+    // a new route: 200 m to the stop and back past where it was asked for
+    const turn = [at(0), at(200), at(-3000)];
+    const behind = (m: number, reached = 0) =>
+      snapAhead(turn, at(-m), 0, 50, 270, [200], undefined, reached);
+    expect(behind(30)?.alongM).toBeCloseTo(0, 0);
+    // further on it is off the route (and gets a new one)
+    expect(behind(80)?.alongM).toBeCloseTo(0, 0);
+    expect(behind(80)?.distanceM).toBeCloseTo(80, -1);
+    // … but once the stop is reached the way back is the car's
+    expect(behind(80, 1)?.alongM).toBeCloseTo(480, -1);
+    // turned round 150 m short of the stop, the way back being the other carriageway
+    const divided = [at(0), at(400), at(400, 15), at(0, 15)];
+    expect(snapAhead(divided, at(240, 15), 250, 50, 270, [400])?.alongM).toBeCloseTo(240, -1);
+    // a stop passed in a gap between two positions, on a road straight on
+    const on = snapAhead([at(0), at(1000)], at(300), 100, 50, 90, [200]);
+    expect(on?.alongM).toBeCloseTo(300, -1);
+  });
+  it("is not beyond a stop still ahead after a gap of kilometres, unless the car drives back", () => {
+    // 12 km out to the stop and back on the same road, the way back 3 m beside the way out
+    const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+    const road = [at(0), at(12_000), at(12_000, 3), at(0, 3)];
+    const after = (p: LngLat, heading?: number, last = 7000, reached = 0) =>
+      snapAhead(road, p, last, 50, heading, [12_000], undefined, reached, 8)?.alongM ?? 0;
+    // no position for 3 km; GPS puts the car nearer to the way back
+    expect(Math.abs(after(at(10_000, 4)) - 10_000)).toBeLessThan(5);
+    expect(Math.abs(after(at(10_000, 4), 90) - 10_000)).toBeLessThan(5);
+    // it was at the stop meanwhile
+    expect(Math.abs(after(at(10_000, -1), 270) - 14_003)).toBeLessThan(5);
+    // on the way back from the stop it goes on there, though the way out is nearer
+    expect(Math.abs(after(at(6000, -1), undefined, 14_003, 1) - 18_003)).toBeLessThan(5);
+    // turned back before the stop, past where the signal was lost: not beyond the stop
+    expect(after(at(4000, 4), 270)).toBeLessThan(12_000);
+    // the last position was at a stop before that one
+    const both = (p: LngLat, heading?: number) =>
+      snapAhead(road, p, 7000, 50, heading, [7000, 12_000], undefined, 1, 8);
+    expect(Math.abs((both(at(10_000, -1), 270)?.alongM ?? 0) - 14_003)).toBeLessThan(5);
+    // a guess without a direction along the road (a bend), but not where only one part fits
+    expect(both(at(10_000))?.unsure).toBe(true);
+    expect(both(at(10_000), 0)?.unsure).toBe(true);
+    expect(both(at(12_000))?.unsure).toBe(false);
+  });
+  it("does not go back to a street the route used before a stop it has reached", () => {
+    // 3 km east, 500 m north and back west to the stop, then on north
+    const xy = (x: number, y: number): LngLat => [13 + x / 68_457, 52 + y / 111_195];
+    const route = [xy(0, 0), xy(3000, 0), xy(3000, 500), xy(1000, 500), xy(1000, 4000)];
+    const cum = cumulative(route);
+    const [stop, last] = [cum[3] ?? 0, (cum[3] ?? 0) + 200];
+    // a wrong turn after the stop, onto the street of the way there
+    const wrong = (reached: number) =>
+      snapAhead(route, xy(700, 0), last, 50, 90, [stop], cum, reached);
+    // off the route, for a new one to what is still ahead
+    expect(wrong(1)?.distanceM).toBeGreaterThan(50);
+    expect(wrong(1)?.alongM).toBeGreaterThan(stop - 100);
+    // (without a stop in between it is a way back like any other)
+    expect(wrong(0)?.alongM).toBeCloseTo(700, 0);
+    // nor little by little: turned round after it, and back the way it came
+    let snap = snapAhead(route, xy(1000, 520), stop, 50, 0, [stop], cum, 1);
+    for (let x = 1020; x <= 1200; x += 20)
+      snap = snapAhead(route, xy(x, 500), snap?.alongM, 50, 90, [stop], cum, 1);
+    expect(snap?.distanceM).toBeCloseTo(200, 0);
+    // (at the stop, but on the way on from it: what comes next isn't the stop)
+    expect(snap?.index).toBe(3);
+  });
   it("searches the whole route when nothing near the last spot fits", () => {
     expect(snapAhead(outAndBack, [13.005, 52], 2700, 50)?.index).toBe(0);
+  });
+});
+
+describe("firstSnap", () => {
+  // 3 km out and back on one road, to a door 10 m short of the start
+  const at = (m: number, side = 0): LngLat => [13 + m / 68_460, 52 + side / 111_195];
+  const road = [at(0), at(3000), at(-10)];
+  const along = (p: LngLat, accuracyM?: number, headingDeg?: number) => {
+    const first = firstSnap(road, p, 50, accuracyM, headingDeg);
+    return [Math.round((first?.snap.alongM ?? Number.NaN) / 10) * 10, first?.unsure];
+  };
+  it("is at the start, though the way back is nearer", () => {
+    expect(along(at(-6))).toEqual([0, false]);
+    // … also when the car pulls away the other way
+    expect(along(at(-6), 8, 270)).toEqual([0, false]);
+  });
+  it("goes by the direction further along, and is unsure without one", () => {
+    expect(along(at(1000, 5))).toEqual([1000, true]);
+    expect(along(at(1000, 5), 5, 90)).toEqual([1000, false]);
+    expect(along(at(1000, 5), 5, 270)).toEqual([5000, false]);
+    // still pulling out of a car park beside the road
+    expect(along(at(1000, 5), 5, 0)).toEqual([1000, true]);
+  });
+  it("is the nearest spot where only one part of the route fits, and off the route", () => {
+    const loop = [at(0), at(3000), at(3000, 40), at(0, 40)];
+    expect(firstSnap(loop, at(1000, 35), 50, 8)).toMatchObject({ snap: { index: 2 } });
+    expect(firstSnap(loop, at(1000, 900), 50, 2000)).toMatchObject({
+      snap: { index: 2 },
+      unsure: false,
+    });
   });
 });
 
@@ -358,7 +475,7 @@ describe("traveledLine", () => {
   it("runs from the start of the route to the position on it", () => {
     const snap = snapAhead(shape, [13.025, 52.001], undefined, 50);
     expect(snap?.index).toBe(2);
-    expect(traveledLine(shape, snap as NonNullable<typeof snap>).end).toEqual([
+    expect(traveledLine(shape, snap as NonNullable<typeof snap>).end[0]).toEqual([
       [13, 52],
       [13.01, 52],
       [13.02, 52],
@@ -367,7 +484,7 @@ describe("traveledLine", () => {
   });
 
   it("is only the start point at the start", () => {
-    expect(traveledLine(shape, { index: 0, point: [13, 52] }).end).toEqual([
+    expect(traveledLine(shape, { index: 0, point: [13, 52] }).end[0]).toEqual([
       [13, 52],
       [13, 52],
     ]);
@@ -376,18 +493,63 @@ describe("traveledLine", () => {
   const long = Array.from({ length: 6000 }, (_, i): LngLat => [13 + i / 10000, 52]);
   const fix = (index: number) => ({ index, point: [13 + (index + 0.5) / 10000, 52] as LngLat });
 
+  it("leaves the return visible even where the way out is in the long prefix", () => {
+    const out = long.slice(0, 501);
+    const route = [...out, ...out.slice(0, -1).reverse()];
+    const there = traveledLine(route, fix(450));
+    expect(there.prefix).toEqual([]);
+    expect(there.end).toEqual([]);
+    const point = fix(449).point;
+    const back = traveledLine(route, { index: 550, point }, there);
+    expect(back.cuts).toBe(there.cuts);
+    expect(back.prefix).toBe(there.prefix);
+    expect(back.end).toEqual([[...route.slice(500, 551), point]]);
+  });
+
+  it("leaves separate grey stretches when the return ends part way along a segment", () => {
+    const a: LngLat = [13, 52];
+    const home: LngLat = [13.0002, 52];
+    const b: LngLat = [13.001, 52];
+    const point = fix(5).point;
+    expect(traveledLine([a, b, home], { index: 1, point }).end).toEqual([
+      [a, home],
+      [b, point],
+    ]);
+  });
+
+  it("follows a shared segment through stops that divide just one pass", () => {
+    const route = [0, 1, 2, 3, 6, 3, 0].map((i) => long[i] as LngLat);
+    const point = fix(5).point;
+    expect(traveledLine(route, { index: 4, point }).end).toEqual([[long[6], point]]);
+    expect(traveledLine(route.reverse(), { index: 1, point }).end).toEqual([]);
+  });
+
+  it("a loop can pass its start between two vertices on the way home", () => {
+    const loop: LngLat[] = [fix(6).point, [13, 52], [13, 52.01], [13.001, 52], fix(3).point];
+    const line = traveledLine(loop, { index: 3, point: fix(8).point });
+    expect(line.end[0]?.[0]).toEqual(loop[4]);
+    // Pass home once more before ending there. The second pass is the last one past home.
+    const lap = loop.slice(1, 4);
+    const twice = [fix(6).point, ...lap, ...lap, fix(6).point];
+    expect(traveledLine(twice, { index: 3, point: fix(2).point }).end).toEqual([
+      [twice[0], fix(2).point],
+    ]);
+  });
+
   it("only replaces the long prefix occasionally, with one shared vertex and no missing segments", () => {
     let line: TraveledLine | undefined;
     let submitted = 0;
     for (let i = 5500; i < 5800; i++) {
       const snap = fix(i);
       const next = traveledLine(long, snap, line);
-      if (next.prefix !== line?.prefix) submitted += next.prefix?.length ?? 0;
-      submitted += next.end.length;
+      const prefix = next.prefix?.[0] ?? [];
+      const end = next.end[0] ?? [];
+      if (next.prefix !== line?.prefix) submitted += prefix.length;
+      submitted += end.length;
       line = next;
-      expect(line.prefix?.at(-1)).toBe(line.end[0]);
-      expect(line.end.at(-1)).toBe(snap.point);
-      expect((line.prefix?.length ?? 1) + line.end.length - 1).toBe(i + 2);
+      expect(prefix.at(-1)).toBe(end[0]);
+      expect(end.at(-1)).toBe(snap.point);
+      expect(prefix.length + end.length - 1).toBe(i + 2);
     }
     expect(submitted).toBeLessThan(100_000);
   });
@@ -400,7 +562,7 @@ describe("traveledLine", () => {
     expect(back.prefix).toBe(after.prefix);
     for (const i of [627, 499, 10]) {
       const { prefix, end } = traveledLine(long, fix(i), back);
-      expect([...(prefix?.slice(0, -1) ?? []), ...end]).toEqual([
+      expect([...(prefix?.[0]?.slice(0, -1) ?? []), ...end.flat()]).toEqual([
         ...long.slice(0, i + 1),
         fix(i).point,
       ]);

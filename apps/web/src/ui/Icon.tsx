@@ -39,6 +39,8 @@ import {
   CreditCard,
   DoorOpen,
   Download,
+  Eye,
+  EyeOff,
   Flag,
   Footprints,
   Fuel,
@@ -46,7 +48,6 @@ import {
   Globe,
   Grid3x3,
   GripVertical,
-  History,
   Hospital,
   House,
   Info,
@@ -77,6 +78,7 @@ import {
   RotateCw,
   Route,
   Satellite,
+  Scooter,
   ScrollText,
   Search,
   Settings,
@@ -88,18 +90,20 @@ import {
   SquareParking,
   Star,
   Sun,
+  Thermometer,
   Timer,
   Toilet,
-  TrafficCone,
   TrainFront,
   TrainFrontTunnel,
   TramFront,
+  Trash2,
   TriangleAlert,
   Utensils,
   Volume2,
   VolumeX,
   Wifi,
   Wind,
+  WindArrowDown,
   X,
 } from "lucide-react";
 import { custom } from "./customIcons.ts";
@@ -112,11 +116,9 @@ import { custom } from "./customIcons.ts";
 const icons: Record<string, LucideIcon> = {
   hiking: Footprints,
   indoor: DoorOpen,
-  history: History,
   alert: BellRing,
   eco: Gauge,
-  "traffic-light": TrafficCone,
-  scooter: Bike,
+  scooter: Scooter,
   search: Search,
   settings: Settings,
   close: X,
@@ -137,6 +139,8 @@ const icons: Record<string, LucideIcon> = {
   plus: Plus,
   minus: Minus,
   locate: LocateFixed,
+  eye: Eye,
+  eyeOff: EyeOff,
   layers: Layers,
   map: MapIcon,
   satellite: Satellite,
@@ -172,6 +176,7 @@ const icons: Record<string, LucideIcon> = {
   bed: BedDouble,
   hospital: Hospital,
   edit: Pencil,
+  trash: Trash2,
   warning: TriangleAlert,
   info: Info,
   navigation: Navigation,
@@ -206,11 +211,14 @@ const icons: Record<string, LucideIcon> = {
   pause: Pause,
   rain: CloudRain,
   air: Wind,
+  wind: WindArrowDown,
+  thermometer: Thermometer,
   card: CreditCard,
   mail: Mail,
   wikipedia: BookOpenText,
   menu: ScrollText,
   camera: Camera,
+  "speed-sign": Gauge,
   landmark: Landmark,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
@@ -222,17 +230,8 @@ const icons: Record<string, LucideIcon> = {
   embed: CodeXml,
 };
 
-function CustomIcon({
-  paths,
-  size,
-  title,
-}: {
-  paths: (typeof custom)[string];
-  size: number;
-  title?: string;
-}) {
+function CustomIcon({ paths, size }: { paths: (typeof custom)[string]; size: number }) {
   return (
-    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative (aria-hidden) unless a title is given, then labelled via aria-label
     <svg
       className="icon"
       width={size}
@@ -243,8 +242,7 @@ function CustomIcon({
       strokeWidth={1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden={title ? undefined : true}
-      {...(title ? { "aria-label": title, role: "img" } : {})}
+      aria-hidden={true}
     >
       {paths.map((p) => (
         <path
@@ -258,8 +256,6 @@ function CustomIcon({
   );
 }
 
-export type IconName = keyof typeof icons | keyof typeof custom;
-
 /** All icon names (for the dev icon sheet). */
 export const ICON_NAMES: string[] = [...Object.keys(icons), ...Object.keys(custom)];
 
@@ -272,17 +268,15 @@ const FLIP_IN_RTL = new Set(["back", "chevron-left", "chevron-right"]);
 export function Icon({
   name,
   size = 20,
-  title,
   filled = false,
 }: {
   name: string;
   size?: number;
-  title?: string;
   /** Fill the outline (e.g. a star for "saved"). Lucide icons only. */
   filled?: boolean;
 }) {
   const drawn = custom[name];
-  if (drawn) return <CustomIcon paths={drawn} size={size} {...(title ? { title } : {})} />;
+  if (drawn) return <CustomIcon paths={drawn} size={size} />;
   const Component = icons[name] ?? MapPin;
   return (
     <Component
@@ -290,8 +284,7 @@ export function Icon({
       size={size}
       strokeWidth={1.75}
       {...(filled ? { fill: "currentColor" } : {})}
-      aria-hidden={title ? undefined : true}
-      {...(title ? { "aria-label": title, role: "img" } : {})}
+      aria-hidden={true}
     />
   );
 }

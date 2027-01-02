@@ -427,8 +427,11 @@ fi
 exec 8>&-
 
 # --- run ---------------------------------------------------------------------------------
+# the logic shared with the web app (Rust), which core/engine/ loads
+engine="${build_dir:-$android/$out}/engine"
+"$android/../../engine/build.sh" host "$engine"
 cd app
-bench_jvm=(-Xms512m -Xmx512m)
+bench_jvm=(-Xms512m -Xmx512m -Djava.library.path="$engine")
 if [[ -n $build_dir ]]; then
   # a copy: the store drops classes nobody uses
   cp "$state/classes.jar" "$build_dir/bench.jar"
@@ -449,4 +452,4 @@ fi
 # assertions on, as in Gradle's test task: they also turn on kotlinx.coroutines' debug mode,
 # which rethrows a copy of an exception that crosses withContext. C1 only, as for the compiler:
 # the tests are done before C2's code pays off (all of them: 7 instead of 17 s of CPU time).
-exec java -ea -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -cp "$state/classes.jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"
+exec java -ea -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -Djava.library.path="$engine" -cp "$state/classes.jar:src/test/resources:$libs_cp" org.junit.runner.JUnitCore "${classes[@]}"

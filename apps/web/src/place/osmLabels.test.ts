@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Place } from "../search/photon.ts";
-import { menuUrl, placeAttributes, reservationUrl, servesFood, webUrl } from "./osmLabels.ts";
+import { menuUrl, placeAttributes, reservationUrl, servesFood, webUrl } from "./attributes.ts";
 
 const keys = (tags: Record<string, string>) => placeAttributes(tags).map((a) => a.key);
 

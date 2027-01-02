@@ -52,6 +52,8 @@ class AboutTest {
         savePages(language, scroll)
         compose.onNodeWithText(title).assertExists()
         compose.onNodeWithText("©swisstopo").assertExists()
+        // the notice the elevation model's licence asks for
+        compose.onNodeWithText("produced using Copernicus WorldDEM-30 ©", substring = true).assertExists()
         val by = "https://creativecommons.org/licenses/by/4.0/"
         val dlBy = "https://www.govdata.de/dl-de/by-2-0"
         val dlZero = "https://www.govdata.de/dl-de/zero-2-0"

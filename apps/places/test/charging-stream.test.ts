@@ -9,7 +9,6 @@ import {
   csvRows,
   DotNlParser,
   type FeedLocation,
-  forEachJsonArrayItem,
   JsonArrayItems,
   type OnLocation,
   type PieceParser,
@@ -39,7 +38,9 @@ const bnetza = (onLocation: OnLocation) => new BnetzaParser(onLocation);
 /** All items of `key`, parsed; the same for the text in one piece and cut into small ones. */
 function items(json: string, key: string): unknown[] {
   const out: unknown[] = [];
-  forEachJsonArrayItem(Buffer.from(json), key, (t) => out.push(JSON.parse(t)));
+  const whole = new JsonArrayItems(key, (t) => out.push(JSON.parse(t)));
+  whole.push(Buffer.from(json));
+  whole.end();
   for (const size of [1, 2, 3, 7, 50]) {
     const cut: unknown[] = [];
     const reader = new JsonArrayItems(key, (t) => cut.push(JSON.parse(t)));

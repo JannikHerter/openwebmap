@@ -4,10 +4,19 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { IMAGERY_YEARS, useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
-import { IMAGERY_FROM } from "../map/style.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import {
+  GROUND_FROM,
+  GROUND_LAYER,
+  IMAGERY_FROM,
+  IMAGERY_SOURCES,
+  imageryPublishers,
+} from "../map/style.ts";
+import { hasSignChecks } from "../signs/available.ts";
+import { useSky } from "../sky/table.ts";
+import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
+import { observeImageryCredit } from "./layout.ts";
 
 /**
  * Layer picker: base map (map / aerial photos) and overlays. Opened from the "Map layers"
@@ -23,8 +32,9 @@ export function LayersPanel({
   onToggle3d: () => void;
 }) {
   const [layers, setLayers] = useMapLayers();
-  const { trafficVisible } = useAppState();
-  const dispatch = useDispatch();
+  const traffic = useTraffic();
+  // only a server with the tiles offers it
+  const sky = typeof useSky(true) === "object";
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -64,6 +74,17 @@ export function LayersPanel({
     };
   }, []);
 
+  const [signs, setSigns] = useState(layers.speedSigns);
+  useEffect(() => {
+    let open = true;
+    void hasSignChecks().then((has) => {
+      if (open && has) setSigns(true);
+    });
+    return () => {
+      open = false;
+    };
+  }, []);
+
   const satellite = layers.base === "satellite";
   const toggles = [
     {
@@ -87,6 +108,32 @@ export function LayersPanel({
       on: layers.air,
       toggle: () => setLayers({ air: !layers.air }),
     },
+    ...(sky || layers.sky
+      ? [
+          {
+            id: "sky",
+            icon: "sun" as const,
+            label: t("layerSky"),
+            on: layers.sky,
+            toggle: () => setLayers({ sky: !layers.sky }),
+          },
+        ]
+      : []),
+    {
+      id: "warnings",
+      icon: "warning",
+      label: t("wxWarnings"),
+      on: layers.warnings,
+      toggle: () => setLayers({ warnings: !layers.warnings }),
+    },
+    // (one at a time: each colours the whole map)
+    ...(["temperature", "wind"] as const).map((field) => ({
+      id: field,
+      icon: field === "wind" ? ("wind" as const) : ("thermometer" as const),
+      label: t(field === "wind" ? "layerWind" : "layerTemperature"),
+      on: layers[field],
+      toggle: () => setLayers({ temperature: false, wind: false, [field]: !layers[field] }),
+    })),
     {
       id: "contours",
       icon: "contours",
@@ -98,8 +145,8 @@ export function LayersPanel({
       id: "traffic",
       icon: "traffic",
       label: t("layerTraffic"),
-      on: trafficVisible,
-      toggle: () => dispatch({ type: "setTrafficVisible", visible: !trafficVisible }),
+      on: traffic.on,
+      toggle: () => traffic.show(!traffic.on),
     },
     { id: "3d", icon: "cube", label: t("layer3d"), on: tilted, toggle: onToggle3d },
     {
@@ -144,6 +191,17 @@ export function LayersPanel({
       on: layers.globe,
       toggle: () => setLayers({ globe: !layers.globe }),
     },
+    ...(signs
+      ? [
+          {
+            id: "speed-signs",
+            icon: "speed-sign",
+            label: t("layerSpeedSigns"),
+            on: layers.speedSigns,
+            toggle: () => setLayers({ speedSigns: !layers.speedSigns }),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -177,7 +235,7 @@ export function LayersPanel({
           </button>
         ))}
       </div>
-      {satellite ? <p className="layers-note">{t("imageryNote")}</p> : null}
+      {satellite ? <p className="layers-note">{t("imageryZoomLevels")}</p> : null}
       {satellite ? (
         <label className="select-row layers-year">
           {t("imageryYear")}
@@ -225,16 +283,30 @@ const CREDIT_RETRIES = 5;
 export function ImageryCredit() {
   const map = useMap();
   const [layers] = useMapLayers();
-  // a note ("zoom in", "none here"), or the attribution lines of the publishers in view
-  const [text, setText] = useState<string | string[]>();
+  // a note ("zoom in", "none here"), or the attribution lines of the publishers in view; null: the
+  // service doesn't say whose photos they are
+  const [text, setText] = useState<string | string[] | null>();
   const satellite = layers.base === "satellite";
   const globe = layers.globe;
+  const [ground, setGround] = useState(false);
+  useEffect(() => {
+    if (!map) return;
+    const active = () => setGround(map.getZoom() >= GROUND_FROM && !!map.getLayer(GROUND_LAYER));
+    active();
+    map.on("styledata", active);
+    map.on("zoomend", active);
+    return () => {
+      map.off("styledata", active);
+      map.off("zoomend", active);
+    };
+  }, [map]);
   // Also while someone's live location is watched (ADR 0009): the aerial tiles of the view come
   // from the places service as well, at a finer grid than this rounded box, so asking for their
   // publishers tells it nothing new, and the licences want them named.
 
   useEffect(() => {
-    if (!map || !satellite) return;
+    if (!map || (!satellite && !ground)) return;
+    setText(undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
     // failed requests in a row for this view (a dropped connection, a busy service)
@@ -249,29 +321,24 @@ export function ImageryCredit() {
           setText(t("imageryZoomIn"));
           return;
         }
-        const b = map.getBounds();
-        const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()]
-          .map((v) => v.toFixed(2))
-          .join(",");
         controller = new AbortController();
         try {
           // pitched or on the globe, the map mixes tile zooms (places' sourcesInView); MapLibre's
           // globe is flat from zoom 12 on
           const tilted = map.getPitch() > 0 || (globe && zoom < 12);
-          const res = await fetch(
-            `/api/places/v1/imagery/sources?bbox=${bbox}&zoom=${Math.floor(zoom)}${tilted ? "&tilted=1" : ""}`,
-            { signal: withTimeout(controller.signal) },
-          );
+          const res = await fetch(imageryPublishers(map, !satellite, tilted), {
+            signal: withTimeout(controller.signal),
+          });
           if (!res.ok) throw new Error(String(res.status));
           const body = (await res.json()) as ImagerySourcesResponse;
           if (zoom < body.minZoom) setText(t("imageryZoomIn"));
           // not every state publishes its aerial photos openly (docs/data-sources/imagery.md)
-          else if (!body.sources.length) setText(t("imageryNoneHere"));
+          else if (!body.sources.length) setText(satellite ? t("imageryNoneHere") : undefined);
           else setText(body.sources.map((s) => s.attribution));
           failures = 0;
         } catch (err) {
           if ((err as Error).name === "AbortError") return;
-          setText(undefined);
+          setText(null);
           // the publishers' licences ask for the credit: don't wait for the next move to try
           // again (2, 4, … 32 s)
           if (failures < CREDIT_RETRIES) update(2_000 * 2 ** failures++);
@@ -289,13 +356,24 @@ export function ImageryCredit() {
       controller?.abort();
       map.off("moveend", moved);
     };
-  }, [map, satellite, globe]);
+  }, [map, satellite, globe, ground]);
 
-  if (!satellite || !text) return null;
-  if (typeof text === "string") return <div className="imagery-credit">{text}</div>;
+  if ((!satellite && !ground) || text === undefined) return null;
+  return (
+    <div className="imagery-credit" ref={observeImageryCredit}>
+      {imageryNote(text)}
+    </div>
+  );
+}
+
+function imageryNote(text: string | string[] | null) {
+  // a general line until a request works. No live region: it comes and goes with the connection
+  if (text === null)
+    return <LicensedText text={t("imageryCreditUnknown")} href={IMAGERY_SOURCES} />;
+  if (typeof text === "string") return text;
   // the licence names in the publishers' lines link to the licences (CC BY, dl-de ask for it)
   return (
-    <div className="imagery-credit">
+    <>
       {t("imageryCredit")}:{" "}
       {text.map((attribution, i) => (
         <Fragment key={attribution}>
@@ -303,6 +381,6 @@ export function ImageryCredit() {
           <LicensedText text={attribution} />
         </Fragment>
       ))}
-    </div>
+    </>
   );
 }

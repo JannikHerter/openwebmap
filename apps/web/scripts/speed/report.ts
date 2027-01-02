@@ -59,24 +59,38 @@ function where(scenario: string, rows: Row[], rounds: [Round[], Round[]]): strin
   return lines;
 }
 
-export function report(rows: Row[], rounds: [Round[], Round[]]): string {
+export function report(rows: Row[], rounds: [Round[], Round[]], sameBuild: boolean) {
   const lines: string[] = [];
   const deciding = rows.filter((r) => r.decides);
-  for (const verdict of ["slower", "faster", "unclear"] as const) {
-    const list = deciding.filter((r) => r.verdict === verdict);
+  const slower = deciding.filter((r) => r.verdict === "slower");
+  const faster = deciding.filter((r) => r.verdict === "faster");
+  const unclear = deciding.filter((r) => r.verdict === "unclear");
+  const show = (what: string, list: Row[]) => {
     if (list.length)
-      lines.push(
-        `B is ${verdict === "unclear" ? "neither clearly the same nor different" : verdict} in: ${list.map((r) => `${r.scenario} ${r.metric} ${change(r)}`).join("; ")}`,
-      );
+      lines.push(`${what} ${list.map((r) => `${r.scenario} ${r.metric} ${change(r)}`).join("; ")}`);
+  };
+  let exitCode = unclear.length ? 2 : 0;
+  if (sameBuild) {
+    // Keep the usual thresholds and signed changes. Either direction means the check failed.
+    show("A/A check failed. Measurements of the same build disagree on", [...slower, ...faster]);
+    show(lines.length ? "Inconclusive for" : "A/A check inconclusive for", unclear);
+    if (!lines.length) lines.push("A/A check passed. The same build measured consistently.");
+    if (slower.length || faster.length) exitCode = 2;
+  } else {
+    show("B is slower in:", slower);
+    show("B is faster in:", faster);
+    show("B is neither clearly the same nor different in:", unclear);
+    if (!lines.length) lines.push("B is as fast as A.");
+    if (slower.length) exitCode = 1;
   }
-  if (!lines.length) lines.push("B is as fast as A.");
+  const marks = sameBuild ? { ...MARK, slower: "unstable", faster: "unstable" } : MARK;
   const cells = deciding.map((r) => [
     r.scenario,
     r.metric + (r.unit === "ms" ? "" : ` (${r.unit})`),
     number(r.a),
     number(r.b),
     change(r),
-    MARK[r.verdict],
+    marks[r.verdict],
   ]);
   const table = [["scenario", "metric", "A", "B", "change", ""], ...cells];
   const widths =
@@ -96,5 +110,5 @@ export function report(rows: Row[], rounds: [Round[], Round[]]): string {
     const details = changed ? where(scenario, rows, rounds) : [];
     if (details.length) lines.push("", `${scenario}:`, ...details.map((line) => `  ${line}`));
   }
-  return lines.join("\n");
+  return { text: lines.join("\n"), exitCode };
 }

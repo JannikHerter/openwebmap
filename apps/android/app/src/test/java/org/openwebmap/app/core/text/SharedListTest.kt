@@ -32,7 +32,7 @@ class SharedListTest {
 
     @Test
     fun `round-trips through the link`() {
-        val link = sharedListLink(SharedList("Köln", shareablePlaces(listOf(dom, pin), true)), "https://owm.test")
+        val link = sharedListLink(SharedList("Köln", shareablePlaces(listOf(dom, pin.copy(place = pin.place.copy(approximate = true))), true)), "https://owm.test")
         assertTrue(link.startsWith("https://owm.test/#list="))
         val back = readSharedList(value(link))!!
         assertEquals("Köln", back.name)
@@ -50,7 +50,7 @@ class SharedListTest {
                     ),
                     note = "Climb the tower\nbefore 10",
                 ),
-                SavedPlace(Place(id = "pin:6.900000,50.900000", name = "Meeting point <3", lngLat = LngLat(6.9, 50.9))),
+                SavedPlace(Place(id = "pin:6.900000,50.900000", name = "Meeting point <3", lngLat = LngLat(6.9, 50.9), approximate = true)),
             ),
             back.places,
         )
@@ -154,7 +154,8 @@ class SharedListTest {
         val copy = withSavedCopy(saved, shared, "Shared list")
         assertEquals(1, copy.added)
         assertEquals(0, copy.skipped)
-        assertEquals(listOf(pin.copy(list = "Köln"), saved[0]), copy.saved)
+        // (saved already: only on that list too)
+        assertEquals(listOf(pin.copy(list = "Köln"), saved[0].copy(moreLists = listOf("Köln"))), copy.saved)
         assertEquals("Shared list", withSavedCopy(emptyList(), SharedList("", listOf(pin)), "Shared list").saved[0].list)
     }
 

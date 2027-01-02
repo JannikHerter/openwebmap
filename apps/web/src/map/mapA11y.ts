@@ -10,7 +10,7 @@ export const MAX_ITEMS = 9;
 /** Closer than this they're drawn on top of each other: one click target. */
 const OVERLAP_PX = 8;
 
-export type MapItemKind = "event" | "poi" | "place";
+export type MapItemKind = "event" | "saved" | "poi" | "place";
 
 /** Something drawn on the map that a click would open. */
 export interface MapItem {
@@ -136,4 +136,8 @@ export function describeView(view: {
  * Set when a card or popup was opened from the map by keyboard: when it closes, focus goes back
  * to the map (not to the search box), so the user continues where they were.
  */
-export const focusReturn = { toMap: false };
+export const focusReturn = {
+  toMap: false,
+  /** Only Escape in the search field reached with / returns to this canvas. */
+  search: null as { field: HTMLInputElement; canvas: HTMLCanvasElement } | null,
+};

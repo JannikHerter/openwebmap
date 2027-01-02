@@ -1,0 +1,34 @@
+{
+  "type": "FeatureCollection",
+  "numberMatched": 2,
+  "features": [
+    {
+      "geometry": {
+        "type": "MultiPoint",
+        "coordinates": [[13.04954576, 47.81569914]]
+      },
+      "properties": {
+        "NUMMER": 195606,
+        "STATUS": "Baustelle aktiv",
+        "BEHINDERUNG": "Einengung auf einen Fahrstreifen, teilweise Gesamtsperre",
+        "MASSNAHME": "Kanalbauarbeiten, Asphaltierungsarbeiten",
+        "BEGINN": "25.08.2025",
+        "ENDE": "05.03.2027"
+      }
+    },
+    {
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[13.04802669, 47.81396756], [13.05000801, 47.81565656]]
+      },
+      "properties": {
+        "NUMMER": 195606,
+        "STATUS": "Baustelle aktiv",
+        "BEHINDERUNG": "Einengung auf einen Fahrstreifen, teilweise Gesamtsperre",
+        "MASSNAHME": "Kanalbauarbeiten, Asphaltierungsarbeiten",
+        "BEGINN": "25.08.2025",
+        "ENDE": "05.03.2027"
+      }
+    }
+  ]
+}

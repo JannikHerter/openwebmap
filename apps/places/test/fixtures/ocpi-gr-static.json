@@ -1,0 +1,250 @@
+{
+  "Locations": [
+    {
+      "country_code": "GR",
+      "party_id": "PPC",
+      "id": "GR-PPC-Scs32627-L",
+      "publish": true,
+      "name": "A37 Sklavenitis Glyfada",
+      "address": "Sklavenitis Glyfada ",
+      "city": "Glyfada",
+      "postal_code": "16673",
+      "state": "Good state",
+      "country": "GRC",
+      "coordinates": {
+        "latitude": "37.854011",
+        "longitude": "23.765651"
+      },
+      "parking_type": "ON_STREET",
+      "evses": [
+        {
+          "uid": "GR-PPC-E0000002803-1",
+          "evse_id": "GR*PPC*E0000002803*1",
+          "status": "AVAILABLE",
+          "coordinates": {
+            "latitude": "37.854011",
+            "longitude": "23.765651"
+          },
+          "connectors": [
+            {
+              "id": "112861",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-12-25T02:14:26"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-12-25T02:17:25"
+        },
+        {
+          "uid": "GR-PPC-E0000002803-2",
+          "evse_id": "GR*PPC*E0000002803*2",
+          "status": "AVAILABLE",
+          "coordinates": {
+            "latitude": "37.854011",
+            "longitude": "23.765651"
+          },
+          "connectors": [
+            {
+              "id": "112862",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-12-25T02:14:26"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-12-25T02:17:25"
+        }
+      ],
+      "operator": {
+        "name": "DEI Blue"
+      },
+      "owner": {
+        "name": "Sklavenitis"
+      },
+      "time_zone": "Europe/Athens",
+      "last_updated": "2026-12-25T02:17:25"
+    },
+    {
+      "country_code": "GR",
+      "party_id": "PPC",
+      "id": "GR-PPC-Scs32624-L",
+      "publish": false,
+      "name": "G304 AB Perissos",
+      "address": "AB  Perissos ",
+      "city": "Nea Ionia",
+      "postal_code": "14232",
+      "state": "Good state",
+      "country": "GRC",
+      "coordinates": {
+        "latitude": "38.035232",
+        "longitude": "23.74912"
+      },
+      "parking_type": "ON_STREET",
+      "evses": [
+        {
+          "uid": "GR-PPC-E0000002033-2",
+          "evse_id": "GR*PPC*E0000002033*2",
+          "status": "CHARGING",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "112851",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:52"
+        },
+        {
+          "uid": "GR-PPC-E0000002033-1",
+          "evse_id": "GR*PPC*E0000002033*1",
+          "status": "CHARGING",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "112852",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:52"
+        },
+        {
+          "uid": "GR-PPC-E0000002073-2",
+          "evse_id": "GR*PPC*E0000002073*2",
+          "status": "CHARGING",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "112853",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002073-1",
+          "evse_id": "GR*PPC*E0000002073*1",
+          "status": "CHARGING",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "112854",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002584-1",
+          "evse_id": "GR*PPC*E0000002584*1",
+          "status": "CHARGING",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "119033",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:53"
+        },
+        {
+          "uid": "GR-PPC-E0000002584-2",
+          "evse_id": "GR*PPC*E0000002584*2",
+          "status": "AVAILABLE",
+          "coordinates": {
+            "latitude": "38.035165",
+            "longitude": "23.748358"
+          },
+          "connectors": [
+            {
+              "id": "119034",
+              "standard": "IEC_62196_T2",
+              "format": "SOCKET",
+              "power_type": "AC_3_PHASE",
+              "max_voltage": 230,
+              "max_amperage": 32,
+              "max_electric_power": 22000,
+              "last_updated": "2026-02-19T12:49:03"
+            }
+          ],
+          "supports_roaming": true,
+          "manufacturer": "PHOENIX CONTACT",
+          "last_updated": "2026-02-19T13:56:53"
+        }
+      ],
+      "operator": {
+        "name": "DEI Blue"
+      },
+      "owner": {
+        "name": "prot-ab-supermarkets---34587057"
+      },
+      "time_zone": "Europe/Athens",
+      "last_updated": "2026-12-25T02:36:14"
+    }
+  ]
+}

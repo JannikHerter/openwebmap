@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { report } from "./report.ts";
 import type { Sample } from "./simulate.ts";
 import { compare as compareOn, type Round, undecided } from "./verdict.ts";
 
@@ -14,6 +15,40 @@ const round = (drawn: number, main = 2000, requests = 50): Round => ({
 });
 const verdict = (a: Round[], b: Round[], metric = "map drawn") =>
   compare(a, b).find((r) => r.metric === metric)?.verdict;
+
+describe("a fresh comparison of identical builds", () => {
+  const reload = (workers: number): Round => ({
+    reload: {
+      times: {},
+      work: { workers },
+      requests: [],
+      spent: { main: 0, workers: 0, network: 0, timers: 0 },
+    },
+  });
+  // The same build twice on a busy machine. Two cities exceed the limit, one doesn't.
+  const a = [6484, 9121, 4923].map(reload);
+  const b = [7055, 10006, 4888].map(reload);
+  const result = (x: Round[], y: Round[], sameBuild: boolean) =>
+    report(compare(x, y), [x, y], sameBuild);
+
+  it("reports drift in either direction without calling it a change to the build", () => {
+    const forward = result(a, b, true);
+    const reverse = result(b, a, true);
+    for (const { text, exitCode } of [forward, reverse]) {
+      expect(exitCode).toBe(2);
+      expect(text).toContain("A/A check failed");
+      expect(text).not.toMatch(/slower|faster/i);
+    }
+    expect(forward.text).toContain("reload workers +571");
+    expect(reverse.text).toContain("reload workers -571");
+    expect(result(a, a, true).exitCode).toBe(0);
+  });
+
+  it("still counts the same difference between two builds", () => {
+    expect(result(a, b, false).exitCode).toBe(1);
+    expect(result(b, a, false).exitCode).toBe(0);
+  });
+});
 
 describe("compare", () => {
   it("has a limit per metric and device", () => {

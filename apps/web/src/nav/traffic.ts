@@ -1,11 +1,21 @@
 import type { TrafficEvent } from "@openwebmap/shared";
+import type { Route } from "../directions/valhalla.ts";
 import { distanceM, type LngLat, snapToLine, snapWithin } from "../lib/geo.ts";
-import { routeEventMatcher } from "../traffic/routeEvents.ts";
+import { closedStretches, routeEventMatcher } from "../traffic/routeEvents.ts";
 
 /**
  * Live traffic while navigating: the next traffic report ahead on the route, and whether a
  * route the router picks now (with the traffic of now) is worth switching to.
  */
+
+/** Keep the strongest warning visible for as long as we follow these directions. */
+export function routeWarning(
+  route: Pick<Route, "timeRestricted" | "passesClosure" | "trafficIncomplete"> | null | undefined,
+) {
+  if (route?.timeRestricted) return "routeTimeRestricted";
+  if (route?.passesClosure) return "routePassesClosure";
+  if (route?.trafficIncomplete) return "routeTrafficIncomplete";
+}
 
 /** Reports further ahead than this aren't shown yet. */
 export const AHEAD_MAX_M = 30_000;
@@ -41,6 +51,13 @@ export function positionEvents(events: TrafficEvent[], shape: LngLat[]): Positio
   const near = snapWithin(shape, 40);
   const out: PositionedEvent[] = [];
   for (const event of events) {
+    // the closed road, where it is known: the publisher's line may be farther off, or run against
+    // the drive. A route can come over it more than once.
+    if (event.closedRoads?.length) {
+      for (const stretch of closedStretches(shape, event.closedRoads))
+        out.push({ event, ...stretch });
+      continue;
+    }
     const start = startAlong(event, near);
     if (start === undefined) continue;
     let end = start;
@@ -255,4 +272,59 @@ export function shownAhead(ahead: EventAhead[], shape: LngLat[]): EventAhead[] {
     const snap = snapToLine(shape, a.event.geometry.coordinates);
     return !!snap && snap.distanceM <= POINT_SHOWN_M;
   });
+}
+
+/**
+ * Whether the voice may say that the road is closed: the whole carriageway, now, for everyone,
+ * and the service named the road (`closedRoads`), so that `routeEventMatcher` has checked that
+ * the route drives along it. Not a closed slip road, an open bridge or a ferry that isn't
+ * running: those keep their title.
+ */
+export function isClosedRoad(event: TrafficEvent): boolean {
+  const road = !!event.closedRoads?.length && !event.rampOnly && !event.ferry;
+  return event.blocking && road && !event.advisory;
+}
+
+/** Two reports that start this close to each other are records of the same closure. */
+const SAME_CLOSURE_M = 100;
+
+/**
+ * Whether the driver knows of closure `a` from `told`. Nobody gets to what lies behind a closed
+ * road, so another report there (a second record, the next section) is news only once the first
+ * is passed. A lesser closure (a slip road) covers only its own second record.
+ */
+function covers(told: EventAhead, a: EventAhead): boolean {
+  if (told.event.kind !== "closure" || a.event.kind !== "closure") return false;
+  const behindM = a.aheadM - told.aheadM;
+  if (behindM < -SAME_CLOSURE_M) return false;
+  return isClosedRoad(told.event) || (!isClosedRoad(a.event) && behindM <= SAME_CLOSURE_M);
+}
+
+/**
+ * The ids that are announced with `said`: its own and those of its other records, which a later
+ * answer may have without it.
+ */
+export function recordsOf(said: EventAhead, shown: EventAhead[]): string[] {
+  const others = shown.filter(
+    (a) => covers(said, a) && Math.abs(a.aheadM - said.aheadM) <= SAME_CLOSURE_M,
+  );
+  return [said.event.id, ...others.map((a) => a.event.id)];
+}
+
+/** The report to announce next: close enough, still in force, and news (`announced`: the ids). */
+export function reportToSay(
+  shown: EventAhead[],
+  announced: ReadonlySet<string>,
+  now: number,
+): EventAhead | undefined {
+  // (reports are up to two minutes old, or more without a connection)
+  const inForce = shown.filter((a) => !(a.event.endsAt && Date.parse(a.event.endsAt) <= now));
+  const told = inForce.filter((a) => announced.has(a.event.id));
+  return inForce.find(
+    (a) =>
+      !announced.has(a.event.id) &&
+      a.aheadM >= 100 &&
+      a.aheadM <= ANNOUNCE_M &&
+      !told.some((t) => covers(t, a)),
+  );
 }

@@ -1,7 +1,7 @@
 // @vitest-environment page
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test, vi } from "vitest";
-import { act, box, click, openApp, option, screen, tick, waitFor } from "../test/app.tsx";
+import { act, box, button, click, openApp, option, screen, tick, waitFor } from "../test/app.tsx";
 import { bodyOf, DRIVE, DRIVE_FROM_HERE, driveRoutes, recorded, START } from "../test/drive.ts";
 
 /** Driving at that speed with the first position, and no further one yet. */
@@ -30,14 +30,33 @@ test("standing still at a red light is no lost GPS signal for two minutes", asyn
 });
 
 test("no position while driving (a tunnel) is told after 15 s, and over with the next one", async () => {
-  const { device } = await oneFix(14);
+  const { $, device } = await oneFix(14);
   await tick(9_000);
   expect(waiting()).toBeUndefined();
+  expect($(".speedometer")?.textContent).toBe("50km/h");
   await tick(11_000);
   expect(waiting()).toEqual(WAITING);
-  await device.move(START, { speed: 14 });
+  expect($(".speedometer")).toBeNull();
+  await device.move(START, { speed: 0 });
   expect(waiting()).toBeUndefined();
+  expect($(".speedometer")?.textContent).toBe("0km/h");
 });
+
+test.each(["denied", "unavailable"] as const)(
+  "when location is %s, retrying doesn't bring back the old speed",
+  async (error) => {
+    const { $, device } = await oneFix(10);
+    expect($(".speedometer")?.textContent).toBe("36km/h");
+    await device.move(error);
+    expect($(".speedometer")).toBeNull();
+    await device.move(null);
+    await click(button("Try again"));
+    expect(waiting()).toEqual(WAITING);
+    expect($(".speedometer")).toBeNull();
+    await device.move(START, { speed: 5 });
+    expect($(".speedometer")?.textContent).toBe("18km/h");
+  },
+);
 
 test("time in the background is no lost GPS signal", async () => {
   await oneFix(14);
@@ -81,7 +100,8 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   // not on the map at a place it may be kilometres from
   expect($(".nav-position")).toBeNull();
 
-  await device.move(START);
+  await device.move(START, { speed: 5 });
+  expect($(".speedometer")?.textContent).toBe("18km/h");
   expect($(".nav-distance")).not.toBeNull();
   expect($(".nav-main")?.textContent).toContain("Im Brünnle");
   await device.move([9.45, 48.24], COARSE);
@@ -89,12 +109,24 @@ test("guidance ignores coarse positions and follows real turns through arrival",
   // the turn stays, as the last one known, without a distance
   expect($(".nav-main")?.textContent).toContain("Im Brünnle");
   expect($(".nav-distance")).toBeNull();
+  expect($(".speedometer")).toBeNull();
 
   await device.move([9.40328, 48.234245]);
   expect(waiting()).toBeUndefined();
   expect($(".nav-distance")).not.toBeNull();
   expect($(".nav-main")?.textContent).toContain("Maueräcker");
-  // the end of the recorded line
-  await device.move(decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6).at(-1));
+
+  // The last instruction previews arrival while the destination is still ahead.
+  const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6);
+  await device.move(shape.at(-3));
+  expect($(".nav-main")?.textContent).toContain("destination");
+  expect($(".nav-eta strong")).not.toBeNull();
+  await device.move(shape.at(-1), { speed: 0 });
   expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect($(".nav-eta")).toBeNull();
+
+  // Walking back along the street doesn't bring the estimate back.
+  await device.move(shape.at(-3), { speed: 1 });
+  expect($(".nav-main")?.textContent).toBe("You have arrived");
+  expect($(".nav-eta")).toBeNull();
 });

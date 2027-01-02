@@ -2,6 +2,8 @@ package org.openwebmap.app.car
 
 import android.graphics.PointF
 import android.graphics.Rect
+import org.openwebmap.app.core.api.gapsAhead
+import org.openwebmap.app.core.api.missedStops
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.servedRegion
 import org.openwebmap.app.core.geo.LngLat
@@ -14,9 +16,15 @@ import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.nav.NavState
+import org.openwebmap.app.core.nav.RouteStatus
+import org.openwebmap.app.core.nav.TurnGuide
 import org.openwebmap.app.data.Settings
 import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.MissedTurn
+import org.openwebmap.app.map.RideView
 import org.openwebmap.app.map.navigationPuck
+import org.openwebmap.app.map.rideTimeMs
+import org.openwebmap.app.map.rideView
 import kotlin.math.roundToInt
 
 /**
@@ -33,10 +41,14 @@ interface CarMapRenderer {
     /** There can be cached map tiles while offline even without a downloaded region. */
     fun setStyle(dark: Boolean, serverUrl: String, language: String, offlineMap: String? = null, offline: Boolean = false)
     fun setRoutes(routes: List<Route>, selected: Int)
+
+    /** From where the route ends to its places, as in `MapController.setRouteGaps`. */
+    fun setRouteGaps(gaps: List<List<LngLat>>)
     fun setCongestion(spans: List<CongestionSpan>)
 
     /** The part of the route `shape` driven already, up to `snap`, as in `MapController.setTraveled`. */
     fun setTraveled(shape: List<LngLat>?, snap: Snap?)
+    fun setTurn(points: List<LngLat>)
 
     /** Live traffic beyond the route: the speeds of the measured roads and the reports (as on the phone). */
     fun setTraffic(flow: List<FlowSegment>, events: List<TrafficEvent>)
@@ -48,6 +60,9 @@ interface CarMapRenderer {
     /** Room the templates take from the map, in pixels: the camera aims at what is left. */
     fun setPadding(left: Int, top: Int, right: Int, bottom: Int)
     fun follow(at: LngLat, bearing: Double, zoom: Double, tilt: Double, animate: Boolean)
+    /** During guidance the camera and vehicle move together between successive fixes. */
+    fun ride(view: RideView, shape: List<LngLat>, animate: Boolean)
+    fun stopFollowing()
     fun fit(box: BBox, animate: Boolean)
     fun zoomBy(delta: Double, focus: PointF?, animate: Boolean)
 
@@ -88,17 +103,24 @@ class CarMap(
     /** Where the map looks once it rests (the session asks the traffic of that view). */
     private val onView: (BBox, Double) -> Unit = { _, _ -> },
     private val offlineActive: () -> Boolean = { settings.prefs.value.offline },
+    /** What each point of a round trip is called: the way passes them only somewhere near. */
+    private val roundTripPoint: () -> String = { "" },
     private val language: () -> String,
 ) : CarMapRenderer.Listener {
 
     /** The routes offered before a trip, and which of them is highlighted. */
-    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>)
+    private data class Preview(val routes: List<Route>, val selected: Int, val destination: Place, val charging: List<Place>, val from: LngLat?)
 
     private var dark = false
     private var ready = false
     private var nav: NavState? = null
+    private var takenMs = 0L
+    private var missedTurn = MissedTurn()
     private var fix: Fix? = null
     private var preview: Preview? = null
+
+    /** From where the trip's route ends to its places, also while a preview hides them. */
+    private var tripGaps: List<List<LngLat>> = emptyList()
 
     /**
      * The trip as far as the map is concerned: none while a route preview is open (a new
@@ -119,6 +141,8 @@ class CarMap(
     private var area = Rect()
 
     // what the renderer has now, so a fix every second doesn't send the whole route again
+    private val turns = TurnGuide()
+    private var drawnTurn: List<LngLat>? = null
     private var drawnRoutes: List<Route>? = null
     private var drawnSelected = 0
     private var drawnCongestion: List<CongestionSpan>? = null
@@ -149,15 +173,21 @@ class CarMap(
     fun onNav(state: NavState?) {
         val was = nav
         nav = state
+        val newFix = was?.fix != state?.fix
+        val changedRoute = was?.route?.shape !== state?.route?.shape
+        if (newFix) takenMs = state?.fix.rideTimeMs()
+        if (changedRoute) missedTurn = MissedTurn()
         if ((was == null) != (state == null)) {
             // a trip begins or ends: back behind (or above) the position, whatever was looked at
             following = true
             navZoomDelta = 0.0
             applyPadding()
         }
+        // Arrival can leave the position unchanged. Restore street names and solid walls even then.
+        if (ready && state?.arrived == true && was?.arrived != true) renderer.stopFollowing()
         draw()
-        // only when the position moved: a muted voice or a new notice must not restart the camera
-        if (was?.position != state?.position || (was == null) != (state == null)) moveCamera(animate = true)
+        // A stop can have the same coordinates with zero speed. A voice or notice change is not a fix.
+        if (newFix || changedRoute || was?.position != state?.position || was?.tunnelRide != state?.tunnelRide) moveCamera(animate = true)
     }
 
     /** The device's position, for the dot while no trip runs. */
@@ -171,8 +201,8 @@ class CarMap(
     }
 
     /** `charging`: the charging stops the routes go through, numbered on the map as on the phone. */
-    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList()) {
-        preview = Preview(routes, selected, destination, charging)
+    fun showPreview(routes: List<Route>, selected: Int, destination: Place, charging: List<Place> = emptyList(), from: LngLat? = null) {
+        preview = Preview(routes, selected, destination, charging, from)
         // a preview has no "road ahead" part: the routes fit into all that is free
         applyPadding()
         draw()
@@ -205,6 +235,7 @@ class CarMap(
     /** Back to the position (or to the whole of the offered routes). */
     fun recenter() {
         following = true
+        drawTurn()
         fittedRoutes = null
         moveCamera(animate = true)
     }
@@ -214,6 +245,7 @@ class CarMap(
 
     override fun onMapReady() {
         ready = true
+        drawnTurn = null
         drawnRoutes = null
         drawnCongestion = null
         traveledDrawn = false
@@ -245,6 +277,17 @@ class CarMap(
 
     override fun onMovedByUser() {
         following = false
+        if (ready && shownNav != null) renderer.stopFollowing()
+        drawTurn()
+    }
+
+    private fun drawTurn() {
+        if (!ready) return
+        val arrow = turns.arrow(shownNav.takeIf { following && !settings.prefs.value.navigationNorthUp })
+        if (arrow !== drawnTurn) {
+            drawnTurn = arrow
+            renderer.setTurn(arrow)
+        }
     }
 
     // The host sends incremental scale changes throughout a pinch, including when
@@ -290,12 +333,27 @@ class CarMap(
             drawnSelected = selected
             renderer.setRoutes(routes, selected)
         }
+        // from where the route ends to the place itself, where no road leads there
+        val trip = this.nav
+        when {
+            trip == null -> tripGaps = emptyList()
+            // (while a new route is asked for, the stops passed are gone from the trip but not from
+            // the route: the dots stay as they are)
+            trip.status == RouteStatus.READY -> tripGaps = gapsAhead(trip.route, trip.waypoints, roundTripPoint())
+        }
+        renderer.setRouteGaps(
+            if (nav != null) tripGaps
+            else preview?.let { p ->
+                routes.getOrNull(selected)?.let { missedStops(it, listOf(p.from) + p.charging.map(Place::lngLat) + p.destination.lngLat) }
+            }.orEmpty().map { it.line },
+        )
         val congestion = nav?.congestion.orEmpty()
         if (congestion !== drawnCongestion) {
             drawnCongestion = congestion
             renderer.setCongestion(congestion)
         }
         // the way driven in another colour than the way ahead, as on the phone
+        drawTurn()
         val traveled = nav?.route?.shape to nav?.progress?.takeIf { it.onRoute }?.snap
         if (!traveledDrawn || traveled.first !== drawnTraveled?.first || traveled.second != drawnTraveled?.second) {
             traveledDrawn = true
@@ -329,14 +387,10 @@ class CarMap(
         val preview = preview
         when {
             nav != null -> {
-                val at = nav.position ?: return false
-                if (!following || nav.arrived) return true
-                // further out at motorway speed: the next junction comes sooner
-                val fast = (nav.fix?.speedMps ?: 0.0) > 22
                 val northUp = settings.prefs.value.navigationNorthUp
-                val bearing = if (northUp) 0.0 else nav.progress?.bearingDeg ?: nav.fix?.bearingDeg ?: 0.0
-                val zoom = (if (fast) 15.5 else 17.0) + navZoomDelta
-                renderer.follow(at, bearing, zoom, if (northUp) 0.0 else 50.0, animate)
+                val view = nav.rideView(takenMs, missedTurn, northUp, tilted = !northUp) ?: return false
+                if (!following || nav.arrived) return true
+                renderer.ride(view.copy(zoom = view.zoom + navZoomDelta), nav.route.shape, animate)
             }
             preview != null && preview.routes.isNotEmpty() -> {
                 // Road labels and the usual-time comparison can arrive after the line.
@@ -346,7 +400,7 @@ class CarMap(
                     fitted.indices.all { fitted[it].shape === preview.routes[it].shape }
                 ) return true
                 fittedRoutes = preview.routes
-                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + preview.destination.lngLat), animate)
+                renderer.fit(bboxOf(preview.routes.flatMap { it.shape } + listOfNotNull(preview.from, preview.destination.lngLat)), animate)
             }
             else -> {
                 val at = fix?.lngLat ?: return false

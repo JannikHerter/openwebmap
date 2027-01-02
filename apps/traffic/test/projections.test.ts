@@ -1,15 +1,26 @@
 import type { Position } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
 import {
+  greekGridToWgs84,
   isn93ToWgs84,
   lambertConic,
   lks94ToWgs84,
   transverseMercator,
   type Unproject,
-} from "../src/projections.ts";
+} from "@openwebmap/shared/projections";
+import { describe, expect, it } from "vitest";
 
 /** Reference values from PROJ (pyproj 3.7, grid → its own longitude and latitude). */
 const GRIDS: Array<[name: string, unproject: Unproject, points: Array<[Position, Position]>]> = [
+  [
+    "Greek Grid (EPSG:2100 → 4326)",
+    greekGridToWgs84,
+    [
+      [
+        [488325, 4206389],
+        [23.868713707, 38.007694802],
+      ],
+    ],
+  ],
   [
     "ISN93 (EPSG:3057)",
     isn93ToWgs84,

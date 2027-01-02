@@ -22,6 +22,30 @@ class HouseNumberRangeTest {
     }
 
     @Test
+    fun `an addition with letters belongs to the number`() {
+        for ((typed, hn) in listOf("13-ZW" to "13-zw", "5a-H58" to "5a-h58", "580-GB35" to "580-gb35", "14-BIS" to "14-bis")) {
+            val r = hnReadings("Hoofdstraat $typed, Haarlem")
+            assertTrue("$typed: $r", r.any { it.second == hn && it.third == listOf("hoofdstraat", "haarlem") })
+        }
+        // … or it is the town
+        assertTrue(hnReadings("Hauptstraße 5-Köln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+        assertFalse(hnReadings("Hauptstraße 5 - Köln").any { '-' in it.second })
+    }
+
+    @Test
+    fun `German spellings apply to names but not house numbers`() {
+        val r = hnReadings("Koelner Straße 13-AE, Muenchen")
+        assertEquals(r, hnReadings("Kölner Straße 13-ae, München"))
+        assertEquals("13-ae", r.first().second)
+        assertEquals(listOf("kolner", "strasse", "munchen"), r.first().third)
+        val joined = QueryWords.of("Koelnerstrasse 13-AE, Muenchen")
+        val split = requireNotNull(splitStreetWords(joined, true, false)).first
+        assertEquals(r, hnReadings(split, AddressRules.BEFORE))
+        assertFalse(r.any { it.second in listOf("13a", "13/a", "13-a") })
+        assertTrue(hnReadings("Hauptstraße 5-Koeln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+    }
+
+    @Test
     fun `a French bis belongs to the number`() {
         val r = hnReadings("12 bis Place Carnot, Paris")
         assertEquals("12bis", r[0].second)
@@ -49,6 +73,9 @@ class HouseNumberRangeTest {
         assertTrue(hnRangeCovers("12-15", "13"))
         // no range: a sub-number, the wrong way round, a block, not a number
         assertFalse(hnRangeCovers("14/1", "14"))
+        // one house on two plots, but no flat
+        assertTrue(hnRangeCovers("30/31", "30") && hnRangeCovers("30/31", "31") && hnRangeCovers("12/14", "14"))
+        assertFalse(hnRangeCovers("12/14", "13") || hnRangeCovers("31/5", "31") || hnRangeCovers("5/31", "31"))
         assertFalse(hnRangeCovers("12-1", "5"))
         assertFalse(hnRangeCovers("1-99", "51"))
         assertFalse(hnRangeCovers("12-h", "12"))

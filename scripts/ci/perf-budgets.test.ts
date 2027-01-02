@@ -7,6 +7,7 @@ import {
   failures,
   markdownTable,
   textTable,
+  withoutWebBuild,
 } from "./perf-budgets.ts";
 
 const budgets: Budgets = {
@@ -59,4 +60,20 @@ describe("performance budgets", () => {
     const rows = evaluate(budgets, { "web.initial.js": 50_000 });
     expect(textTable(rows)).toContain("ok, 50 % below: lower the budget?");
   });
+});
+
+it("skipping the bundle still enforces the map style and requires the APK", () => {
+  const limits = withoutWebBuild({
+    ...budgets,
+    metrics: {
+      ...budgets.metrics,
+      "map.style.layers": { budget: 10, unit: "count", what: "layers" },
+    },
+  });
+  const rows = evaluate(limits, { "map.style.layers": 11 });
+  expect(rows.map((row) => [row.name, row.status])).toEqual([
+    ["android.apk.debug", "not measured"],
+    ["map.style.layers", "over"],
+  ]);
+  expect(failures(rows, true)).toHaveLength(2);
 });

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { parseXml } from "@openwebmap/shared/xml";
+import { describe, expect, it, vi } from "vitest";
 import { WarningStore } from "../src/weather/dwd.ts";
 import {
   MeteoAlarm,
@@ -11,7 +12,6 @@ import {
 } from "../src/weather/meteoalarm.ts";
 import { ALIASES_URL, OUTLINES_URL, streamFeatures } from "../src/weather/meteoalarm-areas.ts";
 import { inShape, shapeOf, simplifyRing } from "../src/weather/shapes.ts";
-import { parseXml } from "../src/weather/xml.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 const CAP = fixture("meteoalarm-cap.xml");
@@ -70,6 +70,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: false,
         polygon: true,
         codes: [],
+        coast: false,
       },
       {
         url: "https://feeds.meteoalarm.org/api/v1/warnings/feeds-switzerland/coded",
@@ -77,6 +78,7 @@ describe("MeteoAlarm feeds", () => {
         urgent: true,
         polygon: false,
         codes: ["EMMA_ID:XX001", "EMMA_ID:XX002"],
+        coast: false,
       },
     ]);
   });
@@ -84,7 +86,7 @@ describe("MeteoAlarm feeds", () => {
   it("asks only for the region's countries without a feed of their own, Liechtenstein's once", () => {
     const slugs = (...codes: string[]) => membersOf(codes).map((m) => m.slug);
     expect(slugs("de", "nl", "be", "lu", "at", "ch", "li")).toEqual(["belgium", "switzerland"]);
-    expect(slugs("xk", "es")).toEqual(["spain"]);
+    expect(slugs("xk", "es", "fi")).toEqual([]);
   });
 });
 
@@ -146,10 +148,15 @@ describe("CAP files", () => {
       /<polygon>[^<]*<\/polygon>/g,
       "<geocode><valueName>NUTS3</valueName><value>XX1</value></geocode>",
     );
-    expect(parseCap(coded, "x", undefined)).toMatchObject({ warnings: [], unplaced: 1 });
+    expect(parseCap(coded, "x", undefined)).toMatchObject({
+      warnings: [],
+      unplaced: [Date.parse("2026-12-22T05:00:00Z")],
+    });
     const outline = square(9, 47, 10, 48);
     const codes = new Map([["NUTS3:XX1", outline]]);
-    expect(parseCap(coded, "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
+    expect(parseCap(coded, "x", undefined, { eumetnet: codes }).warnings[0]?.shapes).toEqual([
+      outline,
+    ]);
     const both = (use: string) =>
       CAP.replaceAll(
         "<polygon>",
@@ -158,10 +165,26 @@ describe("CAP files", () => {
         "<parameter><valueName>awareness_type",
         `<parameter><valueName>use_polygon_over_geocode</valueName><value>${use}</value></parameter>$&`,
       );
-    expect(parseCap(both("False"), "x", undefined, codes).warnings[0]?.shapes).toEqual([outline]);
-    expect(parseCap(both("True"), "x", undefined, codes).warnings[0]?.shapes).not.toEqual([
-      outline,
-    ]);
+    expect(
+      parseCap(both("False"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).toEqual([outline]);
+    expect(
+      parseCap(both("True"), "x", undefined, { eumetnet: codes }).warnings[0]?.shapes,
+    ).not.toEqual([outline]);
+  });
+
+  it("makes a warning each of blocks that say the same, paired by language", () => {
+    const [block = ""] = /<info>[\s\S]*<\/info>/.exec(CAP) ?? [];
+    // (a feed gone wrong can repeat one thousands of times)
+    const get = vi.spyOn(Map.prototype, "get");
+    const { warnings } = parseCap(CAP.replace(block, block.repeat(50)), "x", undefined);
+    const lookups = get.mock.calls.length;
+    get.mockRestore();
+    expect(warnings).toHaveLength(50);
+    for (const { warning } of warnings)
+      expect([warning.lang, Object.keys(warning.translations ?? {})]).toEqual(["de", ["en"]]);
+    // a few for each block, not one for each block before it
+    expect(lookups).toBeLessThan(50 * 3 * 10);
   });
 
   it("refuses broken polygons", () => {
@@ -331,6 +354,11 @@ describe("polling MeteoAlarm", () => {
     expect(await store.loadAreas()).toBe(2);
     await store.poll(DURING);
     expect(at(store)).toEqual(["meteoalarm:coded:0"]);
+    // EUMETNET's outline is not passed on: the map doesn't draw it and says that one is missing
+    const all = new WarningStore("test", impl, [], { store, own: [], asked: [] });
+    expect(all.onMap(["ch"], ["meteoalarm"], { now: DURING }).warnings).toEqual([]);
+    expect(all.areasOf(["meteoalarm:coded:0"], DURING).areas).toEqual([]);
+    expect(store.mapFeeds(DURING)).toMatchObject([{ country: "ch", missing: true }]);
   });
 });
 
@@ -389,4 +417,27 @@ describe("warnings next to the countries with their own feed", () => {
     expect(ids([9.535, 47.1])).toEqual(["meteoalarm:ice:0"]);
     expect(ids([9.56, 47.1], VADUZ, [8, 47])).toEqual(["meteoalarm:ice:0"]);
   });
+});
+
+it("reads Iceland's linked polygon even without one in Atom and honours only public, actual cancellations", async () => {
+  const atom = (id: string) =>
+    `<entry>${id === "end" ? "<message_type>Cancel</message_type><expires>2026-12-21T22:00:00Z</expires>" : ""}<geocode><valueName>EMMA_ID</valueName><value>IS007</value></geocode><link type="application/cap+xml" href="https://feeds.meteoalarm.org/api/v1/warnings/feeds-iceland/${id}"/></entry>`;
+  const feed = "meteoalarm-legacy-atom-iceland";
+  const cancel = (status: string) =>
+    `<alert><identifier>stop</identifier><sent>2026-12-21T22:00:00Z</sent><scope>Public</scope><status>${status}</status><msgType>Cancel</msgType><references>sender,original,2026-12-21T19:52:13Z</references></alert>`;
+  const { answers, impl } = server({
+    [feed]: `<feed>${atom("wind")}${atom("test")}</feed>`,
+    wind: CAP.replace(/<identifier>.*?<\/identifier>/, "<identifier>original</identifier>"),
+    test: cancel("Test"),
+    end: cancel("Actual"),
+  });
+  const store = new MeteoAlarm(["is"], "test", impl);
+  await store.poll(DURING);
+  expect([...store.warnings(DURING)]).toHaveLength(1);
+  answers[feed] = `<feed>${atom("wind")}${atom("end")}</feed>`;
+  await store.poll(DURING + 240_000);
+  expect([...store.warnings(DURING + 240_000)]).toHaveLength(0);
+  const restarted = new MeteoAlarm(["is"], "test", impl);
+  await restarted.poll(DURING);
+  expect([...restarted.warnings(DURING)]).toHaveLength(0);
 });

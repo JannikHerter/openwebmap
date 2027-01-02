@@ -1,0 +1,61 @@
+@media (width < 768px) {
+  .view-directions {
+    --legend-top: max(8px, env(safe-area-inset-top));
+    --credit-room: calc(100dvh - var(--sheet-h, 0px) - var(--legend-top) - var(--legend-room, 0px));
+    --imagery-gap: calc(var(--imagery-h, 0px) + 8px);
+    /* Keep the usual gap where it fits, always above the imagery note. */
+    --legend-gap: clamp(var(--imagery-gap), var(--credit-room) - var(--attrib-h, 34px), 40px);
+  }
+
+  /* Leave a row of the floor picker or the stack in reach, including the traffic retry. */
+  .view-directions:has(.indoor-levels, .layer-stack :is(.radar-bar, .legend-folded)) {
+    --legend-room: 40px;
+  }
+
+  .view-directions .layer-stack {
+    scrollbar-width: thin;
+  }
+
+  /* Let the legends use the hidden buttons' column. Keep the measured credit
+     the same width when the sheet's resize observer hides or shows the buttons. */
+  .controls-none .view-directions .layer-stack {
+    inset-inline-end: 8px;
+  }
+
+  /* Keep room for a legend row, the (i) button and one line of imagery credits
+     with its gaps. Resizing the sheet when a note arrives would zoom back out
+     to the whole route after a pan. Leave a 52px header and a 40px form row. */
+  .directions-panel {
+    --sheet-limit: clamp(92px, 100% - var(--legend-top) - 40px - 34px - 28px, 85%);
+    overflow-y: auto;
+  }
+
+  /* If a warning wraps above the form, the sheet can scroll to the editor. */
+  .directions-panel > .panel-body {
+    min-height: 40px;
+  }
+
+  /* Make room for the opened Options or Trip tools card above the Start bar. */
+  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
+    max-height: var(--sheet-limit);
+  }
+
+  /* MapLibre's button takes 34px with its margin. Only the text scrolls.
+     The opened control has 4px of padding and a 10px bottom margin. */
+  .view-directions .maplibregl-ctrl-attrib-inner {
+    max-height: max(20px, var(--credit-room) - var(--imagery-gap) - 14px);
+    line-height: 16px;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .view-directions .imagery-credit {
+    max-height: max(20px, var(--credit-room) - 34px - 8px);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .view-directions .imagery-credit.scrollable {
+    pointer-events: auto;
+  }
+}

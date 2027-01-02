@@ -146,6 +146,29 @@ function slowly(answer: (url: URL) => object) {
   };
 }
 
+test("warns about incomplete coverage at the centre, but makes no claim for a whole state", async () => {
+  const app = await open(at(RIEDLINGEN, 13), { [WARNINGS]: { warnings: [], coverage: ["areas"] } });
+  await shows(app, ".area-weather", "Some weather warnings may be missing.");
+  expect(app.$(".area-credit")).toBeNull();
+  const weather = screen.getByRole("button", { name: /-3°.*Some weather warnings may be missing/ });
+  expect(weather.querySelectorAll("svg")).toHaveLength(2); // sky and coverage info
+  await click(weather);
+  await shows(app, ".area-card .area-credit:last-of-type", "Some weather warnings may be missing.");
+  await moveTo(app, RIEDLINGEN, 9);
+  await shows(app, ".area-name", "Baden-Württemberg");
+  expect(text(app, ".area-card")).not.toContain("weather warnings");
+});
+
+test("warning coverage can still be opened without a forecast", async () => {
+  const app = await open(at(RIEDLINGEN), {
+    [FORECAST]: () => new Response("", { status: 503 }),
+    [WARNINGS]: () => new Response("", { status: 503 }),
+  });
+  await shows(app, ".area-weather", "Weather warning data unavailable.");
+  await click(screen.getByRole("button", { name: "Weather warning data unavailable." }));
+  await shows(app, ".area-credit", "Weather warning data unavailable.");
+});
+
 test("names the town in view with its weather, warnings and traffic", async () => {
   const app = await open(at(RIEDLINGEN, 13));
   await shows(app, ".area-name", /^Riedlingen$/);
@@ -181,6 +204,59 @@ test("names the town in view with its weather, warnings and traffic", async () =
   expect(within(reports()).getAllByRole("button")).toHaveLength(2);
 });
 
+test("tapping overlapping traffic icons opens the report picked from the list", async () => {
+  const top: TrafficSummaryResponse["top"] = [79, 83].map((number, i) => ({
+    id: `gipod:${number}`,
+    source: "gipod",
+    kind: "closure",
+    title: `Essex Scottishlaan ${number}`,
+    blocking: true,
+    description: [],
+    point: [2.76465 + i * 0.00032, 51.161],
+  }));
+  const features = top.map(({ point, ...report }) => ({
+    layer: { id: "owm-events-icon" },
+    geometry: { type: "Point", coordinates: point },
+    properties: { ...report, active: true, updatedAt: inHours(0) },
+  }));
+  const app = await open(at([2.124, 50.9146], 9), {
+    [SUMMARY]: summary({ jams: 0, top }),
+    ...Object.fromEntries(
+      features.map((f) => [`/api/traffic/v1/events/${encodeURIComponent(f.properties.id)}`, f]),
+    ),
+  });
+  await shows(app, ".area-traffic", "2 closures");
+  await click(app.$(".area-traffic"));
+  await shows(app, ".area-reports", "Essex Scottishlaan 79");
+  const row = screen.getByRole("button", { name: "Essex Scottishlaan 79" });
+  await click(row);
+  await tick(800);
+  await focused(() => row);
+  // Both icons are under the pointer, with number 83 on top.
+  app.map.features = features.toReversed();
+  // A numbered shortcut explicitly chooses the announced report, even after a list pick.
+  const canvas = app.map.getCanvas();
+  canvas.getBoundingClientRect = () => new DOMRect(0, 0, app.map.width, app.map.height);
+  await act(async () => canvas.focus());
+  await tick(400);
+  expect(screen.getByTestId("map-announcement").textContent).toContain("1: Essex Scottishlaan 83");
+  await press("1");
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 83");
+  await press("Escape");
+
+  // Closing the list to see more of the map still leaves the marker selected.
+  await click(row);
+  await click(screen.getByRole("button", { name: "Back" }));
+  await waitFor(() => expect(app.$(".area-reports")).toBeNull());
+  const tap = () => act(async () => app.map.pointer("click", [2.76465, 51.161]));
+  await tap();
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 79");
+  // Once the user pans, the usual topmost icon wins again.
+  await moveTo(app, [2.765, 51.161], 14);
+  await tap();
+  await shows(app, ".traffic-popup strong", "Essex Scottishlaan 83");
+});
+
 test("says how busy it is only from the speeds of the place's own country", async () => {
   const measured = { segments: 900, moderate: 40, slow: 10, jam: 2, closed: 0 };
   const quiet = { jams: 0, closures: 0, top: [], flow: measured };
@@ -196,13 +272,34 @@ test("says how busy it is only from the speeds of the place's own country", asyn
   }
 });
 
+test("the area card and report list distinguish unavailable reports from a quiet view", async () => {
+  const quiet = summary({ jams: 0, closures: 0, roadworks: 0, top: [] });
+  let available = false;
+  const app = await open(at([-21.94, 64.14]), {
+    [REVERSE]: address({ city: "Reykjavík", countrycode: "IS" }),
+    [SUMMARY]: () => (available ? quiet : { ...quiet, reportsUnavailableFor: "is" }),
+  });
+  await shows(app, ".area-traffic .result-name", "Traffic reports unavailable");
+  await click(app.$(".area-traffic"));
+  await shows(app, ".area-reports", "Traffic reports unavailable for Iceland.");
+  available = true;
+  await tick(120_000);
+  await shows(app, ".area-reports", "No jams, accidents or closures reported in view.");
+});
+
 test("asks once per area: panning within a town reuses the name", async () => {
-  const app = await open(at(RIEDLINGEN));
+  const slow = slowly(() => warnings);
+  const app = await open(at(RIEDLINGEN), { [WARNINGS]: slow.answer });
   await shows(app, ".area-name", "Riedlingen");
+  await shows(app, ".area-warning", "icy roads");
   // (React's StrictMode mounts twice: the first request is given up)
   const first = app.asked(REVERSE).length;
   const counted = app.asked(WARNINGS).length;
+  slow.hold();
   await moveTo(app, [9.476, 48.155]);
+  await askedTimes(app, WARNINGS, counted + 1);
+  expect(text(app, ".area-warning")).toContain("icy roads");
+  await slow.release();
   await moveTo(app, [9.471, 48.152]);
   // both views settled: warnings are asked for each
   await askedTimes(app, WARNINGS, counted + 2);
@@ -296,6 +393,30 @@ test("credits every MeteoAlarm warning with its service and time of issue", asyn
   // the original texts of both, the source and disclaimer once
   expect(text(app, ".area-warning")).toMatch(/First.*avalanches.*MeteoSwiss, issued .*Second/);
   expect(text(app, ".area-warning")?.match(/Time delays between/g)).toHaveLength(1);
+});
+
+test("says under each warning where its outline is from and that areas are missing", async () => {
+  const polish = (id: string, headline: string) => ({
+    ...{ id, headline, source: "meteoalarm" as const, severity: "moderate" as const, group: "FOG" },
+    ...{ lang: "en", issuer: "IMGW-PIB", issued: inHours(-1), expires: inHours(9) },
+  });
+  const app = await open(at(RIEDLINGEN, 13), {
+    [WARNINGS]: {
+      warnings: [
+        { ...polish("a", "First"), osmArea: "powiat <b>poznański</b>" },
+        { ...polish("b", "Second"), osmArea: "", areasMissing: true },
+        polish("c", "Third"),
+      ],
+    },
+  });
+  await shows(app, ".area-warning summary", /fog/);
+  const outline = "Outline from OpenStreetMap.";
+  const [first, second, third] = (text(app, ".area-warning") ?? "").split(/Second|Third/);
+  expect(first).toContain(`FirstArea in the warning: powiat <b>poznański</b>. ${outline}`);
+  expect(first).not.toContain("also holds");
+  expect(second).toContain(`${outline} The warning also holds for areas that are not on the map.`);
+  expect(second).not.toContain("Area in the warning");
+  expect(third).not.toMatch(/OpenStreetMap|also holds/);
 });
 
 test("a state's name without a district's warning, no card for a whole country", async () => {

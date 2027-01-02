@@ -1,0 +1,52 @@
+{
+  "last_updated": 1798186310,
+  "ttl": 120,
+  "version": "2.2",
+  "data": {
+    "geofencing_zones": {
+      "type": "FeatureCollection",
+      "features": [
+        {
+          "type": "Feature",
+          "geometry": {
+            "coordinates": [
+              [
+                [
+                  [-1.561001, 53.813494],
+                  [-1.560932, 53.813181],
+                  [-1.561543, 53.813116],
+                  [-1.561645, 53.813425],
+                  [-1.561001, 53.813494]
+                ]
+              ]
+            ],
+            "type": "MultiPolygon"
+          },
+          "properties": {
+            "name": "Hyde Skate Park"
+          }
+        },
+        {
+          "type": "Feature",
+          "geometry": {
+            "coordinates": [
+              [
+                [
+                  [-1.558069, 53.813161],
+                  [-1.557007, 53.812477],
+                  [-1.556642, 53.811403],
+                  [-1.558455, 53.812778],
+                  [-1.558069, 53.813161]
+                ]
+              ]
+            ],
+            "type": "MultiPolygon"
+          },
+          "properties": {
+            "name": "Go_Slow_Cinder_Moor"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import type { StreetPicture } from "@openwebmap/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { allowedSource, allowFederatedHosts } from "../src/proxy.ts";
 import { createApp } from "../src/server.ts";
 import {
@@ -12,6 +12,7 @@ import {
   tileSource,
 } from "../src/street.ts";
 import { commonsSearchUrl, parseCommonsPanorama } from "../src/street-commons.ts";
+import { mediaDeps } from "./media.ts";
 
 const ID = "e14083d7-8149-49d9-858c-285b5514ace1";
 const COLLECTION = "1cfc5bf7-f500-4b6b-8e33-ef41c71485c0";
@@ -105,6 +106,31 @@ describe("parseStreetItem", () => {
     expect(parseStreetItem(item, proxied)?.tiles).toBeUndefined();
   });
 
+  it("loads the sign and panel at full resolution on IGN's direct storage URLs", () => {
+    const root =
+      "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/e1/40/83/d7/8149-49d9-858c-285b5514ace1";
+    const ign = {
+      ...item,
+      properties: {
+        ...item.properties,
+        license: "etalab-2.0",
+        "tiles:tile_matrix_sets": {
+          geovisio: { tileMatrix: [{ matrixWidth: 16, matrixHeight: 8 }] },
+        },
+      },
+      assets: { sd: { href: `${root}/sd.jpg` } },
+      asset_templates: { tiles: { href: `${root}/tiles/{TileCol}_{TileRow}.jpg` } },
+    };
+    expect(parseStreetItem(ign, proxied)).toMatchObject({
+      url: proxied(ign.assets.sd.href),
+      tiles: { cols: 16, rows: 8 },
+      license: "etalab-2.0",
+    });
+    expect(tileSource(ign, 15, 7)).toBe(`${root}/tiles/15_7.jpg`);
+    expect(allowedSource(`${root}/hd.jpg`)).toBe(false);
+    expect(allowedSource(ign.assets.sd.href.replace("/derivates/", "/main-pictures/"))).toBe(false);
+  });
+
   it("ignores malformed neighbour ids", () => {
     const p = parseStreetItem({ ...item, links: [{ rel: "next", id: "../../admin" }] }, proxied);
     expect(p?.next).toBeUndefined();
@@ -175,9 +201,7 @@ describe("GET /v1/street", () => {
   const urls: string[] = [];
   const warmed: string[] = [];
   const app = createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: { warm: (src: string) => warmed.push(src) } as never,
     fetchJson: async (url) => {
       urls.push(url);
@@ -230,6 +254,10 @@ const commonsPage = (pageid: number, lat: number, lon: number, extra: object = {
       descriptionurl: `https://commons.wikimedia.org/wiki/File:${pageid}.jpg`,
       extmetadata: {
         DateTimeOriginal: { value: "Taken on 12 May 2022, 15:51:35" },
+        Credit: {
+          value:
+            "This file comes from <b>Mapillary</b>, a service for sharing geotagged photos. All photos are under a CC BY-SA 4.0 license meaning the individual photographer must be credited for each image.",
+        },
         Artist: { value: 'eserte <span class="noprint"><a href="//commons"><img></a></span>' },
         LicenseShortName: { value: "CC BY-SA 4.0" },
       },
@@ -243,9 +271,7 @@ describe("GET /v1/street/viewpoints", () => {
   it("keeps isolated panoramas alongside flat photos and sequences, with their own credits and signed URLs", async () => {
     const urls: string[] = [];
     const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       images: {} as never,
       fetchJson: async (url) => {
         urls.push(url);
@@ -286,9 +312,7 @@ describe("GET /v1/street/viewpoints", () => {
 
   it("still shows a Commons panorama when the federation is down", async () => {
     const street = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         if (url.includes("panoramax")) throw new Error("down");
         return { query: { pages: [commonsPage(7, 50.942, 6.957), commonsPage(8, 50.943, 6.957)] } };
@@ -319,13 +343,16 @@ describe("Commons 360° pictures", () => {
     });
   });
 
-  it("credits the first line of the author field", () => {
+  it("drops files with unsupported licences or extra credit instructions before signing", () => {
     const page = commonsPage(3, 52.5, 13.4);
     const meta = page.imageinfo[0]?.extmetadata as Record<string, { value: string }>;
-    meta.Artist = {
-      value: '<a href="//commons">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)',
-    };
-    expect(parseCommonsPanorama(page, proxied)?.author).toBe("A. Author.");
+    const sign = vi.fn(proxied);
+    meta.Permission = { value: "Link to my website" };
+    expect(parseCommonsPanorama(page, sign)).toBeUndefined();
+    delete meta.Permission;
+    meta.LicenseShortName = { value: "GFDL" };
+    expect(parseCommonsPanorama(page, sign)).toBeUndefined();
+    expect(sign).not.toHaveBeenCalled();
   });
 
   it("skips partial panoramas and files without a position", () => {
@@ -339,6 +366,16 @@ describe("Commons 360° pictures", () => {
 
   it("searches {{Pano360}} files around the point", () => {
     const url = decodeURIComponent(commonsSearchUrl(13.3895, 52.5139, 30));
+    expect(new URL(url).searchParams.get("iiextmetadatafilter")?.split("|")).toEqual(
+      expect.arrayContaining([
+        "Artist",
+        "LicenseShortName",
+        "Permission",
+        "Attribution",
+        "Credit",
+        "DateTimeOriginal",
+      ]),
+    );
     expect(url).toContain("hastemplate:Pano360 nearcoord:30m,52.51390,13.38950");
   });
 });
@@ -353,9 +390,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
   const street = (panoramax: PanoramaxItem[], commons: () => unknown) => {
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.startsWith("https://commons.wikimedia.org/")) return commons();
@@ -383,9 +418,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     const far360 = { ...item, geometry: { coordinates: [6.9572, 50.9425] as [number, number] } };
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.includes("/search?"))
@@ -410,9 +443,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     const close = { ...flat, geometry: { coordinates: [6.9572, 50.9419] as [number, number] } };
     const urls: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url) => {
         urls.push(url);
         if (url.startsWith("https://commons.wikimedia.org/")) return { query: { pages: [] } };
@@ -443,9 +474,7 @@ describe("near: Panoramax first, Commons where it has no 360° picture", () => {
     });
     const warmed: string[] = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       warm: (src) => warmed.push(src),
       fetchJson: async (url) => {
         if (url.includes("/search?")) return { features: [flat] };
@@ -465,9 +494,7 @@ describe("byId", () => {
   it("asks Panoramax once for a picture wanted again meanwhile, and again after a failure", async () => {
     const answers: Array<{ resolve: (v: unknown) => void; reject: (e: Error) => void }> = [];
     const pictures = new StreetPictures({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
     });
     const ref = { collection: COLLECTION, id: ID };

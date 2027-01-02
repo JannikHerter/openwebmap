@@ -47,10 +47,13 @@ export interface Borders {
   countries: Record<string, number[]>;
 }
 
-interface Arc {
+export interface Arc {
   owners: string[];
   sea: boolean;
   points: Position[];
+  /** The OSM nodes it begins and ends at. */
+  from: number;
+  to: number;
 }
 
 /** The ways joined to lines, each as long as the same countries are on it. */
@@ -68,6 +71,11 @@ export function borderArcs(elements: (Way | Relation)[]): Arc[] {
       if (way) owners.set(way, (owners.get(way) ?? new Set()).add(code));
     }
   }
+  return joinWays(owners);
+}
+
+/** Ways joined to lines, each as long as the same areas are on it. */
+export function joinWays(owners: Map<Way, Set<string>>): Arc[] {
   const groups = new Map<string, Way[]>();
   for (const [way, codes] of owners) {
     const key = `${[...codes].sort().join()}|${way.tags?.maritime === "yes"}`;
@@ -101,7 +109,7 @@ export function borderArcs(elements: (Way | Relation)[]): Arc[] {
         const here: Way[] = at.get(node) ?? [];
         way = here.length === 2 ? here.find((w) => !used.has(w)) : undefined;
       }
-      arcs.push({ owners: codes.split(","), sea: sea === "true", points });
+      arcs.push({ owners: codes.split(","), sea: sea === "true", points, from: start, to: node });
     };
     // from the ends and junctions first, then what is left: closed lines
     for (const [node, here] of at)

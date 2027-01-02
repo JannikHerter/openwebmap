@@ -1,0 +1,16 @@
+.transit-page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+}
+.transit-page > span {
+  flex: 1 1 11rem;
+  font-size: 0.9em;
+}
+
+@media print {
+  .transit-page {
+    display: none;
+  }
+}

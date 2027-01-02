@@ -49,6 +49,8 @@ pub fn parse(xml: &[u8]) -> io::Result<Vec<Change>> {
     let mut reader = Reader::from_reader(xml);
     let mut changes = Vec::new();
     let (mut deleting, mut open): (bool, Option<Open>) = (false, None);
+    // a page that says "try again later" is no empty list of changes, and neither is a file that was cut off
+    let (mut depth, mut whole) = (0, false);
     loop {
         let event = reader.read_event().map_err(broken)?;
         let (start, empty) = match &event {
@@ -57,6 +59,11 @@ pub fn parse(xml: &[u8]) -> io::Result<Vec<Change>> {
             _ => (None, false),
         };
         if let Some(e) = start {
+            if depth == 0 && (whole || e.name().as_ref() != b"osmChange") {
+                return Err(broken("it isn't one osmChange"));
+            }
+            whole = depth == 0 && empty;
+            depth += !empty as usize;
             match e.name().as_ref() {
                 b"delete" => deleting = true,
                 b"create" | b"modify" => deleting = false,
@@ -85,13 +92,18 @@ pub fn parse(xml: &[u8]) -> io::Result<Vec<Change>> {
                 _ => {}
             }
         }
+        if matches!(event, Event::End(_)) {
+            depth -= 1;
+            whole = depth == 0;
+        }
         match event {
             Event::End(e) if matches!(e.name().as_ref(), b"node" | b"way" | b"relation") => {
                 if let Some(object) = open.take() {
                     finish(object, deleting, &mut changes);
                 }
             }
-            Event::Eof => return Ok(changes),
+            Event::Eof if whole => return Ok(changes),
+            Event::Eof => return Err(broken("it isn't whole")),
             _ => {}
         }
     }
@@ -200,5 +212,23 @@ mod tests {
         assert_eq!(relation.members[0].role, "outer");
         assert_eq!(changes[3], Change::Delete(ObjId { kind: Kind::Node, id: 4 }));
         assert_eq!(changes[4], Change::Delete(ObjId { kind: Kind::Way, id: 9 }));
+    }
+
+    #[test]
+    fn only_a_whole_list_of_changes_is_one() {
+        assert_eq!(parse(b"<?xml version='1.0'?>\n<osmChange version='0.6'/>\n").unwrap(), vec![]);
+        assert_eq!(parse(b"<osmChange><create></create></osmChange>").unwrap(), vec![]);
+        let node = "<create><node id='1' lat='1' lon='1'/></create>";
+        for wrong in [
+            String::new(),
+            "<html><body/></html>".into(),
+            format!("<osm>{node}</osm>"),
+            // cut off, where all that is there could be read
+            format!("<osmChange>{node}"),
+            "<osmChange>".into(),
+            format!("<osmChange/>{node}"),
+        ] {
+            assert!(parse(wrong.as_bytes()).is_err(), "{wrong:?}");
+        }
     }
 }

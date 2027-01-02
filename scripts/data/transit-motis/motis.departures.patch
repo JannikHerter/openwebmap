@@ -1,0 +1,262 @@
+diff --git a/openapi.yaml b/openapi.yaml
+index 11c039d..1136df2 100644
+--- a/openapi.yaml
++++ b/openapi.yaml
+@@ -5721,6 +5721,25 @@ components:
+           $ref: '#/components/schemas/Mode'
+           default: WALK
+ 
++    PlanDeparture:
++      type: object
++      required:
++        - time
++        - fromOffsets
++      properties:
++        time:
++          description: earliest departure time
++          type: string
++          format: date-time
++        maxTravelTime:
++          description: maximum travel time in minutes
++          type: integer
++          minimum: 0
++        fromOffsets:
++          type: array
++          items:
++            $ref: '#/components/schemas/PlanOffset'
++
+     PlanPostBody:
+       description: |
+         Body for the `planPost` endpoint. Carries only the optional offset
+@@ -5745,6 +5764,26 @@ components:
+           type: array
+           items:
+             $ref: '#/components/schemas/PlanOffset'
++        departures:
++          description: |
++            Several departures to `toPlace` in one request: each one is
++            searched as if it were the only one (with
++            `timetableView=false&arriveBy=false`), but together they cost
++            much less. `time`, `maxTravelTime` and `fromOffsets` of the
++            request don't matter then. Needs `toOffsets`, an empty
++            `directModes` and no `numLegAlternatives`.
++
++            They are searched in this order until `departuresTimeout`:
++            `n_departures` in `debugOutput` is the number of those that were.
++          type: array
++          items:
++            $ref: '#/components/schemas/PlanDeparture'
++        departuresTimeout:
++          description: |
++            How long to search for `departures`, in milliseconds (instead of
++            `timeout`, in seconds). A search that has begun is finished.
++          type: integer
++          minimum: 0
+ 
+     Itinerary:
+       type: object
+@@ -5770,6 +5809,11 @@ components:
+         transfers:
+           type: integer
+           description: The number of transfers this trip has.
++        departure:
++          type: integer
++          description: |
++            Index of the departure this trip is for, if the request has
++            `departures`.
+         id:
+           type: string
+           description: |
+diff --git a/src/endpoints/routing.cc b/src/endpoints/routing.cc
+index d932f4f..122bed8 100644
+--- a/src/endpoints/routing.cc
++++ b/src/endpoints/routing.cc
+@@ -17,6 +17,7 @@
+ #include "prometheus/counter.h"
+ #include "prometheus/histogram.h"
+ 
++#include "utl/enumerate.h"
+ #include "utl/erase_duplicates.h"
+ #include "utl/helpers/algorithm.h"
+ #include "utl/timing.h"
+@@ -38,6 +39,7 @@
+ #include "nigiri/routing/query.h"
+ #include "nigiri/routing/raptor/pong.h"
+ #include "nigiri/routing/raptor/raptor_state.h"
++#include "nigiri/routing/raptor/search_departures.h"
+ #include "nigiri/routing/raptor_search.h"
+ #include "nigiri/routing/tb/query_engine.h"
+ #include "nigiri/routing/tb/tb_data.h"
+@@ -1159,6 +1161,13 @@ api::plan_response routing::route(api::plan_params const& query,
+                     {"n_td_start_offsets", q.td_start_.size()},
+                     {"n_td_dest_offsets", q.td_dest_.size()}};
+ 
++    auto const* departures =
++        post_body != nullptr && post_body->departures_.has_value() &&
++                !post_body->departures_->empty()
++            ? &*post_body->departures_
++            : nullptr;
++    auto departure_idx = std::vector<std::int64_t>{};
++
+     auto r = n::routing::routing_result{};
+     auto algorithm = query.algorithm_;
+     auto search_state = n::routing::search_state{};
+@@ -1194,6 +1203,65 @@ api::plan_response routing::route(api::plan_params const& query,
+         query.timetableView_ &&
+         query.arriveBy_ != start_time.extend_interval_later_;
+     while (true) {
++      if (departures != nullptr) {
++        utl::verify<net::bad_request_exception>(
++            dest_client != nullptr && !query.arriveBy_ &&
++                direct_modes.empty() && query.numLegAlternatives_ == 0,
++            "departures need toOffsets, no arriveBy, no direct modes and no "
++            "leg alternatives");
++        utl::verify<net::too_many_exception>(
++            departures->size() <= max_results,
++            "maximum number of departures is {}", max_results);
++        utl::verify<net::bad_request_exception>(
++            utl::all_of(*departures,
++                        [&](api::PlanDeparture const& x) {
++                          return tt_->external_interval().contains(
++                              std::chrono::time_point_cast<n::i32_minutes>(
++                                  *x.time_));
++                        }),
++            "departure outside of loaded timetable window {}",
++            tt_->external_interval());
++        auto raptor_state = n::routing::raptor_state{};
++        auto found = n::routing::search_departures(
++            *tt_, rtt, raptor_state, q,
++            utl::to_vec(
++                *departures,
++                [&](api::PlanDeparture const& x) {
++                  return n::routing::departure{
++                      .time_ = std::chrono::time_point_cast<n::i32_minutes>(
++                          *x.time_),
++                      .start_ = client_offsets(x.fromOffsets_, *tags_, *tt_),
++                      .max_travel_time_ = std::min(
++                          n::duration_t{x.maxTravelTime_.value_or(
++                              n::routing::kMaxTravelTime.count())},
++                          n::routing::kMaxTravelTime)};
++                }),
++            std::min(std::chrono::milliseconds{max_timeout},
++                     std::chrono::milliseconds{
++                         post_body->departuresTimeout_.value_or(
++                             std::numeric_limits<std::int32_t>::max())}),
++            // Without a limit it is a long search.
++            std::chrono::milliseconds{
++                utl::all_of(*departures,
++                            [](api::PlanDeparture const& x) {
++                              return x.maxTravelTime_.has_value();
++                            })
++                    ? 100
++                    : 0});
++        for (auto const [i, journeys] : utl::enumerate(found.journeys_)) {
++          for (auto& j : journeys) {
++            search_state.results_.add_not_optimal(std::move(j));
++            departure_idx.push_back(static_cast<std::int64_t>(i));
++          }
++        }
++        r.journeys_ = &search_state.results_;
++        r.algo_stats_ = std::move(found.stats_);
++        r.algo_stats_.emplace("n_departures", found.journeys_.size());
++        r.search_stats_.execute_time_ = found.execute_time_;
++        r.search_stats_.n_execute_fwd_ = found.journeys_.size();
++        break;
++      }
++
+ #if defined(NIGIRI_CUDA)
+       if (algorithm != api::algorithmEnum::TB && gpu_supported &&
+           run_on_gpu(/*use_pong=*/pong_applicable &&
+@@ -1260,7 +1328,7 @@ api::plan_response routing::route(api::plan_params const& query,
+ 
+     auto journeys = r.journeys_->els_;
+     auto search_interval = r.interval_;
+-    if (query.maxItineraries_.has_value()) {
++    if (query.maxItineraries_.has_value() && departures == nullptr) {
+       search_interval = shrink(start_time.extend_interval_earlier_,
+                                static_cast<std::size_t>(*query.maxItineraries_),
+                                r.interval_, journeys);
+@@ -1299,6 +1367,9 @@ api::plan_response routing::route(api::plan_params const& query,
+                   : alternatives_context{},
+               &fares_time, one_to_many_view{&otm_searches});
+         });
++    for (auto const [i, departure] : utl::enumerate(departure_idx)) {
++      itineraries.at(i).departure_ = departure;
++    }
+ 
+     return {
+         .debugOutput_ =
+diff --git a/test/routing_test.cc b/test/routing_test.cc
+index 6a981c5..6bb86ed 100644
+--- a/test/routing_test.cc
++++ b/test/routing_test.cc
+@@ -14,6 +14,7 @@
+ 
+ #include "utl/init_from.h"
+ 
++#include "nigiri/common/parse_time.h"
+ #include "nigiri/rt/gtfsrt_update.h"
+ 
+ #include "net/not_found_exception.h"
+@@ -521,6 +522,61 @@ TEST(motis, routing_post_client_offsets) {
+     }));
+   }
+ 
++  // several departures at once: each as if it were the only one
++  {
++    auto const to = std::vector<api::PlanOffset>{
++        {.stopId_ = "test_FFM_10", .duration_ = 22 * 60}};
++    auto const from = [](std::int64_t const minutes) {
++      return std::vector<api::PlanOffset>{
++          {.stopId_ = "test_DA_10", .duration_ = minutes * 60}};
++    };
++    auto const url = std::string{
++        "/api/v6/plan"
++        "?fromPlace=49.89100,8.62900"
++        "&toPlace=50.08800,8.66100"
++        "&time=2019-05-01T01:30Z"
++        "&timetableView=false"
++        "&directModes="};
++    auto const one = post(
++        url,
++        to_body(api::PlanPostBody{.fromOffsets_ = from(21), .toOffsets_ = to}));
++    ASSERT_FALSE(one.itineraries_.empty());
++
++    auto const time = [](std::string_view const x) {
++      return openapi::date_time_t{n::parse_time(x, "%FT%RZ")};
++    };
++    auto several = to_body(api::PlanPostBody{
++        .fromOffsets_ = from(1),
++        .toOffsets_ = to,
++        .departures_ = {{{.time_ = time("2019-05-01T01:30Z"),
++                          .maxTravelTime_ = 10,
++                          .fromOffsets_ = from(21)},
++                         {.time_ = time("2019-05-01T01:30Z"),
++                          .fromOffsets_ = from(21)}}}});
++    auto res = post(url, several);
++    EXPECT_EQ(2U, res.debugOutput_.at("n_departures"));
++    EXPECT_EQ(2U, res.debugOutput_.at("n_execute_fwd"));
++    ASSERT_EQ(one.itineraries_.size(), res.itineraries_.size());
++    for (auto i = 0U; i != res.itineraries_.size(); ++i) {
++      EXPECT_EQ(1, res.itineraries_[i].departure_);
++      res.itineraries_[i].departure_ = std::nullopt;
++      EXPECT_EQ(one.itineraries_[i], res.itineraries_[i]);
++    }
++
++    // no time
++    several.departuresTimeout_ = 0;
++    auto const none = post(url, several);
++    EXPECT_EQ(0U, none.debugOutput_.at("n_departures"));
++    EXPECT_TRUE(none.itineraries_.empty());
++    several.departuresTimeout_ = std::nullopt;
++
++    // no toOffsets
++    EXPECT_ANY_THROW(post(
++        url, to_body(api::PlanPostBody{.departures_ = several.departures_})));
++    // they would start with the request's offsets, not with the departure's
++    EXPECT_ANY_THROW(post(url + "&numLegAlternatives=3", several));
++  }
++
+   // errors: unknown stop id, unsupported mode, negative duration
+   EXPECT_ANY_THROW(post(
+       kUrl,

@@ -49,6 +49,7 @@ class TripReporter(private val env: CarEnv) {
                         navigation.start(
                             trip.route, trip.waypoints, trip.options,
                             simulation = Simulation(speedup = env.container.simulationSpeedup),
+                            phonePlan = navigation.phonePlan,
                         )
                     }
                 }

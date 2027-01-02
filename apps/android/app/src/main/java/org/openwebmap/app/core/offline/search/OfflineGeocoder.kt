@@ -148,8 +148,28 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
         }
         if (failed == engines.size) throw NoAnswer()
-        val typo = begun.values.none { it.strong }
-        return answer(begun.keys.toList(), sp.limit, lang) { begun.getValue(it).finish(typo) }
+        // … and similar streets, or a house near the village typed, only if none has the street typed
+        val foundStreet = begun.values.any { it.foundStreet }
+        val foundHouse = begun.values.any { it.foundHouse }
+        var near = false
+        if (begun.values.any { it.wantsVillage(foundHouse, foundStreet) }) {
+            val searched = begun.keys.toList()
+            for ((e, r) in searched.zip(inParallel(searched) { begun.getValue(it).lookNearVillage() })) {
+                r.onSuccess { near = near || it }.onFailure { x ->
+                    regions.failed(e, x)
+                    begun.remove(e)
+                }
+            }
+            if (begun.isEmpty()) throw NoAnswer()
+        }
+        val typo = !near && begun.values.none { it.strong }
+        // A nearby or a well-known literal match in any region also rules out a local spelling retry.
+        val onlyDistant = begun.values.all { it.onlyDistant }
+        // … and a doctor in one puts off the far villages of another that only begin so
+        val calledNear = begun.values.any { it.calledNear }
+        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) {
+            begun.getValue(it).finish(typo, foundStreet, calledNear, near, onlyDistant)
+        }
     }
 
     /**
@@ -167,12 +187,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
         val (lon, lat) = latLon(p) ?: throw BadRequest("lat and lon are required")
         val lang = lang(engines, p)
+        val tags = tags(p)
         val rp = ReverseParams(
             lon = lon,
             lat = lat,
             radius = (p.float("radius") ?: 1.0).coerceIn(0.0, MAX_RADIUS_KM),
-            limit = (p.int("limit") ?: 1).coerceIn(1, 50),
-            tags = tags(p),
+            limit = (p.int("limit") ?: 1).coerceIn(1, if (tags.isEmpty()) 50 else 100),
+            tags = tags,
             layers = layers(p),
             extra = p.list("osm_extra").map { ExtraFilter.parse(it) ?: throw BadRequest("Invalid format for osm_extra parameter.") },
         )
@@ -288,7 +309,15 @@ class OfflineGeocoder(private val regions: SearchEngines) {
      * its guard. A region that fails there is left out and the merge done again without it;
      * all regions that answered failing is no answer.
      */
-    private fun answer(engines: List<OfflineSearch>, limit: Int, lang: String, byKind: Boolean = false, hits: (OfflineSearch) -> List<Hit>): String {
+    private fun answer(
+        engines: List<OfflineSearch>,
+        limit: Int,
+        lang: String,
+        byKind: Boolean = false,
+        /** The whole query is the word for a kind of place: said in the answer, as the server does. */
+        kindWord: Boolean = false,
+        hits: (OfflineSearch) -> List<Hit>,
+    ): String {
         val (found, answered) = candidates(engines, byKind, hits)
         var left = found
         val healthy = HashSet(answered)
@@ -302,6 +331,7 @@ class OfflineGeocoder(private val regions: SearchEngines) {
                 return buildJsonObject {
                     put("type", "FeatureCollection")
                     put("features", JsonArray(best.mapNotNull { features[it] }))
+                    if (kindWord) put("kind_word", JsonPrimitive(true))
                 }.toString()
             }
             for ((e, r) in gone) regions.failed(e, r.exceptionOrNull()!!)
@@ -335,6 +365,14 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         }
         index.countries[info.countryCode.lowercase()]?.let { prop("country", localized(it, lang, false)) }
     }
+    // an address's street in the other languages (format.rs `street_names`)
+    fun streetNames(street: Map<String, String>?) {
+        if (street == null) return
+        val shown = localized(street, lang, false)
+        val others = street.filterKeys { it != "old" }.values.flatMap { it.split(';') }.map(String::trim)
+            .filter { it.isNotEmpty() && it != shown }.toSortedSet()
+        if (others.isNotEmpty()) m["street_names"] = JsonArray(others.map(::JsonPrimitive))
+    }
     if (!h.target.isHn) {
         val id = h.target.doc
         val info = index.info(id) ?: return null
@@ -347,7 +385,11 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         val name = localized(info.names, lang, true)
         prop("name", name)
         prop("local_name", info.names["default"]?.takeIf { it != name })
+        // abbreviations and official names (format.rs `other_names`)
+        val others = listOf("short", "official").mapNotNull { info.names[it] }.flatMap { it.split(';') }
+        if (others.isNotEmpty()) m["other_names"] = JsonArray(others.map(::JsonPrimitive))
         address(info, info.street, 0 to 0)
+        if (info.housenumber != null) streetNames(info.street)
         prop("postcode", info.postcode)
         m["countrycode"] = JsonPrimitive(info.countryCode)
         if (info.extra.isNotEmpty()) m["extra"] = JsonObject(info.extra.mapValues { JsonPrimitive(it.value) })
@@ -363,6 +405,7 @@ fun feature(e: OfflineSearch, h: Hit, lang: String): JsonObject? {
         m["type"] = JsonPrimitive("house")
         m["housenumber"] = JsonPrimitive(hn.text)
         address(info, info.names, hn.locality to hn.district)
+        streetNames(info.names)
         prop("postcode", index.postcodeText(hn.postcode) ?: info.postcode)
         m["countrycode"] = JsonPrimitive(info.countryCode)
     }

@@ -1,5 +1,5 @@
 import { PMTiles } from "pmtiles";
-import { readStored, writeStored } from "../lib/storage.ts";
+import { readStored } from "../lib/storage.ts";
 import { SPRITE_VERSION } from "../map/basemap/sprite-version.ts";
 import { rangeKey, SavingSource } from "./ranges.ts";
 
@@ -24,6 +24,7 @@ export interface OfflineArea {
   minZoom: number;
   maxZoom: number;
   tiles: number;
+  /** Saved archive ranges only, including indexes. */
   bytes: number;
   savedAt: string;
 }
@@ -34,22 +35,33 @@ export interface AreaPlan {
   tiles: number;
 }
 
-const AREAS_KEY = "offline-areas";
+export const areasKey = "offline-areas";
+/** The area being saved (unfinished.ts). */
+export const unfinishedKey = "offline-unfinished";
 export const BASEMAP_URL = "/tiles/basemap.pmtiles";
 /** The road number shields' own tiles (style.ts `SHIELD_TILES_SOURCE`). */
 const SHIELDS_URL = "/tiles/shields.pmtiles";
 export const BASEMAP_MAX_ZOOM = 15;
-/** How far out a saved area stays usable, and what one area may hold. */
-const ZOOM_OUT_LEVELS = 5;
-const ZOOM_IN_LEVELS = 3;
-const MAX_TILES = 4000;
+export const MAX_TILES = 4000;
 const PARALLEL = 6;
 /** Mean size of a basemap tile in a city, measured on our archive; for the estimate only. */
-const AVERAGE_TILE_BYTES = 45_000;
+export const AVERAGE_TILE_BYTES = 45_000;
+/** Each saveStyleAssets copy adds about 4.9 MB of page and bundle files, 0.8 MB of
+ * fonts and 0.45 MB of sprites (response bodies, before browser overhead). The
+ * service worker's own app cache is separate and stays when an area is deleted. */
+export const AREA_ASSET_BYTES = 6 * 1024 ** 2;
+export const FONT_LICENSE = "/map-assets/fonts/OFL.txt";
 const FONTS = ["Noto Sans Regular", "Noto Sans Medium", "Noto Sans Italic"];
 const GLYPH_RANGES = ["0-255", "256-511", "8192-8447"];
 
 export const cacheName = (id: string) => `owm-area-${id}`;
+
+/** A download gets such an id: the map and the service worker (public/sw.js) leave its cache alone
+ * until `markComplete`. Older areas don't have the prefix. */
+export const newCacheId = () => `update-${crypto.randomUUID()}`;
+export const markComplete = async (id: string) =>
+  (await caches.open(cacheName(id))).put("/__owm/complete", new Response("1"));
+
 export const archives = [BASEMAP_URL, SHIELDS_URL];
 
 /** Read just this download, even online or when a newer area overlaps it. */
@@ -93,31 +105,16 @@ export function countTiles(bbox: Bbox, minZoom: number, maxZoom: number): number
   return total;
 }
 
-/** The most detail that fits the limit for this view. */
-export function planArea(bbox: Bbox, zoom: number): AreaPlan {
-  const current = Math.min(BASEMAP_MAX_ZOOM, Math.max(0, Math.floor(zoom)));
-  const minZoom = Math.max(0, current - ZOOM_OUT_LEVELS);
-  let maxZoom = Math.min(BASEMAP_MAX_ZOOM, current + ZOOM_IN_LEVELS);
-  while (maxZoom > minZoom && countTiles(bbox, minZoom, maxZoom) > MAX_TILES) maxZoom -= 1;
-  return { minZoom, maxZoom, tiles: countTiles(bbox, minZoom, maxZoom) };
-}
-
-export function estimateBytes(plan: AreaPlan): number {
-  return plan.tiles * AVERAGE_TILE_BYTES;
-}
-
 export function tooLarge(plan: AreaPlan): boolean {
   return plan.tiles > MAX_TILES;
 }
 
 export function readAreas(): OfflineArea[] {
-  const stored = readStored<unknown>(AREAS_KEY, []);
+  const stored = readStored<unknown>(areasKey, []);
   return Array.isArray(stored) ? (stored as OfflineArea[]) : [];
 }
 
-export const areasKey = AREAS_KEY;
-
-/** Stop the other workers on failure and drain any cache writes before deleting the area. */
+/** Stop the other workers on failure and drain any cache writes: the caller may delete the area. */
 async function run(jobs: (() => Promise<void>)[], controller: AbortController) {
   const pending = jobs.values();
   const worker = async () => {
@@ -164,6 +161,9 @@ async function saveStyleAssets(
       .filter((u) => u.origin === window.location.origin && u.pathname.startsWith("/assets/"))
       .map((u) => u.pathname),
   ];
+  // The glyphs come with a separate copyright and licence file. Keep it with every
+  // download, even on a first save where missing individual ranges are tolerated.
+  await cache.add(new Request(new URL(FONT_LICENSE, window.location.origin), { signal }));
   const urls = [
     "/",
     ...new Set(app),
@@ -186,34 +186,29 @@ async function saveStyleAssets(
   signal.throwIfAborted();
 }
 
+/**
+ * Downloads an area into its cache. Listing it, or deleting what a failure leaves, is up to the
+ * caller. `versions`: the archives an update accepts. `resumed`: go on with what is in the cache.
+ */
 export async function saveArea(
   name: string | Promise<string>,
   bbox: Bbox,
   plan: AreaPlan,
   onProgress: (done: number, total: number) => void,
   signal: AbortSignal,
-  update?: { id: string; versions: Map<string, string> },
+  { id, versions, resumed }: { id: string; versions?: Map<string, string>; resumed?: boolean },
 ): Promise<OfflineArea> {
   signal.throwIfAborted();
-  const id = update?.id ?? crypto.randomUUID();
   const cache = await caches.open(cacheName(id));
   const controller = new AbortController();
   const abort = () => controller.abort();
   signal.addEventListener("abort", abort);
   try {
     signal.throwIfAborted();
-    const basemap = new SavingSource(
-      BASEMAP_URL,
-      cache,
-      controller.signal,
-      update?.versions.get(BASEMAP_URL),
-    );
-    const shields = new SavingSource(
-      SHIELDS_URL,
-      cache,
-      controller.signal,
-      update?.versions.get(SHIELDS_URL),
-    );
+    const source = (url: string) =>
+      new SavingSource(url, cache, controller.signal, versions?.get(url), resumed);
+    const basemap = source(BASEMAP_URL);
+    const shields = source(SHIELDS_URL);
     const tiles: Array<[number, number, number]> = [];
     for (let z = plan.minZoom; z <= plan.maxZoom; z++) {
       const r = tileRange(bbox, z);
@@ -222,26 +217,32 @@ export async function saveArea(
     }
     const total = tiles.length;
     let done = 0;
+    let checking = resumed;
 
-    await saveStyleAssets(cache, controller.signal, !!update);
+    await saveStyleAssets(cache, controller.signal, !!versions);
     await run(
       tiles.map((tile) => async () => {
         // A coordinate is done once both archives are saved or known to have no tile.
         let remaining = 2;
         const complete = () => {
           controller.signal.throwIfAborted();
-          if (--remaining === 0) onProgress(++done, total);
+          if (--remaining === 0 && ++done && !checking) onProgress(done, total);
         };
         await basemap.locate(tile, complete);
         await shields.locate(tile, complete);
       }),
       controller,
     );
+    if (checking) {
+      await run([...shields.checks(), ...basemap.checks()], controller);
+      checking = false;
+      onProgress(done, total);
+    }
     await run([...shields.downloads(), ...basemap.downloads()], controller);
     const resolvedName = await name;
     signal.throwIfAborted();
 
-    const area: OfflineArea = {
+    return {
       id,
       name: resolvedName.slice(0, 80),
       bbox,
@@ -251,42 +252,10 @@ export async function saveArea(
       bytes: basemap.bytes + shields.bytes,
       savedAt: new Date().toISOString(),
     };
-    // Updates publish the whole set together (updates.ts).
-    if (update) return area;
-    writeStored(AREAS_KEY, [area, ...readAreas()]);
-    // writeStored tolerates full or disabled storage. An unlisted area would leak its cache.
-    if (!readAreas().some((saved) => saved.id === id)) throw new Error("area not stored");
-    return area;
   } catch (error) {
     controller.abort();
-    await caches.delete(cacheName(id)); // no half-saved areas
     throw error;
   } finally {
     signal.removeEventListener("abort", abort);
   }
-}
-
-/** Only the local label changes. Keep the latest download metadata and cache identity. */
-export function renameArea(id: string, label: string): boolean {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return false;
-  const original = area.originalName ?? area.name;
-  area.name = label.trim() || original;
-  if (area.name === original) delete area.originalName;
-  else area.originalName = original;
-  writeStored(AREAS_KEY, areas);
-  // Storage may be full or disabled. Leave the editor open if the name didn't stick.
-  return readAreas().some((a) => a.id === id && a.name === area.name);
-}
-
-export async function deleteArea(id: string): Promise<void> {
-  const areas = readAreas();
-  const area = areas.find((a) => a.id === id);
-  if (!area) return;
-  writeStored(
-    AREAS_KEY,
-    areas.filter((a) => a.id !== id),
-  );
-  await caches.delete(cacheName(area.cacheId ?? id));
 }

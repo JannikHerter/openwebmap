@@ -1,0 +1,139 @@
+{
+  "data": [
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "id": "1",
+      "currency": "CHF",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.4625,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        }
+      ],
+      "tax_included": "NO",
+      "start_date_time": "2026-06-29T13:09:38Z",
+      "last_updated": "2026-06-29T13:09:38Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "id": "2",
+      "currency": "CHF",
+      "type": "AD_HOC_PAYMENT",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.44403312,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        }
+      ],
+      "tax_included": "NO",
+      "start_date_time": "2026-06-29T13:09:38Z",
+      "last_updated": "2026-06-29T13:09:38Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXA",
+      "id": "3",
+      "currency": "CHF",
+      "type": "AD_HOC_PAYMENT",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.65,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        }
+      ],
+      "tax_included": "N/A",
+      "start_date_time": "2026-06-29T13:09:38Z",
+      "last_updated": "2026-06-29T13:09:38Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "1",
+      "currency": "CHF",
+      "type": "REGULAR",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.2,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        }
+      ],
+      "tax_included": "YES",
+      "start_date_time": "2026-06-29T13:09:38Z",
+      "last_updated": "2026-06-29T13:09:38Z"
+    },
+    {
+      "country_code": "CH",
+      "party_id": "EXB",
+      "id": "2",
+      "currency": "CHF",
+      "type": "AD_HOC_PAYMENT",
+      "elements": [
+        {
+          "price_components": [
+            {
+              "type": "ENERGY",
+              "price": 0.45,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 0,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ],
+          "restrictions": {
+            "min_duration": 0,
+            "max_duration": 14400
+          }
+        },
+        {
+          "price_components": [
+            {
+              "type": "TIME",
+              "price": 3,
+              "step_size": 1,
+              "vat": 8.1
+            }
+          ]
+        }
+      ],
+      "tax_included": "YES",
+      "start_date_time": "2026-06-29T13:09:38Z",
+      "last_updated": "2026-06-29T13:09:38Z"
+    }
+  ],
+  "status_code": 1000,
+  "timestamp": "2026-12-25T08:14:59Z"
+}

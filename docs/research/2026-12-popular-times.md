@@ -1,5 +1,7 @@
 # Popular times and live busyness without tracking (2026-12-06)
 
+See the [28 December licence review](2026-12-licences-other.md#venue-occupancy-and-footfall) for updated publisher terms.
+
 Google Maps shows "Usually not too busy", a bar chart per hour, "Live: busier than usual" and
 a typical visit duration on place cards of shops, restaurants, museums, stations and parks.
 It computes them from the location history of its users. We can't copy that data, and we

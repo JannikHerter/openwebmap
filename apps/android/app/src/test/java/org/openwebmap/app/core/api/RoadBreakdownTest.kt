@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Maneuver
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.FakeHttp
@@ -52,6 +53,17 @@ class RoadBreakdownTest {
     }
 
     @Test
+    fun `takes the heights in the middle of each edge, but not the mountain over a tunnel`() {
+        val edges = listOf(
+            EdgeKinds(length = 1.0, mean_elevation = 1100.0),
+            EdgeKinds(length = 15.0, mean_elevation = 2300.0, tunnel = true),
+            EdgeKinds(length = 2.0, mean_elevation = 1140.0, tunnel = false),
+            EdgeKinds(length = 1.0),
+        )
+        assertEquals(listOf(Height(5500.0, 1100.0), Height(22_000.0, 1140.0)), heightsOf(edges, 5000.0))
+    }
+
+    @Test
     fun `a hike's breakdown is matched with its SAC limit`() = runTest {
         val http = FakeHttp()
         http.on("/api/route/trace_attributes") { ok("""{"edges":[{"sac_scale":3,"length":1.0}]}""") }
@@ -93,7 +105,7 @@ class RoadBreakdownTest {
         assertNull(router.roadBreakdown(route))
     }
 
-    // port of routeDetails.test.ts "missedStop"
+    // port of routeDetails.test.ts "missedStops"
     private val a = LngLat(11.0, 47.4)
     private val b = LngLat(11.01, 47.4)
     private val c = LngLat(11.02, 47.4)
@@ -106,18 +118,30 @@ class RoadBreakdownTest {
 
     @Test
     fun `finds the stop the router moved, also one on the way`() {
-        assertNull(missedStop(trip(a, b, c), listOf(a, b, c)))
-        val moved = missedStop(trip(a, off(b, -2000.0), c), listOf(a, b, c))
+        assertEquals(emptyList<MissedStop>(), missedStops(trip(a, b, c), listOf(a, b, c)))
+        val moved = missedStops(trip(a, off(b, -2000.0), c), listOf(a, b, c)).firstOrNull()
         assertEquals(1, moved?.index)
         assertEquals(true, (moved?.meters ?: 0.0) > 1900)
-        assertEquals(0, missedStop(trip(off(a, 500.0), b, c), listOf(a, b, c))?.index)
-        assertEquals(2, missedStop(trip(a, b, off(c, 900.0)), listOf(a, b, c))?.index)
+        // drawn from the route to the stop
+        assertEquals(listOf(off(b, -2000.0), b), moved?.line)
+        assertEquals(0, missedStops(trip(off(a, 500.0), b, c), listOf(a, b, c)).firstOrNull()?.index)
+        assertEquals(2, missedStops(trip(a, b, off(c, 900.0)), listOf(a, b, c)).firstOrNull()?.index)
     }
 
     @Test
-    fun `names the worst one, skips unchecked stops and keeps small moves quiet`() {
-        assertEquals(1, missedStop(trip(off(a, 500.0), off(b, 900.0), c), listOf(a, b, c))?.index)
-        assertNull(missedStop(trip(a, off(b, 900.0), c), listOf(a, null, c)))
-        assertNull(missedStop(trip(a, off(b, MISSED_STOP_M - 20), c), listOf(a, b, c)))
+    fun `gives the worst one first, skips unchecked stops and keeps small moves quiet`() {
+        assertEquals(listOf(1, 0), missedStops(trip(off(a, 500.0), off(b, 900.0), c), listOf(a, b, c)).map { it.index })
+        assertEquals(emptyList<MissedStop>(), missedStops(trip(a, off(b, 900.0), c), listOf(a, null, c)))
+        assertEquals(emptyList<MissedStop>(), missedStops(trip(a, off(b, MISSED_STOP_M - 20), c), listOf(a, b, c)))
+    }
+
+    @Test
+    fun `on the way the start is behind, and a round trip's points are passed anywhere near`() {
+        val far = trip(off(a, 500.0), off(b, 900.0), off(c, 700.0))
+        fun place(at: LngLat, name: String) = Place(id = name, name = name, lngLat = at, isPin = true)
+        val stop = listOf(place(a, "a"), place(b, "b"), place(c, "c"))
+        assertEquals(listOf(listOf(off(b, 900.0), b), listOf(off(c, 700.0), c)), gapsAhead(far, stop))
+        val loop = listOf(place(a, "a"), place(b, "Round trip"), place(c, "c"))
+        assertEquals(listOf(listOf(off(c, 700.0), c)), gapsAhead(far, loop, "Round trip"))
     }
 }

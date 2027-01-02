@@ -43,6 +43,33 @@ const appears = (app: App, ...layers: string[]) =>
   waitFor(() => expect(drawn(app, ...layers)).toEqual(layers));
 const credit = ({ $ }: App) => $(".imagery-credit");
 
+test("the tilted map credits the photos only when using their colours", async () => {
+  const views: URL[] = [];
+  const app = await open("/#map=16/52.373/4.893/0/60", {
+    now: NOW,
+    routes: {
+      [SOURCES]: (_, url) => {
+        views.push(url);
+        return published("PDOK (CC BY 4.0)");
+      },
+    },
+  });
+  await appears(app, "owm-ground");
+  await tick(500);
+  expect(views).toHaveLength(0);
+  await act(async () => void app.map.jumpTo({ zoom: 18 }));
+  await tick(500);
+  expect(credit(app)?.textContent).toContain("PDOK");
+  expect(credit(app)?.querySelector("a")?.textContent).toBe("CC BY 4.0");
+  expect(views[0]?.searchParams.get("zoom")).toBe("14");
+  expect(views[0]?.searchParams.get("bbox")).toBe("4.89,52.37,4.90,52.38");
+  expect(views[0]?.searchParams.get("ground")).toBe("1");
+  expect(views[0]?.searchParams.has("tilted")).toBe(false);
+  await click(button("3D view"));
+  await waitFor(() => expect(credit(app)).toBeNull());
+  expect(tiles(app, "owm-imagery")).toBeUndefined();
+});
+
 test("satellite: photos through our service, the publishers in view with their licence", async () => {
   const app = await open(AMSTERDAM, {
     routes: {
@@ -91,22 +118,39 @@ test("zoomed out past the imagery, the credit doesn't ask about the area", async
   expect(app.asked(SOURCES)).toEqual([]);
 });
 
-test("the imagery credit comes back after a failed request", async () => {
+test("a general line stands in for the imagery credit until a request works", async () => {
   let requests = 0;
+  let answer = (): object => published("PDOK (CC BY 4.0)");
   const app = await open(AMSTERDAM, {
     now: NOW,
     stored: { "map-layers": { base: "satellite" } },
     routes: {
-      [SOURCES]: () =>
-        requests++ ? published("PDOK (CC BY 4.0)") : Promise.reject(new TypeError("aborted")),
+      [SOURCES]: () => (requests++ ? answer() : Promise.reject(new TypeError("aborted"))),
     },
   });
   await tick(400);
   await waitFor(() => expect(requests).toBe(1));
-  expect(credit(app)).toBeNull();
+  // meanwhile a general line, with a link to the page that names all of them
+  await waitFor(() =>
+    expect(credit(app)?.textContent).toBe("Aerial and satellite images: see credits"),
+  );
+  expect(credit(app)?.querySelector("a")?.href).toBe(
+    "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md",
+  );
+  // (a screen reader doesn't read it out each time the connection drops)
+  expect(credit(app)?.closest("[aria-live], [role=status], [role=alert]")).toBeNull();
   // without a move of the map
   await tick(2_000);
-  await waitFor(() => expect(credit(app)?.textContent).toContain("PDOK"));
+  await waitFor(() => expect(credit(app)?.textContent).toBe("Imagery: PDOK (CC BY 4.0)"));
+
+  // the map without photos has nobody to name, whatever the service answers
+  answer = () => new Response(null, { status: 502 });
+  await act(async () => void app.map.jumpTo({ center: [6.9583, 50.9413], zoom: 16 }));
+  await tick(400);
+  await waitFor(() => expect(credit(app)?.textContent).toContain("see credits"));
+  await openPicker();
+  await toggle("Map");
+  expect(credit(app)).toBeNull();
 });
 
 test("an aerial tile the publisher was too busy for is loaded again", async () => {
@@ -211,12 +255,14 @@ test("3D view with terrain tilts the map onto the relief", async () => {
   await press("Escape");
   await toggle("3D view");
   await waitFor(() => expect(app.map.getStyle().terrain).toMatchObject({ source: "owm-terrain" }));
+  expect(app.map.getTerrain()).toEqual(app.map.getStyle().terrain);
   expect(app.map.getPitch()).toBeGreaterThan(60);
   expect(pressed("3D view")).toBe("true");
   // without terrain the 3D button zooms to street level for the buildings; with it, not
   expect(app.map.getZoom()).toBe(12);
   await toggle("3D view");
   await waitFor(() => expect(app.map.getStyle().terrain).toBeUndefined());
+  expect(app.map.getTerrain()).toBeNull();
   expect(app.map.getPitch()).toBe(0);
   expect(pressed("3D view")).toBe("false");
 

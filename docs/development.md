@@ -8,16 +8,81 @@
 - Docker with the Compose plugin (`docker compose version`)
 - On Linux, `pasta` (package `passt`, often installed with Podman): the web e2e tests run in
   a network namespace of their own ([E2e and Docker](#e2e-and-docker))
-- ~75 GB free disk (~100 GB with public transport), 16 GB RAM (32 GB recommended while building the routing graph)
+- Disk and memory depend on the countries: [one small one](#one-country) needs 5 GB and 4 GB,
+  the first seven (`de nl be lu at ch li`) ~75 GB of free disk (~100 GB with public transport) and 16 GB
+  RAM (32 GB recommended while building the routing graph)
+
+## Only the web app
+
+`OWM_GATEWAY` is the server the dev server sends all backend requests to (map, search, routes, traffic,
+places). With openwebmap.org you need neither Docker nor map data:
+
+```bash
+pnpm install
+OWM_GATEWAY=https://openwebmap.org pnpm dev:web
+```
+
+- The default is the gateway of a stack on this machine, `http://127.0.0.1:8080`.
+- With a server elsewhere, the dev server refuses what would be public: OSM notes, reviews and fuel
+  price complaints (`PUBLIC_WRITES` in [vite.config.ts](../apps/web/vite.config.ts)).
+- It is production, one small server. CI's e2e tests use it too. No load tests, benchmarks or
+  bulk downloads against it.
+- `OWM_PLACES`, `OWM_TRAFFIC`, `OWM_TRANSIT` and `OWM_GEOCODER` send one service's requests to
+  another address, for example to one you run from your branch.
+
+## One country
+
+```bash
+scripts/quickstart.sh lu              # Luxembourg: http://localhost:8080
+scripts/quickstart.sh si --dry-run    # only the checks and the sizes
+```
+
+[quickstart.sh](../scripts/quickstart.sh) checks the machine, says what it will download, asks, downloads and
+builds the country's data, starts the stack and checks it with real requests (a route, a search …). It
+takes the service images CI built when the services' code is unchanged, so nothing has to be compiled. Measured on a
+GitHub runner (4 cores, 16 GB, 2026-12-25):
+
+| | Luxembourg | Belgium |
+| --- | --- | --- |
+| to download | ~2 GB | ~4.5 GB |
+| disk while it builds / afterwards | 3.5 / 3.5 GB | 7.6 / 6.8 GB |
+| memory on top of the system's, at most | 1.9 GB | 2.1 GB |
+| time | 3 min | 10 min |
+
+The script asks for more than that: 5 GB of disk and 4 GB of free memory for Luxembourg, 13 and 5.5 GB
+for Belgium. With images built here (`--build`, or after a change to a service) Luxembourg took 9 min and 7 GB.
+
+- **The smallest countries aren't the smallest downloads.** Gibraltar's roads come in Spain's file, San
+  Marino's and Vatican City's in Italy's, and Monaco's addresses in France's. Gibraltar took 30 min and
+  18 GB of disk, Monaco 14 min, Malta 1 min. `--dry-run` shows the sizes.
+- **After an error or a reboot** run the same command again. Finished steps are skipped, the
+  stack is started and checked. One step's output is in `data/logs/quickstart-<step>.log`.
+- **Newer data:** `rm -r data/quickstart`, then run it again.
+- **Before you run another data script**, `export OWM_COUNTRIES=lu`. Without it the scripts take all 51 countries.
+- **It is one stack per machine** (compose project `openwebmap`). The script refuses to
+  start next to another checkout's, or in a data folder with other countries. Agents: never run it on a
+  shared machine. `gh workflow run quickstart.yml -f country=si --ref <branch>` runs it on GitHub.
+- **Work on a service:** change it, then `docker compose -f infra/docker-compose.yml up -d --build places`. For
+  `pnpm dev:traffic` or `pnpm dev:places` stop the container first and take `TRAFFIC_UPSTREAM` or
+  `PLACES_UPSTREAM` out of `infra/.env` (the script wrote them), then `… up -d gateway`.
+- **What is missing:** timetables (4c below, if [the country has some](data-sources/transit.md)), hiking and cycling
+  routes (`build-overlays.sh`), Overture's places (`build-overture.sh`), official house numbers
+  (`download-addresses.sh`), offline regions for the Android app (`build-offline.sh`). The app works without
+  them and shows nothing there.
+
+The workflow [quickstart.yml](../.github/workflows/quickstart.yml) runs it for Luxembourg every week from a clean checkout.
 
 ## First-time setup
+
+For several countries, or to run the steps one by one. For a single country the script above does 1 to 3b, 4 and 4b.
 
 ```bash
 pnpm install
 
-# 1. Download data for the region in scripts/data/regions.sh (DE, NL, BE, LU, AT, CH, LI, FR,
-#    MC, DK, CZ, SI).
-#    ~50 GB (incl. 5.5 GB terrain), and the OSM extracts are merged with osmium (in a container).
+# 1. Download data for the region in scripts/data/regions.sh: 51 countries, more than 100 GB of
+#    downloads, too much for most PCs. For some of them (de nl be lu at ch li: ~25 GB), in every script of this setup:
+#    export OWM_COUNTRIES="de nl be lu at ch li"
+#    The OSM extracts are merged with osmium (in a container).
 #    What no app reads is left out of the basemap while it downloads (convert-tiles.sh,
 #    map-style.md#slim-tiles; ~25 CPU minutes, the tool is built in Docker the first time).
 #    SLIM_BASEMAP=0 keeps all of it. The road shields' own tiles are built from the basemap right
@@ -33,14 +98,13 @@ scripts/data/download.sh
 #    date a first run fails until they are updated, or skips it with ADDRESSES_ALLOW_MISSING=1;
 #    likewise ten German states' once Overture has deleted the pinned release, ~60 days
 #    after it: docs/data-sources/addresses.md#a-new-release):
-#    ~10 min on 4 cores, own memory ~2 GB (GEOCODER_MEM_MB=2500), index ~3.5 GB;
+#    Seven countries took ~10 min on 4 cores, ~2 GB of own memory and 3.4 GB of index space.
 #    checks the new index, swaps it in and keeps the previous one as data/geocoder/index.old.
 #    (The Photon fallback: PHOTON_HEAP=8g scripts/data/import-photon.sh, ~55 min.)
 scripts/data/import-geocoder.sh
 
-# 3. Build the routing graph with all cores (~25 min) and start Valhalla with our limits.
-#    Includes elevation: the first build downloads 94 SRTM tiles (~1 GB download, 2.3 GB
-#    on disk in data/valhalla-elevation, ~9 min), later builds reuse them.
+# 3. Build the routing graph. See “Updating the data” for a four-country run including
+#    elevation. Later builds reuse those files. Start Valhalla with our limits.
 #    (Steps 2 and 3 can run at the same time — or use scripts/data/update-region.sh,
 #    which does download + 2 + 3 + tiles in parallel; see below.)
 scripts/data/build-routing.sh
@@ -88,7 +152,7 @@ worktree and never changes the main checkout.
 | --- | --- |
 | `osm`, `photon`, `tiles`, `geocoder`, `valhalla`, `valhalla-elevation`, `transit`, `bin` | link to the main checkout's |
 | `assets` | T3 Code makes its own git worktree of it; linked when missing |
-| `traffic` (match cache), `places-cache` | the worktree's own, empty: a branch may change what its service writes there |
+| `traffic` (match cache), `places-cache`, `archive` | the worktree's own, empty: a branch may change what its service writes there |
 | everything else (`geocoder-eval`, `offline-search`, logs, screenshots, …) | not set up: their tools write reports, indexes and control files there. Read an input of the main checkout's by its absolute path (e.g. `--queries`, `index=` of the offline eval server) |
 
 The links share the data, so a lock taken in one checkout (`traffic.tar.lock`,
@@ -126,6 +190,13 @@ whole region of `regions.sh`) is printed as `data:` lines after the
 update. When the new version doesn't answer `wait-stack.sh`, the services get their previous
 images and settings back (exit 2). A service that doesn't run (stopped for `pnpm
 dev:traffic`) is left alone. Its log: `data/logs/update-stack.log` in the main checkout.
+
+**The MOTIS image isn't updated by `update-stack.sh`.** It is our own build
+(`scripts/data/build-transit-motis.sh`, about an hour), and no CI job publishes it. `stack-version.sh` says when it is
+older than the newest patch on main: on 2026-12-25 it was a month old, and measurements with it
+showed three times the memory the server needs. To replace it, ask who measures with it, keep the old
+image (`docker tag localhost/openwebmap-motis:2.11.4-mmap localhost/openwebmap-motis:before-<date>`),
+build or `docker load` the new one, then `docker compose … up -d motis` as below.
 
 Run it after merging a pull request that changes `apps/geocoder`, `apps/places`,
 `apps/traffic`, `apps/transit`, `engine/crates/owm-search`, `infra` or `packages`; a T3 scheduled task runs it every
@@ -174,6 +245,12 @@ memory after a job releases its slot.
     stable files. Installing or deleting another worktree doesn't count, although the packages'
     files are shared (hard links): they are compared with pnpm's store. Two processes asking for
     the same share one run.
+  - Keep generated files outside the folders Vitest walks. Local Playwright results go in
+    `data/test-results/` so a browser test can run alongside the web unit tests. Give script
+    tests their own temporary files and servers. A connection to an unrelated port, even a
+    refused one, makes the whole test file depend on the broad list in `check.ts`. Put checks
+    of a frequently edited list in a separate file from tests with fixtures, as in
+    `transit-catalogue.test.ts` and `transit-feeds.test.ts`.
   - Run `OWM_CACHE=0 pnpm check` for fresh checks. CI and `pnpm test` always run everything.
   - The cache lives under the clone's common Git directory in `owm-cache/recorded`, with at most
     30 files per check (about 50 checks) of up to 0.1 MB. TypeScript's incremental state stays
@@ -189,8 +266,10 @@ memory after a job releases its slot.
 - **Emulators on the GPU.** Start them with `-gpu host` where the machine has a GPU. Headless
   (`-no-window`) works with the NVIDIA driver. `-gpu auto` picks software rendering when
   headless. T3 Code's device hub takes extra emulator arguments from
-  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host"` in T3 Code's environment; a later `-gpu`
-  wins over its `-gpu auto`. Close the emulators you started when you're done.
+  `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS="-gpu host -feature VulkanAllocateHostMemory"` in T3 Code's
+  environment; a later `-gpu` wins over its `-gpu auto`. Without the feature, the app's 3D buildings
+  can get [spikes](android.md#spikes-from-the-3d-buildings-on-an-emulator). Close the emulators you
+  started when you're done.
 - **The web e2e tests** run 3 browsers at a time locally (`OWM_E2E_WORKERS`; CI: Playwright's
   default). Most don't draw the map ([below](#the-map-in-the-e2e-tests)). Those that do use the
   GPU by themselves where there is one (`/dev/dri/renderD128`, not on CI; `OWM_E2E_GPU=1|0`
@@ -300,7 +379,7 @@ memory after a job releases its slot.
 
   For scripted emulator tests take the slot before booting and shut down your emulator
   before releasing it. `light-avd.sh` above does both (choose a free even port).
-  `emulator-test.sh phone|tablet` takes its slot itself and creates the emulator CI uses.
+  `emulator-test.sh phone|phone-13|tablet` takes its slot itself and creates the emulator CI uses.
   `connected-test.sh` targets an already running device. Inside a slot, `test:e2e`,
   `connected-test.sh`, `emulator-test.sh` and other `heavy-lock.sh` calls run at once (`OWM_HEAVY_LOCKED=1`).
   Light checks need no slot, run them while you work (measured
@@ -316,11 +395,14 @@ memory after a job releases its slot.
   isn't ready) and read its result instead of queueing it here. With ~20 threads, 3 of 21
   waiting jobs were that build. Run Gradle here only to debug a failure CI reported, and
   then only that task or test class (`--tests`).
-- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile, split over 3
-  runners) when the web app changes, on a pull request once it is labelled
-  `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
-  backend: the stack's data don't fit a hosted runner. Here run only the specs your change
-  touches (`test:e2e e2e/<file>.e2e.ts -g <name>`, seconds to 2 min) and read CI's result;
+- **CI runs the whole web e2e suite** (`web-e2e.yml`, desktop + mobile) when the web app
+  changes, before a merge on the [merge train](#merge-train) or once the
+  pull request is labelled `ready-to-merge` ([CI runners](#ci-runners)), with this commit's app and openwebmap.org as its
+  backend. The stack's data don't fit a hosted runner. Three runners split the test bundle's
+  tests. A fourth builds and serves this checkout's production app for `@production` tests
+  (loading chunks and saving maps with the service worker). It fails if any of them skip.
+  Here run only the specs your change touches (`test:e2e e2e/<file>.e2e.ts -g <name>`,
+  seconds to 2 min) and read CI's result;
   its `web-e2e-report` artifact is the HTML report with a trace of every failure
   (`playwright show-report <unzipped folder>`). A test that needs a backend change of the
   same PR fails there until the change is deployed (on main too): run that one here against
@@ -374,6 +456,48 @@ it finds the stack's containers by their compose project.
 
 ## Merging
 
+### Merge train
+
+Finished pull requests with the label `merge-train` are tested together and merged together
+(`scripts/ci/merge-train.ts`, started by `merge-train.yml`), so that the long tests run once for
+several of them, and main can't go red because two that are fine alone don't fit together:
+
+1. Up to six are merged on top of main into a branch `train/<number>`. One that conflicts with main,
+   or whose own required checks failed, loses the label (at the train's next step: GitHub starts nothing for a pull
+   request with a conflict). One that conflicts with another in the train takes the next.
+2. `ci.yml` runs on it, and the web e2e suite and the Android UI tests (two phones and a tablet) if one of the
+   pull requests touches their paths. What nothing in the train changes ends within seconds, as on a pull request.
+3. If all pass, main moves to exactly the tested commit, and GitHub shows the pull requests as merged. Main then
+   gets its own `ci.yml` run for the images, the caches and the budgets' numbers. If somebody merged by hand
+   meanwhile, GitHub merges the pull requests one by one instead, and what the train tested is tested again on main.
+   Main moves by one push per pull request: for main's rules GitHub
+   [doesn't count checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)
+   of a run that `workflow_dispatch` started, as the train's are, but it accepts a merge of a pull request that has
+   passed its own. One push with several merges was refused: "5 of 5 required status checks are expected".
+4. If one fails, the train is split in two, and each half goes alone. A pull request that fails twice alone loses
+   the label and gets a comment with the run. So a test that fails by chance costs a second train, and nobody has to look.
+
+The commit status `merge train` on a pull request says where it is. While main is red no train departs.
+
+- **Not on a train**: a pull request that changes a workflow (GitHub doesn't let a workflow's token push one) loses
+  the label. Drafts and forks are ignored without a comment.
+- **Stacks**: a pull request whose base is another one's branch, or that contains the commits of another open one, would
+  merge that along. So it keeps the label and waits, and the status names the other one: set the label there too, or
+  close it if it is superseded. When that has landed and the base is main, it goes.
+- **Trial builds**: one that touches the `paths:` of `region-data.yml`, `transit-import.yml` or `dev-routing.yml` first
+  needs that trial build to pass (`ready-to-merge` starts it).
+- **A UI test that needs a backend change** of the same pull request fails on the train too, until the change is
+  deployed: merge that one by hand and deploy it right after, because until then every train that runs the web e2e
+  suite fails.
+- **The label stays on after a push.** The push ends the train, and the new commit takes a later one once its CI is
+  green. So take the label off before you change something.
+
+If a train seems stuck: `gh workflow run merge-train.yml` looks again and does the next step. To stop one, take the label
+off one of its pull requests and start that workflow. A cancelled `next-step` on a pull request is no failure: a newer
+one looks at everything.
+
+### Main's rules
+
 Main's ruleset ("Protect main") requires the `check`, `geocoder`, `android`, `images` and
 `budgets` jobs of `ci.yml` to pass on a pull request before it merges. A pull request's CI runs on the
 branch merged with main as it was at the push: a push while main is red goes red too, but a
@@ -388,7 +512,8 @@ finishes.
 The branch doesn't have to be up to date with main. With ~40 merges a day that would mean an
 update and another CI run for most pull requests, often several. So two pull requests that
 each pass against an older main can still break it together (#40 and #55 broke `pnpm check`,
-#84 fixed it), or go over a size budget together. Main's own CI shows that a few minutes after the merge:
+#84 fixed it), or go over a size budget together. The [merge train](#merge-train) tests them together first.
+For a merge by hand, main's own CI shows it a few minutes later:
 
 - Merging a pull request whose CI is older than main's last change to the same code (a type,
   a helper, a test fixture both use): `gh pr update-branch <n>` first, then wait for CI.
@@ -399,8 +524,9 @@ Never `--admin`. Renaming or removing one of the five jobs needs the ruleset cha
 it (and a new job is only required once the ruleset lists it): a required check that never
 reports blocks every pull request. The Android UI tests (`android-ui.yml`) aren't required
 for that reason: they run only when `apps/android` or their workflow changes, and like the web
-e2e suite only with the `ready-to-merge` label. Wait for both before you merge. A merge queue would test each combination without these rules, but GitHub offers
-it only to repositories owned by an organisation.
+e2e suite only on a merge train or with the `ready-to-merge` label. A train waits for those it needs; before a
+merge by hand you do. GitHub's own merge queue would do what the merge train does, but
+GitHub offers it only to repositories owned by an organisation.
 
 ### CI runners
 
@@ -411,24 +537,45 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
 `core/` took ~113 runner minutes in 19 jobs, and the required jobs were done after 5.6 hours
 (median; four days before 18 minutes). Hence:
 
-- **The speed jobs** (`web-perf`, `android-perf`) run on a pull request with the `perf` label
-  only. Set it when the change could make something slower or is meant to make it faster:
-  `gh pr edit <n> --add-label perf`.
-- **The UI tests** (`web-e2e`, `android-ui`) run on a pull request with the `ready-to-merge`
-  label only: when it is set, and on every push after that. Set it when the change is finished
-  and reviewed (`gh pr edit <n> --add-label ready-to-merge`), and merge when they have finished.
+- **The speed jobs** (`web-perf`, `android-perf`) run when a pull request gets the `perf` label, and
+  once more when it gets `ready-to-merge`, not on pushes. Set it when the change could make something
+  slower or is meant to make it faster: `gh pr edit <n> --add-label perf`. One that goes straight to the
+  merge train doesn't get `ready-to-merge`: take `perf` off and set it again on the final commit.
+- **The data builds** (`region-data.yml`, `transit-import.yml`, `dev-routing.yml`) try a change of their
+  scripts with the `ready-to-merge` label only, like the UI tests below. On 2026-12-24, when every push
+  started them, they and the speed jobs took as many runner minutes as all required checks together.
+  Before that start one by hand when you need its result:
+
+  ```bash
+  gh workflow run transit-import.yml --ref <branch>
+  gh workflow run dev-routing.yml --ref <branch> -f country=luxembourg
+  gh workflow run region-data.yml --ref <branch> -f countries=lu -f bbox=5.7,49.4,6.6,50.2 \
+    -f health='Luxembourg|lat=49.611&lon=6.13' -F publish=false
+  ```
+- **The UI tests** (`web-e2e`, `android-ui`) run on the merge train, once for all its pull requests, if one of
+  them touches their paths. On a pull request they run with the `ready-to-merge` label only: when it is
+  set, and on every push after that. Set it when the change is finished and reviewed, but can't take the
+  train or waits for the user's decision (`gh pr edit <n> --add-label ready-to-merge`). When they have
+  finished, the first is merged by hand. The second gets `merge-train` when the user agrees. One that only needs a trial build gets it after that.
   A push without the label leaves an older run alone. So if you take the label off to go on
   working, cancel the run yourself (`gh run cancel <id>`).
   These tests were three quarters of the runner minutes, mostly for commits that were replaced before
   the merge: from 2026-12-18 to 12-22 the merged pull requests had 134 complete web runs where
   84 were enough, and 209 Android runs instead of 80.
 - **The Android UI tests on an emulator** (what needs a real map, keyboard or device; the rest
-  runs on the JVM in the `android` job, at a phone's and a tablet's width:
-  [android.md](android.md#where-a-ui-test-runs)) run on the phone in a pull request, on phone
-  and tablet on main. When your change is about the map on a wide screen, run both before merging:
-  `gh workflow run android-ui.yml --ref <branch>`. If main's tablet job fails after your
+  runs on the JVM in the `android` job, in a pull request at a phone's width:
+  [android.md](android.md#where-a-ui-test-runs)) run on the phone with Android 11 in a pull request, also
+  on one with Android 13 and on the tablet on the merge train and on main. When your change is about the map on a wide
+  screen, or about alarms, notifications, services or permissions, run all before you merge by hand:
+  `gh workflow run android-ui.yml --ref <branch>`. If one of main's jobs fails after your
   merge, the fix is yours.
-- **`check`** runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
+- **`check`** on a pull request into main leaves out the web unit tests and the web build
+  (including the gateway smoke test and bundle sizes) for changes confined to known independent
+  paths such as traffic service code. [web-checks.ts](../scripts/ci/web-checks.ts) keeps web tests
+  for Places and Android assets they read. Update it if the app gains another input.
+  Lint, typechecking, the other tests and map style budgets still run. The merge train, main
+  and pull requests into another branch run everything in `check`.
+  It runs on an arm64 runner, free for public repositories like the x64 ones. Its 4
   cores are real ones, the x64 runners' are two cores with two threads each (`lscpu`): the same
   steps took 61, 64 and 66 s there, on x64 81, 90 and 96 s (2026-12-22). A tool it downloads
   has to exist for arm64 (`scripts/ci/install-test-tools.sh`). `images` and `android` stay on
@@ -445,15 +592,25 @@ requests' required ones wait. On 2026-12-20 a push to a pull request for the web
   changes nothing they check: they are required, so they always start. `geocoder` and `android`
   list their paths in `ci.yml` (`scripts/ci/skip-unchanged.sh`). When a job starts reading a
   file outside them, add it there. On main all of them do their work, so a path missing from a list shows up there.
+  `geocoder` and `android` also end early when exactly the same files passed them in the last 7 days, on an
+  earlier push or in another pull request: a job that passes uploads an artifact named after the hash of its
+  files. On 2026-12-23 and 12-24 that was so for 23 % of the pull requests' `android` minutes (mostly pushes that
+  changed something else) and 58 % of `geocoder`'s. Forks' results don't count, and main
+  always does the full work. Delete the artifact `passed-<job>-<hash>` to run a job anyway.
 - **`android`** continues main's newest build on a pull request (`app/build` from the cache,
-  ~95 MB) and redoes only what the change needs. The unit tests always all run. Main doesn't
+  ~95 MB) and redoes only what the change needs. The unit tests always all run, but for one class: the
+  journeys at a tablet's width (`AppFlowTabletTest`) and lint of the tests' own code are left to the merge
+  train and main (`-Powm.quick`). They were a third of the job (353 → 221 s of Gradle on 2026-12-24), and
+  none of the 23 failed `android` jobs of 2026-12-21, 23 and 24 failed only there. Run
+  `./gradlew :app:testDebugUnitTest --tests '*AppFlowTabletTest'` yourself when you change the layout. Main doesn't
   continue an older build and saves its own (only the newest is kept), so a mistake in Gradle's
   reuse shows up there.
   In a pull request the UI tests on an emulator continue the same build, while the emulator boots
   next to it (`apps/android/scripts/emulator-test.sh`). On main their build continues none either.
 - **On main, `ci.yml`, the web e2e suite and the Android UI tests** run one at a time each, and
   the next run is for the newest merge. The ones in between show as cancelled, which is no
-  failure. If a run fails and the last green one is several merges back, look at all of them.
+  failure. After a merge train only `ci.yml` runs: the UI tests ran on the
+  train (they run again if somebody merged by hand meanwhile). If a run fails and the last green one is several merges back, look at all of them.
   A commit whose `ci.yml` run was cancelled has no images: `update-stack.sh` goes on with the
   newer main, a deploy takes the newest commit that has them
   ([hosting.md](hosting.md#deploying)). (On 2026-12-22 every merge still had a run of its own:
@@ -492,6 +649,7 @@ before this was added. Speed-ups built in:
 - `timezones.sqlite` is always reused, `admins.sqlite` when the extracts and country relations
   match and all country codes are present (local outlines force a rebuild),
   elevation tiles (`data/valhalla-elevation`) are downloaded once and kept across graph swaps,
+  `default_speeds.json` is downloaded for each build (fallback: the copy in `scripts/data/default-speeds`),
 - no copy-on-write (`chattr +C`) by default for the build directories on Btrfs,
 - a watchdog aborts and retries a Photon import that stops making progress for 3 minutes.
 
@@ -548,8 +706,10 @@ node apps/geocoder/eval/bench.ts --engine new=http://localhost:2322 --clients 1,
 ```
 
 The generated set picks its places by importance from the dumps. Well-known places whose
-importance is missing there, searched from far away, by their English name or with a typo, are
-a hand-picked set of its own (`apps/geocoder/eval/landmarks.json`, category `landmark`):
+importance is missing there, searched from far away, by their English name, by their abbreviation
+("KaDeWe") or with a typo, are a hand-picked set of its own (`apps/geocoder/eval/landmarks.json`,
+category `landmark`). The generated set's category `abbreviation` searches places by OSM's
+`short_name` and `official_name`:
 
 ```bash
 node apps/geocoder/eval/landmarks.ts --out data/geocoder-eval/landmarks.jsonl
@@ -567,6 +727,22 @@ node apps/geocoder/eval/gen-far.ts --url http://localhost:2322 --countries pt,es
   --out data/geocoder-eval/far.jsonl
 ```
 
+Many districts are called like their biggest town. When the town's street lacks the house number
+typed, a village's house with it mustn't come first ("Gartenstraße 17 Tübingen" is no house in
+Ammerbuch, Landkreis Tübingen; `town.rs`). The municipality of a village is no such district:
+the village's house may come before the town's street ("Rue de Boncelles 84 Seraing", in Ougrée). `gen-other-town.ts`
+finds such addresses with a running geocoder (category `missing_number`), and those where the
+village's house is meant, by its postcode, the district's whole name or because the town has no such
+street (`district_house`). `--bbox` keeps to a region, for comparing the phone's search with the
+server's (docs/android.md#offline):
+
+```bash
+node apps/geocoder/eval/gen-other-town.ts --url http://localhost:2322 --countries de,it,pl,se \
+  --out data/geocoder-eval/other-town.jsonl
+node apps/geocoder/eval/run.ts --queries data/geocoder-eval/other-town.jsonl \
+  --engine old=http://localhost:2322 --engine new=http://localhost:2325 --by-variant
+```
+
 Before expanding the region, sample the local Photon dumps with `zstd` installed.
 The sampler reads each configured file once and samples Switzerland and
 Liechtenstein separately from their shared dump. Compare both indexes on the
@@ -581,7 +757,7 @@ node apps/geocoder/eval/run.ts --queries data/geocoder-eval/region.jsonl \
 ```
 
 Each country gets up to 96 names, their five-character prefixes where possible,
-and up to 96 street addresses inside `TILES_BBOX`. The output shows the actual
+and up to 96 street addresses inside `TILES_BOXES`. The output shows the actual
 sample counts and fails if a country has no usable samples. Alternate queries
 in each group use a map location 2 km away. Check recall at 1 and 5 for each
 country and category and inspect any losses. Keep the four-country suite above
@@ -609,6 +785,77 @@ container's environment (names in `engine/crates/owm-search/src/weights.rs`).
 A geocoder of your own (a test index served next to the stack, on its own port) can answer
 the dev web app instead of the gateway's: `OWM_GEOCODER=http://127.0.0.1:2325 pnpm dev:web`
 (the Vite proxy sends `/api/search/*` there, without the prefix).
+
+### Shared logic (`engine/`)
+
+What both apps work out the same way is moving into Rust, area by area
+([ADR 0025](decisions/0025-shared-logic-in-rust.md)). The web app loads a WebAssembly module per area when it
+first needs it (`apps/web/src/engine/core.ts`), the Android app has one native library (`core/engine/Core.kt`). So far:
+
+- **Opening hours** (`engine/crates/owm-core/src/hours`).
+- **Alternatives to a route** (`engine/crates/owm-core/src/alternatives.rs`): which spots of the best route to
+  exclude when asking the router again, and which answers are a real choice. The apps send the requests (web:
+  `directions/alternatives.ts` and `valhalla.ts`; Android: `core/api/Alternatives.kt` and `Router.kt`).
+- **What a connection by public transport costs** (`engine/crates/owm-core/src/fares.rs`): the rules and price
+  tables of [Fares](data-sources/transit.md#fares-and-every-n-min). The apps hand in the rides, with the country
+  each stop stands in and the length of each ride (web: `transit/fares.ts`; Android: `core/api/TransitFares.kt`).
+
+**Navigation is on its way** (`engine/crates/owm-core/src/nav`): where the car is on its route, which turn, stop or traffic
+report is due, when to ask for a new route and whether another way is worth taking. The core remembers
+the drive between two positions (`owm_keep`, `owm_ask`, `owm_drop`): sending a route of 11,000 points with each
+position would take hundreds of times as long as the answer. The apps keep what the platform has: timers, requests, texts, the voice, the
+screen. Both have the old rules and the shared ones, for comparing them on the road, until the old ones go:
+
+- Web: open the app with `?rules=shared` and start navigation once (it is remembered; `?rules=old` goes back). `useGuide` (`nav/guide.ts`) asks the shared
+  rules, `useOldGuide` (`nav/oldGuide.ts`) has the old ones. `OWM_SHARED_RULES=1` runs the app tests with them.
+- Android: Settings → "Shared navigation rules" in a debug build, from the next trip on. `CoreDrive` and `OldDrive` are the two `DriveRules`;
+  `SharedNavigationSessionTest` runs every test of `NavigationSessionTest` with the shared ones.
+
+A drive never waits for the shared rules. The web app fetches them when directions open; one that begins before they are
+there, or in a browser that can't run them, has the old ones. Should they fail on the way (a panic), the old rules take the drive over
+with the stops that are behind; at most a prompt is said twice.
+
+You don't have to install Rust or build anything by hand: Vite, Vitest, Gradle and `core-test.sh` call
+`engine/build.sh`, which compiles only after a change of the Rust code and keeps the result in
+`~/.cache/openwebmap/engine` for all checkouts. Without `rustup` it runs in Docker (about a minute the first time).
+While `pnpm dev:web` runs, saving a Rust file reloads the page.
+
+```bash
+engine/build.sh wasm|host|android <folder>   # what the builds call
+(cd engine && cargo test)                    # its tests, a few seconds; needs rustup
+(cd engine && cargo clippy -p owm-core -p owm-ffi --all-targets -- -D warnings && cargo fmt -p owm-core -p owm-ffi)   # CI's geocoder job checks both
+node scripts/data/holidays.ts                # the holiday calendars, after an update of the opening_hours package
+```
+
+The rules for code in there: no clock, time zone, language, file, network or random number (the app passes
+what is needed and formats the answer), no panic whatever the input, and no Unicode or date library:
+each of them is larger than all of the logic. Sine and cosine come from `geo.rs`, not from Rust's library (5 kB of
+the download). Watch the size: `web.core`, `web.plan` and `web.nav` in the [budgets](#performance-budgets).
+
+### The kinds of place the search knows
+
+"Spielplatz", "apteka" or "dentist" find places of that kind in both apps through one table: a
+kind's OSM tags and its names in 13 languages. `node scripts/data/place-kinds.ts <package folder>` writes it to
+`packages/shared/src/place-kinds.json` (web, and any service: `@openwebmap/shared/place-kinds`), to the
+Android app's `KindData.kt`, and the words with their tags to the ranking's `kinds.txt` (engine/crates/owm-search); a
+test fails when they differ.
+
+- The names are the presets' names and aliases of iD's tagging schema (ISC). The script's head
+  says how to get its package.
+- Which kinds, our own words for them, and words that must not name one are in
+  `scripts/data/place-kinds-list.ts`. That is the file to change.
+- `ALSO_TAGGED` there has further tags of a kind that only the ranking counts as one (a stadium mapped as its pitch).
+- `RANKING_WORDS` there are words only the ranking knows as a kind ("kirche"): the apps offer nothing for them.
+  They may be short, a town's name too ("Burg") or only a part of a kind ("Kapelle"), what the apps' words may not be.
+  Leave out a word that mostly means something else there ("Porto", "bar", "Dom").
+- `--towns <file>` lists the words that are also a town's name in GeoNames. Put such a word into
+  `ALSO_NAMES` (it then counts only in the app's own language: "Strand" in German, not in English) or
+  `NEVER_KINDS` (never: "Massa").
+- After a change run `intent.test.ts` and Android's `QueryIntentTest`: `intent-cases.json` has the names
+  that must stay names.
+
+A kind only finds places that the index has, and that has only places with a name
+([gaps](research/2026-12-natural-language-search.md#gaps-and-next-steps)).
 
 ### Public transport
 
@@ -669,7 +916,9 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 
 ## Useful things
 
-- `http://localhost:8090/v1/sources` — status of every traffic source.
+- `http://localhost:8090/v1/sources` — status of every traffic source. The places service
+  (`http://localhost:8091/v1/sources`) and the transit service
+  (`http://localhost:8096/api/v1/sources`) have the same for their feeds.
 - `http://localhost:8096/api/v6/plan?fromPlace=50.943,6.958&toPlace=51.22,6.794` — a plan
   from the transit service (MOTIS + walks); `http://localhost:8096/health` shows the sharing
   feeds. MOTIS directly: `http://localhost:8095/api/v1/health`, departures
@@ -694,6 +943,7 @@ Valhalla. The Vite dev server sends `/api/transit` through the gateway; `OWM_TRA
 | How smooth is it, how long does the GPU take, what does a real clock say? | [`bench`](#in-real-time-bench), on a quiet machine |
 | Frame times in a Firefox engine | `perf` |
 | Did a bundle or the map style grow? | [`pnpm budgets`](#performance-budgets) |
+| Do people wait longer for search, routes, trips, weather or tiles than before? | [`waits.ts`](#what-do-users-wait-for) |
 
 ### Is my build slower?
 
@@ -718,10 +968,15 @@ timed. The page's clock, its network and its processor are simulated: an answer 
 is due, a frame is drawn, a key is pressed. After each of these the tool waits until every
 thread of the browser sleeps, counts the instructions they ran in the meantime, and moves the
 clock by the ms a phone or a desktop needs for that many. The main thread and each worker have a
-clock of their own, as they run side by side on a real device. A busy machine only makes this
-take longer. The answers of the backend are recorded for a day and shared by all worktrees, so
-both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
+clock of their own, as they run side by side on a real device. Waiting for a CPU doesn't count
+towards that clock. The answers of the backend are recorded for a day, as compressed as the gateway
+sends them, and shared by all worktrees, so both builds get the same ones. WebGL calls are counted and not drawn, which saves most of the
 CPU time.
+
+**When the app is there** (`load`). "search box" is the first one that can be seen. On a phone that may be
+the one the page itself brings along ([ADR 0024](decisions/0024-start-map-in-the-page.md)), which says
+nothing about the app. "app started" is the app's own box. Where the start page isn't shown the two
+are the same moment.
 
 **Rounds.** One round (Cologne) is enough when nothing is near its limit. Otherwise it goes on in
 Amsterdam and Munich, only with the scenarios that are still open: a metric is slower only when
@@ -732,6 +987,18 @@ things, because what that is worth depends on the place.
 `.git/owm-cache`. A result is used again only for the same build, recorded answers, scenario,
 device, tool, browser, fonts, kernel and CPU. So after a change only your build is measured
 again. `--fresh` measures everything, `--record` asks the backend again.
+
+**Checking repeatability.** Give the same build twice with `--fresh`, for example
+`pnpm --filter @openwebmap/web speed apps/web/dist apps/web/dist --fresh --only=load --rounds=3`.
+Without `--fresh` identical files skip the run. With it, both sides run as usual. A change that
+would count as slower or faster between builds fails this A/A check. The script exits with 2
+for a failed or inconclusive check, 0 when the deciding metrics agree. Neither side replaces a
+kept result. Use `--json=<file>` to keep the raw rounds.
+
+On a heavily loaded machine the browser can do different work in the two runs. For example,
+the HTTP cache ages in real time, so a response can expire before a reload just a few simulated
+seconds later. If the check fails, verify an apparent change between builds again when the
+machine is quieter.
 
 **A flow of your own** exports a function that gets the session (`simulate.ts`) and names what to
 measure. `map` is the map in every expression:
@@ -757,10 +1024,10 @@ that, over several such series):
 
 | metric | phone: A/A, limit | desktop: A/A, limit |
 | --- | ---: | ---: |
-| load: search box | 0.2 %, 1 % | 0.5 %, 1 % |
+| load: search box, app started | 0.3 %, 1 % | 2.8 %, 4.5 % |
 | load: map drawn | 1.1 %, 3.5 % | 6.2 %, 8 % |
 | load: main thread / workers | 2.2 / 1.0 %, 6 / 3 % | 5.1 / 3.6 %, 7 / 5 % |
-| reload: search box | 0.4 %, 7 % | 5.0 %, 6 % |
+| reload: search box, app started | 4.9 %, 8 % | 5.0 %, 8 % |
 | reload: map drawn | 1.9 %, 4 % | 3.9 %, 6 % |
 | jump: map drawn | 2.6 %, 8 % | 8.9 %, 12 % |
 | zoom, pan: map drawn | 10.8, 11.5 %, 16 % | 4.3, 3.2 %, 8, 13 % |
@@ -769,6 +1036,12 @@ that, over several such series):
 
 Decided as the tool does, none of 16,000 comparisons drawn from these sessions came out as slower,
 faster or unclear. (They share the 30 sessions, and the limits were set with such series in view.)
+The rows of the search box are from a second series on 2026-12-25, after the start page came. In 8,000
+comparisons drawn from that one nothing came out as slower or faster, and 33 as unclear: the workers'
+work on a phone's first load now differs by up to 3.5 %, more than its limit. Within their limits,
+but closer to them than in the table: that load's map drawn (3.2 %) and main thread (4.4 %), and a
+desktop's map drawn (7.7 %).
+
 Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 (phone, load and reload):
 
@@ -794,6 +1067,8 @@ Slowdowns built into a copy of the app on purpose, compared 1,000 times each
 - when exactly a request left. One of the page's `fetch` counts from the instruction that sent
   it. One from a worker counts from when that worker got its work, one of the HTML parser or an
   `import()` from the start of the task.
+- a worker's own timers: they run in real time. The tool knows the one that matters, the first
+  tiles' worker telling the page that it is alive, and lets the page's clock do that (`page.ts`).
 - a short script that blocks the start of `<head>` (tried: about 50 ms), in `load`. The browser
   asks for the app's files before it runs, so it falls into the wait for the network. It shows in
   `reload`.
@@ -864,11 +1139,11 @@ off then, as Chrome can't slow down its requests. The URL can be the live site
 ### On CI: the web-perf job
 
 `.github/workflows/web-perf.yml` (“Web speed”) times a PR's web app against main's and
-fails when it is clearly slower. It is advisory, not a required check. It runs on PRs with the
-`perf` label that change the app (`apps/web`, `packages/shared`, the lockfile;
+fails when it is clearly slower. It is advisory, not a required check. It runs when a PR gets
+the `perf` label and once more when it gets `ready-to-merge`, if it changes the app (`apps/web`, `packages/shared`, the lockfile;
 [why not on all](#ci-runners)), and by hand (Actions → Web speed → Run workflow: a branch
-against its merge base with main). A run takes about 15 minutes on one runner, and a newer
-push cancels the older run.
+against its merge base with main). A run takes about 15 minutes on one runner. A push
+doesn't start it: to time a later commit, take `perf` off and set it again.
 
 How it measures (`scripts/ci/bench-ab.sh`):
 
@@ -942,6 +1217,41 @@ Locally the same script compares two builds on a quiet machine:
 `scripts/ci/bench-ab.sh <dist A> <dist B> <out folder>`. Its timings on a busy machine say
 nothing.
 
+### Experiments on GitHub's runners
+
+A trial workflow on a branch of its own (a data build, a load test, a benchmark) runs on the same 20
+places as the pull requests' checks, and GitHub starts jobs in the order they came. On 2026-12-23 and
+12-24 such trials took two thirds of all runner minutes, and in the afternoon the checks waited up to 35 minutes
+for them. So all experiments share a few slots: 5 by day, 12 from 23:00 to 7:00 (Berlin). A job without a
+free slot waits, without a runner and without being cancelled. Each trial workflow asks for its slots first:
+
+```yaml
+permissions: { contents: read, actions: read }
+jobs:
+  slots:
+    uses: JannikHerter/openwebmap/.github/workflows/experiment-slots.yml@main
+    with: { jobs: 3, minutes: 40 }   # how many jobs take a slot, and what the longest takes, roughly
+  build:                             # one job
+    needs: slots
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[0] }}", queue: max }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+  measure:                           # two at once: the matrix' jobs take the slots after it
+    needs: [slots, build]
+    strategy: { matrix: { index: [1, 2] } }
+    concurrency: { group: "${{ fromJSON(needs.slots.outputs.slots)[matrix.index] }}", queue: max }
+```
+
+- **Every job takes a slot**, except ones that take less than a minute. Jobs that wait for each other can
+  share one: use the same index.
+- **`minutes`** decides which slot is free first, and who may start at night. Jobs of up to 20 minutes
+  have a slot that longer ones don't get. Always set `timeout-minutes` too: a hung job holds its slot.
+- **Let a run fail early**: check inputs, disk space and downloads before the hours of work. On each of
+  those two days ~1,450 minutes went into runs that failed or were cancelled.
+- **Long ones at night**: a run of several hours started after 23:00 holds up nobody. One that was
+  started before and still waits keeps its day slot: cancel it and start it again.
+- A new workflow that isn't an experiment goes into the list in `scripts/ci/experiment-slots.test.ts`.
+
 ### Serving load test
 
 Can one machine serve this data? The "Serving load test" workflow (`serving-load-test.yml`, by hand
@@ -984,6 +1294,50 @@ gh workflow run serving-load-test.yml -f countries="de nl be lu at ch li" \
 First results, and why the rates are what they are:
 [research/2026-12-europe-one-box.md](research/2026-12-europe-one-box.md).
 
+### What do users wait for
+
+`scripts/bench/waits.ts` asks what the apps ask, one question at a time, and says how long each answer takes:
+letters typed, addresses with and without a mistake, places, categories, routes of all lengths, trips
+and "Later" pages, departure boards, weather, air, charging, fuel, traffic and map tiles. The questions are
+always the same (`waits-questions.ts`: about 700 for all of Europe, 570 for the seven countries of a small
+setup), so two runs can be compared. Run it before and after the region grows, the server moves or a
+service gets new code.
+
+```bash
+# the live site, about 25 min: before and after a change, then side by side
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/before.json
+node scripts/bench/waits.ts --to live=https://openwebmap.org --out data/bench/after.json
+node scripts/bench/waits.ts --compare data/bench/before.json --compare data/bench/after.json
+
+# old and new code on the same data: containers of your own from CI's images, asked in turns
+node scripts/bench/waits.ts --region seven --rounds 8 --fastest --only search,route \
+  --to old=search=http://localhost:23601,route=http://localhost:23701 \
+  --to new=search=http://localhost:23604,route=http://localhost:23704
+```
+
+- **The live site has real users.** The script asks one thing at a time with pauses, and doesn't start or
+  go on while the timetables arrive (05:30 to 08:30). Don't run two at once. A deploy during a run spoils it:
+  agree on a time first.
+- **Reading the table:** a question's time is the middle of its rounds without the first, a row has the middle and the
+  slowest 5 % of its questions (the slowest one if there are fewer than 20), and the middle of the first rounds in brackets.
+  `scatter` says how far two rounds of the same question lie apart: a smaller difference says nothing.
+- **Failed answers are only counted, not timed.** With failures, don't trust a faster time: the slowest questions may be missing.
+  "Refused" are 429 answers of the [limits per client](hosting.md#limits-per-client). The whole set with its pauses stays below a
+  tenth of what one address may ask for routes, and far below it for searches and tiles. Two runs from one address share the limits.
+- **On a busy machine** use `--fastest` and 8 rounds or more: other work makes an answer slower, never faster. It
+  hides what a cache does, so look at the middle too when a service remembers its last answers.
+- **Neither round is surely "from memory" on the server:** the search index and the routing graph are much bigger than its
+  memory, so what was asked in between decides. Look at the first round and the slowest 5 % too, and compare runs that
+  started the same way (not one right after a deploy).
+- **A search row is one request.** For each letter the web app asks up to five at once and waits up to 1.2 s for the
+  others, so people wait at least as long as the row says.
+- `--only` takes services (`search,route,transit,places,traffic,tiles`) or one row's name
+  (`--only "car, over 900 km"`), several times if needed.
+- **Copy the server's settings** to a container you compare: `thor.lower_bounds` in `valhalla.json` makes routes without
+  an alternative 2 to 3 times faster, and without it the files are ignored silently.
+
+Results and what they were compared with: [research/2026-12-europe-speed.md](research/2026-12-europe-speed.md).
+
 ### Performance budgets
 
 CI's `budgets` job guards what can be counted instead of timed: the same commit gives the
@@ -994,8 +1348,14 @@ change on purpose). Its log and the run's summary list every metric with its val
 budget and the change against main's commit the PR builds on (or the nearest one before it
 that has numbers).
 
+The hashes in file names (`main-fZe_qIwK.js`) change with nearly every build, and a file that names
+others then compresses to another size (the page: up to 300 bytes). So the job gives each file a
+hash made from its name before it compresses (`fixedHashes` in `apps/web/scripts/size-metrics.ts`):
+its sizes are a few hundred bytes off what the gateway sends, but change only with the content.
+
 | metric | what |
 |---|---|
+| `web.initial.page` | the page itself, with the start map in it: its data, its code and both themes' style. Every byte here comes before the first picture |
 | `web.initial.js`, `web.initial.css` | what the app's page loads before anything else (its scripts, preloads and stylesheets, MapLibre and its worker included), in Brotli as the gateway sends it |
 | `web.initial.files` | the number of those files: requests before the map can start |
 | `web.app.total` | all the app's files: every view, the languages every text needs, the sprite (the service worker keeps them all once an area is saved for offline use). The languages that may miss texts aren't in it: a device keeps only those it uses (docs/i18n.md#languages-that-may-miss-texts) |
@@ -1019,7 +1379,15 @@ pnpm --filter @openwebmap/web build && pnpm budgets
 
 When a metric is over its budget, first look for what grew (`vite build` prints every
 chunk): a library imported eagerly that a view could load on first use, a layer that could
-share another's. If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
+share another's.
+
+For `web.initial.js`, look for whole files before you make a view lazy. The build moves files
+between chunks, not functions: a file that `App.tsx` reaches through its static imports is in the
+first download completely, also the parts only a lazy view calls. One small helper imported from a
+view's file brings the view along. Give the helper a file of its own (`directions/trace.ts`,
+`charging/sources.ts`): that costs no request, and nothing loads later than before.
+
+If the growth is worth it, raise the budget in `perf-budgets.json` in a commit
 of its own and give the reason in the PR, so the review sees the trade. A budget far above its
 value guards little: the job says when a value is 10 % or more below, lower the budget then.
 A new metric needs a budget too, or the job fails.
@@ -1031,6 +1399,50 @@ the e2e job's backend is production's, whose data change), the tiles for a fixed
 size), and work per query of the services (where it fits, a unit test counts it already, as
 `apps/transit/test/gbfs-store.test.ts` does for the candidates a query looks at). Times are
 the bench's, above.
+
+## Dependencies and security
+
+### Pinned actions
+
+Every action in `.github/workflows` is named by commit, with its version behind it:
+`uses: actions/checkout@3d3c42e… # v7.0.1`. A tag like `v7` can be moved: whoever takes over an action's
+repository could run their code in ours, and some of our workflows may push to main or publish images. For a
+new action: `gh api repos/<owner>/<repo>/commits/<tag> --jq .sha`. Dependabot moves commit and comment together.
+`scripts/ci/pinned-actions.test.ts` fails (CI's `check` job) when one isn't.
+
+### Dependency updates
+
+Dependabot opens **one pull request a week** (Mondays, `.github/dependabot.yml`) with all updates for npm,
+Cargo, Gradle, Docker images and actions that are at least a week old (images on ghcr.io, which gives no dates, at
+once). One, because each costs a full CI run.
+
+- It mostly changes workflows too, and then can't take the [merge train](#merge-train). Set `ready-to-merge`, which starts
+  the UI tests and the trial builds, and merge it by hand when those have passed as well: the required checks alone
+  don't show whether a new MapLibre or React works.
+- If one update breaks it, comment `@dependabot ignore <name> major version` (or fix the code on its branch). The
+  others stay.
+- **Left out on purpose** are those that need more than a new number, each with its reason in that file: Valhalla,
+  MOTIS, tantivy, our MapLibre and its OkHttp, `valhalla-mobile`, setup-gradle v6, and new major versions of base images.
+- The images' bases (`node:24-slim`, `caddy:2.11`) aren't pinned: each build on main takes the newest, patched one.
+
+### Security scan
+
+`security-scan.yml` runs on Mondays, not on pull requests, because new holes turn up without a change of ours and
+[runners are scarce](#ci-runners). A finding makes the run fail, and GitHub sends a mail. The same here (needs Docker, `jq` and `gh`):
+
+```bash
+scripts/ci/security-scan/scan.sh workflows   # zizmor: floating tags, unsafe triggers, script injection
+scripts/ci/security-scan/scan.sh scripts     # ShellCheck, from its level "warning" up
+scripts/ci/security-scan/scan.sh images      # Trivy: known holes in the newest images of main, and in MOTIS
+```
+
+- **Images** fail only for a *critical* hole that a newer version of the package closes. The run's summary lists the
+  high ones too: nearly all wait for the next build of a base image, so rebuild (any merge does) and deploy.
+  The server runs what was [deployed](hosting.md#deploying) last: a fix on main doesn't help it until then.
+- **A false alarm** gets a comment with the reason at its place: `# zizmor: ignore[<rule>] …`,
+  `# shellcheck disable=SC… # …`.
+- `pipe | grep -q` is a real mistake with `pipefail`: grep stops reading at the first match, the program before it dies
+  of the closed pipe, and the match counts as a failure. Write `| grep … >/dev/null`, or `grep -q … <<<"$text"`.
 
 ## Tests
 
@@ -1050,8 +1462,74 @@ web app built into its image ([The Docker stack](#the-docker-stack): main's), or
 `apps/web/dist` of the checkout that ran `pnpm infra:up`: from a worktree it tests that
 build, not the worktree's.
 
+To run the production-only tests on this checkout, as in CI, use the following commands.
+Playwright starts and stops Vite preview on the checkout's own port. Only the backend
+requests go to the gateway. Omit `OWM_GATEWAY` to use the local stack.
+
+```bash
+pnpm --filter @openwebmap/web build
+OWM_GATEWAY=https://openwebmap.org OWM_E2E_PREVIEW=1 OWM_E2E_WORKERS=1 pnpm --filter @openwebmap/web test:e2e --grep @production
+```
+
 Parser tests use trimmed real feed samples in `apps/traffic/test/fixtures/`. When a feed
 changes format, refresh the fixture and fix the parser.
+
+### Replaying a closure, missed train, import or drive
+
+From a prepared worktree, including after a reboot, run:
+
+```bash
+CONTAINER_ENGINE=podman scripts/dev/replay.sh
+```
+
+With Docker, omit the variable and check that its daemon is running. On a new machine run
+`scripts/dev/setup-worktree.sh` in the worktree, set up [the Android SDK and JDK
+21](android.md#building-and-running) and cache the image from the first `ARG BASE` of
+`infra/valhalla/Dockerfile` (e.g. `podman pull ghcr.io/valhalla/valhalla-scripted:3.9.3`).
+The [core runner](android.md#core-tests-without-gradle) uses Gradle's cached dependencies.
+Run the Android group first to populate those if needed. No shared stack, running app, phone
+or downloaded map is used. Use only synthetic inputs or permitted fixtures, never someone's
+tracks or export. The four groups can also run separately, for example
+`scripts/dev/replay.sh web`.
+
+| Group | What to look for |
+|---|---|
+| `traffic` | On a six-node graph built for this run, Valhalla takes Bridge east, then Bypass, then Bridge again. Westbound and without current speeds the route never changes. |
+| `web` | Vitest runs the transit service's change tests and the web app. Follow the open trip through three refreshes, use the actual import controls, drive off course, and return from nearby results with card Back and browser Back. The nearby tests also keep or clear filters and search a new map area. |
+| `core` | Kotlin replays the same train updates and a drive past a stop, checks speech and new waypoints, and runs the importer cases. |
+| `android` | Robolectric runs the picker and navigation flows, parking reminders and offline store. A delayed alarm fires while stopped. After a partial download, metered Wi-Fi blocks the retry and unmetered Wi-Fi resumes at byte three. |
+
+**What changes during each replay**
+
+- The traffic unit tests already check parsing, matching, expiry and archive slots. The
+  separate [route check](../apps/traffic/scripts/replay-closure.ts) gives the Autobahn poller
+  a scheduled closure, advances its clock through the start and end, and lets the real
+  matcher and writer change one directed edge. A single router reads that private archive
+  throughout. The only mount is a fresh directory, removed with the container at the end.
+  No feed is contacted. A live check still needs [a current event and the deployed
+  graph](data-sources/traffic.md#verifying).
+- The existing Köln plan and individual delay cases supply the timetable and trip ids.
+  [The updates](../apps/android/app/src/test/resources/fixtures/transit/updates.json) are
+  synthetic, Germany, 20 November 2026. At 17:40 UTC the change has two minutes to spare.
+  At 17:41 RB 48 is six minutes late, at 17:42 it is cancelled, at 17:43 it is on time
+  again. The service computes the change and recommendation. The clients refresh that same
+  connection and its timestamp. The gateway sends `/v6/trip` directly to MOTIS, whose replies
+  are simulated here. Checking publisher freshness, GTFS-RT matching and the region's
+  current timetable still needs the feeds and MOTIS.
+- Both apps already read GPX and ZIP files in parser tests. The UI tests choose North from
+  Settings and South from Trip tools, with no waypoints to save. A Takeout ZIP is cancelled,
+  reopened and imported once despite duplicate rows. Web also runs out of storage before a
+  successful retry. The tests supply a File to the web input and a document result to the
+  Android activity. Neither client registers a GPX file-open or file-share target here.
+  The native picker, Android providers and Safari's stream and file handling need separate
+  checks on those systems.
+- Existing GPS and overview tests cover lost signal, background time and re-centring.
+  Both clients now take the same three off-route fixes and recorded route change in overview.
+  In a second drive a GPS gap after a stop must leave the stop out of the reroute and the
+  spoken arrival must occur only once. The Android activity also stops and resumes while
+  guidance continues. The harnesses check camera state and speech requests. Real satellite
+  reception, rendered frames, audible speech, alarm delivery under vendor power management
+  and a radio handoff still need hardware.
 
 ### Web tests
 
@@ -1073,12 +1551,13 @@ await click(button("Directions"));
 await waitFor(() => expect($(".route-summary")).not.toBeNull());
 ```
 
-A request without an answer in `routes` gets a 503. Hold an answer back with `later()`, move time with
-`openApp(…, { now })` and `tick(ms)`, the device with `device.move()`. `src/test/drive.ts` has a recorded
-drive, `app.map` is the stub map: `map.data(source)`, `map.features` for what a tap finds,
-`map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check that something does
-*not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500` makes a wait that
-can't succeed fail sooner while you write one.
+A request without an answer in `routes` gets a 503, except the few with an empty answer in `NOTHING`
+(`src/test/app.tsx`): search, the served region and the map's live traffic. Hold an answer back with
+`later()`, move time with `openApp(…, { now })` and `tick(ms)`, the device with `device.move()`.
+`src/test/drive.ts` has a recorded drive, `app.map` is the stub map: `map.data(source)`, `map.features`
+for what a tap finds, `map.pointer("click", …)`. CSS isn't loaded and nothing has a real size. To check
+that something does *not* happen, first wait for proof that the app got that far. `OWM_TEST_WAIT=1500`
+makes a wait that can't succeed fail sooner while you write one.
 
 **Test files share processes** (`isolate: false`): a full run costs half of one process per file.
 `apps/web/scripts/vitest-setup.ts` has each file start from scratch all the same: fresh modules, a
@@ -1114,7 +1593,7 @@ All tests of all worktrees are one client to the services: the Docker host's add
 through the gateway. A test got a 429 when the tests before it, or a full run in the other
 slot, had used up a per-client limit. So on a development machine, put
 `RATE_LIMIT_PRIVATE_CLIENTS=0` in `infra/.env` (and in `.env` for `pnpm dev:traffic` and the
-other services run on the host): then the traffic, places and transit services don't
+other services run on the host): then the traffic, places and transit services and the `limits` container don't
 rate-limit clients on the local or private network. Never on a server, where that can be
 every visitor (docs/hosting.md). Still limited: live shares, notes and reviews, which no e2e
 test sends. Compose reads these settings only from `infra/.env`, not from the repo `.env`;
@@ -1244,7 +1723,8 @@ the tests started, and Chrome would drop their first requests for it.
     dev-build tests ask the server itself whether it serves the dev build (`devBuild` in
     `e2e/fixtures.ts`). For a second dev server of your own (e.g. other backends), set the
     same `OWM_WEB_PORT` for `pnpm dev:web` and `test:e2e` instead.
-  - two Playwright runs at once in one checkout: both write `apps/web/test-results/`, which
+  - two Playwright runs at once in one checkout: both write `data/test-results/` locally
+    (`apps/web/test-results/` on CI), which
     each run empties when it starts, so the error context you read may be the other run's.
   - the servers differed in more than age (one sent `/api/search` to a geocoder of its own),
     or the code changed between the failing and the passing run.

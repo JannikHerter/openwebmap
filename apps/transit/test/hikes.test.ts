@@ -565,8 +565,10 @@ describe("stagesOfRoute", () => {
   });
 
   it("offers the Stages over the point picked, the one centred on it first", async () => {
-    const { deps } = setup();
+    const { deps } = setup([...ROUTES, line(0, 30, "r2", "Panoramaweg")]);
+    const read = vi.spyOn(deps.hikingRoutes, "at");
     const stages = await stagesOfRoute(deps, "r1", along(15), MIN_S, 6 * 3600);
+    expect(read).not.toHaveBeenCalledWith(1);
     expect(stages?.map((s) => [s.from.name, s.to.name])).toEqual([
       ["S8", "S20"],
       ["S8", "S28"],
@@ -596,6 +598,31 @@ describe("the hikes endpoints", () => {
     expect((await app().request(`/api/v1/hikes?${at}&min=7200&max=3600`)).status).toBe(400);
     expect((await app().request(`/api/v1/hikes?${at}&travel=99999`)).status).toBe(400);
     expect((await app(false).request(`/api/v1/hikes?${at}`)).status).toBe(503);
+  });
+
+  it("waits for routes that are still loading, while the rest of the service answers", async () => {
+    const { deps } = setup();
+    let loaded = (_: HikingRoutes) => {};
+    const loading = new Promise<HikingRoutes>((resolve) => {
+      loaded = resolve;
+    });
+    const starting = createApp({
+      motis: deps.motis,
+      valhalla: deps.valhalla,
+      maxPrePostS: 1800,
+      maxDirectS: 7200,
+      hikingRoutes: loading,
+    });
+    let answered = false;
+    const hikes = Promise.resolve(
+      starting.request(`/api/v1/hikes?${at}&time=${Date.now()}&travel=10800&min=9000`),
+    ).finally(() => {
+      answered = true;
+    });
+    expect((await starting.request("/health")).status).toBe(200);
+    expect(answered).toBe(false);
+    loaded(deps.hikingRoutes);
+    expect((await hikes).status).toBe(200);
   });
 
   it("answers a route's Stages, unknown routes with 404", async () => {

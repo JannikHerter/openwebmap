@@ -2,14 +2,20 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { terrainHeight } from "@openwebmap/shared/terrain";
+import { AirGradient } from "./air/airgradient.ts";
+import { EeaStore } from "./air/eea.ts";
 import { IrcelStore } from "./air/irceline.ts";
+import { NationalAir } from "./air/national.ts";
 import { AirQualityStore } from "./air/uba.ts";
 import { AndroidReleases } from "./android-release.ts";
-import { BfeFeed } from "./charging/bfe.ts";
 import { EcoMovementFeed } from "./charging/ecomovement.ts";
+import { liveFeeds } from "./charging/live-feed.ts";
 import { OcpdbFeed } from "./charging/ocpdb-feed.ts";
+import { REGIONAL, RegionalFeed } from "./charging/regional-feeds.ts";
 import { ChargingStore } from "./charging/store.ts";
 import { config } from "./config.ts";
+import { FacilityStore } from "./facilities/store.ts";
+import { askIdle, type FeedReader, statusOf } from "./feeds.ts";
 import { ComplaintLog } from "./fuel/complaints.ts";
 import { FuelStore } from "./fuel/store.ts";
 import {
@@ -31,6 +37,7 @@ import { ParkingStore } from "./parking.ts";
 import { LinkPreviews } from "./preview/service.ts";
 import { ImageCache } from "./proxy.ts";
 import { aroundArea } from "./radar/area.ts";
+import { DpcRadar } from "./radar/dpc.ts";
 import { ForeignRadar } from "./radar/foreign.ts";
 import { OperaRadar } from "./radar/opera.ts";
 import { type RadarOutlines, RadarService } from "./radar.ts";
@@ -42,7 +49,13 @@ import { WarningStore } from "./weather/dwd.ts";
 import { MeteoAlarm, OWN_FEEDS } from "./weather/meteoalarm.ts";
 import { MetnoForecasts } from "./weather/metno.ts";
 import { ForecastService, firstHeight, valhallaHeight } from "./weather/mosmix.ts";
+import { NationalWarnings } from "./weather/national.ts";
+import { loadOsmAreas } from "./weather/osm-areas.ts";
 import { shapeOf } from "./weather/shapes.ts";
+import { WeatherMap } from "./weather/weather-map.ts";
+
+// what reads the feeds that are on, for /v1/sources
+const readers: FeedReader[] = [];
 
 const images = new ImageCache(config.cacheDir, config.cacheMaxBytes, config.userAgent);
 void images.prune().catch(() => {});
@@ -50,22 +63,34 @@ void images.prune().catch(() => {});
 const charging = new ChargingStore(config.userAgent, fetch, config.cacheDir);
 if (process.env.PLACES_CHARGING !== "0") {
   charging.start();
+  readers.push(charging);
+  const startFeed = (feed: FeedReader & { start(): void }) => {
+    feed.start();
+    readers.push(feed);
+  };
   // Germany's live states via MobiData BW (ocpdb.ts); PLACES_CHARGING_OCPDB=0 leaves it out
   if (process.env.PLACES_CHARGING_OCPDB !== "0")
-    new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir).start();
-  // Switzerland's charge points and live states (BFE); PLACES_CHARGING_BFE=0 leaves it out
-  if (process.env.PLACES_CHARGING_BFE !== "0")
-    new BfeFeed(charging, config.userAgent, fetch, config.cacheDir).start();
+    startFeed(new OcpdbFeed(charging, config.userAgent, fetch, config.cacheDir));
+  // France's, Finland's, Lithuania's, Ireland's, Greece's and Switzerland's, each while we serve
+  // the country
+  for (const feed of liveFeeds(charging, servedCountries, config.userAgent, config.cacheDir))
+    startFeed(feed);
+  for (const source of REGIONAL)
+    if (process.env[`PLACES_CHARGING_${source.toUpperCase()}`] !== "0")
+      startFeed(
+        new RegionalFeed(source, charging, servedCountries, config.userAgent, config.cacheDir),
+      );
   // Belgium's charge points (Eco-Movement, CC BY 4.0), only with their API token
   const ecoMovementToken = process.env.PLACES_ECOMOVEMENT_TOKEN?.trim();
   if (ecoMovementToken)
-    new EcoMovementFeed(
-      charging,
-      ecoMovementToken,
-      config.userAgent,
-      fetch,
-      config.cacheDir,
-    ).start();
+    startFeed(
+      new EcoMovementFeed(charging, ecoMovementToken, config.userAgent, fetch, config.cacheDir),
+    );
+}
+const facilities = new FacilityStore();
+if (process.env.PLACES_FACILITIES !== "0") {
+  facilities.start(config.userAgent);
+  readers.push(facilities);
 }
 // live parking occupancy (DE: MobiData BW, NL: RDW, BE: Ghent); PLACES_PARKING=0 disables it.
 // The counts also teach the "usually busy" charts (parking-history.json): all RDW facilities
@@ -77,11 +102,14 @@ if (process.env.PLACES_PARKING !== "0") {
   const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
   parkingHistory.start(log);
   parking.start(log, { countNl: process.env.PLACES_PARKING_COUNT_NL !== "0" });
+  readers.push(parking);
 }
 // how busy other places are, one adapter per publisher; PLACES_OCCUPANCY=0 disables polling
 const occupancy = new OccupancyStore([zurichPools], join(config.cacheDir, "venue-history.json"));
-if (process.env.PLACES_OCCUPANCY !== "0")
+if (process.env.PLACES_OCCUPANCY !== "0") {
   occupancy.start(config.userAgent, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(occupancy);
+}
 // `docker stop` sends SIGTERM to node as PID 1, which ignores it without a handler (Docker
 // then kills it after 10 s): save the histories and exit at once instead
 for (const signal of ["SIGTERM", "SIGINT"] as const)
@@ -95,19 +123,37 @@ for (const signal of ["SIGTERM", "SIGINT"] as const)
 // German station prices need the MTS-K approval: until then PLACES_FUEL_EXAMPLE=<dir> loads
 // the hand-written example (apps/places/test/fixtures), marked as such in the UI
 const fuel = new FuelStore(config.userAgent, fetch, servedCountries);
-if (process.env.PLACES_FUEL !== "0")
+if (process.env.PLACES_FUEL !== "0") {
   fuel.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(fuel);
+}
 if (process.env.PLACES_FUEL_EXAMPLE)
   console.log(`fuel example: ${fuel.loadExample(process.env.PLACES_FUEL_EXAMPLE)} stations`);
-// air quality (DE: Umweltbundesamt, BE: IRCEL-CELINE), hourly; PLACES_AIR=0 disables polling
+// Read the region before selecting the countries for the first EEA request.
+watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
+// Hourly air quality. PLACES_AIR=0 disables all feeds.
+const sensors = new AirGradient(config.userAgent);
+const eea = new EeaStore(config.userAgent);
+const nationalAir = new NationalAir(eea, config.userAgent);
 const air = new AirQualityStore(config.userAgent);
 const airBe = new IrcelStore(config.userAgent);
 if (process.env.PLACES_AIR !== "0") {
   air.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
   airBe.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+  readers.push(air, airBe);
+  if (process.env.PLACES_AIR_EEA !== "0") {
+    eea.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+    readers.push(eea);
+  }
+  if (process.env.PLACES_AIR_SENSORS !== "0") {
+    sensors.start();
+    readers.push(sensors);
+  }
+  if (process.env.PLACES_AIR_NATIONAL !== "0") {
+    nationalAir.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+    readers.push(nationalAir);
+  }
 }
-// the countries and the area of the map; the reviews below load what is in it
-watchRegion(config.regionFile, (msg) => console.log(`${new Date().toISOString()} ${msg}`));
 // the ground height of a place, for its weather station (ADR 0017)
 const terrain = terrainHeight(config.terrainFile);
 // a copy of the region's open reviews (Mangrove), so place cards and result lists don't each
@@ -115,6 +161,7 @@ const terrain = terrainHeight(config.terrainFile);
 const reviewMirror =
   process.env.PLACES_REVIEWS_MIRROR !== "0" ? new ReviewMirror(config.userAgent) : undefined;
 reviewMirror?.start((msg) => console.log(`${new Date().toISOString()} ${msg}`));
+if (reviewMirror) readers.push(reviewMirror);
 const coverage = JSON.parse(
   readFileSync(join(import.meta.dirname, "imagery-coverage.json"), "utf8"),
 ) as Coverage;
@@ -122,25 +169,36 @@ const coverage = JSON.parse(
 // regions divide the country's outline); PLACES_WARNINGS=0 disables polling
 //
 // The region's other countries come from MeteoAlarm; PLACES_METEOALARM=0 leaves them out.
-// PLACES_METEOALARM_AREAS=1 also places the warnings that name their area only by a code, with
-// EUMETNET's outlines: not without its permission (docs/data-sources/licence-requests.md)
-const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent);
-onRegionChange(() => meteoalarm.serve(servedCountries()));
+// Areas named only by a code get their outline from OSM where it has them (osm-areas.ts);
+// PLACES_METEOALARM_AREAS=1 also takes EUMETNET's: not without its permission
+// (docs/data-sources/licence-requests.md)
+const meteoalarm = new MeteoAlarm(servedCountries(), config.userAgent, fetch, loadOsmAreas());
+const national = new NationalWarnings(servedCountries(), config.userAgent);
+onRegionChange(() => {
+  meteoalarm.serve(servedCountries());
+  national.serve(servedCountries());
+});
 const outlines = (own: boolean) =>
   Object.entries(coverage)
     .filter(([code]) => OWN_FEEDS.includes(code.slice(0, 2).toLowerCase()) === own)
     .flatMap(([, rings]) => rings.map((ring) => shapeOf([[Float32Array.from(ring.flat())]])));
-const warnings = new WarningStore(config.userAgent, fetch, coverage.LU ?? [], {
-  store: meteoalarm,
-  own: outlines(true),
-  asked: outlines(false),
-});
+const warnings = new WarningStore(
+  config.userAgent,
+  fetch,
+  coverage.LU ?? [],
+  { store: meteoalarm, national, own: outlines(true), asked: outlines(false) },
+  join(config.cacheDir, "knmi-warnings.json.gz"),
+);
 if (process.env.PLACES_WARNINGS !== "0") {
   warnings.start();
-  if (process.env.PLACES_METEOALARM !== "0")
+  national.start();
+  readers.push(warnings, national);
+  if (process.env.PLACES_METEOALARM !== "0") {
     meteoalarm.start(process.env.PLACES_METEOALARM_AREAS === "1", (msg) =>
       console.log(`${new Date().toISOString()} ${msg}`),
     );
+    readers.push(meteoalarm);
+  }
 }
 const tiles = new TileCache({
   dir: join(config.cacheDir, "imagery"),
@@ -151,7 +209,48 @@ const tiles = new TileCache({
   ratePerSecond: config.imagery.ratePerSecond,
 });
 void tiles.prune();
+// Switzerland's and Austria's own rain products drawn in; PLACES_RADAR_FOREIGN=0: DWD's alone
+const radar = new RadarService(
+  config.userAgent,
+  undefined,
+  process.env.PLACES_RADAR_FOREIGN !== "0"
+    ? {
+        radar: new ForeignRadar(config.userAgent),
+        outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
+      }
+    : undefined,
+  // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
+  process.env.PLACES_RADAR_OPERA !== "0"
+    ? {
+        radar: new OperaRadar(config.userAgent),
+        around: () => aroundArea(region()),
+        dpc: new DpcRadar(config.userAgent),
+      }
+    : undefined,
+);
+const forecast = new ForecastService(
+  config.userAgent,
+  fetch,
+  firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
+  new MetnoForecasts(config.userAgent),
+);
+// wind and temperature on the map (DWD's model ICON-EU); PLACES_WEATHER_MAP=0 leaves them out
+const weatherMap =
+  process.env.PLACES_WEATHER_MAP !== "0"
+    ? new WeatherMap(join(config.cacheDir, "weather-map"), config.userAgent)
+    : undefined;
+// asked while someone looks; and by us when nobody has for an hour
+readers.push(radar, forecast, ...(weatherMap ? [weatherMap] : []));
+const askFeeds = () =>
+  void askIdle([
+    ...radar.onDemand(),
+    ...forecast.onDemand(),
+    ...(weatherMap ? weatherMap.onDemand() : []),
+  ]);
+setTimeout(askFeeds, 60_000).unref();
+setInterval(askFeeds, 5 * 60_000).unref();
 const app = createApp({
+  feeds: () => statusOf(readers),
   // shared place links' previews in messengers (src/preview)
   previews: new LinkPreviews(config.preview),
   ...(config.preview.publicOrigin ? { publicOrigin: config.preview.publicOrigin } : {}),
@@ -161,6 +260,7 @@ const app = createApp({
   corridors: new OfflineCorridors(config.offlineDir),
   charging,
   parking,
+  facilities,
   occupancy,
   fuel,
   // "wrong data" reports at stations, kept with the cache (a volume in Docker)
@@ -170,6 +270,9 @@ const app = createApp({
   },
   warnings,
   air: [air, airBe],
+  eea,
+  national: nationalAir,
+  sensors,
   // at most 10 new shares per client and hour
   live: { shares: new LiveShares(), limiter: new NoteLimiter(config.liveSharesPerHour, 20_000) },
   // notes with a link: 2 per client and hour, 50 a day in total (ADR 0006)
@@ -177,28 +280,10 @@ const app = createApp({
   // a review is public for good: few per person, and a daily cap across everyone
   reviewWrites: { limiter: new NoteLimiter(10, 500) },
   ...(reviewMirror ? { reviewMirror } : {}),
-  // Switzerland's and Austria's own rain products drawn in; PLACES_RADAR_FOREIGN=0: DWD's alone
-  radar: new RadarService(
-    config.userAgent,
-    undefined,
-    process.env.PLACES_RADAR_FOREIGN !== "0"
-      ? {
-          radar: new ForeignRadar(config.userAgent),
-          outlines: { CH: coverage.CH, LI: coverage.LI, AT: coverage.AT } as RadarOutlines,
-        }
-      : undefined,
-    // Europe's radars (EUMETNET OPERA) where those three have nothing; PLACES_RADAR_OPERA=0: not
-    process.env.PLACES_RADAR_OPERA !== "0"
-      ? { radar: new OperaRadar(config.userAgent), around: () => aroundArea(region()) }
-      : undefined,
-  ),
+  radar,
+  ...(weatherMap ? { weatherMap } : {}),
   android: new AndroidReleases(config.androidRepo, config.userAgent),
-  forecast: new ForecastService(
-    config.userAgent,
-    fetch,
-    firstHeight((lon, lat) => terrain.at(lon, lat), valhallaHeight(config.valhallaUrl)),
-    new MetnoForecasts(config.userAgent),
-  ),
+  forecast,
   userAgent: config.userAgent,
   secret: config.secret,
   publicPrefix: config.publicPrefix,

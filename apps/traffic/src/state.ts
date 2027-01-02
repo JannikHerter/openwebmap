@@ -14,6 +14,8 @@ import {
   type TrafficEvent,
   type TrafficSummaryResponse,
 } from "@openwebmap/shared";
+import { countryAt, countryBox } from "@openwebmap/shared/countries";
+import { describeError } from "@openwebmap/shared/errors";
 import type { LineIndex } from "./along.ts";
 import {
   type Coords,
@@ -27,7 +29,7 @@ import {
 import type { SnapshotFlow, SourceSnapshot, TrafficSource } from "./sources/types.ts";
 
 /** An event as the state keeps it: its geometry compact (see `Coords`). */
-interface StoredEvent {
+export interface StoredEvent {
   /** Everything but the geometry, in the event's key order: the GeoJSON `properties`. */
   props: Omit<TrafficEvent, "geometry">;
   point: boolean;
@@ -38,6 +40,8 @@ interface SourceState {
   source: TrafficSource;
   status: SourceStatus;
   snapshotAt?: number;
+  /** Its first poll since the start is over, with data or with an error. */
+  polled: boolean;
   events: StoredEvent[];
   eventBoxes: Boxes;
   flow: SnapshotFlow[];
@@ -99,6 +103,12 @@ function geometryOf(e: StoredEvent): TrafficEvent["geometry"] {
     ? { type: "Point", coordinates: [e.coords[0] as number, e.coords[1] as number] }
     : { type: "LineString", coordinates: toPositions(e.coords) };
 }
+
+/** The event as its source gave it. */
+export const fullEvent = (e: StoredEvent): TrafficEvent => ({
+  ...e.props,
+  geometry: geometryOf(e),
+});
 
 /** Valhalla road classes from most to least important. */
 const ROAD_CLASS_RANK: Record<string, number> = {
@@ -194,14 +204,16 @@ export function plannedAt(
   return Number.isFinite(start) ? at >= start : e.active;
 }
 
-/** The same report apart from its update time (as JSON would tell them apart). */
+/**
+ * The same report apart from its update time (as JSON would tell them apart). Where we placed it
+ * says nothing about the report: that changes with a new routing graph.
+ */
 function sameReport(a: StoredEvent, b: StoredEvent): boolean {
-  return (
-    a.point === b.point &&
-    sameCoords(a.coords, b.coords) &&
-    JSON.stringify({ ...a.props, updatedAt: "" }) === JSON.stringify({ ...b.props, updatedAt: "" })
-  );
+  return a.point === b.point && sameCoords(a.coords, b.coords) && reportText(a) === reportText(b);
 }
+
+const reportText = ({ props }: StoredEvent) =>
+  JSON.stringify({ ...props, updatedAt: "", closedRoads: undefined });
 
 /** Whether two polls measured the same roads, in the same order (what `flowShapes` sends). */
 function sameShapes(a: readonly SnapshotFlow[], b: readonly SnapshotFlow[]): boolean {
@@ -275,6 +287,7 @@ export class TrafficState {
     this.sources.set(source.info.id, {
       source,
       status: { ...source.info, itemCount: 0, matchedCount: 0 },
+      polled: false,
       events: [],
       eventBoxes: NO_BOXES,
       flow: [],
@@ -287,9 +300,36 @@ export class TrafficState {
     if (s) s.status.lastAttemptAt = new Date(at).toISOString();
   }
 
-  markError(id: string, error: Error): void {
+  markError(id: string, error: unknown): void {
     const s = this.sources.get(id);
-    if (s) s.status.lastError = error.message;
+    if (!s) return;
+    s.polled = true;
+    s.status.lastError = describeError(error);
+  }
+
+  /**
+   * Whether we can't tell yet all there is in a view: after a start, until the first poll of
+   * every source of a country in it is over. A source that is down doesn't count from then on,
+   * or its country would be "loading" for as long as it is.
+   */
+  loading(what: "flow" | "events", bbox?: BBox): boolean {
+    for (const { polled, status } of this.sources.values()) {
+      if (polled || !status.provides?.some((p) => (p === "flow") === (what === "flow"))) continue;
+      const box = bbox && countryBox(status.country.toLowerCase());
+      if (!bbox || !box || bboxIntersects(bbox, box)) return true;
+    }
+    return false;
+  }
+
+  /** Like loading(), but a successful poll must also have reached the router. */
+  routingLoading(missing: readonly string[]): string[] {
+    const countries = new Set<string>();
+    for (const id of missing) {
+      const s = this.sources.get(id);
+      if (s && (!s.polled || s.snapshotAt !== undefined))
+        countries.add(s.status.country.toLowerCase());
+    }
+    return [...countries];
   }
 
   update(id: string, snapshot: SourceSnapshot, at: number): void {
@@ -315,6 +355,7 @@ export class TrafficState {
     }
     // the snapshot itself is not kept: its events hold their geometry as Position[]
     s.snapshotAt = at;
+    s.polled = true;
     s.events = events;
     s.eventBoxes = boxesOf(events, s.eventBoxes);
     if (s.flow.length || snapshot.flow.length) this.flowVersion++;
@@ -325,20 +366,44 @@ export class TrafficState {
       this.shapesVersion++;
       this.checkSegmentIds();
     }
-    s.status.lastSuccessAt = new Date(at).toISOString();
+    if (snapshot.dataAt !== undefined)
+      s.status.dataAt = new Date(Math.min(snapshot.dataAt, at)).toISOString();
+    this.noteNews(s, at);
     s.status.itemCount = snapshot.itemCount;
     s.status.matchedCount = snapshot.matchedCount;
     s.status.unmatchedCount = snapshot.unmatched.length;
     s.status.unmatchedSample = snapshot.unmatched.slice(0, 20);
-    delete s.status.lastError;
+  }
+
+  /**
+   * An answer is a success, but a source of speeds alone is as new as its measurements: a file
+   * that has stopped has old ones, or none once its parser leaves those out.
+   */
+  private noteNews({ status, flow }: SourceState, at: number): void {
+    if (status.provides?.every((p) => p === "flow")) {
+      if (!flow.length) {
+        status.lastError = "no current speeds";
+        return;
+      }
+      let newest = 0;
+      for (const f of flow) newest = Math.max(newest, Date.parse(f.measuredAt) || 0);
+      if (newest) status.dataAt = new Date(Math.min(newest, at)).toISOString();
+    }
+    status.lastSuccessAt = new Date(at).toISOString();
+    delete status.lastError;
   }
 
   /** Drops data of sources that failed to update for too long, and returns their ids. */
   expire(now: number): string[] {
     const expired: string[] = [];
     for (const s of this.sources.values()) {
-      const maxAge = s.status.pollIntervalS * 1000 * 4;
-      if (s.snapshotAt !== undefined && now - s.snapshotAt > maxAge) {
+      const maxAge = s.status.pollIntervalS * 1000 * (s.source.timedNotices ? 2 : 4);
+      const stalePublication =
+        s.source.timedNotices &&
+        s.status.dataAt &&
+        s.status.maxDataAgeS &&
+        now - Date.parse(s.status.dataAt) > s.status.maxDataAgeS * 1000;
+      if (s.snapshotAt !== undefined && (now - s.snapshotAt > maxAge || stalePublication)) {
         delete s.snapshotAt;
         expired.push(s.source.info.id);
         s.events = [];
@@ -349,9 +414,29 @@ export class TrafficState {
         }
         s.flow = [];
         s.flowBoxes = NO_BOXES;
+      } else if (s.source.timedNotices && s.events.length) {
+        // A daily file can announce an hour of works. Only these notices have a
+        // single continuous window and no corresponding speeds to update.
+        const current = s.events.filter(({ props }) => {
+          props.active = Date.parse(props.startsAt ?? "") <= now;
+          return Date.parse(props.endsAt ?? "") > now;
+        });
+        if (current.length !== s.events.length) {
+          s.events = current;
+          s.eventBoxes = boxesOf(current, s.eventBoxes);
+        }
       }
     }
     return expired;
+  }
+
+  /** All a source reports now, for the archive; undefined without a (fresh) snapshot. */
+  snapshot(
+    id: string,
+  ): { at: number; flow: readonly SnapshotFlow[]; events: readonly StoredEvent[] } | undefined {
+    const s = this.sources.get(id);
+    if (s?.snapshotAt === undefined) return undefined;
+    return { at: s.snapshotAt, flow: s.flow, events: s.events };
   }
 
   statuses(): SourceStatus[] {
@@ -379,6 +464,8 @@ export class TrafficState {
     const simplifyM = opts.simplifyM ?? 0;
     const round = [round3, round4, round5][flowPrecision(simplifyM) - 3] ?? round5;
     for (const s of this.sources.values()) {
+      if (s.source.timedNotices && (opts.routingRelevantOnly || opts.plannedAt !== undefined))
+        continue;
       if (bbox && !bboxIntersects(bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (bbox && !boxIntersects(bbox, s.eventBoxes, k)) continue;
@@ -420,7 +507,9 @@ export class TrafficState {
   ): EventsResponse {
     const features: EventsResponse["features"] = [];
     for (const s of this.sources.values()) {
-      if (!bboxIntersects(index.bbox, s.eventBoxes.bounds)) continue;
+      // A nearby point or ramp can be on another road. A map notice would
+      // otherwise become a spoken warning even though it doesn't affect routing.
+      if (s.source.timedNotices || !bboxIntersects(index.bbox, s.eventBoxes.bounds)) continue;
       for (let k = 0; k < s.events.length; k++) {
         if (!boxIntersects(index.bbox, s.eventBoxes, k)) continue;
         const stored = s.events[k] as StoredEvent;
@@ -507,6 +596,18 @@ export class TrafficState {
     return { type: "FeatureCollection", epoch: this.epoch, features };
   }
 
+  /** A failed poll can still leave a usable snapshot. Only flag a whole country when
+   * every registered report feed there lacks one. We don't know each feed's footprint. */
+  private reportsUnavailable(country: string): boolean {
+    let found = false;
+    for (const { status, snapshotAt, polled } of this.sources.values()) {
+      if (status.country !== country || !status.provides?.some((p) => p !== "flow")) continue;
+      if (!polled || snapshotAt !== undefined) return false;
+      found = true;
+    }
+    return found;
+  }
+
   /**
    * Counts of what is going on in a view and its most important reports (see
    * `TrafficSummaryResponse`): only active reports; a roadworks site that closes the road
@@ -555,6 +656,9 @@ export class TrafficState {
       roadworks: 0,
       top: [],
     };
+    const country = countryAt([...center]);
+    if (country && this.reportsUnavailable(country.toUpperCase()))
+      out.reportsUnavailableFor = country;
     const top: StoredEvent[] = [];
     // a feed that lists one report twice (GIPOD: the same id and shape in two records)
     const seen = new Set<string>();

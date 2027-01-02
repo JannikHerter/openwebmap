@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import type { Map as DevMap } from "maplibre-gl";
 import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
 /**
@@ -9,10 +10,8 @@ import { expect, jumpTo, mapIdle, type Page, test } from "./fixtures.ts";
 
 test.skip(({ devBuild }) => !devBuild, "needs window.__owmMap of the dev build");
 
-type DevMap = { __owmMap: import("maplibre-gl").Map };
-
 async function mapReady(page: Page) {
-  await page.waitForFunction(() => (window as unknown as Partial<DevMap>).__owmMap?.loaded());
+  await page.waitForFunction(() => window.__owmMap?.loaded());
 }
 
 /** Waits until more than `count` features of a layer are drawn in the view. */
@@ -21,7 +20,7 @@ async function drawn(page: Page, layer: string, count = 0) {
     .poll(
       () =>
         page.evaluate((id) => {
-          const map = (window as unknown as DevMap).__owmMap;
+          const map = window.__owmMap as DevMap;
           return map.getLayer(id) ? map.queryRenderedFeatures({ layers: [id] }).length : 0;
         }, layer),
       { message: `${layer} is drawn`, timeout: 20_000 },
@@ -54,6 +53,8 @@ test("aerial photos load from their publishers, today's and a past year's", {
   const isPhoto = async (tile: ReturnType<typeof tileOf>) =>
     expect((await tile).headers()["content-type"]).toMatch(/^image\//);
 
+  // Narrow desktop: MapLibre's attribution wraps and must leave the licence link above it clickable.
+  await page.setViewportSize({ width: 800, height: 720 });
   await page.goto("/#map=16/50.9413/6.9583");
   await mapReady(page);
   await openLayers(page);
@@ -102,12 +103,12 @@ test("the layers of our own servers are drawn", {
     // longer than any check takes on a busy machine
     // in braces: MapLibre returns the map, which Playwright would serialize (see jumpTo)
     await page.evaluate(() => {
-      (window as unknown as DevMap).__owmMap.easeTo({ zoom: 13, duration: 60_000 });
+      (window.__owmMap as DevMap).easeTo({ zoom: 13, duration: 60_000 });
     });
     await expect(scale).toBeVisible();
     await expect(scale).toHaveText(/^\d+\s(mi|ft)$/);
     await page.evaluate(() => {
-      (window as unknown as DevMap).__owmMap.stop();
+      (window.__owmMap as DevMap).stop();
     });
     await expect(scale).toBeHidden();
   });
@@ -136,7 +137,7 @@ test("the layers of our own servers are drawn", {
     await closeLayers(page);
     await page.getByRole("button", { name: "3D view" }).click();
     await page.waitForFunction(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return !map.isMoving() && map.getPitch() > 60 && map.getTerrain()?.source === "owm-terrain";
     });
   });
@@ -149,6 +150,11 @@ test("the layers of our own servers are drawn", {
     await drawn(page, "owm-indoor-fill");
     const floors = page.getByRole("group", { name: "Floor" }).getByRole("button");
     await expect.poll(() => floors.count()).toBeGreaterThan(1);
+    // On a phone the expanded legends used to intercept taps on every floor.
+    await page.setViewportSize({ width: 390, height: 765 });
+    await expect(page.getByRole("region", { name: "Public transport" })).toBeVisible();
+    await floors.first().click();
+    await expect(floors.first()).toHaveAttribute("aria-pressed", "true");
   });
 });
 
@@ -179,12 +185,12 @@ test("the light map is drawn coarsely while it moves and sharply at rest", {
   await mapReady(page);
   const canvas = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return map.getCanvas().width / map.getContainer().clientWidth;
     });
   await expect.poll(canvas).toBeGreaterThanOrEqual(1);
   await page.evaluate(async () => {
-    const map = (window as unknown as DevMap).__owmMap;
+    const map = window.__owmMap as DevMap;
     const events: string[] = [];
     Object.assign(window, { __events: events });
     for (const type of ["movestart", "moveend", "resize"] as const)
@@ -213,7 +219,7 @@ test("tilted, the POIs behind 3D buildings hide; on their own building they stay
   await mapReady(page);
   const pois = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       const seen = new Map<unknown, { name: string; hidden: boolean }>();
       for (const f of map.queryRenderedFeatures({ layers: ["pois"] }))
         seen.set(f.id, {
@@ -243,6 +249,8 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   // one NDW segment in central Amsterdam, 32 km/h of 50 at free flow: the test is about the
   // popup, not about what the live feed measures right now
   await page.addInitScript(() => localStorage.setItem("owm:language", '"nl"'));
+  // Keep the height of Home independent of today's weather and traffic.
+  await page.route("**/api/search/reverse?*", (route) => route.fulfill({ json: { features: [] } }));
   // A detailed shape reused on the next speed refresh. Exercise the partial update
   // through MapLibre's workers and hit testing, not just the source's in-memory data.
   const line: Array<[number, number]> = Array.from({ length: 25 }, (_, i) => [
@@ -277,7 +285,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await drawn(page, "owm-flow-line");
   const drawnSpeed = () =>
     page.evaluate(() => {
-      const map = (window as unknown as DevMap).__owmMap;
+      const map = window.__owmMap as DevMap;
       return map.queryRenderedFeatures({ layers: ["owm-flow-line"] })[0]?.properties.speedKph;
     });
   await expect.poll(drawnSpeed).toBe(46);
@@ -292,7 +300,7 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   // on screen and not under a panel: the middle of the line's width, in whole pixels (the
   // line is drawn a few pixels beside its geometry, line-offset: the side of the road)
   const at = await page.evaluate(() => {
-    const map = (window as unknown as DevMap).__owmMap;
+    const map = window.__owmMap as DevMap;
     const canvas = map.getCanvas();
     const rect = canvas.getBoundingClientRect();
     for (let i = 1; i < 20; i++) {
@@ -322,9 +330,34 @@ test("a flow line's popup shows its speeds in the UI's language (Dutch)", {
   await expect(canvas).toHaveCSS("cursor", "pointer");
   await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup strong")).toHaveText("32 km/u");
+  // With the first popup still open, its click-to-close listener must spare the next popup.
+  await page.mouse.click(x, y);
   await expect(page.locator(".traffic-popup .muted")).toHaveText(
     "≈ 50 km/u bij vrije doorstroming",
   );
+
+  await test.step("the popup stays clickable as Home grows above it", async () => {
+    // Pan the point just below where a trip pinned in another tab will appear.
+    await page.evaluate(
+      ({ x, y }) => {
+        const map = window.__owmMap as DevMap;
+        map.panBy([x - 90, y - 215], { animate: false });
+      },
+      { x, y },
+    );
+    await mapIdle(page);
+    await page.evaluate(() => {
+      const key = "owm:pinned-routes";
+      localStorage.setItem(
+        key,
+        JSON.stringify(["dir=4.89,52.37;4.48,51.92&names=Amsterdam|Rotterdam&mode=auto"]),
+      );
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    await expect(page.locator(".pinned-routes")).toBeVisible();
+    await page.locator(".maplibregl-popup-close-button").click();
+    await expect(page.locator(".traffic-popup")).toHaveCount(0);
+  });
 });
 
 type TrafficEventMock = {
@@ -360,11 +393,21 @@ async function mockTrafficEvent(page: Page, { id, geometry, brief, details }: Tr
   );
 }
 
-test("on a phone, popups stay on the screen and above the map buttons", { tag: "@phone" }, async ({
-  page,
-}) => {
+test("on a phone, popups stay on the screen and above map buttons and legends", {
+  tag: "@phone",
+}, async ({ page }) => {
   // a narrow phone: a popup of 320 px is wider than half of it, MapLibre alone put it past an edge
   await page.setViewportSize({ width: 360, height: 740 });
+  // Below the indoor zoom limit the legend is visible without adding other targets to the map.
+  await page.addInitScript(() =>
+    localStorage.setItem("owm:map-layers", JSON.stringify({ indoor: true })),
+  );
+  await page.route("**/api/search/reverse?*", (route) =>
+    route.fulfill({ json: { features: [{ properties: { city: "Cologne" } }] } }),
+  );
+  await page.route("**/api/places/v1/warnings?*", (route) =>
+    route.fulfill({ json: { warnings: [], coverage: ["covered"] } }),
+  );
   await mockTrafficEvent(page, {
     id: "autobahn:e2e-long",
     geometry: {
@@ -404,19 +447,20 @@ test("on a phone, popups stay on the screen and above the map buttons", { tag: "
   await page.goto("/#map=11/50.94/6.96");
   await mapReady(page);
   await drawn(page, "owm-events-icon");
+  await expect(page.getByRole("region", { name: "Indoor maps" })).toBeVisible();
   await mapIdle(page);
   // the icon at these points of the map: the popup ran off the right edge, off the left edge,
   // and under the map buttons
-  for (const [fx, fy, overButtons] of [
-    [0.3, 0.45, false],
-    [0.7, 0.45, false],
-    [0.6, 0.6, true],
+  for (const [fx, fy, over] of [
+    [0.3, 0.45, "legends"],
+    [0.7, 0.45, "legends"],
+    [0.6, 0.6, "buttons"],
   ] as const) {
     const icon = await page.evaluate(
       async ([fx, fy]: [number, number]) => {
-        const map = (window as unknown as DevMap).__owmMap;
+        const map = window.__owmMap as DevMap;
         const f = map.queryRenderedFeatures({ layers: ["owm-events-icon"] })[0];
-        if (f?.geometry.type !== "Point") return null;
+        if (f?.geometry.type !== "Point") throw new Error("Missing traffic icon");
         const { width, height } = map.getCanvas().getBoundingClientRect();
         const at = map.project(f.geometry.coordinates as [number, number]);
         map.panBy([at.x - width * fx, at.y - height * fy], { animate: false });
@@ -424,10 +468,17 @@ test("on a phone, popups stay on the screen and above the map buttons", { tag: "
       },
       [fx, fy] as [number, number],
     );
-    expect(icon).not.toBeNull();
     await mapIdle(page);
+    // A placement started before the pan can finish at idle with the icon still hit-tested
+    // at its old position. Ask for another repaint until the click will hit the report.
+    await page.waitForFunction(({ x, y }) => {
+      const map = window.__owmMap as DevMap;
+      if (map.queryRenderedFeatures([x, y], { layers: ["owm-events-icon"] }).length) return true;
+      map.triggerRepaint();
+      return false;
+    }, icon);
     const box = await page.locator(".maplibregl-canvas").boundingBox();
-    await page.mouse.click((box?.x ?? 0) + (icon?.x ?? 0), (box?.y ?? 0) + (icon?.y ?? 0));
+    await page.mouse.click((box?.x ?? 0) + icon.x, (box?.y ?? 0) + icon.y);
     // a narrow "Loading" fits on the screen as MapLibre puts it: over its tip, not moved by
     // as much as the last popup was (MapLibre reuses the content element)
     await expect(page.locator(".traffic-popup.muted")).toHaveText("Loading…");
@@ -448,24 +499,28 @@ test("on a phone, popups stay on the screen and above the map buttons", { tag: "
       const c = content.getBoundingClientRect();
       const close = document.querySelector(".maplibregl-popup-close-button") as HTMLElement;
       const x = close.getBoundingClientRect();
-      // a map button the popup reaches over: the popup is the top element there
-      const under = [...document.querySelectorAll<HTMLElement>(".map-controls > .map-button")]
-        .filter((b) => b.offsetParent)
-        .map((b) => b.getBoundingClientRect())
-        .filter((r) => r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top)
-        .map((r) => {
-          // the middle of where they overlap
-          const px = (Math.max(r.left, c.left) + Math.min(r.right, c.right)) / 2;
-          const py = (Math.max(r.top, c.top) + Math.min(r.bottom, c.bottom)) / 2;
-          return Boolean(document.elementFromPoint(px, py)?.closest(".maplibregl-popup"));
-        });
+      // The report can grow over a legend below the event, or over the map buttons.
+      const under = (selector: string) =>
+        [...document.querySelectorAll<HTMLElement>(selector)]
+          .filter((b) => b.offsetParent)
+          .map((b) => b.getBoundingClientRect())
+          .filter(
+            (r) => r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top,
+          )
+          .map((r) => {
+            // the middle of where they overlap
+            const px = (Math.max(r.left, c.left) + Math.min(r.right, c.right)) / 2;
+            const py = (Math.max(r.top, c.top) + Math.min(r.bottom, c.bottom)) / 2;
+            return Boolean(document.elementFromPoint(px, py)?.closest(".maplibregl-popup"));
+          });
       return {
         left: c.left,
         right: c.right,
         top: c.top,
         bottom: c.bottom,
         closeOnTop: document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2) === close,
-        under,
+        buttons: under(".map-controls > .map-button"),
+        legends: under(".layer-stack > .layer-legend"),
       };
     });
     expect(popup.left, `left at ${fx}`).toBeGreaterThanOrEqual(0);
@@ -473,11 +528,38 @@ test("on a phone, popups stay on the screen and above the map buttons", { tag: "
     expect(popup.top, `top at ${fx}`).toBeGreaterThanOrEqual(0);
     expect(popup.bottom, `bottom at ${fx}`).toBeLessThanOrEqual(740);
     expect(popup.closeOnTop, `× at ${fx}`).toBe(true);
-    expect(popup.under, `over the map buttons at ${fx}`).not.toContain(false);
-    if (overButtons) expect(popup.under.length, "reaches over a map button").toBeGreaterThan(0);
+    expect(popup.buttons, `over the map buttons at ${fx}`).not.toContain(false);
+    expect(popup.legends, `over the legend at ${fx}`).not.toContain(false);
+    expect(popup[over].length, `reaches over ${over} at ${fx}`).toBeGreaterThan(0);
     await page.locator(".maplibregl-popup-close-button").click();
     await expect(page.locator(".maplibregl-popup")).toHaveCount(0);
   }
+
+  // The sources make the legend scroll. Even at the top its Hide button used to open
+  // the traffic report in the area card instead.
+  await page.setViewportSize({ width: 360, height: 568 });
+  const now = new Date().toISOString();
+  const checked = { dwd: now, meteoalarm: now, anm: now };
+  await page.route("**/api/places/v1/warnings/map?*", (route) =>
+    route.fulfill({ json: { shapes: [], warnings: [], gaps: [], checked } }),
+  );
+  await openLayers(page);
+  await picker(page).getByRole("button", { name: "Indoor maps" }).tap();
+  await picker(page).getByRole("button", { name: "Weather warnings" }).tap();
+  await closeLayers(page);
+  await page.getByText("Sources and age").tap();
+  await expect(page.locator(".warnings-sources")).toContainText("MeteoAlarm");
+  await page.locator(".area-weather").tap();
+  await expect(page.locator(".area-credit").first()).toBeVisible();
+  const hide = page.getByRole("button", { name: "Hide the legend: Weather warnings" });
+  await hide.tap({ trial: true });
+  // Rotated with the details still open, the area card must leave a row for the legend.
+  await page.setViewportSize({ width: 568, height: 320 });
+  await expect(hide).toBeInViewport({ ratio: 1 });
+  await hide.tap();
+  await expect(
+    page.getByRole("button", { name: "Show the legend: Weather warnings" }),
+  ).toBeVisible();
 });
 
 test("on a phone, a long press on the map opens its menu, and lifting the finger keeps it", {

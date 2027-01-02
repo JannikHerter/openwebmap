@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import type { StationExits } from "../src/exits.ts";
 import type { MotisLeg, MotisPlan, PlanOffset } from "../src/motis.ts";
 import {
   type CarPark,
@@ -14,7 +15,7 @@ import {
 import { plan, withoutPointlessDrives } from "../src/plan.ts";
 import { createApp } from "../src/server.ts";
 import type { Valhalla } from "../src/valhalla.ts";
-import { FakeMotis, FakeValhalla, offset } from "./fakes.ts";
+import { FakeMotis, FakeValhalla, offset, singleRidePlan } from "./fakes.ts";
 
 const iso = (ms: number) => new Date(ms).toISOString().replace(".000Z", "Z");
 const T0 = Date.parse("2026-12-02T07:30:00Z");
@@ -28,58 +29,7 @@ const answer =
     const b = to[0] as PlanOffset;
     const dep = T0 + minutes * 60_000;
     const arr = dep + 20 * 60_000;
-    const leg = (
-      m: string,
-      f: { name: string; stopId?: string },
-      t: { name: string; stopId?: string },
-      s: number,
-      e: number,
-    ): MotisLeg => ({
-      mode: m,
-      from: { ...f, lat: 0, lon: 0 },
-      to: { ...t, lat: 0, lon: 0 },
-      duration: (e - s) / 1000,
-      startTime: iso(s),
-      endTime: iso(e),
-      scheduledStartTime: iso(s),
-      scheduledEndTime: iso(e),
-      realTime: false,
-      legGeometry: { points: "", precision: 7, length: 0 },
-    });
-    return {
-      direct: [],
-      itineraries: [
-        {
-          duration: 0,
-          startTime: iso(dep - a.duration * 1000),
-          endTime: iso(arr + b.duration * 1000),
-          transfers: 0,
-          legs: [
-            leg(
-              a.mode,
-              { name: "START" },
-              { name: "A", stopId: a.stopId },
-              dep - a.duration * 1000,
-              dep,
-            ),
-            leg(
-              "REGIONAL_RAIL",
-              { name: "A", stopId: a.stopId },
-              { name: "B", stopId: b.stopId },
-              dep,
-              arr,
-            ),
-            leg(
-              "WALK",
-              { name: "B", stopId: b.stopId },
-              { name: "END" },
-              arr,
-              arr + b.duration * 1000,
-            ),
-          ],
-        },
-      ],
-    };
+    return singleRidePlan(a, b, { access: a.mode, ride: "REGIONAL_RAIL", dep, arr, duration: 0 });
   };
 
 function setup() {
@@ -136,6 +86,33 @@ describe("park and ride", () => {
     expect(Date.parse(walk.startTime) - Date.parse(drive.endTime)).toBe(PARK_S * 1000);
     // the trip starts with the drive
     expect(res.itineraries[0]?.startTime).toBe(drive.startTime);
+  });
+
+  it("counts the way inside the station", async () => {
+    const { deps, P } = setup();
+    const start = async (stationExits?: StationExits) =>
+      parkRideSide({ ...deps, stationExits }, O, 1800);
+    const exits = new Map([["st", [{ ...offset(P, 0, 300), in: 180 }]]]);
+    const before = (await start())?.offsets[0]?.duration ?? Number.NaN;
+    // (the cache is for one set of car parks, and a service has one set of exits)
+    deps.carParks = setup().deps.carParks;
+    expect((await start(exits))?.offsets[0]?.duration).toBe(before + 180);
+    const side = await start(exits);
+    const time = "2026-12-02T07:30:00Z";
+    const legs = await side?.legsFor({
+      mode: "CAR",
+      from: { name: "START", ...O },
+      to: { name: "Station", stopId: "st", ...offset(P, 0, 300) },
+      duration: 0,
+      startTime: time,
+      endTime: time,
+      scheduledStartTime: time,
+      scheduledEndTime: time,
+      realTime: false,
+      legGeometry: { points: "", precision: 6, length: 0 },
+    });
+    // (the exit is at the platform: 180 s instead of none)
+    expect(legs?.[1]?.duration).toBeCloseTo(300 / 1.2 + 180, -1);
   });
 
   it("shares the same drive and walk between departures of one plan, keeping their times", async () => {
@@ -354,16 +331,18 @@ describe("park and ride", () => {
   it("is asked only with CAR at the start", async () => {
     const { motis, deps, query } = setup();
     motis.answer = answer("WALK");
-    await plan(deps, query("WALK")).catch(() => undefined);
-    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
+    await plan(deps, query("WALK"));
+    expect(deps.valhalla.calls).not.toContain("matrix auto");
+    expect(motis.lastPlan?.from).toEqual([{ stopId: "hk", duration: 840, mode: "WALK" }]);
   });
 
   it("leaves car parks out that are farther than the drive allows", async () => {
     const { deps, query, motis } = setup();
     // 1800 s in all: 8 km at 10 m/s is 800 s, but not with only 900 s
-    const res = await plan({ ...deps, maxPrePostS: 900 }, query("WALK,CAR")).catch(() => undefined);
-    expect(motis.lastPlan?.from.some((o) => o.mode === "CAR") ?? false).toBe(false);
-    expect(res?.itineraries.length ?? 0).toBe(0);
+    motis.answer = answer("WALK");
+    const res = await plan({ ...deps, maxPrePostS: 900 }, query("WALK,CAR"));
+    expect(motis.lastPlan?.from).toEqual([{ stopId: "hk", duration: 840, mode: "WALK" }]);
+    expect(res.itineraries).toHaveLength(1);
   });
 });
 

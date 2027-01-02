@@ -26,6 +26,11 @@ opt-level = 2
 # (the tests unpack a lot of blocks)
 [profile.dev.package.miniz_oxide]
 opt-level = 3
+# (… and heights; overflows still panic)
+[profile.dev.package.owm-heights]
+opt-level = 2
+[profile.dev.package.libwebp-sys]
+opt-level = 2
 
 [profile.release]
 opt-level = 3
@@ -39,4 +44,13 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 panic = "abort"
+strip = true
+
+# what the Android app carries, once per processor. Panics unwind here: the JNI functions catch
+# them, so that a mistake of ours costs one answer and not the app.
+[profile.phone]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
 strip = true

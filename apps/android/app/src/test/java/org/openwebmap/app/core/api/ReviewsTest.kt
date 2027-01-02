@@ -23,7 +23,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 
-/** Port of the web app's place/mangrove.test.ts, plus the phone's own parts (keystore signature, requests). */
+/** Port of the web app's place/mangrove.test.ts and reviewKeys.test.ts, plus the phone's own parts (keystore signature, requests). */
 class ReviewsTest {
     /** A plain key pair, as the keystore's key would sign. */
     private class TestKey : ReviewKey {
@@ -213,6 +213,96 @@ class ReviewsTest {
         // a town isn't asked about; the list shown again isn't asked for again
         assertEquals(found, api.reviewSummaries(places))
         assertEquals(2, http.to("/api/places/v1/reviews/summary").size)
+    }
+
+    @Test
+    fun `an edit repeats what the form doesn't show`() {
+        val now = 1_790_000_000_000L
+        val id = "a".repeat(86)
+        val images = """[{"src":"https://files.mangrove.reviews/${"b".repeat(43)}","label":"Nave"}]"""
+        val original = lenientJson.decodeFromString<ReviewOriginal>(
+            """{"iat":${now / 1000 - 3600},"rating":90,"opinion":"Worth\nthe climb.","images":$images,
+               "metadata":{"client_id":"https://mangrove.reviews","nickname":"Ann","osm_id":"way/4532022","is_personal_experience":true,"age":40}}""",
+        )
+        val same = ReviewChange(5, "Worth\nthe climb. ", "Ann")
+        val key = TestKey()
+        fun edit(change: ReviewChange, of: ReviewOriginal = original) = signEdit(id, of, change, key, "https://openwebmap.example", now)
+        // (Mangrove refuses an edit that changes nothing)
+        assertNull(edit(same))
+
+        val jwt = edit(same.copy(opinion = "Worth\nthe queue."))!!
+        assertTrue(verifies(jwt))
+        assertEquals(key.kid, part(jwt, 0)["kid"].text)
+        // five stars on the form, but not touched: the finer rating stays
+        assertEquals(
+            Json.parseToJsonElement(
+                """{"sub":"urn:maresi:$id","action":"edit","iat":${now / 1000},"rating":90,"opinion":"Worth\nthe queue.","images":$images,
+                   "metadata":{"client_id":"https://openwebmap.example","nickname":"Ann","osm_id":"way/4532022","is_personal_experience":true,"age":40}}""",
+            ),
+            part(jwt, 1),
+        )
+
+        // other stars, and the name taken off
+        val stars = part(edit(same.copy(stars = 2, nickname = " "))!!, 1)
+        assertEquals(25, stars.getValue("rating").jsonPrimitive.int)
+        assertFalse("nickname" in stars.getValue("metadata").jsonObject)
+        // the newest edit counts at Mangrove, also when this phone's clock is behind
+        val later = part(edit(same.copy(stars = 1), original.copy(iat = now / 1000 + 60))!!, 1)
+        assertEquals("${now / 1000 + 61}", later["iat"].text)
+
+        val gone = signDeletion(id, key, "x", now)
+        assertTrue(verifies(gone))
+        assertEquals(
+            Json.parseToJsonElement("""{"sub":"urn:maresi:$id","action":"delete","iat":${now / 1000},"metadata":{"client_id":"x"}}"""),
+            part(gone, 1),
+        )
+    }
+
+    @Test
+    fun `keys come back from a file, the web app's too`() {
+        // the example key of RFC 7515 (A.3), as in reviewKeys.test.ts
+        val rfc = StoredReviewKey(
+            "EC", "P-256",
+            "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0",
+            "jpsQnnGQmL-YBIffH1136cspYG6-0iY7X1fCE9-E9LI",
+        )
+        val one = reviewKeyBackup(listOf(rfc))!!
+        // what mangrove.reviews looks for in a key's file
+        assertEquals("Mangrove private key", Json.parseToJsonElement(one).jsonObject["metadata"].text)
+        assertEquals(listOf(rfc), parseReviewKeys(one))
+        assertEquals(
+            "-----BEGIN PUBLIC KEY-----MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEf83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEXH8UTNG72bfocs3+257rn0s2ldbqkLJK2KRiMohYjlrQ==-----END PUBLIC KEY-----",
+            rfc.open()!!.kid,
+        )
+        val fresh = newReviewKey()
+        assertEquals(listOf(rfc, fresh), parseReviewKeys(reviewKeyBackup(listOf(rfc, fresh))!!))
+        assertTrue(verifies(signDeletion("a".repeat(86), fresh.open()!!, "x", 0)))
+
+        // the halves of two keys, a public key, another curve, other files
+        val mixed = rfc.copy(d = fresh.d)
+        assertEquals(listOf(fresh), parseReviewKeys(reviewKeyBackup(listOf(mixed, fresh))!!))
+        for (other in listOf(rfc.copy(d = ""), rfc.copy(crv = "P-384"), rfc.copy(x = "AA"), rfc.copy(x = "-".repeat(43))))
+            assertEquals(emptyList<StoredReviewKey>(), parseReviewKeys(reviewKeyBackup(listOf(other))!!))
+        for (text in listOf("", "null", "[]", "<gpx/>", """{"keys":[null,7]}""", """{"type":"FeatureCollection","features":[]}"""))
+            assertEquals(emptyList<StoredReviewKey>(), parseReviewKeys(text))
+    }
+
+    @Test
+    fun `shows a review's photos from our proxy only, and asks for the original by its id`() = runTest {
+        val http = FakeHttp()
+        val photo = "/api/places/v1/image/abc?src=https%3A%2F%2Ffiles.mangrove.reviews%2Fx"
+        http.on("/api/places/v1/reviews") {
+            ok("""{"reviews":[{"rating":75,"id":"i","kid":"k","photos":[{"url":"$photo","label":"Nave"},{"url":"https://example.org/a.jpg"}]}],"count":1}""")
+        }
+        val api = PlacesApi(http) { "en" }
+        val review = api.reviews(Place("N1", "Dom", LngLat(6.95, 50.94)))!!.reviews.single()
+        assertEquals(listOf(ReviewPhoto(photo, "Nave")), review.photos)
+        assertEquals("i" to "k", review.id to review.kid)
+
+        val id = "a".repeat(86)
+        http.on("/api/places/v1/reviews/original/$id") { ok("""{"iat":7,"opinion":"a\nb","metadata":{}}""") }
+        assertEquals("a\nb", api.reviewOriginal(id)!!.opinion)
+        assertNull(api.reviewOriginal("../../summary"))
     }
 
     @Test

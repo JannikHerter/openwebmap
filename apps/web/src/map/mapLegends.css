@@ -1,0 +1,32 @@
+/* MapLegends loads whenever Indoor maps is on, including when another layer has the
+   only visible legend. Keep the floor picker, the legends and the Home cards apart. */
+@media (width < 768px) {
+  .indoor-levels ~ .layer-stack {
+    inset-inline-start: 92px;
+  }
+
+  .app:not(.view-navigating) .indoor-levels ~ .layer-stack .radar-bar {
+    flex-wrap: wrap;
+  }
+
+  .indoor-levels,
+  :where(.indoor-levels) ~ .layer-stack {
+    --legend-top: calc(var(--map-top, 128px) + 8px);
+  }
+
+  /* Even with pinned routes in landscape, leave two rows of floors above the scale. */
+  .indoor-levels ~ .panel.home-panel {
+    max-height: calc(100dvh - var(--legend-bottom) - 80px);
+  }
+
+  .indoor-levels ~ .panel.home-panel .panel-body {
+    overflow-y: auto;
+  }
+}
+
+/* The floor picker's width depends on the language. Without anchors allow for a long label. */
+.indoor-levels ~ .layer-stack {
+  --legend-inset: 108px;
+  inset-inline-start: calc(anchor(--floors end) + 6px);
+  overflow-wrap: anywhere;
+}

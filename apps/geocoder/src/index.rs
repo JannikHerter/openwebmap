@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use tantivy::query::{BooleanQuery, FuzzyTermQuery, Occur, Query, TermQuery};
+use tantivy::query::{BooleanQuery, Occur, Query, TermQuery};
 use tantivy::schema::{Field as TextField, IndexRecordOption};
 use tantivy::{Searcher, Term};
 
@@ -12,13 +12,15 @@ use owm_search::model::{Doc, House, Info, Names, REV_HN};
 use owm_search::search::{TagFilter, TagKind, Target, nearest_country};
 use owm_search::weights::Weights;
 
+use crate::ahead;
 use crate::at_least::AtLeast;
 use crate::countries::Rules;
 use crate::deadline;
 use crate::engine::Engine;
-use crate::query::{Any, Once};
+use crate::query::Any;
 use crate::store;
 use crate::text;
+use crate::words::Fuzzy;
 
 fn term(f: TextField, s: &str) -> Box<dyn Query> {
     Box::new(TermQuery::new(Term::from_field_text(f, s), IndexRecordOption::Basic))
@@ -42,7 +44,7 @@ pub fn cell_terms(cells: Cells) -> Vec<String> {
 }
 
 impl Engine {
-    fn cells(&self, cells: Cells) -> Box<dyn Query> {
+    pub fn cells(&self, cells: Cells) -> Box<dyn Query> {
         any(cell_terms(cells).iter().map(|c| term(self.fields.g, c)).collect())
     }
 
@@ -100,27 +102,61 @@ impl Engine {
         BooleanQuery::new(must.into_iter().map(|q| (Occur::Must, q)).chain([hidden]).collect())
     }
 
+    /// Streets that have house numbers, hidden ones too.
+    fn with_houses(&self, mut must: Vec<Box<dyn Query>>) -> BooleanQuery {
+        must.push(term(self.fields.t, "hn"));
+        BooleanQuery::new(must.into_iter().map(|q| (Occur::Must, q)).collect())
+    }
+
     /// A word with a typo: Photon's "AUTO" edit distance on whole name words (or a prefix
     /// within one edit while it is still being typed), or the word as a prefix.
-    fn fuzzy(&self, typo: &Typo) -> Box<dyn Query> {
-        let word = Term::from_field_text(self.fields.nf, typo.word);
-        let mut qs = vec![
-            self.need(&as_typed(typo.word)),
-            Box::new(Once::new(FuzzyTermQuery::new(word.clone(), typo.max, true))),
-        ];
+    /// With `address`, a word of the address within the edit distance too.
+    fn fuzzy(&self, typo: &Typo, address: bool) -> Box<dyn Query> {
+        let f = &self.fields;
+        let near = |field, max, start| -> Box<dyn Query> {
+            Box::new(Fuzzy::new(self.words.clone(), field, typo.word, max, start))
+        };
+        let mut qs = vec![self.need(&as_typed(typo.word)), near(f.nf, typo.max, false)];
+        if address {
+            qs.push(near(f.cf, typo.max, false));
+        }
         if typo.typing {
-            qs.push(Box::new(Once::new(FuzzyTermQuery::new_prefix(word, 1, true))));
+            qs.push(near(f.nf, 1, true));
         }
         any(qs)
     }
 
+    /// The query of a question for documents.
+    pub fn ask(&self, ask: &Ask) -> BooleanQuery {
+        let mut must: Vec<Box<dyn Query>> = ask.words.iter().map(|w| self.need(w)).collect();
+        must.extend(ask.country.map(|cc| self.country_is(cc)));
+        must.extend(ask.cells.map(|c| self.cells(c)));
+        if ask.one_in_name {
+            let in_name = |w: &Need| self.need(&Need { part: Part::NamePrefix, ..*w });
+            must.push(any(ask.words.iter().map(in_name).collect()));
+        }
+        must.extend(self.filter(ask.filter));
+        if ask.streets { self.with_houses(must) } else { self.shown(must) }
+    }
+
+    /// The query of a postcode, in one word or in these.
+    pub fn postcode(&self, words: &[String], country: Option<&str>) -> BooleanQuery {
+        let f = &self.fields;
+        // (written in one or not, whatever the dump has)
+        let one = term(f.nf, &words.concat());
+        let apart = all(words.iter().map(|w| term(f.nf, w)).collect());
+        let mut must = vec![term(f.t, "postcode"), any(vec![one, apart])];
+        must.extend(country.map(|cc| self.country_is(cc)));
+        BooleanQuery::intersection(must)
+    }
+
     /// The query of one pool of a typo search.
-    fn pool(&self, must: &[Box<dyn Query>], filter: &Filter, pool: &Pool) -> BooleanQuery {
+    fn pool(&self, must: &[Box<dyn Query>], streets: bool, filter: &Filter, pool: &Pool) -> BooleanQuery {
         let mut must = clone_all(must);
         must.extend(pool.cells.map(|c| self.cells(c)));
         must.extend(pool.country.map(|cc| self.country_is(cc)));
         must.extend(self.filter(filter));
-        self.shown(must)
+        if streets { self.with_houses(must) } else { self.shown(must) }
     }
 }
 
@@ -152,7 +188,7 @@ impl TypedWord<'_> {
         let without = self
             .without
             .as_ref()
-            .map(|v| e.first_k(searcher, &e.pool(v, filter, pool), pool.k))
+            .map(|v| e.first_k_batched(searcher, &e.pool(v, false, filter, pool), pool.k))
             .unwrap_or_default();
         let (word, checked) = (self.word, &mut self.checked);
         let mut check = |id: u32| {
@@ -174,7 +210,7 @@ impl TypedWord<'_> {
             checked.insert(id, fits);
             Some(fits)
         };
-        let query = e.pool(&self.with, filter, pool);
+        let query = e.pool(&self.with, false, filter, pool);
         e.first_k_checked(searcher, &query, self.found.as_ref(), pool.k, &mut check)
     }
 }
@@ -240,43 +276,23 @@ impl Index for Engine {
     }
 
     fn first_k(&self, ask: &Ask, k: usize) -> Answer<First> {
-        let mut must: Vec<Box<dyn Query>> = ask.words.iter().map(|w| self.need(w)).collect();
-        must.extend(ask.country.map(|cc| self.country_is(cc)));
-        must.extend(ask.cells.map(|c| self.cells(c)));
-        if ask.one_in_name {
-            let in_name = |w: &Need| self.need(&Need { part: Part::NamePrefix, ..*w });
-            must.push(any(ask.words.iter().map(in_name).collect()));
-        }
-        must.extend(self.filter(ask.filter));
-        let query = if ask.streets {
-            must.push(term(self.fields.t, "hn"));
-            BooleanQuery::new(must.into_iter().map(|q| (Occur::Must, q)).collect())
-        } else {
-            self.shown(must)
-        };
-        let ids = self.first_k(&self.searcher(), &query, k);
+        let ids = self.first_k_batched(&self.searcher(), &self.ask(ask), k);
         Ok(First { all: ids.len() < k, ids })
     }
 
     fn postcodes(&self, words: &[String], country: Option<&str>, k: usize) -> Answer<Vec<u32>> {
-        let f = &self.fields;
-        // (written in one or not, whatever the dump has)
-        let one = term(f.nf, &words.concat());
-        let apart = all(words.iter().map(|w| term(f.nf, w)).collect());
-        let mut must = vec![term(f.t, "postcode"), any(vec![one, apart])];
-        must.extend(country.map(|cc| self.country_is(cc)));
-        Ok(self.first_k(&self.searcher(), all(must).as_ref(), k))
+        Ok(self.first_k_batched(&self.searcher(), &self.postcode(words, country), k))
     }
 
     fn typos(&self, ask: &Typos) -> Answer<Vec<u32>> {
         let searcher = self.searcher();
         let mut must: Vec<Box<dyn Query>> = ask.exact.iter().map(|w| self.need(w)).collect();
-        let fuzzy: Vec<Box<dyn Query>> = ask.words.iter().map(|w| self.fuzzy(w)).collect();
+        let fuzzy: Vec<Box<dyn Query>> = ask.words.iter().map(|w| self.fuzzy(w, ask.streets)).collect();
         let n = fuzzy.len();
         // A short word still being typed fits hundreds of thousands of words ("tor": every one with
         // "to…", "tr…", "t?r…", "or…"), and reading their postings was most of the search's work.
         // The other words leave few documents, so it is compared with the names of those instead.
-        let short = |w: &&Typo| w.typing && n > 1 && (3..=4).contains(&w.word.chars().count());
+        let short = |w: &&Typo| !ask.streets && w.typing && n > 1 && (3..=4).contains(&w.word.chars().count());
         let mut by_name = ask.words.last().filter(short).map(|w| {
             let at_least = |k: usize| -> Vec<Box<dyn Query>> {
                 let some: Box<dyn Query> = Box::new(AtLeast { min: k, parts: clone_all(&fuzzy[..n - 1]) });
@@ -292,12 +308,21 @@ impl Index for Engine {
             }
         });
         must.push(Box::new(AtLeast { min: ask.required, parts: fuzzy }));
+        let find = |pool: &Pool| {
+            self.first_k_batched(&searcher, &self.pool(&must, ask.streets, ask.filter, pool), pool.k)
+        };
+        let mut cold = None;
         let mut out = Vec::new();
         for (i, pool) in ask.pools.iter().enumerate() {
             let quick = by_name.as_mut().and_then(|t| t.first_k(self, &searcher, ask.filter, pool));
             let ids = quick.unwrap_or_else(|| {
                 by_name = None;
-                self.first_k(&searcher, &self.pool(&must, ask.filter, pool), pool.k)
+                if !ahead::cold() {
+                    return find(pool);
+                }
+                // from the disk all that are left at once, also those that turn out not to be needed
+                let rest = cold.get_or_insert_with(|| ahead::side_by_side(&ask.pools[i..], find).into_iter());
+                rest.next().unwrap_or_default()
             });
             // The others only narrow the first one. If it found fewer than its limit, we have
             // every match already.

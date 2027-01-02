@@ -469,7 +469,6 @@
     <string name="alongAt">efter %1$s</string>
     <string name="offRoute">%1$s fra ruten</string>
     <string name="addAsStop">Tilføj som stop</string>
-    <string name="addListOrNote">Tilføj en liste eller en note</string>
     <string name="vehicleCar">Bil</string>
     <string name="vehicleMotorcycle">Motorcykel</string>
     <string name="vehicleScooter">Knallert / scooter (45 km/t)</string>
@@ -598,10 +597,7 @@
     <string name="airMeasuredAt">Målt kl. %1$s</string>
     <string name="airLatest">Seneste måling kl. %1$s</string>
     <string name="airOld">Blege prikker: måling ældre end 2 timer</string>
-    <string name="airUnavailable">Luftkvalitet er ikke tilgængelig lige nu.</string>
     <string name="layerRadar">Regnradar</string>
-    <string name="radarUnavailable">Regnradaren kan ikke indlæses lige nu.</string>
-    <string name="radarFramesLoading">Indlæser regnradaren…</string>
     <string name="radarNow">Nu</string>
     <string name="radarForecast">prognose</string>
     <string name="radarForecastArea">kun Centraleuropa</string>
@@ -713,8 +709,6 @@
     <string name="sharedListFull">Du har ikke plads til flere gemte steder: %1$s tilføjet, %2$s var der ikke plads til.</string>
     <string name="sharedListInvalid">Denne delte liste kan ikke åbnes: Linket er ufuldstændigt eller beskadiget. Bed om at få det igen eller om at få listen som en fil.</string>
     <string name="cancel">Annuller</string>
-    <string name="placeList">Liste</string>
-    <string name="placeListNone">Gemte steder</string>
     <string name="placeNote">Note</string>
     <string name="placeNoteHint">Kun på denne enhed</string>
     <string name="transferNone">Ingen nye steder i dette link.</string>
@@ -955,8 +949,6 @@
     <string name="previousPhoto">Forrige foto</string>
     <string name="nextPhoto">Næste foto</string>
     <string name="layerStreetPhotos">Gadefotos</string>
-    <string name="streetPhotosZoomIn">Zoom ind for at se, hvor der er gadefotos.</string>
-    <string name="streetPhotosHint">Tryk på en blå linje for at se gadefotos. Zoom ind, og tryk på en prik for et foto eller en ring for et panorama.</string>
     <string name="layerContours">Højdekurver</string>
     <string name="noTrafficDelay">Ingen kendte forsinkelser ifølge livetrafikdata</string>
     <string name="avoidsAClosure">Undgår en vejspærring</string>

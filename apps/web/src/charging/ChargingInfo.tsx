@@ -1,8 +1,7 @@
 import type { ChargeLocation, PlugType } from "@openwebmap/shared";
-import { useEffect, useState } from "react";
 import { formatAgo } from "../lib/format.ts";
 import { type MessageKey, t } from "../lib/i18n.ts";
-import { cardFeed } from "../place/nearbyFeed.ts";
+import { useCardFeed } from "../place/nearbyFeed.ts";
 import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
@@ -17,53 +16,52 @@ const PLUGS: Record<PlugType, MessageKey> = {
 };
 
 const SOURCES: Record<ChargeLocation["source"], string> = {
+  hamburg:
+    "Bundesnetzagentur (CC BY 4.0), Freie und Hansestadt Hamburg, Behörde für Wirtschaft und Innovation, Elektro Ladestandorte Hamburg (dl-de/by-2-0), modified",
+  belib:
+    "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0), Ville de Paris / Total Marketing France, Belib’ (ODbL 1.0), modified",
+  indigo: "INDIGO Group (ODbL 1.0), modified",
+  letel: "LetEl / SoftControl A/S (CC BY 4.0), modified",
+  greenmobility: "Route220 / STA Green Mobility / NOI Open Data Hub (CC0)",
+  evolt:
+    "Evolt Network, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
+  chargyuk:
+    "char.gy, modified. Contains public sector information licensed under the Open Government Licence v3.0.",
   ndw: "NDW (DOT-NL)",
   chargy: "Chargy",
   ocpdb: "MobiData BW (OCPDB)",
   bnetza: "Bundesnetzagentur (CC BY 4.0)",
   bfe: 'Bundesamt für Energie BFE, "Ladestationen für Elektroautos" (Opendata BY ASK)',
   ecomovement: "Eco-Movement (CC BY 4.0)",
+  irve: "Base nationale IRVE, transport.data.gouv.fr (Licence Ouverte 2.0)",
+  fintraffic: "Fintraffic / digitraffic.fi (CC BY 4.0), modified",
+  vialietuva: "Via Lietuva / ev.vialietuva.lt (CC BY 4.0), modified",
+  tii: "Transport Infrastructure Ireland (CC BY 4.0), modified",
+  yme: "Υπουργείο Υποδομών και Μεταφορών / data.gov.gr (CC BY 4.0), modified",
 };
 
 /** "Source: …" for the lists and the EV planner, each publisher once (the terms ask for it). */
 export function chargingSourcesLine(sources: Iterable<ChargeLocation["source"]>): string {
-  return `${t("chargingSource")}: ${[...new Set(sources)].map((s) => SOURCES[s] ?? s).join("; ")}`;
+  const shown = new Set(sources);
+  if (shown.has("hamburg")) shown.delete("bnetza");
+  if (shown.has("belib")) shown.delete("irve");
+  return `${t("chargingSource")}: ${[...shown].map((s) => SOURCES[s] ?? s).join("; ")}`;
 }
 
 export function isChargingStation(place: Place): boolean {
   return place.category === "amenity=charging_station";
 }
 
-/** Live availability for a charging station (NL, LU, DE, CH feeds; BE without live state), refreshed every minute. */
+/** Live availability for a charging station (docs/data-sources/charging.md; BE without live state), refreshed every minute. */
 export function ChargingInfo({ place }: { place: Place }) {
-  const [loc, setLoc] = useState<ChargeLocation | undefined>();
-  const [fetched, setFetched] = useState<string | undefined>();
-  useEffect(() => {
-    setLoc(undefined);
-    const controller = new AbortController();
-    const load = () =>
-      cardFeed(place.lngLat, fetchCharging, 250, controller.signal)
-        .then((res) => {
-          const found = locationFor(res.locations, {
-            id: place.id,
-            lngLat: place.lngLat,
-            name: place.name,
-          });
-          setLoc(found);
-          setFetched(found ? res.fetched[found.source] : undefined);
-        })
-        .catch(() => {});
-    void load();
-    const timer = setInterval(() => !document.hidden && load(), 60_000);
-    return () => {
-      clearInterval(timer);
-      controller.abort();
-    };
-  }, [place.id, place.lngLat, place.name]);
-
+  const feed = useCardFeed(place.lngLat, fetchCharging, 250, 60_000);
+  if (!feed) return null;
+  const loc = locationFor(feed.answer.locations, place);
   if (!loc) return null;
+  const fetched = feed.answer.fetched[loc.source];
   // the German register has plugs and power, no live state
   const live = loc.connectors.some((c) => c.available !== undefined);
+  const title = t(!live ? "chargingPoints" : feed.stale ? "lastKnownAvailability" : "chargingLive");
   // ad-hoc prices (AFIR): one line when all plugs cost the same, else per plug (also when
   // some plugs have none: one line would read as the price of all)
   const prices = [
@@ -71,9 +69,9 @@ export function ChargingInfo({ place }: { place: Place }) {
   ];
   const perPlug = prices.length > 1 || (prices.length > 0 && loc.connectors.some((c) => !c.price));
   return (
-    <section className="charging-info" aria-label={live ? t("chargingLive") : t("chargingPoints")}>
+    <section className="charging-info" aria-label={title}>
       <h3>
-        <Icon name="charging" size={16} /> {live ? t("chargingLive") : t("chargingPoints")}
+        <Icon name="charging" size={16} /> {title}
       </h3>
       <ul>
         {loc.connectors.map((c) => (
@@ -97,7 +95,7 @@ export function ChargingInfo({ place }: { place: Place }) {
             {c.available === undefined ? (
               <span className="muted">{c.total} ×</span>
             ) : (
-              <span className={c.available > 0 ? "free" : "busy"}>
+              <span className={feed.stale ? "muted" : c.available > 0 ? "free" : "busy"}>
                 {c.available > 0
                   ? t("chargingFree", { n: c.available, total: c.total })
                   : t("chargingBusy", { total: c.total })}

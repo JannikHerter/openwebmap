@@ -1,0 +1,75 @@
+{
+  "last_updated": "2026-12-25T08:23:02.953Z",
+  "ttl": 5,
+  "version": "3.0",
+  "data": {
+    "stations": [
+      {
+        "station_id": "2014",
+        "num_vehicles_available": 1,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "mechanical",
+            "count": 1
+          },
+          {
+            "vehicle_type_id": "electrical",
+            "count": 0
+          }
+        ],
+        "num_vehicles_disabled": 1,
+        "num_docks_available": 24,
+        "num_docks_disabled": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "_is_connected": true,
+        "last_reported": "2026-12-25T03:55:31Z"
+      },
+      {
+        "station_id": "2026",
+        "num_vehicles_available": 3,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "mechanical",
+            "count": 1
+          },
+          {
+            "vehicle_type_id": "electrical",
+            "count": 2
+          }
+        ],
+        "num_vehicles_disabled": 0,
+        "num_docks_available": 25,
+        "num_docks_disabled": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "_is_connected": true,
+        "last_reported": "2026-12-25T03:56:04Z"
+      },
+      {
+        "station_id": "2035",
+        "num_vehicles_available": 2,
+        "vehicle_types_available": [
+          {
+            "vehicle_type_id": "mechanical",
+            "count": 0
+          },
+          {
+            "vehicle_type_id": "electrical",
+            "count": 2
+          }
+        ],
+        "num_vehicles_disabled": 0,
+        "num_docks_available": 21,
+        "num_docks_disabled": 0,
+        "is_installed": true,
+        "is_renting": true,
+        "is_returning": true,
+        "_is_connected": true,
+        "last_reported": "2026-12-25T03:57:46Z"
+      }
+    ]
+  }
+}

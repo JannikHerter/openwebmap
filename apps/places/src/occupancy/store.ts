@@ -1,4 +1,6 @@
 import type { OccupancyResponse, VenueOccupancy } from "@openwebmap/shared";
+import type { Feed } from "@openwebmap/shared/feeds";
+import { feedOf, type PlacesFeedId } from "../feeds.ts";
 import { OccupancyHistory } from "../occupancy-history.ts";
 
 /**
@@ -21,6 +23,8 @@ export interface OccupancyReading {
 export interface OccupancyPublisher {
   /** Prefix of its venues in the history file, and its name in the log. */
   id: string;
+  /** Its line in `/v1/sources`. */
+  feed: PlacesFeedId;
   /** Whom to credit, with the licence: "Stadt … (CC BY 4.0)". Shown on the card as it is. */
   source: string;
   timeZone: string;
@@ -36,10 +40,12 @@ export interface OccupancyPublisher {
 export class OccupancyStore {
   private readonly latest = new Map<string, OccupancyReading>();
   private readonly publishers: OccupancyPublisher[];
+  private readonly status: Map<OccupancyPublisher, Feed>;
   readonly history: OccupancyHistory;
 
   constructor(publishers: OccupancyPublisher[], file?: string) {
     this.publishers = publishers;
+    this.status = new Map(publishers.map((p) => [p, feedOf(p.feed)]));
     this.history = new OccupancyHistory(file, "venue");
   }
 
@@ -55,6 +61,12 @@ export class OccupancyStore {
       this.latest.set(key, reading);
       this.history.recordCount(key, reading.count, reading.at, timeZone);
     }
+    const dataAt = Math.max(...readings.map((r) => r.at));
+    this.status.get(publisher)?.ok(readings.length, { at: now, dataAt });
+  }
+
+  feeds(): Feed[] {
+    return [...this.status.values()];
   }
 
   /** Every venue at once, so a request never says which card someone opened. */
@@ -97,6 +109,7 @@ export class OccupancyStore {
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           this.ingest(publisher, await res.text());
         } catch (err) {
+          this.status.get(publisher)?.fail(err);
           log(`occupancy ${publisher.id}: ${String(err)}`);
         }
       };

@@ -159,7 +159,8 @@ function tileGrid(item: PanoramaxItem): { cols: number; rows: number } | undefin
   const cols = level?.matrixWidth ?? 0;
   const rows = level?.matrixHeight ?? 0;
   if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1) return undefined;
-  return cols * rows <= 64 ? { cols, rows } : undefined;
+  // Some 12,288 × 6,144 panoramas (e.g. IGN) use 16 × 8 tiles of 768 pixels.
+  return cols * rows <= 64 || (cols === 16 && rows === 8) ? { cols, rows } : undefined;
 }
 
 /** One full-resolution tile of a picture (its `tiles` template), or undefined. */

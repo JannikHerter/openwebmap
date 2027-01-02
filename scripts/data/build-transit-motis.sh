@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the MOTIS image with OpenWebMap's patches: for imports two fixes (GTFS ticketing, the
-# same train in two feeds) and the walks between stops, for serving those for memory and speed
-# (scripts/data/transit-motis/README.md).
+# same train in two feeds) and the walks between stops, for serving those for memory and speed,
+# the delays of a train in two feeds and SNCF's alerts (scripts/data/transit-motis/README.md).
 #
 #   scripts/data/build-transit-motis.sh     → image localhost/openwebmap-motis:<version>-mmap
 #
@@ -31,17 +31,32 @@ UPSTREAM_IMAGE="ghcr.io/motis-project/motis:$VERSION@sha256:594eff881d4319549387
 BUILD_IMAGE="ghcr.io/motis-project/docker-cpp-build@sha256:a83d26877020365e3b9c827eb2366c2e11d056b4d5e0b4c9f6075cf75342f17d"
 PATCHES="$ROOT/scripts/data/transit-motis"
 JOBS="${MOTIS_BUILD_JOBS:-4}"
-# the dependency commits the patches were made for (motis v2.11.4's .pkg)
-declare -A DEP_COMMITS=([cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
+# the commits the patches were made for (the dependencies' from motis v2.11.4's .pkg)
+declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
-patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-search nigiri-rt nigiri.walks osr)
+patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
+  nigiri.departures nigiri-times nigiri-days osr motis motis.departures motis.times motis.bounds)
+# (nigiri.walks uses its given_time())
+patches+=(nigiri-transfers)
 disabled=()
 suffix=""
+# from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later
+patches+=(nigiri-starts)
+# (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near, nigiri-threads)
+patches+=(nigiri-bounds nigiri-near)
+patches+=(nigiri.strategy motis.strategy)
+# (its test uses nigiri.strategy's one_to_all(), motis.days changes lines of motis.bounds)
+patches+=(nigiri-threads motis.days)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;
   *) echo "MOTIS_COMPACT_IMPORT must be 0 or 1" >&2; exit 1 ;;
 esac
+# (a missing one would count as nothing to apply)
+for patch in "${patches[@]}" "${disabled[@]}"; do
+  [[ -s $PATCHES/$patch.patch && -r $PATCHES/$patch.patch ]] ||
+    { echo "can't read $PATCHES/$patch.patch" >&2; exit 1; }
+done
 IMAGE="localhost/openwebmap-motis:$VERSION-mmap$suffix"
 SRC="${MOTIS_SRC:-$ROOT/data/transit/motis-src$suffix}"
 
@@ -70,31 +85,33 @@ in_build_container() { # command, run in the motis source tree
     -c "git config --global --add safe.directory '*'; $1"
 }
 
-patch_deps() { # apply before building, verify afterwards
-  local patch dep have
-  # A reused tree can have an older version of a patch, which neither applies nor
-  # reverses: start again from that dependency's pinned sources.
-  if [[ $1 == apply ]]; then
-    for patch in "${patches[@]}"; do
-      dep=${patch%%[.-]*}
-      git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null && continue
-      [[ -z $(git -C "$SRC/motis/deps/$dep" status --porcelain) ]] || echo "    $dep: reset to its pinned sources"
-      git -C "$SRC/motis/deps/$dep" checkout -q -- .
-      git -C "$SRC/motis/deps/$dep" clean -fdq
-    done
-  fi
+dep_patches() { # dependency → its patches in their order, as one: a later one may change an earlier one's lines
+  local patch
   for patch in "${patches[@]}"; do
-    dep=${patch%%[.-]*}
-    have="$(git -C "$SRC/motis/deps/$dep" rev-parse --short=7 HEAD)"
+    [[ ${patch%%[.-]*} != "$1" ]] || cat "$PATCHES/$patch.patch"
+  done
+}
+
+patch_deps() { # apply before building, verify afterwards
+  local dep dir have
+  for dep in $(printf '%s\n' "${patches[@]%%[.-]*}" | sort -u); do
+    dir="$SRC/motis"
+    [[ $dep == motis ]] || dir+="/deps/$dep"
+    have="$(git -C "$dir" rev-parse --short=7 HEAD)"
     [[ $have == "${DEP_COMMITS[$dep]}" ]] ||
-      { echo "deps/$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
-    if git -C "$SRC/motis/deps/$dep" apply --reverse --check "$PATCHES/$patch.patch" 2>/dev/null; then
-      echo "    $patch: already applied"
+      { echo "$dep is at $have, the patches are for ${DEP_COMMITS[$dep]}" >&2; return 1; }
+    if dep_patches "$dep" | git -C "$dir" apply --reverse --check - 2>/dev/null; then
+      echo "    $dep: patches already applied"
     elif [[ $1 == apply ]]; then
-      git -C "$SRC/motis/deps/$dep" apply "$PATCHES/$patch.patch"
-      echo "    $patch: applied"
+      # A reused tree can have an older version of a patch, which neither applies nor
+      # reverses: start again from that dependency's pinned sources.
+      [[ -z $(git -C "$dir" status --porcelain) ]] || echo "    $dep: reset to its pinned sources"
+      git -C "$dir" checkout -q -- .
+      git -C "$dir" clean -fdq
+      dep_patches "$dep" | git -C "$dir" apply -
+      echo "    $dep: patches applied"
     else
-      echo "deps/$dep: $patch.patch is not applied" >&2
+      echo "$dep: not all patches are applied" >&2
       return 1
     fi
   done

@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -34,10 +36,12 @@ import org.openwebmap.app.R
 import org.openwebmap.app.data.Places
 import org.openwebmap.app.core.model.SavedPlace
 import org.openwebmap.app.core.text.LONG_LINK
+import org.openwebmap.app.core.text.MAX_SHARED_PLACES
 import org.openwebmap.app.core.text.SharedList
 import org.openwebmap.app.core.text.placeKey
 import org.openwebmap.app.core.text.shareablePlaces
 import org.openwebmap.app.core.text.sharedListLink
+import org.openwebmap.app.core.text.withSavedCopy
 
 /**
  * A list someone shared by link (web: place/SharedList.tsx `SharedListSection`): its places
@@ -60,6 +64,11 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
         }
         val keys = saved.saved.map { placeKey(it.place) }.toSet()
         val isSaved = { p: SavedPlace -> placeKey(p.place) in keys }
+        val name = stringResource(R.string.sharedList)
+        val news = remember(saved.saved, list, name) {
+            // (with places that don't fit, the button says so)
+            withSavedCopy(saved.saved, list, name).let { it.saved !== saved.saved || it.skipped > 0 }
+        }
         val n = list.places.size
         Column(Modifier.padding(horizontal = 16.dp)) {
             if (list.name.isNotEmpty()) Text(list.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -74,10 +83,10 @@ fun SharedListPanel(vm: AppViewModel, saved: Places) {
                     val copy = vm.saveSharedCopy(resources.getString(R.string.sharedList)) ?: return@Button
                     message = list to (
                         if (copy.skipped > 0) resources.getString(R.string.sharedListFull, copy.added.toString(), copy.skipped.toString())
-                        else resources.getString(R.string.sharedListSaved, list.name.ifEmpty { resources.getString(R.string.sharedList) }, copy.added.toString())
+                        else resources.getString(R.string.sharedListSaved, copy.name, copy.added.toString())
                         )
                 },
-                enabled = !list.places.all(isSaved),
+                enabled = news,
                 modifier = Modifier.padding(top = 8.dp).testTag("sharedListSave"),
             ) {
                 OwmIcon(R.drawable.ic_star, null, size = 18.dp)
@@ -115,13 +124,25 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
     val context = LocalContext.current
     var withNotes by rememberSaveable { mutableStateOf(false) }
     val shared = shareablePlaces(places, withNotes, saved)
-    val link = remember(name, shared, serverUrl) { sharedListLink(SharedList(name.orEmpty(), shared), serverUrl) }
+    val tooMany = shared.size > MAX_SHARED_PLACES
+    val link = remember(name, shared, serverUrl) { if (tooMany) "" else sharedListLink(SharedList(name.orEmpty(), shared), serverUrl) }
     val title = stringResource(R.string.shareListNamed, name ?: stringResource(R.string.savedPlaces))
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (tooMany) {
+                    Text(
+                        stringResource(R.string.shareListTooMany, shared.size.toString(), MAX_SHARED_PLACES.toString()),
+                        Modifier.padding(bottom = 8.dp).testTag("shareListTooMany"),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                if (link.length > LONG_LINK) {
+                    Text(stringResource(R.string.shareListLong), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                }
                 Text(
                     stringResource(R.string.shareListHint) + if (shared.size < places.size) " " + stringResource(R.string.shareListNoHome) else "",
                     style = MaterialTheme.typography.bodyMedium,
@@ -132,9 +153,6 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
                         Text(stringResource(R.string.shareListNotes))
                     }
                 }
-                if (link.length > LONG_LINK) {
-                    Text(stringResource(R.string.shareListLong), Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                }
             }
         },
         confirmButton = {
@@ -144,7 +162,7 @@ fun ShareListDialog(name: String?, places: List<SavedPlace>, saved: List<SavedPl
                     context.startActivity(Intent.createChooser(send, title))
                     onDismiss()
                 },
-                enabled = shared.isNotEmpty() && serverUrl.isNotEmpty(),
+                enabled = shared.isNotEmpty() && !tooMany && serverUrl.isNotEmpty(),
                 modifier = Modifier.testTag("shareListSend"),
             ) { Text(stringResource(R.string.share)) }
         },

@@ -10,6 +10,7 @@ import {
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { ChargePrice } from "@openwebmap/shared";
+import { feedOf } from "../feeds.ts";
 import {
   evseState,
   OCPDB_BASE,
@@ -112,6 +113,7 @@ function readHead(file: string): CacheHead | undefined {
 }
 
 export class OcpdbFeed {
+  private readonly status = { sites: feedOf("ocpdb"), live: feedOf("ocpdb-live") };
   private sites = new OcpdbSites();
   private sources: OcpdbSource[] = [];
   /** The newest change a poll has seen (the OCPDB's time, epoch seconds). */
@@ -269,6 +271,7 @@ export class OcpdbFeed {
       // after the merge with the old states. They stay forgotten until the next snapshot:
       // single reports after a source restarts would read as "0 of 4 free"
       for (const site of stopped) sites.forgetStates(site);
+      this.status.sites.ok(sites.order.length);
       await this.save();
     } finally {
       this.snapshotting = false;
@@ -309,6 +312,7 @@ export class OcpdbFeed {
       // unless a snapshot came in meanwhile
       if (deep && this.seenTo === seenTo) this.seenTo = now;
       this.store.touch("ocpdb");
+      this.status.live.ok(this.sites.points);
       if (changed && Date.now() - this.savedAt > 15 * 60_000) await this.save();
       return changed;
     } finally {
@@ -422,10 +426,15 @@ export class OcpdbFeed {
       const seenTo = cache.cursor ?? Math.floor(Date.parse(cache.at) / 1000);
       this.replace(cache.sources, sites, order, mtime, seenTo);
       this.snapshotAt = cache.snapshotAt ?? 0;
+      if (this.snapshotAt) this.status.sites.ok(sites.order.length, { at: this.snapshotAt });
       return true;
     } catch {
       return false;
     }
+  }
+
+  feeds() {
+    return Object.values(this.status);
   }
 
   start(): void {
@@ -434,7 +443,8 @@ export class OcpdbFeed {
       console.warn(`${new Date().toISOString()} charging ocpdb failed: ${String(err)}`);
     if (this.loadCached()) log(`${this.size.sites} locations from cache`);
     const snapshot = () =>
-      this.snapshot()
+      this.status.sites
+        .watch(() => this.snapshot())
         .then(() => log(`${this.size.sites} locations, ${this.size.evses} charge points`))
         .catch(warn);
     // status polls catch up on a recent cache; after a longer stop they can't
@@ -447,7 +457,7 @@ export class OcpdbFeed {
       setInterval(snapshot, every).unref();
     }, due).unref();
     setInterval(() => {
-      this.poll().catch(warn);
+      this.status.live.watch(() => this.poll()).catch(warn);
     }, this.opts.statusEveryS * 1000).unref();
   }
 }

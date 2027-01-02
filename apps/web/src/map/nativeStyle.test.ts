@@ -1,10 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import type { StyleSpecification } from "maplibre-gl";
 import { describe, expect, it, vi } from "vitest";
 import { countryAt } from "../../../../packages/shared/src/countries.ts";
-import { listsAsMatch, nativeAssets } from "../../scripts/export-native-style.ts";
+import { legendAsset, listsAsMatch, nativeAssets } from "../../scripts/export-native-style.ts";
 import {
   fillShieldTemplate,
   type ShieldTemplate,
@@ -25,7 +27,49 @@ vi.setConfig({ testTimeout: 60_000 });
  */
 describe("the Android app's map styles", () => {
   const assets = nativeAssets();
-  for (const [name, json] of Object.entries(assets)) {
+  it("bundles the web tile worker, shaders and footprint matching in the terrain viewer", () => {
+    // The hooks include functions by value. Use the same TS loader as the
+    // exporter, before Vitest rewrites their source and import names.
+    const script = fileURLToPath(new URL("../../scripts/export-terrain.ts", import.meta.url));
+    execFileSync(process.execPath, [script, "--check"]);
+  });
+  it("only the two vector looks ship the detailed scene, hidden until tilt", () => {
+    for (const name of ["light", "dark", "satellite", "satellite-dark"]) {
+      const style: StyleSpecification = JSON.parse(assets[name] ?? "");
+      const scene = style.layers.filter((layer) => layer.type === "fill-extrusion");
+      const vector = !name.startsWith("satellite");
+      expect(scene.map((layer) => layer.id)).toEqual(
+        vector ? ["owm-canopy", "owm-buildings-3d", "owm-transport-3d"] : ["owm-buildings-3d"],
+      );
+      for (const layer of scene) {
+        expect(layer.layout?.visibility).toBe("none");
+        expect(layer.source).toBe("protomaps");
+      }
+      const walls = scene.find((layer) => layer.id === "owm-buildings-3d");
+      expect(walls?.paint?.["fill-extrusion-opacity"]).toBe(vector ? 1 : 0.75);
+      const ground = style.layers.find((l) => l.id === "owm-ground");
+      if (vector) {
+        expect(ground?.layout?.visibility).toBe("none");
+        const ids = style.layers.map((l) => l.id);
+        for (const id of ["owm-water_stream", "owm-water_river", "owm-shore"]) {
+          expect(style.layers[ids.indexOf(id)]?.layout?.visibility).toBe("none");
+        }
+        expect(ids.indexOf("owm-water_river")).toBeLessThan(ids.indexOf("water"));
+        expect(ids.indexOf("owm-shore")).toBeGreaterThan(ids.indexOf("water"));
+        expect(ids.indexOf("water_river")).toBeGreaterThan(ids.indexOf("water"));
+        expect(style.sources["owm-imagery"]).toMatchObject({
+          tileSize: 512,
+          minzoom: 15,
+          maxzoom: 17,
+          tiles: [expect.stringContaining("&ground=1")],
+        });
+        expect(style.layers.findIndex((l) => l.id === "owm-ground")).toBeLessThan(
+          style.layers.findIndex((l) => l.id === "water"),
+        );
+      } else expect(ground).toBeUndefined();
+    }
+  });
+  for (const [name, json] of Object.entries({ ...assets, legend: legendAsset() })) {
     it(`${name}.json is what the style builder gives now`, () => {
       const file = new URL(
         `../../../android/app/src/main/assets/style/${name}.json`,

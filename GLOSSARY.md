@@ -72,6 +72,11 @@ _Avoid_: Profile, costing, transport type
 A **Trip** that ends where it started, with stops in between that make a loop.
 _Avoid_: Loop route, circular route
 
+**Parked car**:
+Where the user left their car, remembered on this device only: one spot, set by hand or when
+a car **Trip** arrives, with a note and the end of the parking time.
+_Avoid_: Parking (that is a car park), parking pin
+
 ### Outdoor
 
 **Outing**:

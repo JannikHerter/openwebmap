@@ -1,6 +1,6 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { lineLength } from "../lib/geo.ts";
-import { chunkShape, post } from "./routeDetails.ts";
+import { chunkShape, post } from "./trace.ts";
 
 interface Edge {
   length: number;

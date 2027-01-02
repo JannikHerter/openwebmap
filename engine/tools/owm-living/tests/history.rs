@@ -2,16 +2,18 @@
 //! nothing. Random edits, of the kinds that are hard: nodes shared by ways, moved, untagged, deleted while a
 //! way still has them, ways that come before their nodes, relations of relations.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use owm_living::apply::apply;
 use owm_living::build::build_from;
-use owm_living::draw::MAX_ZOOM;
+use owm_living::cell::World;
+use owm_living::draw::{MAX_ZOOM, Reader};
 use owm_living::far;
 use owm_living::kv::{Key, Section};
 use owm_living::model::{Kind, Member, Node, ObjId, Object, Pos, Relation, Tags, Way};
 use owm_living::osc::Change;
+use owm_living::parts::parts;
 use owm_living::pbf::Header;
 use owm_living::places;
 use owm_living::region::{Picked, Region};
@@ -177,14 +179,22 @@ impl Random {
     }
 }
 
+fn dir_of(name: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()))
+}
+
+/// The same, empty.
 fn dir(name: String) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("owm-living-{}-{name}", std::process::id()));
+    let dir = dir_of(&name);
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
 
 /// All of them.
 const MIN_ZOOM: u8 = 0;
+
+/// So little memory that a build puts everything into files that it can.
+const LITTLE: usize = 1 << 12;
 
 /// A store of `state`, built from nothing.
 fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
@@ -193,11 +203,11 @@ fn rebuilt(state: &BTreeMap<ObjId, Object>, name: String, map: bool) -> Store {
         Ok(Header::default())
     };
     let dir = dir(name);
-    let mut store = Store { kv: build_from(read, &dir, 3).unwrap() };
+    let mut store = Store { kv: build_from(read, &dir, LITTLE).unwrap() };
     places::build(&mut store).unwrap();
     if map {
-        far::build(&mut store, tiles::context()).unwrap();
-        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM).unwrap();
+        far::build(&mut store, tiles::context(), LITTLE).unwrap();
+        tiles::build(&mut store, None, MIN_ZOOM..=MAX_ZOOM, LITTLE).unwrap();
     }
     store
 }
@@ -226,11 +236,20 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
                     changes.push(Change::Set(object));
                 }
             }
-            let mut take = |store: &mut Store| {
-                let delta = apply(store, changes.clone()).unwrap();
-                places::update(store, &delta).unwrap();
+            // in parts, as `follow::take` takes a long list
+            let part = 1 + random.below(20) as usize;
+            let mut take = |store: &mut Store, memory: usize| {
+                let mut touched = BTreeSet::new();
+                for part in changes.chunks(part) {
+                    let delta = apply(store, part.to_vec()).unwrap();
+                    places::update(store, &delta).unwrap();
+                    if map {
+                        touched.append(&mut tiles::touched(store, &delta).unwrap());
+                    }
+                    store.kv.relieve(memory).unwrap();
+                }
                 if map {
-                    let result = tiles::update(store, None, &delta, MIN_ZOOM).unwrap();
+                    let result = tiles::update(store, None, touched, MIN_ZOOM, memory).unwrap();
                     drawn += result.tiles;
                     changed += result.changed;
                 }
@@ -238,15 +257,15 @@ fn compare_histories(seeds: std::ops::Range<u64>, map: bool) {
             if !map {
                 // it stops before the commit: nothing of it is there, and it can be taken again
                 let was = store.kv.keys();
-                take(&mut store);
+                take(&mut store, LITTLE);
                 store = Store::open(&at).unwrap();
                 assert!(store.kv.keys() == was, "seed {seed}, step {step}: half a change is there");
             }
-            take(&mut store);
+            take(&mut store, if step % 2 == 0 { LITTLE } else { usize::MAX });
             store.kv.commit().unwrap();
             if !map {
                 // the same changes a second time are none
-                take(&mut store);
+                take(&mut store, usize::MAX);
                 let written = store.kv.commit().unwrap().0;
                 assert_eq!(written, 0, "seed {seed}, step {step}: taken twice");
             }
@@ -285,7 +304,8 @@ fn compare_states(name: &str, old: &[Object], new: &[Object]) {
     for objects in [old, new] {
         let delta = apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
         places::update(&mut store, &delta).unwrap();
-        tiles::update(&mut store, None, &delta, MIN_ZOOM).unwrap();
+        let touched = tiles::touched(&mut store, &delta).unwrap();
+        tiles::update(&mut store, None, touched, MIN_ZOOM, usize::MAX).unwrap();
         store.kv.commit().unwrap();
     }
     let state = old.iter().chain(new).map(|o| (o.id(), o.clone())).collect();
@@ -317,8 +337,10 @@ fn a_region_takes_minutes_one_by_one_or_all_together() {
                 together.iter().for_each(|minute| picked.add(minute.clone()).unwrap());
                 let changes = picked.finish();
                 (taken, all) = (taken + changes.len(), all + together.iter().map(Vec::len).sum::<usize>());
-                let delta = apply(store, changes).unwrap();
-                places::update(store, &delta).unwrap();
+                for part in parts(store, changes, LITTLE).unwrap() {
+                    let delta = apply(store, part).unwrap();
+                    places::update(store, &delta).unwrap();
+                }
                 store.kv.commit().unwrap();
             }
         }
@@ -390,6 +412,123 @@ fn the_same_edges_in_another_order_are_a_change() {
 }
 
 #[test]
+fn an_area_that_turns_round_looks_the_same() {
+    // seen in Czechia, way 291485388 in December 2026: its outline was drawn the other way round and got a new corner
+    // elsewhere. A tile that has only old edges isn't drawn again, so an edge has to be cut at the same point in both
+    // directions. Here 199 edges go through the border of two tiles: a wrong rounding shows at one cut of thirty
+    let mut old: Vec<Object> = (0..200)
+        .map(|n| node(10 + n as i64, if n % 2 == 0 { 50_000 + n * 37 } else { 115_000 - n * 53 }, n * 2_111))
+        .collect();
+    old.extend([node(1, 0, 425_000), node(2, 0, -3_000), node(3, -4_000, 200_000)]);
+    let ring: Vec<i64> = (10..210).chain([1, 2, 10]).collect();
+    let back: Vec<i64> = ring.iter().rev().copied().collect();
+    let changed: Vec<i64> = back.iter().flat_map(|n| if *n == 2 { vec![2, 3] } else { vec![*n] }).collect();
+    old.push(way(1, FOREST, &ring));
+    compare_states("turned-round", &old, &[way(1, FOREST, &back)]);
+    compare_states("turned-round-and-changed", &old, &[way(1, FOREST, &changed)]);
+}
+
+#[test]
+fn a_road_has_a_gap_where_a_point_isnt_known() {
+    // about 700 m to the east each: tiles of zoom 15 are 0.8 km wide here
+    let mut old: Vec<Object> = [1, 2, 4, 5].map(|n| node(n, n as i32 * 1_000_000, 0)).into();
+    old.push(way(1, &[("highway", "residential")], &[1, 2, 3, 4, 5]));
+    let drawn = |name: &str| {
+        let store = Store::open(&dir_of(name)).unwrap();
+        let at = |lon: i32| {
+            let at = World::from(Pos { lon: 61_000_000 + lon, lat: 496_000_000 });
+            tiles::read(&store, TileId { z: 15, x: at.x >> 17, y: at.y >> 17 }).unwrap().is_some()
+        };
+        [1_500_000, 3_000_000, 4_500_000].map(at)
+    };
+    compare_states("gap", &old, &[]);
+    assert_eq!(drawn("gap"), [true, false, true]);
+    compare_states("gap-closed", &old, &[node(3, 3_000_000, 0)]);
+    assert_eq!(drawn("gap-closed"), [true, true, true]);
+}
+
+#[test]
+fn the_parts_of_a_road_can_change_places() {
+    // (node 10 isn't known)
+    let road = &[("highway", "residential")];
+    compare_ways("parts-swapped", road, &[1, 2, 10, 1, 3], &[1, 3, 10, 1, 2]);
+    compare_ways("part-turned", road, &[1, 2, 10, 1, 3], &[2, 1, 10, 1, 3]);
+    // both parts come from the right and end in the same place. One of them starts further away now
+    let mut old = vec![node(1, 400_000, 0), node(2, 300_000, 100), node(3, 0, 0)];
+    old.extend([node(4, 500_000, 0), node(5, 300_000, -30_000), way(1, road, &[1, 2, 3, 10, 4, 5, 3])]);
+    compare_states("part-longer", &old, &[node(1, 600_000, 0)]);
+    compare_ways("part-gone", road, &[1, 2, 10, 1, 3, 10, 4, 5], &[1, 3, 10, 5, 4]);
+}
+
+#[test]
+fn a_point_that_nobody_knew_is_taken_when_a_minute_has_it() {
+    let region = Region::parse("x\n1\n 6 49\n 7 49\n 7 50\n 6 50\nEND\nEND\n").unwrap();
+    let mut store = Store::open(&dir("unknown".into())).unwrap();
+    let road = |id, nodes: &[i64]| Change::Set(way(id, &[("highway", "residential")], nodes));
+    apply(&mut store, vec![Change::Set(node(1, 0, 0)), road(1, &[1, 2])]).unwrap();
+    // both outside of the region
+    let far = [2, 3].map(|id| Change::Set(node(id, 20_000_000, 0)));
+    let taken = |minutes: &[&[Change]]| {
+        let mut picked = Picked::new(&store, &region);
+        minutes.iter().for_each(|minute| picked.add(minute.to_vec()).unwrap());
+        picked.finish()
+    };
+    assert_eq!(taken(&[&far]), far[..1]);
+    // the road has another end now, or is gone
+    assert_eq!(taken(&[&[road(1, &[1, 3])], &far]), [far[1].clone(), road(1, &[1, 3])]);
+    let gone = Change::Delete(ObjId { kind: Kind::Way, id: 1 });
+    assert_eq!(taken(&[&[road(1, &[1, 3])], std::slice::from_ref(&gone), &far]), [gone]);
+}
+
+/// Only what is drawn is looked at: the tiles would take all the memory there is if the limit didn't work.
+#[test]
+fn a_mistake_as_large_as_a_continent_isnt_drawn() {
+    let corner = |id, lon: i32, lat: i32| {
+        let pos = Pos { lon: lon * 10_000_000, lat: lat * 10_000_000 };
+        Object::Node(Node { id, version: 1, pos, tags: Tags::default() })
+    };
+    let mut objects = vec![corner(1, 0, 0), corner(2, 60, 0), corner(3, 60, 60), corner(4, 0, 60)];
+    objects.extend([corner(5, 59, 0), corner(6, 10, 0), corner(7, 10, 10), corner(8, 0, 10)]);
+    let road = &[("highway", "motorway")];
+    // from one end to the other again and again, in one piece and in many: node 99 isn't known
+    let there_and_back: Vec<i64> = (0..300).flat_map(|_| [1, 2]).collect();
+    let in_pieces: Vec<i64> = (0..600).flat_map(|_| [1, 2, 99]).collect();
+    objects.extend([
+        way(1, FOREST, &[1, 2, 3, 4, 1]),
+        // it crosses itself: one half turns to the left, the other one to the right
+        way(2, FOREST, &[1, 3, 4, 5, 1]),
+        way(3, road, &there_and_back),
+        way(4, road, &in_pieces),
+        way(5, &[], &[1, 2, 3, 4, 1]),
+        // large, but there are such things
+        way(6, FOREST, &[1, 6, 7, 8, 1]),
+        way(7, road, &[1, 2]),
+    ]);
+    objects.push(forest_of(&[5]));
+    // nearly all of it is a hole, but one whose halves turn against each other: simplified it has no area, and goes
+    objects.extend([corner(11, -46, -31), corner(12, 46, -31), corner(13, 46, 31), corner(14, -46, 31)]);
+    objects.extend([corner(15, 0, -30), corner(16, 45, -30), corner(17, 45, 30), corner(18, 0, 30)]);
+    objects.extend([corner(19, -45, 30), corner(20, -45, -30)]);
+    let kink = Pos { lon: 450_000_001, lat: 0 };
+    objects.push(Object::Node(Node { id: 21, version: 1, pos: kink, tags: Tags::default() }));
+    objects.push(way(8, &[], &[11, 12, 13, 14, 11]));
+    objects.push(way(9, &[], &[15, 16, 21, 17, 18, 15, 20, 19, 18, 15]));
+    let Object::Relation(mut with_hole) = forest_of(&[8, 9]) else { panic!() };
+    with_hole.id += 1;
+    objects.push(Object::Relation(with_hole));
+    let mut store = Store::open(&dir("too-large".into())).unwrap();
+    apply(&mut store, objects.iter().cloned().map(Change::Set).collect()).unwrap();
+    let mut reader = Reader::new(&store, tiles::context());
+    let mut is_drawn = |id| !reader.draw(id).unwrap().is_empty();
+    let ways = [1, 2, 3, 4, 6, 7].map(|id| is_drawn(ObjId { kind: Kind::Way, id }));
+    assert_eq!(ways, [false, false, false, false, true, true]);
+    let relations = objects.iter().map(Object::id).filter(|id| id.kind == Kind::Relation);
+    assert_eq!(relations.map(is_drawn).collect::<Vec<_>>(), [false, false]);
+    assert_eq!(reader.too_large.len(), 6);
+    assert_eq!(store.way(1).unwrap().map(|w| w.nodes.len()), Some(5), "the store has it all the same");
+}
+
+#[test]
 fn a_part_far_away_changes_nothing_here() {
     // an area of two parts, 10 km apart, the first one with a spike. The second one goes away
     let mut old = vec![node(1, 0, 0), node(2, 9_000, 0), node(3, 9_000, 9_000), node(4, 15_000, 12_000)];
@@ -420,6 +559,33 @@ fn a_tile_in_the_middle_of_a_change_has_none_of_its_edges() {
     compare_states("planted", &old, &[way(1, FOREST, &[1, 2, 3, 4, 1])]);
     old.push(way(1, FOREST, &[1, 2, 3, 4, 1]));
     compare_states("felled", &old, &[way(1, FOREST, &[1, 2, 5, 4, 1])]);
+}
+
+/// A rebuild reads as far as an update does, so comparing the two doesn't show if both stop too early.
+#[test]
+fn a_tile_has_the_names_from_beyond_its_edge() {
+    // tile 16,940 of zoom 15 starts here, and a pixel is 429 of OSM's units there
+    let (edge, lat) = (83_984, 5_000);
+    let (cafe, lake) = (edge - 6 * 429, edge - 100 * 429);
+    let inside = World::from(Pos { lon: 61_000_000 + edge + 100, lat: 496_000_000 + lat });
+    let tile = TileId { z: 15, x: inside.x >> 17, y: inside.y >> 17 };
+    assert_eq!(tile.x, 16_940);
+    let mut named = node(1, cafe, lat);
+    if let Object::Node(n) = &mut named {
+        n.tags = tags(&[("amenity", "cafe"), ("name", "Six pixels away")]);
+    }
+    let mut objects = vec![named];
+    objects.extend(
+        [(2, 0, 0), (3, 4_000, 0), (4, 4_000, 4_000), (5, 0, 4_000)]
+            .map(|(id, x, y)| node(id, lake + x, lat + y)),
+    );
+    objects.push(way(1, &[("natural", "water"), ("name", "A hundred away")], &[2, 3, 4, 5, 2]));
+    let state = objects.into_iter().map(|o| (o.id(), o)).collect();
+    let store = rebuilt(&state, "names".into(), true);
+    let data = tiles::read(&store, tile).unwrap().unwrap_or_default();
+    for name in ["Six pixels away", "A hundred away"] {
+        assert!(data.windows(name.len()).any(|w| w == name.as_bytes()), "{name} is missing");
+    }
 }
 
 #[test]

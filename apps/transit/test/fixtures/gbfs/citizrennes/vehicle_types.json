@@ -1,0 +1,484 @@
+{
+  "last_updated": "2026-12-25T09:19:56.5293615+01:00",
+  "ttl": 300,
+  "version": "3.1",
+  "data": {
+    "vehicle_types": [
+      {
+        "vehicle_type_id": "5",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Peugeot 208",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_120",
+        "model": [
+          {
+            "text": "208",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Peugeot",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "7",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Citroën C3",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_120",
+        "model": [
+          {
+            "text": "C3",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "8",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Citroën C4",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "C4",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "20",
+        "form_factor": "car",
+        "propulsion_type": "electric",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Peugeot e208",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_123",
+        "model": [
+          {
+            "text": "e208",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Peugeot",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "22",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Citroën Berlingo Utilitaire",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "Berlingo Utilitaire",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "38",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Toyota Aygo",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_119",
+        "model": [
+          {
+            "text": "Aygo",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Toyota",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "43",
+        "form_factor": "cargo_bicycle",
+        "propulsion_type": "electric",
+        "max_range_meters": 50000,
+        "name": [
+          {
+            "text": "Vélo cargo Vélo cargo",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_131",
+        "model": [
+          {
+            "text": "Vélo cargo",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Vélo cargo",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "72",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Opel Vivaro Combi",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_122",
+        "model": [
+          {
+            "text": "Vivaro Combi",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Opel",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "77",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Citroën Jumper Camion",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_122",
+        "model": [
+          {
+            "text": "Jumper Camion",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "84",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Dacia Sandero",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_120",
+        "model": [
+          {
+            "text": "Sandero",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Dacia",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "87",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Ford Tourneo PMR",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_122",
+        "model": [
+          {
+            "text": "Tourneo PMR",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Ford",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "91",
+        "form_factor": "car",
+        "propulsion_type": "hybrid",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Peugeot 308 Break",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "308 Break",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Peugeot",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "96",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Skoda Fabia",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_120",
+        "model": [
+          {
+            "text": "Fabia",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Skoda",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "113",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Skoda Kodiaq",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_122",
+        "model": [
+          {
+            "text": "Kodiaq",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Skoda",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "125",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Dacia Dokker",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "Dokker",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Dacia",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "145",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Hyundai Bayon",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_120",
+        "model": [
+          {
+            "text": "Bayon",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Hyundai",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "154",
+        "form_factor": "car",
+        "propulsion_type": "hybrid",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Ford Puma",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "Puma",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Ford",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "156",
+        "form_factor": "car",
+        "propulsion_type": "electric",
+        "max_range_meters": 250000,
+        "name": [
+          {
+            "text": "Citroën e-C3",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_123",
+        "model": [
+          {
+            "text": "e-C3",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      },
+      {
+        "vehicle_type_id": "162",
+        "form_factor": "car",
+        "propulsion_type": "combustion",
+        "max_range_meters": 300000,
+        "name": [
+          {
+            "text": "Citroën C3 AIRCROSS",
+            "language": "fr"
+          }
+        ],
+        "default_pricing_plan_id": "54_121",
+        "model": [
+          {
+            "text": "C3 AIRCROSS",
+            "language": "fr"
+          }
+        ],
+        "make": [
+          {
+            "text": "Citroën",
+            "language": "fr"
+          }
+        ]
+      }
+    ]
+  }
+}

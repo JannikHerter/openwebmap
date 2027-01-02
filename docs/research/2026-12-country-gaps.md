@@ -92,8 +92,8 @@ Most of these are already in `licence-requests.md`. Nothing here needs a contrac
 | **AT air quality** | Umweltbundesamt Austria (and the Länder's networks) | Current values on its map; no documented API or licence found. Ask |
 | **CH air quality** | BAFU NABEL (16 national stations) + cantonal/city networks | Query page and "current situation" tables, no live API found; the station list is on opendata.swiss. Ask BAFU, or Cercl'Air for the cantonal data |
 | **NL air quality** | Luchtmeetnet | Asked RIVM on 2026-12-05 |
-| **CH weather warnings** | MeteoSwiss | OGD since 2025, but a warnings API isn't confirmed (it was announced for Q2 2026 at the earliest). Check opendatadocs.meteoswiss.ch again |
-| **BE (and fallback for CH/AT) weather warnings** | MeteoAlarm Atom/CAP feeds per country (`feeds.meteoalarm.org`) | KMI/IRM's own data isn't open. MeteoAlarm's reuse terms live in its "Redistribution Hub" (guide, SLAs), not found in a search; each national service may add its own terms. Read them before using it as the EU-wide source the expansion audit hoped for |
+| **CH weather warnings** | MeteoSwiss | Update 28 December. [MeteoAlarm](../data-sources/weather.md#meteoalarm) supplies Swiss warnings. The [roadmap](https://opendatadocs.meteoswiss.ch/general/roadmap) still lists no direct warning API |
+| **BE weather warnings** | MeteoAlarm Atom/CAP feeds per country (`feeds.meteoalarm.org`) | Update 28 December. We use [MeteoAlarm under §5](../data-sources/weather.md#meteoalarm). [KMI/IRM's own warnings](2026-12-licences-weather.md#countries-with-code-only-or-partial-warnings) are CC BY 4.0 but add no areas in the sample |
 | **AT traffic** | ASFINAG content portal | Registration **and a contract**, some packages paid. Only the text RSS is open. Austrian Länder/cities (Vienna, Tyrol) not checked yet |
 
 ### 4. Nothing open found

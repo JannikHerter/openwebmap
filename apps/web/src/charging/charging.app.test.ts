@@ -45,6 +45,17 @@ test("a station's live counts are in the list and on its card, with their publis
   await waitFor(() => expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free"));
   expect($(".category .charging-source")?.textContent).toContain("Source: NDW (DOT-NL)");
 
+  await click(button("CCS"));
+  expect($(".category .charging-badge.busy")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("CCS"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free");
+  await click(button("Type 2"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 3 free");
+
   await click($(".category .list-item"));
   const card = await screen.findByRole("region", { name: "Charging points" });
   expect(card.textContent).toContain("11 kW2 of 3 free");
@@ -78,22 +89,45 @@ test("a station's price without a contract is on its card, with the operator as 
   expect($(".charging-price")?.textContent).toMatch(/^Without a contract.*€0\.79\/kWh$/);
 });
 
-test("a feed without live state shows plugs and power, no counts", async () => {
+test.each([
+  ["ecomovement", "Eco-Movement (CC BY 4.0)"],
+  ["indigo", "INDIGO Group (ODbL 1.0), modified"],
+] as const)("%s shows plugs, power and credit without live counts", async (source, credit) => {
   const { $ } = await openList(
     location({
-      source: "ecomovement",
+      source,
       connectors: [{ plug: "type2", powerKw: 22, dc: false, total: 2 }],
     }),
   );
-  await waitFor(() =>
-    expect($(".category .charging-source")?.textContent).toContain("Eco-Movement (CC BY 4.0)"),
-  );
+  await waitFor(() => expect($(".category .charging-source")?.textContent).toContain(credit));
   expect($(".category .charging-badge")).toBeNull();
   await click($(".category .list-item"));
   // "Charge points", not the live "Charging points"
   const card = await screen.findByRole("region", { name: "Charge points" });
   expect(card.textContent).toContain("22 kW2 ×");
-  expect(card.textContent).toContain("Eco-Movement (CC BY 4.0)");
+  expect(card.textContent).toContain(credit);
+  if (source === "indigo") {
+    expect(card.querySelector('a[href$="charging.md#indigo"]')?.textContent).toBe("INDIGO Group");
+    expect(card.querySelector('a[href$="/odbl/1-0/"]')?.textContent).toBe("ODbL 1.0");
+  }
+});
+
+test("Fast requires a fast connector for one of the selected plugs", async () => {
+  const { $ } = await openList(
+    location({
+      source: "ocpdb",
+      connectors: [
+        { plug: "type2", powerKw: 22, dc: false, total: 3 },
+        { plug: "ccs", powerKw: 50, dc: true, total: 1 },
+      ],
+    }),
+  );
+  await click(button("Type 2"));
+  expect($(".category .list-item")).not.toBeNull();
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .list-item")).toBeNull();
+  await click(button("CCS"));
+  expect($(".category .list-item")).not.toBeNull();
 });
 
 test("the charging list filters by plug", async () => {
@@ -109,7 +143,14 @@ test("the charging list filters by plug", async () => {
       extra,
     },
   });
+  const battery = { batteryKwh: 7, maxKw: 0, plugs: ["type2"], heightM: 4, weightT: 18 };
   const { $$ } = await openApp(AT, {
+    stored: {
+      vehicles: [
+        { id: "v1", name: "Twizy", kind: "car", fuel: "electric", rangeKm: 80, ...battery },
+      ],
+      "route-options": { ownVehicle: "v1", evRangeKm: 80, evBatteryKwh: 7, evPlugs: ["type2"] },
+    },
     routes: {
       "/api/search/reverse": {
         type: "FeatureCollection",
@@ -130,4 +171,32 @@ test("the charging list filters by plug", async () => {
   expect(names()).toEqual(["Fast CCS"]);
   await click(button("CCS"));
   expect(names()).toEqual(["Fast CCS", "Slow AC"]);
+  // one's own electric car, the chosen vehicle
+  await click(button("Fits Twizy"));
+  expect(names()).toEqual(["Slow AC"]);
+  await click(button("Fits Twizy"));
+  expect(names()).toEqual(["Fast CCS", "Slow AC"]);
+});
+
+test("the list and card credit both the national register and Hamburg's live reports", async () => {
+  const { $ } = await openList(
+    location({
+      source: "hamburg",
+      updated: JUST_NOW(),
+      connectors: [{ plug: "type2", powerKw: 22, dc: false, total: 2, available: 1 }],
+    }),
+  );
+  await waitFor(() => expect($(".charging-source")?.textContent).toContain("Bundesnetzagentur"));
+  expect($(".charging-source")?.textContent).toContain("Freie und Hansestadt Hamburg");
+  await click($(".category .list-item"));
+  const card = await screen.findByRole("region", { name: "Charging points" });
+  expect(card.textContent).toContain("1 of 2 free");
+  expect(
+    card.querySelector(
+      'a[href="https://suche.transparenz.hamburg.de/dataset/elektro-ladestandorte-hamburg40"]',
+    )?.textContent,
+  ).toBe("Elektro Ladestandorte Hamburg");
+  expect(card.querySelector('a[href="https://www.govdata.de/dl-de/by-2-0"]')?.textContent).toBe(
+    "dl-de/by-2-0",
+  );
 });

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE kml [ <!ENTITY big "aaaaaaaaaa"> ]>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <name>Road trip</name>
+    <description>Not a place's</description>
+    <Style id="icon-1"><IconStyle><scale>1</scale></IconStyle></Style>
+    <Folder>
+      <name>Food &amp; drink</name>
+      <Placemark>
+        <name>Bistro Muster</name>
+        <description><![CDATA[Good soup &amp; bread<br>Closed on Mondays<script>alert(1)</script><img src="https://example.com/x.png">]]></description>
+        <styleUrl>#icon-1</styleUrl>
+        <Point>
+          <coordinates>
+            7.25,50.125,0
+          </coordinates>
+        </Point>
+      </Placemark>
+      <Placemark>
+        <name>Weinstube &big; Beispiel</name>
+        <address>Musterplatz 4, 50001 Beispielstadt</address>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <name>Route</name>
+      <!-- <Placemark><name>Commented out</name></Placemark> -->
+      <Placemark>
+        <name>Day 1</name>
+        <LineString><coordinates>7,50 7.5,50.5</coordinates></LineString>
+      </Placemark>
+    </Folder>
+    <Folder>
+      <Placemark><name>In a nameless folder</name><Point><coordinates>7.5,50.125</coordinates></Point></Placemark>
+    </Folder>
+  </Document>
+</kml>

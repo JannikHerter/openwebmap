@@ -116,7 +116,7 @@ case "$1" in
   run)
     case "$*" in
       # like the real one: the usage text, exit code 2
-      *--help*) echo "usage:"; [ -n "$STUB_CONFLATE" ] && echo "  geocoder conflate --index DIR"; exit 2 ;;
+      *--help*) [ -n "$STUB_NO_FACILITIES" ] || echo "usage: --facilities"; [ -n "$STUB_CONFLATE" ] && echo "  geocoder conflate --index DIR"; exit 2 ;;
       *"geocoder build"*)
         geo=$(echo "$*" | sed -n 's/.* -v \\([^ ]*\\):\\/data .*/\\1/p')
         format=$(resolve "\${STUB_IMAGE:-openwebmap/geocoder:local}" | sed 's/sha256:v//')
@@ -308,6 +308,30 @@ describe("import-geocoder.sh", () => {
     });
     expect(none.code, none.out).toBe(0);
     expect(read("state/calls.log")).not.toContain("overture.jsonl");
+  });
+
+  it("refuses an older image that would silently ignore the facilities", async () => {
+    mkdirSync(join(root, "data/facilities"));
+    writeFileSync(join(root, "data/facilities/places.jsonl"), '{"osm":"N1"}\n');
+    const r = await importGeocoder({
+      GEOCODER_STAGE: "1",
+      GEOCODER_IMAGE: "x",
+      STUB_NO_FACILITIES: "1",
+    });
+    expect(r.code).not.toBe(0);
+    expect(r.out).toContain("lacks geocoder build --facilities");
+    expect(build("index")).toBe("old");
+  });
+
+  it("passes the OSM facilities to the final build", async () => {
+    mkdirSync(join(root, "data/facilities"));
+    const path = join(root, "data/facilities/places.jsonl");
+    writeFileSync(path, '{"osm":"N1"}\n');
+    const r = await importGeocoder({ GEOCODER_STAGE: "1", GEOCODER_IMAGE: "x" });
+    expect(r.code, r.out).toBe(0);
+    const calls = read("state/calls.log") ?? "";
+    expect(calls).toContain(`-v ${path}:/facilities.jsonl:ro`);
+    expect(calls).toMatch(/geocoder build [^|]*--facilities \/facilities\.jsonl/);
   });
 
   it("gives the build the church names when build-worship-names.sh made them", async () => {

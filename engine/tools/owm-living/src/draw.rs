@@ -14,7 +14,7 @@ use crate::far::{self, Entries};
 use crate::feature::{Feature, Geom, Parent, Shape, Source};
 use crate::geometry::{self, Path, Polygon};
 use crate::kv::Section;
-use crate::model::{Kind, Node, ObjId, Object, Relation, Way};
+use crate::model::{Kind, Node, ObjId, Object, Relation, Tags, Way};
 use crate::places::{from_entry, is_area, is_parent, reach};
 use crate::schema::{self, Context};
 use crate::store::Store;
@@ -60,37 +60,85 @@ pub struct Reader<'a> {
     /// What isn't from OSM's objects, for tiles.
     pub base: Option<&'a Base>,
     pub store: &'a Store,
+    /// What wasn't drawn, because it is a mistake (`MOST_TILES`).
+    pub too_large: BTreeSet<ObjId>,
     context: Context<'a>,
     before: Option<&'a Delta>,
     /// For `before`: who was whose parent among the relations that changed.
     old_parents: HashMap<ObjId, Vec<i64>>,
-    objects: HashMap<Cell, Rc<Objects>>,
-    way_cells: HashMap<u64, Rc<Index>>,
-    parents: HashMap<u64, Rc<Index>>,
-    relations: HashMap<u64, Rc<Relations>>,
-    listings: HashMap<Cell, Rc<Listing>>,
-    far: HashMap<u64, Rc<Entries>>,
+    objects: Cache<Cell, Objects>,
+    way_cells: Cache<u64, Index>,
+    parents: Cache<u64, Index>,
+    relations: Cache<u64, Relations>,
+    listings: Cache<Cell, Listing>,
+    far: Cache<u64, Entries>,
+    apart: Cache<u64, Apart>,
 }
 
-/// More blocks than this are thrown away together, so that a long run doesn't fill the memory.
-const MOST_CELLS: usize = 256;
-const MOST_INDEXES: usize = 20_000;
+/// A block of what is kept apart: the object, its how manieth drawing it is, where, and the drawing.
+pub type Apart = Vec<(ObjId, u32, Bounds, Rc<Drawing>)>;
 
-fn cached<K: std::hash::Hash + Eq + Copy, V>(
-    cache: &mut HashMap<K, Rc<V>>,
+/// What was read, by where it was. When it is more than `most` bytes all of it is thrown away, so that a long run
+/// doesn't fill the memory: each thread that draws has several of these. (Keeping what was used last was no faster.)
+pub(crate) struct Cache<K, V> {
+    map: HashMap<K, Rc<V>>,
+    size: usize,
     most: usize,
-    key: K,
-    read: impl FnOnce() -> io::Result<V>,
-) -> io::Result<Rc<V>> {
-    if let Some(v) = cache.get(&key) {
-        return Ok(v.clone());
+}
+
+const MOST: usize = 128 << 20;
+/// What a tile of zoom 12 in a city lists takes up to about 160 MB (Luxembourg), and the closer tiles in it need it
+/// again.
+const MOST_LISTED: usize = 256 << 20;
+
+impl<K: std::hash::Hash + Eq + Copy, V> Cache<K, V> {
+    pub(crate) fn new(most: usize) -> Cache<K, V> {
+        Cache { map: HashMap::new(), size: 0, most }
     }
-    if cache.len() >= most {
-        cache.clear();
+
+    /// `size`: about how many bytes a value takes in memory.
+    pub(crate) fn get(
+        &mut self,
+        key: K,
+        read: impl FnOnce() -> io::Result<V>,
+        size: impl FnOnce(&V) -> usize,
+    ) -> io::Result<Rc<V>> {
+        if let Some(v) = self.map.get(&key) {
+            return Ok(v.clone());
+        }
+        let v = Rc::new(read()?);
+        // an empty one takes its place in the map too, and most of the planet's changes are about blocks we don't have
+        let size = size(&v) + 100;
+        if self.size + size > self.most {
+            self.map.clear();
+            self.size = 0;
+        }
+        self.size += size;
+        self.map.insert(key, v.clone());
+        Ok(v)
     }
-    let v = Rc::new(read()?);
-    cache.insert(key, v.clone());
-    Ok(v)
+}
+
+fn size_of_tags(tags: &Tags) -> usize {
+    // two strings of their own, mostly short
+    tags.len() * 100
+}
+
+pub(crate) fn size_of_objects(o: &Objects) -> usize {
+    let nodes = o.nodes.values().map(|n| 80 + size_of_tags(&n.tags));
+    nodes.chain(o.ways.values().map(|w| 100 + size_of_tags(&w.tags) + 24 * w.nodes.len())).sum()
+}
+
+pub(crate) fn size_of_index(index: &Index) -> usize {
+    index.values().map(|list| 60 + 8 * list.len()).sum()
+}
+
+fn size_of_relations(relations: &Relations) -> usize {
+    relations.values().map(|r| 100 + size_of_tags(&r.tags) + 60 * r.members.len()).sum()
+}
+
+fn size_of_drawing(d: &Drawing) -> usize {
+    300 + 100 * d.feature.attrs.len() + size_of::<World>() * corners(&d.form)
 }
 
 impl<'a> Reader<'a> {
@@ -98,15 +146,17 @@ impl<'a> Reader<'a> {
         Reader {
             base: None,
             store,
+            too_large: BTreeSet::new(),
             context,
             before: None,
             old_parents: HashMap::new(),
-            objects: HashMap::new(),
-            way_cells: HashMap::new(),
-            parents: HashMap::new(),
-            relations: HashMap::new(),
-            listings: HashMap::new(),
-            far: HashMap::new(),
+            objects: Cache::new(MOST),
+            way_cells: Cache::new(MOST),
+            parents: Cache::new(MOST),
+            relations: Cache::new(MOST),
+            listings: Cache::new(MOST_LISTED),
+            far: Cache::new(MOST),
+            apart: Cache::new(MOST),
         }
     }
 
@@ -125,7 +175,7 @@ impl<'a> Reader<'a> {
     }
 
     fn objects(&mut self, cell: Cell) -> io::Result<Rc<Objects>> {
-        cached(&mut self.objects, MOST_CELLS, cell, || self.store.objects(cell))
+        self.objects.get(cell, || self.store.objects(cell), size_of_objects)
     }
 
     pub fn way(&mut self, id: i64) -> io::Result<Option<Way>> {
@@ -137,7 +187,7 @@ impl<'a> Reader<'a> {
         }
         let block = (id / INDEX_IDS) as u64;
         let index =
-            cached(&mut self.way_cells, MOST_INDEXES, block, || self.store.index(Section::WayCells, block))?;
+            self.way_cells.get(block, || self.store.index(Section::WayCells, block), size_of_index)?;
         let Some(cell) = index.get(&id).and_then(|c| c.first()) else { return Ok(None) };
         Ok(self.objects(Cell(*cell))?.ways.get(&id).cloned())
     }
@@ -160,15 +210,14 @@ impl<'a> Reader<'a> {
             });
         }
         let block = (id / RELATION_IDS) as u64;
-        let relations = cached(&mut self.relations, MOST_INDEXES, block, || self.store.relations(block))?;
+        let relations = self.relations.get(block, || self.store.relations(block), size_of_relations)?;
         Ok(relations.get(&id).cloned().map(Rc::new))
     }
 
     /// The ids of the relations an object is a member of.
     pub fn parent_ids(&mut self, id: ObjId) -> io::Result<Vec<i64>> {
         let block = parents_block(id);
-        let index =
-            cached(&mut self.parents, MOST_INDEXES, block, || self.store.index(Section::Parents, block))?;
+        let index = self.parents.get(block, || self.store.index(Section::Parents, block), size_of_index)?;
         let mut ids: Vec<i64> = index.get(&id.id).into_iter().flatten().map(|id| *id as i64).collect();
         if let Some(delta) = self.before {
             ids.retain(|&id| !delta.before.contains_key(&ObjId { kind: Kind::Relation, id }));
@@ -219,14 +268,20 @@ impl<'a> Reader<'a> {
         self.drawings(&source, |geom| (geom == Geom::Point).then_some(Form::Point(at)))
     }
 
-    fn draw_way(&self, way: &Way, parents: &[ParentOf]) -> Vec<Drawing> {
+    fn draw_way(&mut self, way: &Way, parents: &[ParentOf]) -> Vec<Drawing> {
         if way.tags.is_empty() && parents.is_empty() {
             return Vec::new();
         }
-        let line = Rc::new(geometry::line(way));
-        if line.len() < 2 {
+        let lines: Vec<Path> = geometry::lines(way).collect();
+        if is_too_large(&[], &lines) {
+            self.too_large.insert(ObjId { kind: Kind::Way, id: way.id });
             return Vec::new();
         }
+        lines.into_iter().flat_map(|line| self.draw_line(way, Rc::new(line), parents)).collect()
+    }
+
+    /// `line`: all of the way, or a part of it if some of its points aren't known.
+    fn draw_line(&mut self, way: &Way, line: Rc<Path>, parents: &[ParentOf]) -> Vec<Drawing> {
         let closed = geometry::is_closed(way) && geometry::area2(&line) != 0;
         let shape = Shape::Way {
             line: !closed || !way.tags.is("area", &["yes"]),
@@ -246,6 +301,10 @@ impl<'a> Reader<'a> {
             envelope_area: geometry::bounds(&line).map_or(0.0, envelope),
             length: geometry::length(&line) / WORLD,
         };
+        if is_too_large(&area, &[]) {
+            self.too_large.insert(source.id);
+            return Vec::new();
+        }
         self.drawings(&source, |geom| match geom {
             Geom::Line => Some(Form::Line(line.clone())),
             other => area_form(other, &area),
@@ -278,6 +337,10 @@ impl<'a> Reader<'a> {
             envelope_area: envelope(around),
             length: 0.0,
         };
+        if is_too_large(&area, &[]) {
+            self.too_large.insert(source.id);
+            return Ok(Vec::new());
+        }
         Ok(self.drawings(&source, |geom| area_form(geom, &area)))
     }
 
@@ -293,7 +356,19 @@ impl<'a> Reader<'a> {
     }
 
     pub fn far(&mut self, block: u64) -> io::Result<Rc<Entries>> {
-        cached(&mut self.far, MOST_CELLS, block, || far::read(self.store, block))
+        self.far.get(
+            block,
+            || far::read(self.store, block),
+            |entries| entries.values().map(|d| size_of_drawing(d)).sum(),
+        )
+    }
+
+    pub fn apart(&mut self, block: u64) -> io::Result<Rc<Apart>> {
+        let read = || -> io::Result<Apart> {
+            let entries = far::read(self.store, block)?;
+            Ok(entries.into_iter().filter_map(|((id, n), d)| Some((id, n, bounds(&d.form)?, d))).collect())
+        };
+        self.apart.get(block, read, |list| list.iter().map(|a| size_of_drawing(&a.3)).sum())
     }
 
     /// The cells that can have something in a box. Only for the store as it is now.
@@ -309,7 +384,7 @@ impl<'a> Reader<'a> {
 
     /// What a cell has for the map. Only for the store as it is now.
     pub fn listing(&mut self, cell: Cell) -> io::Result<Rc<Listing>> {
-        if let Some(listing) = self.listings.get(&cell) {
+        if let Some(listing) = self.listings.map.get(&cell) {
             return Ok(listing.clone());
         }
         let objects = self.objects(cell)?;
@@ -358,12 +433,9 @@ impl<'a> Reader<'a> {
                 });
             }
         }
-        if self.listings.len() >= MOST_CELLS {
-            self.listings.clear();
-        }
-        let listing = Rc::new(Listing { items, objects, parents });
-        self.listings.insert(cell, listing.clone());
-        Ok(listing)
+        // with room for the drawings, which come later
+        let size = |l: &Listing| 4 * size_of_objects(&l.objects);
+        self.listings.get(cell, || Ok(Listing { items, objects, parents }), size)
     }
 
     pub fn item_drawings(&mut self, listing: &Listing, item: &Item) -> io::Result<Rc<Vec<Drawing>>> {
@@ -407,6 +479,14 @@ pub fn bounds(form: &Form) -> Option<Bounds> {
     }
 }
 
+pub fn corners(form: &Form) -> usize {
+    match form {
+        Form::Point(_) => 1,
+        Form::Line(line) => line.len(),
+        Form::Area(area) => area.iter().flat_map(Polygon::rings).map(Vec::len).sum(),
+    }
+}
+
 /// The world's width in world units.
 const WORLD: f64 = 4_294_967_296.0;
 
@@ -416,6 +496,33 @@ const STEP: f64 = 256.0 / 4096.0;
 /// Square world units as a share of the world.
 fn share(area: f64) -> f64 {
     area / (WORLD * WORLD)
+}
+
+/// An area or a line in so many tiles of the deepest zoom is a mistake or vandalism: one that covers a continent, or
+/// goes from its one end to the other again and again. The tiles would take the memory and hours, so such a thing
+/// isn't drawn. Real ones are far from it: Svalbard's largest nature reserve, where the map is stretched the most, is
+/// in about 1.2 million.
+const MOST_TILES: f64 = 4.0 * (1 << 20) as f64;
+
+/// It only looks at the thing itself, so that a store that took changes leaves out the same ones as a new one.
+fn is_too_large(area: &[Polygon], lines: &[Path]) -> bool {
+    /// How long and high a tile is.
+    const SIDE: f64 = WORLD / (1u32 << MAX_ZOOM) as f64;
+    // a line goes through up to two tiles for each side of one
+    let paths = area.iter().flat_map(Polygon::rings).chain(lines);
+    let edges = 2.0 * paths.map(|p| geometry::length(p)).sum::<f64>() / SIDE;
+    if edges > MOST_TILES {
+        return true;
+    }
+    // what is filled is in the box around it: nearly everything is clear with that
+    let box_of =
+        |p: &Polygon| geometry::bounds(&p.outer).map_or(0.0, envelope) * (WORLD / SIDE) * (WORLD / SIDE);
+    if edges + area.iter().map(box_of).sum::<f64>() <= MOST_TILES {
+        return false;
+    }
+    // a hole can be left out later (`is_kept`), and then what is around it is filled: it counts like the rest
+    let filled = area.iter().flat_map(Polygon::rings).map(|r| geometry::filled(r, SIDE as u32) / SIDE);
+    edges + filled.sum::<f64>() > MOST_TILES
 }
 
 fn envelope(b: Bounds) -> f64 {

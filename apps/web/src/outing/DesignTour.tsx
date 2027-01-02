@@ -3,7 +3,7 @@ import { formatDateTimeAt, formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import type { Place } from "../search/photon.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { forNewTour, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { type DesignApproach, designTour, type TourSuggestion } from "./design.ts";
 import { useOutingHome } from "./OutingCard.tsx";
@@ -25,7 +25,7 @@ export const isTourGoal = (category: string | undefined): boolean =>
  * time door to door (design.ts). Choosing one makes it the trip, with an Outing around it.
  */
 export function DesignTour({ goal, onClose }: { goal: Place; onClose: () => void }) {
-  const state = useAppState();
+  const state = forNewTour(useAppState());
   const dispatch = useDispatch();
   const [approach, setApproach] = useState<DesignApproach>("transit");
   const home = useOutingHome({ approach: "transit" });

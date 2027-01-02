@@ -1,4 +1,5 @@
 import type { Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import { childrenNamed, fetchStream, path, streamRecords, textOf, type XmlNode } from "../xml.ts";
 import { type Detector, detectorSnapshot, type Heading, laneHeading } from "./detectors.ts";
 import type { SourceContext, SourceSnapshot, TrafficSource } from "./types.ts";
@@ -188,8 +189,8 @@ export function createMivSource(): TrafficSource {
     } catch (err) {
       // a failed refresh keeps the configuration we have (detectors rarely change) and is
       // tried again in an hour, not every poll
-      if (!config) throw new Error(`MIV configuration: ${(err as Error).message}`);
-      ctx.log(`miv: configuration refresh failed, keeping the old one: ${(err as Error).message}`);
+      if (!config) throw new Error(`MIV configuration: ${describeError(err)}`);
+      ctx.log(`miv: configuration refresh failed, keeping the old one: ${describeError(err)}`);
       config.at = ctx.now() - CONFIG_TTL_MS + 3600_000;
       return config.sections;
     }

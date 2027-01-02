@@ -1,0 +1,179 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [22.208037, 60.490166]
+      },
+      "properties": {
+        "id": "028d1643402f4410f57244d51a592d27",
+        "name": "Verkkokauppa.com Raisio",
+        "parkingPlaces": [
+          {
+            "id": "69f1aa94d6f3aed555ce8eb9",
+            "vehicleTypes": ["MOTORCYCLE", "PERSONAL_VEHICLE", "VAN"],
+            "uneceVehicleCategories": ["L", "M1", "N1"],
+            "restrictedToType": false,
+            "reservationRequired": false,
+            "roofed": false
+          }
+        ],
+        "chargingWhenClosed": true,
+        "energyMix": {
+          "isGreenEnergy": true
+        },
+        "operator": {
+          "id": "FI*PLG",
+          "partyId": "PLG",
+          "countryCode": "FI",
+          "details": {
+            "name": "Plugit Finland Oy"
+          }
+        },
+        "address": {
+          "street": "Kuloistentie 5",
+          "city": "Raisio",
+          "postalCode": "21280",
+          "countryCode": "FIN"
+        },
+        "createdAt": "2026-05-18T11:44:43.439Z",
+        "modifiedAt": "2026-12-25T05:32:23.275Z",
+        "evses": [
+          {
+            "id": "FI*PLG*E26758",
+            "parking": [
+              {
+                "parkingId": "69f1aa94d6f3aed555ce8eb9"
+              }
+            ],
+            "acceptedServiceProviders": null,
+            "floorLevel": null,
+            "geometry": null,
+            "physicalReference": "26758",
+            "createdAt": "2026-05-18T11:44:43.451Z",
+            "modifiedAt": "2026-12-25T05:32:23.275Z",
+            "connectors": [
+              {
+                "powerType": "DC",
+                "standard": "IEC_62196_T2_COMBO",
+                "format": "CABLE",
+                "capabilities": null,
+                "maxVoltage": 0,
+                "maxAmperage": 0,
+                "maxElectricPower": 180000,
+                "tariffIds": ["644abbefe29f2e4935511f637376ce90"],
+                "createdAt": "2026-05-18T11:44:43.467Z",
+                "modifiedAt": "2026-12-25T05:32:23.275Z"
+              }
+            ]
+          },
+          {
+            "id": "FI*PLG*E26757",
+            "parking": [
+              {
+                "parkingId": "69f1aa94d6f3aed555ce8eb9"
+              }
+            ],
+            "acceptedServiceProviders": null,
+            "floorLevel": null,
+            "geometry": null,
+            "physicalReference": "26757",
+            "createdAt": "2026-05-18T11:44:43.451Z",
+            "modifiedAt": "2026-12-25T05:32:23.275Z",
+            "connectors": [
+              {
+                "powerType": "DC",
+                "standard": "IEC_62196_T2_COMBO",
+                "format": "CABLE",
+                "capabilities": null,
+                "maxVoltage": 0,
+                "maxAmperage": 0,
+                "maxElectricPower": 180000,
+                "tariffIds": ["644abbefe29f2e4935511f637376ce90"],
+                "createdAt": "2026-05-18T11:44:43.467Z",
+                "modifiedAt": "2026-12-25T05:32:23.275Z"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [26.987677, 65.359734]
+      },
+      "properties": {
+        "id": "79681",
+        "name": "HOK henkilökunta - ID 58325",
+        "operator": {
+          "id": "FI*001",
+          "partyId": "001",
+          "countryCode": "FI",
+          "details": {
+            "name": "Pudasjärven kaupunki"
+          }
+        },
+        "address": {
+          "street": "Varsitie 1",
+          "city": "Pudasjärvi",
+          "postalCode": "93100",
+          "countryCode": "FIN"
+        },
+        "createdAt": "2026-10-13T08:28:52.392Z",
+        "modifiedAt": "2026-12-22T05:19:35.898Z",
+        "evses": [
+          {
+            "id": "FI*001*E58326",
+            "acceptedServiceProviders": null,
+            "floorLevel": null,
+            "geometry": null,
+            "physicalReference": null,
+            "createdAt": "2026-10-13T08:28:55.089Z",
+            "modifiedAt": "2026-12-22T05:19:35.898Z",
+            "connectors": [
+              {
+                "powerType": "AC_3_PHASE",
+                "standard": "IEC_62196_T2",
+                "format": "SOCKET",
+                "capabilities": null,
+                "maxVoltage": 230,
+                "maxAmperage": 32,
+                "maxElectricPower": 22000,
+                "tariffIds": null,
+                "createdAt": "2026-10-13T08:29:05.895Z",
+                "modifiedAt": "2026-12-21T15:49:58.408Z"
+              }
+            ]
+          },
+          {
+            "id": "FI*001*E58325",
+            "acceptedServiceProviders": null,
+            "floorLevel": null,
+            "geometry": null,
+            "physicalReference": null,
+            "createdAt": "2026-10-13T08:28:55.089Z",
+            "modifiedAt": "2026-12-22T05:19:35.898Z",
+            "connectors": [
+              {
+                "powerType": "AC_3_PHASE",
+                "standard": "IEC_62196_T2",
+                "format": "SOCKET",
+                "capabilities": null,
+                "maxVoltage": 230,
+                "maxAmperage": 32,
+                "maxElectricPower": 22000,
+                "tariffIds": null,
+                "createdAt": "2026-10-13T08:29:05.895Z",
+                "modifiedAt": "2026-12-21T15:49:59.061Z"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+.qr-dialog.track-dialog {
+  inline-size: min(440px, calc(100vw - 32px));
+  max-inline-size: none;
+}
+
+.track-list {
+  max-block-size: 55dvh;
+  overflow-y: auto;
+  margin-block-end: 12px;
+}
+
+.track-list .list-item {
+  inline-size: 100%;
+  overflow-wrap: anywhere;
+  align-items: center;
+  min-block-size: 44px;
+}

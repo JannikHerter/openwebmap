@@ -1,4 +1,5 @@
 import type { Position } from "@openwebmap/shared";
+import { describeError } from "@openwebmap/shared/errors";
 import {
   descendants,
   fetchStream,
@@ -189,7 +190,7 @@ export function createCitaFlowSource(): TrafficSource {
             if (site) sites.push(site);
           });
         } catch (err) {
-          failed.push(`${road}: ${(err as Error).message}`);
+          failed.push(`${road}: ${describeError(err)}`);
         }
       }
       if (failed.length === ROADS.length) throw new Error(`CITA: ${failed.join("; ")}`);

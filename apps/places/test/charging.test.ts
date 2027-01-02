@@ -2,8 +2,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { dutchAddress, parseChargy, parseDotNl } from "../src/charging/parse.ts";
+import { dutchAddress, parseBnetza, parseChargy, parseDotNl } from "../src/charging/parse.ts";
 import { ChargingStore } from "../src/charging/store.ts";
+import { createApp } from "../src/server.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
 
@@ -33,13 +34,17 @@ describe("charging feeds (real, trimmed samples)", () => {
     expect(superchargy?.connectors[0]).toMatchObject({ plug: "ccs", dc: true });
   });
 
-  it("finds locations by bbox", () => {
+  it("finds locations by bbox only for publishers the client credits", async () => {
     const store = new ChargingStore("test");
     store.set("chargy", parseChargy(fixture("chargy.kml")));
     const [lon, lat] = parseChargy(fixture("chargy.kml"))[0]?.lngLat ?? [0, 0];
     const res = store.inBbox(lon - 0.001, lat - 0.001, lon + 0.001, lat + 0.001);
     expect(res.locations).toHaveLength(1);
     expect(res.fetched.chargy).toBeDefined();
+    const app = createApp({ userAgent: "test", images: {}, charging: store } as never);
+    const url = `/v1/charging?bbox=${lon - 0.001},${lat - 0.001},${lon + 0.001},${lat + 0.001}`;
+    expect(await (await app.request(url)).json()).toMatchObject({ locations: [] });
+    expect(await (await app.request(`${url}&sources=ndw,chargy`)).json()).toEqual(res);
   });
 
   it("keeps the site nearest the search point when half the box hits the limit", () => {
@@ -132,7 +137,6 @@ describe("BNetzA register", () => {
   it("reads locations, plugs and power from the CSV (Latin-1, decimal commas)", async () => {
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
-    const { parseBnetza } = await import("../src/charging/parse.ts");
     const text = new TextDecoder("latin1").decode(
       readFileSync(join(import.meta.dirname, "fixtures/bnetza-register.csv")),
     );
@@ -182,6 +186,31 @@ describe("BNetzA register clean-up", () => {
     const kept = dropMisplaced(list);
     expect(kept.map((l) => l.id)).toEqual(["a", "b", "c", "d", "e"]);
     expect(kept[0]).not.toHaveProperty("postcode");
+  });
+
+  it("rejects a city-centre pin when the register places its address across town", () => {
+    const sites = (district: string, lastNumber = "51") => {
+      const row = (id: number, street: string, number: string, lat: number, lon: number) =>
+        `${id};Netz AG;;In Betrieb;;;;;${street};${number};;50829;Köln;${district};;${lat};${lon};;;;;;;Typ 2;22`;
+      return parseBnetza(
+        [
+          row(1, "Butzweilerstraße\u00a0", "49", 50.937531, 6.960279),
+          row(2, "Butzweilerstraße", "49-49d", 50.983753, 6.899267),
+          row(3, "Butzweilerstr.", "35-39", 50.98087, 6.897218),
+          row(4, "Butzweiler Straße", lastNumber, 50.98455, 6.898305),
+          row(5, "Butzweilerstraße", "255", 50.938, 6.961),
+        ].join("\n"),
+      ).map((l) => l.id);
+    };
+    expect(sites("Kreisfreie Stadt Köln")).toEqual([
+      "bnetza:2",
+      "bnetza:3",
+      "bnetza:4",
+      "bnetza:5",
+    ]);
+    // Repeated numbers aren't independent evidence. Villages can share a postcode and street names.
+    expect(sites("Kreisfreie Stadt Köln", "49")).toContain("bnetza:1");
+    expect(sites("Landkreis Beispiel")).toContain("bnetza:1");
   });
 });
 

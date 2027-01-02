@@ -56,6 +56,27 @@
     </noscript>
   </head>
   <body>
+    <!-- What a phone shows until the app is there (src/first, put in by first-plugin.ts) -->
+    <div id="first">
+      <div id="first-map"></div>
+      <a id="first-credit" href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>
+      <form id="first-search">
+        <div id="first-bar">
+          <button type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <input type="search" role="combobox" dir="auto" autocomplete="off" enterkeyhint="search" aria-autocomplete="list" aria-controls="first-list" aria-expanded="false" />
+          <button type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>
+          </button>
+          <button type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h8.5a1 1 0 010 7h-11a1 1 0 000 7H15"/><circle cx="18" cy="19" r="3"/><circle cx="6" cy="5" r="3"/></svg>
+          </button>
+        </div>
+        <div id="first-list" role="listbox"></div>
+      </form>
+    </div>
+    <!--first-map-->
     <!-- React replaces the loading screen and overview when the app is ready. -->
     <div id="root">
       <main class="boot">

@@ -12,10 +12,15 @@ import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
 import { REGION_CODES } from "../../packages/shared/src/region.ts";
 import { checkoutEndpoint, devPort, previewPort } from "./dev-server.ts";
 import { compactDictionaries, dictionaryLanguage } from "./dictionaries.ts";
+import { engineWasm } from "./engine-plugin.ts";
+import { firstMap } from "./first-plugin.ts";
+import { maplibreBuildings } from "./maplibre-buildings.ts";
+import { maplibreLabelDirection } from "./maplibre-label-direction.ts";
 import { testWorkers } from "./scripts/test-workers.ts";
+import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
-import { thirdPartyLicenses } from "./third-party-licenses.ts";
+import { LICENSES_FILE, thirdPartyLicenses } from "./third-party-licenses.ts";
 
 /**
  * Both pages need the chosen language and MapLibre. Run the small language module as
@@ -137,6 +142,50 @@ function coveredCountries(): Plugin {
 }
 
 /**
+ * Lucide gives every part of an icon a random `key`, and random text hardly compresses. It only
+ * tells React the parts of one icon apart, as a number does.
+ */
+function shortIconKeys(): Plugin {
+  return {
+    name: "owm-short-icon-keys",
+    apply: "build",
+    transform: {
+      filter: { id: /[\\/]lucide-react[\\/].*[\\/]icons[\\/]/ },
+      handler(code) {
+        let part = 0;
+        return { code: code.replace(/\bkey: "\w+"/g, () => `key: ${part++}`), map: null };
+      },
+    },
+  };
+}
+
+/** Vite looks for extensionless HTML in the project root (dist in preview), skipping public/. */
+function devLegalPages(): Plugin {
+  return {
+    name: "owm-dev-legal-pages",
+    apply: "serve",
+    configureServer({ middlewares }) {
+      middlewares.use((req, res, next) => {
+        if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) return next();
+        const path = req.url.split("?")[0] ?? "";
+        if (path === `/${LICENSES_FILE}`) {
+          // Only the build knows which libraries made it into the bundle.
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(
+            `The web build generates the open-source licences. Run pnpm --filter @openwebmap/web build and open apps/web/dist/${LICENSES_FILE}.\n`,
+          );
+          return;
+        }
+        // Let Vite serve the file from this checkout, as Caddy does with try_files {path}.html.
+        if (/^\/(?:impressum|datenschutz|(?:[a-z]{2}\/)?(?:legal-notice|privacy))$/.test(path))
+          req.url = `${path}.html${req.url.slice(path.length)}`;
+        next();
+      });
+    },
+  };
+}
+
+/**
  * Development only: `OWM_TILES=<folder>` serves `/tiles/<file>` from that folder when the file
  * is there (and from the gateway otherwise), with range requests as PMTiles needs them. For
  * trying tiles built in a worktree of your own without replacing the shared data/tiles.
@@ -177,7 +226,7 @@ function localTiles(dir: string | undefined): Plugin {
 const brotli = promisify(brotliCompress);
 
 /** What the gateway would otherwise compress for every request (text of a kilobyte or more). */
-const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest)$/;
+const COMPRESSIBLE = /\.(?:js|mjs|css|html|svg|json|webmanifest|wasm)$/;
 
 /**
  * Writes a Brotli copy (`<file>.br`, best quality) next to every text file of the build. The
@@ -281,15 +330,24 @@ export default defineConfig({
       ),
     },
   },
+  // Allow the tile worker to import the 3D geometry only on the tilted map.
+  worker: { format: "es", plugins: () => [maplibreBuildings()] },
   plugins: [
     react(),
+    engineWasm(),
+    maplibreLabelDirection(),
+    maplibreBuildings(),
     compactDictionaries(),
+    shortIconKeys(),
     coveredCountries(),
     parallelDownloads(),
     listAppFiles(),
+    firstMap(),
     thirdPartyLicenses(),
+    securityContact(),
     precompress(),
     checkoutEndpoint(),
+    devLegalPages(),
     localTiles(process.env.OWM_TILES),
   ],
   css: {
@@ -314,13 +372,14 @@ export default defineConfig({
       ...(transitPlan || transit
         ? {
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
-            "^/api/transit/(v6/plan|v1/credits|v1/carparks|v1/tour-starts|v1/hikes)": {
-              target: transitPlan ?? gateway,
-              changeOrigin: true,
-              ...(transitPlan
-                ? { rewrite: (path: string) => path.replace(/^\/api\/transit\//, "/api/") }
-                : {}),
-            },
+            "^/api/transit/(v6/plan|v6/chances|v6/follow|v1/credits|v1/carparks|v1/tour-starts|v1/reach|v1/hikes)":
+              {
+                target: transitPlan ?? gateway,
+                changeOrigin: true,
+                ...(transitPlan
+                  ? { rewrite: (path: string) => path.replace(/^\/api\/transit\//, "/api/") }
+                  : {}),
+              },
           }
         : {}),
       ...(transit
@@ -361,7 +420,12 @@ export default defineConfig({
     },
   },
   // per checkout too; strictPort comes from `server`
-  preview: { port: previewPort },
+  preview: {
+    port: previewPort,
+    // Like production, serve scripts without Vary: Origin. A module request sends Origin
+    // but the service worker's fetch to fill the offline cache may not.
+    cors: false,
+  },
   // only default imports of JSON (the dictionaries): `JSON.parse("…")`, about 40 % smaller
   // gzipped than an object with a named export per key, and faster to parse
   json: { namedExports: false, stringify: true },
@@ -404,11 +468,14 @@ export default defineConfig({
             { name: "shell", test: /src[\\/]App\.tsx$/ },
             // The area card, nearby results and traffic list load after the map. They share a
             // file with their helpers (outlines, opening hours, weather): ten small files
-            // compress 5 kB worse.
+            // compress 5 kB worse. The air quality levels and the places along a route are in it
+            // because whatever uses them (cards, directions, a map layer) comes with it or after.
             {
               name: "panels",
-              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)|traffic[\\/]TrafficPanel)\.tsx$/,
+              test: /src[\\/](ui[\\/](AreaCard|CategoryPanel)\.tsx|traffic[\\/]TrafficPanel\.tsx|weather[\\/]air\.ts|directions[\\/]alongRoute\.ts)$/,
             },
+            // the photo viewer with the ways to the next photos, which its 360° view asks for too
+            { name: "street", test: /src[\\/]street[\\/](StreetViewer\.tsx|walk\.ts)$/ },
           ],
         },
       },

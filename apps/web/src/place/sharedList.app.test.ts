@@ -1,12 +1,14 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   type AppOptions,
   button,
   click,
   goBack,
+  later,
   openApp,
   screen,
+  tick,
   waitFor,
   within,
 } from "../test/app.tsx";
@@ -61,7 +63,7 @@ test("a list is shared by link, shown on the map and saved as a copy", async () 
   expect(dialog.el.textContent).toContain("Home and work are left out.");
   // short: a QR code; notes only when asked
   const withoutNotes = await dialog.link();
-  dialog.getByRole("img", { name: /^QR code/ });
+  await dialog.findByRole("img", { name: /^QR code/ });
   await click(dialog.getByRole("checkbox", { name: "Include my notes" }));
   const link = await dialog.link(withoutNotes);
   expect(link).toMatch(/#list=.+/);
@@ -102,6 +104,40 @@ test("a list is shared by link, shown on the map and saved as a copy", async () 
   expect(reloaded.list()).toBeNull();
 });
 
+test.each(["before", "after"])(
+  "only the copied link is confirmed when the write finishes %s removing notes",
+  async (when) => {
+    await openApp("/", { stored: { saved: SAVED } });
+    const write = later<void>();
+    const writeText = vi.fn(() => write.promise);
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    await click(button("Share “Köln”"));
+    const dialog = await shareDialog();
+    const notes = dialog.getByRole("checkbox", { name: "Include my notes" });
+    const withoutNotes = await dialog.link();
+    await click(notes);
+    const withNotes = await dialog.link(withoutNotes);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await click(button("Copy link"));
+    if (when === "before") {
+      await write.resolve();
+      button("Link copied");
+      await tick(1000);
+    }
+
+    await click(notes);
+    await vi.waitFor(() => expect(dialog.el.dataset.url).toBe(withoutNotes), { timeout: 15_000 });
+    if (when === "after") await write.resolve();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(withNotes);
+    await click(button("Copy link"));
+    expect(writeText).toHaveBeenNthCalledWith(2, withoutNotes);
+    await tick(1000);
+    button("Link copied");
+    await tick(1000);
+    button("Copy link");
+  },
+);
+
 test("the sharer's own link: all of it saved already, whatever form the ids have", async () => {
   await openApp("/", { stored: { saved: SAVED } });
   await click(button("Share “Köln”"));
@@ -115,11 +151,10 @@ test("the sharer's own link: all of it saved already, whatever form the ids have
 });
 
 test("a shared list cut short by a messenger says so", async () => {
-  // shared from a place's card: a phone's home screen doesn't show the lists
-  await openApp("/?place=6.95812,50.94128&name=K%C3%B6lner%20Dom&osm=w4532022", {
-    stored: { saved: SAVED },
-    mobile: true,
-  });
+  // shared from the lists' own view: a phone's home screen doesn't show them
+  await openApp("/", { stored: { saved: SAVED }, mobile: true });
+  await click(button("Saved places"));
+  await click(await screen.findByRole("button", { name: /^Köln/ }));
   await click(button("Share list"));
   const link = await (await shareDialog()).link();
   const { list, dots } = await openLink(link.slice(0, -10));

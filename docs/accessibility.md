@@ -15,7 +15,7 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
   keys for their reading cursor, not for the map. Google Maps uses the same role for the same
   reason. Only the canvas is an application; panels stay normal documents.
 - **Numbered things in view.** While the canvas has keyboard focus (`:focus-visible`, or after
-  a key press), the traffic reports, POIs and (when zoomed out, without POIs) towns drawn in
+  a key press), the traffic reports, saved places, POIs and (when zoomed out, without POIs) towns drawn in
   view get numbered badges 1–9. They are nearest to the visible centre first, with reports
   ahead of places at about the same distance. Only what a sighted user can see counts: symbols
   MapLibre actually placed (`queryRenderedFeatures`) that no panel or control covers
@@ -37,7 +37,8 @@ Code: `apps/web/src/map/MapKeyboard.tsx` (DOM, events), `mapA11y.ts` (pure, unit
   pull focus back from where the user has gone meanwhile. The canvas has a 3 px focus ring
   inside its edge.
 - **Shortcuts.** On the map, **?** opens a dialog that lists all shortcuts and **/** jumps to
-  the search box. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
+  the search box. If you press Escape before clicking or leaving the field, you return
+  to the map. MapLibre's own keys still work: arrows pan, +/− zoom, Shift+arrows
   rotate/tilt. Held keys don't repeat (no 30 clicks a second).
 - **Stable numbers.** A number opens what was shown and announced, where it is now (also while
   the map moves; out of sight it says so). If the numbering changes without a move (a traffic
@@ -98,6 +99,25 @@ don't cover focus), 4.1.3 Status messages (summary in a live region), 3.3.2/3.3.
   does there: it fills the next waypoint with the place, or adds a measuring point.
 - **Navigation.** While navigating the numbers are still shown and read, but clicks (and so
   they) do nothing.
+
+## Wheelchair routes: what they check and what they don't
+
+"Wheelchair: avoid steps" on the Walk tab asks Valhalla for its `wheelchair` pedestrian type. It
+gives steps a penalty of 600 s, so a route can still have some: both apps then ask for a way round
+and say so when there is none. It knows nothing about kerbs
+([valhalla#5228](https://github.com/valhalla/valhalla/issues/5228)), its slope check is commented
+out, and widths aren't used. So the option isn't called "accessible", and the route always says
+that kerbs, width and slope aren't checked. **Don't drop that line or soften it** until a route
+really checks them: someone who trusts it and meets a 12 cm kerb is stranded. An unknown value
+must never look like a good one.
+
+Sometimes the nearest path to the start or destination is itself a staircase or an escalator.
+If excluding it leaves no route, both apps try once more at the same pin, allowing a path
+within 5 m and dropping the extra penalty for lifts. They check the returned line against both
+the pin and the old endpoint (at most 5 m from each), keep all other stops where they were and
+reject directions that still use steps or escalators. Paths that close can be on different
+floors, so both apps name the affected stop and ask to check the entrance and floor beside Start
+and during guidance. A reroute can need this path too.
 
 ## Android (TalkBack)
 

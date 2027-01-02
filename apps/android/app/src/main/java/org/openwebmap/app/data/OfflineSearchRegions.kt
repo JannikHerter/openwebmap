@@ -52,9 +52,12 @@ class OfflineSearchRegions(
      * keystroke, on the main thread): the list of regions on the phone was checked against the
      * files when it was read.
      */
-    fun available(): List<OfflineRegion> = installed().filter { region ->
+    fun available(): List<OfflineRegion> = installed().filter(::canSearch)
+
+    fun hasIndex(): Boolean = installed().any(::canSearch)
+
+    private fun canSearch(region: OfflineRegion): Boolean =
         region.searchReadable && broken[fileOf(region).path].let { it == null || nowMs() - it.atMs >= RETRY_MS }
-    }
 
     /** Closes the indexes of regions that are gone or were replaced (their storage comes back). */
     @Synchronized
@@ -73,7 +76,7 @@ class OfflineSearchRegions(
      * (of those `wanted`).
      */
     @Synchronized
-    private fun openAll(wanted: (OfflineRegion) -> Boolean = { true }): List<Open> {
+    private fun openAll(wanted: (OfflineRegion) -> Boolean): List<Open> {
         closeGone()
         val out = ArrayList<Open>()
         for (region in installed().filter { it.searchReadable && wanted(it) }) {

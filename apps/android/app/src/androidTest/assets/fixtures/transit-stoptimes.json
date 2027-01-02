@@ -1,6 +1,16 @@
 {
   "stopTimes": [
     {
+      "notices": [
+        {
+          "title": "S 12 hält hier nicht.",
+          "text": "Ursache: Stromausfall",
+          "from": "2026-11-20T15:00:00Z",
+          "until": "2026-11-20T19:30:00Z"
+        },
+        { "title": "Ferienfahrplan", "general": true },
+        { "title": "Streik", "general": true }
+      ],
       "place": {
         "name": "Köln Hbf",
         "stopId": "de_de:05315:11201",

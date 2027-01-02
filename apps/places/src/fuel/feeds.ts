@@ -1,12 +1,14 @@
-import type { FuelKind, FuelPrices, FuelSource } from "@openwebmap/shared";
-import { unzipFirst } from "../weather/mosmix.ts";
+import type { FuelKind, FuelPrices, FuelSource, FuelStation } from "@openwebmap/shared";
+import type { PlacesFeedId } from "../feeds.ts";
+import { unzipFirst } from "../zip.ts";
+import { INTERNATIONAL_FEEDS } from "./international.ts";
 
 /**
- * Countries whose state publishes every station's prices openly (docs/data-sources/fuel.md has
- * the licences, quoted). The parsers are pure: a file's text in, stations out.
+ * Open feeds of station prices (docs/data-sources/fuel.md has the licences).
+ * The parsers are pure: files and a reference time in, stations out.
  */
 
-/** A station as its feed has it. Times are the wall clock's at the station (see `wall`). */
+/** A station as its feed has it. Times are local (see `wall`) unless the feed gives instants. */
 export interface FeedStation {
   /** The publisher's own number. */
   id: string;
@@ -22,17 +24,32 @@ export interface FeedStation {
   served?: FuelKind[];
 }
 
+/** The ids that have a line in ../feeds.ts, as `fuel-<id>`. */
+type WithStatus<Id> = Id extends `fuel-${infer Fuel}` ? Fuel : never;
+
 /** One feed: where it is, how it is read, and what the apps need to credit and name it. */
 export interface FuelFeed {
-  id: string;
+  /** `fuel-<id>` is its line in `/v1/sources` (../feeds.ts). */
+  id: WithStatus<PlacesFeedId>;
   /** ISO code in lower case. */
   country: string;
   timeZone: string;
   /** Not more often than the publisher updates it. */
   everyMs: number;
+  /** A shorter retry interval only for feeds where the publisher permits it. */
+  retryMs?: number;
+  /** A daily publisher's next edition can be due long before a day from startup. */
+  nextPoll?: (now: number, dataAt: number) => number;
   source: FuelSource;
-  urls: readonly string[];
-  read: (files: Buffer[]) => Iterable<FeedStation>;
+  /** Requires currency and snapshot support on both clients. */
+  currency?: FuelStation["currency"];
+  /** True when times include their zone, so the parser can give actual UTC instants. */
+  instants?: boolean;
+  maxPriceAgeMs?: number;
+  /** A feed may stop updating even though individual prices can stand for weeks. */
+  maxFeedAgeMs?: number;
+  urls: readonly (string | ((files: Buffer[]) => string))[];
+  read: (files: Buffer[], now?: number) => Iterable<FeedStation>;
 }
 
 /** "2026-12-18 10:08:17" → that wall clock as if it were UTC; the zone comes in the answer. */
@@ -208,6 +225,67 @@ export function parsePortugal(json: { resultado?: unknown }): FeedStation[] {
   return [...byId.values()];
 }
 
+/**
+ * MITECO's columns. "Premium" and "Renovable" ones are other products at other prices: left out.
+ * So is "Precio Gasolina 95 E10": 28 of 11,555 stations have one, and the apps' lists show E10
+ * as soon as one station has it, which would hide the others' prices.
+ */
+const SPANISH: ReadonlyArray<readonly [column: string, kind: FuelKind]> = [
+  ["Precio Gasolina 95 E5", "e5"],
+  ["Precio Gasolina 98 E5", "super98"],
+  ["Precio Gasoleo A", "diesel"],
+  ["Precio Gases licuados del petróleo", "lpg"],
+  ["Precio Gasolina 95 E85", "e85"],
+];
+
+/** A sign that names no brand: "Nº 10.935", "13344", "-", "(SIN RÓTULO)", "BLANCA" (white label), "GASOLINERA". */
+const NO_SIGN =
+  /^(?:N[º°.]*\s*[\d.]+|[^\p{L}]*|\(?SIN (?:R[ÓO]TULO|DETERMINAR|ASIGNAR)\)?|NINGUNO|NADA|NO(?: TIENE| HAY| R[ÓO]TULO)?|(?:ESTACI[ÓO]N )?LIBRE|GASOLINERA|GAS[OÓ]LEOS?(?: B)?|BLANCA|ES|S[IÍ]|(?:ESTACI[ÓO]N|UNIDAD)(?: DE)? SERVICIO)$/iu;
+
+/**
+ * Spain: one row per station with a column per fuel, all numbers as text with a comma. No price
+ * has a time of its own: they are the ones in force when the file was made ("Fecha").
+ */
+export function* parseSpain(json: {
+  Fecha?: unknown;
+  ListaEESSPrecio?: unknown;
+}): Generator<FeedStation> {
+  // "25/12/2026 9:09:26"
+  const m = /^(\d\d?)\/(\d\d?)\/(\d{4}) (\d\d?):(\d\d)/.exec(String(json.Fecha));
+  const time = m && wall(m[3], m[2], m[1], m[4], m[5]);
+  if (!time || !Array.isArray(json.ListaEESSPrecio)) return;
+  for (const row of json.ListaEESSPrecio as Array<Record<string, unknown>>) {
+    const text = (key: string, max: number) =>
+      typeof row[key] === "string" ? squeeze(row[key], max) : "";
+    const number = (key: string) => Number(text(key, 20).replace(",", ".") || Number.NaN);
+    const id = text("IDEESS", 20);
+    const lat = number("Latitud");
+    const lon = number("Longitud (WGS84)");
+    if (!id || !Number.isFinite(lat) || !Number.isFinite(lon) || (!lat && !lon)) continue;
+    const prices: FuelPrices = {};
+    const times: FeedStation["times"] = {};
+    for (const [column, kind] of SPANISH) {
+      const price = pumpPrice(number(column));
+      if (price === undefined) continue;
+      prices[kind] = price;
+      times[kind] = time;
+    }
+    const sign = text("Rótulo", 60);
+    const brand = NO_SIGN.test(sign) ? "" : sign;
+    const place = [text("C.P.", 10), text("Localidad", 60)].filter(Boolean).join(" ");
+    const address = [text("Dirección", 100), place].filter(Boolean).join(", ");
+    yield {
+      id,
+      name: brand,
+      ...(brand ? { brand } : {}),
+      ...(address ? { address } : {}),
+      lngLat: [lon, lat],
+      prices,
+      times,
+    };
+  }
+}
+
 const HOUR = 3600_000;
 const MB = 1024 * 1024;
 
@@ -218,6 +296,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Paris",
     // the file is made anew every ten minutes (1 MB)
     everyMs: HOUR / 2,
+    retryMs: 10 * 60_000,
     source: {
       name: "Ministère de l’Économie, prix-carburants.gouv.fr (Licence Ouverte 2.0)",
       url: "https://www.prix-carburants.gouv.fr/rubrique/opendata/",
@@ -232,6 +311,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Rome",
     // once a day, around 9: the prices of the morning before
     everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
     source: {
       name: "Ministero delle Imprese e del Made in Italy (IODL 2.0)",
       url: "https://www.mimit.gov.it/it/open-data/elenco-dataset/carburanti-prezzi-praticati-e-anagrafica-degli-impianti",
@@ -250,6 +330,7 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     timeZone: "Europe/Lisbon",
     // the file isn't compressed (5 MB), most prices change once a week
     everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
     source: {
       name: "Direção-Geral de Energia e Geologia (DGEG)",
       url: "https://precoscombustiveis.dgeg.gov.pt/",
@@ -265,4 +346,27 @@ export const FUEL_FEEDS: readonly FuelFeed[] = [
     ],
     read: ([json]) => parsePortugal(JSON.parse(String(json))),
   },
+  {
+    id: "es",
+    country: "es",
+    timeZone: "Europe/Madrid",
+    // made anew every half hour, but 12 MB each time: the server doesn't compress it
+    everyMs: 3 * HOUR,
+    retryMs: 10 * 60_000,
+    source: {
+      name: "Ministerio para la Transición Ecológica y el Reto Demográfico (CC BY 4.0)",
+      url: "https://catalogo.datosabiertos.miteco.gob.es/catalogo/dataset/902a266d-5ba2-4735-a378-45818ba5a4f4",
+      names: {
+        e5: "Gasolina 95 E5",
+        super98: "Gasolina 98 E5",
+        diesel: "Gasóleo A",
+        lpg: "GLP",
+      },
+    },
+    urls: [
+      "https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/",
+    ],
+    read: ([json]) => parseSpain(JSON.parse(String(json))),
+  },
+  ...INTERNATIONAL_FEEDS,
 ];

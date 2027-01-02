@@ -33,6 +33,8 @@ interface Publishers {
   timetables: Publisher[];
   /** Their delays and alerts, which can have another licence. */
   realtime: Publisher[];
+  /** Who the stations' positions are from, where the timetable has none: only on the server's page. */
+  positions: Publisher[];
 }
 
 /** The publishers of the region's feeds, each once per licence. `countries`: not regions.sh's. */
@@ -55,9 +57,10 @@ const DOC = [
   "all of them too (/api/transit/v1/credits).",
 ];
 
+const POSITIONS_DOC = "Who the stations' positions are from, where the timetable has none.";
 const REALTIME_DOC = "The publishers of their delays and alerts, whose licence can be another one.";
 
-export function clientCredits({ timetables, realtime }: Publishers): {
+export function clientCredits({ timetables, realtime, positions }: Publishers): {
   ts: string;
   page: string;
   kt: string;
@@ -85,7 +88,8 @@ export function clientCredits({ timetables, realtime }: Publishers): {
       `\n/** ${REALTIME_DOC} */\nexport const REALTIME_PUBLISHERS: ${ts(line(realtime))}`,
     page:
       `// ${HEAD}\n\n/** All of the timetables' publishers. */\nexport const TIMETABLES: ${ts(timetables)}` +
-      `\n/** ${REALTIME_DOC} */\nexport const REALTIME: ${ts(realtime)}`,
+      `\n/** ${REALTIME_DOC} */\nexport const REALTIME: ${ts(realtime)}` +
+      `\n/** ${POSITIONS_DOC} */\nexport const POSITIONS: ${ts(positions)}`,
     kt:
       `// ${HEAD}\npackage org.openwebmap.app.core.api\n\n${doc}\nval TIMETABLE_PUBLISHERS: ${kt(timetables)}` +
       `\n/** ${REALTIME_DOC} */\nval REALTIME_PUBLISHERS: ${kt(realtime)}`,

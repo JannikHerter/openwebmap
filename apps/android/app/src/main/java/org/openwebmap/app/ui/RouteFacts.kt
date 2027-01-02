@@ -137,11 +137,14 @@ private fun SegmentedBar(title: String, parts: List<BreakdownPart>, locale: Loca
  * map; on a hike (`hikeDifficulty`: its SAC limit) also the hardest path and the distance per grade.
  */
 @Composable
-fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, hikeDifficulty: Int? = null) {
+fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: String, enabled: Boolean, hikeDifficulty: Int? = null) {
     val line = IdentityKey(route.shape)
     // Reset the chart and its signal markers together when the requested trace changes.
     val data by key(line, IdentityKey(route.maneuvers), route.costing, hikeDifficulty, server) {
-        produceState<RoadBreakdown?>(null) { value = vm.roadBreakdown(route, server, hikeDifficulty) }
+        // A quick return to a tab can restore the same line after its request was cancelled.
+        produceState<RoadBreakdown?>(null, enabled) {
+            if (enabled && value == null) value = vm.roadBreakdown(route, server, hikeDifficulty)
+        }
     }
     val walking = route.costing == "pedestrian"
     // the lights as small traffic-light icons on the map (from zoom 13), while the route is shown
@@ -156,7 +159,7 @@ fun RoadBreakdownChart(vm: AppViewModel, route: Route, locale: Locale, server: S
     val d = data ?: return
     if (d.signals.isNotEmpty() && !walking) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("routeSignals"), verticalAlignment = Alignment.CenterVertically) {
-            OwmIcon(R.drawable.ic_traffic_light, null, size = 16.dp)
+            OwmIcon(R.drawable.ic_traffic, null, size = 16.dp)
             Text(
                 if (d.signals.size == 1) stringResource(R.string.trafficLightOne) else stringResource(R.string.trafficLights, d.signals.size.toString()),
                 Modifier.padding(start = 8.dp),

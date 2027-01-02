@@ -81,6 +81,8 @@ interface Cheap {
   hasHn: boolean;
   isPostcode: boolean;
   pre: string;
+  /** Has this tag (Photon's dumps have those that aren't names of its own after the address). */
+  has: (tag: string) => boolean;
 }
 
 interface PoolSpec {
@@ -160,6 +162,20 @@ export function otherNames(d: DumpPlace): { lang: string; text: string }[] {
     out.push({ lang, text });
   }
   return out;
+}
+
+/**
+ * A place's `short_name` or `official_name`, if people would type it and none of its other names
+ * has it as whole words ("KaDeWe" of "Kaufhaus des Westens", not "Takko" of "Takko Fashion").
+ */
+export function tagName(d: DumpPlace, tag: "short_name" | "official_name"): string | undefined {
+  const text = d.extra?.[tag] ?? d.name?.[tag];
+  if (!typeableName(text) || !typeableName(d.name?.name)) return undefined;
+  const words = (s: string) => ` ${normalizeName(s).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  const known = Object.entries(d.name ?? {}).some(
+    ([k, v]) => k !== tag && words(v).includes(words(text)),
+  );
+  return known ? undefined : text;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -252,6 +268,14 @@ function poolSpecs(country: Country): PoolSpec[] {
   });
   // last, so the samples of the pools above stay what they were for a seed
   specs.push({ name: "common", k: 8000, cheap: commonKind, eligible: typeable });
+  for (const tag of ["short_name", "official_name"] as const)
+    specs.push({
+      name: tag,
+      k: 200,
+      cheap: (c) => named(c) && c.has(tag),
+      weight: (c) => c.importance,
+      eligible: (d) => !!tagName(d, tag),
+    });
   return specs;
 }
 
@@ -313,13 +337,16 @@ export class TopK<T> {
   }
 }
 
+const KEPT_TAGS = new Set(["wikidata", "short_name", "official_name"]);
+
 /** Drops what the generator doesn't need (other-language address parts, most tags). */
 function compact(d: DumpPlace): DumpPlace {
   const address: Record<string, string | string[]> = {};
   for (const [k, v] of Object.entries(d.address ?? {}))
     if (!k.includes(":") || /:(de|nl|en|fr)$/.test(k)) address[k] = v;
   const out: DumpPlace = { ...d, address };
-  if (d.extra?.wikidata) out.extra = { wikidata: d.extra.wikidata };
+  const extra = Object.entries(d.extra ?? {}).filter(([k]) => KEPT_TAGS.has(k));
+  if (extra.length) out.extra = Object.fromEntries(extra);
   else delete out.extra;
   return out;
 }
@@ -345,6 +372,7 @@ async function pass1(file: string, countryIdx: number, seed: number) {
       hasHn: pre.includes('"housenumber":"'),
       isPostcode: osmKey === "place" && osmValue === "postcode",
       pre,
+      has: (tag) => line.buf.includes(`"${tag}":`),
     };
     if (!c.hasName && !c.hasHn) return;
     if (commonKind(c)) {
@@ -567,7 +595,12 @@ const TOTALS = {
   typo: 250,
   reverse: 250,
   common_near: 300,
+  short_name_items: 200,
+  official_name_items: 100,
 };
+
+/** Pools with a random sequence of their own, so that they change nothing in the others' queries. */
+const OWN_SEQUENCE = new Set(["common", "short_name", "official_name"]);
 
 type Pools = Record<Country, Record<string, DumpPlace[]>>;
 
@@ -588,7 +621,7 @@ class Generator {
     // but weighted pools are sorted by weight-biased keys)
     for (const c of COUNTRIES)
       for (const [name, list] of Object.entries(pools[c])) {
-        if (name === "common") continue; // shuffled by generateCommon (own random sequence)
+        if (OWN_SEQUENCE.has(name)) continue; // (generateCommon shuffles its own)
         for (let i = list.length - 1; i > 0; i--) {
           const j = Math.floor(this.rng() * (i + 1));
           [list[i], list[j]] = [list[j] as DumpPlace, list[i] as DumpPlace];
@@ -1089,6 +1122,29 @@ function generateCommon(g: Generator, counts: Map<number, number>, seed: number)
   }
 }
 
+/**
+ * abbreviation: a place's `short_name` ("KaDeWe", "TUM"), as it is written and in small letters,
+ * and its `official_name`, on a map near it; well-known places more often.
+ */
+function generateAbbreviations(g: Generator, seed: number): void {
+  g.rng = mulberry32(seed ^ 0xabb);
+  const n = (x: number) => Math.max(1, Math.round(x * SCALE));
+  const add = (c: Country, tag: "short_name" | "official_name", variants: string[]) => {
+    const d = g.take(c, tag);
+    const name = d && tagName(d, tag);
+    if (!d || !name) return;
+    const bias = g.nearBias(d);
+    for (const variant of variants) {
+      const q = variant === "small" ? name.toLowerCase() : name;
+      g.searchQuery("abbreviation", c, d, q, bias, { variant });
+    }
+  };
+  for (const [c, k] of g.quota(n(TOTALS.short_name_items)))
+    for (let i = 0; i < k; i++) add(c, "short_name", ["short", "small"]);
+  for (const [c, k] of g.quota(n(TOTALS.official_name_items)))
+    for (let i = 0; i < k; i++) add(c, "official_name", ["official"]);
+}
+
 let SCALE = 1;
 
 async function main() {
@@ -1130,6 +1186,7 @@ async function main() {
   const counts = new Map<number, number>();
   for (const r of p1) for (const [h, k] of r.nameCounts) counts.set(h, (counts.get(h) ?? 0) + k);
   generateCommon(g, counts, seed);
+  generateAbbreviations(g, seed);
 
   log(`pass 2 (ground truth of ${g.probes.length} point queries)`);
   const probes = g.probes.map((p) => p.probe);

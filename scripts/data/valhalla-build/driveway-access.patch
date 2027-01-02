@@ -1,0 +1,46 @@
+diff --git a/lua/graph.lua b/lua/graph.lua
+index 9222d23..febf6f7 100644
+--- a/lua/graph.lua
++++ b/lua/graph.lua
+@@ -1181,18 +1181,6 @@ function filter_tags_generic(kv)
+     end
+   end
+
+-  --service=driveway means all are routable
+-  if kv["service"] == "driveway" and kv["access"] == nil then
+-    kv["auto_forward"] = "true"
+-    kv["truck_forward"] = "true"
+-    kv["bus_forward"] = "true"
+-    kv["taxi_forward"] = "true"
+-    kv["pedestrian_forward"] = "true"
+-    kv["bike_forward"] = "true"
+-    kv["moped_forward"] = "true"
+-    kv["motorcycle_forward"] = "true"
+-  end
+-
+   --check the oneway-ness and traversability against the direction of the geom
+   if ((kv["oneway"] == "yes" and kv["oneway:bicycle"] == "no") or kv["bicycle:backward"] == "yes" or kv["bicycle:backward"] == "no") then
+     kv["bike_backward"] = "true"
+diff --git a/lua/test_driveway.lua b/lua/test_driveway.lua
+new file mode 100644
+index 0000000..49f71b6
+--- /dev/null
++++ b/lua/test_driveway.lua
+@@ -0,0 +1,17 @@
++dofile("lua/graph.lua")
++
++local function driveway(tags, car, bike, walk)
++  tags.highway, tags.service = "service", "driveway"
++  local filter, way = ways_proc(tags, 2)
++  assert(filter == 0)
++  for _, dir in ipairs({"forward", "backward"}) do
++    assert(way["auto_" .. dir] == tostring(car))
++    assert(way["bike_" .. dir] == tostring(bike))
++    assert(way["pedestrian_" .. dir] == tostring(walk))
++  end
++end
++
++driveway({motor_vehicle="no", foot="yes", bicycle="yes"}, false, true, true)
++driveway({vehicle="agricultural"}, false, false, true)
++driveway({vehicle="no", motorcar="yes"}, true, false, true)
++driveway({}, true, true, true)

@@ -1,0 +1,296 @@
+{
+  "cpo": [
+    {
+      "idro_id": "IE-ESB",
+      "legal_entity_name": "ESB Innovation ROI Limited",
+      "trading_name": "ESB ecars",
+      "locations": [
+        {
+          "id": "9f4f6a68-3a98-11f1-9e4a-42010aa400b8",
+          "country_code": "IE",
+          "party_id": "ESB",
+          "name": "ESB ecars Lakepoint Retail Park, Delvin Rd, Mullingar, Westmeath",
+          "address": "Lakepoint Retail Park, Delvin Rd",
+          "city": "Mullingar",
+          "postal_code": "",
+          "state": "",
+          "country": "IRL",
+          "coordinates": {
+            "latitude": "53.532100",
+            "longitude": "-7.310532"
+          },
+          "parking_type": "PARKING_LOT",
+          "operator": {
+            "name": "ESB ecars",
+            "website": "https://www.esb.ie/ecars",
+            "logo": null
+          },
+          "suboperator": null,
+          "owner": {
+            "name": "ESB ecars",
+            "website": "https://www.esb.ie/ecars",
+            "logo": null
+          },
+          "time_zone": "Europe/London",
+          "charging_when_closed": true,
+          "last_updated": "2026-12-24T23:33:00Z",
+          "evses": [
+            {
+              "uid": "5032",
+              "evse_id": "IE*ESB*E4125*1",
+              "connectors": [
+                {
+                  "id": "5032",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 920,
+                  "max_amperage": 391,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T11:35:32Z"
+            },
+            {
+              "uid": "5038",
+              "evse_id": "IE*ESB*E4128*1",
+              "connectors": [
+                {
+                  "id": "5038",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 920,
+                  "max_amperage": 391,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T15:20:27Z"
+            },
+            {
+              "uid": "5039",
+              "evse_id": "IE*ESB*E4128*2",
+              "connectors": [
+                {
+                  "id": "5039",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 400,
+                  "max_amperage": 900,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T19:53:58Z"
+            },
+            {
+              "uid": "5035",
+              "evse_id": "IE*ESB*E4126*2",
+              "connectors": [
+                {
+                  "id": "5035",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 400,
+                  "max_amperage": 900,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T20:37:24Z"
+            },
+            {
+              "uid": "5033",
+              "evse_id": "IE*ESB*E4125*2",
+              "connectors": [
+                {
+                  "id": "5033",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 400,
+                  "max_amperage": 900,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T14:54:10Z"
+            },
+            {
+              "uid": "5036",
+              "evse_id": "IE*ESB*E4127*1",
+              "connectors": [
+                {
+                  "id": "5036",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 920,
+                  "max_amperage": 391,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-23T20:04:15Z"
+            },
+            {
+              "uid": "5037",
+              "evse_id": "IE*ESB*E4127*2",
+              "connectors": [
+                {
+                  "id": "5037",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 400,
+                  "max_amperage": 900,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T23:33:00Z"
+            },
+            {
+              "uid": "5034",
+              "evse_id": "IE*ESB*E4126*1",
+              "connectors": [
+                {
+                  "id": "5034",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 920,
+                  "max_amperage": 391,
+                  "max_electric_power": 360000,
+                  "tariff_ids": ["c3375a8197e0abe31600fb9ca9b26277"],
+                  "terms_and_conditions": null,
+                  "last_updated": "2026-12-23T20:04:15Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-24T00:50:35Z"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "idro_id": "IE-WNI",
+      "legal_entity_name": "Weev Charging Limited",
+      "trading_name": "Weev",
+      "locations": [
+        {
+          "id": "615",
+          "country_code": "GB",
+          "party_id": "WNI",
+          "name": "O'Callaghan Strand",
+          "address": "Stonetown",
+          "city": "The Strand",
+          "postal_code": "V9427W1",
+          "state": null,
+          "country": "IRL",
+          "coordinates": {
+            "latitude": "52.6650566",
+            "longitude": "-8.6321743"
+          },
+          "parking_type": "ON_STREET",
+          "operator": {
+            "name": "Weev",
+            "website": null,
+            "logo": null
+          },
+          "suboperator": {
+            "name": "Weev",
+            "website": null,
+            "logo": null
+          },
+          "owner": {
+            "name": "Limerick Council Public Sites",
+            "website": null,
+            "logo": null
+          },
+          "time_zone": "Europe/London",
+          "charging_when_closed": true,
+          "last_updated": "2026-12-23T16:33:45Z",
+          "evses": [
+            {
+              "uid": "1425",
+              "evse_id": "IE*WNI*E1013*2",
+              "connectors": [
+                {
+                  "id": "1425",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 415,
+                  "max_amperage": 241,
+                  "max_electric_power": 100000,
+                  "tariff_ids": ["b10e183c07369865d4468096c5f81644"],
+                  "terms_and_conditions": "https://weev.ie/terms-and-conditions",
+                  "last_updated": "2026-12-22T20:59:59Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-23T16:33:45Z"
+            },
+            {
+              "uid": "1424",
+              "evse_id": "IE*WNI*E1013*1",
+              "connectors": [
+                {
+                  "id": "1424",
+                  "standard": "IEC_62196_T2_COMBO",
+                  "format": "CABLE",
+                  "power_type": "DC",
+                  "max_voltage": 415,
+                  "max_amperage": 241,
+                  "max_electric_power": 100000,
+                  "tariff_ids": ["b10e183c07369865d4468096c5f81644"],
+                  "terms_and_conditions": "https://weev.ie/terms-and-conditions",
+                  "last_updated": "2026-12-17T21:06:13Z"
+                }
+              ],
+              "coordinates": null,
+              "parking_restrictions": [],
+              "last_updated": "2026-12-17T21:06:13Z"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

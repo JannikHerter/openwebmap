@@ -82,17 +82,27 @@ pub fn cells_of(
 pub fn build(store: &mut Store) -> io::Result<()> {
     let mut by_cell = Index::new();
     let mut by_relation: BTreeMap<u64, Index> = BTreeMap::new();
-    let mut way_cells: BTreeMap<u64, Index> = BTreeMap::new();
-    let blocks: Vec<u64> =
-        store.kv.keys().iter().filter(|k| k.0 == Section::Relations).map(|k| k.1).collect();
+    let blocks = store.kv.numbers(Section::Relations, 0, u64::MAX);
+    // the ways of these relations, a small part of all, with their cells
+    let mut ways: Vec<(i64, Option<Cell>)> = Vec::new();
+    for block in &blocks {
+        for relation in store.relations(*block)?.values().filter(|r| is_area(r) || is_parent(r)) {
+            let members = relation.members.iter().filter(|m| m.object.kind == Kind::Way);
+            ways.extend(members.map(|m| (m.object.id, None)));
+        }
+    }
+    ways.sort_unstable();
+    ways.dedup();
+    for same_block in ways.chunk_by_mut(|a, b| a.0 / INDEX_IDS == b.0 / INDEX_IDS) {
+        let index = store.index(Section::WayCells, (same_block[0].0 / INDEX_IDS) as u64)?;
+        for (way, cell) in same_block {
+            *cell = index.get(way).and_then(|c| c.first()).map(|c| Cell(*c));
+        }
+    }
     for block in blocks {
         for relation in store.relations(block)?.values() {
             let cells = cells_of(relation, |way| {
-                let block = (way / INDEX_IDS) as u64;
-                if let std::collections::btree_map::Entry::Vacant(e) = way_cells.entry(block) {
-                    e.insert(store.index(Section::WayCells, block)?);
-                }
-                Ok(way_cells[&block].get(&way).and_then(|c| c.first()).map(|c| Cell(*c)))
+                Ok(ways.binary_search_by_key(&way, |w| w.0).ok().and_then(|at| ways[at].1))
             })?;
             for (cell, entry) in &cells {
                 by_cell.entry(cell.0 as i64).or_default().push(*entry);

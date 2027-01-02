@@ -8,15 +8,16 @@ import type {
 import { HOUR } from "../lib/format.ts";
 import { distanceM } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
-import { locale } from "../lib/i18n.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import type { Place } from "../search/photon.ts";
 
 /** The fuels a driver picks between, in the order the chips show them. */
-export const FUEL_KINDS: FuelKind[] = ["e10", "e5", "diesel", "super98", "lpg", "e85"];
+export const FUEL_KINDS: FuelKind[] = ["e10", "e5", "petrol", "diesel", "super98", "lpg", "e85"];
 
 /** Names on the pumps in Germany and the Benelux; the open feeds bring their countries' own. */
 export const FUEL_LABELS: Record<FuelKind, string> = {
+  petrol: "95",
   e10: "Super E10",
   e5: "Super E5",
   super98: "Super Plus 98",
@@ -32,14 +33,20 @@ export function isFuelStation(place: Place): boolean {
   return place.category === "amenity=fuel" || isFeedStation(place.id);
 }
 
-const priceFmt = new Intl.NumberFormat(locale, {
-  minimumFractionDigits: 3,
-  maximumFractionDigits: 3,
-});
+const decimals = (digits: number) =>
+  new Intl.NumberFormat(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+const euros = decimals(3);
+const local = decimals(2);
+const pence = decimals(1);
 
-/** 1.789 → "1.789 €" / "1,789 €" (pump prices have three decimals). */
-export function formatFuelPrice(price: number): string {
-  return `${priceFmt.format(price)} €`;
+/** Prices travel in major currency units. UK pumps display pence per litre. */
+export function formatFuelPrice(price: number, currency: FuelStation["currency"] = "EUR"): string {
+  if (currency === "GBP") return `${pence.format(price * 100)}p`;
+  if (currency === "EUR") return `${euros.format(price)} €`;
+  return `${local.format(price)} ${currency}`;
 }
 
 /** "Gazole", "Benzina (servito)": a fuel as the pumps of a station's country name it. */
@@ -57,11 +64,33 @@ const clockFmt = new Intl.DateTimeFormat(locale, {
 });
 
 /** When the station reported a price, on its own clock: "Dec 18, 10:08 AM". */
-export function reportedAt(station: FuelStation, kind: FuelKind): string {
+export function reportedAt(station: FuelStation, kind: FuelKind, source?: FuelSource): string {
   // "2026-12-18T10:08+01:00": the clock is there to read, whatever zone the reader is in
   const time = Date.parse(`${(station.times?.[kind] ?? station.updated ?? "").slice(0, 16)}Z`);
-  return Number.isNaN(time) ? "" : clockFmt.format(time);
+  if (Number.isNaN(time)) return "";
+  const date = clockFmt.format(time);
+  return source?.snapshot ? t("fuelSnapshot", { date }) : date;
 }
+
+const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" });
+
+/** "2026-12-05" → "5 Dec" / "5. Dez." */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return dayFmt.format(new Date(y ?? 2000, (m ?? 1) - 1, d ?? 1));
+}
+
+/** Who publishes the maximum prices, named as their licences ask. */
+export const MAX_SOURCES: Record<FuelMaxPrices["source"], { name: string; url: string }> = {
+  statbel: {
+    name: "FPS Economy / Statbel (CC BY 4.0)",
+    url: "https://economie.fgov.be/en/themes/energy/energy-prices/maximum-prices-petroleum/official-rate-petroleum",
+  },
+  statec: {
+    name: "STATEC (CC0)",
+    url: "https://lustat.statec.lu/vis?df[ds]=ds-release&df[id]=DSD_PRIX_ESSENCE@DF_E5301&df[ag]=LU1",
+  },
+};
 
 /** The stations with prices and the maximum prices in a box. Throws when the request fails. */
 export async function fetchFuel(
@@ -84,7 +113,7 @@ export async function fetchFuel(
     };
   }
   const bbox = [w, s, e, n].map((v) => v.toFixed(5)).join(",");
-  const request = fetch(`/api/places/v1/fuel?bbox=${bbox}&credits=1`, {
+  const request = fetch(`/api/places/v1/fuel?bbox=${bbox}&credits=1&currencies=1`, {
     signal: withTimeout(signal),
   }).then(async (res) => {
     // a failed refresh throws like a dropped connection: the card keeps what it showed
@@ -105,13 +134,22 @@ const recent: Array<{
   res: Promise<FuelResponse>;
 }> = [];
 
-const simple = (s: string | undefined) => (s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+const simple = (s: string | undefined) =>
+  (s ?? "")
+    .normalize("NFD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "");
+
+// Older feeds often use a former name (e.g. CEPSA for Moeve in Spain).
+const checkBrands = new Set(["gb", "is", "ro", "cy"]);
 
 /** OSM's "Aral" or brand=Aral and MTS-K's "ARAL". */
-function sameBrand(place: Place, station: FuelStation): boolean {
+function sameBrand(place: Place, station: FuelStation, strict: boolean): boolean {
   const brand = simple(station.brand);
   if (brand.length < 2) return false;
-  return [place.tags?.brand, place.name].some((n) => {
+  const names =
+    strict && place.tags?.brand ? place.tags.brand.split(";") : [place.tags?.brand, place.name];
+  return names.some((n) => {
     const s = simple(n);
     return s.length >= 2 && (s === brand || s.startsWith(brand) || brand.startsWith(s));
   });
@@ -124,7 +162,7 @@ function sameBrand(place: Place, station: FuelStation): boolean {
  * brand (France) gets 100 m: docs/data-sources/fuel.md#matching.
  */
 export function assignStations(
-  places: Array<Pick<Place, "id" | "name" | "lngLat" | "tags">>,
+  places: Array<Pick<Place, "id" | "name" | "lngLat" | "tags" | "country">>,
   stations: FuelStation[],
   nearM = 60,
   brandM = 150,
@@ -132,8 +170,13 @@ export function assignStations(
   const pairs: Array<{ place: string; station: FuelStation; score: number }> = [];
   for (const place of places)
     for (const station of stations) {
+      if (place.country && place.country !== (station.country ?? "de")) continue;
       const d = distanceM(place.lngLat, station.lngLat);
-      const brand = sameBrand(place as Place, station);
+      if (d > Math.max(brandM, nearM, 100)) continue;
+      const strict = checkBrands.has(station.country ?? "");
+      const brand = sameBrand(place as Place, station, strict);
+      // A neighbouring forecourt can be closer than the one the price belongs to.
+      if (strict && !brand && place.tags?.brand && station.brand) continue;
       if (d > (brand ? brandM : station.name ? nearM : 100)) continue;
       pairs.push({ place: place.id, station, score: d - (brand ? 1000 : 0) });
     }
@@ -172,6 +215,21 @@ export function maxPricesAt(
   return max.find((m) => m.country === place.country);
 }
 
+/** Only real station quotes for one fuel in one currency can be compared. */
+export function canSortByPrice(
+  list: { id: string }[],
+  prices: Map<string, FuelStation>,
+  kind: FuelKind,
+): boolean {
+  const currencies = new Set(
+    list.flatMap((p) => {
+      const station = prices.get(p.id);
+      return station?.prices[kind] === undefined ? [] : [station.currency ?? "EUR"];
+    }),
+  );
+  return currencies.size === 1;
+}
+
 /**
  * The list sorted by the chosen fuel's price, cheapest first; stations without that price
  * keep their order (by distance) after the others.
@@ -181,6 +239,7 @@ export function sortByPrice<T extends { id: string }>(
   prices: Map<string, FuelStation>,
   kind: FuelKind,
 ): T[] {
+  if (!canSortByPrice(list, prices, kind)) return list;
   const price = (p: T) => prices.get(p.id)?.prices[kind];
   return list
     .map((p, i) => ({ p, i, v: price(p) }))

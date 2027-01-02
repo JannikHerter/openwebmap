@@ -477,7 +477,12 @@
       "lon": 7.051575,
       "lat": 51.503723
     },
-    "also": [{ "osm_type": "W", "osm_id": 35100527 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 35100527
+      }
+    ]
   },
   {
     "q": "Völkerschlachtdenkmal",
@@ -837,7 +842,12 @@
       "lon": 4.486259,
       "lat": 51.919771
     },
-    "also": [{ "osm_type": "W", "osm_id": 437982193 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 437982193
+      }
+    ]
   },
   {
     "q": "Binnenhof",
@@ -952,7 +962,12 @@
       "lon": 4.469229,
       "lat": 51.925057
     },
-    "also": [{ "osm_type": "N", "osm_id": 5193927668 }]
+    "also": [
+      {
+        "osm_type": "N",
+        "osm_id": 5193927668
+      }
+    ]
   },
   {
     "q": "Vondelpark",
@@ -1024,7 +1039,12 @@
       "lon": 4.352515,
       "lat": 50.846714
     },
-    "also": [{ "osm_type": "W", "osm_id": 991425177 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 991425177
+      }
+    ]
   },
   {
     "q": "Mini-Europe",
@@ -1082,7 +1102,12 @@
       "lon": 4.480965,
       "lat": 50.9009
     },
-    "also": [{ "osm_type": "W", "osm_id": 234282757 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 234282757
+      }
+    ]
   },
   {
     "q": "Antwerpen-Centraal",
@@ -1098,7 +1123,12 @@
       "lon": 4.421051,
       "lat": 51.216021
     },
-    "also": [{ "osm_type": "W", "osm_id": 24029676 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 24029676
+      }
+    ]
   },
   {
     "q": "Onze-Lieve-Vrouwekathedraal",
@@ -1218,7 +1248,12 @@
       "lon": 6.134249,
       "lat": 49.599968
     },
-    "also": [{ "osm_type": "W", "osm_id": 209293282 }]
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 209293282
+      }
+    ]
   },
   {
     "q": "Casemates du Bock",
@@ -1291,6 +1326,129 @@
       "name": "Philharmonie Luxembourg",
       "lon": 6.142449,
       "lat": 49.618424
+    }
+  },
+  {
+    "q": "Kaufhaus des Westens",
+    "short": "KaDeWe",
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 60541581,
+      "osm_key": "shop",
+      "osm_value": "department_store",
+      "name": "Kaufhaus des Westens",
+      "lon": 13.341004,
+      "lat": 52.501575
+    }
+  },
+  {
+    "q": "Technische Universität München",
+    "en": "Technical University Munich",
+    "short": "TUM",
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 144291476,
+      "osm_key": "amenity",
+      "osm_value": "university",
+      "name": "Technische Universität München",
+      "lon": 11.567446,
+      "lat": 48.149072
+    },
+    "also": [
+      {
+        "osm_type": "W",
+        "osm_id": 296754880
+      }
+    ]
+  },
+  {
+    "q": "Heinrich-Heine-Universität Düsseldorf",
+    "short": "HHU",
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 1464094,
+      "osm_key": "amenity",
+      "osm_value": "university",
+      "name": "Heinrich-Heine-Universität Düsseldorf",
+      "lon": 6.793517,
+      "lat": 51.190773
+    }
+  },
+  {
+    "q": "Karlsruher Institut für Technologie",
+    "en": "Karlsruhe Institute of Technology",
+    "short": "KIT",
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 3350207,
+      "osm_key": "amenity",
+      "osm_value": "university",
+      "name": "Karlsruher Institut für Technologie",
+      "lon": 8.43312,
+      "lat": 49.101853
+    }
+  },
+  {
+    "q": "Bayerische Staatsbibliothek",
+    "en": "Bavarian State Library",
+    "short": "BSB",
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 52412,
+      "osm_key": "amenity",
+      "osm_value": "library",
+      "name": "Bayerische Staatsbibliothek",
+      "lon": 11.580613,
+      "lat": 48.147396
+    }
+  },
+  {
+    "q": "Universitätsklinikum Hamburg-Eppendorf",
+    "short": "UKE",
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 8743422,
+      "osm_key": "amenity",
+      "osm_value": "hospital",
+      "name": "Universitätsklinikum Hamburg-Eppendorf",
+      "lon": 9.975375,
+      "lat": 53.590905
+    }
+  },
+  {
+    "q": "Haus der Kulturen der Welt",
+    "en": "House of the Cultures of the World",
+    "short": "HKW",
+    "country": "de",
+    "place": {
+      "osm_type": "W",
+      "osm_id": 1065864180,
+      "osm_key": "amenity",
+      "osm_value": "arts_centre",
+      "name": "Haus der Kulturen der Welt",
+      "lon": 13.364836,
+      "lat": 52.518788
+    }
+  },
+  {
+    "q": "Nordrhein-Westfalen",
+    "en": "North Rhine-Westphalia",
+    "short": "NRW",
+    "country": "de",
+    "place": {
+      "osm_type": "R",
+      "osm_id": 62761,
+      "osm_key": "place",
+      "osm_value": "state",
+      "name": "Nordrhein-Westfalen",
+      "lon": 7.554375,
+      "lat": 51.478921
     }
   }
 ]

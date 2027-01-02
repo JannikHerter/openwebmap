@@ -2,5 +2,10 @@
   "gtfs.openov.nl": {
     "rt_gap_s": 30,
     "why": "answers faster requests with 429 (docs/data-sources/transit.md#realtime)"
+  },
+  "api-management-discovery-production.azure-api.net": {
+    "downloads": 1,
+    "retries": 1,
+    "why": "Belgium's portal: 100 requests a day and 10 a minute without an account, failed ones and our trials included (docs/data-sources/transit.md#belgium-be)"
   }
 }

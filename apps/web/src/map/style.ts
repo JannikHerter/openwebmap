@@ -6,9 +6,13 @@ import type {
   SourceSpecification,
   StyleSpecification,
 } from "maplibre-gl";
-import { desktopCameraBounds, regionBounds } from "../config.ts";
+import { regionBoxes } from "../../../../packages/shared/src/served-region.ts";
+import { desktopCameraBounds } from "../config.ts";
+import { savesData, slowConnection } from "../lib/http.ts";
 import { language, t } from "../lib/i18n.ts";
-import { basemapLayers } from "./basemap/layers.ts";
+import { legalPage } from "../lib/legal.ts";
+import { servedRegion } from "../lib/servedRegion.ts";
+import { basemapLayers, TRACKS } from "./basemap/layers.ts";
 import { DARK, WARM_LIGHT } from "./basemap/palette.ts";
 import { POI_LAYERS } from "./basemap/pois.ts";
 import { NEUTRAL, shieldLayers, shieldTileLayerId, shieldTileLayers } from "./basemap/shields.ts";
@@ -32,6 +36,10 @@ const WORLD_MAX_ZOOM = 6;
 /** Aerial imagery through the places service (ADR 0005). */
 export const IMAGERY_SOURCE = "owm-imagery";
 export const IMAGERY_LAYER = "owm-imagery";
+/** Coarse local colours for yards, fields and roofs under the tilted map. */
+export const GROUND_LAYER = "owm-ground";
+export const GROUND_FROM = 16.5;
+export const GROUND_MIN_ZOOM = 15;
 /** Terrain (Mapterhorn, terrarium-encoded): hillshade + 3D terrain. */
 export const DEM_SOURCE = "owm-dem";
 /** Same tiles for the 3D terrain (MapLibre renders better with separate sources). */
@@ -41,6 +49,10 @@ export const CONTOUR_SOURCE = "owm-contours";
 
 /** 3D buildings; shown only while the map is tilted (see MapView). */
 export const BUILDINGS_3D_LAYER = "owm-buildings-3d";
+/** At z14 whole neighbourhoods are merged into one multipolygon per height.
+ * Keep those on the ground until the tiles distinguish individual buildings. */
+export const SKYLINE_METRES = 24;
+export const CANOPY_LAYER = "owm-canopy";
 
 /** Layers of the base style are drawn over these: imagery and hillshade go right above. */
 const LAST_GROUND_LAYER = "landuse_pier";
@@ -73,8 +85,8 @@ export interface StyleOptions {
   base: BaseLayer;
   /** Hillshade (and 3D terrain while tilted). */
   terrain: boolean;
-  /** Terrain elevation while the map is tilted. */
-  terrain3d: boolean;
+  /** Show buildings in 3D and raise the terrain if selected. */
+  tilted: boolean;
   /** Clear the sightline to the next turn while driving. */
   driving3d?: boolean;
   /** Tile URL of the contour lines (maplibre-contour protocol); undefined = no contours. */
@@ -124,16 +136,26 @@ function withWorld(list: LayerSpecification[]): LayerSpecification[] {
   return out;
 }
 
-const ROUTE_KINDS = {
+/** The colours of the waymarked routes, on the light and the dark map. */
+export const ROUTE_KINDS = {
   hiking: { routes: ["hiking", "foot"], color: "#c2410c", dark: "#fb923c" },
   cycling: { routes: ["bicycle", "mtb"], color: "#7c3aed", dark: "#c4b5fd" },
 } as const;
 
 /** Line width by network: international/national thick, local thin. */
+export const NETWORK_WIDTHS = { long: 2.4, regional: 1.8, local: 1.2 };
 const NETWORK_WIDTH = (scale: number): ExpressionSpecification => [
   "*",
   scale,
-  ["match", ["get", "network"], ["iwn", "icn", "nwn", "ncn"], 2.4, ["rwn", "rcn"], 1.8, 1.2],
+  [
+    "match",
+    ["get", "network"],
+    ["iwn", "icn", "nwn", "ncn"],
+    NETWORK_WIDTHS.long,
+    ["rwn", "rcn"],
+    NETWORK_WIDTHS.regional,
+    NETWORK_WIDTHS.local,
+  ],
 ];
 
 function routeLayers(kind: keyof typeof ROUTE_KINDS, dark: boolean): LayerSpecification[] {
@@ -298,74 +320,256 @@ function indoorLayers(dark: boolean): LayerSpecification[] {
 }
 
 /**
- * Mapterhorn merges ~20 elevation sources in our region; the full list with licences is in
- * docs/data-sources/terrain.md (linked), the publishers are named here.
+ * Mapterhorn merges the elevation models of about 70 publishers. The legal page names each with its
+ * licence and has the notice Copernicus asks for (scripts/data/terrain-credits.ts).
  */
 export const terrainAttribution = (): string =>
-  `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a> ` +
-  "(AHN, Digitaal Vlaanderen, SPW, ACT, " +
-  '<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/terrain.md" target="_blank" rel="noopener">GeoBasis-DE / Länder</a>, ' +
-  "Copernicus GLO-30 © DLR, Airbus)";
+  `${t("attrRelief")} <a href="https://mapterhorn.com/attribution" target="_blank" rel="noopener">Mapterhorn</a>, ` +
+  `Copernicus © DLR, Airbus (<a href="${legalPage("legal-notice")}#terrain" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+
+/** Names every publisher of the aerial photos with the licence (the legal notice doesn't). */
+export const IMAGERY_SOURCES =
+  "https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md";
 
 // the Copernicus source note ends attrImagery and wants the year
 const imageryAttribution = (): string =>
-  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="https://github.com/JannikHerter/openwebmap/blob/main/docs/data-sources/imagery.md" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
+  `${t("attrImagery")} (${new Date().getFullYear()}) (<a href="${IMAGERY_SOURCES}" target="_blank" rel="noopener">${t("attrSources")}</a>)`;
 
-function buildings3d(dark: boolean, satellite: boolean, driving: boolean): LayerSpecification {
+/** The service expects the zoom of a map with 256 px photos. For 3D
+ * colours use the widest tile we draw to include every possible publisher. */
+export function imageryPublishers(map: MapLibreMap, ground: boolean, tilted: boolean) {
+  const b = map.getBounds();
+  // Round outwards. A very close view mustn't collapse onto a line outside
+  // the coverage of the publisher whose photos are on screen.
+  const bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((v, i) =>
+    ((i < 2 ? Math.floor : Math.ceil)(v * 100) / 100).toFixed(2),
+  );
+  const zoom = ground ? GROUND_MIN_ZOOM - 1 : Math.floor(map.getZoom());
+  return `/api/places/v1/imagery/sources?bbox=${bbox.join(",")}&zoom=${zoom}${ground ? "&ground=1" : tilted ? "&tilted=1" : ""}`;
+}
+
+// Sun from just north of west. buildingLayer shifts its ground shadows the opposite way.
+const SUN_AZIMUTH = 285;
+
+function buildings3d(
+  { dark, base, driving3d, tilted }: StyleOptions,
+  detailed: boolean,
+): LayerSpecification {
+  const satellite = base === "satellite";
+  // owmHeight is the worker's local estimate. A mapped height always wins.
+  const height: ExpressionSpecification = detailed
+    ? ["coalesce", ["get", "height"], ["get", "owmHeight"], ["feature-state", "borderHeight"], 8]
+    : ["coalesce", ["get", "height"], 8];
   return {
     id: BUILDINGS_3D_LAYER,
     type: "fill-extrusion",
     source: BASEMAP_SOURCE,
     "source-layer": "buildings",
     minzoom: 14,
-    filter: ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
-    layout: { visibility: "none" },
+    filter: detailed
+      ? [
+          "any",
+          ["==", ["get", "kind"], "building_part"],
+          [
+            "all",
+            ["==", ["get", "kind"], "building"],
+            [
+              "any",
+              [">=", ["zoom"], 15],
+              [">=", ["coalesce", ["get", "height"], 0], SKYLINE_METRES],
+            ],
+          ],
+        ]
+      : ["in", ["get", "kind"], ["literal", ["building", "building_part"]]],
+    layout: { visibility: tilted ? "visible" : "none" },
     paint: {
       // over aerial photos light and translucent, so the roofs' surroundings stay visible
-      "fill-extrusion-color": satellite
-        ? "#e4e0d8"
-        : [
-            "interpolate",
-            ["linear"],
-            ["coalesce", ["get", "height"], 8],
-            5,
-            dark ? "#293747" : "#f4ede2",
-            18,
-            dark ? "#405570" : "#dbe4ed",
-            55,
-            dark ? "#587696" : "#acc9df",
-          ],
-      // OSM height / building:levels via Protomaps; unknown buildings get a plausible 8 m
+      // Full 3D chooses materials in the vertex shader. One day/night
+      // colour avoids evaluating and uploading another attribute per vertex.
+      "fill-extrusion-color": detailed
+        ? dark
+          ? "#405570"
+          : "#dbe4ed"
+        : satellite
+          ? "#e4e0d8"
+          : [
+              "interpolate",
+              ["linear"],
+              height,
+              5,
+              dark ? "#293747" : "#f4ede2",
+              18,
+              dark ? "#405570" : "#dbe4ed",
+              55,
+              dark ? "#587696" : "#acc9df",
+            ],
       // outlines that have building:parts are drawn flat (see buildings3d.ts)
       "fill-extrusion-height": [
         "case",
         ["boolean", ["feature-state", "hasParts"], false],
         0,
-        ["coalesce", ["get", "height"], 8],
+        height,
       ],
       "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
-      "fill-extrusion-opacity": driving ? 0.7 : satellite ? 0.75 : 0.9,
+      // At exactly 1 MapLibre can write depth and colour in a single pass. Keep the
+      // translucent style for aerial photos and the fallback if the models didn't load.
+      "fill-extrusion-opacity": detailed ? 1 : driving3d ? 0.7 : satellite ? 0.75 : 0.9,
+      // Replace the usual floor-to-roof gradient with a fade around the vehicle.
+      ...(detailed && driving3d && { "fill-extrusion-vertical-gradient": false }),
+      ...(tilted && { "fill-extrusion-opacity-transition": { duration: 0 } }),
     },
   };
 }
 
-function hillshade(dark: boolean, satellite: boolean): LayerSpecification {
+/** Rails are pairs of steel strips on one continuous bed. Keep tunnels on the
+ * schematic line layer and never give abandoned or proposed ways a track. */
+function transport(dark: boolean, terrain: boolean): LayerSpecification {
+  return {
+    id: "owm-transport-3d",
+    type: "fill-extrusion",
+    source: BASEMAP_SOURCE,
+    "source-layer": "roads",
+    minzoom: 16,
+    filter: [
+      "all",
+      ["==", ["geometry-type"], "LineString"],
+      ["!", ["has", "is_tunnel"]],
+      [
+        "any",
+        terrain ? ["all", TRACKS, ["!=", ["get", "kind_detail"], "tram"]] : TRACKS,
+        ["==", ["get", "kind_detail"], "pier"],
+        [
+          "all",
+          ["has", "is_bridge"],
+          // On terrain we keep the guardrails from z17. Tying the filter
+          // to this state also rebuilds the track mesh on a terrain change.
+          ["any", [">=", ["zoom"], 17], ["!", ["boolean", ["global-state", "owmTerrain"], false]]],
+          ["in", ["get", "kind"], ["literal", ["path", "minor_road", "major_road", "highway"]]],
+        ],
+      ],
+    ],
+    paint: { "fill-extrusion-color": dark ? "#33475a" : "#827e78", "fill-extrusion-height": 1 },
+  };
+}
+
+function landscape({ dark, driving3d }: StyleOptions, garden: boolean): LayerSpecification {
+  const areas: FilterSpecification = [
+    "any",
+    ["in", ["get", "kind"], ["literal", ["wood", "forest", "scrub"]]],
+    [
+      "all",
+      [">=", ["zoom"], 16],
+      ["in", ["get", "kind"], ["literal", ["platform", "pitch", "pier"]]],
+    ],
+  ];
+  return {
+    id: CANOPY_LAYER,
+    type: "fill-extrusion",
+    source: BASEMAP_SOURCE,
+    "source-layer": "landuse",
+    minzoom: 15,
+    // Exclude residential polygons before MapLibre decodes their geometry.
+    filter: garden
+      ? [
+          "any",
+          areas,
+          [
+            "all",
+            [">=", ["zoom"], 17],
+            [
+              "in",
+              ["get", "kind"],
+              [
+                "literal",
+                ["residential", "park", "garden", "allotments", "cemetery", "village_green"],
+              ],
+            ],
+          ],
+        ]
+      : areas,
+    paint: {
+      "fill-extrusion-color": dark ? "#2a5143" : "#689b55",
+      "fill-extrusion-height": 8,
+      ...(driving3d && { "fill-extrusion-vertical-gradient": false }),
+    },
+  };
+}
+
+/** The native export uses the same sources, zoom gates, exclusions and depth
+ * order. Its existing terrain viewer also reads these layers from the APK. */
+export function modelLayers(options: StyleOptions, garden: boolean): LayerSpecification[] {
+  return [
+    landscape(options, garden),
+    buildings3d(options, true),
+    transport(options.dark, options.terrain),
+  ];
+}
+
+/** Tint the land below the water, roads and labels with the same elevations the hillshade uses. */
+function relief(dark: boolean): LayerSpecification {
+  return {
+    id: "owm-relief",
+    type: "color-relief",
+    source: DEM_SOURCE,
+    paint: {
+      "color-relief-color": [
+        "interpolate",
+        ["linear"],
+        ["elevation"],
+        150,
+        "rgba(151,192,109,0)",
+        700,
+        "rgba(113,169,94,.19)",
+        1400,
+        "rgba(93,143,96,.38)",
+        1900,
+        "rgba(193,175,144,.42)",
+        2400,
+        "rgba(161,167,174,.56)",
+        3000,
+        "rgba(231,239,250,.8)",
+      ],
+      "color-relief-opacity": dark ? 0.21 : 1,
+    },
+  };
+}
+
+function hillshade(dark: boolean, satellite: boolean, detailed3d: boolean): LayerSpecification {
   return {
     id: HILLSHADE_LAYER,
     type: "hillshade",
     source: DEM_SOURCE,
-    paint: {
-      "hillshade-method": "multidirectional",
-      "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.45 : 0.5,
-      "hillshade-shadow-color": dark || satellite ? "rgba(0, 0, 0, 0.55)" : "rgba(64, 52, 32, 0.5)",
-      "hillshade-highlight-color": dark ? "rgba(255, 255, 255, 0.07)" : "rgba(255, 255, 255, 0.35)",
-      "hillshade-accent-color": dark ? "rgba(0, 0, 0, 0.35)" : "rgba(64, 52, 32, 0.3)",
-    },
+    // Basic shading at 30° leaves level ground untinted. At night the standard method
+    // brings out the ridges without losing the detail on the shaded side.
+    paint: detailed3d
+      ? {
+          "hillshade-method": dark ? "standard" : "basic",
+          "hillshade-illumination-anchor": "map",
+          "hillshade-illumination-direction": SUN_AZIMUTH,
+          "hillshade-illumination-altitude": 30,
+          "hillshade-exaggeration": dark ? 0.55 : 0.23,
+          "hillshade-shadow-color": dark ? "rgba(16,21,34,.45)" : "rgba(39,70,111,.58)",
+          "hillshade-highlight-color": dark ? "rgba(149,200,255,.52)" : "rgba(255,244,218,.72)",
+          "hillshade-accent-color": "rgba(16,28,47,.3)",
+        }
+      : {
+          "hillshade-method": "multidirectional",
+          "hillshade-exaggeration": satellite ? 0.35 : dark ? 0.45 : 0.5,
+          "hillshade-shadow-color":
+            dark || satellite ? "rgba(0, 0, 0, 0.55)" : "rgba(64, 52, 32, 0.5)",
+          "hillshade-highlight-color": dark
+            ? "rgba(255, 255, 255, 0.07)"
+            : "rgba(255, 255, 255, 0.35)",
+          "hillshade-accent-color": dark ? "rgba(0, 0, 0, 0.35)" : "rgba(64, 52, 32, 0.3)",
+        },
   };
 }
 
+export const contourColor = (dark: boolean, satellite: boolean): string =>
+  satellite ? "rgba(255,255,255,0.55)" : dark ? "#8a7a62" : "#a0835a";
+
 function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] {
-  const color = satellite ? "rgba(255,255,255,0.55)" : dark ? "#8a7a62" : "#a0835a";
+  const color = contourColor(dark, satellite);
   return [
     {
       id: "owm-contour-lines",
@@ -409,6 +613,63 @@ function contourLayers(dark: boolean, satellite: boolean): LayerSpecification[] 
  * Up to about 10.5 the tiles are a Sentinel-2 mosaic, from there aerial photos.
  */
 export const IMAGERY_FROM = 5;
+
+export function imagerySource(
+  origin: string,
+  satellite: boolean,
+  imageryYear?: number,
+): SourceSpecification {
+  return {
+    type: "raster",
+    // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
+    // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
+    // v3: at state borders the neighbours' photos stacked in, where the tiles were white;
+    // v4: Portugal's photos of 2025 instead of 2018, the Faroes; v5: Italy; v7 and history v4: partial surveys and WorldCover;
+    // v8 and history v5: Saarland and a wider Sentinel-2 overview,
+    // v11 and history v6: WorldCover in Armenia and Georgia)
+    tiles: [
+      satellite && imageryYear
+        ? `${origin}/api/places/v1/imagery/history/${imageryYear}/{z}/{x}/{y}?v=6`
+        : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=11${!satellite ? "&ground=1" : ""}`,
+    ],
+    // Match the vector tile size and level of detail. Raster zoom rounds
+    // up at 16.5, so z17 photos are ready for the first z17 meshes.
+    // Coarser tiles can still tint distant ground towards the horizon.
+    tileSize: satellite ? 256 : 512,
+    minzoom: satellite ? IMAGERY_FROM + 1 : GROUND_MIN_ZOOM,
+    maxzoom: satellite ? 19 : 17,
+    // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
+    bounds: desktopCameraBounds().flat() as [number, number, number, number],
+    attribution: imageryAttribution(),
+  };
+}
+
+/** Optional local colour beneath the tilted map on the web and on Android. */
+export function groundLayer(dark: boolean): Extract<LayerSpecification, { type: "raster" }> {
+  return {
+    id: GROUND_LAYER,
+    type: "raster",
+    source: IMAGERY_SOURCE,
+    minzoom: GROUND_FROM,
+    paint: {
+      "raster-opacity": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        GROUND_FROM,
+        0,
+        16.95,
+        dark ? 0.26 : 0.46,
+        19,
+        dark ? 0.16 : 0.3,
+      ],
+      "raster-brightness-min": dark ? 0.025 : 0.084,
+      "raster-brightness-max": dark ? 0.4 : 0.98,
+      "raster-saturation": 0.2,
+      "raster-fade-duration": 0,
+    },
+  };
+}
 
 function imageryLayer(): LayerSpecification {
   return { id: IMAGERY_LAYER, type: "raster", source: IMAGERY_SOURCE, minzoom: IMAGERY_FROM };
@@ -555,10 +816,12 @@ function lighten(layer: LayerSpecification): LayerSpecification {
 export const OVERLAY_ATTRIBUTION =
   '© <a href="https://openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener">Overture Maps Foundation</a>';
 
-export function buildStyle(options: StyleOptions): StyleSpecification {
-  const { dark, base, terrain, terrain3d, contoursUrl, lite, hiking, cycling, indoor, transit } =
+export function buildStyle(options: StyleOptions, shading = true): StyleSpecification {
+  const { dark, base, terrain, tilted, contoursUrl, lite, hiking, cycling, indoor, transit } =
     options;
   const satellite = base === "satellite";
+  const terrain3d = tilted && terrain;
+  const detailed3d = shading && tilted && !lite && !satellite;
   const origin = options.origin ?? window.location.origin;
   // over imagery the dark flavour's labels (light text, dark halo) read best; satellite
   // takes them from the imagery's zoom on, below it is the normal map (untilImagery)
@@ -572,9 +835,11 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     },
   };
   const lang = options.lang ?? language;
-  const shields = shieldTileLayers(SHIELD_TILES_SOURCE);
+  const shields = shieldTileLayers(SHIELD_TILES_SOURCE, detailed3d);
   let baseLayers = basemapLayers({
     driving3d: !!options.driving3d,
+    detailed3d,
+    drapedTransport: detailed3d && terrain,
     source: BASEMAP_SOURCE,
     palette: dark ? DARK : WARM_LIGHT,
     dark,
@@ -583,25 +848,18 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
     extraPoiSource: OVERLAY_SOURCE,
   });
   const ground: LayerSpecification[] = [];
+  // Follow the road using just the vector tiles. Don't compete with guidance
+  // and live traffic for bandwidth every time the vehicle passes another tile.
+  const groundPhotos = detailed3d && !options.driving3d && !savesData() && !slowConnection();
+  if (satellite || groundPhotos) {
+    sources[IMAGERY_SOURCE] = imagerySource(origin, satellite, options.imageryYear);
+  }
+  if (groundPhotos) {
+    // Keep the vector surface underneath, including where a publisher has no
+    // coverage. Roads, water, shadows and every label still draw above it.
+    baseLayers = insertAfter(baseLayers, "landuse_parking", [groundLayer(dark)]);
+  }
   if (satellite) {
-    sources[IMAGERY_SOURCE] = {
-      type: "raster",
-      // ?v: browsers keep tiles for days; bump it when what a tile URL returns changes
-      // (v2: the Sentinel-2 overview below tile zoom 12, where there were photos before;
-      // v3: at state borders the neighbours' photos stacked in, where the tiles were white)
-      tiles: [
-        options.imageryYear
-          ? `${origin}/api/places/v1/imagery/history/${options.imageryYear}/{z}/{x}/{y}?v=2`
-          : `${origin}/api/places/v1/imagery/{z}/{x}/{y}?v=3`,
-      ],
-      tileSize: 256,
-      // the tiles' zoom: 256 px tiles are drawn one zoom further in than the map's
-      minzoom: IMAGERY_FROM + 1,
-      maxzoom: 19,
-      // zoomed out, the Sentinel-2 overview fills the camera's whole range (desktop)
-      bounds: desktopCameraBounds().flat() as [number, number, number, number],
-      attribution: imageryAttribution(),
-    };
     ground.push(imageryLayer());
     const looks = basemapLayers({
       driving3d: !!options.driving3d,
@@ -647,7 +905,9 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   });
   if (terrain) sources[DEM_SOURCE] = dem();
   if (terrain3d) sources[TERRAIN_SOURCE] = dem();
-  if (terrain) ground.push(hillshade(flavorDark, satellite));
+  if (terrain && detailed3d)
+    baseLayers = insertAfter(baseLayers, "landuse_parking", [relief(dark)]);
+  if (terrain) ground.push(hillshade(flavorDark, satellite, detailed3d));
   if (contoursUrl) {
     sources[CONTOUR_SOURCE] = {
       type: "vector",
@@ -704,24 +964,33 @@ export function buildStyle(options: StyleOptions): StyleSpecification {
   };
   const style: StyleSpecification = {
     version: 8,
-    light: { anchor: "map", position: [1.5, 235, 38], intensity: 0.36 },
+    light: { anchor: "map", position: [1.5, detailed3d ? SUN_AZIMUTH : 235, 38], intensity: 0.36 },
     glyphs: `${origin}/map-assets/fonts/{fontstack}/{range}.pbf`,
     // our own sprite (POI icons, shields), built by scripts/build-sprites.ts into public/
     sprite: `${origin}/map-sprites/${SPRITE_VERSION}/${dark ? "dark" : "light"}`,
     sources,
-    // extruded buildings halve the frame rate on the CPU; the lite map stays flat there
+    // Keep buildings above roads, under overlays and labels. They halve the frame rate
+    // on software renderers, so the lite map skips them.
     layers: beforeLabels(
+      insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
       lite
-        ? insertAfter(baseLayers, LAST_GROUND_LAYER, ground)
-        : withBuildings3d(
-            insertAfter(baseLayers, LAST_GROUND_LAYER, ground),
-            flavorDark && !satellite,
-            satellite,
-            !!options.driving3d,
-          ),
-      overlays,
+        ? overlays
+        : [
+            ...(detailed3d ? modelLayers(options, groundPhotos) : [buildings3d(options, false)]),
+            ...overlays,
+          ],
     ).concat(aboveLabels),
   };
+  if (detailed3d) style.state = { owmTerrain: { default: terrain } };
+  if (terrain && detailed3d)
+    style.sky = {
+      "sky-color": dark ? "#0a1a33" : "#81b5e8",
+      "horizon-color": dark ? "#34465e" : "#deedfa",
+      "fog-color": dark ? "#19385a" : "#9cc1e6",
+      "sky-horizon-blend": 0.9,
+      "fog-ground-blend": 0.04,
+      "horizon-fog-blend": 0.8,
+    };
   if (terrain3d) style.terrain = { source: TERRAIN_SOURCE, exaggeration: 1.3 };
   return style;
 }
@@ -757,10 +1026,9 @@ const BACKDROP_OUTSIDE = new Set([
 
 /** The region the basemap extract covers, for `within` (see scripts/data/regions.sh). */
 export function regionPolygon() {
-  const [[w, s], [e, n]] = regionBounds();
   return {
-    type: "Polygon",
-    coordinates: [
+    type: "MultiPolygon",
+    coordinates: regionBoxes(servedRegion()).map(([w, s, e, n]) => [
       [
         [w, s],
         [e, s],
@@ -768,7 +1036,7 @@ export function regionPolygon() {
         [w, n],
         [w, s],
       ],
-    ],
+    ]),
   } as const;
 }
 
@@ -782,8 +1050,10 @@ let backdropShown = false;
 /** Shows or hides the backdrop for the current view; true if anything changed. */
 export function syncBackdrop(map: MapLibreMap): boolean {
   const b = map.getBounds();
-  const [[w, s], [e, n]] = regionBounds();
-  const show = !(b.getWest() >= w && b.getEast() <= e && b.getSouth() >= s && b.getNorth() <= n);
+  const show = !regionBoxes(servedRegion()).some(
+    ([w, s, e, n]) =>
+      b.getWest() >= w && b.getEast() <= e && b.getSouth() >= s && b.getNorth() <= n,
+  );
   if (show === backdropShown) return false;
   backdropShown = show;
   for (const layer of map.getStyle()?.layers ?? [])
@@ -861,23 +1131,11 @@ function beforeLabels(list: LayerSpecification[], extra: LayerSpecification[]) {
   return out;
 }
 
-/** Extruded buildings above roads and below all labels (and below our overlays). */
-function withBuildings3d(
-  base: LayerSpecification[],
-  dark: boolean,
-  satellite: boolean,
-  driving: boolean,
-): LayerSpecification[] {
-  const labels = base.findIndex((l) => l.id === LABELS_START_LAYER);
-  const out = [...base];
-  out.splice(labels >= 0 ? labels : out.length, 0, buildings3d(dark, satellite, driving));
-  return out;
-}
-
 /**
  * When the style is rebuilt (light/dark, map/satellite, terrain), keep our own overlay
  * sources and layers (traffic, routes, …). Overlay layers carry
- * `metadata["owm:below-labels"]` if they belong under the labels.
+ * `metadata["owm:below-labels"]` if they belong under the labels and
+ * `metadata["owm:ground"]` to draw on the terrain with the roads.
  */
 export function carryOverOverlays(
   previous: StyleSpecification | undefined,
@@ -896,34 +1154,39 @@ export function carryOverOverlays(
   const overlays = previous.layers.filter(
     (l) => "source" in l && typeof l.source === "string" && !STYLE_SOURCES.has(l.source),
   );
-  const below = overlays.filter((l) => isBelowLabels(l));
-  const above = overlays.filter((l) => !isBelowLabels(l));
-  // While driving, put road overlays on the ground. The translucent buildings
-  // leave a faint route visible around a blind corner without a second route layer.
+  // Every run of ground layers separated by a label or building costs another
+  // pass of the terrain mesh. Keep traffic on the ground with the roads.
+  const canopy = next.layers.findIndex((l) => l.id === CANOPY_LAYER);
+  const ground: LayerSpecification[] = [];
+  const below: LayerSpecification[] = [];
+  const above: LayerSpecification[] = [];
+  for (const layer of overlays) {
+    const meta = layer.metadata as Record<string, unknown> | undefined;
+    if (canopy >= 0 && next.terrain && meta?.["owm:ground"] === true) ground.push(layer);
+    else if (meta?.["owm:below-labels"] === true) below.push(layer);
+    else above.push(layer);
+  }
+  // Keep the route above opaque buildings, trees and railways, even at a
+  // blind turn. Only the translucent driving fallback can sit on top.
   const labelIndex = next.layers.findIndex(
-    (l) => l.id === LABELS_START_LAYER || (driving3d && l.id === BUILDINGS_3D_LAYER),
+    (l) => l.id === LABELS_START_LAYER || (driving3d && canopy < 0 && l.id === BUILDINGS_3D_LAYER),
   );
-  const base = [...next.layers];
+  // MapLibre keeps a layer's old minimum if the style diff omits it. Switching off
+  // the globe must reset the regional layers that withWorld raised to zoom 6.
+  const previousLayers = new Map(previous.layers.map((l) => [l.id, l]));
+  const base = next.layers.map((l) =>
+    l.minzoom === undefined && previousLayers.get(l.id)?.minzoom !== undefined
+      ? { ...l, minzoom: 0 }
+      : l,
+  );
   if (labelIndex >= 0) base.splice(labelIndex, 0, ...below);
   else base.push(...below);
-  // Pitch and globe settings are applied on the live map. Resetting them here and
-  // immediately setting them back makes MapLibre lay out all the visible tiles twice.
-  const buildings = previous.layers.find((l) => l.id === BUILDINGS_3D_LAYER);
-  if (buildings?.type === "fill-extrusion" && buildings.layout?.visibility === "visible") {
-    const index = base.findIndex((l) => l.id === BUILDINGS_3D_LAYER);
-    const layer = base[index];
-    if (layer?.type === "fill-extrusion")
-      base[index] = { ...layer, layout: { ...layer.layout, visibility: "visible" } };
-  }
+  if (ground.length) base.splice(canopy, 0, ...ground);
   return {
+    // The globe setting is applied on the live map. Avoid laying out the tiles twice.
     ...(previous.projection ? { projection: previous.projection } : {}),
     ...next,
     sources,
     layers: [...base, ...above],
   };
-}
-
-function isBelowLabels(layer: LayerSpecification): boolean {
-  const meta = layer.metadata as Record<string, unknown> | undefined;
-  return meta?.["owm:below-labels"] === true;
 }

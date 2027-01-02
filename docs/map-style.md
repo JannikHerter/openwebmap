@@ -27,7 +27,7 @@ version can rename kinds and layers: check this style against it before raising
 ## Slim tiles
 
 `data/tiles/basemap.pmtiles` has less in it than Protomaps': the layers, features, attributes and
-ids that no version of our apps reads are left out, everything else is as it was (geometries,
+ids that no supported version of our apps reads are left out, everything else is as it was (geometries,
 order, tiles, format). That is a sixth to a fifth of the bytes: 86.6 → 69.3 MB around Köln,
 258 → 214 MB around Luxembourg, and a quarter off the heaviest tenth of Köln's zoom 15 tiles.
 `download.sh tiles` does it while it downloads (`scripts/data/convert-tiles.sh slim <url>`, Rust,
@@ -38,8 +38,8 @@ The shields' tiles are built from the slim one: every road they read is in it. A
 
 - **What is kept** is in `apps/tiles/keep.json`: rules of a filter, zooms and attributes, one per
   line. `apps/web/scripts/basemap-keep.ts` works them out from every style the web app and the
-  Android app can build, from the styles of **every Android version released** (installed apps read
-  the same archive; the rules of `android-<version>` are never taken out) and from the code that
+  Android app can build, from the styles of **Android releases from 0.8.0 onwards** (installed apps
+  read the same archive) and from the code that
   opens tiles itself: the link preview (`PREVIEW_READS`), the search in saved maps, spoken
   landmarks, clicks and 3D buildings (`CLICKED`).
 - **How** `owm-tiles` decides: a feature stays if a rule takes it, or might (`within` isn't worked
@@ -61,6 +61,50 @@ deploy the change**, or let the style do without for a month. The archive says w
 from with MapLibre's own evaluator: the same features for every layer of every style, the same value
 for every property. `--styles=<dir>` adds the styles of a released app.
 
+## Tiles left out
+
+An archive can leave out the deep tiles of an area that is only there to look around in, and the apps
+enlarge the coarser tile there. That is so since Türkiye, the first served country of `COARSE_AROUND` (Georgia and Armenia are the others).
+
+**Where.** The map is one rectangle around all served countries (islands far from it have [their own](rollout-europe.md#remote-islands), always whole), so a country at its edge adds much more than itself: Türkiye adds everything east
+of 34.7° E up to the North Cape's latitude. `COARSE_AROUND` in `scripts/data/regions.sh` names such countries. With one of them, the tiles
+below zoom 10 stay only where they touch
+
+- the box around all the *other* served countries: what had full detail without this country keeps it, or
+- the country's own box and half a degree around it.
+
+`regions.sh` gives that as `COARSE_OUTSIDE` to `convert-tiles.sh`, which passes it on to `owm-tiles` for the basemap and the terrain
+(`apps/tiles/src/leave_out.rs`). Tiles that are left out are never downloaded from Protomaps. The terrain's extract comes whole and gets smaller when it is converted.
+The archive's metadata name the rule (`owm:coarser_tiles`, `pmtiles show`). The terrain's also name the boxes it was cut to when the region has islands far away
+(`owm:boxes`): the header has only one box around all of them, and `download-terrain.sh` takes an archive again only for what it surely has. A real cut at the edge (Syria's coast, 36–37° E, 34.7–35.8° N): basemap 19.0 → 8.9 MB,
+terrain 18.8 → 11.8 MB, every tile with full detail byte for byte the same. `COARSE_AROUND=""` makes the whole map.
+
+**The switch waits for the web app.** `download.sh tiles` and `download-terrain.sh` ask the web app that runs (`WEB_URL`, by default the gateway on this
+machine) for `/coarser-tile.txt` before they leave anything out, and `swap-staged.sh` asks again before it puts such an archive into service.
+`region-update.sh` asks before each part, so search and layers of the new country don't go live alone. A web app that doesn't know the mark has no such
+file. Then they stop and say what to do. Where nothing listens (a first setup) the download goes on, and `swap-staged.sh` waits for a gateway that runs. With such an archive in service, don't go back to a web app from before 25 December 2026.
+A build host's tiles (`TILES_ON=build`) go live without that look, so `remote-build.sh` has them made whole.
+
+A left-out tile isn't simply missing: it is the eleven bytes `owm:coarser`, compressed like the
+archive's other tiles (`packages/shared/src/coarser-tile.ts`). All of them can share one copy.
+
+| In the archive | Web app | Android app |
+|---|---|---|
+| `owm:coarser` | the coarser tile, enlarged: `pmtiles.ts` answers 404, and MapLibre goes up zoom by zoom because the source is `sparse` | the same: MapLibre Native can't read the tile and keeps the coarser one. Tried with the released 0.9.0: online, with a downloaded region and in the 3D view |
+| no entry (open sea) | empty, as before | empty, as before |
+| a tile that fails to load | an error as before: never replaced by a coarser one through this, and asked for again | as before |
+
+- **The web app must be deployed before the first such archive.** Versions before this say "The map can't be loaded right now" at zoom 17.
+  Released Android apps are fine.
+- **The coarser tile has to be there.** Leave out a tile only with a real one above it, and keep the basemap whole up to zoom 10 at least:
+  an area saved offline reaches 5 zooms up from the view, at most from zoom 15.
+- **Road shields** end at zoom 10 in such an area: their tiles are built from the basemap's roads, and there are none.
+- **Contour lines** end a tile before the edge on the web: each tile needs its eight neighbours.
+- What reads tiles itself (search in saved maps, contours, height profiles, the link preview's image) takes a left-out
+  tile for none.
+- Android's 3D view reads tiles in a WebView and has an answer of its own (`TerrainTiles.answer`): 404 for a left-out tile, zero bytes
+  for a missing one and for one that couldn't be read.
+
 ## POIs
 
 Each kind in `POI_KINDS` (361 of them) has a **POI category**, which sets the circle and label
@@ -75,10 +119,16 @@ and the Jobcenter (in central Köln 30 % of the health places and nearly all off
 named places in the region, 2026-12). `scripts/data/extra-pois.ts` makes points of them for
 `overlays.pmtiles` (layer `pois`, [map-layers.md](data-sources/map-layers.md)), drawn by
 `pois_extra`: the same look, right below `pois` so the basemap's POIs are placed first. The
-same layer has the unnamed toilets and playgrounds mapped as areas, the places of worship whose
+same layer has unnamed toilet areas, the places of worship whose
 name only Wikidata or a monument list has ([worship-names.md](data-sources/worship-names.md)),
 and the shops, doctors and offices only Overture Maps knows (ADR 0020,
 [overture-places.md](data-sources/overture-places.md)): their kinds are marked `both`.
+
+**Playground icons come only from `pois_extra`.** The basemap's points lack access tags.
+The overlay checks the [Nearby access rules](research/2026-12-nearby-facilities.md#access-and-identity)
+on OSM nodes, ways and relations, including named playgrounds. This leaves one playground
+icon per eligible object. The land-use fill still shows the physical area regardless of access.
+
 - A kind says which layer has it (`layer`: the basemap's by default, `"extra"`, `"both"`), and
   each layer's expressions list only its kinds: the style stays within its size budget
   (`basemap.test.ts`). The extra layer starts at tier 3 at the earliest: a university's office
@@ -97,8 +147,8 @@ and the shops, doctors and offices only Overture Maps knows (ADR 0020,
   water, ATMs and parking (`unnamed` in `POI_KINDS`): people look for these without knowing a
   name.
 - The tiles carry the POIs by zoom 15 (Protomaps' `min_zoom` only thins out lower zooms), but
-  of what is mapped as an area only the named ones. The unnamed toilets and playgrounds among
-  those come from the extra layer.
+  of what is mapped as an area only the named ones. The extra layer supplies unnamed toilet
+  areas and all eligible playgrounds.
   Offline maps on Android are cut one zoom lower (14), so tier 3 and 4 POIs in dense towns
   can be missing offline.
 - Categories: food & drink, shopping, services, health, public & emergency, education,
@@ -271,10 +321,215 @@ tile's zoom, a whole number, so the curve changes 10 only; 9 and 11 keep 7 and 9
 
 ## Close zoom
 
-House numbers from 17 (buildings' `addr_housenumber`), one-way arrows from 16,
+House numbers from 17 (18 in the full tilted map, buildings' `addr_housenumber`), one-way arrows from 16,
 paths dashed by type (footway, cycleway, track, steps, bridleway) from 14, car parks from 15,
 building outlines, and village and town names larger and in Medium. Road tints stay pale on
 purpose: the traffic layer (with a dark casing) draws green to red on top.
+
+## Tilted map
+
+On the web, tilt the full map with the cube or open a link such as
+[`#map=17.1/48.2345/9.4015/25/61`](https://openwebmap.org/#map=17.1/48.2345/9.4015/25/61).
+Above 10° the style switches while the camera tilts, so the newly visible tiles only
+need laying out once. With Terrain selected it waits until the end of the animation,
+since changing the terrain would stop the camera. The flat map's building fill becomes
+a short ground shadow. A tap looks up the building itself. The full map draws opaque
+buildings in one pass. Aerial views keep their translucent buildings and the light map skips them.
+
+Tilted driving uses the same scene without requesting ground imagery. The route and
+lane markings draw in front of the buildings. The shader fades walls and trees near
+the vehicle using distance along the camera axis. The white turn arrow keeps its own
+depth ordering in front of a bridge or roof. Leaving guidance restores the usual
+labels, shadows and materials. See also [the native phone and car map](android.md#3d-buildings).
+
+**What is measured and what is guessed.** The basemap supplies outlines, parts,
+some heights and addresses. At zoom 14 it merges many neighbours. Draw only the
+skyline (24 m and up) and parts there. At 15 and above the worker loads
+`models3d.ts` for the detailed view. The page loads the lighting and materials
+in `shading3d.ts` on the first tilt. Start the new style immediately so the workers
+can build the meshes while those shaders download. Wait to draw the meshes until
+the renderer understands their vertex format. If either download fails, fall
+back to plain buildings and the usual platform fills and railway markings.
+
+* Keep any mapped height, including the roof. Where it is absent, use the size of
+  the outline, the addresses in it and the density and heights of the neighbourhood.
+  A small unnumbered building may be a shed, a long one in a farmyard a barn.
+  In a tall street check for narrow bays attached along one side of a house.
+  At a source boundary, an addressed block can have more evidence on one side.
+  Share the taller estimate across slices with the same id when matching parts,
+  capped at 18 m. Use 8 m where there is little to go on. Estimates live in the
+  feature index and feature state. The source tiles stay unchanged.
+* Fit gables, sloping sides or a recessed top to intact outlines. Keep a plain
+  extrusion for courtyards, uncertain shapes and outlines cut by the source tile.
+  A house usually has a ridge along its length. In a row of narrow houses, look
+  for a long wall shared with a similar neighbour and turn the ridge across it.
+  When MapLibre cuts the tile again at higher zooms, retain the original ring
+  and neighbourhood so both sides agree, even without a building id. A copy
+  that only touches the edge from the buffer must add no walls.
+* Parts replace an outline only if at least one reaches the ground and their
+  combined area accounts for half the footprint. Areas can overlap. This protects
+  the main building when only a porch or rooftop extension is mapped.
+  A broad upper part with room for several storeys can carry windows and house
+  numbers above a podium. A stack of occupied floors can include shallow
+  or round sections. Look for adjoining storeys and shafts through the centre.
+  A nearly circular upper part can get a low dome when it carries no other
+  storey and no shaft passes through its centre. A cut through
+  the outline rules out a dome. Where the cut hides the floor plan, require
+  at least 24 m of upper floors and as much height as the podium beneath them.
+* Use Christian places of worship to recognise churches. Tall narrow parts can
+  become steeples and wide round drums can carry domes. When a point and its
+  enclosing building share an id, a tower across a source tile boundary
+  can use the same church outline after the map settles. A small chapel with a
+  recognisable entrance and apse can get a ridge turret when it has no height.
+  A projecting square front can suggest a tower. At a crossing, the roof of
+  the transept can join the nave along four valleys.
+  These forms, the materials, windows and lighting are **illustrations**.
+  The tiles do not carry the roof type, use or architectural details.
+* Use nearby tracks and platforms to tell a long platform roof from a station
+  building. A hall needs several crossings of rail platforms. Use the complete
+  footprint for the vault and cut its surface at the tile boundaries. Keep
+  unmeasured rooms under low vaults. Give smaller station buildings alongside
+  the tracks upper floors and a pitched roof. A station pin alone proves none
+  of these shapes. Check several sections along a curved canopy against the
+  same platform and place the posts along the bend.
+* A small outline containing a matching stop can become a shelter. A food
+  counter needs a detached outline for a kiosk. Check neighbouring walls
+  before cutting the tile. Industrial areas help identify round storage tanks and
+  broad warehouses. A school site can distinguish a classroom block from a
+  barn. A building over water at a pier may be a boathouse. A long tapered
+  outline wholly in the water can be a vessel.
+
+The window pattern is calculated in the building shader from the position on the wall.
+It fades before individual windows become too small to draw. There are no window meshes
+or animations. With Terrain selected, elevation colours below the water
+and hillshade use the same height tiles. The sky and distant haze follow the map's day
+and night colours. Hills and buildings are lit from the west-northwest.
+This is a fixed light, independent of the Sun and shade layer.
+
+Woods and forests get a canopy from zoom 15 and scrub gets low bushes from 16.
+These are illustrations of the mapped areas. Individual positions and species are
+generated. The worker samples the polygons on a grid fixed to the world, skipping
+holes and leaving gaps along paths, roads and railways, except in tunnels. Each crown
+and its shadow share two triangles. Keep the canopy next to the buildings in the
+style so Terrain can draw them together without drawing the ground twice.
+
+From 16.5 a [small colour tile](data-sources/imagery.md#ground-colours-in-3d)
+blends into the ground under roads, water, shadows and labels. Match the vector
+tile size and distance settings. Detailed meshes use only zoom 17 photos.
+Fade in their tints and garden trees between camera zooms 17 and 17.25.
+Coarser meshes, including those near the horizon, keep their illustrated roofs.
+Coarser photos only tint the ground since they can blend neighbouring roofs
+together and move garden trees. Where there are orthophotos, the shader samples
+the same point for all vertices of a roof to choose a clay or slate tint. Flat blocks use a point inset from the longest
+wall. Pitched roofs use the average of their corners, which can fall outside
+a concave footprint. At 17 a bright neutral sample can trigger four more
+samples per vertex. Little contrast along both axes suggests a flat roof
+and can flatten an inferred gable. Skip this test across photo tile edges. From 17,
+dark green patches can also pick out crowns in gardens
+and parks. Coarse satellite colours only tint the ground. Data Saver and slow
+connections skip the source entirely. In its absence the vector fills and mapped
+woods still work.
+
+The existing fills carry the ripples on water, grass and rows in fields. Mapped banks
+get a light edge. Draw river and canal lines first so they only show where the water
+has no mapped surface. Road widths and stripes indicate road class. They don't give
+lane counts or legal restrictions. The route shields, one-way arrows and dotted
+pedestrian crossings come from the tiles. At close zooms the worker keeps more of
+each road beyond the tile edge so the whole carriageway fits across a seam.
+Street names and one-way arrows draw above routes and traffic. From 35° of tilt,
+street names and house numbers test against the depth of foreground buildings.
+Give each number the height of its own building, even for flat roofs.
+Leave courtyard openings clear. The text faces the screen, but its depth
+follows a horizontal plane just above the roof so the near edge of a building
+cannot cut its own number in half. With Terrain selected, draw traffic
+lines before the canopy to keep them in the same pass as the road.
+Traffic report icons still draw above the buildings.
+
+From zoom 16 the tracks follow the rail lines, except in tunnels. When a line
+doubles back at a switch, end each branch at full width. The shader draws
+sleepers and rails on the ballast. At 19 the rails have their own profile
+too. Match each platform edge to a nearby parallel track on its outside, so
+an island served by underground tracks can stay below the square. A small grid
+keeps this search local even at a terminus. Some viaducts are mapped as
+buildings under the rails. Look for a pair of tracks running the length of a
+low structure, with bridge tags at multiple points. Show masonry arches
+under these tracks and carry them across gaps between supports. Raise
+adjoining platforms and their unmeasured shelters with the tracks.
+Bridge decks, ramps and guardrails follow the mapped lines. Skip an inside
+guard where parallel spans overlap. With Terrain on, draw solid road and path
+decks on the ground beneath the dashed markings and directions. For railways,
+sample heights along the tracks. Give viaducts, their rails, platforms and
+shelters a common slope sampled every 16 elevation pixels. At street crossings
+and along shared roads, recess the ballast and continue the rails on the
+pavement with the directions and traffic. A street passing below a railway
+bridge leaves that bridge intact. Embedded tram rails stay on the pavement.
+Heights, gauges, widths and clearances are approximate.
+
+Piers follow the shoreline polygons or lines. The map adds football goals and
+tennis nets on rectangular pitches whose dimensions fit, unless a mapped sport
+contradicts the estimate. A large courtyard matching a mapped pitch can have
+sloped stands facing the field. The lines and surface patterns are calculated on the
+GPU. These features share the landscape and transport layers with platforms
+and rails and need no extra tiles.
+
+**Coverage.** The same rules apply everywhere the basemap has detailed tiles. A
+[coarser tile](#tiles-left-out) has no local streets or houses to draw. Terrain needs
+the elevation archive too. For a wider map without changing the countries in routing
+and search, set `REGION_BBOX` for the [region update](hosting.md#region-data-from-github-actions).
+For example, preview a box reaching the Azores, the Canaries and Svalbard without
+downloading anything with
+
+```sh
+REGION_BBOX=-32,27,70,82 bash -c '. scripts/data/regions.sh; tiles_area; region_json preview'
+```
+
+Check the size before building. A custom box disables the coarser margins, and every
+extra area inside it costs storage and build time. Keep `TILES_REGION` unset for a
+rectangle. Publish the matching basemap, shields, terrain and `region.json` together.
+Changing only the bounds in the browser would leave the extra area empty.
+
+**When updating MapLibre**, check `apps/web/maplibre-buildings.ts`. Like the label rule
+below, it changes the installed code as Vite loads it. If a hook moves, compare the
+`fill`, `line`, `symbol` and `fill_extrusion` shaders, `drawFillTiles`, `drawLineTiles`,
+`drawExtrusionTiles`, `drawSymbolElements`, `WorkerTile.parse`, `FeatureIndex.loadVTLayers`,
+`FillExtrusionBucket.addFeature` and `sliceVectorTileLayer` under
+MapLibre's `src/`. Keep the extrusion vertex format in sync with `maplibre-roofs.ts`,
+`maplibre-woods.ts` and `maplibre-structures.ts`. The renderer selects the extra
+surface and road shaders by layer id when the style includes `owm-canopy`. Keep
+the shader import out of MapLibre's own dependencies. Otherwise the bundler
+can move its shared preload helper into MapLibre and delay the search box.
+`maplibre-buildings.test.ts` runs the installed worker's clipping and extrusion functions,
+and `e2e/drawing.e2e.ts` checks the pixels in a browser. Check both the dev server and a
+production build since Vite bundles the worker separately.
+
+## Names keep their direction
+
+MapLibre turns a name along a road over when its last letter is left of its first, and decides
+that anew in every frame. In navigation the map is turned with the road, so the road ahead runs
+straight up the screen, exactly between the two, and each tiny turn of the map turned its names
+over and back. Now a name keeps the direction it was drawn with until it reads more than 20°
+past the vertical. The first time a name is drawn nothing is different, so a still map looks as
+before. (Seen on the web when cycling, walking, or driving with 3D switched off: the 3D driving
+view shows no street names. The Android app has the same rule in its MapLibre,
+`apps/android/maplibre/patches/0024-*`.)
+
+**How it gets into MapLibre.** No release has an option for it (6.23.1, December 2026).
+`apps/web/maplibre-label-direction.ts` is a Vite plugin that changes MapLibre's file while Vite
+loads it: it finds the rule (`requiresOrientationChange` in MapLibre's `src/symbol/projection.ts`)
+by the parts the minifier leaves alone and calls our `turnsOver` instead. Every build goes through
+it, the dev server's and the e2e tests' too; for that the dev server doesn't pre-bundle MapLibre
+(`optimizeDeps.exclude`). A `pnpm patch` would do the same, but MapLibre ships minified: the patch
+would be a 700 kB line, to be made again for every version.
+
+**After a MapLibre upgrade** there is normally nothing to do. If the rule isn't found exactly
+once, the build, the dev server and `maplibre-label-direction.test.ts` (which runs MapLibre's own
+label code) stop with an error that names this section. Then compare `requiresOrientationChange`
+in the new version's `src/` with the pattern `RULE`. Once MapLibre has an option of its own (for
+MapLibre Native: maplibre/maplibre-native#4904), set that and delete the plugin.
+
+**What it doesn't do.** A name can still turn over when the zoom level changes or its tile is
+loaded again, because the new tile's copy of it starts afresh, and while turning at a junction,
+when it would otherwise read clearly upside down.
 
 ## Satellite
 
@@ -298,6 +553,11 @@ the CPU draws the map.
 
 ## Changing the style
 
+The start map (`src/first`, [ADR 0024](decisions/0024-start-map-in-the-page.md)) draws this style too,
+with an interpreter for the expressions the area, line and place name layers use. A new kind of
+expression there fails `src/first/style.test.ts`: add it to `src/first/expression.ts`. After a change
+of the default view, or of what shows at zoom 5 to 7, run `node apps/web/scripts/first-map.ts`.
+
 1. Edit `palette.ts`, `layers.ts`, `pois.ts`, `shield-table.ts` or `shields.ts`.
 2. After a change to POI kinds, icons, shields or colours: `pnpm --filter @openwebmap/web
    build-sprites` (writes `public/map-sprites/<version>/`, the version being the files' hash,
@@ -309,6 +569,8 @@ the CPU draws the map.
    web map reads the values from them.
    A layer, kind or attribute the style didn't use before: `basemap-keep`, and new tiles before
    the deploy ([Slim tiles](#slim-tiles)).
+   New lines or symbols of a map layer: also in its legend (`src/map/legend.ts`,
+   [map-layers.md](data-sources/map-layers.md#legends-and-states)).
 4. `pnpm check`, then compare the reference views with a run from before the change:
 
    ```bash

@@ -8,11 +8,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.openwebmap.app.core.geo.BUILT_IN_REGION
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.setServedRegion
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.fixture
 import org.openwebmap.app.testing.ok
 import java.time.Instant
+import java.time.LocalDate
 
 /** Ports apps/web/src/transit/motis.test.ts (the fixtures are the web app's). */
 class TransitTest {
@@ -40,6 +44,113 @@ class TransitTest {
         val plan = TransitPlan(listOf(direct.copy(cancelled = true), rental, change))
         val search = TransitSearch(plan, change.start, arriveBy = false, fewerTransfers = true)
         assertEquals(change, search.results.itineraries.first())
+    }
+
+    @Test
+    fun `the way on after a missed change, and the suggested trip unless the user prefers another`() {
+        val raw = lenientJson.decodeFromString<MotisPlanResponse>(fixture("transit/plan-koeln-duesseldorf.json"))
+        val (change, direct, later) = raw.itineraries
+        val ice = change.legs.last { it.tripId != null }
+        val missed = parseLeg(ice.copy(ifMissed = MotisIfMissed(risky = true, itinerary = later)))
+        assertEquals(IfMissed(risky = true, trip = parseItinerary(later)), missed.ifMissed)
+        assertEquals(IfMissed(risky = false, trip = null), parseLeg(ice.copy(ifMissed = MotisIfMissed())).ifMissed)
+        assertNull(parseLeg(ice).ifMissed)
+        val stranded = listOf("midnight", "night", "something new").map { parseLeg(ice.copy(ifMissed = MotisIfMissed(stranded = it))).ifMissed?.stranded }
+        assertEquals(listOf(Stranded.MIDNIGHT, Stranded.NIGHT, null), stranded)
+
+        val plan = parsePlan(raw.copy(itineraries = listOf(change, direct, later.copy(recommended = true))))
+        val search = TransitSearch(plan, plan.itineraries.first().start, arriveBy = false, fewerTransfers = false)
+        assertEquals(plan.itineraries[2], search.suggested)
+        assertNull(search.copy(fewerTransfers = true).suggested)
+        assertNull(TransitSearch(parsePlan(raw), 0, arriveBy = false, fewerTransfers = false).suggested)
+        // the departures of one connection share a card: it shows the suggested one
+        assertEquals(plan.itineraries[2], plan.itineraries.drop(1).preferredTrip(null))
+    }
+
+    // port of connections.app.test.ts "how sure the arrival is"
+    @Test
+    fun `how sure the arrivals are comes after the plan, for its trips by their order`() = runTest {
+        val http = FakeHttp()
+        http.on("/api/transit/v6/plan") { ok(fixture("transit/plan-koeln-duesseldorf.json").replaceFirst("{", """{"chancesId":"c1",""")) }
+        http.on("/api/transit/v6/chances") {
+            ok(
+                """{"trips":[
+                    {"chances":{"likely":"2026-11-20T18:28:00Z","sure":"2026-11-20T18:51:00Z"}},
+                    {"chances":{"likely":"2026-11-20T18:35:00Z","guessed":true},"recommended":true},
+                    {}]}""",
+            )
+        }
+        val api = TransitApi(http) { "en" }
+        val query = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
+        assertNull(planQuery(query, "en").toMap()["chances"])
+        val plan = api.plan(query.copy(chances = true))
+        assertEquals("true", http.requests.last().query.toMap()["chances"])
+        assertTrue(plan.itineraries.all { it.chancesAsked == "c1" && it.chances == null })
+
+        val asked = plan.chances!!
+        val now = plan.withChances(asked, api.chances(asked))
+        assertEquals("c1", http.requests.last().query.toMap()["id"])
+        assertEquals(
+            listOf(
+                Chances(likely = ms("2026-11-20T18:28:00Z"), sure = ms("2026-11-20T18:51:00Z")),
+                Chances(likely = ms("2026-11-20T18:35:00Z"), guessed = true),
+                null,
+            ),
+            now.itineraries.map { it.chances },
+        )
+        assertTrue(now.itineraries.all { it.chancesAsked == null })
+        assertEquals(listOf(false, true, false), now.itineraries.map { it.recommended })
+        // no answer: the connections stay as they were
+        assertEquals(plan.itineraries.map { it.copy(chancesAsked = null) }, plan.withChances(asked, emptyMap()).itineraries)
+        // the answer for an older search: the same trains, but another time, or the option is off
+        val other = ChancesToAsk("c0", asked.trips)
+        assertEquals(plan, plan.withChances(other, api.chances(asked)))
+    }
+
+    @Test
+    fun `to be there by a time, the last sure one to leave is suggested, over all pages`() {
+        val trips = plan("plan-koeln-duesseldorf").itineraries
+        val asked = ChancesToAsk("c1", trips.map { it.id })
+        fun with(vararg inTime: Double, walk: TransitItinerary? = null) = TransitPlan(trips.map { it.copy(chancesAsked = "c1") }, walk, "EARLIER", chances = asked)
+            .withChances(asked, trips.zip(inTime.toList()).associate { (trip, chance) -> trip.id to TripChances(Chances(trip.end, inTime = chance), false) })
+        fun suggested(plan: TransitPlan) = plan.itineraries.map { it.recommended }
+
+        assertEquals(listOf(false, true, false), suggested(with(0.99, 0.96, 0.6)))
+        assertFalse(with(0.99, 0.96, 0.6).noneInTime)
+        // none is sure: the surest, and a hint to look at earlier ones
+        assertEquals(listOf(true, false, false), suggested(with(0.8, 0.5, 0.0)))
+        assertTrue(with(0.8, 0.5, 0.0).noneInTime)
+        assertFalse(with(0.8, 0.5, 0.0).copy(earlierCursor = null).noneInTime)
+
+        // no connection is suggested where walking is as quick, as the service does
+        val walk = trips[0].copy(durationS = 60.0)
+        assertEquals(listOf(false, false, false), suggested(with(0.8, 0.5, 0.0, walk = walk)))
+        assertFalse(with(0.8, 0.5, 0.0, walk = walk).noneInTime)
+
+        // the first page's suggestion gives way to a later page's
+        val first = TransitPlan(trips.take(1).map { it.copy(chances = Chances(it.end, inTime = 0.97), recommended = true) } + trips.drop(1).map { it.copy(chancesAsked = "c2") })
+        val next = ChancesToAsk("c2", trips.drop(1).map { it.id })
+        val both = first.withChances(next, mapOf(trips[2].id to TripChances(Chances(trips[2].end, inTime = 0.95), true)))
+        assertEquals(listOf(false, false, true), suggested(both))
+    }
+
+    @Test
+    fun `notices of a ride and its stops, else the headlines an older service sends`() {
+        val here = """{"title":"Tram 26 stopt hier niet.","text":"Stroomstoring","from":"2026-12-24T19:57:00.000Z","until":"2026-12-24T21:57:00.000Z"}"""
+        val ride = lenientJson.decodeFromString<MotisLeg>(
+            """{"mode":"TRAM","from":{"notices":[$here]},"notices":[{"title":"Staking","general":true}],"alerts":[{"headerText":"for released apps"}]}""",
+        )
+        val leg = parseLeg(ride)
+        val notice = TransitNotice("Tram 26 stopt hier niet.", "Stroomstoring", ms("2026-12-24T19:57:00Z"), ms("2026-12-24T21:57:00Z"))
+        assertEquals(listOf(notice), leg.from.notices)
+        assertEquals(emptyList<TransitNotice>(), leg.to.notices)
+        assertEquals(listOf(TransitNotice("Staking", general = true)), leg.notices)
+        assertEquals(emptyList<TransitNotice>(), parseLeg(ride.copy(notices = emptyList())).notices)
+        val old = ride.copy(notices = null, alerts = listOf(MotisAlert("Umleitung"), MotisAlert("Umleitung"), MotisAlert("", "Ohne Titel"), MotisAlert()))
+        assertEquals(listOf(TransitNotice("Umleitung"), TransitNotice("Ohne Titel")), parseLeg(old).notices)
+
+        val board = lenientJson.decodeFromString<MotisStopTimesResponse>("""{"stopTimes":[{"notices":[$here]},{}]}""")
+        assertEquals(listOf(listOf(notice), emptyList()), parseDepartures(board).map { it.notices })
     }
 
     @Test
@@ -177,19 +288,6 @@ class TransitTest {
         assertTrue("S 12" in deps.map { it.line })
         // DELFI: line "55", train number 002440 → "IC 2440"
         assertEquals("IC 2440", deps.first { it.line.startsWith("IC") }.line)
-    }
-
-    @Test
-    fun `a board only shows what is still to come`() {
-        val deps = departures("stoptimes-koeln-hbf")
-        val first = deps.minOf { it.expected }
-        val last = deps.maxOf { it.expected }
-        assertEquals(deps, upcoming(deps, first))
-        // a minute's grace for the train that leaves "now"
-        assertEquals(deps, upcoming(deps, first + 60_000))
-        assertTrue(upcoming(deps, first + 60_001).size < deps.size)
-        // a board that could not be asked for again, hours later: nothing of it
-        assertEquals(emptyList<Departure>(), upcoming(deps, last + 3_600_000))
     }
 
     @Test
@@ -335,24 +433,44 @@ class TransitTest {
             val long = request.query.toMap()["maxPreTransitTime"] == "2700"
             if (long) ok(fixture("transit/plan-koeln-duesseldorf.json")) else ok("""{"itineraries":[],"direct":[]}""")
         }
-        val plan = TransitApi(http) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199)))
+        val trip = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), filters = TransitFilters(excludedModes = setOf(VehicleKind.BUS)))
+        val api = TransitApi(http) { "en" }
+        val plan = api.plan(trip)
         assertEquals(2, http.to("/api/transit/v6/plan").size)
         assertEquals(3, plan.itineraries.size)
         assertTrue(plan.laterCursor!!.startsWith("long:LATER|"))
         // the page after it is asked with the long walks, and so is the one after that
-        val api = TransitApi(http) { "en" }
-        val second = api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = plan.laterCursor))
+        val second = api.plan(trip.copy(cursor = plan.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
         assertTrue(second.laterCursor!!.startsWith("long:LATER|"))
         assertTrue(second.earlierCursor!!.startsWith("long:EARLIER|"))
-        api.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = second.laterCursor))
+        api.plan(trip.copy(cursor = second.laterCursor))
         assertEquals("2700", http.requests.last().query.toMap()["maxPreTransitTime"])
+        for (request in http.requests) {
+            val modes = request.query.toMap().getValue("transitModes")
+            assertTrue("REGIONAL_RAIL" in modes && "BUS" !in modes && "COACH" !in modes)
+        }
         // … while the pages of an ordinary plan keep their cursors as they come
         val server = FakeHttp()
         server.on("/api/transit/v6/plan") { ok(fixture("transit/plan-koeln-duesseldorf.json")) }
         val plain = TransitApi(server) { "en" }.plan(TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199), cursor = "LATER|x"))
         assertTrue(plain.laterCursor!!.startsWith("LATER|"))
         assertEquals("900", server.requests.last().query.toMap()["maxPreTransitTime"])
+    }
+
+    @Test
+    fun `no walk between two stops in a closed area`() = runTest {
+        val http = FakeHttp()
+        setServedRegion(BUILT_IN_REGION.copy(countries = setOf("am")))
+        try {
+            TransitApi(http) { "en" }.plan(TransitQuery(LngLat(44.955, 39.79), LngLat(44.956, 39.791)))
+            fail("a walk in the enclave")
+        } catch (e: TransitException) {
+            assertTrue(e.noRoute)
+        } finally {
+            setServedRegion(BUILT_IN_REGION)
+        }
+        assertEquals(0, http.requests.size)
     }
 
     // port of motis.test.ts "shared bikes and scooters"
@@ -386,6 +504,7 @@ class TransitTest {
         assertEquals("", params["postTransitModes"])
         assertEquals("RENTAL", params["directModes"])
         assertEquals("3600", params["maxDirectTime"])
+        assertEquals("1", params["credits"])
         assertEquals(listOf("B", "A"), rides.map { it.legs[1].rentalSystem })
         assertEquals(2, rides.distinctBy { it.id }.size)
         assertEquals(listOf(253.0, 1193.0, 216.0), rides.last().legs.map { it.durationS })
@@ -402,8 +521,10 @@ class TransitTest {
         assertEquals("WALK,RENTAL", shared["postTransitModes"])
         assertEquals("WALK,RENTAL", shared["directModes"])
         assertEquals("1200", shared["maxDirectTime"])
+        assertEquals("1", shared["credits"])
         val plain = planQuery(TransitQuery(from, to), "en").toMap()
         assertNull(plain["preTransitModes"])
+        assertNull(plain["credits"])
         assertEquals("WALK", plain["directModes"])
         val wheelchair = planQuery(TransitQuery(from, to, sharing = true, wheelchair = true), "en").toMap()
         assertNull(wheelchair["preTransitModes"])
@@ -530,7 +651,7 @@ class TransitTest {
         val named = """"timetables":[{"name":"SNCF","licence":"ODbL","url":"https://example.org"},{"licence":"?"}],"realtime":[],"sharing":[{"name":"Vélib","licence":"ODbL"}]"""
         http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"credits":{$named,"page":"/api/transit/v1/credits"}}""") }
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"credits":{$named,"page":"//elsewhere.example"}}""") }
-        api.departures(at)
+        api.board(Place("stop", "Stop", at), BoardQuery())
         assertEquals(TransitCredits(listOf(Credit("SNCF", "ODbL")), emptyList(), listOf(Credit("Vélib", "ODbL")), "/api/transit/v1/credits"), api.credits.value)
         // only a page of the server itself is linked
         api.directRentals(at, at)
@@ -539,6 +660,27 @@ class TransitTest {
         http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[]}""") }
         api.planOnce(TransitQuery(at, at))
         assertEquals(TRANSIT_CREDITS, api.credits.value)
+    }
+
+    @Test
+    fun `shared vehicles are credited to the publishers of those shown`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(2.3732, 48.8443)
+        fun ride(id: String, credit: String) = """{"legs":[{"mode":"WALK"},{"mode":"RENTAL","rental":{"providerId":"$id","formFactor":"BICYCLE"$credit}}]}"""
+        val nextbike = ""","credit":{"name":"nextbike","licence":"CC0","url":"https://www.nextbike.de"}"""
+        val paris = ""","credit":{"name":"Ville de Paris","licence":"ODbL 1.0"}"""
+        http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", paris)},${ride("c", nextbike)}]}""") }
+        val rides = api.directRentals(at, at).itineraries
+        val credits = api.credits.value
+        assertEquals("nextbike (CC0) · Ville de Paris (ODbL 1.0)", credits.sharingOf(rides).line())
+        assertEquals(listOf(Credit("Ville de Paris", "ODbL 1.0")), credits.sharingOf(rides.subList(1, 2)))
+        assertEquals(emptyList<Credit>(), credits.sharingOf(emptyList()))
+        // a server that doesn't say it on the leg: those of the whole answer
+        for (none in listOf("", ""","credit":7""", ""","credit":{"name":" "}""")) {
+            http.on("/api/transit/v6/plan") { ok("""{"direct":[${ride("a", nextbike)},${ride("b", none)}]}""") }
+            assertEquals(credits.sharing, credits.sharingOf(api.directRentals(at, at).itineraries))
+        }
     }
 
     @Test
@@ -565,35 +707,29 @@ class TransitTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }
         val q = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
+        suspend fun failure(): TransitException = try {
+            api.plan(q)
+            throw AssertionError("expected a TransitException")
+        } catch (e: TransitException) {
+            e
+        }
         http.on("/api/transit/v6/plan") { HttpResponse(422, "{}") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertTrue(e.noRoute)
-        }
-        // the transit service's own "too many plans, try later"
+        assertTrue(failure().noRoute)
+        // the transit service's own "too many plans, try later": of this phone, and of everyone
         http.on("/api/transit/v6/plan") { HttpResponse(429, "{}") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-        }
+        val limited = failure()
+        assertFalse(limited.noRoute)
+        assertTrue(limited.tooManyRequests)
+        http.on("/api/transit/v6/plan") { HttpResponse(503, "{}") }
+        val busy = failure()
+        assertFalse(busy.noRoute)
+        assertTrue(busy.busy)
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-        }
+        val badGateway = failure()
+        assertFalse(badGateway.noRoute)
+        assertFalse(badGateway.busy)
         http.on("/api/transit/v6/plan") { throw ApiException("no connection") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-        }
+        assertFalse(failure().noRoute)
     }
 
     @Test
@@ -629,14 +765,111 @@ class TransitTest {
     }
 
     @Test
-    fun `the departures of a stop come with its name`() = runTest {
+    fun `knows from which day on a timetable is missing`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val at = LngLat(9.19, 45.46)
+        val day = LocalDate.parse("2027-01-01")
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"2027-01-01","partly":true}}""") }
+        val stop = Place("stop", "Duomo", at)
+        assertEquals(NoTimetable(day, partly = true), api.board(stop, BoardQuery()).noTimetable)
+        // a day this app can't read costs only the note
+        http.on("/api/transit/v6/stoptimes") { ok("""{"stopTimes":[],"noTimetable":{"from":"soon"}}""") }
+        assertNull(api.board(stop, BoardQuery()).noTimetable)
+        // a station whose own stops have none, but trains further out
+        val trains = fixture("transit/stoptimes-koeln-hbf.json")
+        http.on("/api/transit/v6/stoptimes") {
+            ok(if ("radius" to "150" in it.query) """{"stopTimes":[],"noTimetable":{"from":"2027-01-01"}}""" else trains)
+        }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
+        assertEquals(NoTimetable(day, partly = true), api.board(station, BoardQuery()).noTimetable)
+        // a trip: the second question, with long walks, has the same
+        http.on("/api/transit/v6/plan") { ok("""{"itineraries":[],"direct":[],"noTimetable":{"from":"2027-01-01"}}""") }
+        assertEquals(NoTimetable(day), api.plan(TransitQuery(at, at)).noTimetable)
+    }
+
+    @Test
+    fun `asks for a board's kind, time and arrivals`() = runTest {
         val http = FakeHttp()
         http.on("/api/transit/v6/stoptimes") { ok(fixture("transit/stoptimes-koeln-hbf.json")) }
-        val board = TransitApi(http) { "de" }.departures(LngLat(6.9589, 50.9432))
-        assertEquals(8, board.departures.size)
-        assertTrue(board.stopName.isNotEmpty())
-        val asked = http.to("/api/transit/v6/stoptimes").single().query.toMap()
-        assertEquals("50.943200,6.958900", asked["center"])
-        assertEquals("de", asked["language"])
+        val api = TransitApi(http) { "de" }
+        val station = Place("stop", "Köln Hbf", LngLat(6.9589, 50.9432), category = "railway=station")
+        suspend fun asked(query: BoardQuery): Map<String, String> {
+            assertEquals(8, api.board(station, query).rows.size)
+            return http.to("/api/transit/v6/stoptimes").last().query.toMap()
+        }
+        val plain = mapOf("center" to "50.943200,6.958900", "radius" to "150", "n" to "60", "language" to "de")
+        assertEquals(plain, asked(BoardQuery()))
+        assertEquals(
+            plain + mapOf("n" to "150", "time" to "2026-11-20T17:50:00Z", "mode" to "TRAM", "arriveBy" to "true", "direction" to "LATER"),
+            asked(BoardQuery(arrivals = true, time = ms("2026-11-20T17:50:00Z"), kind = VehicleKind.TRAM, n = 150)),
+        )
+        // each kind is asked for by the modes that make it
+        for ((kind, modes) in MODES_OF) assertEquals(setOf(kind), modes.split(",").map(::vehicleKind).toSet())
+        assertEquals(VehicleKind.entries.toSet(), MODES_OF.keys)
+    }
+
+    @Test
+    fun `a station can find its platforms further out without picking up other stops`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Dublin Connolly", LngLat(-6.2471357, 53.3527247), category = "railway=station")
+        val path = "/api/transit/v6/stoptimes"
+        val local = """{"stopTimes":[]}"""
+        val trains = """{"stopTimes":[
+            {"mode":"REGIONAL_RAIL","place":{"name":"Connolly","arrival":"2026-11-20T17:55:00Z"}},
+            {"mode":"BUS","place":{"name":"Connolly"}},
+            {"mode":"SUBURBAN","place":{"name":"Dublin Pearse"}}]}"""
+        http.on(path) { ok(if (it.query.toMap()["radius"] == "150") local else trains) }
+        val query = BoardQuery(arrivals = true, time = ms("2026-11-20T17:50:00Z"), n = 150)
+        val board = api.board(station, query)
+        assertEquals(ms("2026-11-20T17:55:00Z"), board.rows.single().expected)
+        val (near, further) = http.requests.map { it.query.toMap() }
+        assertEquals("150", near["radius"])
+        assertEquals(near + mapOf("radius" to "250", "mode" to MODES_OF.getValue(VehicleKind.TRAIN)), further)
+        http.requests.clear()
+        for (other in listOf("highway=bus_stop", "railway=stop", "railway=tram_stop", "public_transport=station")) {
+            assertTrue(api.board(station.copy(category = other), query).rows.isEmpty())
+        }
+        assertTrue(api.board(station, query.copy(kind = VehicleKind.BUS)).rows.isEmpty())
+        assertEquals(List(5) { "150" }, http.requests.map { it.query.toMap()["radius"] })
+    }
+
+    @Test
+    fun `a station building keeps the local board if looking further fails`() = runTest {
+        val http = FakeHttp()
+        val api = TransitApi(http) { "en" }
+        val station = Place("station", "Central", LngLat(2.0, 48.0), category = "building=train_station")
+        http.on("/api/transit/v6/stoptimes") {
+            if (it.query.toMap()["radius"] == "150") ok("""{"stopTimes":[{"mode":"BUS","displayName":"42"}]}""")
+            else HttpResponse(503, "")
+        }
+        assertEquals("42", api.board(station, BoardQuery()).rows.single().line)
+        assertEquals(2, http.requests.size)
+        // After the card has found trains, let it keep its previous board and show the error.
+        val refresh = runCatching { api.board(station, BoardQuery(wider = true)) }
+        assertTrue(refresh.exceptionOrNull() is TransitException)
+    }
+
+    @Test
+    fun `an arrival has its own times, where it comes from and its call of the trip`() {
+        val json = """{"stopTimes":[{"tripId":"t","mode":"HIGHSPEED_RAIL","displayName":"42","tripShortName":"000104","realTime":true,
+            "headsign":"Basel SBB","tripFrom":{"name":"Amsterdam Centraal"},"place":{"name":"Köln Hbf","stopId":"k",
+            "scheduledArrival":"2026-11-20T17:49:00Z","arrival":"2026-11-20T17:53:00Z",
+            "scheduledDeparture":"2026-11-20T17:55:00Z","departure":"2026-11-20T17:55:00Z"}}]}"""
+        val res = lenientJson.decodeFromString<MotisStopTimesResponse>(json)
+        val row = parseDepartures(res, arrival = true).single()
+        assertEquals(listOf(ms("2026-11-20T17:49:00Z"), ms("2026-11-20T17:53:00Z")), listOf(row.scheduled, row.expected))
+        assertEquals(4, row.delayMin)
+        assertEquals("Amsterdam Centraal", row.origin)
+        // the filter knows the train by its class, not by its number
+        assertEquals("ICE 104" to "ICE", row.line to row.service)
+        assertEquals(ms("2026-11-20T17:55:00Z"), parseDepartures(res).single().scheduled)
+        assertEquals("S 12", departures("stoptimes-koeln-hbf").first().service)
+        val trip = lenientJson.decodeFromString<MotisItinerary>(
+            """{"legs":[{"from":{"name":"A","stopId":"a"},"intermediateStops":[{"name":"Köln Hbf","stopId":"k","scheduledArrival":"2026-11-20T17:49:00Z"}],"to":{"name":"B","stopId":"b"}}]}""",
+        )
+        assertEquals(1, tripStops(trip, row)?.boarding)
+        assertNull(tripStops(trip, row.copy(arrival = false)))
     }
 }

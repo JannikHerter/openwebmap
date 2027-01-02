@@ -1,9 +1,10 @@
 import type { ImagerySourceInfo } from "@openwebmap/shared";
+import { countryRings } from "@openwebmap/shared/countries";
 
 /**
- * Aerial imagery ("Satellite" layer) from open government orthophotos. The browser loads
+ * Aerial imagery ("Satellite" layer) from open orthophotos and reviewed drone surveys. The browser loads
  * `/v1/imagery/{z}/{x}/{y}` from us; we pick the publisher whose area contains the tile and
- * fetch the tile from its WMTS/WMS (only from the whitelisted services below, so this is
+ * fetch the tile from its WMTS/WMS/XYZ service (only from the whitelisted services below, so this is
  * not an open proxy). Licences and sources: docs/data-sources/imagery.md.
  */
 
@@ -15,24 +16,30 @@ import type { ImagerySourceInfo } from "@openwebmap/shared";
 
 /**
  * The orthophotos start here (map zoom 10.5–11, as before). Further out the tiles come from
- * one Sentinel-2 mosaic of Europe (OVERVIEW_SOURCE): state-sized tiles of 16 state services
+ * Sentinel-2 mosaics: state-sized tiles of 16 state services
  * would show white gaps at every border, and some services draw nothing that far out.
  */
 export const ORTHO_MIN_ZOOM = 12;
 /** The overview starts here: the web app's layer begins at map zoom 5 (the whole region). */
 export const IMAGERY_MIN_ZOOM = 6;
-/**
- * The overview covers the box around all orthophoto areas plus this margin: the camera's
- * range on a desktop (apps/web/src/config.ts CAMERA_BOUNDS), so the view has no dark corners.
- */
-const OVERVIEW_MARGIN_DEG = 1;
 /** DOP20 (20 cm) ≈ z19; the web app overzooms beyond. */
 export const IMAGERY_MAX_ZOOM = 19;
 export const TILE_SIZE = 256;
 
 type Upstream =
-  /** Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible). */
-  | { kind: "wmts"; template: string; contentType: "image/jpeg" | "image/png" }
+  /**
+   * Tile template with {z}/{x}/{y} in Web Mercator (EPSG:3857, GoogleMapsCompatible).
+   * "image/jpgpng": a JPEG or PNG, transparent beside the photos after clearing any collar.
+   */
+  | {
+      kind: "wmts";
+      template: string;
+      /** Keep only public responses fresh for at least this long, net of their age. Never serve stale. */
+      maxAgeS?: number;
+      contentType: "image/jpeg" | "image/png" | "image/jpgpng";
+      /** Padding to clear at borders, even in a JPEG (see WMS below). */
+      collar?: "white" | "black";
+    }
   /** WMS 1.3.0 GetMap in EPSG:3857; `bgcolor` (0xRRGGBB) fills where the layer has no data. */
   | {
       kind: "wms";
@@ -54,13 +61,24 @@ type Upstream =
        * France, all over where it has none): the cache makes it transparent (png.ts
        * `clearCollar`), or it would show at the borders and hide the neighbours' photos.
        */
-      collar?: "white" | "black";
+      collar?: "white" | "black" | "both";
+      /** Extra pixels around the request, cut off before caching. Only for single PNG tiles. */
+      gutter?: number;
     };
 
 export interface ImagerySource extends ImagerySourceInfo {
   /** Coverage: region codes in imagery-coverage.json (ISO 3166-2 / 3166-1). */
   regions: string[];
   upstream: Upstream;
+  /**
+   * The publisher's last tile zoom, where that is below IMAGERY_MAX_ZOOM. The apps ask for tiles up
+   * to there, so further in they get the part of this zoom's tile (imagery-cache.ts).
+   */
+  maxZoom?: number;
+  /** For a small publisher: less than the service asks the others for (config.ts `imagery`). */
+  limits?: { concurrency: number; ratePerSecond: number; group?: string };
+  /** The survey mask already includes its margin and ends at the server's request bounds. */
+  strictCoverage?: boolean;
   /** Off by default, and why (e.g. licence not confirmed); enable with IMAGERY_ENABLE=id,id. */
   disabled?: string;
 }
@@ -68,6 +86,55 @@ export interface ImagerySource extends ImagerySourceInfo {
 const DL_BY = "https://www.govdata.de/dl-de/by-2-0";
 const DL_ZERO = "https://www.govdata.de/dl-de/zero-2-0";
 const CC_BY = "https://creativecommons.org/licenses/by/4.0/";
+
+/**
+ * Italy's photos (AGEA): a service per year, each with the regions flown in it, as its portal
+ * lists them, and transparent elsewhere (docs/data-sources/imagery.md#italy).
+ */
+const agea = (year: number, record: string, regions: string[]): ImagerySource => ({
+  id: `it-${year}`,
+  regions: regions.map((code) => (code === "SM" ? code : `IT-${code}`)),
+  name: "AGEA (Agenzia per le Erogazioni in Agricoltura)",
+  attribution: `Ortofoto ${year}: AGEA (tiled, CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: `https://data.europa.eu/data/datasets/${record}`,
+  upstream: {
+    kind: "wmts",
+    // row ({y}) before column
+    template: `https://geoportale.agea.gov.it/image/rest/services/AgEA/Ortofoto_AgEA_${year}/ImageServer/WMTS/tile/1.0.0/AgEA_Ortofoto_AgEA_${year}/default/GoogleMapsCompatible/{z}/{y}/{x}`,
+    contentType: "image/jpgpng",
+  },
+  // z19 answers HTTP 400
+  maxZoom: 18,
+});
+
+// One budget for OpenAerialMap, including Iceland’s other service from the same publisher.
+const openAerialLimits = { concurrency: 3, ratePerSecond: 4, group: "tiles.openaerialmap.org" };
+
+// The drone WMS mixes flights. Use only the individual rasters linked by the publisher.
+const droneSurvey = (
+  id: string,
+  town: string,
+  flight: string,
+  record: string,
+  raster: string,
+): ImagerySource => ({
+  id,
+  regions: [id.toUpperCase()],
+  name: "Náttúrufræðistofnun",
+  attribution: `Drone imagery from Náttúrufræðistofnun – ${town}, ${flight} · Landmælingar Íslands, contributors of Open Imagery Network (tiled, CC BY 4.0)`,
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: `https://gatt.natt.is/geonetwork/srv/api/records/${record}?language=eng`,
+  upstream: {
+    kind: "wmts",
+    template: `https://tiles.openaerialmap.org/${raster}/{z}/{x}/{y}`,
+    contentType: "image/jpgpng",
+  },
+  strictCoverage: true,
+  limits: openAerialLimits,
+});
 
 /**
  * Checked in this order (the coverage polygons have no holes, so enclosed city states come
@@ -367,14 +434,13 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     id: "de-sl",
     regions: ["DE-SL"],
     name: "LVGL Saarland",
-    attribution: "GeoBasis DE/LVGL-SL ({year})",
-    license: "dl-de/by-2-0 (to be confirmed)",
+    attribution: "© GeoBasis DE/LVGL-SL ({year}), DOP 2025 (bearbeitet), dl-de/by-2-0",
+    license: "dl-de/by-2-0",
     licenseUrl: DL_BY,
-    url: "https://geoportal.saarland.de/",
-    disabled: "licence not stated by the service (capabilities say only 'noLimitations')",
+    url: "https://registry.gdi-de.org/id/de.sl/f808a27f-16c5-40a2-bd0d-9ff49fdb0a35",
     upstream: {
       kind: "wms",
-      url: "https://geoportal.saarland.de/freewms/dop2023",
+      url: "https://geoportal.saarland.de/freewms/dop2025",
       layers: "sl_dop20_rgb",
     },
   },
@@ -413,6 +479,168 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       blocksFrom: ORTHO_MIN_ZOOM,
     },
   },
+  // The surveys' footprints, including islands (scripts/data/imagery-coverage-wms.py).
+  {
+    id: "fi-hel-2026",
+    regions: ["FI-HEL"],
+    name: "Helsingin kaupunki",
+    attribution: "© Helsingin kaupunki, kaupunkimittauspalvelut 2026 (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://kartta.hel.fi/paikkatietohakemisto/metadata?id=690",
+    upstream: {
+      kind: "wms",
+      url: "https://kartta.hel.fi/ws/geoserver/avoindata/wms",
+      layers: "Ortoilmakuva_2026_5cm",
+      collar: "black",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  // Both Trimble services sometimes leave part of the last row or column blank.
+  // Ask for a margin around the tile. Helsinki's newer photos stay on top.
+  {
+    id: "fi-esp-2024",
+    regions: ["FI-ESP"],
+    name: "Espoon kaupunki",
+    attribution: "© Espoon kaupunki, paikkatieto, Espoon ortokartta 2024 (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.espoo.fi/fi/paikkatiedon-avoin-data",
+    upstream: {
+      kind: "wms",
+      url: "https://kartat.espoo.fi/teklaogcweb/wms.ashx",
+      layers: "Ortokartta_2024",
+      collar: "white",
+      format: "image/png",
+      gutter: 8,
+    },
+    maxZoom: 18,
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "fi-tku-2026",
+    regions: ["FI-TKU"],
+    name: "Turun kaupunki",
+    attribution: "© Turun kaupunki, Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu",
+    upstream: {
+      kind: "wms",
+      url: "https://turku.asiointi.fi/TeklaOGCWeb/WMS.ashx",
+      layers: "Ilmakuva 2026 True ortho",
+      // Black inside the raster, white beyond it, sometimes both on a single tile.
+      collar: "both",
+      format: "image/png",
+      gutter: 8,
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "se-gbg-2025",
+    regions: ["SE-GBG"],
+    name: "Göteborgs Stad",
+    attribution: "Ortofoto 2025, Göteborgs Stad (CC0)",
+    license: "CC0",
+    licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+    url: "https://catalog.goteborg.se/store/6/resource/2689",
+    upstream: {
+      kind: "wms",
+      url: "https://opengeodata.goteborg.se/services/ortofoto/wms/v1",
+      layers: "orto_2025",
+    },
+    maxZoom: 18,
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "is-2025",
+    regions: ["IS"],
+    name: "Náttúrufræðistofnun",
+    attribution:
+      "Náttúrufræðistofnun 2025, Grunnkort – Loftmynd, 17–22 Aug 2025, Kort.gis.is (tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://gatt.natt.is/geonetwork/srv/api/records/bd0e7245-2f62-4b2a-82c3-3e6e10b7f9ee?language=eng",
+    upstream: {
+      kind: "wms",
+      url: "https://gis.natt.is/mapcache/web-mercator/wms",
+      layers: "grunnkort-loftmynd",
+      format: "image/png",
+    },
+    maxZoom: 18,
+    limits: openAerialLimits,
+  },
+  {
+    id: "no-dik-2026",
+    regions: ["NO-DIK-2026"],
+    name: "Johannes Andersen",
+    attribution:
+      "Dikeveien, 19 Jul 2026 · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028",
+    upstream: {
+      kind: "wmts",
+      template:
+        "https://tiles.openaerialmap.org/6a5d4382ac94857a6f4ac8a8/0/6a5d4382ac94857a6f4ac8a9/{z}/{x}/{y}",
+      contentType: "image/jpgpng",
+      maxAgeS: 3600,
+    },
+    // The reviewed product is ~1.22 m here. Never request the original 2.74 cm detail.
+    maxZoom: 16,
+    strictCoverage: true,
+    limits: openAerialLimits,
+  },
+  droneSurvey(
+    "is-aku-2021",
+    "Akureyri",
+    "10–30 Aug 2021, Svarmi",
+    "f2fd04a5-e4f6-4a98-802b-b3b9077dde43",
+    "663a45886049ef00013b8428/0/663a45886049ef00013b8429",
+  ),
+  droneSurvey(
+    "is-bud-2022",
+    "Búðardalur",
+    "1 Jun 2022",
+    "1f72f031-d911-4514-be4f-43522aa1677d",
+    "6633b7da6049ef00013b8249/0/6633b7da6049ef00013b824a",
+  ),
+  droneSurvey(
+    "is-hol-2022",
+    "Hólmavík",
+    "6 Jul 2022",
+    "e0b4e0b0-7a03-4a52-a336-5f562b725210",
+    "663421596049ef00013b827a/0/663421596049ef00013b827b",
+  ),
+  {
+    id: "hr-2025",
+    regions: ["HR"],
+    name: "Državna geodetska uprava",
+    attribution: "Državna geodetska uprava, DOF5 2025/26 (prilagođeno, Otvorena dozvola)",
+    license: "Otvorena dozvola",
+    licenseUrl: "https://data.gov.hr/otvorena-dozvola",
+    url: "https://geoportal.dgu.hr/cms/podaci-i-servisi/",
+    upstream: {
+      kind: "wms",
+      url: "https://geoportal.dgu.hr/services/inspire/orthophoto_2025_2026/wms",
+      layers: "OI.OrthoimageCoverage",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "md-2021",
+    regions: ["MD"],
+    name: "Agenția Geodezie, Cartografie și Cadastru",
+    attribution: "Ortoimagini Sud 2021, AGCC / S.C. Primul Meridian S.R.L. (tiled)",
+    license: "No conditions on access and use",
+    url: "https://geoportalinds.gov.md/geonetwork/srv/api/records/565c9d43-8d87-4ebc-b885-39fe02e9c384",
+    upstream: {
+      kind: "wms",
+      url: "https://geodata.gov.md/geoserver/ows",
+      layers: "orthophoto:2021_ortofoto_moldova_sud",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
   // Whole countries, their coverage cut at the coast (scripts/data/imagery-coverage-land.ts).
   // None has blocksFrom yet: larger images weren't compared with single tiles.
   {
@@ -431,15 +659,49 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
     },
   },
   {
+    id: "pl",
+    regions: ["PL"],
+    name: "Główny Urząd Geodezji i Kartografii (GUGiK)",
+    attribution: "Ortofotomapa: Główny Urząd Geodezji i Kartografii (GUGiK), {year} (tiled)",
+    license: "Regulamin Geoportalu § 3",
+    licenseUrl: "https://www.geoportal.gov.pl/pl/o-geoportalu/regulamin/",
+    url: "https://www.geoportal.gov.pl/pl/dane/ortofotomapa-orto/",
+    upstream: {
+      kind: "wmts",
+      // Only this service. The standard WMS and high-resolution WMTS exclude harvesting.
+      template:
+        "https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:3857&TILEMATRIX=EPSG:3857:{z}&TILEROW={y}&TILECOL={x}",
+      contentType: "image/jpgpng",
+      collar: "black",
+    },
+    limits: { concurrency: 3, ratePerSecond: 4 },
+  },
+  {
+    id: "sk-2025",
+    regions: ["SK"],
+    name: "GKÚ Bratislava, NLC",
+    attribution: "Ortofotomozaika SR © GKÚ Bratislava, NLC (2023–2025, tiled, CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://www.gku.sk/gku/produkty-sluzby/zbgis/wms.html",
+    disabled: "7 of 14 tile requests timed out (2026-12-28)",
+    limits: { concurrency: 3, ratePerSecond: 4 },
+    upstream: {
+      kind: "wms",
+      url: "https://zbgisws.skgeodesy.sk/zbgis_ortofoto_wms/service.svc/get",
+      layers: "1",
+    },
+  },
+  {
     id: "si",
     regions: ["SI"],
     name: "Geodetska uprava Republike Slovenije",
     attribution:
-      "Surveying and Mapping Authority of the Republic of Slovenia, orthophoto, {year} (CC BY 4.0)",
+      "Surveying and Mapping Authority of the Republic of Slovenia, orthophoto 2023–2025 (tiled, CC BY 4.0)",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
-    url: "https://www.e-prostor.gov.si/fileadmin/struktura/EGP/General_terms.pdf",
-    disabled: "the service left 5 of 8 requests without an answer (2026-12-23)",
+    url: "https://www.e-prostor.gov.si/podrocja/drzavni-topografski-sistem/daljinsko-zaznavanje/",
+    limits: { concurrency: 3, ratePerSecond: 4 },
     upstream: {
       kind: "wms",
       url: "https://ipi.eprostor.gov.si/wms-si-gurs-dts/wms",
@@ -462,14 +724,57 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       layers: "OI.OrthoimageCoverage",
     },
   },
+  {
+    id: "fo",
+    regions: ["FO"],
+    name: "Umhvørvisstovan (Faroese Environment Agency)",
+    // the source line its terms prescribe: agency, dataset, that it is the web service, and a
+    // link to the terms (packages/shared/src/licenses.ts)
+    attribution:
+      "Data from the Faroese Environment Agency, Umhvørvisstovan: Myndakort, webservice (Føroyakort terms)",
+    license: "Føroyakort terms",
+    licenseUrl: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    url: "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+    upstream: {
+      kind: "wms",
+      // its capabilities don't list EPSG:3857, but it answers in it
+      url: "https://gis.us.fo/arcgis/services/myndakort/myndakort_fotm/MapServer/WMSServer",
+      // the photos; 2 and 3 draw outlines of the flights over them
+      layers: "1",
+    },
+    // a small agency's server, which draws each tile (0.4-0.8 s)
+    limits: { concurrency: 4, ratePerSecond: 5 },
+  },
+  // Italy ends a little beyond its border, but by Menton a few kilometres: over France's there.
+  // Piemonte, Valle d'Aosta, Lombardia, Veneto, Molise, Calabria
+  agea(2024, "agea-oi-ortoimmagini-m006", ["21", "23", "25", "34", "67", "78"]),
+  // Trentino-Alto Adige, Friuli-Venezia Giulia, Emilia-Romagna, Umbria, Lazio (with the Vatican),
+  // Campania, Basilicata and San Marino
+  agea(2023, "agea-oi-ortoimmagini-m005", ["32", "36", "45", "55", "62", "72", "77", "SM"]),
+  // Liguria, Toscana, Marche, Abruzzo, Puglia, Sicilia, Sardegna
+  agea(2022, "agea-oi-ortoimmagini-m004", ["42", "52", "57", "65", "75", "82", "88"]),
   // The photos of the next three go on beyond the border to the end of their sheets, so they
   // lie below their neighbours' that are cut at it; the newest first.
   {
+    // the year in the id gives new photos a cache folder of their own: the old ones never show
+    id: "pt-2025",
+    regions: ["PT"],
+    name: "Direção-Geral do Território",
+    attribution: "Fonte: Direção-Geral do Território (DGT), Ortofotos 2025 (CC BY 4.0)",
+    license: "CC BY 4.0",
+    licenseUrl: CC_BY,
+    url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2025",
+    upstream: {
+      kind: "wms",
+      url: "https://geo.dgterritorio.gov.pt/wms/ortos2025",
+      layers: "Ortos2025-RGB",
+    },
+  },
+  {
     id: "es",
-    regions: ["ES"],
+    regions: ["ES", "GI"],
     name: "Instituto Geográfico Nacional (PNOA)",
-    // "CC BY 4.0 scne.es" is the wording the service asks for
-    attribution: "PNOA CC BY 4.0 scne.es",
+    attribution: "Obra derivada de PNOA MA (consulta {year}) CC BY 4.0 scne.es",
     license: "CC BY 4.0",
     licenseUrl: CC_BY,
     url: "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
@@ -477,21 +782,6 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
       kind: "wms",
       url: "https://www.ign.es/wms-inspire/pnoa-ma",
       layers: "OI.OrthoimageCoverage",
-      collar: "black",
-    },
-  },
-  {
-    id: "pt",
-    regions: ["PT"],
-    name: "Direção-Geral do Território",
-    attribution: "Ortofotos 2018: Direção-Geral do Território (CC BY 4.0)",
-    license: "CC BY 4.0",
-    licenseUrl: CC_BY,
-    url: "https://dados.gov.pt/datasets/ortofotos-25-cm-portugal-continental-2018",
-    upstream: {
-      kind: "wms",
-      url: "https://geo.dgterritorio.gov.pt/wms/ortos2018",
-      layers: "Ortos2018-RGB",
       collar: "black",
     },
   },
@@ -516,12 +806,16 @@ export const IMAGERY_SOURCES: ImagerySource[] = [
   },
 ];
 
+// One 10 m mosaic tile supplies up to 64 nearby ground tiles in the tilted map.
+export const MOSAIC_MAX_ZOOM = 14;
+
 /**
- * Below ORTHO_MIN_ZOOM: BKG's cloud-free Sentinel-2 mosaic of Europe (10 m), one seamless
+ * BKG's cloud-free Sentinel-2 mosaic of Europe (10 m), one seamless
  * image across the borders. Copernicus data, free with the source note (BKG terms of use).
  */
 export const OVERVIEW_SOURCE: ImagerySource = {
   id: "eu-s2",
+  maxZoom: MOSAIC_MAX_ZOOM,
   regions: [],
   name: "BKG Sen2Europe (Copernicus Sentinel-2)",
   attribution: "European Union, contains modified Copernicus Sentinel data ({year})",
@@ -537,6 +831,40 @@ export const OVERVIEW_SOURCE: ImagerySource = {
     bgcolor: "0x1C404E",
   },
 };
+
+/** The true-colour composite, not WorldCover's land-cover classification. */
+export const WORLDCOVER: ImagerySource = {
+  id: "s2-2021",
+  maxZoom: MOSAIC_MAX_ZOOM,
+  regions: [],
+  name: "ESA WorldCover (Sentinel-2)",
+  attribution:
+    "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium (tiled, CC BY 4.0)",
+  license: "CC BY 4.0",
+  licenseUrl: CC_BY,
+  url: "https://esa-worldcover.org/en/data-access",
+  upstream: {
+    kind: "wmts",
+    template:
+      "https://wmts.terrascope.be/?SERVICE=WMTS&VERSION=1.0.0&REQUEST=GetTile&LAYER=esa-worldcover-s2rgbnir-10m-2021-v2_tcc&STYLE=default&TIME=2021-01-01&TILEMATRIXSET=EPSG:3857&TILEMATRIX={z}&TILECOL={x}&TILEROW={y}&FORMAT=image%2Fpng",
+    contentType: "image/png",
+  },
+  limits: { concurrency: 3, ratePerSecond: 4 },
+};
+
+/** Terrascope's Web Mercator matrix starts here. */
+const WORLDCOVER_MIN_ZOOM = 8;
+
+const caucasus = ["am", "ge"].flatMap(countryRings).map(indexRing);
+
+function inWorldCover(box: Box): boolean {
+  const [w, s, e, n] = box;
+  // Keep the existing Türkiye footprint. Farther east and north, ask only for tiles
+  // touching Armenia or Georgia, including those centred across the border.
+  return (
+    (e >= 26 && w <= 45 && n >= 35.8 && s <= 42.2) || caucasus.some((ring) => touchesBox(ring, box))
+  );
+}
 
 // --- geometry ------------------------------------------------------------------------------
 
@@ -566,12 +894,12 @@ export function resolveSources(
       rings: source.regions.flatMap((code) => {
         const rings = coverage[code];
         if (!rings) throw new Error(`imagery source ${source.id}: no coverage for ${code}`);
-        return rings.map((ring) => ({ ring, bbox: ringBbox(ring) }));
+        return rings.map(indexRing);
       }),
     }));
 }
 
-function ringBbox(ring: Ring): [number, number, number, number] {
+function indexRing(ring: Ring): IndexedRing {
   const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of ring) {
     b[0] = Math.min(b[0], x);
@@ -579,7 +907,7 @@ function ringBbox(ring: Ring): [number, number, number, number] {
     b[2] = Math.max(b[2], x);
     b[3] = Math.max(b[3], y);
   }
-  return b;
+  return { ring, bbox: b };
 }
 
 function inRing([x, y]: [number, number], ring: Ring): boolean {
@@ -644,19 +972,13 @@ export function tileBbox3857(
   ];
 }
 
-/** Whether a box [w, s, e, n] in degrees overlaps the overview's area (see OVERVIEW_MARGIN_DEG). */
-function inOverview(
-  sources: ResolvedSource[],
-  [w, s, e, n]: [number, number, number, number],
-): boolean {
-  const boxes = sources.flatMap((src) => src.rings.map((r) => r.bbox));
-  const m = OVERVIEW_MARGIN_DEG;
-  return (
-    Math.min(...boxes.map((b) => b[0])) - m <= e &&
-    Math.max(...boxes.map((b) => b[2])) + m >= w &&
-    Math.min(...boxes.map((b) => b[1])) - m <= n &&
-    Math.max(...boxes.map((b) => b[3])) + m >= s
-  );
+/**
+ * Sen2Europe covers much more than the countries that publish orthophotos. Bound requests
+ * to the part we serve, including Iceland and the far north. The mosaic ends by the Aegean
+ * with a separate patch for Cyprus (docs/data-sources/imagery.md).
+ */
+function inOverview([w, s, e, n]: Box): boolean {
+  return (e >= -26 && w <= 32 && n >= 33 && s <= 72) || (e >= 32 && w <= 35 && n >= 34 && s <= 36);
 }
 
 /** Tile bounds in degrees: [west, south, east, north]. */
@@ -669,7 +991,7 @@ function tileBounds(z: number, x: number, y: number): [number, number, number, n
 
 /**
  * The source for a tile: the first one whose area contains the tile's centre; further out
- * than the orthophotos the overview, for tiles near their areas.
+ * than the orthophotos, the topmost Sentinel-2 mosaic.
  */
 export function selectSource(
   sources: ResolvedSource[],
@@ -678,21 +1000,34 @@ export function selectSource(
   y: number,
 ): ImagerySource | undefined {
   if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return undefined;
-  if (z < ORTHO_MIN_ZOOM)
-    return inOverview(sources, tileBounds(z, x, y)) ? OVERVIEW_SOURCE : undefined;
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y).at(-1)?.source;
   const center = tileCenter(z, x, y);
   return sources.find((s) => covers(s, center))?.source;
 }
 
 /** Whether a source can send tiles that are transparent where it has no photos. */
 export function canBeTransparent(source: ImagerySource): boolean {
-  return source.upstream.kind === "wms" || source.upstream.contentType === "image/png";
+  return source.upstream.kind === "wms" || source.upstream.contentType !== "image/jpeg";
 }
 
 /** A source drawn into a tile; `transparent`: fetched as a PNG transparent outside its photos. */
 export interface TileLayer {
   source: ImagerySource;
   transparent: boolean;
+}
+
+/** Bottom first. Keep BKG wherever it has pixels, including on tiles that straddle the mosaics. */
+function overviewLayers(z: number, x: number, y: number): TileLayer[] {
+  const box = tileBounds(z, x, y);
+  const layers: TileLayer[] = [];
+  if (z >= WORLDCOVER_MIN_ZOOM && inWorldCover(box))
+    layers.push({ source: WORLDCOVER, transparent: true });
+  if (inOverview(box)) {
+    // At Mediterranean edges a JPEG would paint uncovered land the colour of the sea.
+    const [, south, east] = box;
+    layers.push({ source: OVERVIEW_SOURCE, transparent: south < 38 || (east > 25 && south < 43) });
+  }
+  return layers;
 }
 
 /**
@@ -718,32 +1053,39 @@ export function tileLayers(
   z: number,
   x: number,
   y: number,
+  ground = false,
 ): TileLayer[] {
+  if (z < IMAGERY_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y)) return [];
+  if (z < ORTHO_MIN_ZOOM) return overviewLayers(z, x, y);
   const centre = selectSource(sources, z, x, y);
-  if (z < ORTHO_MIN_ZOOM || z > IMAGERY_MAX_ZOOM || !validTile(z, x, y))
-    return centre ? [{ source: centre, transparent: false }] : [];
-  const [w, s, e, n] = tileBounds(z, x, y);
+  const bounds = tileBounds(z, x, y);
+  const [w, s, e, n] = bounds;
   const mLat = BORDER_MARGIN_DEG;
   const mLon = BORDER_MARGIN_DEG / Math.cos((((s + n) / 2) * Math.PI) / 180);
   const box: Box = [w - mLon, s - mLat, e + mLon, n + mLat];
   const touching: ResolvedSource[] = [];
   let inside = false;
   for (const src of sources) {
-    if (!src.rings.some((r) => touchesBox(r, box))) continue;
+    const area = src.source.strictCoverage ? bounds : box;
+    if (!src.rings.some((r) => touchesBox(r, area))) continue;
     touching.push(src);
     // nothing below a source that has the whole tile (a city state's surroundings)
-    if (src.rings.some((r) => containsBox(r, box))) {
+    if (src.rings.some((r) => containsBox(r, area))) {
       inside = touching.length === 1;
       break;
     }
   }
   if (centre && (inside || !canBeTransparent(centre)))
     return [{ source: centre, transparent: false }];
-  return touching
+  const edges = touching
     .map((r) => r.source)
     .filter(canBeTransparent)
     .reverse()
     .map((source) => ({ source, transparent: true }));
+  if (!ground || edges.length) return edges;
+  // Where no publisher has photos, still give the ground its local colour.
+  // Request PNG even inland so we can crop the parent tile losslessly.
+  return overviewLayers(z, x, y).map(({ source }) => ({ source, transparent: true }));
 }
 
 type Box = [number, number, number, number];
@@ -827,7 +1169,9 @@ export function upstreamUrl(
       .replace("{x}", String(x))
       .replace("{y}", String(y));
   }
-  const bbox = tileBbox3857(z, x, y, cols, rows)
+  const gutter = up.gutter ?? 0;
+  const pad = gutter / TILE_SIZE;
+  const bbox = tileBbox3857(z, x - pad, y - pad, cols + 2 * pad, rows + 2 * pad)
     .map((v) => v.toFixed(2))
     .join(",");
   const params = new URLSearchParams({
@@ -838,8 +1182,8 @@ export function upstreamUrl(
     STYLES: "",
     CRS: "EPSG:3857",
     BBOX: bbox,
-    WIDTH: String(TILE_SIZE * cols),
-    HEIGHT: String(TILE_SIZE * rows),
+    WIDTH: String(TILE_SIZE * cols + 2 * gutter),
+    HEIGHT: String(TILE_SIZE * rows + 2 * gutter),
     ...(transparent
       ? { FORMAT: "image/png", TRANSPARENT: "TRUE" }
       : {
@@ -874,6 +1218,7 @@ export function sourcesInView(
   bbox: [number, number, number, number],
   zoom: number,
   tilted = false,
+  ground = false,
 ): ImagerySource[] {
   const tile = Math.floor(zoom) + 1;
   if (tile < IMAGERY_MIN_ZOOM) return [];
@@ -882,14 +1227,22 @@ export function sourcesInView(
   // a tile reaches up to its width beyond the view
   const [w, s, e, n] = bbox;
   const pad = 360 / 2 ** lo;
-  const overview =
-    lo < ORTHO_MIN_ZOOM && inOverview(sources, [w - pad, s - pad, e + pad, n + pad])
-      ? [OVERVIEW_SOURCE]
-      : [];
+  const bounds: Box = [w - pad, s - pad, e + pad, n + pad];
+  const mosaic =
+    lo < ORTHO_MIN_ZOOM ||
+    (ground && !sources.some((src) => src.rings.some((r) => containsBox(r, bounds))));
+  const overview = mosaic && inOverview(bounds) ? [OVERVIEW_SOURCE] : [];
+  const worldPad = 360 / 2 ** Math.max(lo, WORLDCOVER_MIN_ZOOM);
+  if (
+    mosaic &&
+    hi >= WORLDCOVER_MIN_ZOOM &&
+    inWorldCover([w - worldPad, s - worldPad, e + worldPad, n + worldPad])
+  )
+    overview.push(WORLDCOVER);
   // the photos' tiles also reach up to their width beyond the view
   const photos =
     hi >= ORTHO_MIN_ZOOM
-      ? photosInView(sources, bbox, 360 / 2 ** Math.max(lo, ORTHO_MIN_ZOOM))
+      ? photosInView(sources, bbox, 360 / 2 ** Math.max(lo, ORTHO_MIN_ZOOM), ground)
       : [];
   return [...photos, ...overview];
 }
@@ -898,6 +1251,7 @@ function photosInView(
   sources: ResolvedSource[],
   bbox: [number, number, number, number],
   tileWidth: number,
+  ground: boolean,
 ): ImagerySource[] {
   const [w, s, e, n] = bbox;
   const steps = 8;
@@ -923,8 +1277,13 @@ function photosInView(
     there.push(src);
     if (src.rings.some((r) => containsBox(r, near))) break;
   }
-  // (a single one only if it is in the view itself: an island between the samples)
-  if (there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, bbox)))
+  // Both apps round the view to hundredths of a degree. Even a single survey can
+  // have photos in that last half-step, e.g. on Turku's western shore.
+  const rounding = 0.005;
+  const view: Box = [w - rounding, s - rounding, e + rounding, n + rounding];
+  // A ground tile can carry the colour of a single neighbouring publisher
+  // even when the view itself is just outside its coverage.
+  if (ground || there.length > 1 || there[0]?.rings.some((r) => touchesBox(r, view)))
     for (const src of there) found.add(src);
   return sources.filter((src) => found.has(src)).map((r) => r.source);
 }

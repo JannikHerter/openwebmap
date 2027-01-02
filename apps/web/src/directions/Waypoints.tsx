@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { useStored } from "../lib/storage.ts";
+import { isApproximate } from "../place/approximate.ts";
+import { useSaved } from "../place/savedStore.ts";
 import { PlaceInput } from "../search/PlaceInput.tsx";
 import type { Place } from "../search/photon.ts";
 import { activeTrack, tripKey, useAppState, useDispatch } from "../state.tsx";
@@ -28,9 +30,9 @@ export interface LegLabel {
  */
 export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs: LegLabel[] }) {
   const state = useAppState();
-  const { waypoints, mode, picking } = state;
+  const { waypoints, mode, picking, startRequest } = state;
   const dispatch = useDispatch();
-  const [saved] = useStored<Place[]>("saved", []);
+  const [saved] = useSaved();
   const [recent] = useStored<Place[]>("recent", []);
   const suggestions = useMemo(() => [...saved, ...recent].slice(0, 6), [saved, recent]);
   const [drag, setDrag] = useState<Drag>();
@@ -50,7 +52,11 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
   // Two empty stops both have value null. A GPS reply still belongs only to the
   // original row, even when another empty stop took its place.
   const [rowVersions, setRowVersions] = useState<number[]>([]);
+  const cancelStart = startRequest
+    ? () => dispatch({ type: "fillStart", request: startRequest })
+    : undefined;
   const invalidateRows = (affected: (index: number) => boolean) => {
+    if (affected(0)) cancelStart?.();
     setRowVersions(waypoints.map((_, i) => (rowVersions[i] ?? 0) + Number(affected(i))));
   };
 
@@ -320,9 +326,16 @@ export function Waypoints({ optimize, legs }: { optimize: React.ReactNode; legs:
               value={wp}
               initialQuery={isLast ? state.destinationQuery : undefined}
               choiceKey={rowVersions[i] ?? 0}
+              onEdit={isFirst ? cancelStart : undefined}
               placeholder={label}
               ariaLabel={label}
-              description={drag ? undefined : legs[i - 1]?.durationFrom}
+              description={
+                wp && isApproximate(wp)
+                  ? t("importRoughAddress")
+                  : drag
+                    ? undefined
+                    : legs[i - 1]?.durationFrom
+              }
               allowMyLocation
               // the panel is only as tall as its fields: the list goes past its bottom edge
               floating

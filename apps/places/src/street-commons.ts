@@ -1,6 +1,6 @@
 import type { StreetPicture } from "@openwebmap/shared";
 import { allowedSource } from "./proxy.ts";
-import { openLicense, stripHtml } from "./sources.ts";
+import { COMMONS_CREDIT_FIELDS, commonsCredit, stripHtml } from "./sources.ts";
 
 /**
  * 360° pictures from Wikimedia Commons (files with {{Pano360}}), for where Panoramax has
@@ -36,7 +36,7 @@ export function commonsSearchUrl(lon: number, lat: number, radius: number): stri
     `${API}?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6` +
     `&gsrlimit=${LIMIT}&gsrsearch=${encodeURIComponent(search)}` +
     `&prop=imageinfo|coordinates&colimit=max&iiprop=url|size|mime|extmetadata` +
-    `&iiurlwidth=${WIDTH}&iiextmetadatafilter=Artist|LicenseShortName|DateTimeOriginal`
+    `&iiurlwidth=${WIDTH}&iiextmetadatafilter=${COMMONS_CREDIT_FIELDS}|DateTimeOriginal`
   );
 }
 
@@ -67,9 +67,10 @@ export function parseCommonsPanorama(
   if (height < 1000 || Math.abs(width / height - 2) > 0.02) return undefined;
   if (!/^image\/(jpeg|png|webp)$/.test(info.mime ?? "") || !allowedSource(src)) return undefined;
   const meta = info.extmetadata ?? {};
-  const license = stripHtml(meta.LicenseShortName?.value);
-  if (!openLicense(license)) return undefined;
+  const credit = commonsCredit(meta);
+  if (!credit) return undefined;
   const picture: StreetPicture = {
+    license: credit.license,
     collection: "commons",
     id: String(page.pageid),
     lngLat: [where.lon, where.lat],
@@ -80,11 +81,8 @@ export function parseCommonsPanorama(
       info.descriptionurl ??
       `https://commons.wikimedia.org/wiki/${encodeURIComponent((page.title ?? "").replaceAll(" ", "_"))}`,
   };
-  // the first line, as for place photos: some uploaders add reuse notes below their name
-  const author = stripHtml(meta.Artist?.value?.split(/<br\s*\/?>/i)[0]);
+  if (credit.author) picture.author = credit.author;
   const date = takenAt(meta.DateTimeOriginal?.value);
-  if (author) picture.author = author.slice(0, 120);
-  if (license) picture.license = license;
   if (date) picture.takenAt = date;
   return picture;
 }

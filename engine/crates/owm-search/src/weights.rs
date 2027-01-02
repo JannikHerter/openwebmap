@@ -27,6 +27,8 @@ pub struct Weights {
     /// final score: penalty of a street typed as one word and found written apart (the same
     /// name as typed comes first)
     pub split: f64,
+    /// … and of each letter to correct for a house's street (see `slips`)
+    pub slip: f64,
     /// a postcode document whose postcode is in the query
     pub postcode: f64,
     /// pre-selection by the query that found a candidate (see Found.rank)
@@ -57,7 +59,11 @@ pub struct Weights {
     /// the query names the result's city: final and selection bonus
     pub city: f64,
     pub sel_city: f64,
-    /// 1: results of the same name in the named city share their highest importance
+    /// … only the municipality around its village: of two houses alike, the one in the town of that
+    /// name comes first
+    pub city_around: f64,
+    pub sel_city_around: f64,
+    /// 1: results of the same name and sort (`sort_of`) in the named city share their highest importance
     pub city_group: f64,
     /// streets whose name is exactly the query share their highest importance where the
     /// location score is at least this (0 = off)
@@ -86,24 +92,66 @@ pub struct Weights {
     /// text_exact, the full importance for a prefix). The Tübingen theatre once called "Löwen"
     /// (importance 0.35, 70 km away) came before the hotel "Löwen" at the map's centre.
     pub old_exact: f64,
+    /// reranker score of a query that is a short name of a few letters (short_name) typed in small
+    /// letters: as a name that starts with it, or "ber" and "ham" would find what is abbreviated so
+    /// before Berlin and Hamburg. In capitals, and longer ("kadewe"): as an exact name (0.95).
+    pub short_start: f64,
     /// a place in another country than the map's centre loses this much of its location score,
     /// in full from 100 km on: zoomed out, "Saint-Denis" 200 km away counts as near as the one
     /// 20 km away, and there is one in every country around
     pub abroad: f64,
     /// … and this much when the map's position only says the country (zoom ≤ 4)
     pub abroad_weak: f64,
-    /// a short name that is all of the query so far ("Ton", a village in Italy) loses this much
-    /// when it is `far_km` away: more likely the start of something near ("Tongasse")
+    /// a village of just that name ("Ton" in Italy), or beginning so when only `short_len` letters
+    /// are typed, loses this much when it is `far_km` away: more likely the start of something
+    /// near ("Tongasse")
     pub far_typed: f64,
     pub far_km: f64,
-    /// none of the three for places as important as this (Kraków, Lisbon), in part from `known` to
-    /// `known_by` above it
+    /// … or this far for what is in every town (`geographic`): "HNO" typed in the country is the
+    /// next doctor, not the one called just that in Berlin
+    pub far_spot_km: f64,
+    /// … and this far, too, for a village or a sight whose name only begins with the word, when a
+    /// shop, a doctor or the like no farther than `called_km` is called so: Hnojné isn't meant with
+    /// an "HNO" in the next towns
+    pub called_km: f64,
+    /// the word for a kind of place ("kino", "hastane"), typed alone, asks for one around the map:
+    /// whatever is called so loses this much each time its distance grows e-fold (0 = off), from
+    /// `kind_km` on, on a wide map from the edge of the view on: the next castle is 8 or 20 km away,
+    /// not the best known one 115 km away, and with none near, one 100 km away, not 1,400
+    pub far_kind: f64,
+    pub kind_km: f64,
+    /// a town that the word begins ("Kirchen (Sieg)") loses up to 1, in full this far beyond
+    /// `far_spot_km`
+    pub kind_by: f64,
+    /// what is in every town (`kinds::everyday`) has this part of its importance then: the bakery
+    /// around the corner, not the one with an article in Wikipedia
+    pub kind_imp: f64,
+    /// … and what isn't tagged as one of the kind loses this much, wherever it is: "airport" is not the
+    /// "Airport Tavern". Not well-known places (but a village), nor a town of just that name up to 50 km away. A mere
+    /// building=yes can be one and loses `some_building`
+    pub other_kind: f64,
+    pub some_building: f64,
+    /// … and where the word is in the name of one of the kind says nothing (1; 0 = it does): the next
+    /// hospital, not the one whose name begins with "Krankenhaus"
+    pub kind_name: f64,
+    /// neither this nor the distance for a town of exactly that name in the map's own country, from this
+    /// importance on, when the map's position only says the country (zoom ≤ 4): Çeşme ("fountain") in Turkey.
+    /// That is how the apps ask for what is meant anywhere, and they show it second. Around the map it is the
+    /// fountain, the "radnice" (town hall) in Praha, the castle ("burg"): towns called so are as important
+    pub kind_town: f64,
+    /// none of these for places as important as this (Kraków, Lisbon; after the word for a kind of
+    /// place only for towns), in part from `known` to `known_by` above it
     pub known: f64,
     pub known_by: f64,
     /// so many places of exactly that name are always ranked, the best known ones, from this
     /// importance on: streets and stops called "Krakau" around the map would crowd out the city
     pub best_known: usize,
     pub known_from: f64,
+    /// a town comes before the county or state around it that has its name if it is at most this much less
+    /// important, a village half as much (`town_first`)
+    pub town_first: f64,
+    /// matches around the map to find before the search stops widening the area
+    pub near_wanted: usize,
 }
 
 impl Default for Weights {
@@ -120,6 +168,7 @@ impl Default for Weights {
             hn_imp: 0.0,
             fuzzy: 0.5,
             split: 0.2,
+            slip: 0.1,
             postcode: 0.35,
             pre: [0.0, 3.0, 6.0, 10.0],
             pre_n: 8,
@@ -136,6 +185,8 @@ impl Default for Weights {
             group_imp: 0.0,
             city: 0.15,
             sel_city: 4.0,
+            city_around: 0.05,
+            sel_city_around: 3.0,
             city_group: 1.0,
             street_group: 0.4,
             imp_prefix: 0.25,
@@ -146,14 +197,27 @@ impl Default for Weights {
             strong_near: 0.3,
             local_exact: 0.999,
             old_exact: 0.9,
+            short_start: 0.8,
             abroad: 0.3,
             abroad_weak: 0.25,
             far_typed: 0.5,
             far_km: 600.0,
+            far_spot_km: 30.0,
+            called_km: 75.0,
+            far_kind: 0.7,
+            kind_km: 40.0,
+            kind_by: 300.0,
+            kind_imp: 0.3,
+            other_kind: 1.2,
+            some_building: 0.6,
+            kind_name: 1.0,
+            kind_town: 0.4,
             known: 0.45,
             known_by: 0.15,
             best_known: 2,
             known_from: 0.5,
+            town_first: 0.2,
+            near_wanted: 8,
         }
     }
 }
@@ -177,6 +241,7 @@ impl Weights {
                     "hn_imp" => w.hn_imp = v,
                     "fuzzy" => w.fuzzy = v,
                     "split" => w.split = v,
+                    "slip" => w.slip = v,
                     "postcode" => w.postcode = v,
                     "pre_n" => w.pre_n = v as usize,
                     "k_global" => w.k_global = v as usize,
@@ -191,7 +256,9 @@ impl Weights {
                     "short_final" => w.short_final = v,
                     "group_imp" => w.group_imp = v,
                     "city" => w.city = v,
+                    "city_around" => w.city_around = v,
                     "sel_city" => w.sel_city = v,
+                    "sel_city_around" => w.sel_city_around = v,
                     "city_group" => w.city_group = v,
                     "street_group" => w.street_group = v,
                     "imp_prefix" => w.imp_prefix = v,
@@ -202,13 +269,26 @@ impl Weights {
                     "strong_near" => w.strong_near = v,
                     "local_exact" => w.local_exact = v,
                     "old_exact" => w.old_exact = v,
+                    "short_start" => w.short_start = v,
                     "abroad" => w.abroad = v,
                     "abroad_weak" => w.abroad_weak = v,
                     "far_typed" => w.far_typed = v,
                     "far_km" => w.far_km = v,
+                    "far_spot_km" => w.far_spot_km = v,
+                    "called_km" => w.called_km = v,
+                    "far_kind" => w.far_kind = v,
+                    "kind_km" => w.kind_km = v,
+                    "kind_by" => w.kind_by = v,
+                    "kind_imp" => w.kind_imp = v,
+                    "other_kind" => w.other_kind = v,
+                    "some_building" => w.some_building = v,
+                    "kind_name" => w.kind_name = v,
+                    "kind_town" => w.kind_town = v,
                     "known" => w.known = v,
                     "known_by" => w.known_by = v,
                     "known_from" => w.known_from = v,
+                    "town_first" => w.town_first = v,
+                    "near_wanted" => w.near_wanted = v as usize,
                     "best_known" => w.best_known = v as usize,
                     "pre1" => w.pre[1] = v,
                     "pre2" => w.pre[2] = v,

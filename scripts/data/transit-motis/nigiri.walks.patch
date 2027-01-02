@@ -1,14 +1,20 @@
 diff --git a/include/nigiri/loader/add_walks.h b/include/nigiri/loader/add_walks.h
 new file mode 100644
-index 0000000..00d4270
+index 0000000..4141d6b
 --- /dev/null
 +++ b/include/nigiri/loader/add_walks.h
-@@ -0,0 +1,14 @@
+@@ -0,0 +1,20 @@
 +#pragma once
 +
 +#include "nigiri/timetable.h"
 +
 +namespace nigiri::loader {
++
++// OpenWebMap: the links between close stops of different stations count the straight line. This
++// adds the way between street and platform, where a publisher gives its seconds (the file
++// NIGIRI_WAYS, scripts/data/transit-exits.py) and no time for the change itself. add_walks()
++// counts them too. After build_footpaths(), before build_lb_graph().
++void add_ways_inside(timetable&);
 +
 +// OpenWebMap: walks over real streets between stops that no footpath links yet. The foot
 +// profile (useRoutedTransfers in MOTIS) gets the default profile's footpaths and the walks that
@@ -20,10 +26,10 @@ index 0000000..00d4270
 +}  // namespace nigiri::loader
 diff --git a/src/loader/add_walks.cc b/src/loader/add_walks.cc
 new file mode 100644
-index 0000000..ca85b4c
+index 0000000..91d3b51
 --- /dev/null
 +++ b/src/loader/add_walks.cc
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,404 @@
 +#include "nigiri/loader/add_walks.h"
 +
 +#include <algorithm>
@@ -32,6 +38,7 @@ index 0000000..ca85b4c
 +#include <cmath>
 +#include <cstdlib>
 +#include <fstream>
++#include <limits>
 +#include <string>
 +#include <tuple>
 +#include <vector>
@@ -42,9 +49,11 @@ index 0000000..ca85b4c
 +#include "utl/parallel_for.h"
 +#include "utl/verify.h"
 +
++#include "nigiri/loader/build_footpaths.h"
 +#include "nigiri/loader/build_lb_graph.h"
 +#include "nigiri/logging.h"
 +#include "nigiri/stop.h"
++#include "nigiri/types.h"
 +
 +namespace nigiri::loader {
 +
@@ -103,6 +112,123 @@ index 0000000..ca85b4c
 +  return walks;
 +}
 +
++// One of a station's exits as seen from a platform, with the publisher's seconds for the way
++// between them.
++struct way {
++  point platform_;
++  geo::latlng exit_;
++  std::int32_t in_, out_;  // -1: not known
++};
++
++// Per line "lat lng lat lng in out": platform, exit. Sorted by platform. Empty without a file.
++std::vector<way> read_ways(char const* path) {
++  auto ways = std::vector<way>{};
++  if (path == nullptr) {
++    return ways;
++  }
++  auto in = std::ifstream{path};
++  utl::verify(in.good(), "cannot read ways inside stations from {}", path);
++  auto a = point{}, b = point{};
++  auto to_platform = 0, to_street = 0;
++  while (in >> a.lat_ >> a.lng_ >> b.lat_ >> b.lng_ >> to_platform >> to_street) {
++    ways.push_back({a, {b.lat_ / 1e5, b.lng_ / 1e5}, to_platform, to_street});
++  }
++  utl::verify(in.eof(), "bad line in {}", path);
++  std::stable_sort(begin(ways), end(ways), [](way const& x, way const& y) {
++    return x.platform_ < y.platform_;
++  });
++  return ways;
++}
++
++// Whether a file has its own time for the change, also if that is 0.
++bool is_given(timetable const& tt, location_idx_t const from, location_idx_t const to) {
++  auto const given = tt.locations_.preprocessing_footpaths_in_[to];
++  return std::any_of(begin(given), end(given),
++                     [&](footpath const& fp) { return fp.target() == from; });
++}
++
++// The seconds that the ways inside the stations add to a change over the street.
++struct inside {
++  inside(timetable const& tt, char const* path)
++      : tt_{tt}, ways_{read_ways(path)}, kind_(tt.n_locations()) {
++    if (ways_.empty()) {
++      return;
++    }
++    for (auto l = location_idx_t{0U}; l != tt.n_locations(); ++l) {
++      auto bus = true, street = true;
++      for (auto const r : tt.location_routes_[l]) {
++        auto const c = tt.route_clasz_[r];
++        auto const is_bus = c == clasz::kBus || c == clasz::kCoach;
++        bus &= is_bus;
++        street &= is_bus || c == clasz::kTram;
++      }
++      kind_[to_idx(l)] = !bus && !of(l).empty() ? kind::kWays
++                         : street               ? kind::kStreet
++                                                : kind::kUnknown;
++    }
++  }
++
++  // Between two stations that both have ways only the longer one counts: they may be joined
++  // below the street. 0 with a railway station that has none: it may be the same station in
++  // another file. Also 0 where a file gives the time for the change.
++  double extra(location_idx_t const from, location_idx_t const to) const {
++    auto const a = kind_[to_idx(from)], b = kind_[to_idx(to)];
++    if ((a != kind::kWays && b != kind::kWays) || a == kind::kUnknown ||
++        b == kind::kUnknown ||
++        tt_.locations_.get_root_idx(from) == tt_.locations_.get_root_idx(to) ||
++        is_given(tt_, from, to)) {
++      return 0.0;
++    }
++    return std::max(a == kind::kWays ? extra(from, to, &way::out_) : 0.0,
++                    b == kind::kWays ? extra(to, from, &way::in_) : 0.0);
++  }
++
++private:
++  enum class kind : std::uint8_t { kUnknown, kStreet, kWays };
++
++  struct range {
++    bool empty() const { return begin_ == end_; }
++    std::vector<way>::const_iterator begin_, end_;
++  };
++
++  range of(location_idx_t const l) const {
++    auto const p = to_point(tt_.locations_.coordinates_[l]);
++    return {std::lower_bound(begin(ways_), end(ways_), p,
++                             [](way const& w, point const& x) { return w.platform_ < x; }),
++            std::upper_bound(begin(ways_), end(ways_), p,
++                             [](point const& x, way const& w) { return x < w.platform_; })};
++  }
++
++  // Over the exit that is best for the other stop, as extraInside() in apps/transit.
++  double extra(location_idx_t const platform,
++               location_idx_t const other,
++               std::int32_t way::*const seconds) const {
++    auto const& at = tt_.locations_.coordinates_[platform];
++    auto const& o = tt_.locations_.coordinates_[other];
++    auto best = std::numeric_limits<double>::max();
++    auto const [first, last] = of(platform);
++    for (auto it = first; it != last; ++it) {
++      if ((*it).*seconds >= 0) {
++        // (never quicker than the straight line: some files only count the stairs)
++        best = std::min(best, std::max(static_cast<double>((*it).*seconds),
++                                       geo::distance(at, it->exit_) / kSpeed) +
++                                  geo::distance(it->exit_, o) / kSpeed);
++      }
++    }
++    return best == std::numeric_limits<double>::max()
++               ? 0.0
++               : std::max(0.0, best - geo::distance(at, o) / kSpeed);
++  }
++
++  timetable const& tt_;
++  std::vector<way> ways_;
++  std::vector<kind> kind_;
++};
++
++duration_t minutes(double const seconds) {
++  return duration_t{static_cast<std::int32_t>(std::ceil(seconds / 60.0))};
++}
++
 +struct link {
 +  location_idx_t to_;
 +  std::uint32_t seconds_;
@@ -123,6 +249,39 @@ index 0000000..ca85b4c
 +
 +}  // namespace
 +
++void add_ways_inside(timetable& tt) {
++  auto const* path = std::getenv("NIGIRI_WAYS");
++  if (path == nullptr) {
++    return;
++  }
++  auto const ways = inside{tt, path};
++  auto const& pos = tt.locations_.coordinates_;
++  auto n = 0U;
++  for (auto const is_out : {true, false}) {
++    auto& footpaths = (is_out ? tt.locations_.footpaths_out_
++                              : tt.locations_.footpaths_in_)[kDefaultProfile];
++    for (auto l = location_idx_t{0U}; l != tt.n_locations(); ++l) {
++      auto fps = footpaths[l];
++      for (auto& fp : fps) {
++        auto const from = is_out ? l : fp.target(), to = is_out ? fp.target() : l;
++        auto const x = ways.extra(from, to);
++        if (x == 0.0) {
++          continue;
++        }
++        auto const d = std::max(
++            fp.duration(), minutes(x + geo::distance(pos[from], pos[to]) / kSpeed));
++        n += is_out && d != fp.duration();
++        fp = footpath{fp.target(), d};
++      }
++      std::sort(begin(fps), end(fps), [](footpath const a, footpath const b) {
++        return std::tuple{a.duration(), a.target()} <
++               std::tuple{b.duration(), b.target()};
++      });
++    }
++  }
++  log(log_lvl::info, "loader.walks", "{} links longer with the ways inside stations", n);
++}
++
 +void add_walks(timetable& tt) {
 +  auto const* known_path = std::getenv("NIGIRI_WALKS");
 +  auto const* wanted_path = std::getenv("NIGIRI_WALKS_WANTED");
@@ -131,6 +290,7 @@ index 0000000..ca85b4c
 +  }
 +  auto const timer = scoped_timer{"walks between stops"};
 +  auto const known = read_walks(known_path);
++  auto const ways = inside{tt, std::getenv("NIGIRI_WAYS")};
 +  auto const& loc = tt.locations_;
 +  auto const n = tt.n_locations();
 +
@@ -220,9 +380,10 @@ index 0000000..ca85b4c
 +      if (!contains(found[to_idx(x.to_)].alight_, l)) {
 +        continue;
 +      }
-+      auto const d = std::max({duration_t{(x.seconds_ + 59U) / 60U + kSpare},
++      auto const d = std::max({minutes(x.seconds_ + ways.extra(l, x.to_)) + duration_t{kSpare},
 +                               duration_t{loc.transfer_time_[l]},
-+                               duration_t{loc.transfer_time_[x.to_]}});
++                               duration_t{loc.transfer_time_[x.to_]},
++                               duration_t{given_time(tt, l, x.to_)}});
 +      out[to_idx(l)].emplace_back(x.to_, d);
 +      in[to_idx(x.to_)].emplace_back(l, d);
 +      ++n_added;
@@ -274,7 +435,7 @@ index 0000000..ca85b4c
 +
 +}  // namespace nigiri::loader
 diff --git a/src/loader/init_finish.cc b/src/loader/init_finish.cc
-index 2dbf0bb..9cdd185 100644
+index 2dbf0bb..7c5dfbc 100644
 --- a/src/loader/init_finish.cc
 +++ b/src/loader/init_finish.cc
 @@ -4,6 +4,7 @@
@@ -285,11 +446,15 @@ index 2dbf0bb..9cdd185 100644
  #include "nigiri/loader/build_footpaths.h"
  #include "nigiri/loader/build_lb_graph.h"
  #include "nigiri/loader/register.h"
-@@ -223,6 +224,7 @@ void finalize(timetable& tt, finalize_options const opt) {
+@@ -221,8 +222,11 @@ void finalize(timetable& tt, finalize_options const opt) {
+   }
+   build_footpaths(tt, opt);
    rebuild_route_traffic_days(tt);
++  add_ways_inside(tt);
    build_lb_graph<direction::kForward>(tt, kDefaultProfile);
    build_lb_graph<direction::kBackward>(tt, kDefaultProfile);
 +  add_walks(tt);
++  apply_given_times(tt);
    build_location_tree(tt);
    assign_stops_to_flex_areas(tt);
    assign_importance(tt);

@@ -486,6 +486,9 @@ describe("the service worker on a connection that is up but stuck", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(await (await header)?.text()).toBe(`saved ${HEADER}`);
     expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
+    // the same as a slice (map/pmtiles.ts), which has its range only in the URL
+    const slice = sw.fetch(`${TILES}?s=${TILE.replace("bytes=", "")}&b=a`, waits);
+    expect(await (await slice)?.text()).toBe(`saved ${TILE}`);
     expect([...held.keys()]).toEqual(["/", HEADER]);
     expect(messages).toEqual([{ archive: ORIGIN + TILES, saved: '"a"' }]);
 
@@ -649,7 +652,7 @@ describe("the service worker on a connection that is up but stuck", () => {
     expect(await (await read(TILE))?.text()).toBe(`saved ${TILE}`);
   });
 
-  it("gives an update's download nothing from the old area, stuck or cut off", async () => {
+  it("gives a download nothing from the old area, stuck or cut off", async () => {
     await stuckHeader(); // the worker knows that the connection is stuck
     vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
       sw.fetch(
@@ -672,13 +675,20 @@ describe("the service worker on a connection that is up but stuck", () => {
       expect((await stuck).etag).toBe('"b"');
       expect(update.entries.size).toBe(1);
 
-      // a lost connection does get the saved bytes, and the download refuses them
+      // nor does an interrupted save without a connection: it would take the old area for the
+      // server's map, and throw away what it has
       serve = async () => {
         throw new TypeError("no route");
       };
-      update.entries.clear();
-      await expect(source().getBytes(0, 16384)).rejects.toThrow("archive version");
-      expect(update.entries.size).toBe(0);
+      const resumed = new SavingSource(
+        TILES,
+        update as unknown as Cache,
+        new AbortController().signal,
+        undefined,
+        true,
+      );
+      await expect(resumed.getBytes(0, 16384)).rejects.toThrow("no route");
+      expect(update.entries.size).toBe(1);
     } finally {
       vi.unstubAllGlobals();
     }

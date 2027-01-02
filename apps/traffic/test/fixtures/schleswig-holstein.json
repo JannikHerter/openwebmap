@@ -1,0 +1,357 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.24860062, 53.72761985],
+            [10.24942008, 53.72668005],
+            [10.24945953, 53.7266302],
+            [10.24948045, 53.7266201]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.59",
+        "OBJECTID": 59,
+        "Straßenname": "G",
+        "Länge_in_m": 138,
+        "Dauer_der_Bauphase": "2026-10-12 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Erneuerung an der Decke",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Bargteheide, Am Bargfeld-Alte Landstr., SanierungssarbeitenVollsperrung der Fahrbahn",
+        "Umleitungsempfehlung": "Umleitung FaRi Westring: Jersbeker Straße - Hamburger Straße - Westring - Alte Landstraße",
+        "Letztes_Aktualisierungsdatum": "2026-10-12 08:30:55",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.24930044, 53.72653029],
+            [10.24934013, 53.72653976],
+            [10.24939046, 53.72655002],
+            [10.24948047, 53.72656976]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.60",
+        "OBJECTID": 60,
+        "Straßenname": "G",
+        "Länge_in_m": 138,
+        "Dauer_der_Bauphase": "2026-10-12 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Erneuerung an der Decke",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Bargteheide, Am Bargfeld-Alte Landstr., SanierungssarbeitenVollsperrung der Fahrbahn, Sperrung des Gehwegs",
+        "Umleitungsempfehlung": "Umleitung FaRi Westring: Jersbeker Straße - Hamburger Straße - Westring - Alte Landstraße",
+        "Letztes_Aktualisierungsdatum": "2026-10-12 08:30:55",
+        "Fahrbahnquerschnitt": "gLx2xRG",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [[9.47243959, 54.51740004], [9.47268046, 54.51739011], [9.47445996, 54.51738044]]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.61",
+        "OBJECTID": 61,
+        "Straßenname": "G",
+        "Länge_in_m": 130,
+        "Dauer_der_Bauphase": "2026-10-12 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Leitungsarbeiten",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Schuby, Schulweg, KanalsanierungVollsperrung der Fahrbahn",
+        "Umleitungsempfehlung": "Umleitung FaRi Klaus-Groth-Str.: Putjeredder - Theodor-Storm-Straße - Klaus-Groth-Straße",
+        "Letztes_Aktualisierungsdatum": "2026-10-01 12:58:54",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [9.77378946, 53.65829867],
+            [9.7707635, 53.65904043],
+            [9.76968003, 53.65918331],
+            [9.76355414, 53.65974324],
+            [9.76248856, 53.65978104],
+            [9.76050339, 53.65961102],
+            [9.75837223, 53.65933303],
+            [9.75720578, 53.65928127]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.3",
+        "OBJECTID": 3,
+        "Straßenname": "L106",
+        "Länge_in_m": 4597,
+        "Dauer_der_Bauphase": "2026-10-19 05:00:00 bis 2027-03-31 17:00:00",
+        "Art_der_Maßnahme": "Erneuerung der Fahrbahn",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Anlieger frei",
+        "Umleitungsempfehlung": "Ossenblink",
+        "Letztes_Aktualisierungsdatum": "2026-11-19 07:52:18",
+        "Fahrbahnquerschnitt": "2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [9.98623613, 53.87617068],
+            [9.98843375, 53.87559891],
+            [9.99299318, 53.8739392],
+            [9.99487094, 53.87343441],
+            [9.9968794, 53.87312517],
+            [9.9983988, 53.87268711],
+            [10.00777623, 53.86972099],
+            [10.02567782, 53.86580224]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.22",
+        "OBJECTID": 22,
+        "Straßenname": "K27",
+        "Länge_in_m": 2848,
+        "Dauer_der_Bauphase": "2026-06-29 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Arbeiten an Geh-/Radwegen",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "K-SE27, Neubau eines Radweges von Schmalfeld nach StruvenhüttenÜberholverbot, Geschwindigkeitsreduzierung auf 30 km/h",
+        "Umleitungsempfehlung": "Hauptstraße - Kaltenkirchener Straße - Königstraße - Schmalfelder Straße - Dorfstraße",
+        "Letztes_Aktualisierungsdatum": "2026-12-04 10:40:38",
+        "Fahrbahnquerschnitt": "u2o",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.77605013, 53.69511033],
+            [10.77620969, 53.69505043],
+            [10.77654045, 53.69491967],
+            [10.77676979, 53.69479041],
+            [10.77654045, 53.69491967],
+            [10.77627001, 53.6950801],
+            [10.7763907, 53.69514034],
+            [10.77658946, 53.6952201]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.122",
+        "OBJECTID": 122,
+        "Straßenname": "G",
+        "Länge_in_m": 194,
+        "Dauer_der_Bauphase": "2026-05-18 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Bauwerksarbeiten",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Ratzeburg, Kleinbahndamm, Neubau Geh- und Radwegbrücke BW 4Vollsperrung des Rad- & Gehwegs Palisadenweg-Kleinbahndamm",
+        "Umleitungsempfehlung": "Umleitung Rad FaRi Am Mühlengraben: Palisadenweg - Seestraße - Königsdamm",
+        "Letztes_Aktualisierungsdatum": "2026-05-19 06:20:17",
+        "Fahrbahnquerschnitt": "2xRFG",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.27590971, 53.70771006],
+            [10.27653028, 53.70763962],
+            [10.27660998, 53.7076199],
+            [10.27669968, 53.70752995],
+            [10.27677, 53.70634984],
+            [10.2768297, 53.70606964],
+            [10.2769797, 53.70566983],
+            [10.2771894, 53.70519028]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.312",
+        "OBJECTID": 312,
+        "Straßenname": "G",
+        "Länge_in_m": 322,
+        "Dauer_der_Bauphase": "21.12.26-11.02.27: Mo,Di,Mi,Do,Fr: 8:00-17:00",
+        "Art_der_Maßnahme": "Unterhaltungsarbeiten",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": null,
+        "Umleitungsempfehlung": null,
+        "Letztes_Aktualisierungsdatum": "2026-12-21 15:49:00",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.3842199, 54.17910031],
+            [10.38384965, 54.17897963],
+            [10.38382941, 54.17896997],
+            [10.38333954, 54.17880033],
+            [10.38331927, 54.17878977],
+            [10.38298976, 54.17864974],
+            [10.38105004, 54.17778034],
+            [10.38112924, 54.17772011]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.79",
+        "OBJECTID": 79,
+        "Straßenname": "B76",
+        "Länge_in_m": 39239,
+        "Dauer_der_Bauphase": "2026-02-02 23:00:00 bis 2027-12-31 22:59:00",
+        "Art_der_Maßnahme": "Sonstiges",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": null,
+        "Umleitungsempfehlung": "Schöne Aussicht - Am Döhl - Am See",
+        "Letztes_Aktualisierungsdatum": "2026-09-01 15:10:17",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [9.42501149, 54.5152414],
+            [9.42165863, 54.5093869],
+            [9.42125478, 54.50596732],
+            [9.42208422, 54.50350668],
+            [9.4213547, 54.50014377],
+            [9.4207122, 54.49814545],
+            [9.41858924, 54.49652738],
+            [9.4110266, 54.49670333]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.123",
+        "OBJECTID": 123,
+        "Straßenname": "K23",
+        "Länge_in_m": 2673,
+        "Dauer_der_Bauphase": "2026-10-19 23:00:00 bis 2026-12-31 22:59:00",
+        "Art_der_Maßnahme": "Leitungsarbeiten",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Schuby, Friedrichsfeld (K-SL23) Versorgungsleitungen verlegenVollsperrung der Fahrbahn (Wanderbaustelle)",
+        "Umleitungsempfehlung": "Hollingstedter Straße - Holm - Rümland - Stalloh - Stohr - Norderende - Osterende - Am Sportplatz - Busch - Langacker - Dorfstraße - Hohendiek",
+        "Letztes_Aktualisierungsdatum": "2026-10-14 13:26:32",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [10.64082028, 53.57827029],
+            [10.6578707, 53.57992031],
+            [10.66113966, 53.58023005],
+            [10.66219022, 53.58044019],
+            [10.66316998, 53.58053984],
+            [10.66413943, 53.58029982],
+            [10.66470932, 53.58030987],
+            [10.66431065, 53.58138968]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.473",
+        "OBJECTID": 473,
+        "Straßenname": "G",
+        "Länge_in_m": 4277,
+        "Dauer_der_Bauphase": "2026-10-20 23:00:00 bis 2027-09-30 22:59:00",
+        "Art_der_Maßnahme": "Bauarbeiten durch DB-AG",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": "Land- und forstwirtschaftlicher Verkehr freiBaustellenfahrzeuge frei",
+        "Umleitungsempfehlung": null,
+        "Letztes_Aktualisierungsdatum": "2026-10-23 10:59:20",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [
+          [
+            [9.75079761, 53.65897097],
+            [9.75070645, 53.65916363],
+            [9.75037448, 53.65948939],
+            [9.75023955, 53.65967999]
+          ]
+        ]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.4",
+        "OBJECTID": 4,
+        "Straßenname": "L106",
+        "Länge_in_m": 4597,
+        "Dauer_der_Bauphase": "2026-10-19 05:00:00 bis 2027-03-31 17:00:00",
+        "Art_der_Maßnahme": "Erneuerung der Fahrbahn",
+        "Verkehrseinschränkung": "Halbseitigige Sperrung mit Lichtsignalanlagenreg",
+        "Hinweise_zur_Verkehrsführung": null,
+        "Umleitungsempfehlung": "Ossenblink",
+        "Letztes_Aktualisierungsdatum": "2026-11-19 07:52:18",
+        "Fahrbahnquerschnitt": "Gw2xrG",
+        "Aktualität": 0
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "MultiLineString",
+        "coordinates": [[[10.24966289, 53.50438778], [10.24974603, 53.50451312]]]
+      },
+      "properties": {
+        "GmlID": "Baustellen_SH.64",
+        "OBJECTID": 64,
+        "Straßenname": "L222",
+        "Länge_in_m": 14,
+        "Dauer_der_Bauphase": "03.05.27-28.05.27: Mo,Di,Mi,Do,Fr: 6:00-20:00",
+        "Art_der_Maßnahme": "Leitungsarbeiten",
+        "Verkehrseinschränkung": "Vollsperrung",
+        "Hinweise_zur_Verkehrsführung": null,
+        "Umleitungsempfehlung": "Reinbeker Weg - Schloßstraße - Bahnhofstraße - Bergstraße - Am Rosenplatz - Schönningstedter Straße - Wohltorfer Straße - Billgrund - Eichenallee - Dorfstraße - Wentorfer Straße - Wohltorfer Weg - Reinbeker Weg",
+        "Letztes_Aktualisierungsdatum": "2026-10-05 12:58:23",
+        "Fahrbahnquerschnitt": "x2x",
+        "Aktualität": 99
+      }
+    }
+  ]
+}

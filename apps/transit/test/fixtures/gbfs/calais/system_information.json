@@ -1,0 +1,16 @@
+{
+  "last_updated": 1798186982,
+  "ttl": 60,
+  "data": {
+    "system_id": "calais-velos",
+    "language": "fr",
+    "name": "Vélos en libre-service Calais",
+    "operator": "Transdev",
+    "url": "https://www.velo-vision.com",
+    "purchase_url": "",
+    "start_date": "2022-01-01",
+    "phone_number": "+33 3 28 59 00 00",
+    "email": "contact@velo-calais.fr",
+    "timezone": "Europe/Paris"
+  }
+}

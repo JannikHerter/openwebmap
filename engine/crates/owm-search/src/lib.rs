@@ -13,11 +13,18 @@ pub mod api;
 pub mod countries;
 pub mod format;
 pub mod index;
+mod json;
+mod kinds;
 pub mod model;
+pub mod pack;
 pub mod rerank;
 pub mod search;
+mod sight;
+mod sort;
 pub mod text;
+mod town;
 pub mod translit;
+mod unicode;
 pub mod weights;
 
 pub use index::{Answer, Index};

@@ -1,5 +1,6 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
+import { MAX_SAVED } from "../place/saved.ts";
 import {
   act,
   box,
@@ -20,14 +21,19 @@ import { catchDownloads } from "../test/downloads.ts";
 const saved = () => JSON.parse(localStorage.getItem("owm:saved") ?? "[]") as { name: string }[];
 
 /** Picks a GPX file with these waypoints in the import field. */
-async function importGpx(points: [name: string, lat: number, lon: number][]) {
-  const input = screen.getByLabelText<HTMLInputElement>("Import places (GeoJSON, GPX, KML)");
+async function importGpx(points: [name: string, lat: number, lon: number][], confirm: string) {
+  const input = screen.getByLabelText<HTMLInputElement>("Import places");
   const wpt = points.map(
     ([name, lat, lon]) => `<wpt lat="${lat}" lon="${lon}"><name>${name}</name></wpt>`,
   );
   const file = new File([`<gpx>${wpt.join("")}</gpx>`], "from-another-app.gpx");
   Object.defineProperty(input, "files", { configurable: true, value: [file] });
   await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  // nothing is saved before the review
+  const before = saved().length;
+  const save = await screen.findByRole("button", { name: confirm });
+  expect(saved()).toHaveLength(before);
+  await click(save);
 }
 
 test("settings offer only offline guidance voices and keep the one chosen", async () => {
@@ -74,10 +80,13 @@ test("saved places can be exported and imported as files", async () => {
   expect(files.map((f) => f.name)).toEqual(["openwebmap-places-2026-05-04.gpx"]);
   expect(await files[0]?.blob.text()).toContain("<name>Früh am Dom</name>");
 
-  await importGpx([
-    ["Amsterdam Centraal", 52.3791, 4.9003],
-    ["Früh", 50.9405, 6.9578],
-  ]);
+  await importGpx(
+    [
+      ["Amsterdam Centraal", 52.3791, 4.9003],
+      ["Früh", 50.9405, 6.9578],
+    ],
+    "Import 2 places",
+  );
   await screen.findByText("2 places imported.");
   expect(saved().map((p) => p.name)).toEqual(["Früh am Dom", "Amsterdam Centraal", "Früh"]);
 });
@@ -85,7 +94,7 @@ test("saved places can be exported and imported as files", async () => {
 test("a full list imports only the places that fit", async () => {
   await openApp("/", {
     stored: {
-      saved: Array.from({ length: 99 }, (_, i) => ({
+      saved: Array.from({ length: MAX_SAVED - 1 }, (_, i) => ({
         id: `n${i}`,
         name: `P${i}`,
         lngLat: [6.95, 50.94],
@@ -93,13 +102,16 @@ test("a full list imports only the places that fit", async () => {
     },
   });
   await click(button("Settings"));
-  await importGpx([
-    ["A", 52.3791, 4.9003],
-    ["B", 52.37, 4.9],
-    ["C", 52.36, 4.9],
-  ]);
-  await screen.findByText("1 imported, no room for 2: you can save 100 places at most.");
-  expect(saved()).toHaveLength(100);
+  await importGpx(
+    [
+      ["A", 52.3791, 4.9003],
+      ["B", 52.37, 4.9],
+      ["C", 52.36, 4.9],
+    ],
+    "Import 1 place",
+  );
+  await screen.findByText("1 imported, no room for 2: you can save 3000 places at most.");
+  expect(saved()).toHaveLength(MAX_SAVED);
 });
 
 test("the settings link to the legal pages in the language of the app", async () => {
@@ -115,6 +127,7 @@ test("the settings link to the legal pages in the language of the app", async ()
     ["Source code", "https://github.com/JannikHerter/openwebmap"],
     // written by the build (third-party-licenses.ts; scripts/ci/smoke-gateway.sh checks it's served)
     ["Open-source licences", "/third-party-licenses.txt"],
+    ["Map font licence (Noto)", "/map-assets/fonts/OFL.txt"],
   ]);
   await openApp("/", { stored: { language: "de" } });
   await click(button("Einstellungen"));
@@ -177,7 +190,8 @@ test("the parked car shows on the home screen and can be forgotten", async () =>
   const app = await openApp("/", {
     stored: { parking: { lngLat: [6.9578, 50.9405], at: "2026-05-04T12:00:00Z" } },
   });
-  const car = () => screen.queryByRole("button", { name: /Parked car/ });
+  // (its marker on the map has the plain name)
+  const car = () => screen.queryByRole("button", { name: /Parked car.+/ });
   await click(car());
   await waitFor(() => expect(app.$(".place-card h2")?.textContent).toBe("Parked car"));
   await click(button("Back"));

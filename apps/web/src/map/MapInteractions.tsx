@@ -3,23 +3,20 @@ import type { MapMouseEvent, MapTouchEvent } from "maplibre-gl";
 import { type Dispatch, useEffect, useLayoutEffect, useRef } from "react";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { language, t } from "../lib/i18n.ts";
-import { readStored } from "../lib/storage.ts";
+import { editParked, isMovingParked, parkHere } from "../parking/parked.ts";
 import { kindLabel } from "../place/osmLabels.ts";
 import { OVERTURE_SOURCE } from "../place/overture.ts";
-import {
-  resolveTapped,
-  type SavedPlace,
-  savedTapped,
-  useSaved,
-  withResolved,
-} from "../place/saved.ts";
+import { resolveTapped, savedTapped, withResolved } from "../place/saved.ts";
+import { SAVED_LAYER, SAVED_NAMES_LAYER, savedAt } from "../place/savedOnMap.ts";
+import { changeSaved, readSaved } from "../place/savedStore.ts";
 import { type Place, reverseGeocodeAll, searchPlaces, tidyName } from "../search/photon.ts";
 import { type Action, useAppState, useDispatch } from "../state.tsx";
 import { openStreetPhotos } from "../street/open.ts";
-import { POI_LAYERS } from "./basemap/pois.ts";
+import { usePanelView } from "../ui/tripCard.ts";
+import { tapWarnings } from "../weather/warningsTap.ts";
+import { occluded, POI_LAYERS } from "./basemap/pois.ts";
 import { gl } from "./gl.ts";
 import { buildingAt, houseIn, type Outline } from "./house.ts";
-import { occluded } from "./labelOcclusion.ts";
 import { useMap } from "./MapView.tsx";
 import { TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
 
@@ -34,6 +31,13 @@ const PLACE_LABELS = ["places_locality", "places_subplace", "places_region", "pl
 export function trafficReportAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
   if (!map.getLayer("owm-events-icon")) return false;
   return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-events-icon"] }).length > 0;
+}
+
+/** A dot at the point that opens something of its own: the lines and areas around it yield. */
+export function dotAt(map: maplibregl.Map, point: { x: number; y: number }): boolean {
+  if (trafficReportAt(map, point)) return true;
+  if (!map.getLayer("owm-signs-hit")) return false;
+  return map.queryRenderedFeatures([point.x, point.y], { layers: ["owm-signs-hit"] }).length > 0;
 }
 
 // MapLibre hit-tests the full line, including gaps between walking dots.
@@ -51,22 +55,27 @@ export const OVERLAY_LAYERS = [
   "owm-street-tile-pictures",
   "owm-street-tile-picture-hit",
   "owm-street-hit",
+  // it opens the question about the sign
+  "owm-signs-hit",
   "owm-routes-hiking",
   "owm-routes-cycling",
   // a station of the air quality layer opens its own popup
   "owm-air-stations",
+  // CategoryPanel opens the result with its list for Back
+  "owm-nearby-dots",
 ];
 
 const POINTER_LAYERS = [
   ...POI_LAYERS,
   ...OVERLAY_LAYERS,
   ...TRANSIT_CLICK_LAYERS,
-  "owm-nearby-dots",
+  SAVED_LAYER,
+  SAVED_NAMES_LAYER,
 ];
 
 /**
- * Public transport lines (their popup: RoutePopups) give way to a POI under the click, the
- * stops on the track, and in directions to the click that fills a field: most main roads
+ * Public transport lines (their popup: RoutePopups) give way to a place under the click, the
+ * stops on the track, and in directions to the click that picks a spot: most main roads
  * carry a bus line.
  */
 export function transitLineYields(
@@ -74,7 +83,7 @@ export function transitLineYields(
   point: { x: number; y: number },
   view: string,
 ): boolean {
-  return view === "directions" || poiAt(map, point) !== undefined;
+  return view === "directions" || !!savedAt(map, point) || poiAt(map, point) !== undefined;
 }
 
 /** A pin at a spot of the map, named by its coordinates until its address is known. */
@@ -95,6 +104,7 @@ function namedPin(pin: Place, nearest: Place | undefined): Place {
     name: nearest.name,
     namedNear: true,
     ...(nearest.address ? { address: nearest.address } : {}),
+    ...(nearest.country ? { country: nearest.country } : {}),
   };
 }
 
@@ -184,6 +194,23 @@ export function poiAt(map: maplibregl.Map, point: { x: number; y: number }): Map
   return best;
 }
 
+/**
+ * A place that was saved as a bare label of the map (offline), as that label: a click still asks
+ * the search index for it, to become the place it is.
+ */
+function savedLabel(p: Place): MapPoi | undefined {
+  if (!p.id.startsWith("poi:")) return undefined;
+  const kind = p.category?.split("=")[1];
+  const overture = p.tags?.[OVERTURE_SOURCE];
+  return {
+    name: p.name,
+    lngLat: p.lngLat,
+    named: p.name !== kindLabel(p.category),
+    ...(kind ? { kind } : {}),
+    ...(overture ? { overture } : {}),
+  };
+}
+
 function menuButton(label: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement("button");
   b.type = "button";
@@ -194,11 +221,11 @@ function menuButton(label: string, onClick: () => void): HTMLButtonElement {
 
 export function MapInteractions() {
   const map = useMap();
-  const { picking, waypoints, view, place, measure, pendingLabel } = useAppState();
+  const { picking, waypoints, view, place, measure, pendingLabel, gpxPreview } = useAppState();
+  const panelView = usePanelView();
   const dispatch = useDispatch();
-  const [, setSaved] = useSaved();
-  const stateRef = useRef({ waypoints, view, place, measure, pendingLabel });
-  stateRef.current = { waypoints, view, place, measure, pendingLabel };
+  const stateRef = useRef({ waypoints, view, panelView, place, measure, pendingLabel, gpxPreview });
+  stateRef.current = { waypoints, view, panelView, place, measure, pendingLabel, gpxPreview };
 
   // Choosing the same stop again must not revive a cancelled click's address lookup.
   const activePick = useRef<{ index: number }>(undefined);
@@ -214,25 +241,33 @@ export function MapInteractions() {
     if (!map) return;
     const menu = new gl.Popup({ closeButton: false, className: "context-menu", offset: 4 });
 
+    // Two taps can drop different pins at the same spot. Back/Forward can also restore
+    // a copy of a pin, so comparing the card to the original object would miss it.
+    const pendingPins = new Map<string, Place>();
+
     /**
      * A pin's card at once; its address fills in when the lookup answers. Tapped on a building
      * with an address, the card becomes that house, as if its address had been searched.
      */
-    const showPin = async (lngLat: LngLat, building?: Outline) => {
-      const pin = pinAt(lngLat);
-      dispatch({ type: "showPlace", place: pin });
+    const showPin = async (pin: Place, building?: Outline) => {
+      const { id, lngLat } = pin;
+      pendingPins.set(id, pin);
+      dispatch({ type: "showPlace", place: pin, tapped: true });
       // a few: the building's own address isn't always the nearest point (a shop at its door)
       const nearby = await nearbyAt(lngLat, building ? 5 : 1);
+      const label = namedPin(pin, nearby[0]);
+      const current = pendingPins.get(id) === pin;
+      if (current) pendingPins.delete(id);
       const now = stateRef.current;
-      if (now.view !== "place" || now.place?.id !== pin.id) return;
-      const house = building && houseIn(nearby, building);
-      if (house) {
-        // saved while the lookup ran: the bookmark is that house too
-        setSaved((prev) => withResolved(prev, pin.id, house));
-        dispatch({ type: "showPlace", place: house });
+      if (!current || now.view !== "place" || now.place?.id !== id) {
+        // added to the trip meanwhile: the stop gets the name
+        dispatch({ type: "nameWaypoint", pin, place: label });
         return;
       }
-      dispatch({ type: "showPlace", place: namedPin(pin, nearby[0]) });
+      const house = building && houseIn(nearby, building);
+      // saved while the lookup ran: the bookmark is that house too
+      if (house) changeSaved((prev) => withResolved(prev, id, house));
+      dispatch({ type: "showPlace", place: house ?? label, ...(house && { resolves: id }) });
     };
 
     const openMenu = (lngLat: LngLat) => {
@@ -249,13 +284,13 @@ export function MapInteractions() {
         close();
         routePin(lngLat, dispatch, fn);
       };
-      const { waypoints: wps, view: v } = stateRef.current;
-      const inDirections = v === "directions";
+      const { waypoints: wps, view: v, panelView: panel } = stateRef.current;
+      const inDirections = panel === "directions" && !stateRef.current.gpxPreview;
       // as a click on an empty spot: the card at once (it takes keyboard focus: MapKeyboard
       // looks for data-opens-card)
       const whatsHere = menuButton(t("whatsHere"), () => {
         close();
-        void showPin(lngLat);
+        void showPin(pinAt(lngLat));
       });
       whatsHere.dataset.opensCard = "";
       root.append(
@@ -284,10 +319,14 @@ export function MapInteractions() {
           close();
           dispatch({ type: "startMeasure", at: lngLat });
         }),
-        // (not while driving: the form would end the navigation)
+        // (not while driving: a card or the form would end the navigation)
         ...(v === "navigating"
           ? []
           : [
+              menuButton(t("parkedHere"), () => {
+                close();
+                dispatch({ type: "showPlace", place: parkHere(lngLat) });
+              }),
               menuButton(t("addPlaceMapMenu"), () => {
                 close();
                 dispatch({ type: "openAddPlace", lngLat });
@@ -323,6 +362,11 @@ export function MapInteractions() {
         dispatch({ type: "moveAddPlace", lngLat });
         return;
       }
+      // "Move" on the parked car's card: its pin goes there
+      if (isMovingParked()) {
+        editParked({ lngLat });
+        return;
+      }
       const pick = activePick.current;
       if (pick) {
         const set = (place: Place): Action => ({ type: "setWaypoint", index: pick.index, place });
@@ -340,26 +384,38 @@ export function MapInteractions() {
         layers: OVERLAY_LAYERS.filter((l) => map.getLayer(l)),
       });
       if (overlays.length) return;
-      const { view: currentView, waypoints: wps } = stateRef.current;
+      const { panelView: currentView, waypoints: wps } = stateRef.current;
       if (currentView === "navigating") return;
-      const poi = poiAt(map, e.point);
+      // one of the user's own places: that one, not the map's label near it
+      const mine = savedAt(map, e.point);
+      const poi = mine ? savedLabel(mine) : poiAt(map, e.point);
       // a public transport line under the click: its popup, unless the line gives way
       const lines = TRANSIT_CLICK_LAYERS.filter((l) => map.getLayer(l));
       const onLine = lines.length && map.queryRenderedFeatures(e.point, { layers: lines }).length;
       if (onLine && !transitLineYields(map, e.point, currentView)) return;
 
-      // Directions: a click fills the next empty field (start, then destination). Filled
-      // fields are not overwritten by a stray click — use the pin buttons or drag markers.
-      if (currentView === "directions") {
-        if (!wps.includes(null)) return;
+      // Directions: a click fills the next empty field (start, then destination). With all of
+      // them filled it shows what is there, as elsewhere: the trip stays, under the card.
+      if (currentView === "directions" && !stateRef.current.gpxPreview && wps.includes(null)) {
         const set = (place: Place): Action => ({ type: "fillNextWaypoint", basedOn: wps, place });
-        if (poi) {
+        if (mine) {
+          dispatch(set(mine));
+        } else if (poi) {
           dispatch(
             set({ id: `poi:${poi.name}:${lngLat.join(",")}`, name: poi.name, lngLat: poi.lngLat }),
           );
         } else {
           routePin(lngLat, dispatch, set);
         }
+        return;
+      }
+
+      // a stop's own pin covers the spot under it
+      const target = e.originalEvent.target as Element | null;
+      if (target?.closest?.(".marker.start, .marker.via, .marker.end")) return;
+
+      if (mine && !poi) {
+        dispatch({ type: "showPlace", place: mine, tapped: true });
         return;
       }
 
@@ -399,12 +455,16 @@ export function MapInteractions() {
         return;
       }
       // zoomed out to a country, a pin "here" is a random field: nothing to show
-      if (!poi && map.getZoom() < 9) return;
+      // (but the weather warnings there, when their layer is on)
+      if (!poi && map.getZoom() < 9) return tapWarnings(lngLat);
 
       if (!poi) {
         // Empty spot: drop a pin and show what's here (address resolves a moment later); on a
         // house: that house
-        await showPin(lngLat, buildingAt(map, e.point));
+        const building = buildingAt(map, e.point, lngLat);
+        const pin = pinAt(building?.lngLat ?? lngLat);
+        tapWarnings(lngLat, pin.id);
+        await showPin(pin, building?.outline);
         return;
       }
       if (poi) {
@@ -420,16 +480,21 @@ export function MapInteractions() {
         // saved already: that one at once (its star filled), also offline. A nameless one
         // ("Bicycle parking") only by its own spot, not by a name others of its kind share.
         // Saved as a bare label of the map (offline): still asked of the index below
-        const savedPlaces = readStored<SavedPlace[]>("saved", []);
+        const savedPlaces = readSaved();
         const known = poi.named
           ? savedTapped(name, tapped, savedPlaces)
           : savedPlaces.find((p) => p.id === provisionalId);
         if (known && !known.id.startsWith("poi:")) {
-          dispatch({ type: "showPlace", place: known });
+          dispatch({ type: "showPlace", place: known, tapped: true });
           return;
         }
         const card = known ?? tapped;
-        dispatch({ type: "showPlace", place: card, ...(poi.named ? { lookingUp: true } : {}) });
+        dispatch({
+          type: "showPlace",
+          place: card,
+          tapped: true,
+          ...(poi.named ? { lookingUp: true } : {}),
+        });
         // a nameless one (a bench, bicycle parking) isn't in the search index by name: the
         // address of the spot is what there is to add
         // (asked for where the label was tapped, not where a bookmark of it lies: a stop
@@ -454,7 +519,7 @@ export function MapInteractions() {
             return;
           }
           // saved while the lookup ran (or before, offline): the bookmark goes where the card goes
-          setSaved((prev) => withResolved(prev, card.id, enriched));
+          changeSaved((prev) => withResolved(prev, card.id, enriched));
           dispatch({ type: "showPlace", place: enriched });
         }
       }
@@ -479,7 +544,7 @@ export function MapInteractions() {
     // mouse move. One query covers all the clickable layers, including overlaps.
     const canvas = map.getCanvas();
     const onMove = ({ point }: MapMouseEvent) => {
-      if (activePick.current || stateRef.current.measure) return;
+      if (activePick.current || stateRef.current.measure || isMovingParked()) return;
       const layers = POINTER_LAYERS.filter((id) => map.getLayer(id));
       const hits = map.queryRenderedFeatures(point, { layers });
       const clickable = hits.some((f) => !POI_LAYERS.includes(f.layer.id) || !occluded(f));
@@ -506,7 +571,7 @@ export function MapInteractions() {
       onLeave();
       menu.remove();
     };
-  }, [map, dispatch, setSaved]);
+  }, [map, dispatch]);
 
   useEffect(() => {
     if (!map) return;

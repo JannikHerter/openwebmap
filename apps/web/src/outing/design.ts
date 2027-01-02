@@ -38,7 +38,7 @@ export interface TourEnd {
 export interface TourSuggestion {
   start: TourEnd;
   end: TourEnd;
-  /** The hike, start → goal → end: DIN 33466 with heights where the route has them. */
+  /** The hike, start → goal → end: as timed for the Outing. */
   hikeS: number;
   /** Door to door, waits included (s). */
   totalS: number;
@@ -159,11 +159,11 @@ export async function designTour(
   const time = input.time.time ?? hikingDay(now, homeZone);
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;
   const hikeOptions: RouteOptions = { ...input.options, walkType: "hike", wheelchair: false };
-  // DIN 33466 for the hike start → goal → end, else the flat estimate
-  const din = async (a: TourEnd, b: TourEnd) => {
+  // Time the hike as in the Outing, falling back to the flat estimate if routing fails.
+  const hikeDuration = async (a: TourEnd, b: TourEnd) => {
     const points = [a.place.lngLat, input.goal.lngLat, b.place.lngLat];
     const r = await settle(deps.hike(points, hikeOptions, signal), signal);
-    return r.ok ? tourDuration(r.ok, "pedestrian").seconds : a.hikeS + b.hikeS;
+    return r.ok ? tourDuration(r.ok, "pedestrian", hikeOptions).seconds : a.hikeS + b.hikeS;
   };
 
   if (input.approach === "car") {
@@ -172,13 +172,13 @@ export async function designTour(
       parks.map((p) => settle(deps.drive(input.home, p.place.lngLat, signal), signal)),
     );
     if (parks.length && drives.every((d) => d.failed)) throw new Error("no drive");
-    // every car park (four at most) with the hike's DIN time: the order is exact
+    // every car park (four at most) with the hike's duration: the order is exact
     const out = await Promise.all(
       parks.flatMap((p, i) => {
         const d = drives[i]?.ok;
         if (!d) return [];
         return [
-          din(p, p).then((hikeS): TourSuggestion => {
+          hikeDuration(p, p).then((hikeS): TourSuggestion => {
             // arriving by a time: at the car park then, and up the hill from there
             const leave = arriveBy ? time - d.timeS * 1000 : time;
             return { start: p, end: p, hikeS, totalS: 2 * d.timeS + hikeS, leave };
@@ -231,12 +231,12 @@ export async function designTour(
     }
   pairs.sort((a, b) => a.totalS - b.totalS);
   let failed = 0;
-  // the best pair, with the hike's DIN time and the way back it then catches, or nothing
+  // the best pair, with the hike's duration and the way back it then catches, or nothing
   const check = async ({ i, j }: { i: number; j: number }): Promise<TourSuggestion | undefined> => {
     const start = stops[i] as TourEnd;
     const end = stops[j] as TourEnd;
     const up = there[i]?.ok as TransitItinerary;
-    const hikeS = await din(start, end);
+    const hikeS = await hikeDuration(start, end);
     // the hike (with heights) misses that way back: the next one then
     let down = back[j]?.ok as TransitItinerary;
     const atEnd = up.end + hikeS * 1000;
@@ -273,5 +273,5 @@ const realDeps: DesignDeps = {
   plan: (q, signal) => planOnce(q, signal),
   drive: (from, to, signal) => fetchLiveRoute([from, to], "auto", DEFAULT_ROUTE_OPTIONS, signal),
   hike: (points, options, signal) =>
-    fetchLiveRoute(points, "pedestrian", options, signal, undefined, true),
+    fetchLiveRoute(points, "pedestrian", options, signal, undefined, { elevation: true }),
 };

@@ -1,12 +1,7 @@
 import { decodePolyline } from "@openwebmap/shared/polyline";
-import type { LatLon } from "./geo.ts";
-import {
-  type CompactExpansion,
-  compactFromGeoJson,
-  type ExpansionGeoJson,
-  ExpansionTree,
-  parseExpansion,
-} from "./tree.ts";
+import { type LatLon, nearDistanceM } from "./geo.ts";
+import { routerUrl } from "./router-url.ts";
+import { type CompactExpansion, ExpansionTree, parseExpansion, withNewWays } from "./tree.ts";
 
 /**
  * Valhalla costings we use, with the speeds MOTIS' street router (osr) assumes. "wheelchair"
@@ -14,6 +9,21 @@ import {
  * kerbs).
  */
 export type Costing = "pedestrian" | "wheelchair" | "bicycle" | "auto";
+
+/** The midpoint to exclude, and where the walk started or ended on this edge. */
+interface StepSpot extends LatLon {
+  start?: LatLon;
+  end?: LatLon;
+}
+
+interface WalkPins {
+  start?: LatLon;
+  end?: LatLon;
+  /** A direct walk's geometry includes the original snaps just inside the pins. */
+  direct?: string;
+}
+
+const STEP_SEARCH_M = 5;
 
 /** Walking, on foot or in a wheelchair. */
 export const isWalk = (c: Costing): boolean => c === "pedestrian" || c === "wheelchair";
@@ -48,25 +58,29 @@ export class Limiter {
     this.max = max;
   }
   async run<T>(f: () => Promise<T>): Promise<T> {
-    if (this.active >= this.max) await new Promise<void>((resolve) => this.queue.push(resolve));
-    this.active++;
+    if (this.active < this.max) this.active++;
+    else await new Promise<void>((resolve) => this.queue.push(resolve));
     try {
       return await f();
     } finally {
-      this.active--;
-      this.queue.shift()?.();
+      // The next one waiting takes over this place. Were it free until that one goes on, a call
+      // that comes in between would take it too, and one too many would run.
+      const next = this.queue.shift();
+      if (next) next();
+      else this.active--;
     }
   }
 }
 
 export class Valhalla {
   private readonly opts: ValhallaOptions;
-  private readonly fetch: typeof fetch;
+  private readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
   private readonly limiter: Limiter;
 
   constructor(opts: ValhallaOptions, limiter = new Limiter(8)) {
     this.opts = opts;
-    this.fetch = opts.fetch ?? fetch;
+    this.fetch =
+      opts.fetch ?? (async (url, init) => fetch(await routerUrl(url, init.signal), init));
     this.limiter = limiter;
   }
 
@@ -77,11 +91,17 @@ export class Valhalla {
     return this.opts.bikeSpeed;
   }
 
-  costingOptions(costing: Costing): Record<string, unknown> {
+  costingOptions(costing: Costing, preferLifts = false): Record<string, unknown> {
     if (costing === "pedestrian")
       return { pedestrian: { walking_speed: this.opts.walkSpeed * 3.6 } };
     if (costing === "wheelchair")
-      return { pedestrian: { type: "wheelchair", walking_speed: this.opts.walkSpeed * 3.6 } };
+      return {
+        pedestrian: {
+          type: "wheelchair",
+          walking_speed: this.opts.walkSpeed * 3.6,
+          ...(preferLifts && { elevator_penalty: 0 }),
+        },
+      };
     if (costing === "bicycle")
       return {
         bicycle: {
@@ -195,40 +215,64 @@ export class Valhalla {
     signal?: AbortSignal,
     placements?: boolean[],
   ): Promise<ExpansionTree | undefined> {
-    const minutes = expansionMinutes(maxSeconds);
     for (const surface of placements ?? (await this.placements(origin, signal))) {
-      try {
-        const bytes = await this.postBytes(
-          "/expansion",
-          {
-            locations: [place(origin, surface)],
-            costing: valhallaCosting(costing),
-            costing_options: this.costingOptions(costing),
-            contours: [{ time: minutes }],
-            action: "isochrone",
-            reverse,
-            // walking: both directions of two-way edges, each with its own time (closer to
-            // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
-            // bike tree in Berlin has ~60k edges; one-ways stay one-way).
-            skip_opposites: !isWalk(costing),
-            expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
-          },
-          signal,
-        );
-        let x: CompactExpansion;
-        try {
-          x = parseExpansion(bytes);
-        } catch {
-          // a layout the fast reader doesn't know: the slow way
-          x = compactFromGeoJson(JSON.parse(bytes.toString("utf8")) as ExpansionGeoJson);
-        }
-        return new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
-      } catch (e) {
-        // 171 "No suitable edges near location", 442 "No path could be found"
-        if (!(e instanceof ValhallaError && e.status === 400)) throw e;
-      }
+      const at = place(origin, surface);
+      const x = await this.expand(at, costing, maxSeconds, reverse, signal);
+      if (!x) continue;
+      const tree = new ExpansionTree(x, origin, reverse, this.opts.walkSpeed);
+      if (!isWalk(costing) || !tree.fewerNodesThan(JOINED_NODES)) return tree;
+      // The end of a small network, or a piece of one that is joined to nothing. In the second
+      // case Valhalla names the nearest larger one too.
+      const joined = { ...at, minimum_reachability: JOINED_NODES, search_cutoff: JOINED_WITHIN_M };
+      const y = await this.expand(
+        { ...joined, search_filter: { ...at.search_filter, exclude_ferry: true } },
+        costing,
+        maxSeconds,
+        reverse,
+        signal,
+      ).catch(() => {
+        signal?.throwIfAborted();
+        return undefined; // the first answer is good without it
+      });
+      const all = y && withNewWays(x, y);
+      return all ? new ExpansionTree(all, origin, reverse, this.opts.walkSpeed, x.n) : tree;
     }
     return undefined;
+  }
+
+  /** One tree of ways, or undefined where Valhalla finds no way at the location. */
+  private async expand(
+    location: Location,
+    costing: Costing,
+    maxSeconds: number,
+    reverse: boolean,
+    signal?: AbortSignal,
+  ): Promise<CompactExpansion | undefined> {
+    try {
+      const bytes = await this.postBytes(
+        "/expansion",
+        {
+          locations: [location],
+          costing: valhallaCosting(costing),
+          costing_options: this.costingOptions(costing),
+          contours: [{ time: expansionMinutes(maxSeconds) }],
+          action: "isochrone",
+          reverse,
+          // walking: both directions of two-way edges, each with its own time (closer to
+          // MOTIS' own walking times, measured). Riding: one direction per edge (a 15 min
+          // bike tree in Berlin has ~60k edges; one-ways stay one-way).
+          skip_opposites: !isWalk(costing),
+          expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+          format: "pbf",
+        },
+        signal,
+      );
+      return parseExpansion(bytes);
+    } catch (e) {
+      // 171 "No suitable edges near location", 442 "No path could be found"
+      if (e instanceof ValhallaError && e.status === 400) return undefined;
+      throw e;
+    }
   }
 
   /** A single route (geometry, seconds, metres), or undefined if there is none. */
@@ -237,7 +281,7 @@ export class Valhalla {
     to: LatLon,
     costing: Costing,
     signal?: AbortSignal,
-  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
+  ): Promise<{ timeS: number; distM: number; shape: string; ferry?: boolean } | undefined> {
     const [a, b] = await Promise.all([this.placements(from, signal), this.placements(to, signal)]);
     const tries =
       a[0] || b[0]
@@ -258,11 +302,15 @@ export class Valhalla {
           },
           signal,
         )) as {
-          trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+          trip: {
+            summary: { time: number; length: number; has_ferry?: boolean };
+            legs: Array<{ shape: string }>;
+          };
         };
         const leg = json.trip.legs[0];
         if (!leg) return undefined;
         return {
+          ...(json.trip.summary.has_ferry ? { ferry: true } : {}),
           timeS: json.trip.summary.time,
           distM: json.trip.summary.length * 1000,
           shape: leg.shape,
@@ -302,12 +350,30 @@ export class Valhalla {
     }
   }
 
+  /** Metres from each point to the nearest street one can walk on, undefined where none is near. */
+  async streetDistances(
+    points: LatLon[],
+    signal?: AbortSignal,
+  ): Promise<Array<number | undefined>> {
+    // (0: the nearest place on the street, not a junction up to 5 m from it)
+    const locations = points.map(({ lat, lon }) => ({ lat, lon, node_snap_tolerance: 0 }));
+    const res = (await this.post(
+      "/locate",
+      { locations, costing: "pedestrian", verbose: false },
+      signal,
+    )) as Array<{ edges?: Array<{ correlated_lat: number; correlated_lon: number }> | null }>;
+    return points.map((p, i) => {
+      const e = res[i]?.edges?.[0];
+      return e && nearDistanceM(p, { lat: e.correlated_lat, lon: e.correlated_lon });
+    });
+  }
+
   /**
    * Where a walk (encoded polyline, precision 6) has steps or an escalator: the wheelchair
    * costing still takes escalators, and sometimes steps. Empty: none. Undefined when the walk
    * can't be matched to the network.
    */
-  async stepsOn(polyline: string, signal?: AbortSignal): Promise<LatLon[] | undefined> {
+  async stepsOn(polyline: string, signal?: AbortSignal): Promise<StepSpot[] | undefined> {
     try {
       const json = (await this.post(
         "/trace_attributes",
@@ -327,13 +393,19 @@ export class Valhalla {
       };
       if (!json.edges?.length || !json.shape) return undefined;
       const shape = decodePolyline(json.shape, 6); // [lon, lat]
-      const spots: LatLon[] = [];
+      const spots: StepSpot[] = [];
       for (const e of json.edges) {
         if (e.use !== "steps" && e.use !== "escalator") continue;
         // the middle of the edge: an excluded location snaps to the edge it is on
         const a = shape[e.begin_shape_index ?? 0];
         const b = shape[e.end_shape_index ?? e.begin_shape_index ?? 0] ?? a;
-        if (a && b) spots.push({ lat: (a[1] + b[1]) / 2, lon: (a[0] + b[0]) / 2 });
+        if (a && b)
+          spots.push({
+            lat: (a[1] + b[1]) / 2,
+            lon: (a[0] + b[0]) / 2,
+            ...(e.begin_shape_index === 0 && { start: { lat: a[1], lon: a[0] } }),
+            ...(e.end_shape_index === shape.length - 1 && { end: { lat: b[1], lon: b[0] } }),
+          });
       }
       return spots;
     } catch (e) {
@@ -342,37 +414,70 @@ export class Valhalla {
     }
   }
 
-  /** A step-free walk (wheelchair costing) around the given spots, or undefined. */
+  /** A wheelchair route around the given spots. The caller still checks its edges. */
   async routeAvoiding(
     from: LatLon,
     to: LatLon,
     avoid: LatLon[],
     signal?: AbortSignal,
-  ): Promise<{ timeS: number; distM: number; shape: string } | undefined> {
-    try {
+    pins?: WalkPins,
+  ): Promise<{ timeS: number; distM: number; shape: string; nearby?: boolean } | undefined> {
+    const start = pins?.start && nearDistanceM(from, pins.start) <= STEP_SEARCH_M;
+    const end = pins?.end && nearDistanceM(to, pins.end) <= STEP_SEARCH_M;
+    const ask = async (nearby: boolean) => {
       const json = (await this.post(
         "/route",
         {
-          locations: [place(from, false), place(to, false)],
+          locations: [
+            { ...place(from, false), ...(nearby && start && { radius: STEP_SEARCH_M }) },
+            { ...place(to, false), ...(nearby && end && { radius: STEP_SEARCH_M }) },
+          ],
           costing: "pedestrian",
-          costing_options: this.costingOptions("wheelchair"),
+          costing_options: this.costingOptions("wheelchair", nearby),
           exclude_locations: avoid.map((p) => ({ lat: p.lat, lon: p.lon })),
-          directions_type: "none",
+          ...(!nearby && { directions_type: "none" }),
         },
         signal,
       )) as {
-        trip: { summary: { time: number; length: number }; legs: Array<{ shape: string }> };
+        trip: {
+          summary: { time: number; length: number; has_ferry?: boolean };
+          legs: Array<{
+            shape: string;
+            maneuvers?: Array<{ type: number }>;
+          }>;
+        };
       };
       const leg = json.trip.legs[0];
       if (!leg) return undefined;
+      if (nearby && pins) {
+        const { summary } = json.trip;
+        const line = decodePolyline(leg.shape, 6);
+        if (
+          !(summary.length > 0 && summary.time > 0) ||
+          summary.has_ferry ||
+          line.length < 2 ||
+          !reachesPins(line, pins, from, to) ||
+          // Steps (40) and escalators (41) can disappear when matching the line
+          // to a parallel walkway. Check the actual directions as well.
+          !leg.maneuvers?.length ||
+          leg.maneuvers.some((m) => m.type === 40 || m.type === 41)
+        )
+          return undefined;
+      }
       return {
         timeS: json.trip.summary.time,
         distM: json.trip.summary.length * 1000,
         shape: leg.shape,
+        ...(nearby && { nearby: true }),
       };
+    };
+    try {
+      return await ask(false);
     } catch (e) {
-      if (e instanceof ValhallaError && e.status === 400) return undefined;
-      throw e;
+      if (!(e instanceof ValhallaError && e.status === 400)) throw e;
+      // Excluding the edge under a pin can leave no route at all (442).
+      if ((!start && !end) || signal?.aborted || e.code !== 442) return undefined;
+      return ask(true);
     }
   }
 
@@ -384,13 +489,50 @@ export class Valhalla {
 }
 
 /**
+ * A radius adds candidates but doesn't limit where the route actually goes. Keep
+ * the adjacent path close to both the pin and its old snap. A platform must be
+ * reached within 5 m. At the other end of a direct walk the tree and /route
+ * can project the same pin differently, so allow a small gap there too.
+ */
+function reachesPins(line: [number, number][], pins: WalkPins, from: LatLon, to: LatLon): boolean {
+  const original = pins.direct && decodePolyline(pins.direct, 6);
+  const reaches = (pin: LatLon, old: LatLon | undefined, i: number) => {
+    const point = line.at(i);
+    if (!point) return false;
+    const at = { lon: point[0], lat: point[1] };
+    const close = nearDistanceM(pin, at) <= STEP_SEARCH_M;
+    if (old) return close && nearDistanceM(old, at) <= STEP_SEARCH_M;
+    if (close || !original) return close;
+    // The original path may itself have ended farther than 5 m from the pin.
+    const previous = original.at(i === 0 ? 1 : -2);
+    return !!previous && nearDistanceM({ lon: previous[0], lat: previous[1] }, at) <= STEP_SEARCH_M;
+  };
+  return reaches(from, pins.start, 0) && reaches(to, pins.end, -1);
+}
+
+/**
+ * Valhalla takes a piece of the network with 50 nodes for joined to the rest (its default). The
+ * footways in an airport's terminal can be such a piece, and no walk leaves them. A walk's tree
+ * with fewer nodes than this, the most Valhalla can count, is asked for once more.
+ */
+const JOINED_NODES = 100;
+/** How far from the point the joined ways may be: a terminal's length, not another shore. */
+const JOINED_WITHIN_M = 300;
+
+interface Location extends LatLon {
+  search_filter?: Record<string, boolean>;
+  minimum_reachability?: number;
+  search_cutoff?: number;
+}
+
+/**
  * A location for Valhalla, optionally kept off tunnels and ferries: the nearest edge can be
  * a road tunnel (e.g. the supply tunnel under the Reichstag) or, for a point on the water, a
  * ferry line, from which every walk is a long detour or none at all. Placed that way only
  * when the nearest edge is one of those (`placements`), so station passages (footway
  * tunnels) stay allowed.
  */
-function place(p: LatLon, surface: boolean): Record<string, unknown> {
+function place(p: LatLon, surface: boolean): Location {
   return surface
     ? { lat: p.lat, lon: p.lon, search_filter: { exclude_tunnel: true, exclude_ferry: true } }
     : { lat: p.lat, lon: p.lon };
@@ -432,9 +574,15 @@ async function readLimited(res: Response, max: number): Promise<Buffer> {
 
 export class ValhallaError extends Error {
   readonly status: number;
+  readonly code?: number;
   constructor(status: number, body: string) {
     super(`valhalla ${status}: ${body}`);
     this.name = "ValhallaError";
     this.status = status;
+    try {
+      this.code = JSON.parse(body).error_code;
+    } catch {
+      // The gateway can also send plain text.
+    }
   }
 }

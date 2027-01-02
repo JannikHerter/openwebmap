@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Saved places and settings: to a new phone directly, never into a cloud backup. The timeline
+  Saved places, settings and the key that signs open reviews: to a new phone directly, never into a
+  cloud backup. The timeline
   (databases/timeline.db) goes nowhere: it leaves the phone only as a file the user exports.
   Its switch is in shared_prefs/device.xml, not settings.xml: switched on per phone.
 -->
@@ -15,5 +16,6 @@
     <device-transfer>
         <include domain="file" path="places.json" />
         <include domain="sharedpref" path="settings.xml" />
+        <include domain="sharedpref" path="review-keys.xml" />
     </device-transfer>
 </data-extraction-rules>

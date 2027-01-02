@@ -7,6 +7,7 @@ import {
   button,
   change,
   click,
+  type FakeFeature,
   goBack,
   goForward,
   openApp,
@@ -50,6 +51,55 @@ const nearby = (answer: (params: URLSearchParams) => Found[]): Routes => ({
 
 const names = ({ $$ }: App) => $$(".category .result-name").map((row) => row.textContent);
 
+test("a Nearby pin adds a point while measuring and opens its card after Done", async () => {
+  const at: [number, number] = [6.958, 50.941];
+  const app = await openApp("/#map=16/50.941/6.958", {
+    routes: nearby(() => [place(1, "Market Pharmacy", at, "amenity=pharmacy")]),
+  });
+  const { map, $ } = app;
+  await click(button("Pharmacies"));
+  await waitFor(() => expect(names(app)).toEqual(["Market Pharmacy"]));
+  await act(async () => map.pointer("contextmenu", [6.961, 50.941]));
+  await click(button("Measure distance"));
+  const pin = map.data("owm-nearby")[0] as FakeFeature;
+  map.features = [{ ...pin, layer: { id: "owm-nearby-dots" } }];
+  await act(async () => map.pointer("click", at));
+  expect($(".measure-total")?.textContent).toBe("210 m");
+  expect($(".place-card")).toBeNull();
+  expect(names(app)).toEqual(["Market Pharmacy"]);
+
+  await click(button("Done"));
+  await act(async () => map.pointer("click", at));
+  expect($(".place-card h2")?.textContent).toBe("Market Pharmacy");
+});
+
+test("the list and card name the weekday only for changes on another local day", async () => {
+  const pharmacy = (id: number, name: string, opening_hours: string) =>
+    place(id, name, [13.379 + id / 10000, 52.516], "amenity=pharmacy", { opening_hours });
+  const { $, $$ } = await openApp("/#map=16/52.516/13.379", {
+    // Saturday at 08:00 in Berlin, still Friday on the device.
+    now: "2027-01-09T07:00:00Z",
+    timeZone: "America/Los_Angeles",
+    routes: nearby(() => [
+      pharmacy(1, "Market Pharmacy", "Mo-Fr 09:00-18:00"),
+      pharmacy(2, "Park Pharmacy", "Mo-Sa 09:00-18:00; PH off"),
+      pharmacy(3, "Station Pharmacy", "Sa 07:00-02:00"),
+    ]),
+  });
+  await click(button("Pharmacies"));
+  await waitFor(() =>
+    expect($$(".category .result-open").map((line) => line.textContent)).toEqual([
+      "Closed · opens Mon at 9:00 AM",
+      "Closed · opens 9:00 AM",
+      "Open now · closes Sun at 2:00 AM",
+    ]),
+  );
+  await click(screen.getByText("Market Pharmacy"));
+  await waitFor(() =>
+    expect($(".place-card")?.textContent).toContain("Closed · opens Mon at 9:00 AM"),
+  );
+});
+
 test("open now: a list of closed shops looks further for an open one (Sunday)", async () => {
   // Sunday noon in Cologne: the 20 supermarkets within 1 km are closed, the one at the station
   // (2 km away, in the 3 km answer) is open
@@ -79,6 +129,33 @@ test("open now: a list of closed shops looks further for an open one (Sunday)", 
   // (one open is fewer than the list wants: on to the cap, as without "open now". The 1 km
   // answer is still there from the plain list.)
   expect(radii).toEqual(["1", "3", "8", "20"]);
+});
+
+test("open now finds the 51st pharmacy once, even when the first 50 are closed", async () => {
+  const pharmacies = Array.from({ length: 101 }, (_, i) =>
+    place(i + 1, `Pharmacy ${i + 1}`, [6.958 + i / 10000, 50.941], "amenity=pharmacy", {
+      opening_hours: i === 50 || i === 100 ? "24/7" : "Mo-Sa 08:00-20:00",
+    }),
+  );
+  const requests: string[] = [];
+  const app = await openApp("/#map=15/50.941/6.958", {
+    now: "2026-12-13T11:00:00Z",
+    position: null,
+    routes: nearby((params) => {
+      const limit = Number(params.get("limit"));
+      const includesPharmacies = params.getAll("osm_tag").includes("amenity:pharmacy");
+      requests.push(`${params.get("radius")}/${limit}/${includesPharmacies}`);
+      return includesPharmacies ? pharmacies.slice(0, limit) : [];
+    }),
+  });
+  await click(button("Pharmacies"));
+  await waitFor(() => expect(names(app)).toHaveLength(50));
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toEqual(["Pharmacy 51"]));
+  expect(app.map.data("owm-nearby").map((f) => f.properties.name)).toEqual(["Pharmacy 51"]);
+  expect(requests).toEqual(["1/50/true", "1/100/true", "1/50/false"]);
+  await click(button("Open now"));
+  await waitFor(() => expect(names(app)).toHaveLength(50));
 });
 
 test("nearby at Sunday 3 AM filters pins and rows, survives Back and clears", async () => {

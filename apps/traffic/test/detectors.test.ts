@@ -2,11 +2,10 @@ import type { Position } from "@openwebmap/shared";
 import { distanceM, EARTH_RADIUS_M } from "@openwebmap/shared/geo";
 import { describe, expect, it } from "vitest";
 import type { MatchRequest } from "../src/matcher.ts";
-import { pointAt, pointCount } from "../src/polyline.ts";
+import { cutLine, pointAt, pointCount } from "../src/polyline.ts";
 import {
   chainDirection,
   chainHeadings,
-  cutLine,
   type Detector,
   detectorSnapshot,
   laneHeading,

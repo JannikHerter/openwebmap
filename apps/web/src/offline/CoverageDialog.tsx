@@ -1,11 +1,14 @@
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n.ts";
 import { isDark } from "../lib/theme.ts";
-import { loadGl } from "../map/gl.ts";
+import { createMap, loadGl } from "../map/gl.ts";
+import { coarserInstead } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, buildStyle, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { Icon } from "../ui/Icon.tsx";
 import "./coverage.css";
 import { type OfflineArea, savedArchive } from "./offline.ts";
+import { glyphRequest } from "./savedMap.ts";
 
 /** Leave the main map's camera, layers and URL alone while inspecting a download. */
 export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: () => void }) {
@@ -28,7 +31,7 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         base: "map",
         dark: isDark(),
         terrain: false,
-        terrain3d: false,
+        tilted: false,
         lite: true,
       });
       const archives = new Map([
@@ -46,12 +49,14 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         source.bounds = saved.bbox;
         source.minzoom = saved.minZoom;
         source.maxzoom = saved.maxZoom;
+        source.sparse = true;
       }
       style.layers = style.layers.filter(
         (layer) => !("source" in layer) || archives.has(layer.source),
       );
-      const map = new gl.Map({
+      const map = createMap({
         container: el,
+        transformRequest: (url, type) => glyphRequest(url, type, true),
         bounds: saved.bbox,
         fitBoundsOptions: { padding: 28 },
         attributionControl: { compact: true },
@@ -72,8 +77,10 @@ export function CoverageDialog({ area, onClose }: { area: OfflineArea; onClose: 
         const [id = "", z, x, y] = url.slice("owm-saved://".length).split("/");
         try {
           const tile = await archives.get(id)?.getZxy(Number(z), Number(x), Number(y), signal);
+          if (tile && isCoarserTile(new Uint8Array(tile.data))) throw coarserInstead();
           return { data: tile?.data ?? new ArrayBuffer(0) };
         } catch (error) {
+          if ((error as { status?: number }).status === 404) throw error;
           // Downloads made before shields had their own archive only contain the basemap.
           if (id === SHIELD_TILES_SOURCE) return { data: new ArrayBuffer(0) };
           if (!closed && !signal.aborted) setFailed(true);

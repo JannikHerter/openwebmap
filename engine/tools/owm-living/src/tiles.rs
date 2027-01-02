@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::io;
 use std::ops::RangeInclusive;
+use std::time::{Duration, Instant};
 
 use crate::apply::Delta;
 use crate::base::Base;
@@ -15,7 +16,15 @@ use crate::kv::Section;
 use crate::places::reach;
 use crate::schema::Context;
 use crate::store::Store;
+use crate::threads;
 use crate::tile::{TileId, render};
+
+/// Of the tiles and what they are drawn from (`Far`). A program that stores something else there, or draws something
+/// differently, has another one: it can't go on with these tiles.
+pub const FORMAT: u32 = 4;
+
+/// How often to say how far it is.
+const SAYS: Duration = Duration::from_secs(600);
 
 /// How often a Wikidata item is looked up on Wikipedia. Not loaded yet: every place counts the same.
 fn no_ranks(_: u64) -> u64 {
@@ -35,6 +44,7 @@ pub fn pack(tile: &[u8]) -> Vec<u8> {
     let mut out = vec![0; packer.gzip_compress_bound(tile.len())];
     let size = packer.gzip_compress(tile, &mut out).unwrap_or_default();
     out.truncate(size);
+    out.shrink_to_fit();
     out
 }
 
@@ -91,47 +101,74 @@ fn candidates(store: &Store, zooms: RangeInclusive<u8>) -> io::Result<BTreeSet<T
 pub struct Drawn {
     pub tiles: usize,
     pub changed: usize,
-    pub objects: usize,
 }
 
+/// `memory`: about how many bytes of tiles to hold before they are written.
 fn draw(
     store: &mut Store,
     base: Option<&Base>,
     tiles: impl IntoIterator<Item = TileId>,
+    memory: usize,
 ) -> io::Result<Drawn> {
     let mut drawn = Drawn::default();
     let mut order: Vec<TileId> = tiles.into_iter().collect();
-    // what needs the same blocks after each other: the close zooms of a place together
-    order.sort_by_key(|t| {
+    // what needs the same blocks after each other: the close zooms of a place together, each tile before those in it
+    let above = |t: &TileId| {
         let up = t.z.saturating_sub(far::NEAR);
-        let above = TileId { z: t.z - up, x: t.x >> up, y: t.y >> up };
-        (above.z, above.number(), t.z, t.number())
-    });
-    for part in order.chunks(1024) {
-        let mut done = Vec::with_capacity(part.len());
-        let mut reader = Reader::new(store, context());
-        reader.base = base;
-        for tile in part {
-            done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
+        TileId { z: t.z - up, x: t.x >> up, y: t.y >> up }
+    };
+    let corner = |t: &TileId| Cell::new(MAX_ZOOM, t.x << (MAX_ZOOM - t.z), t.y << (MAX_ZOOM - t.z));
+    order.sort_by_key(|t| (t.z.min(far::NEAR), above(t).number(), corner(t), t.z));
+    let threads = threads::count();
+    let (all, mut said) = (order.len(), Instant::now());
+    let mut places = order.chunk_by(|a, b| above(a) == above(b)).peekable();
+    while places.peek().is_some() {
+        // shares of neighbours, so that two threads rarely read the same
+        let (mut tiles, mut some) = (0, Vec::new());
+        while let Some(place) = places.next_if(|_| tiles < 1024 * threads) {
+            tiles += place.len();
+            some.push(place);
         }
-        for (number, data) in done {
-            let key = (Section::Tiles, number);
+        let shares: Vec<_> = some.chunks(some.len().div_ceil(threads * 4)).collect();
+        let done = threads::share(shares.len(), |next| {
+            let mut reader = Reader::new(store, context());
+            reader.base = base;
+            let mut done = Vec::new();
+            while let Some(share) = next() {
+                for tile in shares[share].iter().copied().flatten() {
+                    done.push((tile.number(), pack(&render(&mut reader, *tile)?)));
+                }
+            }
+            Ok(done)
+        })?;
+        for (number, data) in done.into_iter().flatten() {
             drawn.tiles += 1;
-            drawn.changed += (store.kv.get(key)?.as_deref().unwrap_or(&[]) != data) as usize;
-            store.kv.put(key, data)?;
+            drawn.changed += usize::from(store.kv.put((Section::Tiles, number), data)?);
+        }
+        store.kv.relieve(memory)?;
+        // a continent takes hours
+        if said.elapsed() > SAYS {
+            said = Instant::now();
+            println!("{} of {all} tiles", drawn.tiles);
         }
     }
     Ok(drawn)
 }
 
 /// After `far::build`. `base`: always the same one for a store. Another one means a new build.
-pub fn build(store: &mut Store, base: Option<&Base>, zooms: RangeInclusive<u8>) -> io::Result<Drawn> {
+pub fn build(
+    store: &mut Store,
+    base: Option<&Base>,
+    zooms: RangeInclusive<u8>,
+    memory: usize,
+) -> io::Result<Drawn> {
     let tiles = candidates(store, zooms)?;
-    draw(store, base, tiles)
+    draw(store, base, tiles, memory)
 }
 
-/// After `apply` and `places::update`: draws the tiles that may look different.
-pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u8) -> io::Result<Drawn> {
+/// After `apply` and `places::update`: brings what tiles are drawn from up to date, and gives the tiles that may look
+/// different.
+pub fn touched(store: &mut Store, delta: &Delta) -> io::Result<BTreeSet<TileId>> {
     let changed = {
         let mut now = Reader::new(store, context());
         let mut before = Reader::before(store, context(), delta);
@@ -139,9 +176,18 @@ pub fn update(store: &mut Store, base: Option<&Base>, delta: &Delta, min_zoom: u
         dirty::changed(&mut now, &mut before, &objects)?
     };
     far::update(store, &changed)?;
-    let tiles = dirty::tiles(&changed);
-    let drawn = draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom))?;
-    Ok(Drawn { objects: changed.len(), ..drawn })
+    Ok(dirty::tiles(&changed))
+}
+
+/// Draws those tiles again. After several changes once is enough.
+pub fn update(
+    store: &mut Store,
+    base: Option<&Base>,
+    tiles: BTreeSet<TileId>,
+    min_zoom: u8,
+    memory: usize,
+) -> io::Result<Drawn> {
+    draw(store, base, tiles.into_iter().filter(|t| t.z >= min_zoom), memory)
 }
 
 /// A tile, uncompressed, for a test or a server.

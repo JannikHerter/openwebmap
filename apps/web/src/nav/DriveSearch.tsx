@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { namedStopsAhead } from "../directions/alongRoute.ts";
 import { fetchLiveRoute, type Route } from "../directions/valhalla.ts";
+import { staysS } from "../directions/visits.ts";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { distanceM, type LngLat, type Snap } from "../lib/geo.ts";
+import { failureOf } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { STOP_REACHED_M, tripFrom } from "./progress.ts";
+import { routeWarning } from "./traffic.ts";
 
 interface Preview {
   place: Place;
@@ -32,14 +35,14 @@ export function DriveSearch({
   getReached: () => number;
   onAdd: (waypoints: Array<Place | null>, route: Route) => void;
 }) {
-  const { waypoints, options } = useAppState();
+  const { waypoints, options, charging } = useAppState();
   const { formatDistance } = useDistances();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Preview[]>([]);
   const [status, setStatus] = useState<
-    "searchingAlong" | "nothingAlong" | "searchError" | "maxStops"
+    "searchingAlong" | "nothingAlong" | "searchError" | "tooManyRequests" | "maxStops"
   >();
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -79,15 +82,19 @@ export function DriveSearch({
       setStatus(plans.length ? undefined : "nothingAlong");
       for (const plan of plans) {
         const points = plan.waypoints.flatMap((w) => (w ? [w.lngLat] : []));
-        void fetchLiveRoute(points, "auto", options, signal)
+        // (with the stays, as the route it is compared with)
+        const waitsS = staysS(plan.waypoints.map((w) => w && (charging?.get(w) ?? w.visit)));
+        const when = { arriveBy: false, waitsS };
+        void fetchLiveRoute(points, "auto", options, signal, when, { underway: true })
           .catch(() => null)
           .then((route) => {
             if (!signal.aborted)
               setResults((rows) => rows.map((row) => (row === plan ? { ...plan, route } : row)));
           });
       }
-    } catch {
-      if (!signal.aborted) setStatus("searchError");
+    } catch (err) {
+      if (!signal.aborted)
+        setStatus(failureOf(err) === "too-many" ? "tooManyRequests" : "searchError");
     }
   }
 
@@ -165,6 +172,7 @@ export function DriveSearch({
           {status ? <p>{t(status)}</p> : null}
           {results.map((plan) => {
             const { place, route } = plan;
+            const warning = routeWarning(route);
             const minutes = route ? Math.round((route.timeS - plan.remainingS) / 60) : 0;
             return (
               <article key={place.id}>
@@ -175,11 +183,7 @@ export function DriveSearch({
                   </div>
                 ) : null}
                 <div>{t("alongAt", { dist: formatDistance(plan.distance) })}</div>
-                {route?.timeRestricted || route?.passesClosure ? (
-                  <p className="dialog-note warning">
-                    {t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}
-                  </p>
-                ) : null}
+                {warning ? <p className="dialog-note warning">{t(warning)}</p> : null}
                 {route ? (
                   <footer>
                     <bdi>{t("minutesShort", { n: minutes >= 0 ? `+${minutes}` : minutes })}</bdi>

@@ -22,7 +22,6 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -44,7 +43,6 @@ import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.map.LAYER_EVENT_LINES
 import org.openwebmap.app.map.LAYER_EVENT_POINTS
-import org.openwebmap.app.ui.AppViewModel
 import org.openwebmap.app.ui.Panel
 
 /**
@@ -315,7 +313,7 @@ class AppDeviceTest : AppTest() {
         // 2 km at forty times the route's speed: about ten seconds
         waitForTag("navArrived", timeoutMs = 90_000)
         compose.onNodeWithTag("navStop").performClick()
-        waitForTag("searchBar")
+        waitForTag("route-0")
         assertNull(app.container.navigation.state.value)
     }
 
@@ -483,16 +481,16 @@ class AppDeviceTest : AppTest() {
         // About 20 dp from the blue dot: inside its tap tolerance but clear of the dot itself.
         // Settings has already read the preferences in setUp. Update the running container.
         app.container.settings.update { it.copy(camera = Triple(6.9576, 50.9473, 10.5)) }
+        // The legend explains faded dots in view. Make the 17:00 Köln readings over two hours old.
+        app.container.clock = { java.time.Instant.parse("2026-11-20T19:15:00Z").toEpochMilli() }
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         compose.onNodeWithContentDescription(app.getString(R.string.layers)).performClick()
         tap("layerAir")
         // (the sheet is a window of its own: the key goes to it)
         Espresso.pressBack()
         waitForTag("airLegend")
-        waitForText(app.getString(R.string.airLayerNote))
-        // the Belgian reading is almost three hours old: faded, and the legend says what that means
+        waitForText(app.getString(R.string.airHourlyNote))
         waitForText(app.getString(R.string.airOld))
         compose.waitUntil(10_000) { vm.air.value.stations?.size == 3 }
         // (on a phone the legend sits over the middle of the map, as the radar's bar does: the
@@ -526,8 +524,7 @@ class AppDeviceTest : AppTest() {
         // the map opens between the two
         app.container.settings.update { it.copy(camera = Triple(6.953, 50.9425, 14.0)) }
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         compose.waitUntil(20_000) { vm.events.value.size == 2 }
 
         fun near(map: org.maplibre.android.maps.MapLibreMap, lon: Double, lat: Double, vararg layers: String) =
@@ -536,6 +533,8 @@ class AppDeviceTest : AppTest() {
             }
         // the closure in force: its line, once the map has drawn the reports
         compose.waitUntil(15_000) { onMap { map, _ -> near(map, 6.953, 50.9445, LAYER_EVENT_LINES).isNotEmpty() } }
+        // A dot can be queried during a camera move. Let it settle before sampling the pixels.
+        val target = dotOnScreen(org.maplibre.android.geometry.LatLng(50.9405, 6.950), LAYER_EVENT_POINTS)
         // the scheduled one: no line (the road is open today), its dot at its start
         onMap { map, _ ->
             assertEquals(emptyList<String>(), near(map, 6.953, 50.9405, LAYER_EVENT_LINES).map { it.getStringProperty("id") })
@@ -559,7 +558,7 @@ class AppDeviceTest : AppTest() {
         assertTrue("#%06X".format(pale and 0xFFFFFF), android.graphics.Color.red(pale) - android.graphics.Color.green(pale) > 40)
 
         // and a tap on it still opens its report, which says it is scheduled
-        tapScreen(dotOnScreen(org.maplibre.android.geometry.LatLng(50.9405, 6.950), LAYER_EVENT_POINTS))
+        tapScreen(target)
         waitForTag("eventPanel", 5_000)
         assertEquals("tomorrow", vm.ui.value.event?.id)
         waitForText(app.getString(R.string.scheduled), 5_000)
@@ -626,8 +625,7 @@ class AppDeviceTest : AppTest() {
         // recorded answers don't stand in for (CI has no gateway)
         org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         val aral = LngLat(6.9223048, 50.9364255)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             vm.showPlace(org.openwebmap.app.core.model.Place(id = "aral", name = "Aral", lngLat = aral))
@@ -650,8 +648,7 @@ class AppDeviceTest : AppTest() {
         // (scripts/data/extra-pois.ts); live, like the test above
         org.junit.Assume.assumeTrue("needs the gateway's map tiles (live)", live)
         launch()
-        lateinit var vm: AppViewModel
-        scenario!!.onActivity { vm = ViewModelProvider(it)[AppViewModel::class.java] }
+        val vm = vm()
         val clinic = LngLat(6.8680965, 50.8856937)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             // a point's box: the map zooms to 16, where our POI layer starts (a place alone stops at 15)

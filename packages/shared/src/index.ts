@@ -18,6 +18,8 @@ export interface PointGeometry {
 }
 
 export type SourceId =
+  | "attiki-odos"
+  | "vegvesen-flow"
   | "autobahn"
   | "ndw-speed"
   | "ndw-traveltime"
@@ -28,6 +30,7 @@ export type SourceId =
   | "gipod"
   | "bw-roadworks"
   | "bw-incidents"
+  | "berlin"
   | "hamburg"
   | "hamburg-flow"
   | "miv"
@@ -38,13 +41,31 @@ export type SourceId =
   | "bordeaux-flow"
   | "rennes-flow"
   | "strasbourg-flow"
+  | "charente-maritime"
+  | "zagreb"
   | "digitraffic"
   | "digitraffic-tms"
   | "eismoinfo"
   | "eismoinfo-flow"
   | "vegagerdin"
   | "a22"
-  | "barcelona-flow";
+  | "barcelona-flow"
+  | "madrid-flow"
+  | "sct"
+  | "saxony"
+  | "brandenburg"
+  | "bologna"
+  | "copenhagen"
+  | "dortmund"
+  | "madrid-works"
+  | "paris"
+  | "pch"
+  | "salzburg"
+  | "south-tyrol"
+  | "vegvesen"
+  | "wales"
+  | "zurich"
+  | "schleswig-holstein";
 
 export type TrafficEventKind =
   | "closure"
@@ -101,6 +122,17 @@ export interface TrafficEvent {
    * layout, advisory measures) are left out.
    */
   routable?: boolean;
+  /**
+   * The road the traffic service placed the closure on: each directed stretch the router closes
+   * (or penalizes), in driving direction, as an encoded polyline (precision 6) of the road
+   * network's own shape. `geometry` is the publisher's line, metres off that road and often as
+   * near to an open one beside it (a parallel carriageway, the motorway beside a closed ramp).
+   * A road closed both ways has a stretch for each, `geometry` runs in only one of them.
+   * Only in full answers, and missing where the closure isn't placed.
+   */
+  closedRoads?: string[];
+  /** `closedRoads` is a ferry crossing that isn't running, not a road. */
+  ferry?: boolean;
   geometry: LineStringGeometry | PointGeometry;
   updatedAt: string;
 }
@@ -121,21 +153,50 @@ export interface FlowSegment {
   geometry: LineStringGeometry;
 }
 
-export interface SourceStatus {
-  id: SourceId;
+/**
+ * A data feed one of our services reads, and how it is doing: a line of `/v1/sources`, in the
+ * same shape from the traffic, places and transit services. scripts/monitor/check.sh tells the
+ * operator about a feed that is older than its limit (docs/hosting.md#monitoring).
+ */
+export interface FeedStatus {
+  id: string;
   name: string;
+  /** ISO code in upper case; "EU" for a feed of several countries. */
   country: string;
   publisher: string;
   license: string;
   attribution: string;
   homepage: string;
-  provides: Array<"events" | "flow" | "closures">;
+  /** What we take from it: "events", "warnings", "fuel" … */
+  provides: string[];
   /** How often the source is polled, in seconds. */
   pollIntervalS: number;
+  /** Without news for longer than this, the feed counts as dead; a day when not given. */
+  maxAgeS?: number;
+  /** The same for `dataAt`, where the publisher changes its data less often; else `maxAgeS`. */
+  maxDataAgeS?: number;
+  /** Not kept over a restart of the service (the feeds with a copy on disk have its time). */
   lastSuccessAt?: string;
   lastAttemptAt?: string;
   lastError?: string;
+  /**
+   * The newest time in the data itself, where the publisher gives one: a feed that answers
+   * with the same old file is dead too.
+   */
+  dataAt?: string;
   itemCount: number;
+  /** How many feeds this line stands for, when it is a group; `itemCount` of them work. */
+  feedCount?: number;
+}
+
+/** `/v1/sources` of the places and transit services. */
+export interface FeedsResponse {
+  sources: FeedStatus[];
+}
+
+export interface SourceStatus extends FeedStatus {
+  id: SourceId;
+  provides: Array<"events" | "flow" | "closures">;
   /** Items that could be matched to the road network (and are used for routing). */
   matchedCount: number;
   /**
@@ -228,6 +289,8 @@ export interface TrafficSummaryResponse {
    * Hamburg's are, Munich's aren't.
    */
   flowAtCenter: Record<string, TrafficSummaryResponse["flow"]>;
+  /** Country at the centre ("is", "nl" …) if all its registered report feeds are down. */
+  reportsUnavailableFor?: string;
   /** Active reports in view: jams and slow traffic, accidents, closed roads, roadworks. */
   jams: number;
   accidents: number;
@@ -311,7 +374,7 @@ export interface PlacePhoto {
 
 /**
  * How a photo was linked to the place: "osm" = the OSM object's own `image`,
- * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's image (P18); "article" =
+ * `wikimedia_commons` or `panoramax` tag; "wikidata" = the item's images (P18, P5775, P3451); "article" =
  * the Wikipedia article's lead image; "category" = a file of the tagged Commons category;
  * "depicts" = a Commons file that depicts the item (P180), taken nearby; "nearby" = a
  * Commons file taken within 100 m whose title names the place; "street" = a street-level
@@ -374,6 +437,12 @@ export interface PlaceMediaResponse {
 
 export interface PlaceReview {
   license: string;
+  /** The review's signature, that of its first version: what an edit or a deletion names. */
+  id?: string;
+  /** The key that signed it (PEM on one line): the device that has this key wrote it. */
+  kid?: string;
+  /** Photos the reviewer added, through the image proxy, under the review's licence. */
+  photos?: Array<{ url: string; label?: string }>;
   /** The review on Mangrove. */
   url?: string;
   /** The service shortened or reformatted the review. */
@@ -383,6 +452,20 @@ export interface PlaceReview {
   opinion?: string;
   nickname?: string;
   date?: string;
+}
+
+/**
+ * GET /v1/reviews/original/:id: the latest version of a review as its author signed it. An edit
+ * replaces all of it, so the author's device starts from this and leaves the rest as it is.
+ */
+export interface ReviewOriginal {
+  /** When this version was signed (Unix seconds). */
+  iat: number;
+  /** 0–100 */
+  rating?: number;
+  opinion?: string;
+  images?: Array<{ src: string; label?: string }>;
+  metadata: Record<string, string | number | boolean>;
 }
 
 export interface ReviewsResponse {
@@ -458,6 +541,83 @@ export interface StreetViewpointsResponse {
   pictures: StreetPicture[];
 }
 
+// --- Speed limits to check (data/tiles/speed-signs.json, written by apps/signs) --------------
+
+/** A road whose limit on the map differs from the sign beside it. */
+export interface SignCheck {
+  /** Of the sign and the road it is asked about (`signId`). */
+  id: string;
+  /** OSM way. */
+  way: number;
+  name?: string;
+  /** km/h on the map; null = none entered. */
+  map: number | "unlimited" | null;
+  /** km/h on the sign. */
+  sign: number;
+  zone?: true;
+  lngLat: [number, number];
+  /** Where the traffic it speaks to drives, in degrees clockwise from north. */
+  heading: number;
+  /** The road the question is about, from the sign on: a polyline of precision 5. */
+  road: string;
+  /** The day it was last seen or, from a register, put up. */
+  last: string;
+  /** The day somebody last edited the road in OSM, if that was after `last`. */
+  edited?: string;
+  /** How many photos show it; from a register: undefined. */
+  photos?: number;
+  /** The photo to look at, and the sign in it in pixels of the full photo (left, top, right, bottom). */
+  photo?: StreetPictureRef & {
+    box: [number, number, number, number];
+    size: [number, number];
+    taken: string;
+  };
+  /** Two people looked at it and nobody disagreed: the sign is right. */
+  confirmed?: true;
+  /** Two people turned it down: not shown. It stays in the list so that their answers stay with it. */
+  refused?: true;
+}
+
+export interface SignChecks {
+  /** The day the list was made. */
+  made: string;
+  /** What the list may be used under, and who has to be named with it. */
+  license: string;
+  sources: string[];
+  photographers: string[];
+  signs: SignCheck[];
+}
+
+/** What a person said about a sign. "right": its limit holds there, for every car at all times. */
+export type SignAnswer = "right" | "wrong" | "unclear";
+
+/** What hangs below a sign. "limits": the hours or vehicles it is for, so it isn't for every car. */
+export type SignBelow = "nothing" | "limits" | "other";
+
+/** An answer, with what it was about: a later list may have another sign on that road (`sameSign`). */
+export interface SignAnswered
+  extends Pick<SignCheck, "id" | "way" | "name" | "sign" | "lngLat" | "heading"> {
+  answer: SignAnswer;
+  /** What the person went by: the sign in its photo, or because they know the place. */
+  by: "photo" | "place";
+  /** What the person saw below the sign, if they said. */
+  below?: SignBelow;
+  on: string;
+}
+
+/** One person's answers, as the web app keeps them. */
+export interface SignAnswers {
+  /** A random id: two files of one person are not two opinions. */
+  person: string;
+  answers: SignAnswered[];
+}
+
+/** All of a person's answers at one time. A newer file replaces an older one: some may be taken back. */
+export interface SignAnswersFile extends SignAnswers {
+  /** ISO time. */
+  saved: string;
+}
+
 // --- EV charging (apps/places /v1/charging) ---------------------------------------------
 
 /** Plug standard, simplified for display. */
@@ -502,9 +662,30 @@ export interface ChargeLocation {
    * ndw, chargy: live availability; ocpdb: German operators' live AFIR feeds via MobiData BW;
    * bnetza: the German register (locations, no live state); bfe: Switzerland's charging
    * points with their live state (Swiss Federal Office of Energy); ecomovement: Belgium's
-   * charge points from Eco-Movement's AFIR API (no live state).
+   * charge points from Eco-Movement's AFIR API (no live state); irve, fintraffic, vialietuva,
+   * tii, yme: the access points of France, Finland, Lithuania, Ireland and Greece (live state).
+   * hamburg and belib: city states on national sites. letel, greenmobility and evolt:
+   * regional or operator feeds. chargyuk and indigo: UK and Belgian inventory only.
    */
-  source: "ndw" | "chargy" | "ocpdb" | "bnetza" | "bfe" | "ecomovement";
+  source:
+    | "ndw"
+    | "chargy"
+    | "ocpdb"
+    | "bnetza"
+    | "bfe"
+    | "ecomovement"
+    | "irve"
+    | "fintraffic"
+    | "vialietuva"
+    | "tii"
+    | "yme"
+    | "hamburg"
+    | "belib"
+    | "letel"
+    | "greenmobility"
+    | "evolt"
+    | "chargyuk"
+    | "indigo";
   /** Who published it, with the licence ("EnBW AG (CC BY 4.0)"). */
   publisher?: string;
 }
@@ -521,6 +702,10 @@ export interface ParkingSite {
   id: string;
   name: string;
   lngLat: Position;
+  /** At a restricted P+R the count covers ordinary spaces for this network's riders only. */
+  standardSpacesFor?: string;
+  /** Licence of the adapted database when distributed under ODbL. */
+  licenseUrl?: string;
   /** Spaces in total and free right now (free undefined = no live count). */
   capacity?: number;
   free?: number;
@@ -531,7 +716,7 @@ export interface ParkingSite {
   updated?: string;
   /** The operator's page. */
   url?: string;
-  source: "mobidata-bw" | "rdw" | "gent";
+  source: "mobidata-bw" | "rdw" | "gent" | "vdl" | "city";
   /** Who published it, where the licence asks to name them ("Stadt Freiburg"). */
   publisher?: string;
 }
@@ -586,19 +771,16 @@ export interface VenueOccupancy {
 // --- Fuel prices (apps/places /v1/fuel) ---------------------------------------------------
 
 /**
- * e5: Super 95 E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
+ * petrol: standard petrol without an ethanol rating, e5: E5, e10: Super 95 E10, super98: Super Plus 98, diesel: road diesel (B7),
  * lpg: autogas, e85: ethanol (France). Germany's market transparency unit (MTS-K) reports
  * e5, e10 and diesel.
  */
-export type FuelKind = "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
+export type FuelKind = "petrol" | "e5" | "e10" | "super98" | "diesel" | "lpg" | "e85";
 
-/** Prices in €/l including VAT, as published (3 decimals). */
+/** Prices per litre including VAT, in the station's currency (caps are in euros). */
 export type FuelPrices = Partial<Record<FuelKind, number>>;
 
-/**
- * One station's own prices (FR, IT, PT: the state's open data; DE: MTS-K, once we are an
- * approved consumer information service).
- */
+/** One station's own prices. */
 export interface FuelStation {
   /** "mtsk:<the station's MTS-K UUID>", "fuel:<feed>:<the publisher's number>". */
   id: string;
@@ -609,11 +791,13 @@ export interface FuelStation {
   address?: string;
   lngLat: Position;
   prices: FuelPrices;
+  /** ISO 4217, major units. Absent on older euro feeds. Only sent with currencies=1. */
+  currency?: "GBP" | "RON" | "ISK" | "EUR";
   /** ISO code in lower case; missing for MTS-K's, all of them German. */
   country?: string;
   /**
-   * When the station last changed a price (ISO). The open feeds' times are the station's own
-   * clock with its offset: "2026-12-18T10:08+01:00".
+   * Newest price or snapshot time (ISO). The open feeds' times are the station's own
+   * clock with its offset: "2026-12-18T10:08+01:00". Spain's is the file's, in Madrid's time.
    */
   updated?: string;
   /** The prices reported earlier than `updated`, each with its time. */
@@ -635,6 +819,10 @@ export interface FuelSource {
   /** The publisher, with the licence's name if there is one. */
   name: string;
   url: string;
+  /** Times refer to the published snapshot, not individual price changes. */
+  snapshot?: boolean;
+  /** Full notice where the licence requires it in redistributed copies. */
+  notice?: string;
   /** What the pumps there call the fuels ("Gazole"); FUEL_LABELS where one is missing. */
   names?: Partial<Record<FuelKind, string>>;
   /** What they call a price with service ("servito"). */
@@ -706,13 +894,30 @@ export interface WeatherWarning {
   instruction?: string;
   onset?: string;
   expires?: string;
-  source: "dwd" | "knmi" | "geosphere" | "meteolux" | "meteoalarm";
+  source:
+    | "dwd"
+    | "knmi"
+    | "geosphere"
+    | "meteolux"
+    | "meteoalarm"
+    | "dhmz"
+    | "aemet"
+    | "fmi"
+    | "anm";
   /**
    * MeteoAlarm: the national service that issued it, and when. Its terms ask to show both with
    * every warning, with a link to meteoalarm.org and its disclaimer (docs/data-sources/weather.md).
    */
   issuer?: string;
   issued?: string;
+  /**
+   * MeteoAlarm: the area in the service's own words, where the warning names it by a code and its
+   * outline is an administrative boundary from OSM. The apps show both facts with the warning.
+   * "" when the service gives no name.
+   */
+  osmArea?: string;
+  /** Some of its areas have no outline: the warning also holds where the map doesn't draw it. */
+  areasMissing?: true;
   /**
    * Texts in the language they're in ("de" for DWD; "nl" and "en" for KNMI; "fr" for MeteoLux,
    * with German and English as translations). GeoSphere's have none: headline "". MeteoAlarm's
@@ -734,6 +939,8 @@ export interface AirComponent {
 }
 
 export interface AirQuality {
+  /** Near-real-time air quality data, subject to revision. */
+  provisional?: true;
   /** 0 very good, 1 good, 2 moderate, 3 poor, 4 very poor (UBA air quality index). */
   index: number;
   measuredAt: string;
@@ -750,6 +957,8 @@ export interface AirQualityResponse {
 
 /** One measuring station with a recent reading (the map layer, /v1/air/stations). */
 export interface AirStation {
+  /** Near-real-time air quality data, subject to revision. */
+  provisional?: true;
   /** Unique across sources, e.g. "uba:2201", "ircel:1234". */
   id: string;
   name: string;
@@ -763,7 +972,19 @@ export interface AirStation {
   license: string;
 }
 
+/** Indicative outdoor PM2.5 at a point only. Never an index or a nearest-station candidate. */
+export interface AirSensor extends Omit<AirStation, "index"> {
+  monitorId: number;
+  contributor?: string;
+  source: "AirGradient";
+  license: "CC BY-SA 4.0";
+}
+
 export interface AirStationsResponse {
+  /** Only for maps that distinguish and credit community sensors (sensors=1). */
+  sensors?: AirSensor[];
+  /** OpenWebMap's rights in the combined database only. Each station keeps its own licence. */
+  databaseLicense?: "CC BY-SA 4.0";
   /** Stations whose latest reading is at most four hours old (measured values, not a model). */
   stations: AirStation[];
 }
@@ -793,9 +1014,89 @@ export interface RadarFramesResponse {
   around?: { bounds: [number, number, number, number] };
 }
 
+// --- Wind and temperature on the map (apps/places /v1/weather-map) -------------------------
+
+/** What can be drawn; `direction` is what the wind's arrows need, no picture. */
+export type WeatherMapField = "temperature" | "wind" | "direction";
+
+/**
+ * The hours of the newest run of DWD's model ICON-EU that are ahead. An hour's values are
+ * `/v1/weather-map/<id>/<field>`: PNGs with a palette, over `bounds` in Web Mercator, whose
+ * pixels' palette index is the value itself (0: no data). So the colours and the numbers on the
+ * map are the same file (web weather/forecastMap.ts, Android core/model/ForecastMap.kt):
+ *
+ * - `temperature`: °C + 100, two metres above the ground
+ * - `wind`: m/s + 1, the mean at ten metres
+ * - `direction`: where the wind comes from, tens of degrees (0–35) + 1. A quarter as wide and
+ *   high: one pixel for 4 × 4 of the others.
+ */
+export interface WeatherMapResponse {
+  /** When the model started (ISO): how old the forecast is. */
+  run: string;
+  hours: Array<{ id: string; time: string }>;
+  bounds: [number, number, number, number];
+  /** The pictures' colours at some values (°C, m/s), blended between them. */
+  colors: Record<"temperature" | "wind", Array<[value: number, color: string]>>;
+}
+
+/** One result per requested point, in order. Only `covered` confirms a current, complete feed. */
+export type WarningCoverage = "covered" | WarningGap["why"];
+
 export interface WarningsResponse {
+  /** Absent on older servers. An empty warning list alone says nothing about coverage. */
+  coverage?: WarningCoverage[];
   warnings: WeatherWarning[];
+  /** Last DWD fetch only. */
   fetched?: string;
+}
+
+/** Polygons, each an outer ring and its holes, as polylines of `WARNINGS_MAP_PRECISION`. */
+export type WarningShape = string[][];
+
+/** Decimal places of the areas in `WarningsMapResponse` (about 100 m). */
+export const WARNINGS_MAP_PRECISION = 3;
+
+/** A warning for the map: without its texts, which `/v1/warnings/areas?id=` has. */
+export interface MapWarning
+  extends Pick<
+    WeatherWarning,
+    "id" | "group" | "severity" | "source" | "onset" | "expires" | "issuer" | "issued"
+  > {
+  /** Its simplified area: an index into `shapes`. */
+  shape: number;
+}
+
+/**
+ * A country whose warnings the map can't show, or not all of them: an empty map there doesn't
+ * mean that there is no warning.
+ */
+export interface WarningGap {
+  /** ISO code in lower case. */
+  country: string;
+  /**
+   * `none`: no service we read. `areas`: it has warnings now whose area we don't have (or may
+   * not pass on). `old`: its service hasn't answered lately. `coast`: the only warnings without
+   * an area are for the sea or the coast, so on land the map is complete. Only for clients that
+   * ask for it (`&coast=1`), others get `areas`.
+   */
+  why: "none" | "areas" | "old" | "coast";
+  shape: WarningShape;
+}
+
+/** `/v1/warnings/map`: all warnings in force or ahead, with simplified areas. */
+export interface WarningsMapResponse {
+  warnings: MapWarning[];
+  shapes: WarningShape[];
+  gaps: WarningGap[];
+  /** When each publisher last answered; MeteoAlarm: the oldest of the countries that count. */
+  checked: Partial<Record<WeatherWarning["source"], string>>;
+}
+
+/** `/v1/warnings/areas?id=…`: warnings with their texts, and their areas as published. */
+export interface WarningAreasResponse {
+  warnings: WeatherWarning[];
+  /** GeoJSON `MultiPolygon` coordinates of the warnings' areas, one that several share once. */
+  areas: Position[][][][];
 }
 
 // --- weather forecast (/api/places/v1/forecast) ------------------------------------------
@@ -815,8 +1116,8 @@ export type ForecastSky =
 
 export interface ForecastHour {
   /**
-   * ISO time of the values: the temperature at that time; precipitation and the sky are of
-   * the hour before it (as MOSMIX's `RR1c`, `ww`).
+   * ISO time of the values: the temperature and the wind at that time; precipitation and the
+   * sky are of the hour before it (as MOSMIX's `RR1c`, `ww`).
    */
   time: string;
   tempC: number;
@@ -872,4 +1173,19 @@ export interface ImagerySourcesResponse {
   /** The map zoom the imagery begins at (further out the vector basemap shows). */
   minZoom: number;
   maxZoom: number;
+}
+
+/** One municipal register entry, separate from a nearby place's OSM tags. */
+export interface Facility {
+  id: string;
+  kind: "toilets" | "drinking_water";
+  lngLat: Position;
+  /** Location and conditions in the publisher's language, never HTML or opening_hours. */
+  location: string;
+  access: string;
+  credit: string;
+  /** Suppress a second pin within this many metres. Default 45. */
+  duplicateM?: number;
+  /** Date of the register, not a live check or a promise of access. */
+  report?: { date: string; working: boolean };
 }

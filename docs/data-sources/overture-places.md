@@ -9,12 +9,15 @@ the **Overture Maps Foundation**'s places theme, without the ones OSM has (ADR 0
 | Publisher | Overture Maps Foundation, https://overturemaps.org |
 | Data | the places theme, `s3://overturemaps-us-west-2/release/<release>/theme=places/type=place/*` (GeoParquet, public, read anonymously; ~1 GB read for our region) |
 | Refresh | monthly releases; `build-overture.sh` takes the one in its `RELEASE` (2026-12-16.0), which a person moves on after a look at the new one ([below](#a-new-release)), once a month with the other data (`update-region.sh` step `overture`) |
-| Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel …), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
+| Licence | per source: CDLA-Permissive-2.0 (Meta, Microsoft, BrightQuery, Uberall, PinMeTo, Krick, DAC, OpenTravel, RenderSEO, Birdeye), Apache-2.0 (Foursquare), CC0 1.0 (All the Places); what we publish is ODbL (below) |
 | Attribution | map: "© OpenStreetMap, Overture Maps Foundation" (the overlays source); place card: "Overture Maps Foundation · <source> (<licence>)"; legal notice and the Android app's About: the sources, the licences, the Foursquare NOTICE (`apps/web/public/foursquare-places-notice.txt`; the app links it on GitHub) |
 
 ## Licence
 
-What we checked (2026-12), with the texts it rests on:
+[RenderSEO and Birdeye](../research/2026-12-licences-geo.md#overture-places) were added
+to the checked list on 2026-12-28.
+
+We checked the following terms in December 2026.
 
 - **Overture's places are open.** The theme is CDLA-Permissive-2.0 except two sources:
   Foursquare's under Apache-2.0, All the Places' under CC0
@@ -73,13 +76,22 @@ What we checked (2026-12), with the texts it rests on:
    Overture; a closed one's name is often `disused:name` or `old_name` by then). An
    Overture place is OSM's if one of them is within 200 m and has the same brand
    (`brand:wikidata`), one of its names ≥ 0.9 alike (Jaro-Winkler on folded names), or within
-   150 m one of its names that contains the other, or within 150 m a name that shares a rare
+   150 m one name contains the other (only OSM's current `name`, or its brand when it
+   has no name, at least four characters each), or within 150 m a name that shares a rare
    word with OSM's `name` or brand (one in ≤ 300 names of the region, not "praxis", "gmbh",
    "restaurant" …: "Physiotherapie Schwaderlapp" is OSM's "Praxis Schwaderlapp"), or within
-   30 m any word. The other names count only as a whole: alt and official names often carry
+   30 m any word. The word rules use a closed shop's last name when it has no current
+   name. A substring of an alias alone is too weak. A locksmith "im Realkauf" can be
+   next to a supermarket once called "Real". Alt and official names often carry
    the town ("A&O Dortmund Hauptbahnhof"), and with their words a test build dropped 2,153
    more places, 12 of a sample of 20 the wrong ones (a massage parlour next to a bakery that
    is also "… Wiedikon").
+
+   The last two columns of `stats.csv` count listings per source, once across all nearby
+   names. `alias_only` is the part of `in_osm` that only a similar alias identified.
+   `alias_fragment_only` counts listings that only the old containment rule would have
+   removed. They still go through Overture's own duplicate check. A match by another
+   rule, including the address check below, takes precedence over both counts.
 
    A listing can also have the right address but a point kilometres away. One car dealer
    in München landed on Marienplatz and answered a dropped pin there. Even outside the
@@ -238,6 +250,8 @@ doctors OSM lacks. They are as good as BrightQuery's others: OSM has 76 % of the
 in both.
 
 ## Numbers (release 2026-12-16.0, OSM extract 2026-12-11)
+
+These measurements predate the addition of RenderSEO and Birdeye.
 
 | Source | Places of our kinds | Already in OSM | Overture's doubles | Added |
 |---|---:|---:|---:|---:|

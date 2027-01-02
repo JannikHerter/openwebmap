@@ -48,6 +48,7 @@ import urllib.request
 
 CHUNK = int(os.environ.get("CHUNK_BYTES", 1_900_000_000))  # an asset "must be under 2 GiB"
 BLOCK = 1 << 20
+DROP = 64 << 20  # how much of a file that is read or written once may be in memory
 API = os.environ.get("GITHUB_API", "https://api.github.com")
 WORKFLOW = "region-data.yml"
 PART = re.compile(r"[a-z][a-z0-9-]*")
@@ -64,9 +65,40 @@ def gb(n):
     return f"{n / 1e9:.2f} GB"
 
 
-def sha256(path):
+def passing(f, blocks):
+    """The blocks, one by one, and what of the file f they were read from or written to is out of the
+    page cache soon after: tens of GB that pass through it once push out what the live services need.
+    A file that was written is on the disk when the last block has been taken (not after a break)."""
+    since = 0
+
+    def drop():
+        if f.writable():
+            f.flush()
+        os.fsync(f.fileno())  # (only what is on the disk can go)
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+
+    for block in blocks:
+        yield block
+        since += len(block)
+        if since >= DROP:
+            drop()
+            since = 0
+    drop()
+
+
+def blocks_of(source):
+    return iter(lambda: source.read(BLOCK), b"")
+
+
+def sha256(path, again=False):
+    """(again: the file is read once more soon, and stays in the page cache)"""
+    digest = hashlib.sha256()
     with open(path, "rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        if again:
+            return hashlib.file_digest(f, "sha256").hexdigest()
+        for block in passing(f, blocks_of(f)):
+            digest.update(block)
+    return digest.hexdigest()
 
 
 def write_json(path, value):
@@ -104,7 +136,7 @@ def pack(part, data, out, paths):
         if os.path.islink(full) or not os.path.isfile(full):
             sys.exit(f"{part}: {f} is no regular file")
         about = {"size": os.path.getsize(full), "mtime": int(os.path.getmtime(full))}
-        listed.append({"path": f, **about, "sha256": sha256(full)})
+        listed.append({"path": f, **about, "sha256": sha256(full, again=True)})
     os.makedirs(out, exist_ok=True)
     # (level 3: the routing graph to 41 %, ~1 GB/s on four cores)
     zstd = subprocess.Popen(
@@ -336,14 +368,22 @@ def download(url, chunk, folder):
     for attempt in range(8):
         if attempt:
             time.sleep(min(60, 2**attempt) * float(os.environ.get("POLL_S", 60)) / 60)
-        if not os.path.exists(partial) or os.path.getsize(partial) < chunk["size"]:
+        there = os.path.getsize(partial) if os.path.exists(partial) else 0
+        if there < chunk["size"]:
             # (resumes; a slow or stuck connection is given up after a minute)
-            code = subprocess.run(
-                ["curl", "-fsSL", "--connect-timeout", "30", "--speed-limit", "50000", "--speed-time", "60"]
-                + ["-C", "-", "-o", partial, f"{url}/{chunk['name']}"]
-            ).returncode
-            if code:
-                log(f"{chunk['name']}: curl exit {code}, trying again")
+            command = ["curl", "-fsSL", "--connect-timeout", "30", "--speed-limit", "50000", "--speed-time", "60"]
+            if there:
+                command += ["-C", str(there)]
+            with (
+                open(partial, "ab") as f,
+                subprocess.Popen([*command, f"{url}/{chunk['name']}"], stdout=subprocess.PIPE) as curl,
+            ):
+                for block in passing(f, blocks_of(curl.stdout)):
+                    f.write(block)
+            if curl.returncode:
+                log(f"{chunk['name']}: curl exit {curl.returncode}, trying again")
+                if curl.returncode == 33:  # (a server that can't resume: from the start)
+                    os.remove(partial)
                 continue
         if os.path.getsize(partial) == chunk["size"] and sha256(partial) == chunk["sha256"]:
             os.replace(partial, done)
@@ -367,7 +407,8 @@ class Chunks:
                 path = coming()
                 coming = self.ahead(i + 1)
                 with open(path, "rb") as f:
-                    shutil.copyfileobj(f, pipe, BLOCK)
+                    for block in passing(f, blocks_of(f)):
+                        pipe.write(block)
                 if not self.keep:
                     os.remove(path)
         except Exception as error:  # reported by fetch
@@ -486,19 +527,17 @@ def fetch(generation_path, name, target, inside="", *patterns):
                     raise ValueError(f"unexpected file in the archive: {member.name!r}")
                 digest, source = hashlib.sha256(), tar.extractfile(member)
                 if member.name in packed:
-                    while block := source.read(BLOCK):
+                    for block in blocks_of(source):
                         digest.update(block)
                         packer.write(block)
                 else:
                     path = os.path.join(unpacked, member.name)
                     os.makedirs(os.path.dirname(path), exist_ok=True)
                     with open(path, "xb") as f:
-                        while block := source.read(BLOCK):
+                        for block in passing(f, blocks_of(source)):
                             digest.update(block)
                             f.write(block)
-                        # (on the disk before <dir> gets its name: complete after a power cut too)
-                        f.flush()
-                        os.fsync(f.fileno())
+                    # (on the disk now, before <dir> gets its name: complete after a power cut too)
                     os.utime(path, (member.mtime, member.mtime))
                 if digest.hexdigest() != want["sha256"]:
                     raise ValueError(f"{member.name} differs from its checksum")

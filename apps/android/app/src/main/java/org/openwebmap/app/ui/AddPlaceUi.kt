@@ -88,7 +88,7 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
                     TextButton(
                         onClick = {
                             val at = form.at
-                            vm.saveReported(
+                            val kept = vm.saveReported(
                                 Place(
                                     id = "pin:%.6f,%.6f".format(Locale.ROOT, at.lon, at.lat),
                                     name = form.name.replace(Regex("\\s+"), " ").trim(),
@@ -97,7 +97,7 @@ fun AddPlacePanel(vm: AppViewModel, form: AddPlaceUi) {
                                 ),
                                 "$savedNote ${sent.url}",
                             )
-                            vm.editAddPlace { it.copy(saved = true) }
+                            if (kept) vm.editAddPlace { it.copy(saved = true) }
                         },
                         enabled = !form.saved,
                         modifier = Modifier.testTag("addPlaceSave"),

@@ -4,6 +4,12 @@
 // apps/traffic/src/valhalla.ts and apps/transit/src/valhalla.ts. Pure functions; the
 // trips are drawn from a seeded generator, so every run of a comparison sends the same set.
 
+import { percentile } from "../../apps/geocoder/eval/common.ts";
+import {
+  decodePolyline as decode,
+  encodePolyline as encode,
+} from "../../packages/shared/src/polyline.ts";
+
 export type LngLat = [number, number];
 
 export type Kind =
@@ -96,17 +102,7 @@ export const CITIES: City[] = [
   { name: "Luxembourg", at: [6.13, 49.611], weight: 1 },
 ];
 
-/** mulberry32: small seeded PRNG, so a request set can be rebuilt exactly. */
-export function rng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { mulberry32 as rng } from "../../apps/geocoder/eval/common.ts";
 
 const EARTH_M = 6_371_000;
 
@@ -271,6 +267,7 @@ export function transitTree(rand: () => number, bike: boolean): BenchRequest {
       reverse: rand() < 0.5,
       skip_opposites: bike,
       expansion_properties: ["duration", "distance", "edge_id", "pred_edge_id"],
+      format: "pbf",
     },
   };
 }
@@ -307,56 +304,8 @@ export function transitWalk(rand: () => number): BenchRequest {
   };
 }
 
-// --- polyline6 (Valhalla's `shape`) ---
-
-export function decodePolyline(encoded: string, precision = 6): LngLat[] {
-  const factor = 10 ** precision;
-  const out: LngLat[] = [];
-  let i = 0;
-  let lat = 0;
-  let lon = 0;
-  const next = () => {
-    let result = 0;
-    let shift = 0;
-    let b: number;
-    do {
-      b = encoded.charCodeAt(i++) - 63;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-    } while (b >= 0x20);
-    return result & 1 ? ~(result >> 1) : result >> 1;
-  };
-  while (i < encoded.length) {
-    lat += next();
-    lon += next();
-    out.push([lon / factor, lat / factor]);
-  }
-  return out;
-}
-
-export function encodePolyline(points: LngLat[], precision = 6): string {
-  const factor = 10 ** precision;
-  let out = "";
-  let prevLat = 0;
-  let prevLon = 0;
-  const put = (v: number) => {
-    let x = v < 0 ? ~(v << 1) : v << 1;
-    while (x >= 0x20) {
-      out += String.fromCharCode((0x20 | (x & 0x1f)) + 63);
-      x >>>= 5;
-    }
-    out += String.fromCharCode(x + 63);
-  };
-  for (const [lon, lat] of points) {
-    const la = Math.round(lat * factor);
-    const lo = Math.round(lon * factor);
-    put(la - prevLat);
-    put(lo - prevLon);
-    prevLat = la;
-    prevLon = lo;
-  }
-  return out;
-}
+export const decodePolyline = (encoded: string, precision = 6) => decode(encoded, precision);
+export const encodePolyline = (points: LngLat[], precision = 6) => encode(points, precision);
 
 /** Cuts a shape into pieces of at most `maxM` (routeDetails.ts chunkShape, without densify). */
 export function chunk(shape: LngLat[], maxM = 150_000): LngLat[][] {
@@ -477,8 +426,7 @@ export function trafficMatch(shape: LngLat[]): BenchRequest {
  * than the mix wants; the extras are dropped), then shuffles them, seeded.
  */
 export function balance(pool: BenchRequest[], total: number, rand: () => number): BenchRequest[] {
-  const byKind = new Map<Kind, BenchRequest[]>();
-  for (const r of pool) byKind.set(r.kind, [...(byKind.get(r.kind) ?? []), r]);
+  const byKind = Map.groupBy(pool, (r) => r.kind);
   const out: BenchRequest[] = [];
   for (const [kind, share] of Object.entries(MIX) as Array<[Kind, number]>) {
     out.push(...(byKind.get(kind) ?? []).slice(0, Math.round(total * share)));
@@ -495,10 +443,7 @@ export function balance(pool: BenchRequest[], total: number, rand: () => number)
   return out;
 }
 
-/** p-th percentile (0–100) of unsorted values, nearest rank. */
-export function percentile(values: number[], p: number): number {
-  if (!values.length) return Number.NaN;
+export const ranked = (values: number[]) => {
   const sorted = [...values].sort((a, b) => a - b);
-  const rank = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
-  return sorted[rank] ?? Number.NaN;
-}
+  return (p: number) => percentile(sorted, p);
+};

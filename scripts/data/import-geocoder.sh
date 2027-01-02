@@ -28,6 +28,9 @@
 # build-worship-names.sh; docs/data-sources/worship-names.md) go in the same way (+~3,000
 # documents, the churches the dumps leave out).
 #
+# Unnamed facilities for Nearby, and access restrictions on those in the dump, from
+# build-facilities.sh (GEOCODER_FACILITIES, default data/facilities/places.jsonl, empty: none).
+#
 # Before staging or swapping, require every country, >= 90 % of the live document count
 # (also documents and house numbers per country once counted) and a test search and reverse
 # lookup. After the swap the recreated geocoder must answer, otherwise the
@@ -66,7 +69,7 @@ source "$ROOT/scripts/data/regions.sh"
 EXTRA_TAGS="name,opening_hours,opening_hours:kitchen,phone,contact:phone,website,contact:website,email,contact:email,website:menu,website:booking,reservation,reservation:website,website:reservation,wheelchair,wheelchair:description,toilets,toilets:wheelchair,cuisine,diet:vegan,diet:vegetarian,diet:gluten_free,takeaway,delivery,outdoor_seating,indoor_seating,internet_access,internet_access:fee,smoking,payment:cash,payment:credit_cards,payment:debit_cards,payment:contactless,brand,operator,brewery,description,wikidata,wikipedia,image,wikimedia_commons,panoramax,panoramax:0,panoramax:1,panoramax:2,panoramax:3,mapillary,level,fee,fee:conditional,charge,charge:conditional,bicycle,motorcar,charging_station:output,socket:type2,socket:type2_cable,socket:type2_combo,socket:chademo,socket:type2:output,socket:type2_combo:output,socket:chademo:output,capacity,stars,rooms,iata,icao,overture:id,overture:source"
 EXTRA_TAGS+=",access,access:conditional,foot,foot:conditional"
 LANGUAGES="de,nl,en,fr"
-# towns, regions, countries and well-known places also by their names in these (docs/architecture.md)
+# towns, villages, regions, countries and well-known places also by their names in these (docs/architecture.md)
 PLACE_LANGUAGES="es,it,pt,ca,ro,pl,cs,sk,sl,hr,sr,bs,mk,bg,uk,ru,be,hu,fi,et,lv,lt,sv,da,nb,no,is,el,tr,ar,sq,ga,eu,gl,mt"
 MEM_MB="${GEOCODER_MEM_MB:-2500}"
 THREADS="${GEOCODER_THREADS:-5}"
@@ -74,6 +77,7 @@ IMAGE="${GEOCODER_IMAGE:-openwebmap/geocoder:local}"
 ADDR="${GEOCODER_ADDRESSES-$DATA/addresses/jsonl}"
 OVERTURE="${GEOCODER_OVERTURE-$DATA/overture/search/places.jsonl}"
 NAMES="${GEOCODER_NAMES-$DATA/worship/names/names.jsonl}"
+FACILITIES="${GEOCODER_FACILITIES-$DATA/facilities/places.jsonl}"
 STAGE="${GEOCODER_STAGE:-0}"
 # low priority: a CPU weight for the container (nice on this script wouldn't reach it, Docker
 # starts its processes) and the idle I/O class inside (mq-deadline and BFQ serve it last,
@@ -128,7 +132,7 @@ trap cleanup EXIT
 # build_index <dir below $GEO> [with-registers]: the dumps (and the conflated registers) → index;
 # all but the OSM-only base with the Overture places and the church names
 build_index() {
-  local extra="" overture=() names=() names_arg=""
+  local extra="" overture=() names=() names_arg="" facilities=() facilities_arg=""
   # (each with || exit 1: the group's status is only its last command's)
   [[ ${2:-} == with-registers ]] && extra="zstd -dc /data/$(basename "$EXTRA") || exit 1;"
   if [[ $1 != base && -n $OVERTURE && -s $OVERTURE ]]; then
@@ -140,16 +144,20 @@ build_index() {
     log "with $(wc -l <"$NAMES") names for churches ($NAMES)"
     names=(-v "$NAMES:/names.jsonl:ro") names_arg="--names /names.jsonl"
   fi
+  if [[ $1 != base && -n $FACILITIES && -s $FACILITIES ]]; then
+    log "with $(wc -l <"$FACILITIES") OSM facilities ($FACILITIES)"
+    facilities=(-v "$FACILITIES:/facilities.jsonl:ro") facilities_arg="--facilities /facilities.jsonl"
+  fi
   # zstd -dc of several files concatenates them; repeated header/country lines are fine.
   # The build fails on a truncated or broken dump (more than 0.1 % unparseable lines).
   docker run --rm --name "$NAME" --memory "${GEOCODER_BUILD_MEMORY:-6g}" "${LOW[@]}" \
     --user "$(id -u):$(id -g)" \
-    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" \
+    -v "$DUMPS:/dumps:ro" -v "$GEO:/data" "${overture[@]}" "${names[@]}" "${facilities[@]}" \
     --entrypoint bash "$IMAGE" -c "
       set -o pipefail
       { $IDLE zstd -dc ${files[*]} || exit 1; $extra } | $IDLE geocoder build --out /data/$1 --tmp /data/tmp \
         --mem-mb $MEM_MB --threads $THREADS --languages $LANGUAGES --place-languages $PLACE_LANGUAGES --extra-tags '$EXTRA_TAGS' \
-        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001} $names_arg
+        --max-bad-ratio ${GEOCODER_MAX_BAD_RATIO:-0.001} $names_arg $facilities_arg
     " 2>&1 | tee -a "$GEO/import.log"
   rm -rf "$TMP"
 }
@@ -194,6 +202,11 @@ fi
 if ((${#registers[@]} > 0)) &&
   [[ "$(docker run --rm --entrypoint geocoder "$IMAGE" --help 2>&1 || true)" != *conflate* ]]; then
   fail "$IMAGE has no \`geocoder conflate\` (older than the register house numbers): use a newer GEOCODER_IMAGE, or GEOCODER_ADDRESSES= for OSM's house numbers only"
+fi
+# Older images ignore unknown build options, losing the access checks as well as the places.
+if [[ -n $FACILITIES && -s $FACILITIES ]] &&
+  [[ "$(docker run --rm --entrypoint geocoder "$IMAGE" --help 2>&1 || true)" != *--facilities* ]]; then
+  fail "$IMAGE lacks geocoder build --facilities: use a newer GEOCODER_IMAGE"
 fi
 start=$(date +%s)
 

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::cell::{Bounds, World};
-use crate::model::Way;
+use crate::model::{Pos, Way};
 
 pub type Path = Vec<World>;
 
@@ -65,9 +65,14 @@ pub fn segment_touches(a: World, b: World, w: &Window) -> bool {
     clip_segment((a.x as i64, a.y as i64), (b.x as i64, b.y as i64), w).is_some()
 }
 
-/// A way's points as far as they are known, without points on top of each other.
-pub fn line(way: &Way) -> Path {
-    let mut path: Path = way.nodes.iter().filter_map(|n| n.1).map(World::from).collect();
+/// The lines of a way, without points on top of each other. Where a point isn't known the line ends, and the next
+/// one starts after it: nobody knows where the way goes in between.
+pub fn lines(way: &Way) -> impl Iterator<Item = Path> {
+    way.nodes.split(|n| n.1.is_none()).map(line).filter(|line| line.len() >= 2)
+}
+
+fn line(nodes: &[(i64, Option<Pos>)]) -> Path {
+    let mut path: Path = nodes.iter().filter_map(|n| n.1).map(World::from).collect();
     path.dedup();
     path
 }
@@ -86,7 +91,7 @@ pub fn rings(ways: &[&Way]) -> Vec<Path> {
         ways.iter().map(|w| w.nodes.len() >= 2 && w.nodes.iter().all(|n| n.1.is_some())).collect();
     for (at, way) in ways.iter().enumerate() {
         if free[at] && is_closed(way) {
-            rings.push(line(way));
+            rings.push(line(&way.nodes));
             free[at] = false;
         } else if free[at] {
             ends.entry(way.nodes[0].0).or_default().push(at);
@@ -239,6 +244,25 @@ pub fn length(path: &[World]) -> f64 {
         .sum()
 }
 
+/// How long all pieces are that a ring fills of rows `step` apart, through the middle of each. By the even-odd rule,
+/// as it is drawn: the signed area of a ring that crosses itself says nothing about that.
+pub fn filled(ring: &[World], step: u32) -> f64 {
+    let mut crossings: Vec<(u32, u32)> = Vec::new();
+    for s in ring.windows(2) {
+        let (a, b) = if s[0].y <= s[1].y { (s[0], s[1]) } else { (s[1], s[0]) };
+        // the rows whose middle is after `a` and not after `b`: a corner counts for one of its two edges
+        let row = |y: u32| (y as u64 + step as u64 / 2) / step as u64;
+        for row in row(a.y)..row(b.y) {
+            let y = row * step as u64 + step as u64 / 2;
+            let along = (b.x as i128 - a.x as i128) * (y as i128 - a.y as i128);
+            let x = a.x as i128 + along.div_euclid(b.y as i128 - a.y as i128);
+            crossings.push((row as u32, x as u32));
+        }
+    }
+    crossings.sort_unstable();
+    crossings.as_chunks().0.iter().map(|[a, b]| (b.1 - a.1) as f64).sum()
+}
+
 /// A box to cut with. Signed and wider than the world, because a tile's buffer reaches over its edge.
 #[derive(Clone, Copy, Debug)]
 pub struct Window {
@@ -281,8 +305,11 @@ impl Window {
     }
 }
 
-/// `a + (b - a) * num / den`, rounded down.
+/// `a + (b - a) * num / den`, rounded down. From `b` to `a` it is the same point: a ring that turns round looks
+/// the same, and no tile is drawn again for it.
 fn between(a: i64, b: i64, num: i64, den: i64) -> i64 {
+    // `div_euclid` rounds up when it divides by less than nothing
+    let (num, den) = if den < 0 { (-num, -den) } else { (num, den) };
     a + ((b - a) as i128 * num as i128).div_euclid(den as i128) as i64
 }
 
@@ -560,6 +587,17 @@ mod tests {
         assert_eq!(area2(&clip_ring(&square(0, 0, 15), &w)), 2 * 25);
         assert_eq!(area2(&clip_ring(&square(0, 0, 100), &w)), 2 * 100, "a tile inside a polygon is full");
         assert!(clip_ring(&square(30, 30, 5), &w).is_empty());
+    }
+
+    #[test]
+    fn a_ring_is_cut_at_the_same_points_in_both_directions() {
+        // no side goes through whole numbers where it leaves the window
+        let ring = path(&[(3, 14), (31, 3), (47, 22), (24, 41), (3, 14)]);
+        let w = Window { min: (10, 10), max: (40, 30) };
+        let back: Path = ring.iter().rev().copied().collect();
+        let cut = clip_ring(&ring, &w);
+        assert!(cut.len() > ring.len(), "{cut:?}");
+        assert_eq!(from_first_corner(&cut), from_first_corner(&clip_ring(&back, &w)));
     }
 
     #[test]

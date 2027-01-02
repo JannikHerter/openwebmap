@@ -1,0 +1,124 @@
+/* Messages in the green turn banner. */
+.nav-no-voice {
+  margin-block-start: 4px;
+  font-size: 0.85em;
+  color: #fde68a;
+}
+
+.nav-status {
+  padding: 4px 12px;
+  font-size: 0.85em;
+}
+
+.nav-traffic {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #b45309;
+  color: #fff;
+  font-size: 0.92em;
+}
+
+/* a long title gives way, the delay stays visible; the distance sits at the end */
+.nav-traffic-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-traffic-delay {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.nav-traffic strong {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.nav-banner .nav-faster {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin-top: 8px;
+  color: #fff;
+  font-weight: 600;
+}
+
+/* no position in navigation: say why, above the instruction */
+.nav-gps {
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 0.9em;
+}
+
+.nav-gps .link-button {
+  color: #fff;
+  text-decoration: underline;
+  padding: 0;
+}
+
+.nav-sign {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 0.9em;
+}
+
+.nav-sign .exit-number {
+  background: #fff;
+  color: #166534;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+/* German/Dutch motorway shields are blue, other road numbers yellow-ish; one neutral style */
+.nav-sign .road-shield {
+  background: #1d4ed8;
+  color: #fff;
+  font-weight: 700;
+  border-radius: 4px;
+  padding: 1px 6px;
+  border: 1px solid rgb(255 255 255 / 0.6);
+}
+
+.nav-sign .toward {
+  opacity: 0.95;
+}
+
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 540px) {
+  .nav-sign {
+    margin-top: 2px;
+  }
+}
+
+/* Mark the road when a report has to open beside the turn. Keep the
+   tip's height so MapLibre can still choose the anchor. */
+[data-mark-road] .maplibregl-popup-tip {
+  width: 10px;
+  height: 10px;
+  border: none;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 0 0 3px var(--bg-elevated);
+  translate: 0 50%;
+}
+
+[data-mark-road].maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  translate: 0 -50%;
+}
+
+/* A report between the turn and trip bar can overlap its own tip. */
+[data-mark-road] .maplibregl-popup-content {
+  z-index: 1;
+}

@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PlaceMediaResponse } from "@openwebmap/shared";
+import { RateLimiter } from "@openwebmap/shared/limits";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RateLimiter } from "../src/limits.ts";
 import {
   cachedSearch,
   clearSearchCache,
@@ -33,6 +33,9 @@ import {
   wikipediaSummaryImage,
   wikipediaSummaryItem,
 } from "../src/sources.ts";
+import { mediaDeps } from "./media.ts";
+
+const shortMediaDeps = { userAgent: "t", secret: "s", publicPrefix: "/p" };
 
 const fixture = (name: string) =>
   JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", name), "utf8")) as never;
@@ -110,7 +113,12 @@ describe("source parsers (real API responses)", () => {
     const page = (title: string, w = 960, h = 640) => ({
       title,
       imageinfo: [
-        { thumburl: `https://upload.wikimedia.org/${title}`, thumbwidth: w, thumbheight: h },
+        {
+          thumburl: `https://upload.wikimedia.org/${title}`,
+          thumbwidth: w,
+          thumbheight: h,
+          extmetadata: { LicenseShortName: { value: "CC0" } },
+        },
       ],
     });
     const photos = parseCommonsImageInfo(
@@ -261,28 +269,46 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     expect(titleNamesPlace("Dom Apotheke", "File:Domplatte Köln Apotheke.jpg")).toBe(false);
   });
 
-  it("takes the first line of a Commons author field", () => {
-    const [photo] = parseCommonsImageInfo({
-      query: {
-        pages: [
-          {
-            title: "File:Chipsy King, Amsterdam (2021) 01.jpg",
-            imageinfo: [
-              {
-                thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
-                extmetadata: {
-                  Artist: {
-                    value:
-                      '<a href="//commons.wikimedia.org/wiki/User:A">A. Author</a>.<br>(<a href="x">Want to use this image?</a>)<br>Original publication',
-                  },
-                },
-              },
-            ],
+  it("only keeps Commons files whose full credit fits the gallery", () => {
+    const page = (license: string, extra = {}) => ({
+      title: "File:Photo.jpg",
+      imageinfo: [
+        {
+          thumburl: "https://upload.wikimedia.org/a/960px-x.jpg",
+          extmetadata: {
+            Artist: { value: "<b>A. Author</b>" },
+            LicenseShortName: { value: license },
+            ...extra,
           },
-        ],
-      },
+        },
+      ],
     });
-    expect(photo?.author).toBe("A. Author.");
+    const pages = [
+      page("FAL"),
+      page("GFDL"),
+      page("Attribution"),
+      page(""),
+      page("CC BY-NC 4.0"),
+      page("CC BY 3.0", {
+        LicenseUrl: { value: "https://creativecommons.org/licenses/by/3.0/de/" },
+      }),
+      // Commons 117653129 and 21956342 put a specific credit or a required link in
+      // Permission. Even a linkable CC licence doesn't tell us how to honour that.
+      page("CC BY 4.0", { Permission: { value: "Credit A. Author, Wikipedia" } }),
+      page("CC BY 4.0", { Attribution: { value: '<a href="https://example.org">A. Author</a>' } }),
+      page("CC BY 4.0", { Artist: { value: "A. Author<br>B. Author" } }),
+      page("CC BY 4.0", { Artist: { value: "A".repeat(41) } }),
+      page("CC BY 4.0", { Credit: { value: "Credit the archive too" } }),
+      page("CC BY 4.0"),
+      page("CC0", {
+        Artist: undefined,
+        LicenseUrl: { value: "http://creativecommons.org/publicdomain/zero/1.0/deed.en" },
+      }),
+    ];
+    expect(parseCommonsImageInfo({ query: { pages } }).map((p) => [p.license, p.author])).toEqual([
+      ["CC BY 4.0", "A. Author"],
+      ["CC0", undefined],
+    ]);
   });
 
   it("reads Commons search and geosearch answers", () => {
@@ -314,6 +340,22 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
       author: "Robot8A",
     });
     expect(photo?.smallSrc).toMatch(/\/thumb\.jpg$/);
+  });
+
+  it("skips NC and ND pictures and keeps the remaining Panoramax pictures in tag order", () => {
+    const picture = (id: string, license?: string) => ({
+      id,
+      properties: { license },
+      assets: { sd: { href: `https://panoramax.ign.fr/${id}.jpg` } },
+    });
+    for (const license of ["CC-BY-NC-4.0", "CC-BY-ND-4.0", "CC-BY-NC-SA-4.0"]) {
+      const features = [picture("a"), picture("b", license), picture("c", "CC-BY-SA-4.0")];
+      const photos = parsePanoramaxTagged({ features }, ["c", "b", "a"]);
+      expect(photos.map((p) => p.src)).toEqual([
+        "https://panoramax.ign.fr/c.jpg",
+        "https://panoramax.ign.fr/a.jpg",
+      ]);
+    }
   });
 
   it("retries a Commons search that is too busy once", async () => {
@@ -361,7 +403,7 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
 
   it("keeps a search answer that came after its card stopped waiting", async () => {
     let release = () => {};
-    let got: unknown;
+    const got = vi.fn();
     const late = commonsSearch(
       "slow-u",
       () =>
@@ -370,14 +412,11 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
         }),
       1,
       20,
-      (json) => {
-        got = json;
-      },
+      got,
     );
     await expect(late).rejects.toThrow(/too late/);
     release();
-    await new Promise((r) => setTimeout(r, 5));
-    expect(got).toEqual({ query: { search: [] } });
+    await vi.waitFor(() => expect(got).toHaveBeenCalledWith({ query: { search: [] } }));
   });
 
   it("asks Commons once for a search two cards want at the same time", async () => {
@@ -415,16 +454,15 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
 
   it("lets only a few Commons searches wait", async () => {
     let release = () => {};
-    const slow = () =>
-      new Promise<unknown>((resolve) => {
-        release = () => resolve({});
-      });
-    const waiting = [1, 2, 3, 4].map(() => commonsSearch("u", slow, 1));
-    await expect(commonsSearch("u", slow, 1)).rejects.toThrow(/queue full/);
-    for (const w of waiting) {
-      await new Promise((r) => setTimeout(r, 0));
+    const held = new Promise<unknown>((resolve) => {
+      release = () => resolve({});
+    });
+    const waiting = [1, 2, 3, 4].map(() => commonsSearch("u", () => held, 1));
+    try {
+      await expect(commonsSearch("u", () => held, 1)).rejects.toThrow(/queue full/);
+    } finally {
       release();
-      await w;
+      await Promise.all(waiting);
     }
   });
 
@@ -452,7 +490,8 @@ describe("photos found by name, structured data and OSM's panoramax tag", () => 
     await expect(late).rejects.toThrow(/too late/);
     release();
     await first;
-    await new Promise((r) => setTimeout(r, 5));
+    // The following search runs only after the expired entry has left the queue.
+    await commonsSearch("c", async () => ({}));
     expect(asked).toBe(false);
   });
 
@@ -492,9 +531,7 @@ describe("getMedia", () => {
       });
       const requests: string[] = [];
       const app = createApp({
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         images: {} as never,
         fetchJson: async (url) => {
           requests.push(url);
@@ -579,9 +616,7 @@ describe("getMedia", () => {
         creditAsked = resolve;
       });
       const app = createApp({
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         images: {} as never,
         limits: {
           lookups: new RateLimiter(1, 0.001, true),
@@ -647,20 +682,20 @@ describe("getMedia", () => {
   });
 
   it("asks for all photos at once for a client that takes no early answer", async () => {
-    const batches: string[] = [];
+    const batches: string[][] = [];
     await getMedia(
       { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "nl", name: "at-once" },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("list=search")) {
-            // (after everything else that could be asked meanwhile)
-            for (let i = 0; i < 5; i++) await new Promise<void>((r) => setImmediate(r));
+            // Let the other, immediately answered sources finish first.
+            await new Promise<void>((resolve) => setImmediate(resolve));
             return fixture("commons-search-depicts.json");
           }
-          if (url.includes("prop=imageinfo")) batches.push(url);
+          if (url.includes("prop=imageinfo")) {
+            batches.push(new URL(url).searchParams.get("titles")?.split("|") ?? []);
+          }
           return answer({
             "wikidata.org": "wikidata-entity.json",
             "panoramax.xyz": "panoramax-search.json",
@@ -670,7 +705,12 @@ describe("getMedia", () => {
         },
       },
     );
-    expect(batches).toHaveLength(1);
+    expect(batches).toEqual([
+      [
+        "File:Früh Brauhaus Köln - Am Hof 12 und 14 (4626-28).jpg",
+        "File:Früh Brauhaus Köln - Am Hof 12 (4608-10).jpg",
+      ],
+    ]);
   });
 
   it("requests image metadata while the place's street photos are still loading", async () => {
@@ -683,9 +723,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("panoramax.xyz/api/search?bbox=")) {
             events.push("street");
@@ -725,9 +763,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           fetched.push(url);
           const name = Object.entries(responses).find(([k]) => url.includes(k))?.[1];
@@ -761,9 +797,7 @@ describe("getMedia", () => {
         brief: true,
       },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           fetched.push(url);
           if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
@@ -772,6 +806,12 @@ describe("getMedia", () => {
           throw new Error(`unexpected ${url}`);
         },
       },
+    );
+    const fields = fetched.flatMap(
+      (u) => new URL(u).searchParams.get("iiextmetadatafilter")?.split("|") ?? [],
+    );
+    expect(fields).toEqual(
+      expect.arrayContaining(["Artist", "LicenseShortName", "Permission", "Attribution", "Credit"]),
     );
     // the item has a picture of its own: no article needed for a lead image
     expect(fetched.some((u) => /panoramax|wikivoyage|wikipedia/.test(u))).toBe(false);
@@ -789,9 +829,7 @@ describe("getMedia", () => {
     let wikidataUp = false;
     let asked = 0;
     const deps = {
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) {
           asked += 1;
@@ -818,7 +856,7 @@ describe("getMedia", () => {
     expect(second.photos.length).toBeGreaterThan(0);
   });
 
-  it("names no author in a list row when Commons has only a credit line ('Own work')", async () => {
+  it("omits a CC BY-SA photo with only Own work as credit from rows and cards", async () => {
     const info = fixture("commons-imageinfo.json") as {
       query: { pages: Array<{ imageinfo?: Array<{ extmetadata?: Record<string, unknown> }> }> };
     };
@@ -831,9 +869,7 @@ describe("getMedia", () => {
         }
       }
     const deps = (brief: boolean) => ({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
         if (url.includes("prop=imageinfo")) return noArtist;
@@ -842,11 +878,9 @@ describe("getMedia", () => {
       },
     });
     const row = await getMedia({ wikidata: "Q153852", lang: "it", brief: true }, deps(true));
-    expect(row.photos.length).toBeGreaterThan(0);
-    expect(row.photos.every((p) => p.author === undefined)).toBe(true);
-    expect(JSON.stringify(row)).not.toContain("authorFromCredit");
+    expect(row.photos).toEqual([]);
     const card = await getMedia({ wikidata: "Q153852", lang: "it" }, deps(false));
-    expect(card.photos[0]?.author).toBe("Own work");
+    expect(card.photos).toEqual([]);
   });
 
   it("asks again after a body that stalls or a block, keeps a missing article", async () => {
@@ -877,9 +911,7 @@ describe("getMedia", () => {
   it("asks Wikimedia once for the same place asked twice at once", async () => {
     let asked = 0;
     const deps = {
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
+      ...mediaDeps,
       fetchJson: async (url: string) => {
         if (url.includes("wikidata.org")) {
           asked += 1;
@@ -899,9 +931,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikidata: "Q153852", lang: "fr", brief: true },
       {
-        userAgent: "test",
-        secret: "s",
-        publicPrefix: "/api/places",
+        ...mediaDeps,
         fetchJson: async (url) => {
           if (url.includes("wikidata.org")) return fixture("wikidata-entity.json");
           if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo.json");
@@ -928,9 +958,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikidata: "Q130324180", wikipedia: "de:Geisingen (Pfronstetten)", lang: "de" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity-geisingen.json",
@@ -959,9 +987,7 @@ describe("getMedia", () => {
     const media = await getMedia(
       { wikipedia: "de:Cölner Hofbräu Früh", lang: "de" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity.json",
@@ -990,9 +1016,7 @@ describe("getMedia", () => {
         lang: "de",
       },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             "wikidata.org": "wikidata-entity-geisingen.json",
@@ -1015,10 +1039,68 @@ describe("getMedia", () => {
   });
 
   const deps = (fetchJson: (url: string) => Promise<unknown>) => ({
-    userAgent: "t",
-    secret: "s",
-    publicPrefix: "/p",
+    ...shortMediaDeps,
     fetchJson,
+  });
+
+  it("batches interior and night views with the cover only for a nearby item's card", async () => {
+    const claim = (value: unknown, rank = "normal") => ({
+      rank,
+      mainsnak: { datavalue: { value } },
+    });
+    const claims = {
+      P625: [claim({ latitude: 52.52, longitude: 13.4 })],
+      P18: [claim("Cover.jpg")],
+      P5775: [
+        claim("Old.jpg", "deprecated"),
+        claim("Cover.jpg"),
+        claim("Hall.JPG"),
+        claim("Inside.jpg"),
+      ],
+      P3451: [claim("Evening.jpg"), claim("Night.jpg", "preferred"), claim("Plan.svg")],
+    };
+    const batches: string[][] = [];
+    const service = deps(async (url) => {
+      if (url.includes("wikidata.org")) return { entities: { Q154563: { claims } } };
+      if (url.includes("list=search")) return { query: { search: [{ title: "File:Hall.JPG" }] } };
+      if (url.includes("prop=imageinfo")) {
+        const titles = new URL(url).searchParams.get("titles")?.split("|") ?? [];
+        batches.push(titles);
+        const info = {
+          thumburl: "https://upload.wikimedia.org/wikipedia/commons/a/ab/photo.jpg",
+          extmetadata: { Artist: { value: "Author" }, LicenseShortName: { value: "CC BY 4.0" } },
+        };
+        const other = { ...info, extmetadata: { LicenseShortName: { value: "Attribution" } } };
+        const hall = { ...info, extmetadata: { LicenseShortName: { value: "Public domain" } } };
+        return {
+          query: {
+            pages: titles.map((title) => ({
+              title,
+              imageinfo: [
+                title === "File:Evening.jpg" ? other : title === "File:Hall.JPG" ? hall : info,
+              ],
+            })),
+          },
+        };
+      }
+      return {};
+    });
+    const query = { wikidata: "Q154563", lang: "de", lat: 52.52, lon: 13.4 };
+    const card = await getMedia(query, service);
+    expect(card.photos).toHaveLength(4);
+    expect(card.photos[1]).toMatchObject({ via: "depicts", license: "Public domain" });
+    expect(card.photos[2]).toMatchObject({
+      via: "wikidata",
+      author: "Author",
+      license: "CC BY 4.0",
+    });
+    await getMedia({ ...query, lat: 50 }, service);
+    await getMedia({ ...query, brief: true }, service);
+    expect(batches).toEqual([
+      ["File:Cover.jpg", "File:Hall.JPG", "File:Inside.jpg", "File:Night.jpg", "File:Evening.jpg"],
+      ["File:Cover.jpg"],
+      ["File:Cover.jpg"],
+    ]);
   });
 
   it("names the language of a description that isn't in the UI language", async () => {
@@ -1331,9 +1413,7 @@ describe("getMedia", () => {
 
   it("lets the browser keep an answer whose search was skipped minutes only", async () => {
     const app = createApp({
-      userAgent: "t",
-      secret: "s",
-      publicPrefix: "/p",
+      ...shortMediaDeps,
       images: {} as never,
       fetchJson: async (url) => {
         if (/list=(search|geosearch)/.test(url)) throw new Error("too busy");
@@ -1354,9 +1434,7 @@ describe("getMedia", () => {
   it("fetches the card's first photo ahead, in the size the card shows", async () => {
     const warmed: string[] = [];
     const app = createApp({
-      userAgent: "t",
-      secret: "s",
-      publicPrefix: "/p",
+      ...shortMediaDeps,
       images: { warm: (src: string) => warmed.push(src) } as never,
       fetchJson: answer({
         "wikidata.org": "wikidata-entity.json",
@@ -1391,9 +1469,7 @@ describe("getMedia", () => {
     };
     const ask = () =>
       getMedia(q, {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: async (url) => {
           if (/list=(search|geosearch)/.test(url)) {
             searches += 1;
@@ -1428,9 +1504,7 @@ describe("getMedia", () => {
     await getMedia(
       { lat: FRUEH[1], lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer(
           {
             haswbstatement: "commons-search-depicts.json",
@@ -1469,9 +1543,7 @@ describe("getMedia", () => {
         // (a position of its own: not the cached answer of another test)
         { lat: FRUEH[1] + dLat, lon: FRUEH[0], wikidata: "Q153852", lang: "en" },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: async (url) =>
             url.includes("wikidata.org")
               ? chain
@@ -1522,9 +1594,7 @@ describe("getMedia", () => {
         // (a position of its own: not the cached answer of another test)
         { lat: RIJKS[1] + dLat, lon: RIJKS[0], wikidata: "Q190804", lang: "en", brief: true },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: async (url) => (url.includes("wikidata.org") ? item : {}),
         },
       );
@@ -1542,9 +1612,7 @@ describe("getMedia", () => {
       await getMedia(
         { lat: FRUEH[1], lon: FRUEH[0], name, lang: "en" },
         {
-          userAgent: "t",
-          secret: "s",
-          publicPrefix: "/p",
+          ...shortMediaDeps,
           fetchJson: answer(
             {
               "list=geosearch": "commons-geosearch.json",
@@ -1580,9 +1648,7 @@ describe("getMedia", () => {
         lang: "en",
       },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: answer({ "search?ids=": "panoramax-tagged.json" }),
       },
     );
@@ -1591,13 +1657,30 @@ describe("getMedia", () => {
     expect(media.photos[0]?.smallUrl).toMatch(/thumb\.jpg$/);
   });
 
+  it("falls back to nearby Commons photos when the tagged Panoramax picture is NC", async () => {
+    const tagged = fixture("panoramax-tagged.json") as {
+      features: [{ id: string; properties: { license: string } }];
+    };
+    const [picture] = tagged.features;
+    picture.properties.license = "CC-BY-NC-4.0";
+    const title = "File:Geisingen (Pfronstetten) Nachtaufnahme.jpg";
+    const media = await getMedia(
+      { lang: "en", name: "Geisingen", lat: 48.27, lon: 9.41, panoramax: picture.id },
+      deps(async (url) => {
+        if (url.includes("search?ids=")) return tagged;
+        if (url.includes("list=geosearch")) return { query: { geosearch: [{ title }] } };
+        if (url.includes("prop=imageinfo")) return fixture("commons-imageinfo-geisingen.json");
+        return {};
+      }),
+    );
+    expect(media.photos).toMatchObject([{ source: "Wikimedia Commons", via: "nearby" }]);
+  });
+
   it("survives failing sources", async () => {
     const media = await getMedia(
       { lat: 1, lon: 1, wikidata: "Q1", lang: "en" },
       {
-        userAgent: "t",
-        secret: "s",
-        publicPrefix: "/p",
+        ...shortMediaDeps,
         fetchJson: async () => {
           throw new Error("down");
         },
@@ -1622,10 +1705,18 @@ describe("image cache downloads", () => {
     const ign = "https://panoramax.ign.fr/api/pictures/1/sd.jpg";
     const storage =
       "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/1/sd.jpg";
+    const tile = storage.replace(
+      "1/sd.jpg",
+      "e1/40/83/d7/8149-49d9-858c-285b5514ace1/tiles/4_1.jpg",
+    );
+    const binary = (bytes: number[]) =>
+      new Response(new Uint8Array(bytes), { headers: { "content-type": "binary/octet-stream" } });
     const answers = new Map<string, () => Response>([
       [ign, () => Response.redirect(storage)],
       [storage, () => png(12)],
-      ["https://upload.wikimedia.org/other.png", () => Response.redirect(storage)],
+      [tile, () => binary([0xff, 0xd8, 0xff, 0xe0])],
+      [tile.replace("4_1.jpg", "4_2.jpg"), () => binary([1, 2, 3])],
+      ["https://upload.wikimedia.org/other.png", () => Response.redirect(tile)],
       ["https://upload.wikimedia.org/a.png", () => png(10)],
       [
         "https://upload.wikimedia.org/moved.png",
@@ -1643,6 +1734,8 @@ describe("image cache downloads", () => {
       const cache = new ImageCache(dir, 1e9, "test");
       expect((await cache.get(ign))?.body.length).toBe(12);
       expect(await cache.get(storage)).toBeUndefined();
+      expect((await cache.get(tile))?.contentType).toBe("image/jpeg");
+      expect(await cache.get(tile.replace("4_1.jpg", "4_2.jpg"))).toBeUndefined();
       expect(await cache.get("https://upload.wikimedia.org/other.png")).toBeUndefined();
       expect((await cache.get("https://upload.wikimedia.org/a.png"))?.body.length).toBe(10);
       expect(await cache.get("https://upload.wikimedia.org/moved.png")).toBeUndefined();

@@ -3,9 +3,11 @@ package org.openwebmap.app.core.nav
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
+import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.firstSegment
+import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.snapToLine
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.Route
@@ -52,13 +54,72 @@ private const val AGAINST_M = 30.0
  * road just turned into is far less from the direction the car came in, also at a sharp turn).
  */
 private const val AGAINST_DEG = 150.0
+
+/** The first position may be this far off, also when it promises to be better. */
+private const val FIRST_ERROR_M = 10.0
+
+/** Within this of a stretch's direction the car drives along it (not across it, out of a car park). */
+private const val WITH_DEG = 45.0
 private const val R = 6_371_000.0
 private const val RAD = PI / 180
+
+/** Where a route is joined; `unsure`: ask again with the next position. */
+data class FirstSnap(val snap: Snap, val unsure: Boolean = false)
+
+/**
+ * Where on the route the car is when nothing is known yet (navigation starts). On
+ * a road the route takes out and back, GPS noise decides which of the two is nearer, and
+ * `snapAhead` stays on the one chosen here. So of the parts of the route that fit about equally
+ * well (within the position's error) it is the first one: a route asked from where the car is
+ * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
+ * first one the car drives along, and `unsure` as long as there is none (standing, or still
+ * turning into the road): ask again with the next position. After a gap in the positions
+ * (`snapAhead`) the same goes for the parts from `fromM` on, before those behind it.
+ */
+fun firstSnap(
+    shape: List<LngLat>,
+    p: LngLat,
+    maxDistanceM: Double,
+    accuracyM: Double = 0.0,
+    headingDeg: Double? = null,
+    fromM: Double = 0.0,
+): FirstSnap? {
+    val nearest = snapToLine(shape, p) ?: return null
+    // off the route (also kilometres, from a cell tower): nothing to choose from
+    if (nearest.distanceM > maxDistanceM) return FirstSnap(nearest)
+    val within = min(nearest.distanceM + max(accuracyM, FIRST_ERROR_M), maxDistanceM)
+    // the nearest spot of each stretch that is so close, up to where the route leaves again
+    val passes = ArrayList<Snap>()
+    var pass: Snap? = null
+    var along = 0.0
+    for (i in 0 until shape.lastIndex) {
+        val a = shape[i]
+        val b = shape[i + 1]
+        val s = snapToLine(listOf(a, b), p)!!
+        if (s.distanceM <= within && s.distanceM < (pass?.distanceM ?: Double.POSITIVE_INFINITY)) {
+            pass = s.copy(index = i, alongM = along + s.alongM)
+        }
+        along += distanceM(a, b)
+        if (pass != null && (distanceM(p, b) > within || i == shape.lastIndex - 1)) {
+            passes += pass
+            pass = null
+        }
+    }
+    passes.sortBy { it.alongM < fromM }
+    val first = passes.firstOrNull() ?: nearest
+    if (passes.size < 2 || first.alongM <= maxDistanceM) return FirstSnap(first)
+    val driven = passes.firstOrNull {
+        headingDeg != null && angleDiff(bearingDeg(shape[it.index], shape[it.index + 1]), headingDeg) <= WITH_DEG
+    }
+    return FirstSnap(driven ?: first, unsure = driven == null)
+}
 
 /**
  * Where the position is on the route, looking only near the last known spot along it, so a
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
- * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
+ * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap): to
+ * the first part ahead, or the one the car drives along. `unsure` as in `firstSnap`: ask again
+ * from the same last spot with the next position.
  */
 fun snapAhead(
     shape: List<LngLat>,
@@ -69,7 +130,7 @@ fun snapAhead(
     /**
      * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
      * see `behind`: where the route may turn back, and the stop counts as reached anyway) does
-     * the direction decide, and positions are matched only up to where the next stop's reach
+     * the direction change the score, and positions are matched only up to where the next stop's reach
      * begins.
      * A car that turns round long before its stop stays on the way out (and gets a new route
      * to the stop), not on the way back beyond the stop.
@@ -77,8 +138,13 @@ fun snapAhead(
     turnsAlongM: List<Double?> = emptyList(),
     /** Cumulative distances already measured when this route was started. */
     metres: DoubleArray? = null,
+    /** How many of these stops are reached: the way back from them may be the car's. */
+    reached: Int = 0,
+    accuracyM: Double = 0.0,
+    /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
+    limitM: Double = Double.POSITIVE_INFINITY,
 ): Snap? {
-    if (lastAlongM == null) return snapToLine(shape, p)
+    if (lastAlongM == null) return firstSnap(shape, p, maxDistanceM, headingDeg = headingDeg)?.snap
     // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
     // between it and the stop before it, or the start; see `behind`)
     var prev = 0.0
@@ -95,7 +161,7 @@ fun snapAhead(
     // road is no turn at this one (that stop would be passed unvisited)
     // (to where that stop's reach begins: the way back from it counts once the car got there)
     val nextStop = if (near) known.drop(at + 1).firstOrNull { it > lastAlongM } else null
-    val untilM = nextStop?.let { it - min(STOP_REACHED_M, max(0.0, (it - known[at]) / 2)) } ?: Double.POSITIVE_INFINITY
+    val untilM = nextStop?.let { it - min(STOP_REACHED_M, max(0.0, (it - known[at]) / 2)) } ?: limitM
     val heading = headingDeg?.takeIf { near }
     // a step back costs more only there too: elsewhere a car that turns round 45 m short of a
     // stop is behind on the way out, not beyond the stop on the way back
@@ -105,7 +171,9 @@ fun snapAhead(
     var best: Snap? = null
     var bestScore = Double.POSITIVE_INFINITY
     val cum = metres ?: cumulative(shape)
-    val fromM = lastAlongM - SNAP_BACK_M
+    // not back before a stop it has reached (which may lie a little ahead: reached from 40 m before)
+    val reachedM = turnsAlongM.take(reached).lastOrNull { it != null } ?: 0.0
+    val fromM = max(lastAlongM - SNAP_BACK_M, min(reachedM, lastAlongM))
     val toM = min(lastAlongM + SNAP_AHEAD_M, untilM)
     // Skip the route outside the window. Include one extra metre at its start because a
     // duplicate vertex uses a divisor of 1 m below. Ties still go to the first segment.
@@ -135,7 +203,8 @@ fun snapAhead(
         // only the part of the segment inside the window along the route
         val lo = max(0.0, (fromM - along) / div)
         val hi = min(1.0, (toM - along) / div)
-        if (lo <= hi) {
+        // (not one that only ends where the window begins: the next one begins there)
+        if (lo <= hi && (lo < 1 - 1e-9 || segM == 0.0)) {
             val t = if (len2 == 0.0) lo else max(lo, min(hi, -(ax * dx + ay * dy) / len2))
             val px = ax + dx * t
             val py = ay + dy * t
@@ -150,12 +219,48 @@ fun snapAhead(
             }
         }
     }
-    if (best != null && best.distanceM <= maxDistanceM) return best
-    // nothing near in the window: the whole line, but near a stop not beyond the next one's
-    // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-    // never got to)
-    val anywhere = snapToLine(shape, p)
-    return if (anywhere != null && anywhere.alongM > untilM) best ?: anywhere else anywhere
+    if (best == null || best.distanceM > maxDistanceM) {
+        // nothing near in the window: the whole line, but near a stop not beyond the next one when
+        // the route comes back from it (a car turned round early, after a gap, is off the route
+        // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+        // route used on the way there, the car is off the route
+        val anywhere = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM)?.let { it.snap.copy(unsure = it.unsure) }
+        if (anywhere == null || best == null || (anywhere.alongM >= reachedM && (anywhere.alongM <= untilM ||
+                (nextStop != null && !comesBack(shape, cum, lastAlongM, nextStop, anywhere, headingDeg))))
+        ) best = anywhere
+    }
+    if (best == null || near || limitM.isFinite()) return best
+    val stop = turnsAlongM.drop(reached).firstOrNull { it != null && it > lastAlongM }
+    if (stop == null || !comesBack(shape, cum, lastAlongM, stop, best, headingDeg)) return best
+    return snapAhead(
+        shape, p, lastAlongM, maxDistanceM, headingDeg, turnsAlongM, cum, reached, accuracyM,
+        limitM = max(lastAlongM, stop - STOP_REACHED_M),
+    )
+}
+
+/**
+ * Whether the route comes back to the last spot or close to it after the stop. A car there
+ * got there from the last spot, not by way of the stop: it turned back before it, or drives
+ * away from it behind the start of a new route.
+ */
+private fun comesBack(
+    shape: List<LngLat>, cum: DoubleArray, lastAlongM: Double, stopM: Double, to: Snap, headingDeg: Double?,
+): Boolean {
+    if (to.alongM <= stopM) return false
+    val last = pointAlong(shape, cum, lastAlongM).point
+    val halfway = distanceM(last, pointAlong(shape, cum, stopM).point) / 2
+    // A loop may come back on another street. A short move even in the right direction
+    // can just be a corrected wrong start. Further out, require a heading along that street.
+    val awayM = distanceM(last, to.point)
+    if (awayM < halfway) {
+        if (awayM <= SNAP_BACK_M || headingDeg == null) return true
+        if (angleDiff(bearingDeg(shape[to.index], shape[to.index + 1]), headingDeg) > WITH_DEG) return true
+    }
+    // (also on the other carriageway; and less than to the stop, so that a road straight on
+    // past the stop doesn't count)
+    val nearM = min(STOP_REACHED_M, halfway)
+    val back = snapToLine(shape.subList(0, min(to.index + 2, shape.size)), last, stopM) ?: return false
+    return back.distanceM <= nearM && to.alongM >= back.alongM - nearM
 }
 
 /**

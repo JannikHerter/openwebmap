@@ -124,12 +124,20 @@ test("a hike takes mountain paths up to its SAC limit and shows its hardest path
   await waitFor(async () => expect(await limits()).toContain(1));
 });
 
-test.each<[string, string, Straight["lines"], RegExp]>([
+test.each<[string, string, Straight["lines"], RegExp, string]>([
   [
     "stops short of the destination",
     HIKE,
     [[VALLEY, TURN]],
     /^The route ends 1\.5 km from the destination\. .*harder than your hiking limit allows/,
+    "The route ends 1.5 km from the destination.",
+  ],
+  [
+    "has a larger gap at the start",
+    HIKE,
+    [[[11.02, 47.44], TURN]],
+    /^The route starts .* from your start\./,
+    "The route ends 1.5 km from the destination.",
   ],
   [
     // there and back: the destination is reached, but not the summit
@@ -140,10 +148,93 @@ test.each<[string, string, Straight["lines"], RegExp]>([
       [TURN, VALLEY],
     ],
     /^The route passes 1\.5 km from stop 1\. .*harder than your hiking limit allows/,
+    "You have arrived.",
   ],
-])("a hike that %s says so", async (_, url, lines, text) => {
+])("a hike that %s says so", async (_, url, lines, text, end) => {
   const app = await openApp(`${url}&sac=1`, { routes: straightRoutes({ lines }) });
   await waitFor(() => expect(app.$(".route-ends-short")?.textContent).toMatch(text));
+  const last = app.$(".maneuvers li:last-child button");
+  expect(last?.querySelector("bdi")?.textContent).toBe(end);
+  await click(last);
+  expect(app.$(".turn-details bdi")?.textContent).toBe(end);
+});
+
+test("guidance ends below the summit without announcing a visit or asking for a rating", async () => {
+  const left = {
+    type: 15,
+    instruction: "Turn left onto Ερμού.",
+    street_names: ["Ερμού"],
+    verbal_transition_alert_instruction: "Turn left onto Ερμού.",
+    length: 0.08,
+    time: 10,
+    begin_shape_index: 1,
+    end_shape_index: 2,
+    verbal_pre_transition_instruction:
+      "Turn left onto Ερμού. Then your destination will be on the left.",
+  };
+  const { $, device, speech } = await openApp(
+    `/?place=${SUMMIT}&name=Summit+hut&osm=n123&cat=amenity=cafe`,
+    {
+      position: VALLEY,
+      routes: straightRoutes({ lines: [[VALLEY, [11.0008, 47.4305], TURN]], turns: [left] }),
+    },
+  );
+  await click(screen.getAllByRole("button", { name: "Directions" })[0]);
+  await click(await screen.findByText("Your location"));
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await device.move([11.0012, 47.43075]);
+  expect(speech.said.at(-1)).toBe("Turn left onto Ermou.");
+  await device.move([11.0004, 47.43025]);
+  const approach = $(".nav-main")?.textContent;
+  await device.move(TURN);
+  expect($(".nav-main")?.textContent).toBe("The route ends 1.5 km from the destination.");
+  expect(approach).toBe("End of route");
+  expect(speech.said.at(-1)).toBe("The route ends 1.5 kilometers from the destination.");
+  expect(speech.said.join(" ")).not.toMatch(/arriv|on the left/i);
+  expect($(".nav-eta")).toBeNull();
+  expect($(".arrival-rating")).toBeNull();
+});
+
+test("a drive that ends away from the place dots the rest and says the time is without it", async () => {
+  const START: LngLat = [6.96, 50.94];
+  const STOP: LngLat = [6.99, 50.94];
+  const HUT: LngLat = [7.05, 50.94];
+  // the road ends 1.4 km before the hut, and passes the stop 100 m away: near enough
+  const ROAD_END: LngLat = [7.03, 50.94];
+  const NEAR_STOP: LngLat = [6.99, 50.9409];
+  const lines = [
+    [START, NEAR_STOP],
+    [NEAR_STOP, ROAD_END],
+  ];
+  const app = await openApp(`/?dir=${START};${STOP};${HUT}&mode=auto`, {
+    routes: straightRoutes({ lines }),
+  });
+  const said = () => app.$(".route-ends-short")?.textContent;
+  await waitFor(() =>
+    expect(said()).toBe(
+      "The route ends 1.4 km from the destination. That part isn’t included in the time.",
+    ),
+  );
+  const dotted = () => app.map.data("owm-route-gap").map((f) => f.geometry.coordinates);
+  expect(dotted()).toEqual([[ROAD_END, HUT]]);
+  // on the way too, and gone with the route
+  await click(await screen.findByRole("button", { name: "Start" }));
+  expect(app.$(".navigation")).not.toBeNull();
+  expect(dotted()).toEqual([[ROAD_END, HUT]]);
+});
+
+test("a trip that starts away from the road dots that only while planning", async () => {
+  const START: LngLat = [6.96, 50.94];
+  const ROAD: LngLat = [6.97, 50.94];
+  const END: LngLat = [7.05, 50.94];
+  const app = await openApp(`/?dir=${START};${END}&mode=auto`, {
+    routes: straightRoutes({ lines: [[ROAD, END]] }),
+  });
+  const dotted = () => app.map.data("owm-route-gap").map((f) => f.geometry.coordinates);
+  await waitFor(() => expect(dotted()).toEqual([[START, ROAD].reverse()]));
+  await click(await screen.findByRole("button", { name: "Start" }));
+  expect(app.$(".navigation")).not.toBeNull();
+  expect(dotted()).toEqual([]);
 });
 
 test("a refreshed walk checks the new GPS fix only against the new route", async () => {
@@ -184,8 +275,8 @@ test("a route can be sent to a phone as a QR code and saved as a GPX file", asyn
   const files = catchDownloads();
   await click(await screen.findByRole("button", { name: "Send to phone" }));
   const dialog = screen.getByRole("dialog", { name: "Send to phone" });
-  const code = within(dialog).getByRole("img", { name: "QR code with the link" });
-  await waitFor(() => expect(code.querySelector("path")).not.toBeNull());
+  const code = await within(dialog).findByRole("img", { name: "QR code with the link" });
+  expect(code.querySelector("path")).not.toBeNull();
   expect(new URL(dialog.dataset.url ?? "").searchParams.get("names")).toBe("Cologne|Düsseldorf");
   await click(within(dialog).getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "Send to phone" })).toBeNull());

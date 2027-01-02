@@ -41,7 +41,7 @@ const PIECE_BYTES = 64 * 1024;
 
 export async function streamRecords(
   input: AsyncIterable<Uint8Array | string>,
-  recordName: string,
+  recordName: string | readonly string[],
   onRecord: (node: XmlNode) => void,
 ): Promise<number> {
   const parser = new SaxesParser({ xmlns: false });
@@ -52,7 +52,11 @@ export async function streamRecords(
 
   parser.on("opentag", (tag) => {
     const name = localName(tag.name);
-    if (depthInRecord === -1 && name !== recordName) return;
+    if (
+      depthInRecord === -1 &&
+      (typeof recordName === "string" ? name !== recordName : !recordName.includes(name))
+    )
+      return;
     const attrs: Record<string, string> = {};
     for (const [key, value] of Object.entries(tag.attributes)) {
       attrs[localName(key)] = copyString(String(value));

@@ -1,5 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { formatAgo, formatTime } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { gl } from "../map/gl.ts";
@@ -248,7 +249,7 @@ const opened = (() => {
   window.history.replaceState(
     window.history.state,
     "",
-    `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
+    `${window.location.origin}${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ""}`,
   );
   return { id, key };
 })();
@@ -278,7 +279,7 @@ export function useViewingLive(): boolean {
 }
 
 /** Someone's shared live location on the map. */
-export function LiveViewer() {
+export function LiveViewer({ sheet }: { sheet: HTMLElement | null }) {
   const map = useMap();
   const [position, setPosition] = useState<LivePosition>();
   const [now, setNow] = useState(Date.now);
@@ -337,13 +338,17 @@ export function LiveViewer() {
   }, [map, position, closed, following]);
 
   useEffect(() => {
-    if (!map || closed) return;
-    const stop = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent) setFollowing(false);
+    if (!map || !opened || closed) return;
+    const stop = ({ type, originalEvent: e }: maplibregl.MapMovementEvent) => {
+      // MapLibre pans with arrows via easeTo. Shift+arrows rotate or tilt instead.
+      const pan = e instanceof KeyboardEvent && !e.shiftKey && e.key.startsWith("Arrow");
+      if (pan || (type === "dragstart" && e)) setFollowing(false);
     };
     map.on("dragstart", stop);
+    map.on("movestart", stop);
     return () => {
       map.off("dragstart", stop);
+      map.off("movestart", stop);
     };
   }, [map, closed]);
 
@@ -363,16 +368,18 @@ export function LiveViewer() {
         : position
           ? t("liveViewerUpdated", { ago: formatAgo(new Date(position.t).toISOString(), now) })
           : t("liveViewerWaiting");
-  return (
+  const banner = (
     <div className="live-banner" role="status">
       <span className={`live-dot${status === "live" ? " on" : ""}`} aria-hidden />
       <span>
         <strong>{t("liveLocation")}</strong> · {text}
       </span>
-      {!following && position ? (
+      {/* Keep room in the sheet so showing Re-centre on a pan doesn't refit the route. */}
+      {position && (sheet || !following) ? (
         <button
           type="button"
           className="link-button"
+          style={{ visibility: following ? "hidden" : undefined }}
           onClick={() => {
             setFollowing(true);
             map?.easeTo({ center: [position.lon, position.lat] });
@@ -397,4 +404,5 @@ export function LiveViewer() {
       </button>
     </div>
   );
+  return sheet ? createPortal(banner, sheet) : banner;
 }

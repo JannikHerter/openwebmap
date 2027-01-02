@@ -1,0 +1,12 @@
+/* sun and shade on the streets: the time slider above the colours */
+.sky-time {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sky-time input {
+  flex: 1;
+  min-width: 80px;
+  margin: 0;
+}

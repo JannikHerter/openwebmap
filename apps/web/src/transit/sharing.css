@@ -1,0 +1,67 @@
+/* What there is with shared vehicles, above the connections: its height never changes. */
+.sharing-line {
+  margin-block-start: 14px;
+}
+.sharing-line > * {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  inline-size: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: none;
+  text-align: start;
+}
+.sharing-line > button {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  cursor: pointer;
+}
+.sharing-line > button:hover {
+  background: var(--bg-hover);
+}
+.sharing-line > * > span {
+  flex: 1;
+}
+.sharing-line strong,
+.sharing-line strong + span {
+  display: block;
+}
+.sharing-line strong + span {
+  color: var(--fg-muted);
+  font-size: 0.9em;
+}
+/* the text and, unseen, the longest there can be, in the same place */
+.sharing-line .sharing-text {
+  display: grid;
+}
+.sharing-text > * {
+  grid-area: 1 / 1;
+}
+.sharing-text > [data-room]::before {
+  content: attr(data-room);
+  visibility: hidden;
+}
+.sharing-line .icon {
+  flex: none;
+  color: var(--link);
+}
+/* (as narrow as beside the button's arrow) */
+.sharing-line > p {
+  padding-inline-end: calc(12px + 10px + 20px);
+}
+.sharing-line p .icon {
+  color: var(--fg-muted);
+}
+.sharing-title {
+  margin-block: 18px 0;
+  font-size: 1.05em;
+}
+@media print {
+  .sharing-line,
+  .sharing-title {
+    display: none;
+  }
+}

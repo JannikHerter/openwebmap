@@ -157,9 +157,9 @@ function paeth(a: number, b: number, c: number): number {
  * are mostly from palette PNGs (Baden-Württemberg's, Rheinland-Pfalz's), which filters make
  * 40 % larger, and true-colour photos only gain ~10 % from them (at twice the time).
  */
-export function encodePng(image: Rgba): Buffer {
+export function encodePng(image: Rgba, level = 6): Buffer {
   const { head, rows } = plainRows(image);
-  return assemble([head], deflateSync(rows, { level: 6 }));
+  return assemble([head], deflateSync(rows, { level }));
 }
 
 /** The same bytes, deflated on zlib's threads instead of the event loop: for big images. */
@@ -274,10 +274,14 @@ const COLLAR_BLEND = 2;
  * inside a photo stay: they have no such squares (docs/data-sources/imagery.md#collars).
  * Says whether it changed anything.
  */
-export function clearCollar({ width, height, data }: Rgba, colour: "white" | "black"): boolean {
+export function clearCollar(
+  { width, height, data }: Rgba,
+  colour: "white" | "black" | "both",
+): boolean {
   /** 0: the pure colour. */
   const distance = (p: number) => {
     const [r = 0, g = 0, b = 0] = [data[p * 4], data[p * 4 + 1], data[p * 4 + 2]];
+    if (colour === "both") return Math.min(255 - Math.min(r, g, b), Math.max(r, g, b));
     return colour === "white" ? 255 - Math.min(r, g, b) : Math.max(r, g, b);
   };
   const isVoid = (left: number, top: number) => {
@@ -317,6 +321,63 @@ export function clearCollar({ width, height, data }: Rgba, colour: "white" | "bl
     for (; from < to; from++) spread(clear[from] ?? 0, 255);
   }
   return clear.length > before;
+}
+
+/** The square of `side` pixels whose left upper corner is `left`, `top`. */
+export function crop({ width, data }: Rgba, left: number, top: number, side: number): Rgba {
+  const out = new Uint8Array(side * side * 4);
+  for (let y = 0; y < side; y++) {
+    const from = ((top + y) * width + left) * 4;
+    out.set(data.subarray(from, from + side * 4), y * side * 4);
+  }
+  return { width: side, height: side, data: out };
+}
+
+/**
+ * A square image drawn larger, smoothly (bilinear), as the maps draw a tile larger. The colour of
+ * transparent pixels doesn't count.
+ */
+export function enlarge({ width, data }: Rgba, side: number): Rgba {
+  const out = new Uint8Array(side * side * 4);
+  // for each pixel (in both directions): the two it lies between, and how near it is to the second
+  const at = Array.from({ length: side }, (_, i) => {
+    const middle = ((i + 0.5) * width) / side - 0.5;
+    const first = Math.floor(middle);
+    return {
+      first: Math.max(0, first),
+      second: Math.min(width - 1, first + 1),
+      near: middle - first,
+    };
+  });
+  let o = 0;
+  for (const v of at)
+    for (const h of at) {
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let a = 0;
+      for (const [row, col, share] of [
+        [v.first, h.first, (1 - v.near) * (1 - h.near)],
+        [v.first, h.second, (1 - v.near) * h.near],
+        [v.second, h.first, v.near * (1 - h.near)],
+        [v.second, h.second, v.near * h.near],
+      ] as const) {
+        const p = (row * width + col) * 4;
+        const weight = share * (data[p + 3] as number);
+        r += weight * (data[p] as number);
+        g += weight * (data[p + 1] as number);
+        b += weight * (data[p + 2] as number);
+        a += weight;
+      }
+      if (a > 0) {
+        out[o] = Math.round(r / a);
+        out[o + 1] = Math.round(g / a);
+        out[o + 2] = Math.round(b / a);
+        out[o + 3] = Math.round(a);
+      }
+      o += 4;
+    }
+  return { width: side, height: side, data: out };
 }
 
 /**

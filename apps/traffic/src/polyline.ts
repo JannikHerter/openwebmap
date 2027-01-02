@@ -23,6 +23,28 @@ export function thinLine(coords: Position[], minM: number): Position[] {
   return out;
 }
 
+/** The shape between `fromM` and `toM` along it, cut at exactly those distances. */
+export function cutLine(shape: readonly Position[], fromM: number, toM: number): Position[] {
+  const out: Position[] = [];
+  let pos = 0;
+  for (let i = 1; i < shape.length; i++) {
+    const a = shape[i - 1] as Position;
+    const b = shape[i] as Position;
+    const len = distanceM(a, b);
+    const start = pos;
+    pos += len;
+    if (pos < fromM || start > toM || len === 0) continue;
+    const at = (m: number): Position => {
+      const t = Math.max(0, Math.min(1, (m - start) / len));
+      return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    };
+    if (!out.length) out.push(at(fromM));
+    out.push(pos <= toM ? b : at(toM));
+    if (pos >= toM) break;
+  }
+  return out.length >= 2 ? out : [];
+}
+
 /** Distance from a point to a polyline in metres (local equirectangular, fine for < 50 km). */
 export function distanceToLineM(p: Position, line: Position[]): number {
   if (!line.length) return Number.POSITIVE_INFINITY;

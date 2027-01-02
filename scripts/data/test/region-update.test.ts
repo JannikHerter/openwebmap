@@ -8,6 +8,7 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -23,8 +24,10 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { NORMAL_PRIORITY } from "./build-stubs.ts";
 
 // a whole update is some fifty processes
 vi.setConfig({ testTimeout: 180_000 });
@@ -70,8 +73,8 @@ function tarEntry(name: string, content: Buffer) {
   return Buffer.concat([h, content, Buffer.alloc((512 - (content.length % 512)) % 512)]);
 }
 
-/** Publishes a generation; `change` replaces files in it. */
-function publish(name = GENERATION, change: Record<string, string> = {}) {
+/** Publishes a generation; `change` replaces files in it, `only`: a release of these parts. */
+function publish(name = GENERATION, change: Record<string, string> = {}, only?: string[]) {
   const parts: Record<string, Record<string, string>> = {
     layers: {
       "tiles/overlays.pmtiles": "new overlays",
@@ -93,6 +96,7 @@ function publish(name = GENERATION, change: Record<string, string> = {}) {
   const described: Record<string, unknown> = {};
   mkdirSync(join(root, "web", name), { recursive: true });
   for (const [part, files] of Object.entries(parts)) {
+    if (only && !only.includes(part)) continue;
     const list = [];
     const tar = [];
     for (const [path, original] of Object.entries(files)) {
@@ -129,6 +133,7 @@ function run(args: string[] = [], env: Record<string, string> = {}) {
           POLL_S: "0.01",
           DISK_MARGIN_GB: "0",
           HEALTH_TIMEOUT: "0",
+          DROP_PREVIOUS_GRAPH: "1",
           ...env,
         },
       },
@@ -166,13 +171,17 @@ beforeEach(async () => {
     "scripts/data/download.sh",
     `${LOG}
 if [[ $1 == basemap-build ]]; then [[ $BASEMAP_BUILD != gone ]] && echo "\${BASEMAP_BUILD:-newest}"; exit; fi
+if [[ $1 == tiles-check ]]; then
+  echo "check $BASEMAP_BUILD with $EXTRACT_FREED freed, previous: $(cat "${root}/data/valhalla-previous/valhalla_tiles.tar")" >>"${root}/log"
+  [[ $BROKEN != room ]]; exit
+fi
 [[ -s $SHIELDS_BUNDLE ]] || exit 1
-echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX" >>"${root}/log"
+echo "$1 $BASEMAP_BUILD $TILES_BBOX$REGION_BBOX islands=$REGION_ISLANDS." >>"${root}/log"
 echo "converter $TILES_IMAGE" >>"${root}/log"
 echo "goes on from $(cat "$TILES_OUT/basemap.slim.pmtiles.part" 2>/dev/null)" >>"${root}/log"
 [[ $BROKEN != tiles ]] || { echo half >"$TILES_OUT/basemap.slim.pmtiles.part"; exit 1; }
 for f in basemap shields world-low; do echo "new $f" >"$TILES_OUT/$f.pmtiles"; done
-echo "$REGION_COUNTRIES" >"$TILES_OUT/region.json"`,
+echo "{\\"countries\\":[\\"\${REGION_COUNTRIES// /\\",\\"}\\"]}" >"$TILES_OUT/region.json"`,
   );
   script(
     "scripts/data/download-terrain.sh",
@@ -187,7 +196,8 @@ cd "${root}/data"
 if [[ $1 == swap ]]; then mv valhalla valhalla-old; mv valhalla-next valhalla
 else mv valhalla valhalla-next; mv valhalla-old valhalla; fi`,
   );
-  script("scripts/data/build-offline.sh", LOG);
+  script("scripts/data/build-offline.sh", `${LOG}\necho "$OFFLINE_SEARCH" >"${root}/search-files"`);
+  script("bin/nice", NORMAL_PRIORITY);
   // every service runs; what is restarted goes to the log
   script(
     "bin/docker",
@@ -248,7 +258,7 @@ function expectInService() {
   expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
   expect(read("tiles/overlays.pmtiles")).toBe("new overlays");
   expect(read("tiles/basemap.pmtiles")).toBe("new basemap\n");
-  expect(read("tiles/region.json")).toBe("be lu\n");
+  expect(JSON.parse(read("tiles/region.json"))).toEqual({ countries: ["be", "lu"] });
   expect(read("tiles/terrain.pmtiles")).toBe("new terrain\n");
   expect(read("tiles/lez.geojson.br")).toBe("new zones, small");
   expect(read("geocoder/venues.geojsonl")).toBe("venues");
@@ -256,6 +266,7 @@ function expectInService() {
   expect(readdirSync(data("tiles/junctions"))).toEqual(["cycling-10-1.json"]);
   for (const gone of ["geocoder/index.old", "geocoder/index.next", "valhalla-old", "valhalla-next"])
     expect(existsSync(data(gone)), gone).toBe(false);
+  expect(existsSync(data("valhalla-previous"))).toBe(false);
 }
 
 it("starts a run and puts all of it into service, one part after the other", async () => {
@@ -271,11 +282,13 @@ it("starts a run and puts all of it into service, one part after the other", asy
   const order = lines.map((l) => l.replace(/^GET .*\//, "GET "));
   const at = (what: string) => order.findIndex((l) => l.startsWith(what));
   const steps = ["GET search", "docker restart geocoder", "GET layers"];
+  // (the new basemap waits until the previous graph is gone)
   const all = [
     ...steps,
-    "tiles 20261223",
     "GET routing",
     "build-routing.sh swap",
+    "check 20261223",
+    "tiles 20261223",
     "build-offline.sh",
   ].map(at);
   expect(all).toEqual([...all].sort((a, b) => a - b));
@@ -284,6 +297,39 @@ it("starts a run and puts all of it into service, one part after the other", asy
   expect(lines).toContain("converter ghcr.io/owner/map/tiles:abc");
   // done: the next call starts a new one
   expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+});
+
+it("changes nothing while the web app can't show the new map", async () => {
+  const about = join(root, "web", GENERATION, "generation.json");
+  publish();
+  const release = JSON.parse(readFileSync(about, "utf8"));
+  writeFileSync(about, JSON.stringify({ ...release, countries: "bg tr", bbox: "" }));
+  const env = { GENERATION, WEB_URL: `${url}/old-web-app` };
+  const refused = await run([], env);
+  expect(refused.code).not.toBe(0);
+  expect(refused.out).toContain("can't show a map with tiles left out around tr");
+  expect(read("geocoder/index/data")).toBe("old index");
+  // the whole map needs no newer one
+  const r = await run(["search"], { ...env, COARSE_AROUND: "" });
+  expect(r.out).not.toContain("can't show");
+});
+
+it("makes the maps with the islands of the generation, not with today's", async () => {
+  publish(GENERATION, {}, ["layers"]);
+  const about = join(root, "web", GENERATION, "generation.json");
+  const release = JSON.parse(readFileSync(about, "utf8"));
+  const madeWith = async (more: object) => {
+    writeFileSync(about, JSON.stringify({ ...release, countries: "pt", ...more }));
+    writeFileSync(join(root, "log"), "");
+    rmSync(data("jobs"), { recursive: true, force: true });
+    const r = await run(["wait", "layers", "basemap"], { GENERATION });
+    expect(r.code, r.out).toBe(0);
+    return /^tiles .* islands=(.*)\.$/m.exec(log())?.[1];
+  };
+  // from before the islands came
+  expect(await madeWith({})).toBe("");
+  // (the same generation's stage without them isn't taken for one with them)
+  expect(await madeWith({ islands: "-17.3,30.0,-15.8,33.2" })).toBe("-17.3,30.0,-15.8,33.2");
 });
 
 it("goes back to the previous index when the new one fails, and stops there", async () => {
@@ -315,6 +361,108 @@ it("goes on after the graph's health check failed, without the finished parts", 
   expect(log()).not.toMatch(/^GET/m);
 });
 
+it("stops with the new graph live and the previous one kept, until the basemap's step", async () => {
+  publish();
+  const wait = { GENERATION, DROP_PREVIOUS_GRAPH: "" };
+  for (const _ of ["first", "again"]) {
+    const r = await run([], wait);
+    expect(r.code, r.out).toBe(10);
+    expect(r.out).toContain("graph-back");
+    expect(read("valhalla/valhalla_tiles.tar")).toBe("new graph");
+    expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("old graph");
+    expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
+  }
+  // it stays when the new one doesn't answer, or when the basemap wouldn't fit without it either
+  for (const BROKEN of ["routing", "room"]) {
+    const r = await run(["basemap"], { ...wait, BROKEN });
+    expect(r.code).toBe(1);
+    expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("old graph");
+    expect(log()).not.toContain("tiles 20261223");
+  }
+  const r = await run(["basemap", "offline"], wait);
+  expect(r.code, r.out).toBe(0);
+  // the regions' search files of the same generation, not cut here
+  expect(readFileSync(join(root, "search-files"), "utf8")).toMatch(
+    new RegExp(`^https://github.com/[^/]+/[^/]+/releases/download/offline-${GENERATION}\n$`),
+  );
+  expect(r.out).toContain("Deleting the previous one, data/valhalla-previous");
+  expect(log()).toMatch(/check 20261223.pmtiles with [1-9]\d* freed, previous: old graph/);
+  expectInService();
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // (empty: cut here, only when asked for)
+  const cut = await run(["wait", "offline"], { ...wait, OFFLINE_SEARCH: "" });
+  expect(cut.code, cut.out).toBe(0);
+  expect(readFileSync(join(root, "search-files"), "utf8")).toBe("\n");
+});
+
+it("counts no room for a previous graph that has a copy of links", async () => {
+  publish();
+  mkdirSync(data("keep"));
+  linkSync(data("valhalla/valhalla_tiles.tar"), data("keep/valhalla_tiles.tar"));
+  const r = await run([], { GENERATION });
+  expect(r.code, r.out).toBe(0);
+  expect(log()).toContain("with 0 freed");
+  expect(read("keep/valhalla_tiles.tar")).toBe("old graph");
+});
+
+it("goes back to the previous graph, also after a cut, and forward again", async () => {
+  publish();
+  const wait = { GENERATION, DROP_PREVIOUS_GRAPH: "" };
+  expect((await run(["graph-back"], wait)).code).toBe(1);
+  await run([], wait);
+  await run(["graph-back"], { ...wait, CUT: "routing" });
+  expect(existsSync(data("jobs/region-update/graph-back"))).toBe(true);
+  // half way: nothing else goes on from here
+  expect((await run(["graph"], wait)).out).toContain("run the step graph-back again");
+  const back = await run(["graph-back"], wait);
+  expect(back.code, back.out).toBe(0);
+  expect(log()).toMatch(/docker restart valhalla\n(.*\n)*docker restart traffic/);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  expect(read("valhalla-next/valhalla_tiles.tar")).toBe("new graph");
+  expect((await run(["basemap"], wait)).out).toContain("the step graph comes first");
+  // a run without a step (the timer) must not undo it
+  const timer = await run([], { GENERATION });
+  expect(timer.code).toBe(1);
+  expect(timer.out).toContain(`you went back to the graph before ${GENERATION}`);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  writeFileSync(join(root, "log"), "");
+  expect((await run(["graph"], wait)).code).toBe(0);
+  const forward = await run([], { GENERATION });
+  expect(forward.code, forward.out).toBe(0);
+  expectInService();
+  expect(log()).not.toContain("GET");
+});
+
+it("begins a new update after going back, once the left one is forgotten", async () => {
+  publish();
+  const back = await run(["wait", "graph", "graph-back"], { GENERATION });
+  expect(back.code, back.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph");
+  rmSync(data("jobs/region-update/current"));
+  // Dispatch a fresh run, but stop before a graph swap can clear the rollback marker.
+  const started = await run([], { DISK_MARGIN_GB: "1000000" });
+  expect(log()).toContain("dispatch");
+  expect(started.out).toContain("not enough disk for the search download");
+  // A different named release is allowed with that same marker.
+  const next = "data-20270123-1200";
+  publish(next);
+  const taken = await run([], { GENERATION: next });
+  expect(taken.code, taken.out).toBe(0);
+  expectInService();
+});
+
+it("goes back to the previous release's graph once the previous one is deleted", async () => {
+  const before = "data-20261123-1200";
+  publish(before, { "valhalla-next/valhalla_tiles.tar": "old graph from its release" });
+  publish();
+  expect((await run([], { GENERATION })).code).toBe(0);
+  const back = await run(["wait", "graph"], { GENERATION: before });
+  expect(back.code, back.out).toBe(0);
+  expect(read("valhalla/valhalla_tiles.tar")).toBe("old graph from its release");
+  expect(read("valhalla-previous/valhalla_tiles.tar")).toBe("new graph");
+  expect(read("geocoder/index/data")).toBe("new index");
+});
+
 it("leaves a basemap that was cut short for download.sh to go on with", async () => {
   publish();
   expect((await run([], { GENERATION, BROKEN: "tiles" })).code).not.toBe(0);
@@ -323,6 +471,16 @@ it("leaves a basemap that was cut short for download.sh to go on with", async ()
   expect(again.code, again.out).toBe(0);
   expect(log()).toContain("goes on from half");
   expectInService();
+});
+
+it("drops the shields' tiles of a basemap that was cut short with that basemap", async () => {
+  publish();
+  const left = [data("tiles/.next/basemap.slim.pmtiles"), data("tiles/.next/.shields-built/from")];
+  mkdirSync(data("tiles/.next/.shields-built"), { recursive: true });
+  for (const f of left) writeFileSync(f, "x");
+  const r = await run(["wait", "terrain"], { GENERATION });
+  expect(r.code, r.out).toBe(0);
+  expect(left.filter((f) => existsSync(f))).toEqual([]);
 });
 
 it("does a swap again that was cut before its health check passed", async () => {
@@ -457,6 +615,140 @@ it("leaves another job's stage alone", async () => {
   expect(r.code).toBe(1);
   expect(r.out).toContain("data/geocoder/index.next is there, and not from this script");
   expect(read("geocoder/index.next/data")).toBe("built here");
+});
+
+it("fetches map and layers again after somebody went back to a copy of the previous ones", async () => {
+  publish();
+  // the runbook's copy: links to the files, made before the update, put back with cp -alf
+  write("data/tiles/region.json", "be");
+  mkdirSync(data("keep"));
+  const kept = ["basemap.pmtiles", "region.json", "overlays.pmtiles"];
+  for (const f of kept) linkSync(data(`tiles/${f}`), data(`keep/${f}`));
+  const steps = await run(["wait", "search", "layers", "graph", "basemap"], { GENERATION });
+  expect(steps.code, steps.out).toBe(0);
+  const downloads = () =>
+    [/^tiles 20261223/gm, /^GET .*layers\.tar/gm].map((r) => log().match(r)?.length);
+  expect(downloads()).toEqual([1, 1]);
+  // the same steps again have nothing to do
+  expect((await run(["layers", "basemap"])).code).toBe(0);
+  expect(downloads()).toEqual([1, 1]);
+  await promisify(execFile)("cp", ["-alf", `${data("keep")}/.`, data("tiles/")]);
+  expect(read("tiles/basemap.pmtiles")).toBe("old basemap");
+  const again = await run(["layers", "basemap"]);
+  expect(again.code, again.out).toBe(0);
+  expect(downloads()).toEqual([2, 2]);
+  expect(read("tiles/basemap.pmtiles")).toBe("new basemap\n");
+  expect(JSON.parse(read("tiles/region.json"))).toEqual({ countries: ["be", "lu"] });
+  expect(read("tiles/overlays.pmtiles")).toBe("new overlays");
+});
+
+it("goes forward again after steps of an older release in between", async () => {
+  const before = "data-20261123-1200";
+  publish(before, { "valhalla-next/valhalla_tiles.tar": "graph of the release before" });
+  publish();
+  const kept = { DROP_PREVIOUS_GRAPH: "" };
+  const there = await run(["wait", "search", "layers", "graph"], { GENERATION, ...kept });
+  expect(there.code, there.out).toBe(0);
+  // back with the search alone, then with the graph: the message names the release it belongs to
+  expect((await run(["wait", "search"], { GENERATION: before, ...kept })).code).toBe(0);
+  const back = await run(["graph-back"], kept);
+  expect(back.code, back.out).toBe(0);
+  expect(back.out).toContain(`GENERATION=${GENERATION} `);
+  const timer = await run([], kept);
+  expect(timer.code).toBe(1);
+  expect(timer.out).toContain(`you went back to the graph before ${GENERATION}`);
+  // the shields' builder came with the layers, into a folder that is gone since
+  const forward = await run([], { GENERATION, DROP_PREVIOUS_GRAPH: "1" });
+  expect(forward.code, forward.out).toBe(0);
+  expectInService();
+});
+
+it("takes a release of the search index alone, and goes back, without touching the rest", async () => {
+  publish();
+  const steps = ["wait", "search", "layers", "terrain", "graph", "basemap"];
+  const whole = await run(steps, { GENERATION });
+  expect(whole.code, whole.out).toBe(0);
+  const rest = ["valhalla/valhalla_tiles.tar", "tiles/overlays.pmtiles", "tiles/basemap.pmtiles"];
+  const files = [...rest, "tiles/terrain.pmtiles", "tiles/region.json"];
+  const inodes = () => files.map((f) => statSync(data(f)).ino);
+  const live = inodes();
+  const newer = "data-search-20261226";
+  publish(newer, { "geocoder/index/data": "newer index" }, ["search"]);
+  writeFileSync(join(root, "log"), "");
+  const taken = await run(["wait", "search"], { GENERATION: newer });
+  expect(taken.code, taken.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  // the regions' search files are those cut from the live index, whichever generation is under way
+  const filesOf = () => readFileSync(join(root, "search-files"), "utf8").trim().split("/").at(-1);
+  const offline = async (args: string[], env = {}) => {
+    const r = await run(args, env);
+    expect(r.code, r.out).toBe(0);
+    return filesOf();
+  };
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  expect(await offline(["wait", "offline"], { GENERATION })).toBe(`offline-${newer}`);
+  // back, at first with a health check that fails: the index that stays live is still the newer one
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  // the same after a cut at the health check, whose repetition fails: no files before that is sorted out
+  await run(["wait", "search"], { GENERATION, CUT: "search" });
+  expect(read("geocoder/index/data")).toBe("new index");
+  const early = await run(["offline"]);
+  expect(early.code).not.toBe(0);
+  expect(early.out).toContain("run the step search again first");
+  expect((await run(["wait", "search"], { GENERATION, BROKEN: "search" })).code).not.toBe(0);
+  expect(read("geocoder/index/data")).toBe("newer index");
+  expect(await offline(["offline"])).toBe(`offline-${newer}`);
+  const back = await run(["wait", "search"], { GENERATION });
+  expect(back.code, back.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(await offline(["offline"])).toBe(`offline-${GENERATION}`);
+  expect(inodes()).toEqual(live);
+  // a way back that got no further: the live map has a country more, whose region would be left out
+  writeFileSync(join(root, "search-files"), "none");
+  writeFileSync(data("tiles/region.json"), JSON.stringify({ countries: ["be", "ge", "lu"] }));
+  for (const OFFLINE_SEARCH of [undefined, ""]) {
+    const fewer = await run(["offline"], OFFLINE_SEARCH === undefined ? {} : { OFFLINE_SEARCH });
+    expect(fewer.code).not.toBe(0);
+    expect(fewer.out).toContain("other countries than this generation: ge");
+    expect(filesOf()).toBe("none");
+  }
+  // nor one of the same countries with islands that this generation doesn't have, or the other way round
+  const islands = [[-17.3, 30, -15.8, 33.2]];
+  writeFileSync(data("tiles/region.json"), JSON.stringify({ countries: ["be", "lu"], islands }));
+  const without = await run(["offline"]);
+  expect(without.code).not.toBe(0);
+  expect(without.out).toContain("other islands than this generation");
+  expect(filesOf()).toBe("none");
+  expect(log()).not.toMatch(/GET .*(layers|routing)\.tar|^tiles|terrain|build-routing/m);
+});
+
+it("starts no second build of a release, or next to one that still runs", async () => {
+  publish();
+  const named = await run(["start", "wait"], { GENERATION });
+  expect(named.code).toBe(1);
+  expect(named.out).toContain(`${GENERATION} is a release to take, there is nothing to start`);
+  expect(existsSync(data("jobs/region-update/current"))).toBe(false);
+  // the way there is: the steps from wait on, each with that release
+  const taken = await run(["wait", "search"], { GENERATION });
+  expect(taken.code, taken.out).toBe(0);
+  expect(read("geocoder/index/data")).toBe("new index");
+  expect(log()).not.toContain("dispatch");
+  // not in the middle of that one either: the rest of it would be lost
+  const half = await run(["start"]);
+  expect(half.code).toBe(1);
+  expect(half.out).toContain(`${GENERATION} is under way`);
+  expect(log()).not.toContain("dispatch");
+  // once it is forgotten a new update may begin, but only one
+  rmSync(data("jobs/region-update/current"));
+  const next = await run(["start"]);
+  expect(next.code, next.out).toBe(0);
+  const building = read("jobs/region-update/current").trim();
+  const again = await run(["start"]);
+  expect(again.code).toBe(1);
+  expect(again.out).toContain(`GitHub still builds ${building}`);
+  expect(log().match(/dispatch/g)).toHaveLength(1);
 });
 
 it("needs a token to start a run, and one update at a time", async () => {

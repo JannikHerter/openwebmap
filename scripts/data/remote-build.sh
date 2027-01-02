@@ -82,14 +82,14 @@
 #
 # Environment:
 #   STEPS        update-region.sh steps (default: download tiles terrain overture worship
-#                search routing overlays transit); only their results are fetched and swapped.
+#                facilities search routing overlays transit); only their results are fetched and swapped.
 #                In parallel, search on the serve host starts before this build's Overture
-#                places and church names (worship) arrive and takes the previous run's.
+#                places, facilities and church names (worship) arrive and takes the previous run's.
 #                Use serial mode or SEARCH_ON=build for an expansion.
 #   UPDATE_SERIAL=1  finish each job before starting the next. With the default phases,
-#                finish search before downloading tiles on the serve host. With overture or
-#                worship and search on the serve host the order is push seed build places
-#                search tiles fetch swap. A failed overture or worship step stops the update.
+#                finish search before downloading tiles on the serve host. With overture,
+#                facilities or worship and search on the serve host the order is push seed build places
+#                search tiles fetch swap. A failed overture, facilities or worship step stops the update.
 #   TILES_ON     where the tiles and terrain steps run: serve (default: the tiles phase on
 #                the serve host) or build (built with the rest and fetched, as before)
 #   SEARCH_ON    where the search step runs: serve (default: the search phase on the serve
@@ -110,8 +110,8 @@
 #                only (the phase refuses to start when the served geocoder can't add the
 #                registers, `geocoder conflate`, unless this is set)
 #   ADDRESSES_ALLOW_MISSING=1  build the index although a register failed and has no
-#                previous conversion there, without its house numbers (the job fails
-#                before the import otherwise: scripts/data/download-addresses.sh)
+#                previous conversion there (nor a copy in Overture), without its house numbers
+#                (the job fails before the import otherwise: scripts/data/download-addresses.sh)
 #   BUILD_DIR    checkout on the build host (default: openwebmap, relative to its home;
 #                with "local": this checkout)
 #   SERVE_DIR    checkout on the serve host (default: openwebmap, relative to its home)
@@ -164,7 +164,7 @@ for p in "${PHASES[@]}"; do
   [[ $p =~ ^(push|seed|tiles|places|search|build|fetch|swap)$ ]] || { echo "unknown phase: $p" >&2; usage; }
 done
 
-STEPS=" ${STEPS:-download tiles terrain overture worship search routing overlays transit} "
+STEPS=" ${STEPS:-download tiles terrain overture worship facilities search routing overlays transit} "
 STEPS="${STEPS// photon / search }"
 TILES_ON="${TILES_ON:-serve}"
 [[ $TILES_ON =~ ^(serve|build)$ ]] || { echo "TILES_ON must be serve or build, not $TILES_ON" >&2; exit 1; }
@@ -233,6 +233,7 @@ serve_search() { has search && ! built search; }
 PLACES=() places_sums=""
 if built overture; then PLACES+=(overture/search/places.jsonl); fi
 if built worship; then PLACES+=(worship/names/names.jsonl); fi
+if built facilities; then PLACES+=(facilities/places.jsonl); fi
 if ((${#PHASES[@]} == 0)); then
   if [[ $serial == 0 ]]; then PHASES=(push seed tiles search build fetch swap)
   elif ((${#PLACES[@]})) && serve_search; then PHASES=(push seed build places search tiles fetch swap)
@@ -462,7 +463,7 @@ EOF
 # is), into data/tiles/.next. swap-staged.sh moves the files listed in .done into data/tiles.
 TILES_STAGE=tiles/.next
 TILE_SCRIPTS=(scripts/data/download.sh scripts/data/download-terrain.sh scripts/data/regions.sh
-  scripts/data/convert-tiles.sh)
+  scripts/data/convert-tiles.sh scripts/data/terrain-sources.json)
 # the road shields are built there from the new basemap, by the builder bundled here: the serve
 # host has no Node (build-shields.sh runs it in a container)
 if [[ " ${SERVE_TILES[*]} " == *" shields.pmtiles "* ]]; then
@@ -477,17 +478,22 @@ fi
 # what the stage is for: the scripts (region, tile schema), the files and the terrain settings.
 # A stage of another request is never reused or swapped in (data/tiles/.next/.request)
 tiles_request() {
-  { (cd "$ROOT" && cat "${TILE_SCRIPTS[@]}")
-    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|$*"; } | sha256sum | cut -c1-16
+  local f scripts=()
+  # (the credits have no part in the tiles: bringing them up to date must not cost the stage)
+  for f in "${TILE_SCRIPTS[@]}"; do [[ $f == */terrain-sources.json ]] || scripts+=("$f"); done
+  { (cd "$ROOT" && cat "${scripts[@]}")
+    echo "${SERVE_TILES[*]}|${TERRAIN_MAXZOOM:-}|${TERRAIN_URL:-}|${SLIM_BASEMAP:-1}|${COARSE_AROUND-default}|$*"; } | sha256sum | cut -c1-16
 }
 upload_request() { tiles_request "${TILE_FILES[*]}|$places_sums|${BUILD_ENV:-}|${TILES_REGION:-}"; }
 tiles_script() {
   local basemap=0 terrain=0 v env=""
   [[ " ${SERVE_TILES[*]} " == *" basemap.pmtiles "* ]] && basemap=1
   [[ " ${SERVE_TILES[*]} " == *" terrain.pmtiles "* ]] && terrain=1
-  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP; do
+  for v in TERRAIN_MAXZOOM TERRAIN_URL TILES_IMAGE SLIM_BASEMAP WEB_URL; do
     [[ -n ${!v:-} ]] && env+=" $v=$(q1 "${!v}")"
   done
+  # (empty says something too: the whole map)
+  [[ -z ${COARSE_AROUND+set} ]] || env+=" COARSE_AROUND=$(q1 "$COARSE_AROUND")"
   cat <<EOF
 set -euo pipefail
 $(check_bundle tile-scripts "${TILE_SCRIPTS[@]}")
@@ -502,6 +508,7 @@ export OWM_DATA=\$D TILES_OUT=\$S EXTRACT_RESERVE_GB=$(q1 "${DISK_MARGIN_GB:-5}"
 mkdir -p "\$S"; rm -f "\$S/.done" "\$S"/*.tmp
 : > "\$S/.done.tmp"
 if [ "\$(cat "\$S/.request" 2>/dev/null)" != $(tiles_request) ]; then
+  (. "\$X/regions.sh"; drop_built_shields "\$S")
   rm -f "\$S"/*.pmtiles "\$S"/*.part "\$S"/*.journal "\$S"/*.from "\$S/region.json"; echo $(tiles_request) > "\$S/.request"
 fi
 fresh() { [ -s "\$1" ] && [ -n "\$(find "\$1" -mtime -"\$2" 2>/dev/null)" ]; }
@@ -622,7 +629,7 @@ if [[ -n "$places_sums" ]]; then
   exec 5>>"\$D/.region-fetch.lock"
   flock -sn 5 || { echo 'a fetch is still running' >&2; exit 1; }
   (cd "\$D" && echo '$places_sums' | sha256sum -c --status -) ||
-    { echo 'search input (places or church names) differs from the build. Repeat the places and search phases.' >&2; exit 1; }
+    { echo 'search input (places, facilities or church names) differs from the build. Repeat the places and search phases.' >&2; exit 1; }
 fi
 G=\$((1024 ** 3))
 # the image the geocoder serves with (the running container's, else infra/.env's as
@@ -651,6 +658,10 @@ fi
 # an older one ignores the option without an error
 if [ -s "\$D/worship/names/names.jsonl" ] && [[ \$usage != *--names* ]]; then
   echo "WARNING: the served geocoder (\$image) can't add the church names (no geocoder build --names): deploy a newer version first to find them" >&2
+fi
+if [[ \$usage != *--facilities* && -s "\$D/facilities/places.jsonl" && $(q1 " ${SEARCH_BUILD_ENV:-}") != *" GEOCODER_FACILITIES="* ]]; then
+  echo "the served geocoder (\$image) lacks geocoder build --facilities. Deploy a newer version first." >&2
+  exit 1
 fi
 # disk: temporary files, the new index, an OSM-only one to compare the registers with when the
 # live one can't be read, the dumps and the registers. An index of format 3 (2026-12) is built
@@ -712,7 +723,8 @@ if [ "\$osm_only" = 1 ]; then
   addresses=(GEOCODER_ADDRESSES=)
 else
   # Node and unzip in a container (the box has neither); a register that fails keeps its
-  # previous conversion. Without one the job fails before the import (as update-region.sh):
+  # previous conversion. Without one (and without Overture's copy, which German states have) the
+  # job fails before the import (as update-region.sh):
   # the index would be staged without that register's house numbers and the swap would
   # quietly replace a live index that has them (ADDRESSES_ALLOW_MISSING=1 goes on without it)
   docker run --rm --cpu-shares 128 --memory 3g -e NODE_OPTIONS=--max-old-space-size=2560 \\
@@ -847,7 +859,9 @@ start_search() {
 build() {
   [[ -n ${BUILD_STEPS// /} ]] || { log "build: nothing to build for these STEPS"; return 0; }
   log "build on $BUILD (STEPS:${BUILD_STEPS% }; logs in $BUILD_DIR/data/logs/)"
-  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 UPDATE_SERIAL=$serial STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
+  # (COARSE_AROUND: the whole map. What this host makes goes live without swap-staged.sh's look at
+  # whether the web app there can show one with tiles left out)
+  job build build "$BUILD_DIR" "cd $(q "$BUILD_DIR") && env SWAP=0 COARSE_AROUND= UPDATE_SERIAL=$serial STEPS=$(q "${BUILD_STEPS# }") TRANSIT_IMPORT_MEM=$(q "${TRANSIT_IMPORT_MEM:-20g}") ${BUILD_ENV:-} scripts/data/update-region.sh"
 }
 
 # What fetch copies, as "kind source target" (below data/ on each host):
@@ -866,6 +880,7 @@ transfers() {
   if built overture && [[ -z $places_sums ]]; then echo "files overture/search overture/search"; fi
   # the church names, for the same import (build-worship-names.sh)
   if built worship && [[ -z $places_sums ]]; then echo "files worship/names worship/names"; fi
+  if built facilities && [[ -z $places_sums ]]; then echo "file facilities/places.jsonl facilities/places.jsonl"; fi
   if has transit; then
     echo "files transit/feeds transit/feeds"
     echo "dir $TRANSIT_BUILD_DATA $TRANSIT_DATA.next"
@@ -877,7 +892,7 @@ transfers() {
 # checks, transfer locks and remote credentials. The last fetch skips it.
 places() {
   if ! ((${#PLACES[@]})) || ! serve_search; then
-    echo "places requires STEPS with overture or worship and search, and SEARCH_ON=serve" >&2
+    echo "places requires STEPS with overture, worship or facilities and search, and SEARCH_ON=serve" >&2
     return 1
   fi
   if [[ $DRY_RUN == 1 ]]; then places_sums=from-build

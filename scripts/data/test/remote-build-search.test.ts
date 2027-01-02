@@ -22,9 +22,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, NORMAL_PRIORITY, remoteBuildScript } from "./build-stubs.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
+const remoteScript = remoteBuildScript("search");
 
 function inputNames(list: string, suffix: string) {
   return execFileSync(
@@ -62,8 +63,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "owm-remote-search-"));
   const bin = join(root, "bin");
   mkdirSync(bin);
-  // Keep the stub imports from starving next to other worktrees' builds.
-  stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
+  stub(join(bin, "nice"), NORMAL_PRIORITY);
   stub(join(bin, "node"), NODE_BUNDLES_ONCE);
   mkdirSync(join(root, "build/data"), { recursive: true });
   mkdirSync(join(serveData(), "geocoder/index"), { recursive: true });
@@ -100,7 +100,7 @@ esac
 [[ $1 == run ]] || exit 0
 case "$*" in
   # like the real one: the usage text, exit code 2
-  *--help*) echo "usage:"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
+  *--help*) [[ -z $STUB_NO_FACILITIES ]] && echo "usage: --facilities"; [[ -z $STUB_NO_CONFLATE ]] && echo "  geocoder conflate --index DIR"; exit 2 ;;
   *download-addresses.sh*)
     # STUB_ADDRESSES=missing: a register failed and has no previous conversion (exit 1
     # unless ADDRESSES_ALLOW_MISSING=1 came through)
@@ -110,7 +110,7 @@ case "$*" in
     fi ;;
   *"geocoder build"*)
     if [[ $STUB_PLACES == 1 ]]; then
-      echo "search saw $(cat "$(mount /overture.jsonl)" "$(mount /names.jsonl)" | xargs)" >>"${log}"
+      echo "search saw $(cat "$(mount /overture.jsonl)" "$(mount /names.jsonl)" "$(mount /facilities.jsonl)" | xargs)" >>"${log}"
     fi
     [[ $STUB_BUILD == fail ]] && { echo "build failed" >&2; exit 1; }
     g=$(mount /data); out=$(echo "$*" | sed -n 's/.*--out \\/data\\/\\([a-z]*\\).*/\\1/p')
@@ -150,15 +150,20 @@ exit 0
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+// Building places, uploading them, importing search and swapping in one command
+// can take over a minute on a busy host. Let the command time out before Vitest.
+const fullUpdateTimeout = 90_000;
+
 function remoteBuild(
   env: Record<string, string> = {},
   phases: string[] = ["search", "swap"],
   onLine?: (line: string) => void,
+  timeout = 60_000,
 ): Promise<{ code: number; out: string }> {
-  return new Promise((done) => {
+  return new Promise((done, reject) => {
     const child = execFile(
       "bash",
-      [join(SCRIPTS, "remote-build.sh"), "local", "serve-box", ...phases],
+      [remoteScript(), "local", "serve-box", ...phases],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
@@ -172,16 +177,22 @@ function remoteBuild(
           SWAP_ENV: "HEALTH_TIMEOUT=0 SEARCH_URL=http://geocoder.invalid",
           ...env,
         },
-        timeout: 60_000,
+        timeout,
       },
-      (err, stdout, stderr) =>
-        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+      (err, stdout, stderr) => {
+        const out = stdout + stderr;
+        // A killed rollback must not count as the expected exit code 1.
+        if (err?.killed)
+          return reject(new Error(`remote-build.sh was killed\n${out}`, { cause: err }));
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out });
+      },
     );
     if (onLine && child.stdout) createInterface({ input: child.stdout }).on("line", onLine);
   });
 }
 
 describe("remote-build.sh, SEARCH_ON=serve", () => {
+  // The retry starts after the failed upload. Each fetch has its own 60 s timeout.
   it("blocks competing uploads and local imports until a failed upload releases the stage", async () => {
     const incoming = join(root, "build/data/geocoder/index");
     const partial = join(serveData(), "geocoder/index.next.partial");
@@ -192,16 +203,23 @@ describe("remote-build.sh, SEARCH_ON=serve", () => {
       join(root, "bin/rsync"),
       `set -e
 cp "${incoming}/meta.json" "${partial}/"
+echo "partial index copied"
 flock "${gate}" true
 exit "$STUB_UPLOAD"`,
     );
     const lock = openSync(gate, "w");
-    const fetch = (code: number) =>
-      remoteBuild({ SEARCH_ON: "build", STUB_UPLOAD: String(code) }, ["fetch"]);
+    const fetch = (code: number, onLine?: (line: string) => void) =>
+      remoteBuild({ SEARCH_ON: "build", STUB_UPLOAD: String(code) }, ["fetch"], onLine);
     execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
-    const upload = fetch(23);
+    // Let rsync tell us when it holds the stage, even if starting the fetch is slow.
+    const copied = Promise.withResolvers<void>();
+    const upload = fetch(23, (line) => {
+      if (line === "partial index copied") copied.resolve();
+    });
     try {
-      await expect.poll(() => build("index.next.partial"), { timeout: 15_000 }).toBe("remote");
+      const earlyExit = await Promise.race([copied.promise, upload]);
+      expect(earlyExit, earlyExit?.out).toBeUndefined();
+      expect(build("index.next.partial")).toBe("remote");
       const second = join(root, "other");
       mkdirSync(join(second, "data/valhalla-next"), { recursive: true });
       const other = await remoteBuild({ STEPS: "routing", BUILD_DIR: second }, ["fetch"]);
@@ -212,14 +230,16 @@ exit "$STUB_UPLOAD"`,
       expect(competing.out).toContain("a search index is already being staged");
     } finally {
       closeSync(lock);
-      expect((await upload).code).toBe(23);
+      await upload;
     }
+    const failed = await upload;
+    expect(failed.code, failed.out).toBe(23);
     expect(build("index.next")).toBeUndefined();
     expect(build("index")).toBe("old");
     const retry = await fetch(0);
     expect(retry.code, retry.out).toBe(0);
     expect(build("index.next")).toBe("remote");
-  });
+  }, 120_000);
 
   it("does not reserve space occupied by other services' stages for a routing upload", async () => {
     // The destination has 1 GiB free. A previous search import and a sparse
@@ -257,6 +277,7 @@ exit "$STUB_UPLOAD"`,
     expect(kept.out).not.toContain("not enough disk");
   });
 
+  // One import and six swap attempts share this test's timeout.
   it("checks a resumed graph against the requested region before swapping search", async () => {
     expect((await remoteBuild({}, ["search"])).code).toBe(0);
     const next = join(serveData(), "valhalla-next");
@@ -286,10 +307,19 @@ exit "$STUB_UPLOAD"`,
     expect(incomplete.code).not.toBe(0);
     expect(incomplete.out).toContain("no traffic.tar");
     writeFileSync(join(next, "traffic.tar"), "traffic");
+    // built before a border was closed
+    const regions = join(serveData(), "../scripts/data/regions.sh");
+    mkdirSync(join(regions, ".."), { recursive: true });
+    writeFileSync(regions, 'CLOSED_STAMP="cy-tr"\n');
+    const opened = await remoteBuild(env, ["swap"]);
+    expect(opened.code).not.toBe(0);
+    expect(opened.out).toContain('was built with "" closed');
+    expect(build("index")).toBe("old");
+    writeFileSync(join(next, "region.closed-ferries"), "cy-tr\n");
     const result = await remoteBuild(env, ["swap"]);
     expect(result.code, result.out).toBe(0);
     expect(build("index")).toBe("new");
-  });
+  }, 120_000);
 
   it("keeps the previous data when a resumed job cannot upload the new scripts", async () => {
     stub(join(root, "bin/tar"), "exit 42");
@@ -333,14 +363,19 @@ cp "$source" "\${dest#*:}"`,
   function placesFixture() {
     const scripts = join(root, "build/scripts/data");
     mkdirSync(scripts, { recursive: true });
-    for (const file of ["overture/search/places.jsonl", "worship/names/names.jsonl"]) {
+    for (const file of [
+      "overture/search/places.jsonl",
+      "worship/names/names.jsonl",
+      "facilities/places.jsonl",
+    ]) {
       mkdirSync(join(serveData(), file, ".."), { recursive: true });
       writeFileSync(join(serveData(), file), "old\n");
     }
     stub(
       join(scripts, "update-region.sh"),
       `set -eu
-mkdir -p data/overture/search data/worship/names
+mkdir -p data/overture/search data/worship/names data/facilities
+echo facilities >data/facilities/places.jsonl
 echo new >data/overture/search/places.jsonl
 echo names >data/worship/names/names.jsonl
 echo "built $STEPS" >>"${root}/calls.log"`,
@@ -354,20 +389,20 @@ file=\${source#${root}/build/data/}
 echo "uploaded $file" >>"${root}/calls.log"
 if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$source" "\${dest#*:}"; fi`,
     );
-    return { STEPS: "overture worship search", UPDATE_SERIAL: "1", STUB_PLACES: "1" };
+    return { STEPS: "overture worship facilities search", UPDATE_SERIAL: "1", STUB_PLACES: "1" };
   }
 
-  it("uses the same extra places and church names in search as on the map in the first serial update", async () => {
+  it("uses the fresh places, names and facilities for search in the first serial update", async () => {
     const env = placesFixture();
-    const result = await remoteBuild(env, []);
+    const result = await remoteBuild(env, [], undefined, fullUpdateTimeout);
     expect(result.code, result.out).toBe(0);
-    expect(calls()).toContain("search saw new names");
+    expect(calls()).toContain("search saw new names facilities");
     expect(build("index")).toBe("new");
     const again = await remoteBuild(env, ["places", "swap"]);
     expect(again.code, again.out).toBe(0);
-    expect(calls().match(/uploaded/g)).toHaveLength(2);
+    expect(calls().match(/uploaded/g)).toHaveLength(3);
     expect(calls().match(/search saw new/g)).toHaveLength(1);
-  });
+  }, 120_000);
 
   it.each(["replaced", "unhealthy", "wrong tiles"])(
     "keeps the previous map and index when an expansion cannot swap (%s)",
@@ -387,14 +422,23 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
         execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", lock] });
         const env = {
           ...placesFixture(),
-          STEPS: "overture worship search tiles",
+          STEPS: "overture worship facilities search tiles",
           STUB_HEALTH: problem === "unhealthy" ? "fail" : "ok",
         };
-        job = remoteBuild(env, ["build", "places", "search", "swap"]);
+        // Build and import can take most of the job's timeout. Wait for the swap itself
+        // to report the held lock, or show the job's output if it exits before then.
+        const waiting = Promise.withResolvers<void>();
+        job = remoteBuild(
+          env,
+          ["build", "places", "search", "swap"],
+          (line) => {
+            if (line.includes("waiting for the running offline build")) waiting.resolve();
+          },
+          fullUpdateTimeout,
+        );
+        const earlyExit = await Promise.race([waiting.promise, job]);
+        expect(earlyExit, earlyExit?.out).toBeUndefined();
         const jobs = join(serveData(), "jobs");
-        await expect
-          .poll(() => read(join(jobs, "swap.log")), { timeout: 30_000 })
-          .toContain("waiting for the running offline build");
         expect(build("index")).toBe("old");
         expect(build("index.next")).toBe("new");
         const request = /STAGED_TILES_REQUEST=([\w-]+)/.exec(read(join(jobs, "swap.sh")))?.[1];
@@ -417,9 +461,10 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
       expect(read(join(tiles, base))).toBe("old map");
       expect(read(join(staged, base))).toBe("new map");
     },
+    120_000,
   );
 
-  it.each(["overture/search/places.jsonl", "worship/names/names.jsonl"])(
+  it.each(["overture/search/places.jsonl", "worship/names/names.jsonl", "facilities/places.jsonl"])(
     "stops a serial update before import if an upload left last month's %s in place",
     async (file) => {
       const result = await remoteBuild({ ...placesFixture(), STUB_STALE: file }, []);
@@ -433,7 +478,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
   it("only sends places before the import and leaves heavy transfers until after search", async () => {
     const result = await remoteBuild(
       {
-        STEPS: "download tiles terrain overture worship search routing overlays",
+        STEPS: "download tiles terrain overture worship facilities search routing overlays",
         UPDATE_SERIAL: "1",
         DRY_RUN: "1",
       },
@@ -534,6 +579,15 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     expect(build("index.next")).toBe("new");
   });
 
+  it("rejects a geocoder without facilities before downloading dumps or registers", async () => {
+    placesFixture();
+    const r = await remoteBuild({ STUB_NO_FACILITIES: "1" }, ["search"]);
+    expect(r.out).toContain("lacks geocoder build --facilities");
+    expect(r.code).not.toBe(0);
+    expect(calls()).not.toContain("download-addresses.sh");
+    expect(calls()).not.toContain("curl ");
+  });
+
   it("refuses to build when the served geocoder can't add the registers", async () => {
     const r = await remoteBuild({ STUB_NO_CONFLATE: "1" }, ["search"]);
     expect(r.code).not.toBe(0);
@@ -631,6 +685,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     expect(build("index")).toBe("old");
   });
 
+  // The failed import and its retry each have a minute to finish.
   it("reuses private dumps after a failure and releases only those inputs on success", async () => {
     const dir = join(serveData(), "photon");
     const stage = join(dir, ".import");
@@ -657,7 +712,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     expect(readFileSync(join(dir, cached), "utf8")).toBe("cached");
     expect(existsSync(join(stage, `${cached}.part`))).toBe(false);
     expect(existsSync(join(stage, "unused.jsonl.zst"))).toBe(true);
-  });
+  }, 120_000);
 
   it("never releases existing cached dumps through a link", async () => {
     const dir = join(serveData(), "photon");
@@ -699,7 +754,8 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
   });
 
   it("a swap run again doesn't import again when the last import is live", async () => {
-    expect((await remoteBuild({})).code).toBe(0);
+    const first = await remoteBuild({});
+    expect(first.code, first.out).toBe(0);
     writeFileSync(join(root, "calls.log"), "");
     const r = await remoteBuild({}, ["swap"]);
     expect(r.code, r.out).toBe(0);
@@ -719,6 +775,8 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     expect(build("index")).toBe("new");
   });
 
+  // Five calls to remote-build.sh can take over a minute together on a busy host.
+  // Each command still has its own 60 s timeout.
   it("does not mistake an upload into the same directory for the earlier serve import", async () => {
     const staged = await remoteBuild({}, ["search"]);
     expect(staged.code, staged.out).toBe(0);
@@ -745,7 +803,7 @@ if [[ $file == \${STUB_STALE:-} ]]; then echo stale >"\${dest#*:}"; else cp "$so
     const uploaded = await remoteBuild({ SEARCH_ON: "build" }, ["fetch", "swap"]);
     expect(uploaded.code, uploaded.out).toBe(0);
     expect(build("index")).toBe("other");
-  });
+  }, 120_000);
 
   it("changes nothing in a dry run", async () => {
     const r = await remoteBuild({ DRY_RUN: "1" });

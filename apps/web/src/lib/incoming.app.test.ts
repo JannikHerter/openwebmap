@@ -34,6 +34,28 @@ test("shared words are searched for", async () => {
   expect(asked("/api/search/api")[0]?.searchParams.get("q")).toBe("Kölner Dom");
 });
 
+test("a link with two slashes before the query opens like one with a single slash", async () => {
+  // "https://openwebmap.org/" joined with "/?dir=…": a path "//" alone would name another host
+  const site = `${location.origin}//`;
+  const { $ } = await openApp(`${site}?dir=5.1036,52.0935;5.1135,52.0915&mode=pedestrian`, {
+    routes: straightRoutes(),
+  });
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  expect(params().get("mode")).toBe("pedestrian");
+
+  // what the app takes out of the address when it starts
+  for (const [link, taken] of [
+    ["?share_text=Dom", "share_text"],
+    ["?live=AbCdEfGhIjKlMnOp#k=key", "k=key"],
+    ["#list=x", "list="],
+    ["#import=x", "import="],
+  ] as const) {
+    await openApp(site + link);
+    expect(box(SEARCH)).toBeTruthy();
+    expect(location.href).not.toContain(taken);
+  }
+});
+
 const DIRECTIONS = "https://www.google.com/maps/dir/?api=1";
 /** Two matches for every name: the second is the one a test picks. */
 const twoMatches = (_: Request, url: URL) => ({

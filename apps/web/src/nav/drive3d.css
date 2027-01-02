@@ -44,7 +44,11 @@
 .junction-sign {
   z-index: 1;
   pointer-events: none;
-  max-inline-size: min(230px, 68vw);
+}
+
+.junction-face {
+  max-inline-size: min(266px, 72vw);
+  translate: clamp(calc(50% + 8px - var(--sign-x)), 0px, calc(var(--sign-space) - 50% - 8px));
   color: white;
   background: #102949;
   border: 2px solid white;
@@ -58,7 +62,7 @@
   inset-inline: 0;
   margin-inline: auto;
   inline-size: 3px;
-  block-size: 48px;
+  block-size: 66px;
   background: linear-gradient(white 65%, transparent);
   box-shadow: 0 1px 3px #081c3899;
 }

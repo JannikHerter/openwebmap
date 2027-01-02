@@ -7,7 +7,7 @@
 #     --profile traffic --profile apps up -d
 #
 # Same rules as compose.16gb.yml (hard limits, no swap; a limit covers the process and the
-# page cache it brought in). Together 7.4 GiB: an "8 GB" VPS shows ~7.6–7.8 GiB, so this
+# page cache it brought in). Together 7.5 GiB: an "8 GB" VPS shows ~7.6–7.8 GiB, so this
 # leaves only ~0.3 GiB for the OS, Docker and sshd. Measured with these limits on a bigger
 # host, not on a real 8 GB box.
 # Every limit can be changed in the environment.
@@ -54,9 +54,16 @@ services:
       PLACES_RADAR_FOREIGN: "${PLACES_RADAR_FOREIGN:-0}"
       # the rest of Europe's rain (EUMETNET OPERA): off for the same reason
       PLACES_RADAR_OPERA: "${PLACES_RADAR_OPERA:-0}"
+      # wind and temperature on the map: up to ~70 MB while someone looks at them, off as well
+      # (docs/data-sources/weather.md#wind-and-temperature-on-the-map)
+      PLACES_WEATHER_MAP: "${PLACES_WEATHER_MAP:-0}"
       NODE_OPTIONS: "--max-old-space-size=${PLACES_HEAP_MB:-384} --max-semi-space-size=16"
   # Caddy ~22 MB, its page cache and its sockets: 0.5-4 MB per offline region download in
   # progress (docs/hosting.md#a-16-gb-box)
   gateway:
     mem_limit: "${GATEWAY_MEMORY:-64m}"
     memswap_limit: "${GATEWAY_MEMORY:-64m}"
+  # what each client may ask of the gateway: 3 MB, 11 MB with 100,000 of them at once
+  limits:
+    mem_limit: "${LIMITS_MEMORY:-32m}"
+    memswap_limit: "${LIMITS_MEMORY:-32m}"

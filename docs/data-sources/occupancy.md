@@ -41,6 +41,10 @@ or a chart, by OSM object:
   reports counts about 20% above ticket figures. Outdoor pools are left out: their sensors count
   through the winter, when they are closed.
 
+The [28 December recheck](../research/2026-12-licences-other.md#venue-occupancy-and-footfall)
+covers the remaining pool, library and pedestrian counters, including the distinction
+between a licence for page text and permission to retain and republish measurements.
+
 ## Adding a publisher
 
 1. Check the licence allows showing and storing the counts, and that they are measured, not modelled.

@@ -46,8 +46,8 @@
       <h2 id="device">Auf deinem Gerät</h2>
       <p>Angepinnte Routen bleiben in diesem Browser. Du kannst sie auf der Startseite von OpenWebMap entfernen. Wenn du eine Route ab deinem aktuellen Standort erneut öffnest, fragt die App deine Position neu ab.</p>
       <p>
-        Gespeicherte Orte, letzte Suchen und Ziele, deine Einstellungen und die Karten, die du
-        für unterwegs speicherst, liegen nur auf deinem Gerät (im Browser im lokalen Speicher und
+        Gespeicherte Orte, letzte Suchen und Ziele, dein geparktes Auto (Stelle, Notiz und Ende
+        der Parkzeit), deine Einstellungen und die Karten, die du für unterwegs speicherst, liegen nur auf deinem Gerät (im Browser im lokalen Speicher und
         im Cache des Service Workers). Sie werden nicht an uns gesendet. Das ist für die
         Funktionen nötig, die du aufrufst (§ 25 Abs. 2 Nr. 2 TDDDG). Du löschst sie in den
         Einstellungen der App oder mit den Website-Daten deines Browsers.
@@ -131,8 +131,11 @@
         Verzeichnis für Bewertungen. Sie sind dort öffentlich und stehen unter CC BY 4.0: die
         Sterne, dein Text, der Ort und, wenn du einen angibst, dein Spitzname. Jede Bewertung ist
         mit einem Schlüssel signiert, den die App auf deinem Gerät erzeugt. Daran lässt sich
-        erkennen, dass mehrere Bewertungen vom selben Gerät stammen. Eine veröffentlichte
-        Bewertung können wir nicht löschen.
+        erkennen, dass mehrere Bewertungen vom selben Gerät stammen. Mit diesem Schlüssel kannst
+        du deine Bewertungen in der App ändern und löschen; auch das gibt unser Server an Mangrove
+        weiter. Der Schlüssel bleibt auf deinem Gerät, außer du speicherst eine Kopie davon. Ohne
+        ihn können weder du noch wir eine Bewertung ändern, und Kopien, die andere davon gemacht
+        haben, können bestehen bleiben.
       </p>
 
       <h2 id="live">Standort live teilen</h2>

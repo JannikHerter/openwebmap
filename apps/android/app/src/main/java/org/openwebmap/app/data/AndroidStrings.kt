@@ -64,14 +64,21 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     override val locale: String
         get() = LANGUAGES.getValue(language)
 
+    /** What each point of a round trip is called (TripToolsUi.kt). */
+    val roundTripPoint: String get() = context.getString(R.string.roundTripPoint)
     override val myLocation: String get() = context.getString(R.string.myLocation)
     override val plusCode: String get() = context.getString(R.string.plusCode)
     override val minAbbr: String get() = context.getString(R.string.minAbbr)
     override val hourAbbr: String get() = context.getString(R.string.hourAbbr)
     override val rerouting: String get() = context.getString(R.string.rerouting)
     override val routeFromHere: String get() = context.getString(R.string.routeFromHere)
+    override val toRoute: String get() = context.getString(R.string.toRoute)
+    override val routeEnd: String get() = context.getString(R.string.routeEnd)
+    override fun routeEndsShort(distance: String) = context.getString(R.string.routeEndsShort, distance)
     override val arrived: String get() = context.getString(R.string.arrived)
     override val closedAheadSpoken: String get() = context.getString(R.string.closedAheadSpoken)
+    override val closureAheadSpoken: String get() = context.getString(R.string.closureAheadSpoken)
+    override val backToOldRoute: String get() = context.getString(R.string.backToOldRoute)
     override val routeTimeRestricted: String get() = context.getString(R.string.routeTimeRestricted)
     override val routePassesClosure: String get() = context.getString(R.string.routePassesClosure)
     override val measureRamp: String get() = context.getString(R.string.measureRamp)
@@ -95,10 +102,18 @@ class AndroidStrings(private val context: Context, private val settings: Setting
         return context.getString(label, distance.number(Locale.forLanguageTag(locale)))
     }
 
+    /** "20 min", on the map. */
+    fun minutesShort(minutes: Int): String = context.getString(R.string.minutesShort, minutes.toString())
+
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
 
     override fun trafficAhead(what: String, distance: String): String =
         context.getString(R.string.trafficAhead, distance, what)
+
+    override fun roadClosedAhead(distance: String): String = context.getString(R.string.roadClosedAhead, distance)
+
+    override fun roadClosedAheadOn(road: String, distance: String): String =
+        context.getString(R.string.roadClosedAheadOn, distance, road)
 
     override fun fasterRouteSpoken(minutes: Int): String = context.getString(R.string.fasterRouteSpoken, minutes.toString())
 

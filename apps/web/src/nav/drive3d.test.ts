@@ -11,7 +11,7 @@ it("only starts the turn in a lane when its count and junction match the road", 
   const cum = cumulative(shape);
   const toM = cum[1] as number;
   const street = { fromM: 0, toM, roadClass: "primary", lanes: 2, signal: true };
-  const details = { streets: [street], speedLimits: [], lanes: new Map() };
+  const details = { streets: [street], tunnels: [], speedLimits: [], lanes: new Map() };
   const straight = { indications: ["straight"], valid: false };
   const lanes = [straight, { indications: ["right"], valid: true }];
   const at = streetScene(shape, cum, details, 50, toM, lanes);
@@ -23,6 +23,10 @@ it("only starts the turn in a lane when its count and junction match the road", 
   expect(busy.signs).toEqual(at.signs);
   expect(streetScene(shape, cum, details, 50, toM - 15, lanes).laneOffset).toBeUndefined();
   expect(streetScene(shape, cum, details, 50, toM, lanes.slice(1)).laneOffset).toBeUndefined();
+  // Driving north, signs stand to the east, and to the west where people drive on the left.
+  const british = streetScene(shape, cum, details, 50, toM, lanes, false, true);
+  expect(at.signs[0]?.point[0]).toBeGreaterThan(7);
+  expect(british.signs[0]?.point[0]).toBeLessThan(7);
 });
 
 it("keeps the camera on the approach even when the look-ahead would cross the turn", () => {
@@ -54,7 +58,11 @@ it("draws through a long left-turn lane and stops before the next junction", () 
   const snap = snapToLine(shape, [7, 51.0014]);
   if (!snap) throw new Error("missing turn lane");
   expect(snap.alongM).toBeLessThan(extent.tip);
-  expect(driveCamera(shape, cum, snap, 600, 10, 0, snap.alongM - extent.tip).pitch).toBe(68);
+  const approach = driveCamera(shape, cum, snap, 30, 10, 0);
+  const through = driveCamera(shape, cum, snap, 600, 10, 0, snap.alongM - extent.tip);
+  expect(through.pitch).toBe(approach.pitch);
+  expect(through.zoom).toBe(approach.zoom);
+  expect(through.zoom).toBeGreaterThan(driveCamera(shape, cum, snap, 600, 10, 0).zoom);
   // The closed ring repeats the first point after the two sides and the tip.
   const tip = arrow[arrow.length / 2 - 1];
   expect(tip?.[0]).toBeLessThan(6.9999);

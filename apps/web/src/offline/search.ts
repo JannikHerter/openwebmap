@@ -1,10 +1,12 @@
 import { VectorTile } from "@mapbox/vector-tile";
+import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import { PbfReader } from "pbf";
 import { PMTiles } from "pmtiles";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
 import {
   BASEMAP_URL,
+  type Bbox,
   cacheName,
   countTiles,
   type OfflineArea,
@@ -12,6 +14,8 @@ import {
   readAreas,
   tileRange,
 } from "./offline.ts";
+
+const MAX_SEARCH_TILES = 128;
 
 interface Label {
   name: string;
@@ -46,18 +50,28 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
       return { data: await hit.arrayBuffer() };
     },
   });
-  // Wide views can contain thousands of tiles. Read one level, up to the detail used
-  // by Android's route areas. A map saved far out may only have town labels.
-  let z = Math.min(14, area.maxZoom, (await map.getHeader()).maxZoom);
-  while (z > area.minZoom && countTiles(area.bbox, z, z) > 128) z--;
-  const { minX, minY, maxX, maxY } = tileRange(area.bbox, z);
-  const [west, south, east, north] = area.bbox;
+  const maxZoom = Math.min(area.maxZoom, (await map.getHeader()).maxZoom);
+  let z = Math.min(14, maxZoom);
+  while (z > area.minZoom && countTiles(area.bbox, z, z) > MAX_SEARCH_TILES) z--;
+  const labels = await labelsAt(map, area.bbox, z);
+  // Zoom 15 adds shops and landmarks, but some names only occur at 14. Read both
+  // when they fit, keeping the coarser names even if a detail range is missing.
+  if (z === 14 && maxZoom >= 15 && countTiles(area.bbox, 14, 15) <= MAX_SEARCH_TILES) {
+    return labels.concat(await labelsAt(map, area.bbox, 15).catch(() => []));
+  }
+  return labels;
+}
+
+async function labelsAt(map: PMTiles, bbox: Bbox, z: number): Promise<Label[]> {
+  const { minX, minY, maxX, maxY } = tileRange(bbox, z);
+  const [west, south, east, north] = bbox;
   const labels: Label[] = [];
   for (let x = minX; x <= maxX; x++) {
     for (let y = minY; y <= maxY; y++) {
       const tile = await map.getZxy(z, x, y);
-      if (!tile) continue;
-      const { layers } = new VectorTile(new PbfReader(new Uint8Array(tile.data)));
+      const bytes = tile && new Uint8Array(tile.data);
+      if (!bytes || isCoarserTile(bytes)) continue;
+      const { layers } = new VectorTile(new PbfReader(bytes));
       for (const layer of [layers.places, layers.pois]) {
         if (!layer) continue;
         for (let i = 0; i < layer.length; i++) {
@@ -68,7 +82,20 @@ async function labelsOf(area: OfflineArea): Promise<Label[]> {
           if (point.type !== "Point") continue;
           const [lon, lat] = point.coordinates as LngLat;
           if (lon < west || lon > east || lat < south || lat > north) continue;
-          labels.push({ name, words: words(name), kind: String(kind), lngLat: [lon, lat] });
+          const label: Label = { name, words: words(name), kind: String(kind), lngLat: [lon, lat] };
+          labels.push(label);
+          if (kind === "locality") {
+            // Match one translation at a time, keeping the local name for display and deduplication.
+            const seen = new Set([label.words.join(" ")]);
+            for (const [key, value] of Object.entries(feature.properties)) {
+              if (!key.startsWith("name:") || typeof value !== "string") continue;
+              const alias = words(value);
+              const phrase = alias.join(" ");
+              if (!phrase || seen.has(phrase)) continue;
+              seen.add(phrase);
+              labels.push({ ...label, words: alias });
+            }
+          }
         }
       }
     }

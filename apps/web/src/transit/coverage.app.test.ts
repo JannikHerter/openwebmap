@@ -6,24 +6,42 @@ import connections from "./fixtures/plan-koeln-duesseldorf.json" with { type: "j
 
 const PLAN = "/api/transit/v6/plan";
 
-test("public transport in Belgium says why there is no connection, or not all of them", async () => {
-  const BRUSSELS_ANTWERP =
-    "/?dir=4.3517,50.8503;4.4025,51.2194&names=Brussels|Antwerp&mode=transit";
-  await openApp(BRUSSELS_ANTWERP, { routes: driveRoutes });
-  expect(await screen.findByText(/Belgium: public transport is not available yet/)).toBeTruthy();
-  // only cross-border trains from the neighbours' timetables
-  const { $ } = await openApp(BRUSSELS_ANTWERP, {
+test("a country without timetables says why there is no connection, or not all of them", async () => {
+  const ANKARA_ISTANBUL =
+    "/?dir=32.8597,39.9334;28.9784,41.0082&names=Ankara|Istanbul&mode=transit";
+  await openApp(ANKARA_ISTANBUL, { routes: driveRoutes });
+  expect(await screen.findByText(/Türkiye: public transport is not available yet/)).toBeTruthy();
+  // only cross-border lines from the neighbours' timetables
+  const { $ } = await openApp(ANKARA_ISTANBUL, {
     routes: { ...driveRoutes, [PLAN]: connections },
   });
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   expect(
-    await screen.findByText(/Belgium: local buses, trams and trains aren't included yet/),
+    await screen.findByText(/Türkiye: local buses, trams and trains aren't included yet/),
+  ).toBeTruthy();
+});
+
+test("a trip in Italy says that a train may exist though none is shown", async () => {
+  const MILAN_ROME = "/?dir=9.19,45.4642;12.4964,41.9028&names=Milano|Roma&mode=transit";
+  const { $ } = await openApp(MILAN_ROME, { routes: { ...driveRoutes, [PLAN]: connections } });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(
+    await screen.findByText(/Italy: most trains and some cities' metros are missing here/),
+  ).toBeTruthy();
+});
+
+test("a trip in Warsaw says that the metro is missing", async () => {
+  const WARSAW = "/?dir=21.0653,52.1318;21.0106,52.2305&names=Kabaty|Centrum&mode=transit";
+  const { $ } = await openApp(WARSAW, { routes: { ...driveRoutes, [PLAN]: connections } });
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(
+    await screen.findByText(/Poland: Many trains and Warsaw's metro are missing here/),
   ).toBeTruthy();
 });
 
 test("public transport in Czechia says that many timetables are missing", async () => {
   const PRAGUE_BRNO = "/?dir=14.4353,50.083;16.6128,49.1908&names=Praha|Brno&mode=transit";
-  const note = /Czechia: only the timetables of some regions and cities are included so far/;
+  const note = /Czechia: only some timetables are included so far/;
   await openApp(PRAGUE_BRNO, { routes: driveRoutes });
   expect(await screen.findByText("No route found.")).toBeTruthy();
   expect(await screen.findByText(note)).toBeTruthy();
@@ -75,20 +93,20 @@ test("step-free walks are asked for, kept in the link and explained", async () =
   expect(new URLSearchParams(location.search).get("wc")).toBe("1");
 });
 
-test("the Belgian warning follows a refreshed start and ignores a skipped stop", async () => {
+test("the warning about a country follows a refreshed start and ignores a skipped stop", async () => {
   let plan: Response | object = connections;
   const { $, asked, device } = await openApp(
-    "/?dir=;4.3415,50.895;9.524,47.1395&names=|Atomium|Vaduz&mode=transit",
-    { position: [4.3517, 50.8503], routes: { ...driveRoutes, [PLAN]: () => plan } },
+    "/?dir=;19.2582,42.4455;9.524,47.1395&names=|Millennium Bridge|Vaduz&mode=transit",
+    { position: [19.2636, 42.4411], routes: { ...driveRoutes, [PLAN]: () => plan } },
   );
   await click(box("Start"));
   await click(await option("Your location"));
   const warning = () =>
-    screen.queryByText(/Belgium: local buses, trams and trains aren't included yet/);
+    screen.queryByText(/Montenegro: local buses, trams and trains aren't included yet/);
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
   await waitFor(() => expect(warning()).not.toBeNull());
 
-  // from Schaan to Vaduz: the Atomium, which Transit skips, is the only Belgian point left
+  // from Schaan to Vaduz: the bridge, which Transit skips, is the only point in Montenegro left
   await device.move([9.5091, 47.1666]);
   await click(button("Refresh route"));
   await waitFor(() =>
@@ -101,4 +119,35 @@ test("the Belgian warning follows a refreshed start and ignores a skipped stop",
   plan = new Response("", { status: 404 });
   await click(button("Refresh route"));
   expect(await screen.findByText("No route found.")).toBeTruthy();
+});
+
+test("a server with too many plans to make says so", async () => {
+  let plan: Response | object = new Response("", { status: 503 });
+  const { $ } = await openApp("/?dir=6.9583,50.9413;6.7942,51.2199&names=A|B&mode=transit", {
+    routes: { ...driveRoutes, [PLAN]: () => plan },
+  });
+  expect(await screen.findByText(/Many trips are being planned right now/)).toBeTruthy();
+  plan = connections;
+  await click(button("Try again"));
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+});
+
+test("a trip among stops whose timetable has ended says so, with connections and without", async () => {
+  const MILAN = "/?dir=9.19,45.4642;9.2042,45.4841&names=Duomo|Centrale&mode=transit";
+  const note =
+    /Near your start or destination, we don't have all timetables from Friday, January 1 yet/;
+  const noTimetable = { from: "2027-01-01" };
+  let plan: object = { itineraries: [], direct: [], noTimetable };
+  const { $ } = await openApp(MILAN, { routes: { ...driveRoutes, [PLAN]: () => plan } });
+  expect(await screen.findByText(note)).toBeTruthy();
+  expect(screen.getByText("No route found.")).toBeTruthy();
+  plan = { ...connections, noTimetable };
+  await click(button("Refresh route"));
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(screen.getByText(note)).toBeTruthy();
+  // (the new file is there)
+  plan = connections;
+  await click(button("Refresh route"));
+  await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+  expect($(".itinerary-option")).not.toBeNull();
 });

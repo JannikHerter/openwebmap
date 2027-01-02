@@ -1,3 +1,6 @@
+/** Why there is no position: access refused, no signal, or none for a while. */
+export type GpsProblem = "denied" | "unavailable" | "waiting";
+
 /** No position for this long while driving: the signal is gone (a tunnel, indoors, …). */
 export const GPS_WAITING_MS = 15_000;
 /**

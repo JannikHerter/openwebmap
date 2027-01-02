@@ -2,6 +2,7 @@
 
 Status: accepted (2026-12-10). Changed on 2026-12-23: the routing files read the packed store only,
 the routing graph itself is no longer linked (points 2 and 3).
+Changed on 2027-01-01. Android support starts at 0.8.0, so only packed routing downloads remain.
 
 ## Context
 The Android app downloads a region as three files (docs/android.md#offline): its map
@@ -39,14 +40,15 @@ assemble the file when it is asked for.
    `.sources/<graph>.tar.packed` with an index. A region's `.routing.tar.gz` is its tiles'
    members one after the other and its tar's end: gzip members as before (`Unpack.kt` and
    resuming at a member's end are unchanged), unpacking into exactly its `.routing.tar`.
-   The `.routing.tar`, which only apps up to 0.3 ask for, is made of the same members: the places
-   service unpacks them while it sends them (recipe format 2, `"gzip": true` on the source).
+   The build records the unpacked size in its metadata. The server serves the gzip members
+   directly and the phone unpacks them. This retires the format 2 recipe for apps through 0.3.
 3. **The sources** are in `data/tiles/offline/.sources`, named after the archive's size and time:
    the maps as hard links, the routing graph only as its packed store (until 2026-12-23 also as a
    hard link, which kept the whole previous graph on the disk until the regions were built again,
    and can't be made to a graph that is packed itself, [ADR 0022](0022-packed-data-files.md)). The monthly update renames new archives into place (`swap-staged.sh`,
    `download.sh`); the links keep the old ones for the builds that are still listed, and the
-   next `build-offline.sh` lists new builds and removes the links nothing names any more. A
+   next `build-offline.sh` lists each region's new build when it is ready and removes the older one, and at the
+   end the links nothing names any more. A
    build's file never changes under its name: a recipe whose source has another size or time
    is answered 404 (an archive overwritten in place), never with other bytes.
 4. **Served by the places service** (`apps/places/src/offline-files.ts`, `/v1/offline/<file>`):
@@ -80,14 +82,14 @@ and the box's ext4 has none.
   made the gateway's receive buffer from places grow to 10–30 MB per slow phone (Linux's
   autotuning, up to `tcp_rmem`'s maximum): the gateway container caps it at 1 MB (compose
   `sysctls`, its own network namespace), 4.2 MB a download against 3.5 MB static.
-- The old apps (≤ 0.3, the plain tar) keep working at no disk cost: the tar is a recipe too, so it
-  needn't be dropped to save space. Since 2026-12-23 the places service unpacks it as it sends it.
+- Existing plain tar recipes still supply the unpacked size when restoring a lost catalogue.
+  They leave the disk with the next build of each region.
 - The update window: between the swap and the next `build-offline.sh` the previous map and
   packed graph stay on disk (9.4 + 2.9 GB, before 2026-12-23 also the graph, 6.9 GB), where the
   region copies (30 GB) were before.
 - Needs the map and `data/tiles/offline` on one file system (hard links); otherwise
-  `OFFLINE_FILES=1` writes the files as before: the map and the tar out of the same recipes,
-  the packed file from each region's tar (no store of the whole graph for it).
+  `OFFLINE_FILES=1` writes the files as before: the map from its recipe and the packed file
+  from a temporary tar per region (no store of the whole graph for it).
 - Going back to a version from before this change, once regions were built as recipes: its
   gateway serves files only, so every listed map and routing download answers 404 (the list
   still names them, and the build removed the older files). Before going back, build the

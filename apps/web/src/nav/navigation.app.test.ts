@@ -1,5 +1,7 @@
 // @vitest-environment page
+import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
+import { cumulative, type LngLat, pointAlong } from "../lib/geo.ts";
 import {
   type App,
   act,
@@ -12,16 +14,19 @@ import {
   openApp,
   option,
   screen,
+  tick,
   voice,
   waitFor,
 } from "../test/app.tsx";
 import {
+  bodyOf,
   DRIVE,
   DRIVE_FROM_HERE,
   driveRoutes,
   named,
   OTHER_WAY,
   recordDrive,
+  recorded,
   START,
 } from "../test/drive.ts";
 
@@ -76,6 +81,70 @@ test("alerts only speaks traffic near a turn and keeps directions on screen", as
   const before = speech.cancelled;
   await change(picker, "Muted");
   expect(speech.cancelled).toBeGreaterThan(before);
+});
+
+/** A closure on the drive's road just after its third turn, as the Autobahn feed names it. */
+function closure(id: string, more: { reversed?: boolean; [property: string]: unknown } = {}) {
+  const { reversed, ...properties } = more;
+  const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6);
+  const from = shape.findIndex(([lon]) => lon >= 9.404526);
+  const coordinates = shape.slice(from + 1, from + 12);
+  const road = reversed ? coordinates.toReversed() : coordinates;
+  return {
+    type: "Feature",
+    geometry: { type: "LineString", coordinates },
+    properties: {
+      id,
+      active: true,
+      blocking: true,
+      kind: "closure",
+      title: "A1 | Groß Süderbüren - Emsaue",
+      road: "A1",
+      description: [],
+      closedRoads: [encodePolyline(road, 6)],
+      ...properties,
+    },
+  };
+}
+
+test.each([
+  [
+    "a closed road with two records is called closed, once",
+    // before them in the answer: one that is over, and one of the other carriageway
+    [
+      closure("over", { road: "A2", endsAt: "2020-01-01T00:00:00Z" }),
+      closure("opposite", { road: "A3", reversed: true }),
+      closure("first"),
+      closure("second"),
+    ],
+    /^In \d+ meters the road is closed: A1\.$/,
+  ],
+  [
+    "a closed road without a number is called closed",
+    [closure("street", { road: undefined })],
+    /^In \d+ meters the road is closed\.$/,
+  ],
+  [
+    "a closed slip road is not called a closed road",
+    [closure("ramp", { rampOnly: true })],
+    /^Traffic report ahead in \d+ meters: A1 \| Groß Süderbüren - Emsaue\.$/,
+  ],
+])("%s", async (_, features, sentence) => {
+  const app = await openApp(DRIVE_FROM_HERE, {
+    stored: { voiceMode: "alerts" },
+    position: START,
+    routes: {
+      ...driveRoutes,
+      "/api/traffic/v1/events/along": { type: "FeatureCollection", features },
+    },
+  });
+  await startDriving(app);
+  const { $, device, speech } = app;
+  await waitFor(() => expect(speech.said).toEqual([expect.stringMatching(sentence)]));
+  // on towards the closure: nothing more is said of it
+  await device.move([9.40328, 48.234245], { accuracy: 3 });
+  await waitFor(() => expect($(".nav-main")?.textContent).toContain("Maueräcker"));
+  expect(speech.said).toHaveLength(1);
 });
 
 test("navigation takes over the route's lookups and doesn't repeat a turn when the comparison arrives", async () => {
@@ -293,4 +362,80 @@ test.each([
   await device.move([9.45, 48.24], { accuracy: 3_000 });
   expect(list()).toBeNull();
   expect(screen.queryByRole("button", { name: "Steps" })).toBeNull();
+});
+
+test("a road closing ahead is told and gone round when its line runs against the drive", async () => {
+  const shape = decodePolyline(recorded.trip.legs[0]?.shape ?? "", 6) as LngLat[];
+  const lengths = cumulative(shape);
+  const along = (m: number) => pointAlong(shape, lengths, m).point;
+  /** The route between two distances along it. */
+  const stretch = (from: number, to: number) => [
+    along(from),
+    ...shape.filter((_, i) => (lengths[i] ?? 0) > from && (lengths[i] ?? 0) < to),
+    along(to),
+  ];
+  // on a road that is followed for a while: no turn to be told in between
+  const long = recorded.trip.legs[0]?.maneuvers.find((m) => m.length > 4);
+  const at = (lengths[long?.begin_shape_index ?? 0] ?? 0) + 1_000;
+  const round = [...stretch(at, at + 1_000), [9.1, 48.4] as LngLat, shape.at(-1) as LngLat];
+  const road = stretch(at + 1_500, at + 1_900);
+  let closed = false;
+  const app = await openApp(DRIVE_FROM_HERE, {
+    now: "2026-06-10T10:00:00Z",
+    position: START,
+    routes: {
+      ...driveRoutes,
+      "/api/route/route": async (request) => {
+        if ((await bodyOf(request)).exclude_locations)
+          return Response.json({ error_code: 442 }, { status: 400 });
+        if (!closed) return { trip: recorded.trip };
+        const leg = { ...recorded.trip.legs[0], shape: encodePolyline(round, 6) };
+        return { trip: { ...recorded.trip, legs: [leg] } };
+      },
+      "/api/traffic/v1/events/along": () => ({
+        type: "FeatureCollection",
+        features: closed
+          ? [
+              {
+                type: "Feature",
+                geometry: { type: "LineString", coordinates: road.toReversed() },
+                properties: {
+                  id: "closed",
+                  active: true,
+                  blocking: true,
+                  closedRoads: [road, road.toReversed()].map((r) => encodePolyline(r, 6)),
+                  kind: "closure",
+                  title: "Closed road",
+                  description: [],
+                },
+              },
+            ]
+          : [],
+      }),
+    },
+  });
+  const { $, device, map, speech } = app;
+  await startDriving(app);
+  const driveOn = async (seconds: number) => {
+    for (let s = 0; s < seconds; s += 10) {
+      await device.move(along(at), { accuracy: 3 });
+      await tick(10_000);
+    }
+  };
+  await driveOn(60);
+  expect($(".nav-traffic-title")).toBeNull();
+  closed = true;
+  // the reports are looked up every two minutes …
+  await driveOn(70);
+  await waitFor(() => expect($(".nav-traffic-title")?.textContent).toBe("Closed road"));
+  expect(speech.said.at(-1)).toMatch(/^In 1\.5 kilomet\w+ the road is closed\.$/);
+  // … and another way every three
+  await driveOn(60);
+  await waitFor(() =>
+    expect(speech.said).toContain("The road ahead is closed. Taking another route."),
+  );
+  expect(map.data("owm-routes").map((f) => f.geometry.coordinates)).toEqual([
+    decodePolyline(encodePolyline(round, 6), 6),
+  ]);
+  expect($(".nav-traffic-title")).toBeNull();
 });

@@ -1,0 +1,29 @@
+{
+  "last_updated": 1798186984,
+  "ttl": 60,
+  "data": {
+    "bikes": [
+      {
+        "bike_id": "74-1",
+        "lat": 50.9496993616027,
+        "lon": 1.85696949511488,
+        "is_reserved": 0,
+        "is_disabled": 0
+      },
+      {
+        "bike_id": "74-2",
+        "lat": 50.9496993616027,
+        "lon": 1.85696949511488,
+        "is_reserved": 0,
+        "is_disabled": 0
+      },
+      {
+        "bike_id": "74-3",
+        "lat": 50.9496993616027,
+        "lon": 1.85696949511488,
+        "is_reserved": 0,
+        "is_disabled": 0
+      }
+    ]
+  }
+}

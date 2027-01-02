@@ -1,11 +1,10 @@
 /**
- * The places the basemap leaves out, as points for our own POI layer (overlays.pmtiles, layer
- * `pois`; the web app's `pois_extra`): named `healthcare=*` and `office=*` objects without a
+ * Places for our own POI layer (overlays.pmtiles, layer `pois`, the web app's `pois_extra`):
+ * named `healthcare=*` and `office=*` objects without a
  * key the Protomaps basemap draws a POI for. Physiotherapists, psychotherapists, lawyers,
  * insurance agents and the Jobcenter are tagged that way; in central Köln they were 30 % of
- * the health places and nearly all offices (docs/map-style.md#pois). And toilets and
- * playgrounds mapped as an area without a name: the basemap makes a POI of an area only when it
- * has one, and these two are worth finding without. And places of worship OSM has no name for
+ * the health places and nearly all offices (docs/map-style.md#pois). Also public playgrounds,
+ * unnamed toilet areas the basemap leaves out and places of worship OSM has no name for
  * and another source does (worship-names.ts); those no source knows stay off the map.
  *
  *   node extra-pois.ts [names.jsonl of build-worship-names.sh]
@@ -41,8 +40,6 @@ const BASEMAP_TAGS: Record<string, string[]> = {
   highway: ["bus_stop"],
   natural: ["beach", "peak"],
 };
-/** Areas that are a place without a name too, by tag (the basemap has their points). */
-const UNNAMED_AREAS: Record<string, string> = { amenity: "toilets", leisure: "playground" };
 /** The interface languages' names (web and Android) besides `name`. */
 const NAME_KEYS = [
   "name",
@@ -64,12 +61,23 @@ function kindOf(tags: Record<string, unknown>): string | undefined {
   return undefined;
 }
 
-/** The kind of an unnamed toilet or playground area that people may use, else undefined. */
-function unnamedAreaKind(tags: Record<string, unknown>): string | undefined {
-  if (tags["@type"] === "node" || tags.access === "private" || tags.access === "no")
-    return undefined;
-  const area = Object.entries(UNNAMED_AREAS).find(([key, value]) => tags[key] === value);
-  return area?.[1];
+/** The playground case of apps/geocoder/src/facilities.rs public(), tested on the same tags.
+ * The basemap's points lack access tags, so the style takes every playground from here. */
+function publicPlayground(tags: Record<string, unknown>): boolean {
+  const tag = (key: string) => text(tags[key])?.toLowerCase() ?? "";
+  const open = (key: string) =>
+    !Object.hasOwn(tags, key) || ["yes", "public", "permissive", "designated"].includes(tag(key));
+  return (
+    open("access") &&
+    open("foot") &&
+    !Object.hasOwn(tags, "access:conditional") &&
+    !Object.hasOwn(tags, "foot:conditional") &&
+    tag("construction") !== "playground" &&
+    !["disused", "abandoned", "locked", "construction"].some((key) => tag(key) === "yes") &&
+    !["broken", "closed", "out_of_order", "non-operational", "under_construction"].includes(
+      tag("operational_status"),
+    )
+  );
 }
 
 /**
@@ -119,12 +127,22 @@ const inBasemap = (tags: Record<string, unknown>): boolean =>
   BASEMAP_KEYS.some((k) => tags[k] !== undefined) ||
   Object.entries(BASEMAP_TAGS).some(([k, values]) => values.includes(String(tags[k])));
 
-/** An unnamed place of worship with the name another source has for it, else undefined. */
-function namedWorship(
+/** What to draw, before copying the object's own names. */
+function poiProperties(
   tags: Record<string, unknown>,
   names: ReadonlyMap<string, string>,
 ): Record<string, string> | undefined {
-  if (tags.amenity !== "place_of_worship" || text(tags.name)) return undefined;
+  if (tags.leisure === "playground")
+    return publicPlayground(tags) ? { kind: "playground" } : undefined;
+  if (text(tags.name)) {
+    const kind = kindOf(tags);
+    return kind && !inBasemap(tags) ? { kind } : undefined;
+  }
+  if (tags.amenity === "toilets" && tags["@type"] !== "node") {
+    if (tags.access === "private" || tags.access === "no") return undefined;
+    return { kind: "toilets" };
+  }
+  if (tags.amenity !== "place_of_worship") return undefined;
   const name = names.get(`${String(tags["@type"]).charAt(0).toUpperCase()}${tags["@id"]}`);
   if (!name) return undefined;
   const religion = text(tags.religion);
@@ -140,16 +158,12 @@ export function extraPoi(
   worshipNames: ReadonlyMap<string, string> = new Map(),
 ): ExtraPoi | undefined {
   const tags = f.properties ?? {};
-  const name = text(tags.name);
-  const worship = namedWorship(tags, worshipNames);
-  const kind = worship?.kind ?? (name ? kindOf(tags) : unnamedAreaKind(tags));
-  if (!kind) return undefined;
-  if (name && inBasemap(tags)) return undefined;
+  const properties = poiProperties(tags, worshipNames);
+  if (!properties) return undefined;
   const type = TYPES[String(tags["@type"])];
   const osm = tags["@id"];
   const at = pointOf(f.geometry);
   if (!type || typeof osm !== "number" || !at) return undefined;
-  const properties: Record<string, string> = worship ?? { kind };
   for (const key of NAME_KEYS) {
     const v = text(tags[key]);
     if (v) properties[key] = v;

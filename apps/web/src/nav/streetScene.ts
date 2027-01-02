@@ -6,7 +6,7 @@ import { bearingDeg, type LngLat, pointAlong } from "../lib/geo.ts";
 import { useDark } from "../lib/theme.ts";
 import { streetColor, streetWidth } from "../map/basemap/layers.ts";
 import { gl } from "../map/gl.ts";
-import { BUILDINGS_3D_LAYER, LABELS_START_LAYER } from "../map/style.ts";
+import { BUILDINGS_3D_LAYER, CANOPY_LAYER, LABELS_START_LAYER } from "../map/style.ts";
 
 const SOURCE = "owm-street";
 const PAINT = "owm-markings";
@@ -22,9 +22,12 @@ export function streetScene(
   junction?: number,
   lanes?: Lane[],
   dark = false,
+  driveOnLeft = false,
 ) {
   const data: FeatureCollection = { type: "FeatureCollection", features: [] };
   const signs: { point: LngLat; limit?: number }[] = [];
+  // Signs stand on the side people drive on, a U-turn goes to the other one.
+  const side = driveOnLeft ? -1 : 1;
   let laneOffset: number | undefined;
   // Keep the approach intact until even a long turn has cleared its tip.
   const start = at - 170;
@@ -71,10 +74,10 @@ export function streetScene(
       edge.toM < at + 160 &&
       !(next?.fromM === to && next.limit)
     ) {
-      signs.push({ point: row(to)(half + 4) });
+      signs.push({ point: row(to)(side * (half + 4)) });
     }
     if (edge.limit && edge.fromM >= at && edge.fromM < at + 160)
-      signs.push({ point: row(from)(half + 5), limit: edge.limit });
+      signs.push({ point: row(from)(side * (half + 5)), limit: edge.limit });
     if (count < 2 || count > 10 || to <= from) continue;
     const laneWidth = (2 * half) / count;
     for (let i = 1; i < count; i++) {
@@ -106,10 +109,12 @@ export function streetScene(
         if (laneOffset === undefined || Math.abs(center) < Math.abs(laneOffset))
           laneOffset = center;
       }
-      const paint = (coords: LngLat[]) =>
+      const paint = (coords: LngLat[], flip = 1) =>
         polygon(
           lane.valid ? "#23ffd2" : "#ffffff",
-          coords.map(([x, y]) => row(to - 17 + y)(center + x * Math.min(1, laneWidth / 3.5))),
+          coords.map(([x, y]) =>
+            row(to - 17 + y)(center + flip * x * Math.min(1, laneWidth / 3.5)),
+          ),
         );
       for (const direction of lane.indications) {
         if (direction === "straight") {
@@ -123,19 +128,22 @@ export function streetScene(
             [0.24, -3],
           ]);
         } else if (direction === "uturn") {
-          paint([
-            [0.3, -3],
-            [0.3, 2],
-            [-0.5, 2],
-            [-0.5, 0],
-            [0, 0],
-            [-0.75, -2.5],
-            [-1.5, 0],
-            [-1, 0],
-            [-1, 3],
-            [0.8, 3],
-            [0.8, -3],
-          ]);
+          paint(
+            [
+              [0.3, -3],
+              [0.3, 2],
+              [-0.5, 2],
+              [-0.5, 0],
+              [0, 0],
+              [-0.75, -2.5],
+              [-1.5, 0],
+              [-1, 0],
+              [-1, 3],
+              [0.8, 3],
+              [0.8, -3],
+            ],
+            side,
+          );
         } else if (direction.endsWith("left") || direction.endsWith("right")) {
           const s = direction.endsWith("left") ? -1 : 1;
           const rise = direction.startsWith("slight") ? 2 : direction.startsWith("sharp") ? -2 : 0;
@@ -165,6 +173,7 @@ export function useStreetScene(
   along?: number,
   junction?: number,
   lanes?: Lane[],
+  driveOnLeft?: boolean,
 ) {
   // Retile only the few hundred metres near the vehicle, in batches.
   const dark = useDark();
@@ -172,9 +181,9 @@ export function useStreetScene(
   const scene = useMemo(
     () =>
       shape && details && at !== undefined
-        ? streetScene(shape, cum, details, at, junction, lanes, dark)
+        ? streetScene(shape, cum, details, at, junction, lanes, dark, driveOnLeft)
         : undefined,
-    [shape, cum, details, at, junction, lanes, dark],
+    [shape, cum, details, at, junction, lanes, dark, driveOnLeft],
   );
   const enabled = !!scene;
   useEffect(() => {
@@ -198,7 +207,7 @@ export function useStreetScene(
         },
         id === SOURCE
           ? "owm-route-traffic"
-          : map.getLayer(BUILDINGS_3D_LAYER)
+          : !map.getLayer(CANOPY_LAYER) && map.getLayer(BUILDINGS_3D_LAYER)
             ? BUILDINGS_3D_LAYER
             : LABELS_START_LAYER,
       );

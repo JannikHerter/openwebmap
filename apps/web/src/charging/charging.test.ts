@@ -7,6 +7,7 @@ import {
   listLocationFor,
   locationFor,
   nearestLocation,
+  placeFromLocation,
 } from "./charging.ts";
 
 const loc = (id: string, lngLat: [number, number], available?: number): ChargeLocation => ({
@@ -44,6 +45,12 @@ describe("charging helpers", () => {
     const at: [number, number] = [10.53, 52.27];
     const a = { ...loc("ocpdb:1", at), source: "ocpdb" as const };
     const b = { ...loc("ocpdb:2", at), source: "ocpdb" as const };
+    const register = { ...loc("bnetza:2", at), source: "bnetza" as const };
+    const city = { ...register, source: "hamburg" as const };
+    const saved = placeFromLocation(city, "Station");
+    expect(saved.id).toBe(placeFromLocation(register, "Station").id);
+    expect(locationFor([a, register], saved)).toBe(register);
+    expect(listLocationFor([a, city])(saved)).toBe(city);
     expect(locationFor([a, b], { id: "charging:ocpdb:ocpdb:2", name: "B", lngLat: at })?.id).toBe(
       "ocpdb:2",
     );
@@ -76,6 +83,22 @@ describe("charging helpers", () => {
   it("sums availability only when live data is there", () => {
     expect(availability(loc("a", [0, 0], 1))).toEqual({ free: 1, total: 2 });
     expect(availability(loc("b", [0, 0]))).toBeUndefined();
+  });
+
+  it("requires a live count for every matching group and ignores unknowns on other plugs or speeds", () => {
+    const station: ChargeLocation = {
+      ...loc("mixed", [0, 0]),
+      connectors: [
+        { plug: "type2", powerKw: 22, dc: false, total: 3, available: 2 },
+        { plug: "ccs", powerKw: 24, dc: true, total: 1 },
+        { plug: "ccs", powerKw: 50, dc: true, total: 1, available: 0 },
+      ],
+    };
+    expect(availability(station)).toBeUndefined();
+    expect(availability(station, new Set(["ccs"]))).toBeUndefined();
+    expect(availability(station, new Set(["chademo"]))).toBeUndefined();
+    expect(availability(station, new Set(["ccs", "fast"]))).toEqual({ free: 0, total: 1 });
+    expect(availability(station, new Set(["type2"]))).toEqual({ free: 2, total: 3 });
   });
 
   it("builds a box around a point", () => {

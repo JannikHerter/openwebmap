@@ -12,9 +12,13 @@ import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.openwebmap.app.BuildConfig
+import org.openwebmap.app.core.api.TripPrices
 import org.openwebmap.app.core.api.VehicleKind
+import org.openwebmap.app.core.api.lenientJson
 import org.openwebmap.app.core.model.CarFuel
+import org.openwebmap.app.core.model.OwnVehicle
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.chosen
 import org.openwebmap.app.core.model.MapLayers
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.text.DistanceUnits
@@ -40,6 +44,8 @@ data class Prefs(
     val radar: Boolean = false,
     /** Relief, contour lines, routes, indoor maps and the year of the aerial photos. */
     val layers: MapLayers = MapLayers(),
+    /** The layers whose legend is folded to a button (ui/LayerLegend.kt). */
+    val foldedLegends: Set<String> = emptySet(),
     val voiceMuted: Boolean = false,
     /** Remember what Android Auto's one-tap mute should restore. */
     val alertsOnly: Boolean = false,
@@ -53,11 +59,22 @@ data class Prefs(
     /** Public transport: local and regional transport only (no ICE, IC/EC, long-distance buses). */
     val regionalOnly: Boolean = false,
     val fewerTransfers: Boolean = false,
+    /** Public transport: say how sure the arrival is. */
+    val chances: Boolean = false,
     val routeOptions: RouteOptions = RouteOptions(),
     /** For local estimates only. An electric range takes precedence. */
     val carFuel: CarFuel = CarFuel.PETROL,
+    /** The user's own cars and other vehicles. */
+    val vehicles: List<OwnVehicle> = emptyList(),
+    /** What the user pays for a litre or a kWh, for the cost of a trip. */
+    val tripPrices: TripPrices = TripPrices(),
     /** Drive the route at a desk: navigation with a simulated position instead of GPS. */
     val simulate: Boolean = false,
+    /**
+     * Navigation by the rules shared with the web app (engine/crates/owm-core/src/nav) instead of the
+     * app's own, from the next trip on: a switch of debug builds, until the old ones go.
+     */
+    val sharedNavigationRules: Boolean = false,
     /** Follow the position from above with north at the top during guidance. */
     val navigationNorthUp: Boolean = false,
     /** Maps and routes from the regions on the phone, also while there is a connection. */
@@ -68,7 +85,7 @@ data class Prefs(
     val autoUpdateRegions: Boolean = false,
     /** Last map view, to open where the user left off: lon, lat, zoom. */
     val camera: Triple<Double, Double, Double>? = null,
-    /** Where the car was parked (the last car trip that arrived), until forgotten. */
+    /** Where the car was parked (by hand, or the last car trip that arrived), until forgotten. */
     val parked: ParkedCar? = null,
     val rememberRecent: Boolean = true,
     /** Record a timeline of where the phone was, on this phone only (off until switched on). */
@@ -78,8 +95,11 @@ data class Prefs(
     /** Ask about once a day whether a newer app is out (only builds with an update check: `AppUpdater`). */
     val updateCheck: Boolean = true,
 ) {
-    /** The options a route is asked for with (the step-free setting included). */
-    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair)
+    /** The chosen one of [vehicles]; null: any of a kind. */
+    val vehicle: OwnVehicle? get() = vehicles.chosen(routeOptions, carFuel)
+
+    /** The options a route is asked for with, including the two settings stored separately. */
+    val routing: RouteOptions get() = routeOptions.copy(wheelchair = wheelchair, regionalOnly = regionalOnly)
 
     val unmutedMode: VoiceMode get() = if (alertsOnly) VoiceMode.ALERTS_ONLY else VoiceMode.FULL
     val voiceMode: VoiceMode get() = if (voiceMuted) VoiceMode.MUTED else unmutedMode
@@ -153,9 +173,17 @@ class Settings(context: Context) {
 
         /** The timeline is switched on, read without the rest of the app (the boot receiver). */
         fun timelineOn(context: Context): Boolean = local(context).getBoolean("timeline", false)
+
+        private fun store(context: Context) = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+        private fun parkedIn(store: SharedPreferences): ParkedCar? =
+            store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() }
+
+        /** The parked car, read without the rest of the app (the reminder's receiver). */
+        fun parkedOn(context: Context): ParkedCar? = parkedIn(store(context))
     }
 
-    private val store: SharedPreferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val store: SharedPreferences = store(context)
 
     /**
      * What belongs to this phone alone: not in the device-to-device transfer that takes
@@ -188,6 +216,7 @@ class Settings(context: Context) {
             alwaysShowScale = store.getBoolean("alwaysShowScale", false),
             radar = store.getBoolean("radar", false),
             layers = store.getString("mapLayers", null)?.let { runCatching { Json.decodeFromString<MapLayers>(it) }.getOrNull() }?.checked() ?: MapLayers(),
+            foldedLegends = store.getStringSet("foldedLegends", null).orEmpty().toSet(),
             voiceMuted = store.getBoolean("voiceMuted", false),
             alertsOnly = store.getBoolean("alertsOnly", false),
             distanceUnits = enumOr(store.getString("distanceUnits", null), DistanceUnits.KILOMETRES),
@@ -197,14 +226,20 @@ class Settings(context: Context) {
             wheelchair = store.getBoolean("wheelchair", false),
             regionalOnly = store.getBoolean("regionalOnly", false),
             fewerTransfers = store.getBoolean("fewerTransfers", false),
+            chances = store.getBoolean("chances", false),
             routeOptions = options ?: RouteOptions(),
             carFuel = enumOr(store.getString("carFuel", null), CarFuel.PETROL),
+            vehicles = store.getString("vehicles", null)
+                ?.let { runCatching { Json.decodeFromString<List<OwnVehicle>>(it) }.getOrNull() }.orEmpty(),
+            tripPrices = store.getString("tripPrices", null)
+                ?.let { runCatching { lenientJson.decodeFromString<TripPrices>(it) }.getOrNull() } ?: TripPrices(),
             simulate = store.getBoolean("simulate", false),
+            sharedNavigationRules = store.getBoolean("sharedNavigationRules", false),
             navigationNorthUp = store.getBoolean("navigationNorthUp", false),
             offline = store.getBoolean("offline", false),
             regionWifiOnly = store.getBoolean("regionWifiOnly", true),
             camera = camera,
-            parked = store.getString("parked", null)?.let { runCatching { Json.decodeFromString<ParkedCar>(it) }.getOrNull() },
+            parked = parkedIn(store),
             rememberRecent = store.getBoolean("rememberRecent", true),
             timeline = local.getBoolean("timeline", false),
             guidanceVoice = local.getString("guidanceVoice", null),
@@ -238,6 +273,7 @@ class Settings(context: Context) {
             putBoolean("alwaysShowScale", p.alwaysShowScale)
             putBoolean("radar", p.radar)
             putString("mapLayers", Json.encodeToString(p.layers))
+            putStringSet("foldedLegends", p.foldedLegends)
             putBoolean("voiceMuted", p.voiceMuted)
             putBoolean("alertsOnly", p.alertsOnly)
             putString("distanceUnits", p.distanceUnits.name)
@@ -247,9 +283,13 @@ class Settings(context: Context) {
             putBoolean("wheelchair", p.wheelchair)
             putBoolean("regionalOnly", p.regionalOnly)
             putBoolean("fewerTransfers", p.fewerTransfers)
+            putBoolean("chances", p.chances)
             putString("routeOptions", Json.encodeToString(p.routeOptions))
             putString("carFuel", p.carFuel.name)
+            putString("vehicles", Json.encodeToString(p.vehicles))
+            putString("tripPrices", Json.encodeToString(p.tripPrices))
             putBoolean("simulate", p.simulate)
+            putBoolean("sharedNavigationRules", p.sharedNavigationRules)
             putBoolean("navigationNorthUp", p.navigationNorthUp)
             putBoolean("offline", p.offline)
             putBoolean("regionWifiOnly", p.regionWifiOnly)

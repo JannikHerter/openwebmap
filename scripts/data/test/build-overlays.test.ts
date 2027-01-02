@@ -1,5 +1,5 @@
-// scripts/data/build-overlays.sh with a stub docker (osmium, ogr2ogr and tippecanoe: it only
-// leaves empty files where the script reads their output) and a stub pmtiles. The Node and
+// scripts/data/build-overlays.sh with a stub docker (osmium and ogr2ogr: it only leaves
+// empty files where the script reads their output; tippecanoe and tile-join: it writes their -o) and a stub pmtiles. The Node and
 // Python steps are the real ones, on a temporary data folder.
 import { spawnSync } from "node:child_process";
 import {
@@ -27,6 +27,7 @@ const stub = (path: string, body: string) => {
 };
 
 beforeEach(() => {
+  fails = "";
   root = mkdtempSync(join(tmpdir(), "owm-overlays-"));
   for (const d of ["bin", "data/bin", "data/osm", "data/layers", "data/tiles/junctions"])
     mkdirSync(join(root, d), { recursive: true });
@@ -37,8 +38,11 @@ beforeEach(() => {
     `echo "$*" >>"${root}/docker.log"
 [[ $* == *"osmium fileinfo"* ]] && echo yes # in OSM order
 cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \\
-  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq \\
-  {routes,indoor,junctions,pois}.mbtiles`,
+  {indoor,indoor-lines}.geojsonl pois.raw.geojsonseq carparks.geojsonseq
+if [[ $* =~ (tippecanoe|tile-join).*" -o "([a-z.]+) ]]; then
+  echo tiles >"\${BASH_REMATCH[2]}"
+  [[ \${BASH_REMATCH[2]} != \${FAILS:-}.* ]] || exit 110
+fi`,
   );
   stub(join(root, "data/bin/pmtiles"), `echo new >"$3"`);
   // the previous build's
@@ -47,6 +51,12 @@ cd "${root}/data/overlays" && touch {routes,junctions,boundaries}.raw.geojsonl \
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+const joined = () =>
+  /tile-join -o overlays\.mbtiles --force (.*)/.exec(
+    readFileSync(join(root, "docker.log"), "utf8"),
+  )?.[1];
+
+let fails = "";
 function build(...parts: string[]) {
   const r = spawnSync("bash", [SCRIPT, ...parts], {
     env: {
@@ -54,6 +64,8 @@ function build(...parts: string[]) {
       HOME: root,
       OWM_DATA: join(root, "data"),
       LAYERS_READY: "1",
+      REGION_BBOX: "4.9,51.9,5.1,52.1", // Four cells per network, including 10-104.
+      FAILS: fails,
     },
     encoding: "utf8",
   });
@@ -68,6 +80,11 @@ it("writes the junction cells with the full files", () => {
     tile: "cycling-10-104",
     junctions: [],
   });
+  // a region without any junctions, routes or indoor maps
+  expect(joined()).toBe("pois.mbtiles");
+  expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
+    /osmium tags-filter .* nwr\/leisure=playground .*pois\.osm\.pbf/,
+  );
 });
 
 it("goes on without cells, the previous build's included, when they can't be written", () => {
@@ -112,4 +129,39 @@ it("joins only when every layer is there, and refuses a part it doesn't know", (
   expect(r.out).toContain("pois.mbtiles (build-overlays.sh pois)");
   expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
   expect(build("rivers").out).toContain("unknown part: rivers");
+});
+
+const JUNCTION = `${JSON.stringify({
+  type: "Feature",
+  geometry: { type: "Point", coordinates: [5, 52] },
+  properties: { osm_id: "1", rcn_ref: "12" },
+})}\n`;
+
+it("leaves the layers out that the region has nothing of", () => {
+  mkdirSync(join(root, "data/overlays"));
+  writeFileSync(join(root, "data/overlays/junctions.raw.geojsonl"), JUNCTION);
+  // each part by itself, as on GitHub's runners
+  for (const part of ["junctions", "routes", "indoor", "pois", "join"]) {
+    const r = build(part);
+    expect(r.code, r.out).toBe(0);
+  }
+  expect(joined()).toBe("junctions.mbtiles pois.mbtiles");
+  // tippecanoe fails without a feature
+  expect(readFileSync(join(root, "docker.log"), "utf8")).not.toMatch(
+    /tippecanoe.*-l (routes|indoor)/,
+  );
+  expect(readFileSync(tiles("overlays.pmtiles"), "utf8")).toBe("new\n");
+});
+
+it("doesn't take a layer whose build failed for an empty one", () => {
+  mkdirSync(join(root, "data/overlays"));
+  for (const f of ["routes", "indoor", "junctions", "pois"])
+    writeFileSync(join(root, "data/overlays", `${f}.mbtiles`), "");
+  writeFileSync(join(root, "data/overlays/junctions.raw.geojsonl"), JUNCTION);
+  fails = "junctions";
+  expect(build("junctions").code).toBe(110);
+  const r = build("join");
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("junctions.mbtiles (build-overlays.sh junctions)");
+  expect(existsSync(tiles("overlays.pmtiles"))).toBe(false);
 });

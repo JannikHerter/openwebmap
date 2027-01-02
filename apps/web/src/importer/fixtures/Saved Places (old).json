@@ -1,0 +1,19 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "geometry": { "coordinates": [6.5, 50.5], "type": "Point" },
+      "properties": {
+        "Google Maps URL": "http://maps.google.com/?cid=255",
+        "Location": {
+          "Address": "Musterstr. 1, 50001 Beispielstadt, Germany",
+          "Business Name": "Café Beispiel",
+          "Geo Coordinates": { "Latitude": "50.5000000", "Longitude": "6.5000000" }
+        },
+        "Published": "2016-05-01T10:00:00Z",
+        "Title": "Café Beispiel"
+      },
+      "type": "Feature"
+    }
+  ]
+}

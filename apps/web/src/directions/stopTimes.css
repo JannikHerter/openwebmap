@@ -1,0 +1,46 @@
+.stop-times ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.stop-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
+}
+
+.stop-time-name {
+  flex: 1 1 8em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stop-time-clock {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.stop-times .fact {
+  font-size: 0.92em;
+}
+
+.stop-time-field {
+  margin-bottom: 6px;
+}
+
+.stop-time-field > input {
+  width: 100%;
+}
+
+@media print {
+  .stop-time .link-button {
+    padding: 0;
+    color: inherit;
+  }
+}

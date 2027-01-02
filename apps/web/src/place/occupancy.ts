@@ -1,10 +1,10 @@
 import type { OccupancyResponse, VenueOccupancy } from "@openwebmap/shared";
 import { weekHour } from "@openwebmap/shared/week";
+import { loadedCore } from "../engine/core.ts";
 import { withTimeout } from "../lib/http.ts";
 import { hourRange } from "../parking/parking.ts";
 import type { Place } from "../search/photon.ts";
-import { placeNow } from "./openingHours.ts";
-import { openAt, simpleSchedule } from "./simpleHours.ts";
+import { askHours, type PlaceHours } from "./openingHours.ts";
 
 /** Counts are new every few minutes. Which venues have any hardly changes. */
 const REUSE_MS = 60_000;
@@ -31,23 +31,37 @@ export async function fetchOccupancy(
   return venues[key];
 }
 
-/** Sensors can count outside public hours: known closures are left out, on the venue's clock. */
-export function occupancyForCard(venue: VenueOccupancy, hours: string | undefined, now: number) {
+/**
+ * Sensors can count outside public hours: known closures are left out, on the venue's clock (once
+ * `loadCore` has finished).
+ */
+export function occupancyForCard(
+  venue: VenueOccupancy,
+  hours: PlaceHours | undefined,
+  now: number,
+) {
   const { timeZone } = venue;
-  const schedule = hours ? simpleSchedule(hours) : undefined;
-  const open = (at: number) => !schedule || openAt(schedule, placeNow(at, timeZone));
+  const core = hours && loadedCore();
+  const ask = (at: number) =>
+    core && hours ? askHours(core, [{ ...hours, timeZone }], new Date(at), true)[0] : undefined;
+  const today = ask(now);
+  const open = (at: number) => (at === now ? today : ask(at))?.state !== "closed";
   const at = Date.parse(venue.live?.updated ?? "");
   const fresh = venue.live && now >= at && now < Date.parse(venue.live.until);
   const live = fresh && open(now) && open(at) ? venue.live : undefined;
   const typical =
-    venue.typical && schedule
+    venue.typical && today
       ? {
           ...venue.typical,
-          week: venue.typical.week.map((row, day) =>
-            row.map((value, hour) =>
-              schedule[day]?.some(([a, b]) => a < (hour + 1) * 60 && b > hour * 60) ? value : null,
-            ),
-          ),
+          // (Monday first; the hours are those of the week that starts today)
+          week: venue.typical.week.map((row, day) => {
+            const ranges = today.week[(day - weekHour(now, timeZone).day + 7) % 7];
+            return row.map((value, hour) =>
+              ranges?.some(({ from, to }) => from < (hour + 1) * 60 && to > hour * 60)
+                ? value
+                : null,
+            );
+          }),
         }
       : venue.typical;
   const chart = typical && hourRange(typical) ? typical : undefined;

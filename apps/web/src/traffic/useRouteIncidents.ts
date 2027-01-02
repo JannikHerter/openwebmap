@@ -2,15 +2,15 @@ import type { EventsResponse, TrafficEvent } from "@openwebmap/shared";
 import { useEffect, useMemo, useState } from "react";
 import { fetchThroughClosures, type Route } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
-import { fetchEventsAlong, fetchPlannedAlong } from "./api.ts";
-import { avoidedClosures, routeEventMatcher } from "./routeEvents.ts";
+import { fetchEventsAlong } from "./api.ts";
+import { avoidedClosures, plannedEventMatcher, routeEventMatcher } from "./routeEvents.ts";
 
 export interface RouteIncidents {
   /** Active events on the route itself (jams, accidents, penalized closures, ...). */
   onRoute: TrafficEvent[];
   /** Closures the route without live traffic would have used and this route avoids. */
   avoided: TrafficEvent[];
-  /** For a trip planned ahead: roadworks and closures scheduled at its departure time. */
+  /** For a trip planned ahead: roadworks and closures scheduled when the car gets there. */
   planned: TrafficEvent[];
   /** The schedule couldn't be looked up (all or part of the route). */
   plannedFailed?: boolean;
@@ -40,11 +40,8 @@ function useReports(line: LngLat[] | undefined, at: number | undefined, tick: nu
     if (!line) return;
     const controller = new AbortController();
     const { signal } = controller;
-    const request =
-      at === undefined
-        ? fetchEventsAlong(line, { signal, activeOnly: true })
-        : fetchPlannedAlong(line, at, signal);
-    request
+    // A snapshot at departure would miss closures starting later in the drive.
+    fetchEventsAlong(line, { signal, activeOnly: at === undefined })
       .then(({ features }) => {
         if (!signal.aborted) setReports({ line, at, tick, features });
       })
@@ -92,8 +89,8 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
       return;
     }
     if (current.tick !== tick) return;
-    const matches = routeEventMatcher(shape);
     if (at !== undefined) {
+      const matches = plannedEventMatcher(shape, route?.plannedLegs ?? []);
       const planned = current.features
         ?.map((f) => ({ ...f.properties, geometry: f.geometry }))
         .filter(matches)
@@ -102,6 +99,7 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
       setShown({ shape, at, result });
       return;
     }
+    const matches = routeEventMatcher(shape);
     const seen = new Set<string>();
     const onRoute: TrafficEvent[] = [];
     const candidates: TrafficEvent[] = [];
@@ -135,6 +133,6 @@ export function useRouteIncidents(route: Route | undefined, refreshMs?: number):
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [shape, baseline, current, comparison, at, tick, probe]);
+  }, [shape, baseline, current, comparison, at, tick, probe, route?.plannedLegs]);
   return shown && shown.shape === shape && shown.at === at ? shown.result : NONE;
 }

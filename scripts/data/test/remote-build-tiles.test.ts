@@ -4,7 +4,8 @@
 // stub ssh (the "serve host" is a temporary home directory on this machine), a stub pmtiles
 // (writes what it was asked for), a stub docker (the shield builder's and the converter's container) and a stub
 // curl (the build list).
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   chmodSync,
   closeSync,
@@ -16,33 +17,53 @@ import {
   readFileSync,
   readSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NODE_BUNDLES_ONCE } from "./bundle-once.ts";
+import { NODE_BUNDLES_ONCE, NORMAL_PRIORITY, remoteBuildScript } from "./build-stubs.ts";
 
 const SCRIPTS = resolve(import.meta.dirname, "..");
-/** The region's box, as regions.sh has it. */
-const TILES_BBOX = execFileSync(
+const remoteScript = remoteBuildScript("tiles");
+/** The region's boxes, as regions.sh has them: the large one, then the islands. */
+const boxes = execFileSync(
   "bash",
-  ["-ec", 'source "$1"; echo "$TILES_BBOX"', "bash", join(SCRIPTS, "regions.sh")],
+  ["-ec", 'source "$1"; echo "$TILES_BOXES"', "bash", join(SCRIPTS, "regions.sh")],
   { encoding: "utf8" },
-).trim();
-const bounds = TILES_BBOX.split(",").map(Number);
+)
+  .trim()
+  .split(";")
+  .map((box) => box.split(",").map(Number));
+const bounds = boxes[0] ?? [];
+/** What an archive's header says: one box around all of them. */
+const around = [0, 1, 2, 3].map((i) =>
+  (i < 2 ? Math.min : Math.max)(...boxes.map((box) => box[i] ?? 0)),
+);
+
+/** What the converter writes into an archive: what it was cut to and where the deep tiles are whole. */
+const cutFor = JSON.stringify({
+  "owm:coarser_tiles": `10:${boxes.join(";")}`,
+  "owm:boxes": boxes.join(";"),
+});
 
 // A PMTiles v3 WebP header and enough payload to test truncation.
-function archive(payload: string, area = bounds, max = 12) {
+function archive(payload: string, area = around, max = 12, metadata = "") {
   const b = Buffer.alloc(127);
+  const meta = metadata ? gzipSync(metadata) : Buffer.alloc(0);
   b.write("PMTiles\x03");
+  b.writeBigUInt64LE(127n + BigInt(Buffer.byteLength(payload)), 24);
+  b.writeBigUInt64LE(BigInt(meta.length), 32);
+  b[97] = 2;
   b.writeBigUInt64LE(127n, 56);
   b.writeBigUInt64LE(BigInt(Buffer.byteLength(payload)), 64);
   b[99] = 4;
   b[101] = max;
   for (const [i, value] of area.entries()) b.writeInt32LE(Math.round(value * 1e7), 102 + 4 * i);
-  return Buffer.concat([b, Buffer.from(payload)]);
+  return Buffer.concat([b, Buffer.from(payload), meta]);
 }
 
 const NEW_BASEMAP = "slim new from https://build.protomaps.com/20261208.pmtiles";
@@ -53,12 +74,36 @@ const tile = (name: string) => {
   const f = join(serveData(), "tiles", name);
   if (!existsSync(f)) return;
   const content = readFileSync(f);
-  return content.toString("utf8", name === "terrain.pmtiles" ? 127 : 0).trim();
+  if (name !== "terrain.pmtiles") return content.toString("utf8").trim();
+  // (only the tiles: the metadata comes after them)
+  return content.toString("utf8", 127, Number(content.readBigUInt64LE(24))).trim();
 };
+/** curl: Protomaps' list of builds, and a web app that can show maps with tiles left out. */
+const stubWeb = () =>
+  stub(
+    join(root, "bin/curl"),
+    `case "$*" in *coarser-tile.txt*) printf owm:coarser ;;
+*) echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]' ;; esac`,
+  );
 const pmtilesCalls = () => {
   const f = join(root, "pmtiles.log");
   return existsSync(f) ? readFileSync(f, "utf8") : "";
 };
+/**
+ * Every extract, the dry runs too, and the shields' packing has the settings that keep it within
+ * the update's 2 GB, and convert's temporary file isn't in /tmp, which can be memory.
+ */
+const expectLittleMemory = () => {
+  const calls = pmtilesCalls().match(/^pmtiles (extract|convert|verify) .*/gm) ?? [];
+  expect(calls.some((call) => call.includes("--dry-run"))).toBe(true);
+  expect(calls.filter((call) => !call.endsWith(" GOGC=50 GOMEMLIMIT=1500MiB"))).toEqual([]);
+  const converts = calls.filter((call) => call.startsWith("pmtiles convert "));
+  expect(converts).not.toEqual([]);
+  const scratch = / (\S+\/shields\.mbtiles) \S+ --tmpdir=\1\.convert /;
+  expect(converts.filter((call) => !scratch.test(call))).toEqual([]);
+};
+/** `docker run` of the shields' builder leaves an MBTiles file. */
+const SHIELDS_BUILDER = `if [[ "$*" =~ \\ -v\\ ([^\\ ]+):/out\\ .*\\ /out/shields\\.mbtiles ]]; then echo tiles >"\${BASH_REMATCH[1]}/shields.mbtiles"; exit; fi`;
 const stub = (path: string, body: string) => {
   writeFileSync(path, `#!/bin/bash\n${body}`);
   chmodSync(path, 0o755);
@@ -85,22 +130,25 @@ cd "$HOME" && exec bash -c "$*"
   );
   stub(
     join(serveData(), "bin/pmtiles"),
-    `echo "pmtiles $*" >>"${join(root, "pmtiles.log")}"
+    `echo "pmtiles $*\${GOGC:+ GOGC=$GOGC}\${GOMEMLIMIT:+ GOMEMLIMIT=$GOMEMLIMIT}" >>"${join(root, "pmtiles.log")}"
 case "$1 $*" in
   *--dry-run*) echo "Extract transferred 2.0 MB (overfetch 0.05) for an archive size of 2.0 MB" ;;
   *mapterhorn*) cp "${join(root, "terrain.next")}" "$3" ;;
   extract*) echo "new from $2" >"$3" ;;
-  convert*) echo "converted $(basename "$2")" >"$3" ;;
+  convert*) echo "converted $(basename "$2")" >"$3"
+    [[ -z $(ls -A "\${4#--tmpdir=}") ]] || exit 1
+    : >"\${4#--tmpdir=}/pmtiles123"; [[ ! -e "${root}/convert.fails" ]] || exit "$(cat "${root}/convert.fails")" ;;
+  verify*) [[ ! -e "${root}/verify.fails" ]] || exit 1 ;;
   show*) echo "version 4.4.0" ;;
 esac
 `,
   );
   stub(join(bin, "curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
-  // The containers: the shields' builder leaves nothing (pmtiles convert makes the file), the
-  // converter's output says what it was made from. It fails while <command>.fails is there.
+  // The containers: the shields' builder leaves an MBTiles file, the converter's output says what it was made from. It fails while <command>.fails is there.
   stub(
     join(bin, "docker"),
     `echo "docker $*" >>"${join(root, "docker.log")}"
+${SHIELDS_BUILDER}
 [[ $1 == run && "$*" =~ \\ (slim|terrain)\\ (/in/|https:) ]] || exit 0
 [[ ! -e "${root}/\${BASH_REMATCH[1]}.fails" ]] || exit 137
 while [[ $# -gt 0 ]]; do case $1 in -v) case $2 in
@@ -115,10 +163,11 @@ if [[ $from == https:* ]]; then echo "slim new from $from"; else sed "s/new from
     "OWM_IMAGES=registry.example/owm\nOWM_VERSION=abc\n",
   );
   stub(join(bin, "node"), NODE_BUNDLES_ONCE);
-  // The serve host gives live services priority. At nice 19 even the stub downloads can
-  // starve on a busy test machine. Keep the command and its exit status at normal priority.
-  stub(join(bin, "nice"), '[[ $1 == -n && $2 == 19 ]] || exit 1; shift 2; exec "$@"');
-  writeFileSync(join(serveData(), "tiles/terrain.pmtiles"), archive("old terrain"));
+  stub(join(bin, "nice"), NORMAL_PRIORITY);
+  writeFileSync(
+    join(serveData(), "tiles/terrain.pmtiles"),
+    archive("old terrain", around, 12, cutFor),
+  );
   writeFileSync(
     join(root, "terrain.next"),
     archive("new from https://download.mapterhorn.com/planet.pmtiles"),
@@ -134,15 +183,17 @@ function run(
   args: string[],
   env: Record<string, string> = {},
 ): Promise<{ code: number; out: string }> {
-  return new Promise((done) => {
+  return new Promise((done, reject) => {
     execFile(
       "bash",
-      [join(SCRIPTS, script), ...args],
+      [resolve(SCRIPTS, script), ...args],
       {
         env: {
           PATH: `${join(root, "bin")}:${process.env.PATH ?? ""}`,
           HOME: root,
           SSH: "fake-ssh",
+          // the whole map, whichever countries are served ("with a country at the edge" has the other)
+          COARSE_AROUND: "",
           BUILD_DIR: join(root, "build"),
           DISK_MARGIN_GB: "0",
           POLL_S: "0.1",
@@ -150,13 +201,16 @@ function run(
         },
         timeout: 60_000,
       },
-      (err, stdout, stderr) =>
-        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr }),
+      (err, stdout, stderr) => {
+        // A timeout must not count as an expected nonzero exit.
+        if (err?.killed) return reject(err);
+        done({ code: err ? ((err as { code?: number }).code ?? 1) : 0, out: stdout + stderr });
+      },
     );
   });
 }
 const remoteBuild = (env: Record<string, string> = {}, phases: string[] = []) =>
-  run("remote-build.sh", ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
+  run(remoteScript(), ["local", "serve-box", ...phases], { STEPS: "tiles terrain", ...env });
 
 // What the overlays step always writes, next to the optional junction cells.
 const OVERLAYS = [
@@ -265,6 +319,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(JSON.parse(tile("region.json") ?? "null")).toMatchObject({
       version: "20261208",
       bounds,
+      islands: boxes.slice(1),
     });
     expect(tile("overlays.pmtiles")).toBe("old overlays");
     // the road shields from the new basemap, by the builder sent along, in a Node container
@@ -287,7 +342,14 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       readdirSync(join(serveData(), "tiles/.next")).filter((f) => f.endsWith(".pmtiles")),
     ).toEqual([]);
     // the region of this checkout, sent along
-    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --bbox=${TILES_BBOX}`);
+    const outline = join(serveData(), "bin/tiles-area.geojson");
+    expect(pmtilesCalls()).toContain(`basemap.pmtiles.tmp --region=${outline}`);
+    const { type, coordinates } = JSON.parse(readFileSync(outline, "utf8"));
+    expect(type).toBe("MultiPolygon");
+    expect(
+      coordinates.map(([ring]: number[][][]) => [...(ring?.[0] ?? []), ...(ring?.[2] ?? [])]),
+    ).toEqual(boxes);
+    expectLittleMemory();
     // the fetch leaves them out (the build host's would be old)
     expect(r.out).not.toContain("include=basemap.pmtiles");
   });
@@ -303,19 +365,147 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(r.code, r.out).toBe(0);
     expect(pmtilesCalls()).not.toContain("mapterhorn");
     expect(tile("terrain.pmtiles")).toMatch(/^CONV-FRM/);
-    expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
-      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp/,
+    const converted = readFileSync(join(root, "docker.log"), "utf8").match(
+      /registry\.example\/owm\/tiles:abc terrain \/in\/terrain-raw-\d+\.pmtiles \/out\/terrain\.pmtiles\.tmp \d+ (\S+)/,
     );
+    // it notes what the archive was cut to: the header has only the box around the islands and all
+    const noted = converted?.[1]?.split(";").map((b) => b.split(",").map(Number));
+    expect(noted).toEqual(boxes);
     expect(readdirSync(join(serveData(), "tiles/.next")).filter((f) => !f.startsWith("."))).toEqual(
       [],
     );
+  });
+
+  describe("with a country at the edge", () => {
+    const env = { OWM_COUNTRIES: "de tr", COARSE_AROUND: "tr" };
+    const box = [5.8, 35.8, 44.9, 55.1];
+    const rule = "10:5.8,47.2,15.1,55.1;25.1,35.3,45.4,42.7";
+    /** What the web app that runs answers: older ones have no such file, or answer with the app. */
+    const webApp = (answer: string) =>
+      stub(
+        join(root, "bin/curl"),
+        `case "$*" in *coarser-tile.txt*) ${answer} ;;
+*) echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]' ;; esac`,
+      );
+    const converted = () =>
+      existsSync(join(root, "docker.log"))
+        ? [
+            ...readFileSync(join(root, "docker.log"), "utf8").matchAll(
+              /tiles:abc (?:--coarse-outside=(\S+) )?(slim|terrain) /g,
+            ),
+          ].map((m) => `${m[2]} ${m[1] ?? "whole"}`)
+        : [];
+
+    // Four successive builds can take over a minute on a busy host.
+    it("leaves tiles out once the web app that runs can show that", async () => {
+      writeFileSync(join(root, "terrain.next"), archive("new from mapterhorn", box));
+      // (the one in service: from before that country)
+      const live = join(serveData(), "tiles/terrain.pmtiles");
+      writeFileSync(live, archive("old terrain", [5.8, 47.2, 15.1, 55.1]));
+      for (const old of ["exit 22", "echo '<!doctype html>'"]) {
+        webApp(old);
+        const r = await remoteBuild(env, ["tiles"]);
+        expect(r.code).not.toBe(0);
+        expect(r.out).toContain("can't show a map with tiles left out");
+        expect(converted()).toEqual([]);
+      }
+      // the way out: the whole map
+      expect((await remoteBuild({ ...env, COARSE_AROUND: "" }, ["tiles"])).code).toBe(0);
+      expect(converted()).toEqual(["slim whole", "terrain whole"]);
+      rmSync(join(root, "docker.log"));
+
+      webApp("printf owm:coarser");
+      const r = await remoteBuild(env, ["tiles"]);
+      expect(r.code, r.out).toBe(0);
+      expect(converted()).toEqual([`slim ${rule}`, `terrain ${rule}`]);
+    }, 120_000);
+
+    it("doesn't put them into service in front of an older web app", async () => {
+      const next = join(serveData(), "tiles/.next");
+      mkdirSync(next);
+      const meta = `{"owm:coarser_tiles":"${rule}"}`;
+      writeFileSync(join(next, "terrain.pmtiles"), archive("coarse", box, 12, meta));
+      writeFileSync(join(next, "basemap.pmtiles"), archive("whole", box, 15, "{}"));
+      const list = ["basemap.pmtiles", "terrain.pmtiles"].map((f) => {
+        const { ino, size } = statSync(join(next, f));
+        return `${f} ${ino} ${size}\n`;
+      });
+      writeFileSync(join(next, ".done"), list.join(""));
+      const swap = () => run("swap-staged.sh", [join(serveData(), ".."), "staged-tiles"]);
+      webApp("exit 7");
+      const refused = await swap();
+      expect(refused.code).not.toBe(0);
+      expect(refused.out).toContain("deploy a newer version first");
+      expect(tile("basemap.pmtiles")).toBe("old basemap");
+      expect(tile("terrain.pmtiles")).toBe("old terrain");
+      webApp("printf owm:coarser");
+      const r = await swap();
+      expect(r.code, r.out).toBe(0);
+      expect(tile("terrain.pmtiles")).toMatch(/^coarse/);
+    });
+
+    it("makes the terrain again when its tiles are left out elsewhere than wanted", async () => {
+      const check = async (metadata: string, more = {}) => {
+        const file = join(root, "checked.pmtiles");
+        writeFileSync(file, archive("x", box, 12, metadata));
+        return (await run("download-terrain.sh", ["--check", file], { ...env, ...more })).code;
+      };
+      expect(await check("{}")).toBe(0);
+      // the box around Portugal and its islands: it doesn't say what was cut between them
+      const around = { OWM_COUNTRIES: "pt", COARSE_AROUND: "" };
+      const file = join(root, "checked.pmtiles");
+      writeFileSync(file, archive("x", [-31.3, 30, -6.1, 42.3], 12, "{}"));
+      const { code, out } = await run("download-terrain.sh", ["--check", file], {
+        ...env,
+        ...around,
+      });
+      expect(code).not.toBe(0);
+      expect(out).toContain("doesn't say which areas it was cut for");
+      // nor is a smaller box in that one sure to be there
+      const part = { REGION_BBOX: "-20,35,-19,36", OWM_COUNTRIES: "", COARSE_AROUND: "" };
+      const sea = await run("download-terrain.sh", ["--check", file], { ...env, ...part });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("doesn't say which areas it was cut for");
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`)).toBe(0);
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { COARSE_AROUND: "" })).not.toBe(0);
+      expect(await check('{"owm:coarser_tiles":"10:1,2,3,4"}')).not.toBe(0);
+      // back to the countries of before: all of theirs is whole
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { OWM_COUNTRIES: "de" })).toBe(0);
+      expect(await check(`{"owm:coarser_tiles":"${rule}"}`, { OWM_COUNTRIES: "de pl" })).not.toBe(
+        0,
+      );
+    });
+
+    it("takes the terrain with islands again only for what it was cut to", async () => {
+      const cut = "-9.6,35.8,44.9,42.2;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const whole =
+        "-9.6,36.9,-6.1,42.2;25.1,35.3,45.4,42.7;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2";
+      const file = join(root, "checked.pmtiles");
+      const notes = { "owm:coarser_tiles": `10:${whole}`, "owm:boxes": cut };
+      writeFileSync(file, archive("x", [-31.3, 30, 44.9, 42.2], 12, JSON.stringify(notes)));
+      const check = (more: Record<string, string>) =>
+        run("download-terrain.sh", ["--check", file], { ...env, OWM_COUNTRIES: "pt tr", ...more });
+      const same = await check({});
+      expect(same.code, same.out).toBe(0);
+      // back to the map without the islands: no download of the whole terrain
+      const without = await check({ REGION_ISLANDS: "" });
+      expect(without.code, without.out).toBe(0);
+      // the rule's areas reach half a degree further than the archive (south of Turkey's box)
+      const beyond = await check({ REGION_BBOX: "25.1,35.3,25.3,35.5" });
+      expect(beyond.code).not.toBe(0);
+      expect(beyond.out).toContain("does not cover");
+      // between the islands and the mainland there is nothing, whatever the header says
+      const sea = await check({ REGION_BBOX: "-20,37,-19,38" });
+      expect(sea.code).not.toBe(0);
+      expect(sea.out).toContain("does not cover");
+    });
   });
 
   it("runs the tiles job again at the fetch when it failed", async () => {
     stub(join(root, "bin/curl"), "exit 22");
     const failed = await remoteBuild({}, ["tiles"]);
     expect(failed.code).not.toBe(0);
-    stub(join(root, "bin/curl"), `echo '[{"key":"20261208.pmtiles","version":"4.4.0"}]'`);
+    stubWeb();
     const r = await remoteBuild({}, ["fetch", "swap"]);
     expect(r.code, r.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP);
@@ -340,7 +530,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
       [],
     );
     // the whole basemap was never there
-    expect(pmtilesCalls()).not.toMatch(/^pmtiles extract(?!.*--dry-run).*--bbox/m);
+    expect(pmtilesCalls()).not.toMatch(/^pmtiles extract(?!.*--dry-run).*--(bbox|region)=/m);
 
     writeFileSync(join(root, "slim.fails"), "");
     expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
@@ -351,8 +541,96 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("20261208", "20261210"));
   });
 
+  // Five successive builds can take over a minute on a busy host.
+  it("packs the shields' tiles again after a run was killed there, without building them again", async () => {
+    const built = () => {
+      const log = readFileSync(join(root, "docker.log"), "utf8");
+      return log.match(/^docker run .*\/out\/shields\.mbtiles/gm)?.length ?? 0;
+    };
+    const keptFiles = () => {
+      const dir = join(serveData(), "tiles/.next/.shields-built");
+      return existsSync(dir) ? readdirSync(dir).sort() : [];
+    };
+    const update = () => remoteBuild({ STEPS: "tiles" }, ["tiles"]);
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(1);
+    expect(keptFiles()).toEqual(["from", "shields.mbtiles"]);
+    // killed with the script around it, so that convert's file stayed: gone, and the tiles still there
+    const scratch = join(serveData(), "tiles/.next/.shields-built/shields.mbtiles.convert");
+    mkdirSync(scratch);
+    writeFileSync(join(scratch, "pmtiles456"), "");
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(1);
+    expect(keptFiles()).toEqual(["from", "shields.mbtiles"]);
+    // kept tiles that can't be packed for another reason aren't tried for ever
+    writeFileSync(join(root, "convert.fails"), "1");
+    expect((await update()).code).not.toBe(0);
+    expect(keptFiles()).toEqual([]);
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await update()).code).not.toBe(0);
+    expect(built()).toBe(2);
+    // another basemap file: built from that one
+    const slim = join(serveData(), "tiles/.next/basemap.slim.pmtiles");
+    daysAgo(slim, 1);
+    rmSync(join(root, "convert.fails"));
+    const r = await update();
+    expect(r.code, r.out).toBe(0);
+    expect(built()).toBe(3);
+    expect(keptFiles()).toEqual([]);
+    expect(tile(".next/shields.pmtiles")).toBe("converted shields.mbtiles");
+  }, 120_000);
+
+  const changedRequest = () => remoteBuild({ STEPS: "tiles", TERRAIN_MAXZOOM: "11" }, ["tiles"]);
+  async function whileLocked(message: string) {
+    const next = join(serveData(), "tiles/.next");
+    const holder = spawn("flock", [next, "sh", "-c", "echo locked; cat"]);
+    try {
+      await once(holder.stdout, "data");
+      const r = await changedRequest();
+      expect(r.code).not.toBe(0);
+      expect(r.out).toContain(message);
+    } finally {
+      holder.stdin.end();
+      await once(holder, "exit");
+    }
+  }
+
+  it("refuses to discard a stage or build new shields while the shields lock is held", async () => {
+    const next = join(serveData(), "tiles/.next");
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await remoteBuild({ STEPS: "tiles" }, ["tiles"])).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(true);
+    // another request, whose basemap doesn't come: the stage has nothing of the old one
+    writeFileSync(join(root, "slim.fails"), "");
+    await whileLocked("a build of the road shields is running");
+    expect(existsSync(join(next, ".shields-built/shields.mbtiles"))).toBe(true);
+    expect((await changedRequest()).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(false);
+    rmSync(join(root, "slim.fails"));
+    rmSync(join(root, "convert.fails"));
+    await whileLocked("another build of the road shields is running");
+  });
+
+  it("removes a broken basemap and its shields together once the lock is free", async () => {
+    const next = join(serveData(), "tiles/.next");
+    writeFileSync(join(root, "convert.fails"), "137");
+    expect((await changedRequest()).code).not.toBe(0);
+    expect(existsSync(join(next, ".shields-built"))).toBe(true);
+    writeFileSync(join(root, "verify.fails"), "");
+    // (not while somebody packs them: then both stay)
+    await whileLocked("a build of the road shields is running");
+    expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f)).length).toBe(2);
+    expect((await changedRequest()).code).not.toBe(0);
+    expect(readdirSync(next).filter((f) => /slim\.pmtiles$|shields-built/.test(f))).toEqual([]);
+    rmSync(join(root, "verify.fails"));
+    rmSync(join(root, "convert.fails"));
+    const r = await changedRequest();
+    expect(r.code, r.out).toBe(0);
+  });
+
   it("says before the download that the served version has no tool to make it smaller", async () => {
-    stub(join(root, "bin/docker"), '[[ "$*" != *tiles:abc* ]]');
+    stub(join(root, "bin/docker"), `${SHIELDS_BUILDER}\n[[ "$*" != *tiles:abc* ]]`);
     const r = await remoteBuild({ STEPS: "tiles" }, ["tiles"]);
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("deploy a version that has it first");
@@ -361,6 +639,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     const whole = await remoteBuild({ STEPS: "tiles", SLIM_BASEMAP: "0" }, ["tiles", "swap"]);
     expect(whole.code, whole.out).toBe(0);
     expect(tile("basemap.pmtiles")).toBe(NEW_BASEMAP.replace("slim ", ""));
+    expectLittleMemory();
   });
 
   it("keeps a served terrain younger than 90 days and reuses only its own stage", async () => {
@@ -395,9 +674,50 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(tile("terrain.pmtiles")).toMatch(/^new from/);
   });
 
+  it("notes no boxes in a terrain that was cut to an outline", async () => {
+    const outline = join(root, "outline.geojson");
+    writeFileSync(outline, "{}");
+    const env = {
+      OWM_DATA: serveData(),
+      FORCE: "1",
+      TILES_IMAGE: "registry.example/owm/tiles:abc",
+    };
+    const args = async (more = {}) => {
+      rmSync(join(root, "docker.log"), { force: true });
+      const r = await run("download-terrain.sh", [], { ...env, ...more });
+      expect(r.code, r.out).toBe(0);
+      const log = readFileSync(join(root, "docker.log"), "utf8");
+      return log.match(/terrain\.pmtiles\.tmp \d+(.*)/)?.[1]?.trim();
+    };
+    expect(await args()).toMatch(/^-?\d.*;/);
+    expect(await args({ TILES_REGION: outline })).toBe("");
+  });
+
+  it("says when Mapterhorn has a source our legal pages don't credit, and goes on", async () => {
+    const known = JSON.parse(readFileSync(join(SCRIPTS, "terrain-sources.json"), "utf8"));
+    const list = join(root, "attribution.json");
+    stub(join(root, "bin/curl"), `cat "${list}"`);
+    const env = { STEPS: "terrain", FORCE: "1" };
+    writeFileSync(list, JSON.stringify(known));
+    const same = await remoteBuild(env, ["tiles"]);
+    expect(same.code, same.out).toBe(0);
+    expect(same.out).toContain("Done:");
+    expect(same.out).not.toMatch(/WARNING|could not compare/);
+    const added = { ...known[0], source: "newland" };
+    writeFileSync(list, JSON.stringify([...known, added]));
+    const env2 = { OWM_DATA: serveData(), FORCE: "1" };
+    const more = await run("download-terrain.sh", [], env2);
+    expect(more.code, more.out).toBe(0);
+    expect(more.out).toMatch(/WARNING.*: newland\n/);
+    writeFileSync(list, "");
+    const none = await run("download-terrain.sh", [], env2);
+    expect(none.code, none.out).toBe(0);
+    expect(none.out).toContain("could not compare");
+  });
+
   it("keeps the previous file if an extract lacks detail or is truncated", async () => {
     const live = join(serveData(), "tiles/terrain.pmtiles");
-    const previous = archive("z11", bounds, 11);
+    const previous = archive("z11", around, 11);
     writeFileSync(live, previous);
     writeFileSync(join(root, "terrain.next"), archive("cut off").subarray(0, 128));
     const env = { OWM_DATA: serveData() };
@@ -405,7 +725,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
     expect(invalid.code).not.toBe(0);
     expect(invalid.out).toContain("truncated");
     expect(readFileSync(live)).toEqual(previous);
-    writeFileSync(join(root, "terrain.next"), archive("z12"));
+    writeFileSync(join(root, "terrain.next"), archive("z12", around, 12, cutFor));
     const valid = await run("download-terrain.sh", [], env);
     expect(valid.code, valid.out).toBe(0);
     expect(tile("terrain.pmtiles")).toBe("z12");
@@ -415,6 +735,7 @@ describe("remote-build.sh, TILES_ON=serve", () => {
   });
 
   it("swaps only its own stage in, and a second swap is a no-op", async () => {
+    stubWeb();
     expect((await remoteBuild({}, ["tiles"])).code).toBe(0);
     const foreign = await remoteBuild({ STEPS: "tiles" }, ["swap"]);
     expect(foreign.code).not.toBe(0);

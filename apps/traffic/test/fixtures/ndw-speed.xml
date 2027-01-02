@@ -1,0 +1,361 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mc:messageContainer xmlns:mc="http://datex2.eu/schema/3/messageContainer" xmlns:nlxe="http://datex2.eu/schema/3/nlxExtensions" xmlns:inf="http://datex2.eu/schema/3/informationManagement" xmlns:roa="http://datex2.eu/schema/3/roadTrafficData" xmlns:ex="http://datex2.eu/schema/3/exchangeInformation" xmlns:olb="http://datex2.eu/schema/3/openlrBinary" xmlns:nlx="http://datex2.eu/schema/3/nlExtensions" xmlns:loc="http://datex2.eu/schema/3/locationReferencing" xmlns:com="http://datex2.eu/schema/3/common" modelBaseVersion="3">
+ <mc:payload xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="roa:MeasuredDataPublication" lang="nl" modelBaseVersion="3">
+  <com:publicationTime>2026-12-24T08:48:00.001636995Z</com:publicationTime>
+  <com:publicationCreator>
+   <com:country>nl</com:country>
+   <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+  </com:publicationCreator>
+  <roa:measurementSiteTableReference targetClass="roa:MeasurementSiteTable" id="NDW01_AVG_TRAFFICFLOWTRAFFICSPEED" version="latest"/>
+  <roa:headerInformation>
+   <com:confidentiality>noRestriction</com:confidentiality>
+   <com:informationStatus>real</com:informationStatus>
+  </roa:headerInformation>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="RWS01_MONICA_00D01B08D823A0200009" version="1760"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>660</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="2">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>60</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="3">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>120</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="4">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>840</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="5">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" standardDeviation="8.24">
+       <com:speed>81.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="6">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" standardDeviation="0.0">
+       <com:speed>243.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="7">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" standardDeviation="4.95">
+       <com:speed>74.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="8">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0">
+       <com:speed>91.57</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:45:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="PFR07_656L_N351_O" version="28"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0" numberOfInputValuesUsed="2">
+       <com:vehicleFlowRate>120</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="2">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0" numberOfInputValuesUsed="0">
+       <com:vehicleFlowRate>0</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="3">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0" numberOfInputValuesUsed="0">
+       <com:vehicleFlowRate>0</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="4">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0" numberOfInputValuesUsed="2">
+       <com:vehicleFlowRate>120</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="5">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="2" supplierCalculatedDataQuality="86.0">
+       <com:speed>91.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="6">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="0" supplierCalculatedDataQuality="60.0">
+       <com:speed>0.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="7">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="0" supplierCalculatedDataQuality="60.0">
+       <com:speed>0.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="8">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:measurementEquipmentTypeUsed>
+      <com:values>
+       <com:value lang="nl">bluetooth</com:value>
+      </com:values>
+     </roa:measurementEquipmentTypeUsed>
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="2" supplierCalculatedDataQuality="86.0">
+       <com:speed>91.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:46:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="RWS01_MONIBAS_0020vwc0796ra" version="1760"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>60</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="2">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0">
+       <com:speed>76.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="3">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>0</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="4">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0">
+       <com:speed>-1.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:45:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="RWS01_MONIBAS_0010vwa0248ra" version="1760"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>0</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="2">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0">
+       <com:speed>-1.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:45:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+  <roa:siteMeasurements>
+   <roa:measurementSiteReference targetClass="roa:MeasurementSite" id="RWS01_MONICA_00D1B201140FD0050005" version="1760"/>
+   <roa:physicalQuantity index="1">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>480</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="2">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>120</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="3">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0" numberOfIncompleteInputs="0">
+       <com:vehicleFlowRate>0</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="4">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficFlow">
+      <roa:vehicleFlow accuracy="0.0">
+       <com:vehicleFlowRate>600</com:vehicleFlowRate>
+      </roa:vehicleFlow>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="5">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" standardDeviation="4.81">
+       <com:speed>89.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="6">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" standardDeviation="13.44">
+       <com:speed>72.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="7">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0" numberOfIncompleteInputs="0" numberOfInputValuesUsed="0">
+       <com:speed>-1.0</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:physicalQuantity index="8">
+    <roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity">
+     <roa:basicData xsi:type="roa:TrafficSpeed">
+      <roa:averageVehicleSpeed accuracy="0.0">
+       <com:speed>85.6</com:speed>
+      </roa:averageVehicleSpeed>
+     </roa:basicData>
+    </roa:physicalQuantity>
+   </roa:physicalQuantity>
+   <roa:measurementTimeDefault>
+    <roa:timeValue>2026-12-24T08:45:00Z</roa:timeValue>
+   </roa:measurementTimeDefault>
+  </roa:siteMeasurements>
+ </mc:payload>
+ <mc:exchangeInformation modelBaseVersion="3">
+  <ex:exchangeContext>
+   <ex:codedExchangeProtocol>snapshotPull</ex:codedExchangeProtocol>
+   <ex:exchangeSpecificationVersion>3</ex:exchangeSpecificationVersion>
+   <ex:supplierOrCisRequester>
+    <ex:internationalIdentifier>
+     <com:country>nl</com:country>
+     <com:nationalIdentifier>NDWNL</com:nationalIdentifier>
+    </ex:internationalIdentifier>
+   </ex:supplierOrCisRequester>
+  </ex:exchangeContext>
+  <ex:dynamicInformation>
+   <ex:exchangeStatus>online</ex:exchangeStatus>
+   <ex:messageGenerationTimestamp>2026-12-24T08:48:00.001636995Z</ex:messageGenerationTimestamp>
+  </ex:dynamicInformation>
+ </mc:exchangeInformation>
+</mc:messageContainer>

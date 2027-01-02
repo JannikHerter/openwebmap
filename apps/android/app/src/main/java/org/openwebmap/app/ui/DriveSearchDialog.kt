@@ -38,6 +38,7 @@ import org.openwebmap.app.R
 import org.openwebmap.app.core.api.AlongPlace
 import org.openwebmap.app.core.nav.NavState
 import org.openwebmap.app.core.nav.StopPreview
+import org.openwebmap.app.core.api.tooManyRequests
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -86,19 +87,20 @@ private class StopSearch(val query: String, val trip: NavState)
 @Composable
 private fun StopResults(vm: AppViewModel, request: StopSearch, server: String, onDismiss: () -> Unit) {
     var hits by remember { mutableStateOf<List<AlongPlace>?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf<Exception?>(null) }
     LaunchedEffect(Unit) {
         try {
             hits = vm.findStops(request.trip, request.query, server)
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            failed = true
+        } catch (e: Exception) {
+            failed = e
         }
     }
     val places = hits
+    val failure = failed
     when {
-        failed -> Text(stringResource(R.string.searchError))
+        failure != null -> Text(stringResource(if (failure.tooManyRequests) R.string.tooManyRequests else R.string.searchError))
         places == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
         places.isEmpty() -> Text(stringResource(R.string.nothingAlong))
         else -> places.forEachIndexed { index, hit ->
@@ -116,6 +118,7 @@ private fun StopResults(vm: AppViewModel, request: StopSearch, server: String, o
             val preview = plan
             if (preview?.route?.timeRestricted == true) Text(stringResource(R.string.routeTimeRestricted))
             else if (preview?.route?.passesClosure == true) Text(stringResource(R.string.routePassesClosure))
+            else if (preview?.route?.trafficIncomplete == true) Text(stringResource(R.string.routeTrafficIncomplete))
             when {
                 loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 preview == null -> Text(stringResource(R.string.noRoute))

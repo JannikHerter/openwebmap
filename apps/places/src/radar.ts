@@ -1,4 +1,5 @@
 import type { RadarFramesResponse } from "@openwebmap/shared";
+import { type Feed, feedOf, type OnDemand } from "./feeds.ts";
 import { decodePng, encodeIndexedAlphaPng, encodePngAsync } from "./png.ts";
 import { type Area, type AroundArea, DWD_AREA } from "./radar/area.ts";
 import {
@@ -9,6 +10,7 @@ import {
   NO_VALUE,
   RAIN_PALETTE,
 } from "./radar/composite.ts";
+import { type DpcRadar, fillDpc } from "./radar/dpc.ts";
 import type { ForeignRadar, ForeignResult } from "./radar/foreign.ts";
 import { breathe, Lane } from "./radar/lane.ts";
 import type { OperaPicture, OperaRadar } from "./radar/opera.ts";
@@ -22,11 +24,12 @@ import type { OperaPicture, OperaRadar } from "./radar/opera.ts";
  * composite has no data south of the Alps and east of ~14° E. MeteoSwiss's radar (OGD) in
  * Switzerland and Liechtenstein, GeoSphere Austria's nowcast (CC BY 4.0) in Austria, and both
  * where DWD has none. Only for clients that credit them (`?sources=meteoswiss,geosphere`, see
- * `RADAR_FOREIGN_SOURCES`): older ones credit DWD alone and get DWD's image as it is.
+ * `RADAR_FOREIGN_SOURCES`).
  *
  * The rest of Europe is EUMETNET OPERA's composite (`radar/opera.ts`): in DWD's image where none
  * of the three measures, and in a second, coarser image around it (`around`). Again only for
- * clients that credit it. It has no forecast: there those places are DWD's grey, "no data".
+ * clients that credit it. The second image can also show rain from Radar-DPC in OPERA gaps.
+ * Neither has a forecast: there those places are DWD's grey, "no data".
  *
  * Browsers only see our frames, each one image of the whole radar area (DWD takes seconds
  * per request, tile by tile the overlay took ~20 s to appear). Only frames in the product's
@@ -63,6 +66,8 @@ const STALE_MS = 15 * 60_000;
  * one that isn't there in time is left out, and the frame made again once it is.
  */
 const FOREIGN_DEADLINE_MS = 6_000;
+/** Give the smaller Radar-DPC files less time so OPERA can go out on its own. */
+const DPC_DEADLINE_MS = 1_500;
 /** Reading one of OPERA's composites that is there takes less than this. */
 const READ_MS = 500;
 /** A frame without all products that didn't replace an older one is tried again after this. */
@@ -207,7 +212,22 @@ interface Extras {
   opera: boolean;
 }
 
+interface Europe {
+  radar: OperaRadar;
+  around: () => AroundArea | undefined;
+  dpc?: DpcRadar;
+}
+
+async function byDeadline<T>(picture: Promise<T>, deadline: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const cutoff = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), Math.max(0, deadline - Date.now()));
+  });
+  return Promise.race([picture, cutoff]).finally(() => clearTimeout(timer));
+}
+
 export class RadarService {
+  private readonly feed = feedOf("radar-de");
   private capabilities: { at: number; frames: RadarFramesResponse } | undefined;
   /** DWD's frames as DWD sends them. */
   private readonly images = new Map<string, CachedImage>();
@@ -217,8 +237,9 @@ export class RadarService {
     opera: new Map<string, CachedImage>(),
     all: new Map<string, CachedImage>(),
   };
-  /** The images around the measured frames (OPERA alone). */
+  /** The images around the measured frames, separate for clients crediting Radar-DPC. */
   private arounds = new Map<string, CachedImage>();
+  private withDpc = new Map<string, CachedImage>();
   /** … and around every forecast frame: nothing measured. */
   private unmeasured: { area: AroundArea; body: Promise<Buffer> } | undefined;
   private end = 0;
@@ -234,7 +255,7 @@ export class RadarService {
   private readonly userAgent: string;
 
   private readonly foreign: { radar: ForeignRadar; outlines: RadarOutlines } | undefined;
-  private readonly opera: { radar: OperaRadar; around: () => AroundArea | undefined } | undefined;
+  private readonly opera: Europe | undefined;
   /** The images' place around DWD's, as the last frame list has it: the region can grow. */
   private area: AroundArea | undefined;
   private lookup: Lookup | undefined;
@@ -244,7 +265,7 @@ export class RadarService {
     userAgent: string,
     fetchImpl: typeof fetch = globalThis.fetch,
     foreign?: { radar: ForeignRadar; outlines: RadarOutlines },
-    opera?: { radar: OperaRadar; around: () => AroundArea | undefined },
+    opera?: Europe,
   ) {
     this.userAgent = userAgent;
     this.fetchImpl = fetchImpl;
@@ -255,12 +276,36 @@ export class RadarService {
     if (foreign || opera) setInterval(() => this.trim(), 60_000).unref();
   }
 
+  /** Only maps reaching south of DWD's image can show the additional rain. */
+  private get dpc() {
+    return this.area && this.area.hole.y1 < this.area.height ? this.opera?.dpc : undefined;
+  }
+
+  feeds(): Feed[] {
+    return this.onDemand().map((f) => f.feed);
+  }
+
+  /** Each product, and how to ask it for its newest picture (feeds.ts `askIdle`). */
+  onDemand(): OnDemand[] {
+    const newest = async () => {
+      const { now } = await this.frames();
+      await this.download(frameTime(now));
+    };
+    return [
+      { feed: this.feed, ask: newest },
+      ...(this.foreign?.radar.onDemand() ?? []),
+      ...(this.opera?.radar.onDemand() ?? []),
+      ...(this.dpc?.onDemand() ?? []),
+    ];
+  }
+
   /** Drops what only making frames needs when nobody has looked at the radar for a while. */
   trim(): void {
     if (Date.now() - this.usedAt < WARM_WHILE_USED_MS) return;
     this.lookup = undefined;
     this.foreign?.radar.clear();
     this.opera?.radar.clear();
+    this.opera?.dpc?.clear();
   }
 
   private refreshing: Promise<RadarFramesResponse> | undefined;
@@ -295,6 +340,7 @@ export class RadarService {
       end = parseRadarEnd(await res.text());
       if (end === undefined) throw new Error("radar capabilities without a time dimension");
     } catch (err) {
+      this.feed.fail(err);
       console.warn(`radar: ${(err as Error).message}`);
       // DWD's map server has short outages: the last list (up to two hours old: its frames
       // are still in the product's window) beats an empty overlay
@@ -316,6 +362,7 @@ export class RadarService {
     this.area = area;
     // (a new map: an image still being made for the old area ends up in the old one)
     this.arounds = new Map();
+    this.withDpc = new Map();
   }
 
   /**
@@ -325,11 +372,9 @@ export class RadarService {
   warm(): void {
     this.usedAt = Date.now();
     const frames = this.capabilities?.frames.frames ?? [];
-    // (with every product that is on: older Android builds that don't ask for them get DWD's
-    // frames, made on the way anyway)
     for (const f of [...frames].reverse()) {
       void this.image(f.id, false, true, true).catch(() => {});
-      if (!f.forecast) void this.around(f.id, false).catch(() => {});
+      if (!f.forecast) void this.around(f.id, false, true).catch(() => {});
     }
   }
 
@@ -359,7 +404,7 @@ export class RadarService {
    * The image around a frame's (radar/area.ts `aroundArea`): OPERA's rain, grey where nothing is
    * measured. Id "forecast": the one around every forecast frame.
    */
-  async around(id: string, used = true): Promise<RadarImage> {
+  async around(id: string, used = true, creditDpc = false): Promise<RadarImage> {
     if (used) this.usedAt = Date.now();
     if (id === "forecast" && this.area)
       return { status: "ok", body: await this.greyAround(this.area) };
@@ -369,7 +414,7 @@ export class RadarService {
     const frame = frameInWindow(id, this.end);
     if (!frame) return { status: "unknown-frame" };
     if (frame.forecast) return { status: "ok", body: await this.greyAround(area) };
-    return this.measuredAround(id, frame, area, used);
+    return this.measuredAround(id, frame, area, used, creditDpc ? this.dpc : undefined);
   }
 
   private greyAround(area: AroundArea): Promise<Buffer> {
@@ -382,22 +427,32 @@ export class RadarService {
     frame: { time: string; forecast: boolean },
     area: AroundArea,
     used: boolean,
+    dpc: DpcRadar | undefined,
     fresh = false,
     since?: number,
   ): Promise<RadarImage> {
     const make = async (): Promise<Made> => {
-      const rain = await this.europe(frame, area, Date.now() + FOREIGN_DEADLINE_MS);
-      void rain.late
-        ?.then((brought) => {
-          if (brought) return this.measuredAround(id, frame, area, false, true, Date.now());
-        })
-        .catch(() => {});
+      const start = Date.now();
+      const italy = dpc?.picture(Date.parse(frame.time));
+      const rain = await this.europe(frame, area, start + FOREIGN_DEADLINE_MS);
+      // A file that arrived while OPERA was loading can already go in this image.
+      const sri = italy && (await byDeadline(italy, start + DPC_DEADLINE_MS));
+      const lateItaly = italy && !sri ? italy.then((p) => !!p.grid) : undefined;
+      for (const late of [rain.late, lateItaly]) {
+        void late
+          ?.then((brought) => {
+            if (brought) return this.measuredAround(id, frame, area, false, dpc, true, Date.now());
+          })
+          .catch(() => {});
+      }
+      if (rain.pixels && sri?.grid) await fillDpc(area, rain.pixels, sri.grid);
       const body = rain.pixels ? await drawAround(area, rain.pixels) : await this.greyAround(area);
-      return { image: { status: "ok", body }, final: rain.complete, partial: !rain.complete };
+      const final = rain.complete && (!dpc || !!sri?.complete);
+      return { image: { status: "ok", body }, final, partial: !final };
     };
     return this.cached(
-      this.arounds,
-      `around:${area.bounds}:${id}`,
+      dpc ? this.withDpc : this.arounds,
+      `around:${dpc ? "dpc" : "opera"}:${area.bounds}:${id}`,
       id,
       frame,
       used,
@@ -421,12 +476,7 @@ export class RadarService {
         console.warn(`radar: OPERA ${frame.time}: ${(err as Error).message}`);
         return { complete: false };
       });
-    let timer: NodeJS.Timeout | undefined;
-    const cutoff = new Promise<undefined>((resolve) => {
-      // (a moment also past the deadline: one downloaded already only has to be read)
-      timer = setTimeout(() => resolve(undefined), Math.max(READ_MS, deadline - Date.now()));
-    });
-    const got = await Promise.race([picture, cutoff]).finally(() => clearTimeout(timer));
+    const got = await byDeadline(picture, Math.max(deadline, Date.now() + READ_MS));
     return got ?? { complete: false, late: picture.then((p) => p.pixels !== undefined) };
   }
 
@@ -691,9 +741,13 @@ export class RadarService {
         signal: AbortSignal.timeout(45_000),
       });
       const type = res.headers.get("content-type") ?? "";
-      if (!res.ok || !type.startsWith("image/png")) return { status: "error" };
-      return { status: "ok", body: Buffer.from(await res.arrayBuffer()) };
-    } catch {
+      if (!res.ok || !type.startsWith("image/png"))
+        throw new Error(`radar image: HTTP ${res.status} ${type}`);
+      const body = Buffer.from(await res.arrayBuffer());
+      this.feed.ok(1, { dataAt: this.end - NOWCAST_MS });
+      return { status: "ok", body };
+    } catch (err) {
+      this.feed.fail(err);
       return { status: "error" };
     } finally {
       this.active -= 1;

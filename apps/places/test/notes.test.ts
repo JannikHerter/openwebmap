@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NoteLimiter, noteLinks, noteText, validateNote } from "../src/notes.ts";
 import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 describe("OSM notes (report a problem)", () => {
   it("validates position, region and text", () => {
@@ -61,6 +62,25 @@ describe("OSM notes (report a problem)", () => {
     expect(limiter.take("1.2.3.4", t0 + 3_600_001)).toBe(false);
   });
 
+  const accept = async () => Response.json({ properties: { id: 1 } });
+  function noteSender(
+    send: typeof fetch,
+    limiter = new NoteLimiter(),
+    linkLimiter = new NoteLimiter(1, 10),
+  ) {
+    const app = createApp({
+      ...mediaDeps,
+      images: {} as never,
+      notes: { limiter, linkLimiter, osmApi: "https://api.openstreetmap.org", fetch: send },
+    });
+    return (text: string, ip = "1.2.3.4") =>
+      app.request("/v1/notes", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-client-ip": ip },
+        body: JSON.stringify({ lat: 50.94, lon: 6.96, text }),
+      });
+  }
+
   it("creates the note through the OSM API and returns its URL", async () => {
     const calls: Array<{ url: string; body: string }> = [];
     const fakeFetch = (async (url: string, init?: RequestInit) => {
@@ -69,23 +89,8 @@ describe("OSM notes (report a problem)", () => {
         status: 200,
       });
     }) as typeof fetch;
-    const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
-      images: {} as never,
-      notes: {
-        limiter: new NoteLimiter(),
-        linkLimiter: new NoteLimiter(1, 10),
-        osmApi: "https://api.openstreetmap.org",
-        fetch: fakeFetch,
-      },
-    });
-    const res = await app.request("/v1/notes", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-client-ip": "1.2.3.4" },
-      body: JSON.stringify({ lat: 50.94, lon: 6.96, text: "The café moved to Domkloster 4" }),
-    });
+    const post = noteSender(fakeFetch);
+    const res = await post("The café moved to Domkloster 4");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ id: 4711, url: "https://www.openstreetmap.org/note/4711" });
     expect(calls[0]?.url).toBe("https://api.openstreetmap.org/api/0.6/notes.json");
@@ -93,26 +98,7 @@ describe("OSM notes (report a problem)", () => {
   });
 
   it("sends fewer notes with a link than without", async () => {
-    const fakeFetch = (async () =>
-      new Response(JSON.stringify({ properties: { id: 1 } }), { status: 200 })) as typeof fetch;
-    const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
-      images: {} as never,
-      notes: {
-        limiter: new NoteLimiter(),
-        linkLimiter: new NoteLimiter(1, 10),
-        osmApi: "https://api.openstreetmap.org",
-        fetch: fakeFetch,
-      },
-    });
-    const post = (text: string) =>
-      app.request("/v1/notes", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-client-ip": "1.2.3.4" },
-        body: JSON.stringify({ lat: 50.94, lon: 6.96, text }),
-      });
+    const post = noteSender(accept);
     expect((await post("Menu: https://example.com/karte")).status).toBe(200);
     expect((await post("Menu: https://example.com/karte2")).status).toBe(429);
     // without a link the usual limit applies
@@ -120,29 +106,10 @@ describe("OSM notes (report a problem)", () => {
   });
 
   it("a note the general limit refuses leaves the link notes alone", async () => {
-    const fakeFetch = (async () =>
-      new Response(JSON.stringify({ properties: { id: 1 } }), { status: 200 })) as typeof fetch;
-    const app = createApp({
-      userAgent: "test",
-      secret: "s",
-      publicPrefix: "/api/places",
-      images: {} as never,
-      notes: {
-        limiter: new NoteLimiter(1, 10),
-        linkLimiter: new NoteLimiter(1, 1),
-        osmApi: "https://api.openstreetmap.org",
-        fetch: fakeFetch,
-      },
-    });
-    const post = (ip: string, text: string) =>
-      app.request("/v1/notes", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-client-ip": ip },
-        body: JSON.stringify({ lat: 50.94, lon: 6.96, text }),
-      });
-    expect((await post("1.2.3.4", "The entrance is around the corner")).status).toBe(200);
+    const post = noteSender(accept, new NoteLimiter(1, 10), new NoteLimiter(1, 1));
+    expect((await post("The entrance is around the corner", "1.2.3.4")).status).toBe(200);
     // over the general limit: refused before it counts as the day's one link note
-    expect((await post("1.2.3.4", "Menu: https://example.com/karte")).status).toBe(429);
-    expect((await post("5.6.7.8", "Menu: https://example.com/karte")).status).toBe(200);
+    expect((await post("Menu: https://example.com/karte", "1.2.3.4")).status).toBe(429);
+    expect((await post("Menu: https://example.com/karte", "5.6.7.8")).status).toBe(200);
   });
 });

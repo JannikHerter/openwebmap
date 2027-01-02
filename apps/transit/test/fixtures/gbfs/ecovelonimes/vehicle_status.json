@@ -1,0 +1,140 @@
+{
+  "data": {
+    "vehicles": [
+      {
+        "current_fuel_percent": 0.47,
+        "current_range_meters": 33840,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.836904,
+        "lon": 4.356272,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "station_id": "stn_7HaNeyqxCjQXpsvcTEcbxi",
+        "vehicle_id": "vhcl_KsEyBLQkyxwQ7rLH3TH5Vu",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.0,
+        "current_range_meters": 0,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.83591,
+        "lon": 4.36294,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "station_id": "stn_2ZU3PFF8zBbdRKeKMmVy9i",
+        "vehicle_id": "vhcl_QjWDs9Q2o8TxWioMjjcXk8",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.9,
+        "current_range_meters": 64800,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.837226,
+        "lon": 4.356082,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "station_id": "stn_7HaNeyqxCjQXpsvcTEcbxi",
+        "vehicle_id": "vhcl_JkNiDB8gPyw957jPBPLJTT",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.49,
+        "current_range_meters": 35280,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.83403,
+        "lon": 4.36186,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "station_id": "stn_S4DwgP7myyLkbiarNMQzRH",
+        "vehicle_id": "vhcl_CgMdJEiSkhUYdGm59wWWYk",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.83,
+        "current_range_meters": 59760,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.83403,
+        "lon": 4.36186,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "station_id": "stn_S4DwgP7myyLkbiarNMQzRH",
+        "vehicle_id": "vhcl_8dW5ek2pSPFkeNZF7h2m5R",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.59,
+        "current_range_meters": 42480,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.833996,
+        "lon": 4.361806,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "vehicle_id": "vhcl_BrrjA7uc8BrJ8tjKcv7un8",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.0,
+        "current_range_meters": 0,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.83233,
+        "lon": 4.36692,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "vehicle_id": "vhcl_7tej4H9Bg8VENctRAdqHDT",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.0,
+        "current_range_meters": 0,
+        "is_disabled": false,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.837226,
+        "lon": 4.356082,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "vehicle_id": "vhcl_jE9qmEFgtH7U7wSxtoWqug",
+        "vehicle_type_id": "x2"
+      },
+      {
+        "current_fuel_percent": 0.35,
+        "current_range_meters": 25200,
+        "is_disabled": true,
+        "is_reserved": false,
+        "last_reported": "2026-12-25T09:20:24+01:00",
+        "lat": 43.83403,
+        "lon": 4.36186,
+        "rental_uris": {
+          "web": "https://nemo-velo.fr//#/trip/start"
+        },
+        "vehicle_id": "vhcl_cLLkMJuf79BPdHhh9LVmsX",
+        "vehicle_type_id": "x2"
+      }
+    ]
+  },
+  "last_updated": "2026-12-25T09:20:24+01:00",
+  "ttl": 300,
+  "version": "3.0"
+}

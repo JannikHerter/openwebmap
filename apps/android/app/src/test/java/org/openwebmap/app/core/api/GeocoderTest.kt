@@ -113,6 +113,58 @@ class GeocoderTest {
     }
 
     @Test
+    fun `puts a city whose municipality has no type of Photon's before the villages of its name`() {
+        // Toruń, as the geocoder answers in Warszawa: the municipality (1) and the city's own area (2), the village (3)
+        fun at(id: Long, tag: String, type: String, lon: Double, lat: Double, extent: List<Double>? = null): Place {
+            val (key, value) = tag.split("=")
+            val properties = PhotonProperties(
+                osm_type = "R", osm_id = id, osm_key = key, osm_value = value, countrycode = "PL", type = type, name = "Toruń", extent = extent,
+            )
+            return placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(lon, lat)), properties), "en")!!
+        }
+        val extent = listOf(18.4606656, 53.0658981, 18.7422299, 52.9630691)
+        val city = at(1, "boundary=administrative", "other", 18.5965831, 53.0145361, extent)
+        val area = at(2, "place=city", "city", 18.6048094, 53.0102721, extent)
+        val village = at(3, "place=village", "city", 23.1326053, 51.0949792).copy(address = "Chełm")
+        val merged = mergeResults(listOf(area, village), listOf(city, village), "Toruń", 8)
+        // the city once, at its middle and not its area's
+        assertEquals(listOf(city.copy(lngLat = area.lngLat), village), merged)
+        assertEquals(city, mergeResults(emptyList(), listOf(city, village), "toru", 8).first())
+        assertEquals(city, firstSettlement(listOf(city, village)))
+        // … the town's node before its area
+        val node = area.copy(id = "N4", osmType = "node", osmId = 4, lngLat = LngLat(18.6, 53.01))
+        assertEquals(node.lngLat, mergeResults(listOf(area, node), listOf(city), "Toruń", 8).first().lngLat)
+        // … but no other kind of boundary
+        val park = at(5, "boundary=protected_area", "other", 18.6, 53.0, extent)
+        assertEquals(village, mergeResults(emptyList(), listOf(park, village), "Toruń", 8).first())
+    }
+
+    @Test
+    fun `puts a city that Photon calls a district before the province of its name`() {
+        // Konya: the node of the city, whose municipality is called otherwise
+        val city = place("N1", "Konya", "district").copy(category = "place=city", address = "Karatay")
+        val province = place("R2", "Konya", "state").copy(category = "place=province")
+        fun order(vararg global: Place) = ids(mergeResults(listOf(place("N3", "Konya", "house").copy(address = "Ankara")), global.toList(), "Konya", 8))
+        assertEquals(listOf("N1", "R2", "N3"), order(city, province))
+        // … but not any district
+        assertEquals("R2", order(city.copy(category = "place=village"), province).first())
+    }
+
+    @Test
+    fun `keeps a county before the much smaller village of its name in it`() {
+        // Doubs: the geocoder has the département first, a village on the same river second
+        val county = place("R1", "Doubs", "county").copy(lngLat = LngLat(6.4, 47.1), bbox = listOf(5.7, 46.5, 7.1, 47.6))
+        val village = place("R2", "Doubs", "city").copy(category = "place=village", address = "Doubs", lngLat = LngLat(6.35, 46.93))
+        fun order(vararg global: Place) = ids(mergeResults(emptyList(), global.toList(), "Doubs", 8))
+        assertEquals(listOf("R1", "R2"), order(county, village))
+        // … but not before a town: Nuoro, whose province the geocoder has first
+        assertEquals("R2", order(county, village.copy(category = "place=town")).first())
+        // … the geocoder decides, and a village elsewhere is no part of the county
+        assertEquals("R2", order(village, county).first())
+        assertEquals("R2", order(county, village.copy(lngLat = LngLat(2.3, 48.9))).first())
+    }
+
+    @Test
     fun `trusts the global ranking for cities even when the localized name differs`() {
         // en: "München" → Munich (city) first, villages named München are type district
         val global = listOf(place("R1", "Munich", "city"), place("R2", "München", "district"), place("R3", "München", "district"))
@@ -162,6 +214,53 @@ class GeocoderTest {
     }
 
     @Test
+    fun `keeps the stadium on the city map when neither name uses the spelling typed`() {
+        val arena = at("ams", "Johan Cruijff ArenA", 4.943, 52.314, "leisure=stadium", "Q1")
+        val estadi = at("bcn", "Estadi Johan Cruyff", 2.05, 41.374, "leisure=stadium", "Q2")
+        fun result(q: String, radiusKm: Double = 10.0) = ids(
+            mergeResults(listOf(arena), listOf(estadi, arena), q, 8, SearchView(LngLat(4.895, 52.37), radiusKm)),
+        )
+        assertEquals(listOf("ams", "bcn"), result("Johan Cruyff Arena"))
+        assertEquals("bcn", result("Estadi Johan Cruyff").first())
+        assertEquals("bcn", result("Johan Cruyff Arena", 160.0).first())
+    }
+
+    @Test
+    fun `keeps the belfry before a distant replica named for the tower and its town`() {
+        val view = SearchView(LngLat(3.225, 51.212), 10.0)
+        val tower = at("tower", "Belfry", 3.225, 51.208, "man_made=tower", "Q1").copy(localName = "Belfort", city = "Bruges")
+        val model = at("model", "Belfort Brugge", 4.339, 50.894, "building=miniature")
+        val native = listOf(tower.copy(name = "Belfort", city = "Brugge"), model)
+        fun result(global: List<Place>, own: List<Place>) = ids(
+            mergeResults(listOf(tower, model), global, "belfort brugge", 8, view, own),
+        )
+        assertEquals(listOf("tower", "model"), result(listOf(model, tower), native))
+        assertEquals(listOf("tower", "model"), result(emptyList(), emptyList()))
+    }
+
+    @Test
+    fun `keeps a landmark mapped as a street when both searches put it first`() {
+        val view = SearchView(LngLat(4.301, 52.07), 10.0)
+        val court = at("court", "Binnenhof", 4.312, 52.079, "highway=construction", "Q1", kind = "street")
+        val station = at("station", "Binnenhof", 4.536, 51.96, "railway=station", "Q2")
+        val local = listOf(court, station)
+        fun result(global: List<Place>) = ids(mergeResults(local, global, "Binnenhof", 8, view, local))
+        assertEquals(listOf("court", "station"), result(local))
+        assertEquals(listOf("court", "station"), result(emptyList()))
+        assertEquals("station", result(listOf(station, court)).first())
+    }
+
+    @Test
+    fun `keeps a distant match when the local name differs by a qualifier or a number`() {
+        val view = SearchView(LngLat(-0.13, 51.51), 10.0)
+        val here = at("west", "Olympic Park West", -0.14, 51.515, "leisure=park", "Q1")
+        for (q in listOf("Olympic Village", "Olympic Park East", "Olympic Park West 2")) {
+            val away = at("park", q, 2.35, 48.86, "leisure=park")
+            assertEquals(away, mergeResults(listOf(here, away), listOf(away), q, 8, view).first())
+        }
+    }
+
+    @Test
     fun `near Cologne, Zoo is Cologne's zoo, not a far district called Zoo`() {
         val biased = listOf(
             at("bridge", "Zoobrücke", 6.976, 50.954, "man_made=bridge", "Q1"),
@@ -191,6 +290,189 @@ class GeocoderTest {
         val biased = listOf(at("ams", "Albert Heijn", 4.904, 52.369, "shop=supermarket"))
         val global = listOf(at("heerlen", "Albert Heijn", 5.97, 50.886, "shop=supermarket", "Q6"))
         assertEquals("ams", mergeResults(biased, global, "Albert Heijn", 8, amsterdam)[0].id)
+    }
+
+    @Test
+    fun `in the country, what is called so comes before what only begins so or is far away`() {
+        // real answers (trimmed) for the map near Riedlingen, zoomed in
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>) = mergeResults(biased, global, q, 8, view)[0].id
+        val doctor = at("ehingen", "HNO-Arzt Ehingen", 9.725, 48.283, "amenity=doctors")
+        val hnojne = at("hnojne", "Hnojné", 22.07, 48.78, "place=cadastral_community", "Q670013")
+        assertEquals("ehingen", first("hno", listOf(doctor, hnojne), listOf(hnojne)))
+        // nothing around is called so: the landmark being typed
+        assertEquals("hnojne", first("hnoj", listOf(doctor, hnojne), listOf(hnojne)))
+
+        val office = at("office", "AOK Biberach KundenCenter Riedlingen", 9.475, 48.156, "office=insurance")
+        val far = at("far", "AOK", 8.1, 49.55, "building=yes", "Q2632331")
+        assertEquals("office", first("aok", listOf(office, far), listOf(far)))
+        // … unless the geocoder knows it to be what is meant
+        assertEquals("far", first("aok", listOf(far, office), listOf(far)))
+
+        val inspection = at("inspection", "TÜV Süd", 9.48, 48.15, "amenity=vehicle_inspection")
+        val tuv = at("tuv", "Tuv", 9.9, 60.9, "place=village", kind = "city")
+        assertEquals("inspection", first("tüv", listOf(inspection, tuv), listOf(far, tuv)))
+        assertEquals("tuv", first("tuv", listOf(inspection, tuv), listOf(far, tuv)))
+    }
+
+    @Test
+    fun `a kind of place is the ones around, not the best known one anywhere`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun ids(
+            q: String,
+            biased: List<Place>,
+            global: List<Place>,
+            native: List<Place> = emptyList(),
+            airports: List<Place> = emptyList(),
+            kind: Boolean = true,
+        ) = mergeResults(biased, global, q, 8, view, native, airports, kind = kind).map { it.id }
+
+        // called "Krankenhaus Moabit" once
+        val moabit = at("moabit", "Gesundheits- und Sozialzentrum Moabit", 13.35, 52.53, "landuse=commercial", "Q1")
+        val hospital = at("hospital", "SRH Krankenhaus Sigmaringen", 9.22, 48.09, "amenity=hospital")
+        assertEquals(listOf("hospital"), ids("krankenhaus", listOf(hospital), listOf(moabit)))
+        assertEquals("moabit", ids("krankenhaus", listOf(hospital), listOf(moabit), kind = false)[0])
+
+        // a suburb called just so, while only streets around are
+        val street = at("street", "Hastane Caddesi", 9.9, 48.3, "highway=secondary")
+        val suburb = at("suburb", "Hastane", 36.32, 41.29, "place=suburb", "Q1", kind = "district")
+        assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street), listOf(suburb), native = listOf(suburb)))
+
+        // … also when the geocoder's list for here has both
+        assertEquals(listOf("street", "suburb"), ids("hastane", listOf(street, suburb), listOf(suburb)))
+        assertEquals("suburb", ids("hastane", listOf(street, suburb), listOf(suburb), kind = false)[0])
+        // … and what is around comes first even when it isn't called so and only a stop
+        val stop = at("stop", "Museumsplatz", 9.48, 48.15, "highway=bus_stop")
+        val paris = at("paris", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
+        assertEquals(listOf("stop", "paris"), ids("museum", listOf(stop, paris), emptyList()))
+        // … wherever it comes from: the one called just so 25 km away, a chain's stores
+        val biberach = at("biberach", "Museum", 9.79, 48.1, "tourism=museum", "Q1")
+        assertEquals(listOf("biberach", "paris"), ids("museum", listOf(paris), listOf(biberach)))
+        val own = chainPlace("own", "Petrol", 9.7, 48.2, "amenity=fuel", address = "own")
+        val chain = listOf(
+            chainPlace("km50", "Petrol", 10.1, 48.3, "amenity=fuel", "Petrol", address = "km50"),
+            chainPlace("km120", "Petrol", 11.1, 48.15, "amenity=fuel", "Petrol", address = "km120"),
+        )
+        fun petrol(kind: Boolean) =
+            mergeResults(listOf(own), emptyList(), "petrol", 8, view, brand = chain, kind = kind).map { it.id }
+        assertEquals(listOf("km50", "own", "km120"), petrol(true))
+        assertEquals(listOf("km50", "km120", "own"), petrol(false))
+        // the geocoder's order stays: it knows which ones are of the kind, whatever they are called
+        val churches = listOf(
+            at("lukas", "Lukaskirche", 9.6, 48.2, "amenity=place_of_worship"),
+            at("busStop", "Kirche", 9.48, 48.15, "highway=bus_stop"),
+        )
+        assertEquals(listOf("lukas", "busStop"), ids("kirche", churches, emptyList()))
+        assertEquals(listOf("busStop", "lukas"), ids("kirche", churches, emptyList(), kind = false))
+
+        // an airport is one of them as well: the search for airports knows no position
+        val heathrow = at("heathrow", "Flughafen Heathrow", -0.45, 51.47, "aeroway=aerodrome", "Q1")
+        val field = at("field", "Flugplatz Mengen", 9.37, 48.05, "aeroway=aerodrome", "Q1")
+        val far = listOf(heathrow)
+        assertEquals(listOf("field"), ids("flughafen", listOf(field), far, airports = far))
+        assertEquals("heathrow", ids("flughafen", listOf(field), far, airports = far, kind = false)[0])
+        val here = listOf(at("here", "Flughafen Riedlingen", 9.48, 48.15, "aeroway=aerodrome", "Q1"))
+        assertEquals("here", ids("flughafen", listOf(field), here, airports = here)[0])
+        // … not the best known one in the view before the next one
+        val next = at("next", "Segelflugplatz", 9.47, 48.156, "aeroway=aerodrome")
+        assertEquals(listOf("next", "here"), ids("flughafen", listOf(next) + here, emptyList(), airports = here))
+        // … once, not as its terminal too; a terminal whose airport isn't found stays
+        val terminal = at("terminal", "Terminal", 9.39, 48.06, "aeroway=terminal")
+        assertEquals(listOf("field"), ids("flughafen", listOf(terminal, field), emptyList()))
+        assertEquals(listOf("terminal", "here"), ids("flughafen", listOf(terminal) + here, emptyList()))
+        // … also when only the search for airports has it
+        assertEquals(listOf("field"), ids("flughafen", listOf(terminal), emptyList(), airports = listOf(field)))
+        assertTrue("terminal" in ids("flughafen", listOf(terminal, field), emptyList(), kind = false))
+
+        // a well-known one in the view leads only if the geocoder has it first
+        val louvre = at("louvre", "Museum des Louvre", 2.34, 48.86, "tourism=museum", "Q1")
+        val inView = at("inView", "Museum Schöne Stiege", 9.47, 48.156, "tourism=museum", "Q1")
+        val other = at("other", "Museum Biberach", 9.79, 48.1, "tourism=museum")
+        assertEquals(listOf("other", "inView"), ids("museum", listOf(other, inView), listOf(inView, louvre)))
+        assertEquals("inView", ids("museum", listOf(other, inView), listOf(inView), kind = false)[0])
+
+        // a town of just that name is second, the word means both
+        val fountain = at("fountain", "Çeşme", 9.48, 48.15, "amenity=fountain")
+        val cesme = at("town", "Çeşme", 26.31, 38.32, "place=town", kind = "city")
+        assertEquals(listOf("fountain", "town"), ids("çeşme", listOf(fountain), listOf(cesme)))
+        // (also when the search for it anywhere fails)
+        val known = cesme.copy(tags = mapOf("wikidata" to "Q1"))
+        assertEquals(listOf("fountain", "town"), ids("çeşme", listOf(known, fountain), emptyList()))
+        val both = listOf(at("spring", "Çeşme", 9.79, 48.1, "amenity=fountain"), known)
+        assertEquals(listOf("spring", "town"), ids("çeşme", both, emptyList(), native = both))
+        assertEquals(listOf("town"), ids("çeşme", emptyList(), listOf(known)))
+        // … also one 40 km away that the geocoder has first around the map
+        val burg = at("burg", "Burg", 9.47, 48.55, "place=town", kind = "city")
+        val castle = at("castle", "Burg Derneck", 9.4, 48.33, "historic=castle")
+        for (global in listOf(listOf(burg), listOf(castle), emptyList())) {
+            assertEquals(listOf("castle", "burg"), ids("burg", listOf(burg, castle), global))
+        }
+        val abroad = listOf(burg.copy(country = "be"))
+        for (global in listOf(abroad, emptyList())) {
+            assertEquals(listOf("castle", "burg"), ids("burg", abroad + castle.copy(country = "nl"), global))
+        }
+        assertEquals(listOf("burg"), ids("burg", abroad, emptyList()))
+        // … but not one the geocoder has after others
+        val stade = at("stade", "Stade", 26.31, 38.32, "place=town", kind = "city")
+        val stadium = listOf(at("stadium", "Stade Lucien Desprats", 9.48, 48.2, "leisure=stadium"))
+        val france = at("france", "Stade de France", 2.36, 48.92, "leisure=stadium", "Q1")
+        val pitch = at("pitch", "Stade municipal", 9.6, 48.2, "leisure=pitch")
+        assertEquals(listOf("stadium", "pitch", "stade"), ids("stade", stadium + pitch, listOf(france, stade)))
+        assertEquals(listOf("stadium", "stade", "pitch"), ids("stade", stadium + pitch, listOf(stade, france)))
+        // … nor one in another country: Stade in Germany, for a map of France
+        fun second(country: String) =
+            ids("stade", stadium.map { it.copy(country = country) } + pitch, listOf(stade.copy(country = "de")))[1]
+        assertEquals(listOf("pitch", "stade"), listOf(second("fr"), second("de")))
+        // … nor one only 64 km away that the geocoder has after others
+        val nearTown = at("nearTown", "Radnice", 9.47, 48.6, "place=town", kind = "city")
+        assertEquals("stadium", ids("radnice", stadium, listOf(france, nearTown))[0])
+        // … nor a village, which Photon calls a "city" too, or a municipality, before the pool there
+        val pool = at("pool", "Piscina comunale", 9.48, 48.15, "leisure=swimming_pool")
+        for (category in listOf("place=village", "boundary=administrative")) {
+            val both = listOf(pool, at("village", "Piscina", 9.47, 48.156, category, "Q1", kind = "city"))
+            assertEquals(listOf("pool", "village"), ids("piscina", both, both))
+        }
+        val piscina = listOf(pool, at("piscina", "Piscina", 9.47, 48.156, "place=town", kind = "city"))
+        assertEquals("piscina", ids("piscina", piscina, piscina)[0])
+        val church = at("church", "Heilig-Kreuz-Kirche", 9.48, 48.15, "amenity=place_of_worship")
+        val kirchen = at("town", "Kirchen (Sieg)", 7.88, 50.81, "place=town", kind = "city")
+        assertEquals(listOf("church", "town"), ids("kirche", listOf(church), listOf(kirchen)))
+
+        // nothing else is called so: still found
+        assertEquals(listOf("suburb"), ids("hastane", emptyList(), listOf(suburb)))
+    }
+
+    @Test
+    fun `in the country, a word every town has is the next one, a word of a sight's name the sight`() {
+        val view = SearchView(LngLat(9.47, 48.15), 10.0)
+        fun first(q: String, biased: List<Place>, global: List<Place>, native: List<Place> = emptyList()) =
+            mergeResults(biased, global, q, 8, view, native)[0].id
+        val near = at("saulgau", "Kino Saulgau", 9.5, 48.01, "amenity=cinema")
+        val berlin = at("berlin", "Kino International", 13.42, 52.52, "amenity=cinema", "Q315578")
+        assertEquals("saulgau", first("kino", listOf(near), listOf(berlin)))
+        assertEquals("saulgau", first("kino", listOf(near, berlin), listOf(berlin)))
+        // … unless the geocoder knows it to be what is meant, or it is called just that in its language
+        assertEquals("berlin", first("kino", listOf(berlin, near), listOf(berlin)))
+        assertEquals("berlin", first("kino", listOf(near), listOf(berlin), listOf(berlin.copy(name = "Kino"))))
+
+        // no reason to put another far one first
+        val company = at("company", "SAP SE", 8.64, 49.29, "office=company", "Q552581")
+        val farm = at("farm", "Sap", 12.6, 49.6, "place=farm")
+        val dealer = at("dealer", "SAP Partner", 9.9, 48.4, "office=it")
+        assertEquals("company", first("sap", listOf(farm, dealer), listOf(company)))
+        // … nor a street, or what isn't called so at all
+        val street = at("street", "SAP-Allee", 9.48, 48.15, "highway=residential")
+        assertEquals("company", first("sap", listOf(street, dealer), listOf(company)))
+        val mill = at("mill", "Sappi", 9.75, 48.28, "man_made=works")
+        val parking = at("parking", "SAP Parkplatz", 9.9, 48.4, "amenity=parking")
+        assertEquals("company", first("sap", listOf(mill, parking), listOf(company)))
+        val centre = at("centre", "Congress Center", 10.0, 48.4, "amenity=conference_centre", "Q1")
+        val arts = at("arts", "Congress", 16.3, 48.2, "amenity=arts_centre", "Q2")
+        assertEquals("centre", first("congress", listOf(centre), listOf(centre, arts)))
+
+        val optician = at("optician", "Eiffel Optic", 9.9, 48.4, "shop=optician")
+        val tower = at("tower", "Eiffel Tower", 2.294, 48.858, "man_made=tower", "Q243")
+        assertEquals("tower", first("eiffel", listOf(optician), listOf(tower)))
     }
 
     @Test
@@ -244,6 +526,33 @@ class GeocoderTest {
     }
 
     @Test
+    fun `uses a station's city, keeping a fully named destination even far away`() {
+        val leeds = at("W1", "Leeds Railway Station", -1.548, 53.795, "building=train_station")
+        val riga = at("N2", "Riga Central", 24.12, 56.94, "railway=station").copy(city = "Rīga")
+        fun first(q: String, station: Place) =
+            mergeResults(listOf(leeds), emptyList(), q, 1, SearchView(riga.lngLat, 10.0), filtered = listOf(station)).first()
+        assertEquals(riga, first("Riga railway station", riga))
+        val east = riga.copy(id = "N3", name = "Riga East")
+        val central = riga.copy(name = "Riga-Central")
+        assertEquals(central, mergeResults(listOf(leeds), emptyList(), "Riga Central train station", 1, filtered = listOf(east, central)).first())
+        assertEquals(leeds, first("Leeds Railway Station", riga.copy(name = "Leeds")))
+    }
+
+    @Test
+    fun `uses the city across languages without taking a namesake abroad`() {
+        val city = at("R1", "Bruges", 3.22, 51.21, "place=city")
+            .copy(country = "be", bbox = listOf(3.13, 51.16, 3.31, 51.36))
+        val namesake = at("N2", "Bruges", -0.62, 44.88, "railway=station").copy(country = "fr")
+        val building = at("W3", "Station Brugge", 3.22, 51.2, "building=train_station").copy(country = "be", city = "Brügge")
+        val other = at("W4", "Gent-Sint-Pieters", 3.71, 51.04, "building=train_station").copy(country = "be")
+        fun results(filtered: List<Place>, vararg global: Place) =
+            mergeResults(listOf(other), global.toList(), "Bruges railway station", 8, filtered = filtered)
+        assertTrue(results(listOf(city, namesake)).isEmpty())
+        assertEquals(building, results(listOf(city, namesake), other, building).first())
+        assertEquals(namesake, results(listOf(namesake, city)).first())
+    }
+
+    @Test
     fun `opens the station itself, not its building, listing or a single stop`() {
         val hamburg = SearchView(LngLat(10.0, 53.55), 10.0)
         val heritage = at("W1", "Hamburg Hauptbahnhof", 10.0068, 53.553, "historic=heritage", "Q1")
@@ -252,6 +561,29 @@ class GeocoderTest {
         val merged = mergeResults(listOf(heritage, station, stop), listOf(heritage, station), "Hamburg Hauptbahnhof", 8, hamburg)
         assertEquals("N2", merged[0].id)
         assertEquals(1, merged.count { it.id == "N2" })
+    }
+
+    @Test
+    fun `opens the station listed as historic even when its name is abbreviated`() {
+        val listing = at("W22764481", "Dresden Hauptbahnhof", 13.731467, 51.040393, "historic=railway_station", "Q704354")
+        val station = at("N25397500", "Dresden Hbf", 13.732077, 51.040245, "railway=station", "Q704354")
+        val works = at("W394612097", "Dresden Hauptbahnhof: Erneuerung Hallendach", 13.736, 51.04, "landuse=construction")
+        val results = mergeResults(listOf(listing, station, works), listOf(listing, station), listing.name, 8)
+        assertEquals(listOf(station, works), results)
+        assertEquals(listOf(station), mergeResults(listOf(listing), listOf(station), listing.name, 1))
+        assertEquals(listOf(listing), mergeResults(listOf(listing), emptyList(), listing.name, 8))
+    }
+
+    @Test
+    fun `keeps a former station unless a nearby station shares its Wikidata item`() {
+        val old = at("W1", "Bahnhof", 8.0, 50.0, "historic=railway_station")
+        val station = at("N2", old.name, 8.001, 50.0, "railway=station")
+        val listed = old.copy(tags = mapOf("wikidata" to "Q1"))
+        val other = station.copy(tags = mapOf("wikidata" to "Q2"))
+        val far = station.copy(tags = listed.tags, lngLat = LngLat(8.01, 50.0))
+        for (pair in listOf(listOf(old, station), listOf(listed, other), listOf(listed, far))) {
+            assertEquals(pair, mergeResults(pair, emptyList(), old.name, 8))
+        }
     }
 
     @Test
@@ -283,6 +615,55 @@ class GeocoderTest {
     }
 
     @Test
+    fun `a house here comes first when its street was typed by the name on the sign`() {
+        // app in German, map on Tallinn: Viru is shown as Lehmstraße, another town has a Viru too
+        fun house(id: Long, street: String, city: String, lon: Double, lat: Double, names: List<String>? = null) = placeFromPhoton(
+            PhotonFeature(
+                PhotonGeometry(listOf(lon, lat)),
+                PhotonProperties(
+                    osm_type = "N", osm_id = id, osm_key = "place", osm_value = "house", type = "house",
+                    street = street, street_names = names, housenumber = "5", city = city, countrycode = "EE",
+                ),
+            ),
+            "de",
+        )!!
+        val found = listOf(
+            house(3, "Vana-Viru", "Tallinn", 24.75, 59.438),
+            house(2, "Viru", "Rakvere", 26.14, 59.34),
+            house(1, "Lehmstraße", "Tallinn", 24.748, 59.437, listOf("Viru", "Viru Street")),
+        )
+        val tallinn = SearchView(LngLat(24.75, 59.437), 10.0)
+        assertEquals("Lehmstraße 5", mergeResults(found, found, "Viru 5", 8, tallinn)[0].name)
+        assertEquals("N1", mergeResults(found, found, "5 Viru", 8, tallinn)[0].id)
+        assertEquals("N1", mergeResults(found, found, "Viru 5, Tallinn", 8, tallinn)[0].id)
+        assertEquals("N2", mergeResults(found, found, "Viru 5, Rakvere", 8, tallinn)[0].id)
+        assertEquals("N3", mergeResults(found, found, "Viru 7", 8, tallinn)[0].id)
+    }
+
+    @Test
+    fun `a place searched by its abbreviation comes before what is called after it`() {
+        val berlin = SearchView(LngLat(13.4, 52.52), 10.0)
+        val taxi = at("N1", "KaDeWe", 13.342, 52.502, "amenity=taxi")
+        val store = at("N2", "Kaufhaus des Westens", 13.341, 52.5016, "shop=department_store", "Q1")
+            .copy(otherNames = listOf("KaDeWe"))
+        // (the geocoder's best guess worldwide is something else here)
+        for (q in listOf("KaDeWe", "kadewe ")) {
+            assertEquals(q, listOf("N2", "N1"), ids(mergeResults(listOf(taxi, store), emptyList(), q, 8, berlin)))
+        }
+        // a few small letters are as likely the start of a name: the geocoder's order stays
+        val munich = SearchView(LngLat(11.57, 48.14), 10.0)
+        val street = at("N3", "Tumblingerstraße", 11.556, 48.126, "highway=residential")
+        val uni = at("N4", "Technische Universität", 11.567, 48.149, "amenity=university").copy(otherNames = listOf("TUM"))
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(street, uni), emptyList(), "TUM", 8, munich)))
+        assertEquals(listOf("N3", "N4"), ids(mergeResults(listOf(street, uni), emptyList(), "tum", 8, munich)))
+        // read from the answer
+        val properties = PhotonProperties(name = "Kaufhaus des Westens", other_names = listOf("KaDeWe"), countrycode = "DE")
+        val place = placeFromPhoton(PhotonFeature(PhotonGeometry(listOf(13.341, 52.5016)), properties), "de")!!
+        assertEquals(listOf("KaDeWe"), place.otherNames)
+        assertEquals("Kaufhaus des Westens", place.name)
+    }
+
+    @Test
     fun `a French house number means that address in either order`() {
         val lyon = SearchView(LngLat(4.83, 45.76), 10.0)
         val station = at("N1", "Place Bellecour", 4.832, 45.757, "railway=station", "Q1", address = "69002 Lyon")
@@ -293,7 +674,40 @@ class GeocoderTest {
         // a name that starts with a number is none: the well-known place stays before the near one
         val pub = at("N3", "3 Fonteinen", 4.831, 45.761, "amenity=pub", address = "Lyon")
         val brewery = at("N4", "3 Fonteinen", 4.3, 50.76, "craft=brewery", "Q2", address = "Beersel")
-        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(pub, brewery), emptyList(), "3 Fonteinen", 8, lyon)))
+        assertEquals(listOf("N4", "N3"), ids(mergeResults(listOf(brewery, pub), emptyList(), "3 Fonteinen", 8, lyon)))
+    }
+
+    @Test
+    fun `keeps a nearby landmark ahead of a distant airfield sharing its words`() {
+        val paris = SearchView(LngLat(2.353, 48.856), 10.0)
+        val cathedral = at("W1", "Cathedral of Notre Dame", 2.35, 48.853, "amenity=place_of_worship", "Q2981")
+        val field = at("N2", "Altisurface de Notre-Dame-de-la-Salette", 5.963, 44.842, "aeroway=aerodrome")
+        val hotel = at("N3", "Hôtel Notre Dame", 2.351, 48.852)
+        fun results(airport: Place, global: List<Place> = listOf(cathedral), view: SearchView = paris) =
+            ids(mergeResults(listOf(cathedral, hotel), global, "Notre Dame", 8, view, emptyList(), listOf(airport)))
+        assertEquals(listOf("W1", "N2", "N3"), results(field))
+        // From the next town, the landmark is just outside the view.
+        assertEquals("W1", results(field, view = paris.copy(center = LngLat(2.1, 48.85))).first())
+        assertEquals(listOf("W1", "N2", "N3"), results(field, emptyList())) // the optional global lookup failed
+        val city = place("R4", "Notre Dame", "city")
+        assertEquals(listOf("R4", "N2", "W1", "N3"), results(field, listOf(city)))
+        // A close airport, its whole name or a well-known airport still wins.
+        assertEquals("N2", results(field.copy(lngLat = LngLat(2.55, 49.01))).first())
+        assertEquals("N2", results(field.copy(name = "Notre Dame")).first())
+        assertEquals("N2", results(field.copy(tags = mapOf("wikidata" to "Q2"))).first())
+    }
+
+    @Test
+    fun `recognises the full name across a hyphen when ranking a landmark and an airfield`() {
+        val view = SearchView(LngLat(6.92, 45.01), 10.0)
+        val church = at("W1", "Notre Dame des Neiges", 6.922, 45.007, "amenity=place_of_worship", "Q1")
+        val field = at("N2", "Altisurface Notre-Dame-des-Neiges-Abbaye", 3.928, 44.601, "aeroway=aerodrome")
+        val sign = at("N3", "Notre-Dame des Neiges", 6.59, 44.897)
+        fun results(airport: Place) =
+            ids(mergeResults(listOf(church, sign), emptyList(), sign.name, 8, view, emptyList(), listOf(airport)))
+        assertEquals(listOf("W1", "N2", "N3"), results(field))
+        assertEquals("N2", results(field.copy(name = church.name)).first())
+        assertEquals(listOf("W1", "N3"), results(field.copy(name = "Altisurface Notre Dame des Neiges")))
     }
 
     @Test
@@ -582,6 +996,8 @@ class GeocoderTest {
         assertEquals("city", place.kind)
         assertEquals("nl", place.country)
         assertEquals(listOf(4.7287776, 52.2781742, 5.0791622, 52.4310638), place.bbox)
+        // (at sea the geocoder says "": unknown, as on the web)
+        assertNull(placeFromPhoton(amsterdam.copy(properties = amsterdam.properties.copy(countrycode = "")), "de")!!.country)
     }
 
     private fun feature(properties: PhotonProperties, lon: Double = 6.95, lat: Double = 50.94) =
@@ -611,6 +1027,20 @@ class GeocoderTest {
         assertNull(place(" BERLIN  zoo ").localName)
         assertNull(place(" ").localName)
         assertNull(place(null).localName)
+    }
+
+    @Test
+    fun `facilities use the local kind when unnamed and keep the address`() {
+        val p = PhotonProperties(osm_key = "amenity", osm_value = "drinking_water", city = "Köln")
+        val water = placeFromPhoton(feature(p), "de")!!
+        assertEquals("Trinkwasser", water.name)
+        assertEquals("Köln", water.address)
+        assertEquals("Brunnen", placeFromPhoton(feature(p.copy(name = "Brunnen")), "de")!!.name)
+        assertEquals("Toilettes", placeFromPhoton(feature(p.copy(osm_value = "toilets")), "fr")!!.name)
+        val atm = p.copy(osm_value = "atm")
+        assertEquals("Pinautomaat", placeFromPhoton(feature(atm), "nl")!!.name)
+        assertEquals("Domkloster 4", placeFromPhoton(feature(atm.copy(street = "Domkloster", housenumber = "4")), "de")!!.name)
+        assertEquals("Playground", placeFromPhoton(feature(p.copy(osm_key = "leisure", osm_value = "playground")), "en")!!.name)
     }
 
     @Test
@@ -675,6 +1105,97 @@ class GeocoderTest {
     )
 
     private fun searches() = http.to("/api/search/api")
+
+    @Test
+    fun `keeps the city when only the words railway station matched elsewhere`() = runTest {
+        val leeds = """{"geometry":{"coordinates":[-1.548,53.795]},"properties":{
+            "osm_type":"W","osm_id":1,"osm_key":"building","osm_value":"train_station","name":"Leeds Railway Station"}}"""
+        val stations = """{"geometry":{"coordinates":[14.04,57.19]},"properties":{
+            "osm_type":"N","osm_id":2,"osm_key":"railway","osm_value":"station","name":"Värnamo"}},
+            {"geometry":{"coordinates":[27.912,43.198]},"properties":{
+            "osm_type":"N","osm_id":3,"osm_key":"railway","osm_value":"station","name":"Varna"}}"""
+        var offline = false
+        http.on("/api/search/api") { r ->
+            val features = when {
+                r.param("osm_tag") == null -> leeds
+                r.params("osm_tag").toSet() == setOf("railway:station", "place:city") &&
+                    r.param("q") == "Varna" && r.param("lang") == "en" -> stations
+                else -> ""
+            }
+            HttpResponse(200, """{"features":[$features]}""", local = offline)
+        }
+        val near = LngLat(9.5, 50.85)
+        val phone = Geocoder(http, phoneAnswers = { offline }) { "de" }
+        for (q in listOf("Varna railway station", "Train station in Varna", "Varna, rail station", "Varna Central railway station")) {
+            for (local in listOf(false, true)) {
+                offline = local
+                val found = phone.find(q, near)
+                assertEquals(local, found.fromPhone)
+                assertEquals(q, listOf("N3", "W1"), ids(found.places))
+            }
+        }
+    }
+
+    @Test
+    fun `finds a named station missing among its shops with the existing filtered lookup`() = runTest {
+        val shop = """{"geometry":{"coordinates":[-4.2576,55.8603]},"properties":{
+            "osm_type":"N","osm_id":1,"osm_key":"shop","osm_value":"gift","name":"Scribbler"}}"""
+        val station = """{"geometry":{"coordinates":[-4.2584,55.8583]},"properties":{
+            "osm_type":"N","osm_id":2,"osm_key":"railway","osm_value":"station","name":"Glasgow Central"}}"""
+        var offline = false
+        http.on("/api/search/api") { r ->
+            val feature = when (r.param("osm_tag")) {
+                null -> shop
+                "railway:station" -> station
+                else -> ""
+            }
+            HttpResponse(200, """{"features":[$feature]}""", local = offline)
+        }
+        http.on("/api/search/brand") { ok("""{"features":[]}""") }
+        val near = LngLat(9.5, 50.85)
+        val query = "Glasgow Central Station"
+        val found = geocoder.find(query, near, 5.0, brands = true)
+        assertEquals(listOf("N2", "N1"), ids(found.places))
+        assertEquals(5, http.requests.size)
+        val filtered = searches().single { it.param("osm_tag") != null }
+        assertEquals("Glasgow Central", filtered.param("q"))
+        assertNull(filtered.param("lon"))
+        assertEquals("5", filtered.param("limit"))
+        assertTrue(found.complete)
+        assertEquals(listOf("N1"), ids(geocoder.searchPlaces("Scribbler Glasgow Central Station", near)))
+        http.requests.clear()
+        geocoder.searchPlaces("Naval Air Station", near)
+        assertEquals(listOf("aeroway:aerodrome"), searches().mapNotNull { it.param("osm_tag") })
+
+        offline = true
+        http.requests.clear()
+        val phone = Geocoder(http, phoneAnswers = { true }) { language }
+        val local = phone.find(query, near, 5.0)
+        assertTrue(local.fromPhone)
+        assertEquals(found.places, local.places)
+        assertEquals(listOf(null, "railway:station"), searches().map { it.param("osm_tag") })
+    }
+
+    @Test
+    fun `only fills in a missing station beside a tenant, keeping literal names and existing results`() {
+        val cafe = at("1", "Costa", -3.189, 55.952, "amenity=cafe")
+        val station = at("2", "Edinburgh Waverley", -3.190, 55.952, "railway=station")
+        val query = "Edinburgh Waverley Station"
+        fun results(local: List<Place>, extra: Place = station) =
+            mergeResults(local, emptyList(), query, 8, null, emptyList(), listOf(extra))
+        assertEquals(listOf(station, cafe), results(listOf(cafe)))
+        assertEquals(listOf(cafe), results(listOf(cafe), station.copy(lngLat = LngLat(1.0, 1.0))))
+        assertEquals(listOf(cafe), results(listOf(cafe), station.copy(name = "Waverley")))
+        assertEquals(listOf(cafe, station), results(listOf(cafe, station)))
+        val named = cafe.copy(name = query)
+        assertEquals(listOf(named), results(listOf(named)))
+        val bus = cafe.copy(category = "amenity=bus_station")
+        assertEquals(listOf(bus), results(listOf(bus)))
+        val taxi = cafe.copy(name = "Leicester Station", category = "amenity=taxi")
+        val stationByTaxi = station.copy(name = "Leicester")
+        val found = mergeResults(listOf(taxi), emptyList(), taxi.name, 8, filtered = listOf(stationByTaxi))
+        assertEquals(listOf(stationByTaxi, taxi), found)
+    }
 
     @Test
     fun `a search near the map asks four questions and puts the landmark first`() = runTest {
@@ -784,6 +1305,41 @@ class GeocoderTest {
         val key = SuggestionKey("Oberstdorf", null, 12.0, "de", "https://example.org")
         for (places in listOf(geocoder.preview(key), geocoder.searchPlaces(key.text))) {
             assertEquals(listOf("R958128" to LngLat(10.2774409, 47.4104347)), places.map { it.id to it.lngLat })
+        }
+    }
+
+    @Test
+    fun `no far place comes first when the geocoder says the query is a kind of place`() = runTest {
+        fun library(id: Int, name: String, lon: Double, lat: Double, extra: String = "") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[$lon,$lat]},"properties":{"osm_type":"N","osm_id":$id,
+            "osm_key":"amenity","osm_value":"library","type":"house","name":"$name","countrycode":"DE","extra":{$extra}}}"""
+        val far = library(1, "Amerika-Gedenkbibliothek", 13.4, 52.5, """"wikidata":"Q1"""")
+        val near = library(2, "Stadtbibliothek", 9.18, 48.78)
+        suspend fun ids(kind: String): List<String> {
+            http.on("/api/search/api") { request ->
+                val asked = request.query.toMap()
+                val features = if ("osm_tag" in asked) "" else if (asked["zoom"] == "4") far else near
+                ok("""{"type":"FeatureCollection","features":[$features]$kind}""")
+            }
+            return geocoder.searchPlaces("bücherei", near = LngLat(9.18, 48.78), zoom = 14.0).map { it.id }
+        }
+        assertEquals(listOf("N2"), ids(""","kind_word":true"""))
+        // a geocoder that doesn't say so
+        assertEquals("N1", ids("").first())
+
+        // the suggestions while typing and the phone's own answer: one question, the same rule
+        val street = library(3, "Bücherei-Weg", 9.2, 48.8).replace(""""osm_key":"amenity","osm_value":"library"""", """"osm_key":"highway","osm_value":"residential"""")
+        val known = library(4, "Bücherei", 13.4, 52.5, """"wikidata":"Q1"""")
+        for (local in listOf(false, true)) {
+            http.on("/api/search/api") {
+                HttpResponse(200, """{"type":"FeatureCollection","features":[$street,$known],"kind_word":true}""", local = local)
+            }
+            val places = if (local) {
+                Geocoder(http, phoneAnswers = { true }) { language }.searchPlaces("bücherei", LngLat(9.18, 48.78), 14.0)
+            } else {
+                geocoder.preview(SuggestionKey("bücherei", LngLat(9.18, 48.78), 14.0, "de", "https://example.org"))
+            }
+            assertEquals(listOf("N3", "N4"), places.map { it.id })
         }
     }
 
@@ -933,11 +1489,11 @@ class GeocoderTest {
     }
 
     @Test
-    fun `a French place called by its address is in the list, one named with a number not`() = runTest {
-        fun feature(id: Int, name: String, number: String = "12") =
-            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"Rue Haute","housenumber":"$number","countrycode":"FR","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
-        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")}]}""") }
-        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
+    fun `keeps addresses starting with a digit in either street order`() = runTest {
+        fun feature(id: Int, name: String, number: String = "12", street: String = "Rue Haute", country: String = "FR") =
+            """{"type":"Feature","geometry":{"type":"Point","coordinates":[3.06,50.63]},"properties":{$name"street":"$street","housenumber":"$number","countrycode":"$country","osm_type":"N","osm_id":$id,"osm_key":"shop","osm_value":"bakery"}}"""
+        http.on("/api/search/reverse") { ok("""{"type":"FeatureCollection","features":[${feature(1, "")},${feature(2, "\"name\":\"7\",")},${feature(3, "", "12;14")},${feature(4, "", "36a", "1 Sierpnia", "PL")}]}""") }
+        assertEquals(listOf("12 Rue Haute", "12 / 14 Rue Haute", "1 Sierpnia 36a"), geocoder.findNearby(LngLat(3.06, 50.63), listOf("shop:bakery"), 1.0, 50).places.map { it.name })
     }
 
     @Test

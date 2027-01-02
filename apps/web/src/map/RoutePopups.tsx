@@ -1,9 +1,10 @@
-import type { MapLayerMouseEvent } from "maplibre-gl";
+import type { MapLayerMouseEvent, Popup } from "maplibre-gl";
 import { useEffect, useRef } from "react";
 import { type MessageKey, t } from "../lib/i18n.ts";
 import { useAppState, useDispatch } from "../state.tsx";
+import { usePanelView } from "../ui/tripCard.ts";
 import { gl } from "./gl.ts";
-import { trafficReportAt, transitLineYields } from "./MapInteractions.tsx";
+import { dotAt, transitLineYields } from "./MapInteractions.tsx";
 import { useMap } from "./MapView.tsx";
 import { keepPopupInView, popupMaxWidth } from "./popupFit.ts";
 import { lineName, TRANSIT_CLICK_LAYERS } from "./transitLayer.ts";
@@ -37,16 +38,16 @@ const NETWORK: Record<string, MessageKey> = {
  */
 export function RoutePopups() {
   const map = useMap();
-  const { view, measure } = useAppState();
+  const { measure } = useAppState();
+  const view = usePanelView();
   const dispatch = useDispatch();
   const stateRef = useRef({ view, measure, dispatch });
   stateRef.current = { view, measure, dispatch };
   useEffect(() => {
     if (!map) return;
-    const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
-    keepPopupInView(popup, map);
+    let popup: Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
-      if (trafficReportAt(map, e.point)) return;
+      if (dotAt(map, e.point)) return;
       // a click there measures, or nothing happens while navigating (MapInteractions)
       const { view: currentView, measure: measuring } = stateRef.current;
       if (measuring || currentView === "navigating") return;
@@ -97,7 +98,7 @@ export function RoutePopups() {
           const route = { id: `r${p.id}`, name };
           const at: [number, number] = [e.lngLat.lng, e.lngLat.lat];
           stages.addEventListener("click", () => {
-            popup.remove();
+            popup?.remove();
             stateRef.current.dispatch({ type: "showHikes", route, at });
           });
           li.append(stages);
@@ -106,13 +107,17 @@ export function RoutePopups() {
         if (seen.size >= 5) break;
       }
       if (!seen.size) return;
+      // MapLibre still runs the old popup's close listener for this click.
+      popup?.remove();
+      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(300) });
+      keepPopupInView(popup, map);
       popup.setLngLat(e.lngLat).setDOMContent(list).addTo(map);
     };
     // one listener for all layers: a click on overlapping lines lists them in one popup
     map.on("click", LAYERS, onClick);
     return () => {
       map.off("click", LAYERS, onClick);
-      popup.remove();
+      popup?.remove();
     };
   }, [map]);
   return null;

@@ -14,7 +14,7 @@
 # e.g. … memory cap1m "net.ipv4.tcp_wmem=4096 16384 1048576"
 #
 # Environment:
-#   FILE             the file to serve (default: the biggest routing.tar in data/tiles/offline)
+#   FILE             the file to serve (default: the biggest routing.tar.gz in data/tiles/offline)
 #   CADDY_MEMORY     Caddy's limit (256m), CADDY_ENV its variables ("GODEBUG=multipathtcp=0")
 #   PROTOCOLS        "h1 h2": plain HTTP/1.1, HTTP/2 over TLS
 #   memory:          CLIENTS (32), STAGGER (seconds between their starts, 0), SCENARIOS
@@ -32,7 +32,7 @@ shift 2
 sysctls=("$@")
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-FILE="${FILE:-$(ls -S "$root"/data/tiles/offline/*.routing.tar | head -1)}"
+FILE="${FILE:-$(ls -S "$root"/data/tiles/offline/*.routing.tar.gz | head -1)}"
 CLIENTS="${CLIENTS:-32}"
 CLIENT_RATE="${CLIENT_RATE:-2M}"
 STAGGER="${STAGGER:-0}"
@@ -135,7 +135,7 @@ cg="/sys/fs/cgroup/system.slice/docker-$(docker inspect --format '{{.Id}}' "$p-c
 mem_stat() { awk -v k="$1" '$1 == k {print $2}' "$cg/memory.stat"; }
 mb() { awk -v b="$1" 'BEGIN {printf "%.1f", b / 1048576}'; }
 
-for i in $(seq 50); do
+for _ in $(seq 50); do
 	docker exec "$p-client" curl -fsS -o /dev/null -r 0-0 "$(url h1)" 2>/dev/null && break
 	sleep 0.2
 done

@@ -1,6 +1,25 @@
 import { describe, expect, it } from "vitest";
 import { overtureParams } from "../place/overture.ts";
-import { shareableUrl, stateFromUrl } from "./url.ts";
+import { queryFromState, shareableUrl, stateFromUrl } from "./url.ts";
+
+describe("stop names in trip links", () => {
+  it("reads Android's link and writes the same names, including the empty start", () => {
+    // TripLinkTest checks the other direction. Only the spelling of spaces differs.
+    const android =
+      "dir=%3B7.000000%2C50.000000%3B8.000000%2C51.000000" +
+      "&names=%7CA%257CB%20%2B%20%25257C%7CC%20%26%20D&nameEsc=1&mode=auto";
+    const trip = stateFromUrl(android);
+    expect(trip.waypoints.map((w) => w?.name)).toEqual([undefined, "A|B + %7C", "C & D"]);
+    expect(queryFromState(trip)).toBe(android.replaceAll("%20", "+"));
+  });
+
+  it("leaves old percent text alone and never guesses which of three names goes with two stops", () => {
+    const read = (names: string) =>
+      stateFromUrl(`?dir=7,50;8,51&names=${names}`).waypoints.map((w) => w?.name);
+    expect(read("A%257C|B")).toEqual(["A%7C", "B"]);
+    expect(read("A|B|C")).toEqual(["50.00000, 7.00000", "51.00000, 8.00000"]);
+  });
+});
 
 describe("stateFromUrl (public transport)", () => {
   it("restores mode=transit with a departure / arrival time", () => {
@@ -28,6 +47,14 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?place=6.95,50.94&name=X&cat=<b>").place?.category).toBeUndefined();
   });
 
+  it("knows all of a town chosen in the start page's search", () => {
+    const place = "?place=9.74,52.37&name=Hannover&osm=r59418";
+    expect(stateFromUrl(`${place}&extent=9.6,52.45,9.92,52.3`).place?.bbox).toEqual([
+      9.6, 52.3, 9.92, 52.45,
+    ]);
+    expect(stateFromUrl(`${place}&extent=9.6,152.45,9.92`).place?.bbox).toBeUndefined();
+  });
+
   it("keeps a place from Overture Maps one (its source for the card, its id)", () => {
     const search =
       "?place=7.050000,50.880000&name=Praxis Mehring&ov=BrightQuery&ovid=1b7f0a4e-5c3d";
@@ -50,8 +77,20 @@ describe("stateFromUrl (public transport)", () => {
     expect(stateFromUrl("?place=7.05,50.88&name=X&osm=n1&ov=meta").place?.tags).toBeUndefined();
   });
 
-  it("keeps 'reachable within' on street modes", () => {
-    expect(stateFromUrl("?reach=6.95,50.94&name=Köln&mode=transit&min=15").mode).toBe("auto");
+  it("reads 'reachable within' with the times its mode offers, by public transport with a departure", () => {
+    const at = "&at=2027-01-13T08:00:00.000Z";
+    const read = (query: string) => stateFromUrl(`?reach=6.95,50.94&name=Köln&${query}`);
+    const transit = read(`mode=transit&min=90${at}`);
+    expect(transit).toMatchObject({
+      ...{ view: "reach", mode: "transit", reachMinutes: 90 },
+      transitTime: { time: Date.parse("2027-01-13T08:00:00Z"), arriveBy: false },
+    });
+    expect(queryFromState(transit)).toContain("mode=transit&min=90&at=2027-01-13");
+    // chosen for walking: the least one by public transport
+    expect(read("mode=transit&min=10").reachMinutes).toBe(15);
+    expect(queryFromState(read("mode=transit&min=10"))).toContain("mode=transit&min=30");
+    expect(read("mode=bicycle&min=90").reachMinutes).toBe(15);
+    expect(read("mode=boat&min=10").mode).toBe("auto");
   });
 });
 
@@ -150,7 +189,7 @@ describe("shareableUrl", () => {
   it("drops a watched live share and the test drive, keeps the trip and view", () => {
     expect(
       shareableUrl(
-        "https://example.org/?dir=6.96,50.94;6.77,51.23&mode=auto&live=abcdefghijklmnop&simulate=1#map=12/51/7",
+        "https://example.org/?dir=6.96,50.94;6.77,51.23&mode=auto&live=abcdefghijklmnop&simulate=1&rules=shared#map=12/51/7",
       ),
     ).toBe("https://example.org/?dir=6.96%2C50.94%3B6.77%2C51.23&mode=auto#map=12/51/7");
   });
@@ -196,6 +235,13 @@ describe("charging stops in shared links", () => {
     expect(s.waypoints[1]?.charger).toBeUndefined();
     expect(s.waypoints[2]?.charger).toEqual({ source: "bnetza", powerKw: 200 });
     expect(s.waypoints[3]?.charger).toBeUndefined();
+  });
+
+  it("keep the charge they were planned with, or the usual one", () => {
+    const options = (query: string) => stateFromUrl(`?dir=6,51;7,51&ev=250${query}`).options;
+    expect(options("&evs=45&evr=10")).toMatchObject({ evStartPct: 45, evReservePct: 10 });
+    expect(options("")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
+    expect(options("&evs=0&evr=abc")).toMatchObject({ evStartPct: 100, evReservePct: 20 });
   });
 
   it("keep being charging stations", async () => {

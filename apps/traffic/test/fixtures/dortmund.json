@@ -1,0 +1,24 @@
+[
+  {
+    "geografische_koordinate": {
+      "lon": 7.402183754898927,
+      "lat": 51.48621284010131
+    },
+    "art_der_baumassnahme": "Hauert 15 - Glasfaser",
+    "einschrankung": null,
+    "von": "2026-12-23",
+    "bis": "2027-01-15",
+    "status": "tagesaktuell"
+  },
+  {
+    "geo_point_2d": {
+      "lon": 7.5051752354520325,
+      "lat": 51.43120930085438
+    },
+    "art_der_baumassnahme": "Kückshauser Str. 107 - Herstellung Grundstückseinfahrt // Fahrbahneinengung",
+    "einschrankung": null,
+    "von": "2027-01-14",
+    "bis": "2027-02-05",
+    "status": "geplant"
+  }
+]

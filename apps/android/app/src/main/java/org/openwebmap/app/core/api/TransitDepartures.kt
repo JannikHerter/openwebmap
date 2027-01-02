@@ -9,7 +9,7 @@ private fun TransitStop.station(): String? {
     return DELFI_STOP.matchEntire(id)?.groupValues?.get(1) ?: id
 }
 
-private data class Connection(val from: String, val to: String, val vehicle: VehicleKind, val fare: Fare?)
+private data class Connection(val from: String, val to: String, val vehicle: VehicleKind, val possibleOnCall: Boolean, val fare: Fare?)
 
 private fun connection(trip: TransitItinerary): Connection? {
     if (trip.cancelled || trip.transfers != 0 || trip.legs.any { it.steps || it.stepsUnchecked }) return null
@@ -20,7 +20,7 @@ private fun connection(trip: TransitItinerary): Connection? {
     val from = ride.from.station() ?: return null
     val to = ride.to.station() ?: return null
     if (from == to) return null
-    return Connection(from, to, ride.vehicle ?: return null, itineraryFare(trip))
+    return Connection(from, to, ride.vehicle ?: return null, ride.possibleOnCall, itineraryFare(trip))
 }
 
 /** Keep the planner's ranking and whole journeys. Never substitute one leg of a transfer,
@@ -43,6 +43,8 @@ fun departureGroups(itineraries: List<TransitItinerary>): List<List<TransitItine
 }
 
 /** Leave as late as possible for an arrival deadline, including both walks. A later
- * page can also have journeys that would miss it. Otherwise keep the planner's pick. */
+ * page can also have journeys that would miss it. Otherwise keep the planner's pick.
+ * The one the service suggests has all that weighed already. */
 fun List<TransitItinerary>.preferredTrip(deadline: Long?): TransitItinerary =
-    if (deadline == null) first() else filter { it.end <= deadline }.maxByOrNull { it.start } ?: first()
+    firstOrNull { it.recommended && !it.cancelled }
+        ?: if (deadline == null) first() else filter { it.end <= deadline }.maxByOrNull { it.start } ?: first()

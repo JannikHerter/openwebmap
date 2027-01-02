@@ -1,9 +1,14 @@
+import type { Maneuver } from "./valhalla.ts";
+
 /**
  * Icon for a Valhalla maneuver type (valhalla/proto/descriptors/directions.proto,
- * TripLeg.Maneuver.Type). Right-hand traffic (DE/NL): roundabouts are driven
- * counter-clockwise.
+ * TripLeg.Maneuver.Type). Roundabouts are driven counter-clockwise, and clockwise where people
+ * drive on the left.
  */
-export function maneuverIcon(type: number): string {
+export function maneuverIcon({
+  type,
+  driveOnLeft,
+}: Pick<Maneuver, "type" | "driveOnLeft">): string {
   switch (type) {
     case 1: // start
     case 2: // start right
@@ -44,17 +49,13 @@ export function maneuverIcon(type: number): string {
     case 38:
       return "merge-left";
     case 26: // roundabout enter
-      return "roundabout-enter";
+      return driveOnLeft ? "roundabout-enter-clockwise" : "roundabout-enter";
     case 27: // roundabout exit
-      return "roundabout-exit";
+      return driveOnLeft ? "roundabout-exit-clockwise" : "roundabout-exit";
     case 28: // ferry enter
     case 29: // ferry exit
       return "ferry";
     default: // continue, becomes, stay straight, ramp straight, ...
       return "arrow-straight";
   }
-}
-
-export function isArrival(type: number): boolean {
-  return type === 4 || type === 5 || type === 6;
 }

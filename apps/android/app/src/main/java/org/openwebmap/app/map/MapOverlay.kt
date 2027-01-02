@@ -14,8 +14,14 @@ import org.maplibre.geojson.FeatureCollection
  *
  * [synchronous]: new data is in the next frame, not a few frames later. Only for a few features.
  */
-internal class MapOverlay(val id: String, data: FeatureCollection, private var enabled: Boolean, synchronous: Boolean = false) {
-    val source = GeoJsonSource(id, data, GeoJsonOptions().withSynchronousUpdate(synchronous))
+internal class MapOverlay(
+    val id: String,
+    data: FeatureCollection,
+    private var enabled: Boolean,
+    synchronous: Boolean = false,
+    options: GeoJsonOptions = GeoJsonOptions(),
+) {
+    val source = GeoJsonSource(id, data, options.withSynchronousUpdate(synchronous))
     private val layers = ArrayList<Layer>()
     private var populated = !data.features().isNullOrEmpty()
     private var visible = enabled && populated

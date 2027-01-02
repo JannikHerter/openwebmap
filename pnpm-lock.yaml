@@ -188,6 +188,12 @@ importers:
         specifier: 5.1.1
         version: 5.1.1(@types/node@26.6.6)(happy-dom@21.0.4)(vite@8.3.8(@types/node@26.6.6))
 
+  apps/archive:
+    dependencies:
+      '@openwebmap/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+
   apps/geocoder: {}
 
   apps/places:
@@ -201,9 +207,18 @@ importers:
       hono:
         specifier: 4.13.19
         version: 4.13.19
+      hyparquet:
+        specifier: 1.35.3
+        version: 1.35.3
       jsfive:
         specifier: 0.4.2
         version: 0.4.2
+
+  apps/signs:
+    dependencies:
+      '@openwebmap/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
 
   apps/traffic:
     dependencies:
@@ -252,9 +267,6 @@ importers:
       maplibre-gl:
         specifier: 6.19.0
         version: 6.19.0(@types/react@19.3.0)(react@19.3.1)
-      opening_hours:
-        specifier: 3.16.0
-        version: 3.16.0(typescript@7.0.2)
       pbf:
         specifier: 5.2.0
         version: 5.2.0
@@ -304,6 +316,9 @@ importers:
       lightningcss:
         specifier: 1.33.0
         version: 1.33.0
+      opening_hours:
+        specifier: 3.16.0
+        version: 3.16.0(typescript@7.0.2)
       vite:
         specifier: 8.3.8
         version: 8.3.8(@types/node@26.6.6)
@@ -856,6 +871,9 @@ packages:
   hono@4.13.19:
     resolution: {integrity: sha512-KmXvQAXwcAHV+muzbIwoJ23niEB5nMoDVr9WcRkU8mvjUECm/1+7v4Jgp7P7a+H6MLFrh+vXrGonGrGS+RQfkA==}
     engines: {node: '>=16.9.0'}
+
+  hyparquet@1.35.3:
+    resolution: {integrity: sha512-iBBq9l7g5oVRDO7y9x0/Sst8/hcH3NSNuJ2lsIiDDasi3eRFsKK89pjv6gDjZSShWsHjdH7MW0HjtqvXZyRWRQ==}
 
   i18next@26.7.2:
     resolution: {integrity: sha512-RsOY3BeaCDdkk52NeJSFAXELQ2rQXBO/tOub6L8ue2ICPfR/FRDWDOfEDg4xMPd1SqO5goVYQ6i72qWEUB/PPw==}
@@ -1616,6 +1634,8 @@ snapshots:
       - utf-8-validate
 
   hono@4.13.19: {}
+
+  hyparquet@1.35.3: {}
 
   i18next@26.7.2(typescript@7.0.2):
     optionalDependencies:

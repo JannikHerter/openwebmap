@@ -43,11 +43,12 @@ if [[ ${OWM_HEAVY_LOCKED:-} != 1 ]]; then
 fi
 prepare
 devices="$(adb devices)"
-if grep -q "^$serial[[:space:]]" <<<"$devices"; then
+if grep -q "^${serial}[[:space:]]" <<<"$devices"; then
   echo "$serial already in use" >&2
   exit 1
 fi
-"$sdk/emulator/emulator" -avd "$name" -port "$port" -no-window -gpu host &
+# (the feature: without it the 3D buildings get spikes, docs/android.md#spikes-from-the-3d-buildings-on-an-emulator)
+"$sdk/emulator/emulator" -avd "$name" -port "$port" -no-window -gpu host -feature VulkanAllocateHostMemory &
 pid=$!
 waiter=""
 cleanup() {

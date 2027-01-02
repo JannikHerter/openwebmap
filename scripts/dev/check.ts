@@ -36,7 +36,13 @@ if (
   // Vitest's module cache would hide which files a transform read.
   const vitest = ["vitest", "run", "--fsModuleCache=false", "--project"];
   const extra: Record<string, string[]> = {
+    "apps/transit": [
+      "apps/web/src/transit/fixtures/plan-koeln-duesseldorf.json",
+      "apps/android/app/src/test/resources/fixtures/transit/updates.json",
+    ],
     "apps/web": [
+      "engine",
+      "apps/android/app/src/test/resources/fixtures",
       "apps/android/app/src/main/assets/style",
       "apps/android/app/src/main/assets/offline/sprites",
       "apps/places/src",
@@ -68,7 +74,11 @@ if (
   const inputs = [
     ...common,
     "apps/web/public",
+    // terrain-credits.ts writes its table
+    "docs/data-sources/terrain.md",
     "apps/android/app/src/main/java/org/openwebmap/app/core/geo/RegionData.kt",
+    "apps/android/app/src/main/java/org/openwebmap/app/core/api/TransitCredits.kt",
+    "apps/transit/src/publishers.ts",
     "apps/places/src/sources.ts",
     "apps/android/app/src/main/res",
     "apps/android/scripts/compare-performance.ts",
@@ -76,13 +86,19 @@ if (
     "apps/android/scripts/emulator-test.sh",
     "apps/android/scripts/core-test",
     "apps/android/scripts/light-avd.sh",
+    // The remote-build tests send keep.json and bundle the shield code with its imports.
+    "apps/tiles/keep.json",
     "apps/web/scripts/build-shield-tiles.ts",
     "apps/web/scripts/bundle-shield-builder.ts",
+    ":(glob)apps/web/src/map/basemap/shield*.ts",
     "apps/web/scripts/size-metrics.ts",
     // android-perf's verdict, on the web job's
     "apps/android/scripts/host-bench-verdict.ts",
     "apps/android/scripts/host-bench-compare.ts",
     "apps/web/scripts/bench-verdict.ts",
+    // The waits benchmark asks for the charging sources credited by this build.
+    "apps/web/src/charging/sources.ts",
+    "apps/geocoder/eval",
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",
     "apps/geocoder/addresses/registers.ts",
@@ -96,6 +112,7 @@ if (
     "apps/web/src/lib/languages.ts",
     "apps/web/src/lib/locales",
     "apps/web/src/place/osmLabels.ts",
+    "apps/web/src/place/attributes.ts",
     "apps/web/src/ui/missingPlace.ts",
     "apps/android/app/src/main/java/org/openwebmap/app/core/text",
     "apps/android/app/src/main/translations",

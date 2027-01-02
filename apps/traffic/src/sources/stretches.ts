@@ -1,9 +1,10 @@
 import type { TrafficEvent } from "@openwebmap/shared";
 import type { Datex3Record } from "../datex3.ts";
+import { addSpeed } from "../edge-speeds.ts";
 import type { Matcher } from "../matcher.ts";
 import type { Stretch } from "../stretch.ts";
 import type { TpegStretch } from "../tpeg.ts";
-import type { MatchResult } from "../valhalla.ts";
+import { closedRoadsOf, type MatchResult, mostlyRamps } from "../valhalla.ts";
 import { PENALTY_SPEED_KPH } from "./ndw-closures.ts";
 import {
   type EdgeSpeed,
@@ -41,6 +42,15 @@ export interface StretchItem {
 /** Whether a queue was reported on lately: the feeds forget to end some. */
 export function freshJam(versionAt: string | undefined, now: number, maxMs: number): boolean {
   return now - Date.parse(versionAt ?? "") <= maxMs;
+}
+
+/** In a queue whose speed the feed doesn't give. */
+export const QUEUE_KPH = 20;
+
+/** Average speed over a section of `km` with a queue of `queueKm` in it, the rest at `freeKph`. */
+export function speedWithQueue(km: number, queueKm: number, freeKph: number): number {
+  const queued = Math.min(km, queueKm);
+  return Math.round(km / (queued / QUEUE_KPH + (km - queued) / freeKph));
 }
 
 /** Nothing new in a whole country for this long: the publisher's file is frozen. */
@@ -115,9 +125,6 @@ export function mostlyMotorway(matches: readonly MatchResult[]): boolean {
   return motorway > total / 2;
 }
 
-const slower = (a: EdgeSpeed, b: EdgeSpeed) =>
-  !!a.closed || (!b.closed && a.speedKph <= b.speedKph);
-
 export async function applyStretches(
   items: readonly StretchItem[],
   ctx: Omit<SourceContext, "matcher"> & { matcher: Pick<Matcher, "place"> },
@@ -128,11 +135,7 @@ export async function applyStretches(
   let errors = 0;
 
   const add = (match: MatchResult, speedOf: (kph: number) => EdgeSpeed) => {
-    for (const edge of match.edges) {
-      const speed = speedOf(edge.speedKph);
-      const known = snapshot.edgeSpeeds.get(edge.id);
-      if (!known || !slower(known, speed)) snapshot.edgeSpeeds.set(edge.id, speed);
-    }
+    for (const edge of match.edges) addSpeed(snapshot.edgeSpeeds, edge.id, speedOf(edge.speedKph));
   };
 
   snapshot.events = await mapConcurrent(items, 4, async (item) => {
@@ -140,7 +143,8 @@ export async function applyStretches(
     if (!item.stretch) return event;
     const matches: MatchResult[] = [];
     let failed = false;
-    for (const stretch of directionsOf(item.stretch)) {
+    const directions = directionsOf(item.stretch);
+    for (const stretch of directions) {
       try {
         const match = await ctx.matcher.place(stretch);
         if (match) matches.push(match);
@@ -158,6 +162,11 @@ export async function applyStretches(
       event.blocking = item.closure === "hard";
       if (item.closure === "soft") event.penalized = true;
       if (first && item.closure !== "soft") event.routable = true;
+      // (one direction without the other would tell the apps that the other is open)
+      if (first && matches.length === directions.length) {
+        event.closedRoads = matches.flatMap((m) => closedRoadsOf(m, m.edges));
+        if (mostlyRamps(matches.flatMap((m) => m.edges))) event.rampOnly = true;
+      }
     }
     const closes = item.closure && !spared;
     if (!closes && item.jamKph === undefined) return event;

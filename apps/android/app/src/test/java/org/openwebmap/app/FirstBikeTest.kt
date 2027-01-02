@@ -82,7 +82,7 @@ class FirstBikeTest : ViewModelTestBase() {
             null
         }
         drive()
-        val time = vm.ui.value.modeTimes["BIKE"]
+        val time = vm.ui.value.modeTimes["BIKE"]?.seconds
         assertTrue(vm.ui.value.ev?.needed == true)
         val held = CompletableDeferred<Unit>()
         http.on(labels) {
@@ -171,7 +171,7 @@ class FirstBikeTest : ViewModelTestBase() {
         val actual = vm.ui.value.route?.timeS
         held.complete(Unit)
         idle()
-        assertEquals(actual, vm.ui.value.modeTimes["BIKE"])
+        assertEquals(actual, vm.ui.value.modeTimes["BIKE"]?.seconds)
         vm.setMode(TravelMode.WALK)
         idle()
         openBike()
