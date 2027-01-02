@@ -108,6 +108,107 @@ describe("server", () => {
     expect((await chances(found.chancesId)).status).toBe(429);
   });
 
+  describe("the first trips before the whole plan", () => {
+    const [a, b] = [
+      { stopId: "a", name: "a", lat: 48.101, lon: 11.1, modes: ["BUS"] },
+      { stopId: "b", name: "b", lat: 48.199, lon: 11.2, modes: ["BUS"] },
+    ];
+    const at = (time: string) => `2026-12-28T${time}:00Z`;
+    const ride = (tripId: string, from: string, to: string, fromStop = a, toStop = b) => {
+      const [startTime, endTime] = [at(from), at(to)];
+      return {
+        ...{ mode: "BUS", tripId, from: fromStop, to: toStop, startTime, endTime },
+        ...{ scheduledStartTime: startTime, scheduledEndTime: endTime, realTime: false },
+        duration: (Date.parse(endTime) - Date.parse(startTime)) / 1000,
+        legGeometry: { points: "", precision: 7, length: 0 },
+        alerts: [{ headerText: "Full" }],
+      };
+    };
+    const trip = (...legs: ReturnType<typeof ride>[]) => {
+      const [startTime, endTime] = [legs[0]?.startTime ?? "", legs.at(-1)?.endTime ?? ""];
+      const duration = (Date.parse(endTime) - Date.parse(startTime)) / 1000;
+      return { duration, startTime, endTime, transfers: legs.length - 1, legs };
+    };
+    /** `later`: every question after the first search waits for it. */
+    const serve = (itineraries: unknown[], later: Promise<void> = Promise.resolve()) => {
+      const motis = new FakeMotis(
+        [a, b],
+        () => structuredClone({ direct: [], itineraries }) as never,
+      );
+      const fake = motis.asMotis();
+      const { plan, departures } = fake;
+      const signals: Array<AbortSignal | undefined> = [];
+      fake.plan = async (...question) => {
+        signals.push(question[3]);
+        if (signals.length > 1) await later;
+        return plan.apply(fake, question);
+      };
+      fake.departures = async (...question) => {
+        await later;
+        return departures.apply(fake, question);
+      };
+      const server = createApp({
+        ...{ motis: fake, valhalla: new FakeValhalla([a, b]), maxPrePostS: 1800, maxDirectS: 7200 },
+        limits: { plans: new RateLimiter(5, 0.001), sharing: new RateLimiter(5, 0.001) },
+      });
+      const ask = async (more: string) =>
+        server.request(
+          `/api/v6/plan?fromPlace=48.1,11.1&toPlace=48.2,11.2&time=${at("08:00")}&missedChanges=true${more}`,
+          { headers: { "x-client-ip": "1.1.1.1" } },
+        );
+      return { ask, signals };
+    };
+    type Plan = { itineraries: Array<{ recommended?: boolean; legs: Array<{ tripId?: string }> }> };
+    const tripsOf = (plan: Plan) =>
+      plan.itineraries.map((it) => it.legs.flatMap((l) => l.tripId ?? []).join("+"));
+    const direct = trip(ride("direct", "08:10", "09:00"));
+    // (two minutes sooner for one change more)
+    const pointless = trip(
+      ride("one", "08:10", "08:30", a, b),
+      ride("two", "08:40", "08:58", b, b),
+    );
+
+    it("sends them while the rest is worked on, without what won't stay", async () => {
+      let goOn = () => {};
+      const later = new Promise<void>((resolve) => {
+        goOn = resolve;
+      });
+      const answer = await serve([direct, pointless], later).ask("&early=true");
+      expect(answer.headers.get("content-type")).toBe("application/jsonl");
+      const lines = answer.body?.pipeThrough(new TextDecoderStream()).getReader();
+      const first = JSON.parse((await lines?.read())?.value ?? "");
+      expect(tripsOf(first)).toEqual(["direct"]);
+      expect(first.credits.page).toBe("/api/transit/v1/credits");
+      goOn();
+      const last = JSON.parse((await lines?.read())?.value ?? "");
+      expect((await lines?.read())?.done).toBe(true);
+      // the same as for who didn't ask for them, and nothing is done to it twice
+      expect(last).toEqual(await (await serve([direct, pointless]).ask("")).json());
+      expect(last.itineraries[0].legs.find((l: { tripId?: string }) => l.tripId).notices).toEqual(
+        first.itineraries[0].legs.find((l: { tripId?: string }) => l.tripId).notices,
+      );
+    });
+
+    it("answers at once when there are none, and with shared vehicles", async () => {
+      for (const answer of [
+        await serve([]).ask("&early=true"),
+        await serve([direct]).ask("&early=true&preTransitModes=WALK,RENTAL"),
+      ]) {
+        expect(answer.headers.get("content-type")).toMatch("application/json");
+        expect(await answer.json()).toHaveProperty("itineraries");
+      }
+    });
+
+    it("stops when who asked has gone", async () => {
+      const { ask, signals } = serve([direct], new Promise(() => {}));
+      const lines = (await ask("&early=true")).body?.getReader();
+      await lines?.read();
+      expect(signals[0]?.aborted).toBe(false);
+      await lines?.cancel();
+      expect(signals[0]?.aborted).toBe(true);
+    });
+  });
+
   it("names trains by their number on departure boards", async () => {
     const train = { mode: "HIGHSPEED_RAIL", displayName: "601A", tripShortName: "6607" };
     const motis = new FakeMotis([], () => ({ direct: [], itineraries: [] })).asMotis();

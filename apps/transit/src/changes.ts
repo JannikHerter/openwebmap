@@ -477,6 +477,15 @@ export async function suggest(
   },
 ): Promise<MotisItinerary[]> {
   const ways = await findWaysOn(trips, o.query, o.search, o.signal, o.ahead);
+  return suggestBy(trips, ways, o);
+}
+
+/** `suggest` with what is known. Without the ways on it guesses what a missed change costs. */
+export function suggestBy(
+  trips: MotisItinerary[],
+  ways: WaysOn,
+  o: { arriveBy: boolean; firstPage: boolean },
+): MotisItinerary[] {
   const kept = withoutPointlessChanges(weigh(trips, ways, o.arriveBy));
   const usable = kept.filter(({ it }) => runs(it) && stepFree(it));
   const best = Math.min(...usable.map((w) => w.cost));

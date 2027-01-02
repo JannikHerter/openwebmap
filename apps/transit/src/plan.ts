@@ -3,7 +3,14 @@ import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
-import { type SearchOn, stepFree, suggest, type WaysAhead, waysAhead } from "./changes.ts";
+import {
+  type SearchOn,
+  stepFree,
+  suggest,
+  suggestBy,
+  type WaysAhead,
+  waysAhead,
+} from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
@@ -82,6 +89,11 @@ export interface PlanDeps {
   now?: () => Date;
   /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
   chances?: { set: (id: string, question: ChancesOf) => void };
+  /**
+   * Gets the trips of MOTIS' first answer, if there are any, as soon as they are there: most of them
+   * stay in the plan (docs/data-sources/transit.md#first-trips-at-once).
+   */
+  early?: (plan: MotisPlan) => void;
   /** For somebody on their way: what is left of their trip (if they can take its next ride) and whether a later one breaks, the vehicle they sit in, and when they want to be there. */
   following?: {
     rest?: MotisItinerary;
@@ -629,6 +641,8 @@ const STREET_PARAMS = [
   "missedChanges",
   // (ours: whether somebody will ask for the chances, strategy/chances.ts)
   "chances",
+  // (ours: the first trips before the whole plan, server.ts)
+  "early",
   // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
   "credits",
   "preTransitModes",
@@ -670,7 +684,10 @@ export async function plan(
     const query = new URLSearchParams(params);
     if (a) query.set("fromPlace", `${a.lat},${a.lon}`);
     if (b) query.set("toPlace", `${b.lat},${b.lon}`);
-    const found = await planBetween(deps, query, signal);
+    // (of the others it isn't known yet whether they are the answer)
+    const early = rank ? undefined : deps.early;
+    const named = early && ((res: MotisPlan) => early(nameTerminals(res, a, b)));
+    const found = await planBetween({ ...deps, early: named }, query, signal);
     const res = nameTerminals(found, a, b);
     // (no bus to a terminal farther away instead of a shorter walk)
     const { fast } = walk ?? {};
@@ -681,7 +698,7 @@ export async function plan(
   }
   if (walk) return walk.res;
   // (a shared bike to a terminal must not hide the bus to the airport either)
-  const middle = await planBetween(deps, params, signal);
+  const middle = await planBetween({ ...deps, early: undefined }, params, signal);
   return ride && !middle.itineraries.length ? ride : middle;
 }
 
@@ -717,7 +734,7 @@ async function planBetween(
   const theirs = following?.rest;
   const open = result.itineraries.filter((it) => it === theirs || rentalOpen(it));
   if (open.length === result.itineraries.length) return withChancesId(deps, result);
-  const { rental: _rental, ...onFoot } = deps;
+  const { rental: _rental, early: _early, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
     signal?.throwIfAborted();
     return undefined;
@@ -1018,6 +1035,17 @@ async function planTrips(
   };
   const ask = (q: URLSearchParams, stop = signal) =>
     deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn, following?.aboard);
+  /** The first trips for who waits, without those that most likely won't be in the plan. */
+  const showEarly = async (res: MotisPlan) => {
+    const trips = keep(res.itineraries);
+    // (`withoutMuchSlowerThanWalking` may have something to say about them)
+    const onFoot = distanceM(from, to) / deps.valhalla.walkSpeed;
+    if (!trips.length || trips.some((it) => it.duration >= MUCH_SLOWER * onFoot)) return;
+    const o = { arriveBy, firstPage: firstPage && !quickestOnFoot({ ...res, direct }) };
+    const likely = params.get("missedChanges") === "true" ? suggestBy(trips, new Map(), o) : trips;
+    const { res: first } = await fill({ ...res, itineraries: likely });
+    if (!signal?.aborted) deps.early?.(first);
+  };
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
@@ -1025,6 +1053,8 @@ async function planTrips(
     const began = Date.now();
     const res = await ask(routed);
     const tookMs = Date.now() - began;
+    // (whatever is wrong with them, the plan will say)
+    if (deps.early) showEarly(res).catch(() => {});
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
       const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {

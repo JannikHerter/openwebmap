@@ -1093,17 +1093,19 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         // MOTIS answers 4xx when a place can't be matched to the network / is outside the data;
         // 503 is the service's "busy": too many plans, of everyone's
         if (!res.ok) throw TransitException("transit ${res.status}", noRoute = res.status in 400..499, busy = res.status == 503)
-        return runCatching { lenientJson.decodeFromString<T>(res.body) }.getOrElse { throw TransitException("transit: unreadable answer", cause = it) }
+        return decode(res.body)
     }
+
+    private inline fun <reified T> decode(answer: String): T =
+        runCatching { lenientJson.decodeFromString<T>(answer) }.getOrElse { throw TransitException("transit: unreadable answer", cause = it) }
 
     /**
      * Plans a trip. When no connection starts within a 15 min walk (the middle of Tempelhofer
      * Feld, a village far from the next stop), asks again with walks of up to 45 min: a long
      * walk to the train beats "no route".
      */
-    suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit = {}): TransitPlan {
-        suspend fun ask(query: TransitQuery) = planOnce(query)
-        val plan = ask(q)
+    suspend fun plan(q: TransitQuery, onEarly: (suspend (TransitPlan) -> Unit)? = null, beforeLongWalk: suspend () -> Unit = {}): TransitPlan {
+        val plan = planOnce(q, onEarly)
         // a page of a plan with long walks: the pages after it need the same limits
         fun marked(trips: List<TransitItinerary>) = trips.map { it.copy(longWalk = true) }
         if (q.cursor?.startsWith(LONG_WALK) == true) return plan.copy(itineraries = marked(plan.itineraries), earlierCursor = long(plan.earlierCursor), laterCursor = long(plan.laterCursor))
@@ -1112,7 +1114,7 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         beforeLongWalk()
         // the second question failing: the walk the first one found is still a way there
         val far = try {
-            ask(q.copy(longWalk = true))
+            planOnce(q.copy(longWalk = true))
         } catch (e: TransitException) {
             if (plan.walk != null) return plan else throw e
         }
@@ -1151,12 +1153,28 @@ class TransitApi(private val http: Http, private val language: () -> String) {
         return FollowAnswer(res.rides?.map(::parseLeg), res.plan?.let(::parsePlan)?.apart(), res.own, now, aboard = res.at?.aboard == true, said = trip.said, heard = res.known, since = parseTime(res.since))
     }
 
-    /** One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). */
-    suspend fun planOnce(q: TransitQuery): TransitPlan {
+    /**
+     * One request, without [plan]'s second try with long walks (web: motis.ts `planOnce`). [onEarly]
+     * gets the first trips before the whole plan is there, where that takes longer.
+     */
+    suspend fun planOnce(q: TransitQuery, onEarly: (suspend (TransitPlan) -> Unit)? = null): TransitPlan {
         // (the service would still answer with the walk between two stops in the same area)
         if (listOf(q.from, q.to).any { inClosedArea(it, servedRegion.value.countries) }) throw TransitException("a stop is in a closed area", noRoute = true)
         if (q.filters.allowedModes(q.regionalOnly) == "") return TransitPlan(emptyList())
-        return parsePlan(get<MotisPlanResponse>("/api/transit/v6/plan", planQuery(q, language())).also { keep(it.credits) })
+        fun parsed(answer: MotisPlanResponse) = parsePlan(answer.also { keep(it.credits) })
+        val query = planQuery(q, language())
+        if (onEarly == null || q.asksForSharing) return parsed(get("/api/transit/v6/plan", query))
+        var first: TransitPlan? = null
+        return try {
+            parsed(read {
+                http.getLines("/api/transit/v6/plan", query + ("early" to "true")) { line ->
+                    parsed(decode(line)).let { first = it; onEarly(it) }
+                }
+            })
+        } catch (e: TransitException) {
+            // (the first ones are right, whatever happened to the rest)
+            first ?: throw e
+        }
     }
 
     /**

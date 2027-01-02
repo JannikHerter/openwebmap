@@ -803,3 +803,103 @@ test("the connection the service suggests is open, unless fewer transfers are as
   await click(screen.getByLabelText("Fewer transfers"));
   expect(app.pressed()).toEqual([true, false, false]);
 });
+
+/**
+ * The app while the service, which has sent its first trips, is still looking for better ones.
+ * `finish` sends the plan, or ends the connection without it.
+ */
+async function openEarly(first: number[], url = KOELN_DUESSELDORF) {
+  const only = (trips: number[], suggested?: number) => ({
+    ...connections,
+    itineraries: trips.map((n) => ({
+      ...connections.itineraries[n],
+      ...(n === suggested ? { recommended: true } : {}),
+    })),
+  });
+  const utf8 = new TextEncoder();
+  const line = (plan: object) => utf8.encode(`${JSON.stringify(plan)}\n`);
+  let answer: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      answer = controller;
+      // (an answer arrives in whatever pieces)
+      const sent = line(only(first));
+      controller.enqueue(sent.slice(0, 5000));
+      controller.enqueue(sent.slice(5000));
+    },
+  });
+  const reply = new Response(body, { headers: { "content-type": "application/jsonl" } });
+  const app = await openApp(url, {
+    now: "2026-11-20T17:45:00Z",
+    routes: {
+      ...driveRoutes,
+      [PLAN]: (_request: Request, at: URL) => {
+        if (at.searchParams.get("numItineraries") === "1") return connections;
+        return at.searchParams.get("early") === "true" ? reply : only([1]);
+      },
+    },
+  });
+  const rows = () => app.$$(".itinerary-option");
+  await waitFor(() => expect(rows()).toHaveLength(first.length));
+  const selected = (el: Element) => (el.getAttribute("aria-pressed") === "true" ? " *" : "");
+  return {
+    ...app,
+    rows,
+    /** When each connection leaves, the selected one marked. */
+    listed: () =>
+      rows().map((el) => `${/\d+:\d\d/.exec(el.textContent ?? "")?.[0]}${selected(el)}`),
+    pages: () => app.$$(".transit-page button") as HTMLButtonElement[],
+    finish: (trips?: number[], suggested?: number) => {
+      if (!trips) return answer?.error(new TypeError("network error"));
+      answer?.enqueue(line(only(trips, suggested)));
+      answer?.close();
+    },
+  };
+}
+
+test("the first trips are there while the service looks for better ones", async () => {
+  const { listed, pages, finish, asked } = await openEarly([0, 1]);
+  const labels = () => pages().map((el) => `${el.textContent}${el.disabled ? " (off)" : ""}`);
+  expect(listed()).toEqual(["6:50 *", "7:09"]);
+  // nothing to page from yet, and the buttons have their place
+  expect(labels()).toEqual(["Earlier connections (off)", "Finding routes… (off)"]);
+  finish([1, 2], 2);
+  await waitFor(() => expect(listed()).toEqual(["7:09", "7:15 *"]));
+  expect(labels()).toEqual(["Earlier connections", "Later connections"]);
+  const lists = asked(PLAN).filter((url) => url.searchParams.get("numItineraries") !== "1");
+  expect(lists.map((url) => url.searchParams.get("early"))).not.toContain(null);
+});
+
+test("a trip picked from the first ones stays open, also when the plan hasn't got it", async () => {
+  const kept = await openEarly([0, 1]);
+  await click(kept.rows()[1]);
+  kept.finish([0, 1, 2], 0);
+  await waitFor(() => expect(kept.listed()).toEqual(["6:50", "7:09 *", "7:15"]));
+
+  const dropped = await openEarly([0, 1]);
+  await click(dropped.rows()[1]);
+  dropped.finish([0, 2], 2);
+  await waitFor(() => expect(dropped.listed()).toEqual(["6:50", "7:09 *", "7:15"]));
+
+  const refreshed = await openEarly([0, 1]);
+  await click(refreshed.rows()[1]);
+  await tick(1000);
+  await click(button("Refresh route"));
+  refreshed.finish([0, 2], 2);
+  await waitFor(() => expect(refreshed.listed()).toEqual(["6:50", "7:15 *"]));
+});
+
+test("the first trips stay when the connection is lost before the others", async () => {
+  const { listed, pages, finish } = await openEarly([0, 1]);
+  finish();
+  await waitFor(() => expect(pages().map((el) => el.disabled)).toEqual([false, false]));
+  expect(listed()).toEqual(["6:50 *", "7:09"]);
+});
+
+test("with shared vehicles on, the first trips come before both lists", async () => {
+  const { $, listed, finish } = await openEarly([0, 1], `${KOELN_DUESSELDORF}&rent=1`);
+  expect($(".sharing-line")?.textContent).toContain("Looking for trips…");
+  expect(listed()).toEqual(["6:50 *", "7:09"]);
+  finish([0, 1, 2], 1);
+  await waitFor(() => expect(listed()).toEqual(["6:50", "7:09 *", "7:15"]));
+});

@@ -137,7 +137,7 @@ export function RouteController() {
     if (m === "transit") {
       const { time, arriveBy } = when as TripTime;
       const requestedAt = Date.now();
-      const load = (plan: TransitPlan, sharing?: "loading") => {
+      const load = (plan: TransitPlan, sharing?: "loading", early?: true) => {
         commit({
           type: "itinerariesLoaded",
           requestedAt,
@@ -145,6 +145,7 @@ export function RouteController() {
           cursors: { earlier: plan.earlierCursor, later: plan.laterCursor },
           noTimetable: plan.noTimetable,
           sharing,
+          early,
         });
         void loadChances(plan, commit, controller.signal);
       };
@@ -165,6 +166,7 @@ export function RouteController() {
           listed = true;
           load(plan, "loading");
         },
+        (plan, sharing) => load(plan, sharing, true),
       )
         .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
         // Either answer is useful on its own.

@@ -4,6 +4,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 
 // Two searches, the first usable answer stays above the other (web:
 // transit/motis.ts `planInSteps`, state.tsx `sharing`; docs/data-sources/transit.md, "Trips in
@@ -18,13 +19,18 @@ val TransitQuery.asksForSharing get() = sharing && !wheelchair && !bike
 val TransitItinerary.usesSharing get() = legs.any { it.kind == LegKind.RENTAL }
 
 /**
+ * [TransitApi.plan] for a list. The first trips go to [onEarly] while the service still looks for better
+ * ones (docs/data-sources/transit.md, "First trips at once").
+ *
  * The ordinary plan gets a head start. If the plan with rentals still wins, show it at once
  * and keep the ordinary search running: MOTIS can replace every walk to a train with a ride.
  * After [onFirst] this returns the other answer. Without it this returns the only list.
  */
-suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPlan) -> Unit): TransitPlan {
-    if (!q.asksForSharing) return plan(q)
+suspend fun TransitApi.planInSteps(q: TransitQuery, onEarly: suspend (TransitPlan) -> Unit = {}, onFirst: suspend (TransitPlan) -> Unit): TransitPlan {
+    if (!q.asksForSharing) return plan(q, onEarly)
     return coroutineScope {
+        // Whose trips are on the screen: the other answer doesn't take their place.
+        val shown = AtomicBoolean()
         // A failed search must leave the other running. Cancellation still ends both.
         fun request(ask: suspend () -> TransitPlan) = async {
             try {
@@ -33,19 +39,23 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPla
                 Result.failure(e)
             }
         }
-        val ordinary = request { planOnce(q.copy(sharing = false)) }
+        val ordinary = request {
+            planOnce(q.copy(sharing = false), onEarly = {
+                if (shown.compareAndSet(false, true)) onEarly(it)
+            })
+        }
         withTimeoutOrNull(HEAD_START_MS) { ordinary.join() }
         val whole = request { plan(q) }
-        val early = select<TransitPlan?> {
+        val ahead = select<TransitPlan?> {
             ordinary.onJoin { null }
             whole.onAwait { it.getOrNull() }
         }
-        if (early != null) {
-            if (early.itineraries.none { it.usesSharing }) {
+        if (ahead != null && shown.compareAndSet(false, true)) {
+            if (ahead.itineraries.none { it.usesSharing }) {
                 ordinary.cancel()
-                return@coroutineScope early
+                return@coroutineScope ahead
             }
-            onFirst(early)
+            onFirst(ahead)
             return@coroutineScope ordinary.await().getOrThrow()
         }
         val trips = ordinary.await().getOrNull()
@@ -55,6 +65,21 @@ suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPla
         val result = whole.await().getOrElse { return@coroutineScope onFoot ?: throw it }
         result.copy(walk = result.walk ?: onFoot?.walk)
     }
+}
+
+/**
+ * The plan after its first trips, with the one somebody has opened of those: as it is now, or as it was
+ * if the plan hasn't got it (web: state.tsx `withChosen`).
+ */
+fun TransitPlan.keeping(opened: TransitItinerary): Pair<TransitPlan, TransitItinerary> {
+    // (its walks may be others by now)
+    fun ridesOf(trip: TransitItinerary) = trip.legs.mapNotNull { it.run }.map { it.id to it.start }
+    val rides = ridesOf(opened)
+    if (rides.isEmpty()) return this to opened
+    itineraries.find { ridesOf(it) == rides }?.let { return this to it }
+    val trip = opened.copy(recommended = false)
+    val at = itineraries.indexOfFirst { it.start > trip.start }.let { if (it < 0) itineraries.size else it }
+    return copy(itineraries = itineraries.take(at) + trip + itineraries.drop(at)) to trip
 }
 
 enum class SharingLoad { LOADING, READY, ERROR }

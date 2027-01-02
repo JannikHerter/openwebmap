@@ -1,8 +1,10 @@
 package org.openwebmap.app.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -228,6 +230,23 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         val request = Request.Builder().url(url(path, query, server)).header("Accept", "application/json")
         if (preferAsync) request.header("Prefer", "respond-async")
         return execute(request.build(), via)
+    }
+
+    override suspend fun getLines(path: String, query: List<Pair<String, String>>, onFirst: suspend (String) -> Unit): HttpResponse = coroutineScope {
+        val request = Request.Builder().url(url(path, query)).header("Accept", "application/jsonl, application/json").build()
+        val first = CompletableDeferred<String?>()
+        // (a failure later on must not stop what is done with the first line)
+        val whole = async {
+            try {
+                Result.success(execute(request, planClient, first::complete))
+            } catch (e: ApiException) {
+                Result.failure(e)
+            } finally {
+                first.complete(null)
+            }
+        }
+        first.await()?.let { onFirst(it) }
+        whole.await().getOrThrow()
     }
 
     override suspend fun postJson(path: String, body: String): HttpResponse {
@@ -566,7 +585,8 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
         slowSearches.newBuilder().dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 5 }).build()
     }
 
-    private suspend fun execute(request: Request, via: OkHttpClient = client): HttpResponse = suspendCancellableCoroutine { cont ->
+    /** [onFirst] gets the first of two lines (see [getLines]), which is not in the response then. */
+    private suspend fun execute(request: Request, via: OkHttpClient = client, onFirst: ((String) -> Unit)? = null): HttpResponse = suspendCancellableCoroutine { cont ->
         val call = via.newCall(request)
 
         cont.invokeOnCancellation { call.cancel() }
@@ -581,6 +601,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                         response.use {
                             val source = it.body?.source()
                             val text = if (source == null) "" else {
+                                if (onFirst != null && it.header("Content-Type")?.startsWith("application/jsonl") == true) onFirst(source.readUtf8LineStrict(MAX_BODY_BYTES))
                                 if (source.request(MAX_BODY_BYTES + 1)) throw IOException("answer too large")
                                 source.readUtf8()
                             }

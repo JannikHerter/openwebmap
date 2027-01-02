@@ -6,6 +6,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -136,6 +140,52 @@ class TransitSharingTest {
             http.on("/api/transit/v6/plan") { if ("RENTAL" in it.query.toMap().getValue("directModes")) whole else ok(walk) }
             assertEquals(2400.0, TransitApi(http) { "en" }.planInSteps(q) { error("no trips") }.walk?.durationS)
         }
+    }
+
+    /** A service that has sent its first two trips and the whole plan, or nothing more, once [rest] is there. */
+    private fun early(rest: CompletableDeferred<String>, sharing: String = recorded): Http {
+        val others = FakeHttp().apply { on("/api/transit/v6/plan") { ok(sharing) } }
+        return object : Http by others {
+            override suspend fun getLines(path: String, query: List<Pair<String, String>>, onFirst: suspend (String) -> Unit): HttpResponse {
+                assertTrue(("early" to "true") in query && ("directModes" to "WALK") in query)
+                val answer = lenientJson.parseToJsonElement(recorded).jsonObject
+                onFirst(JsonObject(answer + ("itineraries" to JsonArray(answer.getValue("itineraries").jsonArray.take(2)))).toString())
+                return ok(rest.await())
+            }
+        }
+    }
+
+    @Test
+    fun `the first trips are there while the service looks for better ones`() = runTest {
+        for (sharing in listOf(false, true)) {
+            val rest = CompletableDeferred<String>()
+            val shown = mutableListOf<Pair<String, Int>>()
+            val whole = async {
+                TransitApi(early(rest)) { "en" }.planInSteps(q.copy(sharing = sharing), onEarly = { shown += "early" to it.itineraries.size }) { shown += "first" to it.itineraries.size }
+            }
+            // (also when the plan with shared vehicles is there before the rest of this one)
+            advanceTimeBy(HEAD_START_MS + 1)
+            runCurrent()
+            assertEquals(listOf("early" to 2), shown)
+            rest.complete(recorded)
+            assertEquals(3, whole.await().itineraries.size)
+            assertEquals(if (sharing) listOf("early" to 2, "first" to 3) else listOf("early" to 2), shown)
+        }
+    }
+
+    @Test
+    fun `the first trips are the plan when the rest of it doesn't come`() = runTest {
+        val found = TransitApi(early(CompletableDeferred(""))) { "en" }.planInSteps(q.copy(sharing = false)) { error("one list") }
+        assertEquals(plan.itineraries.take(2), found.itineraries)
+    }
+
+    @Test
+    fun `a trip opened from the first ones stays, also when the plan hasn't got it`() {
+        val (a, b, c) = plan.itineraries
+        // (its walk is another one by now)
+        assertEquals(plan to b, plan.keeping(b.copy(id = "before", start = b.start - 60_000)))
+        val (kept, opened) = plan.copy(itineraries = listOf(a, c)).keeping(b.copy(recommended = true))
+        assertEquals(plan.itineraries to b, kept.itineraries to opened)
     }
 
     @Test
