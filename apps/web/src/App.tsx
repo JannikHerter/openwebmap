@@ -19,7 +19,7 @@ import {
   urlFromState,
 } from "./lib/url.ts";
 import { LiveViewer, useViewingLive } from "./live/LiveShare.tsx";
-import { onIndoorLevelRequest } from "./map/indoorPlan.ts";
+import { useIndoorPlan } from "./map/indoorPlan.ts";
 import { useMapLayers } from "./map/layers.ts";
 import { MapInteractions } from "./map/MapInteractions.tsx";
 import { MapKeyboard } from "./map/MapKeyboard.tsx";
@@ -764,12 +764,10 @@ function StyleLegends() {
 /** Load on first use. Stay mounted to restore the map's POI filters when switched off. */
 function IndoorMap() {
   const [{ indoor }] = useMapLayers();
-  // A place card can request a floor before the picker has loaded.
-  const [level, setLevel] = useState("0");
-  useEffect(() => onIndoorLevelRequest(setLevel), []);
+  const plan = useIndoorPlan();
   const [used, setUsed] = useState(indoor);
   if (indoor && !used) setUsed(true);
-  return used ? <IndoorLevels level={level} /> : null;
+  return used ? <IndoorLevels {...plan} /> : null;
 }
 
 /** The parked car on the map: its code and style are loaded when there is one. */

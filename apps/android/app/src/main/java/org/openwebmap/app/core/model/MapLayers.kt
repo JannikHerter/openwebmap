@@ -168,3 +168,42 @@ fun otherFloorPois(features: List<IndoorFeature>, shown: String): JsonArray? {
     val hidden = inRooms(elsewhere)
     return if (here.isEmpty()) hidden else expr(text("all"), hidden, expr(text("!"), inRooms(here)))
 }
+
+// Expression.raw rounds numeric literals to Float, and Native's to-string narrows
+// integers to Int. Split in the expression (Double arithmetic) before stringifying.
+private const val ID_PART = 1_000_000_000
+
+/** Prefer the directory's exact OSM object to a room of the same name (web: indoor.ts). */
+fun directoryPois(places: List<Place>, shown: String, extra: Boolean, rooms: JsonArray?): JsonArray? {
+    val floor = shown.toDoubleOrNull() ?: return rooms
+    val hidden = linkedMapOf<Long, Boolean>()
+    for (place in places) {
+        val osm = place.osmId ?: continue
+        val level = place.tags["level"] ?: continue
+        val levels = levelsOf(listOf(level)).map { it.toDoubleOrNull() }
+        if (levels.isEmpty() || null in levels) continue
+        // Protomaps FeatureId.create uses the high bits. scripts/data/extra-pois.ts uses the last digit.
+        val type = when (place.osmType) {
+            "node" -> 1L
+            "way" -> 2L
+            "relation" -> 3L
+            else -> continue
+        }
+        val id = if (extra) osm * 10 + type else (type shl 44) + osm
+        // Several categories of the same object: keep it if any row includes this floor.
+        hidden[id] = hidden[id] != false && floor !in levels
+    }
+    if (hidden.isEmpty()) return rooms
+    return buildJsonArray {
+        add("match")
+        val idValue = expr(text("number"), expr(text("id")), JsonPrimitive(0))
+        val high = expr(text("floor"), expr(text("/"), idValue, JsonPrimitive(ID_PART)))
+        val low = expr(text("%"), idValue, JsonPrimitive(ID_PART))
+        add(expr(text("concat"), high, text(":"), low))
+        for ((id, hide) in hidden) {
+            add("${id / ID_PART}:${id % ID_PART}")
+            add(hide)
+        }
+        add(rooms ?: JsonPrimitive(false))
+    }
+}

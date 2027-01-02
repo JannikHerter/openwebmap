@@ -83,6 +83,7 @@ import org.openwebmap.app.core.model.ShownPlace
 import org.openwebmap.app.core.model.IndoorFeature
 import org.openwebmap.app.core.model.Polygons
 import org.openwebmap.app.core.model.WARNING_COLORS
+import org.openwebmap.app.core.model.directoryPois
 import org.openwebmap.app.core.model.farFrom
 import org.openwebmap.app.core.model.levelsOf
 import org.openwebmap.app.core.model.onLevel
@@ -799,8 +800,8 @@ class MapController(
     private var indoorFilter = ""
     /** Several floors in view, a picker up: off the ground floor the map underneath recedes. */
     private var indoorPicking = false
-    /** The basemap POIs of shops on other floors (core `otherFloorPois`), as JSON; "" for none. */
-    private var indoorHidden = ""
+    /** POIs on other floors, by layer (the two sources encode OSM IDs differently). */
+    private var indoorHidden = emptyMap<String, String>()
     /** The POI layers' filters as the style came (the public transport map's included). */
     private var poisFilters: Map<String, Expression?> = emptyMap()
     /** The POI layers' filters are ours now (the style's own until there is something to hide). */
@@ -881,11 +882,18 @@ class MapController(
     /**
      * Shows the rooms of one level (the style shows level 0 until told otherwise); `picking`
      * (several floors in view): off the ground floor the map underneath is dimmed, and the
-     * basemap's POIs of shops mapped as rooms on another floor are hidden (it has no `level`).
+     * map hides shops on other floors using the place card's directory and named rooms.
      */
-    fun setIndoorLevel(level: String?, picking: Boolean, loaded: IndoorTiles) {
+    fun setIndoorLevel(level: String?, picking: Boolean, loaded: IndoorTiles, places: List<Place>) {
         val filter = level?.let { onLevel(it, loaded.tags).toString() }.orEmpty()
-        val hidden = if (picking && level != null) otherFloorPois(loaded.rooms, level)?.toString().orEmpty() else ""
+        val hidden = buildMap {
+            if (picking && level != null) {
+                val byRoom = otherFloorPois(loaded.rooms, level)
+                for (id in POI_LAYERS) {
+                    directoryPois(places, level, id == EXTRA_POI_LAYER, byRoom)?.let { put(id, it.toString()) }
+                }
+            }
+        }
         if (filter == indoorFilter && picking == indoorPicking && hidden == indoorHidden) return
         indoorFilter = filter
         indoorLevel = level
@@ -906,10 +914,11 @@ class MapController(
                 val base = poisFilters[id] ?: literal(true)
                 // Keep both sources loaded for spoken landmarks while the
                 // street ahead is clear of shop names and pins.
+                val hidden = indoorHidden[id]
                 pois.setFilter(when {
                     cutaway -> literal(false)
-                    indoorHidden.isEmpty() -> base
-                    else -> Expression.all(base, Expression.not(Expression.raw(indoorHidden)))
+                    hidden == null -> base
+                    else -> Expression.all(base, Expression.not(Expression.raw(hidden)))
                 })
             }
             poisFiltered = cutaway || indoorHidden.isNotEmpty()

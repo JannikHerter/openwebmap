@@ -1,4 +1,5 @@
 import type { ExpressionSpecification } from "maplibre-gl";
+import type { Place } from "../search/photon.ts";
 import { withPart } from "./poiFilter.ts";
 
 // Simple Indoor Tagging: -2-1 spans four floors, -2--1 only two. Keep names and
@@ -156,6 +157,33 @@ export function otherFloorPois(
   if (!elsewhere.size) return undefined;
   const hidden = inRooms(elsewhere);
   return here.size ? ["all", hidden, ["!", inRooms(here)]] : hidden;
+}
+
+/**
+ * A directory floor belongs to an exact OSM object. Use the room test only for
+ * other objects, even when two branches share a name and a position.
+ */
+export function directoryPois(
+  places: Place[],
+  shown: string,
+  extra: boolean,
+  rooms?: ExpressionSpecification,
+): ExpressionSpecification | undefined {
+  if (!Number.isFinite(Number(shown))) return rooms;
+  const hidden = new Map<number, boolean>();
+  for (const { osm, tags } of places) {
+    const level = tags?.level;
+    if (!osm || !level) continue;
+    const levels = levelsOf([level]).map(Number);
+    if (!levels.length || !levels.every(Number.isFinite)) continue;
+    // Protomaps FeatureId.create uses the high bits. scripts/data/extra-pois.ts uses the last digit.
+    const type = { node: 1, way: 2, relation: 3 }[osm.type];
+    const id = extra ? osm.id * 10 + type : type * 2 ** 44 + osm.id;
+    // Several categories of the same object: keep it if any row includes this floor.
+    hidden.set(id, hidden.get(id) !== false && !levels.includes(Number(shown)));
+  }
+  if (!hidden.size) return rooms;
+  return ["match", ["id"], ...[...hidden].flat(), rooms ?? false] as ExpressionSpecification;
 }
 
 /**
