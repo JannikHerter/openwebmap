@@ -649,6 +649,8 @@ fn change(rules: &mut Rules, rule: &str) -> io::Result<()> {
         "road_weight" => rules.road_weight = value,
         "unknown" => rules.unknown = value,
         "next" => rules.next = value,
+        "taken" => rules.taken = value,
+        "house_road" => rules.house_road = value,
         "silent" => rules.silent = value,
         "along" => rules.along = value as usize,
         "denied" => rules.denied = value,

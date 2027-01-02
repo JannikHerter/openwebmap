@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 
-use crate::answer::split_numbers;
+use crate::answer::is_one_of;
 use crate::evidence::{Evidence, Witness, Word};
 use crate::geo::{Spot, distance2, metres_per_unit};
 use crate::reach::NEAR;
@@ -149,11 +149,6 @@ impl Evidence {
             houses.push((address, Thing { id: line.id, tags, shape: Shape::Point(at) }));
         }
     }
-}
-
-/// (7b and 7B are one house)
-fn is_one_of(number: &str, written: &str) -> bool {
-    split_numbers(written).iter().any(|n| n.eq_ignore_ascii_case(number))
 }
 
 /// Is it on a street, the key of that or of the place, and the number in small letters.

@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::answer::STREET_NUMBER;
 use crate::country::{self, Role};
 use crate::geo::{Bounds, Grid, Outline, Spot, distance2, inside, lines_distance2, units};
 use crate::names::key;
@@ -105,6 +106,8 @@ pub struct Witness {
     pub rings: Vec<Vec<Spot>>,
     pub bounds: Bounds,
     pub number: Option<Word>,
+    /// The one that no other house on the street has.
+    pub street_number: Option<Word>,
     pub street: Option<Word>,
     pub street_key: Option<Word>,
     /// The place that takes the street's part where streets have no names (`addr:place`).
@@ -540,6 +543,7 @@ impl Evidence {
         let Some(at) = centre(t) else { return };
         let mut word = |keys: &[&str]| t.tags.first(keys).map(|v| self.words.number(v));
         let number = word(&["addr:housenumber", "addr:conscriptionnumber", "addr:streetnumber"]);
+        let street_number = word(&STREET_NUMBER);
         let street = word(&["addr:street"]);
         let place = word(&["addr:place"]);
         let town = word(&TOWN);
@@ -562,6 +566,7 @@ impl Evidence {
             rings,
             bounds,
             number,
+            street_number,
             street,
             street_key,
             place,

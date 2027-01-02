@@ -41,12 +41,14 @@ and Anhalt around Köthen and Bitterfeld (both Sachsen-Anhalt), the Mark around 
 | own | `addr:street` | wiki, [Key:addr](https://wiki.openstreetmap.org/wiki/Key:addr:*) | |
 | relation | the name of an `associatedStreet` or `street` relation the object is in | wiki, [Relation:associatedStreet](https://wiki.openstreetmap.org/wiki/Relation:associatedStreet) | 98.8 % right in Finistère |
 | own place | `addr:place` stands where the street would | wiki, [Key:addr:place](https://wiki.openstreetmap.org/wiki/Key:addr:place) | |
-| house, road | every street that a house within 60 m names or that runs there is a candidate. The one that costs least wins: metres to the nearest house that names it + 0.6 × metres to the road. Nobody there: 200 m, then 500 m | experiment | the next rows |
+| house, road | every street that a house within 60 m names or that runs there is a candidate. The one that costs least wins: metres to the nearest house that names it + 0.6 × metres to the road, for a house with a number 1 × metres. Nobody there: 200 m, then 500 m | experiment | the next rows |
 | 0.6 | how much the road counts | experiment | POIs with 0.2, **0.6**, 1: LU 92.3, **92.9**, 92.1; FR 81.8, **84.1**, 83.9; CZ 97.9, **97.3**, 96.5 |
+| 1 for houses | a house with a number stands on its own street, a shop without one in somebody else's house | experiment | hidden houses with 0.6 and **1**, with the row "a number twice" ([below](#a-street-without-any-address)): LU 96.4 → **96.6**, Cottbus 93.6 → **94.1**, Mark 94.9 → **95.2**; whole streets 93.3 → **94.1**, 93.0 → **93.2**, 90.9 → **91.3**. For shops 1 is worse in all five regions (Cottbus 96.2 → 95.5, Tirol 96.1 → 95.1) |
 | a road no house names | costs 35 m instead of the metres to a house, if no house stands along it (nearer to it than to any other road) | experiment | POIs with 15, **35**, 70: LU 91.7, **92.9**, 93.0; FR 81.2, **84.1**, 84.4; AT 95.5, **96.0**, 95.9 |
 | … houses along it name another street | costs 50 m: it is a back road | experiment | POIs with 20, **50**, 90: CZ 95.9, **97.3**, 97.5; AT 93.3, **96.0**, 96.4; whole streets without address 92.4, **90.3**, 87.7 |
 | … houses along it have a number and no street | costs 10 m: the street isn't finished in OSM. With both kinds of house: their average | experiment | FR, POIs with 0, **10**, 35: 82.8, **84.1**, 83.3; whole streets without address 92.2, **90.3**, 77.3 |
-| the next number | a street gains 15 m if houses on it within 40 m have a number at most 4 away on the same side (4 between 2 and 6) | experiment | single houses whose address was hidden, with 0 and **15**: 93.1, **95.4**; whole streets 91.2, **90.3** |
+| the next number | a street gains 15 m if houses on it within 40 m have a number at most 4 away on the same side (4 between 2 and 6). In Czechia and Slovakia the number of the street, not that of the village (5 of "123/5") | experiment; wiki, [Key:addr:streetnumber](https://wiki.openstreetmap.org/wiki/Key:addr:streetnumber) | single houses whose address was hidden, with 0 and **15**: 93.1, **95.4**; whole streets 91.2, **90.3** |
+| a number twice | a street costs 30 m more if another house on it within 200 m has this one's number already (5 of "123/5" in Czechia and Slovakia). In the same municipality, and in the same part of it where parts have borders: the next village can have a street of the same name. Another house: more than 20 m away and not on this one's outline, as shops and entrances of one house have its address too | register: of 334,000 addresses in Cottbus, Tirol, Waldviertel, Vysočina and Namur only 157 have a street and number that is there again 5 to 150 m away, all in Vysočina; in Prague 32 of 107,000 numbers of a street are there again 20 to 200 m away. **Assumed**: the 200 m and the 20 m | hidden houses with 0 and **30**: LU 95.8 → **96.4**, Cottbus 92.6 → **93.6**, Mark 94.4 → **94.9**; whole streets 91.7 → **93.3**, 91.7 → **93.0**, 89.3 → **90.9**. 50 instead of 30: at most 0.1 more or less |
 | two names of one road | with `name:left` and `name:right` the side of the object decides, before anything else: a house across the road has the other name | wiki, [Multilingual names](https://wiki.openstreetmap.org/wiki/Multilingual_names) | Brussels, houses |
 | what lies inside | a house the object is in counts as 0 m away, and an address inside a building speaks for the building | experiment | LU, POIs: 91.5 %, with the distance to the building's middle 91.4 % |
 | never a street | motorways, their ramps, corridors, crossings, race tracks and bridleways | register | LU: named ones within reach of a register address with that street name: 0 % |
@@ -386,17 +388,33 @@ made smaller on purpose the comparison fails, so it does look.
 
 Registers imported into OSM make a comparison too easy. So we hid addresses in Luxembourg's OSM data (`hide.ts`: every tenth address, and all
 addresses of every twentieth street), let Nominatim import the rest, and asked both for what was hidden. Six times, each with another choice of what
-is hidden (26 December 2026, map of 21 December, `315792d57`). Right, Nominatim → ours, bold where Nominatim is better:
+is hidden (26 December 2026, map of 21 December, `b96299523`). Right, Nominatim → ours, bold where Nominatim is better:
 
 | | houses | Street | Postcode |
 |---|---|---|---|
-| a single house | 70,922 | 91.6 → 96.0 % | 69.7 → 96.7 % |
-| a single house (held back) | 27,169 | 92.1 → 95.9 % | 71.9 → 97.1 % |
-| a whole street | 37,099 | **91.9 → 91.5 %** | **31.8 → 29.9 %** |
-| a whole street (held back) | 13,466 | **91.8 → 91.7 %** | **41.2 → 39.9 %** |
+| a single house | 70,922 | 91.6 → 96.7 % | 69.7 → 97.1 % |
+| a single house (held back) | 27,169 | 92.0 → 96.8 % | 71.9 → 97.5 % |
+| a whole street | 37,099 | 91.9 → 94.1 % | **31.8 → 29.9 %** |
+| a whole street (held back) | 13,466 | 91.8 → 94.5 % | **41.2 → 39.8 %** |
 
-**Where no house of a street has an address, Nominatim is a little better.** Our rules then sometimes believe a neighbour on the next street more than
-the nearest road. An earlier version of this page said the opposite (89.5 → 91.6 %): then a street was the same spelling in the same town, so some
+For the street of a whole hidden street ours is better in each of the six, by 1.3 to 2.7 points (held back 1.8 to 3.8). For the postcode Nominatim is.
+
+### A street without any address
+
+Where no house of a street has an address, Nominatim was a little better at first: 91.9 against 91.5 % for the street, held back 91.8 against 91.7 %. Our rules then sometimes believed a neighbour on the next street more than the
+nearest road. Two rules came of it: a street has [each number once](#street), and to a house with a number its road counts more. Ours before → after, with
+two of the six choices, and the same test in two open regions of Brandenburg (there without Nominatim):
+
+| Street right | one house | (held back) | a whole street | (held back) |
+|---|---|---|---|---|
+| Luxembourg | 95.8 → 96.6 | 95.7 → 96.7 | 91.7 → 94.1 | 92.4 → 95.1 |
+| Cottbus | 92.6 → 94.1 | 92.7 → 93.8 | 91.7 → 93.2 | 91.0 → 93.1 |
+| Mark | 94.4 → 95.2 | 94.5 → 94.9 | 89.3 → 91.3 | 87.5 → 89.0 |
+
+The postcode of a street without any stays a guess in Luxembourg, where most postcodes are of one street only. Around Cottbus it is right for 98.8 %, in the
+Mark for 99.9 %.
+
+An older test had missed that (89.5 → 91.6 %): there a street was the same spelling in the same town, so some
 neighbours with another spelling or town still knew the hidden name.
 
 ## Results
