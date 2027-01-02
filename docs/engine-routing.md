@@ -131,18 +131,26 @@ places at a time. A worker works them out (`src/engine/driving.worker.ts`); it, 
 **It is off for everyone.** It is on in a browser that knows where the files are, for example with a development server that has them (below):
 
 ```js
-localStorage["owm:routeFiles"] = '"/tiles/manifest.json"';
+localStorage["owm:routeFiles"] = '"/data/current.json"';
 ```
 
-The manifest is the one `route-build` writes. `route.wasm` lies next to it, unless it says `"module"`. With `"live": "live.car.pack"` it takes closed roads and jams into account and looks for a new file every two minutes.
+`current.json` names the release in service and that one its files ([hosting](hosting.md#the-engines-packs)). The app brings the module itself (`route.wasm`, from `engine/build.sh`), so it fits
+to the code around it. After an error the next list starts again with the release that is in service then: the files of an older one are kept for a day. With
+`"live": "<file>"` in `current.json` it takes closed roads and jams into account and looks for a new file every two minutes. Nothing writes that on a server yet.
+
+For a development server: publish the files of `route-build` into the folder's `.engine` (it takes them away from where they are).
+
+```bash
+python3 -I scripts/data/publish-packs.py out/.engine publish europe graph=out/graph.pack hierarchy.car=out/hierarchy.car.pack
+OWM_TILES=$PWD/out pnpm dev:web
+```
 
 ## Lab
 
 `apps/web/engine-lab.html` is a page of the dev server only: a route computed in the browser next to the server's.
 
 ```bash
-cargo build --profile wasm --target wasm32-unknown-unknown -p owm-ffi --no-default-features --features route
-cp target/wasm32-unknown-unknown/wasm/owm_ffi.wasm out/route.wasm
+engine/build.sh wasm out
 OWM_TILES=$PWD/out pnpm dev:web
 ```
 

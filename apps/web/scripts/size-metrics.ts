@@ -127,6 +127,12 @@ export function webMetrics(dist: string): Metrics {
     "web.core": sum(appFiles(dist).filter((f) => /\/core-[^/]*\.wasm$/.test(f))),
     "web.plan": sum(appFiles(dist).filter((f) => /\/plan-[^/]*\.wasm$/.test(f))),
     "web.nav": sum(appFiles(dist).filter((f) => /\/nav-[^/]*\.wasm$/.test(f))),
+    // (off for everyone: the service worker doesn't keep it)
+    "web.routes": sum(
+      readdirSync(join(dist, "assets"))
+        .filter((f) => /^route-.*\.wasm$/.test(f))
+        .map((f) => `assets/${f}`),
+    ),
     "web.embed.initial": sum(pageFiles(dist, "embed.html")),
   };
 }

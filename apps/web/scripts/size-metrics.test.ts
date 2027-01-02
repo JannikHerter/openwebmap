@@ -82,6 +82,7 @@ it("takes the Brotli copy's size where the build wrote one", () => {
     "web.core": 0,
     "web.plan": 0,
     "web.nav": 0,
+    "web.routes": 0,
     "web.embed.initial": 21,
   });
 });

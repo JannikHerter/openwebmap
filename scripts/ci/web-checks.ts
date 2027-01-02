@@ -7,8 +7,8 @@ function independent(path: string) {
   return (
     /^apps\/(traffic|transit|geocoder|signs|tiles)\/(src|test)\//.test(path) ||
     /^apps\/android\/app\/src\/(main\/java|test\/java|androidTest)\//.test(path) ||
-    // (not owm-core, owm-ffi and what sets up their build: the web app loads them as WebAssembly)
-    /^engine\/(tools|crates\/owm-(graph|heights|search|store))\/.*\.(rs|toml)$/.test(path) ||
+    // (not owm-core, owm-route with what it reads, owm-ffi and what sets up their build: WebAssembly in the web app)
+    /^engine\/(tools|crates\/owm-(heights|search))\/.*\.(rs|toml)$/.test(path) ||
     /^docs\/.*\.md$/.test(path)
   );
 }

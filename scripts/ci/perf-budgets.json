@@ -44,6 +44,11 @@
       "unit": "bytes",
       "what": "The rules of a drive, shared with the Android app, as WebAssembly, Brotli: loaded when navigation starts"
     },
+    "web.routes": {
+      "budget": 173000,
+      "unit": "bytes",
+      "what": "The routing engine as WebAssembly, Brotli: loaded for driving times in a list, off for everyone so far (docs/engine-routing.md)"
+    },
     "web.embed.initial": {
       "budget": 434000,
       "unit": "bytes",

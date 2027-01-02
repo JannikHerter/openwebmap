@@ -8,7 +8,7 @@ const engine = fileURLToPath(new URL("../../engine", import.meta.url));
 const folder = fileURLToPath(new URL("src/engine", import.meta.url));
 
 /**
- * Has `src/engine/*.wasm`, the logic shared with the Android app, built from this checkout's
+ * Has `src/engine/*.wasm`, the logic shared with the Android app and the routing engine, built from this checkout's
  * Rust code (engine/build.sh) before Vite or Vitest looks for it. Nothing is compiled unless that code
  * has changed. While the dev server runs, a change of it reloads the page.
  */

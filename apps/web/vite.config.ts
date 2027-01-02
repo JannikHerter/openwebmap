@@ -108,7 +108,7 @@ function listAppFiles(): Plugin {
             (f) => f.fileName.startsWith("assets/") && !f.fileName.startsWith("assets/embed-"),
           )
           // off for everyone so far (src/place/drivingTimes.ts)
-          .filter((f) => !/^assets\/driving[.-]/.test(f.fileName))
+          .filter((f) => !/^assets\/(driving[.-]|route-.*\.wasm$)/.test(f.fileName))
           .map((f) => `/${f.fileName}`)
           .filter((file) => !Object.values(languages).includes(file))
           .concat(sprite)
@@ -191,6 +191,7 @@ function devLegalPages(): Plugin {
  * Development only: `OWM_TILES=<folder>` serves `/tiles/<file>` from that folder when the file
  * is there (and from the gateway otherwise), with range requests as PMTiles needs them. For
  * trying tiles built in a worktree of your own without replacing the shared data/tiles.
+ * Likewise `/data/<file>` from its folder .engine (scripts/data/publish-packs.py).
  */
 function localTiles(dir: string | undefined): Plugin {
   return {
@@ -201,9 +202,13 @@ function localTiles(dir: string | undefined): Plugin {
       // added before Vite's own middlewares, so before the proxy to the gateway
       server.middlewares.use((req, res, next) => {
         // The junction planner also has one directory of smaller files.
-        const match = /^\/tiles\/(junctions\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
-        if (!match?.[2]) return next();
-        const file = join(dir, match[1] ?? "", basename(decodeURIComponent(match[2])));
+        const match = /^\/(tiles|data)\/([a-z][a-z0-9-]*\/)?([^/?]+)(?:\?|$)/.exec(req.url ?? "");
+        if (!match?.[3] || (match[1] === "tiles" && (match[2] ?? "junctions/") !== "junctions/"))
+          return next();
+        const file = join(
+          ...[dir, match[1] === "data" ? ".engine" : "", match[2] ?? ""],
+          basename(decodeURIComponent(match[3])),
+        );
         let size: number;
         try {
           const stat = statSync(file);
@@ -418,6 +423,7 @@ export default defineConfig({
         : {}),
       "/api": toGateway,
       "/tiles": toGateway,
+      "/data": toGateway,
       "/map-assets": toGateway,
     },
   },

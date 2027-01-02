@@ -5,19 +5,19 @@ import type { FromWorker, ToWorker } from "./driving.worker.ts";
 export class DeviceDriving {
   /** Made at the first question, and anew at the next one after it failed (no connection). */
   private worker: Worker | undefined;
-  private readonly manifest: string;
+  private readonly current: string;
   private readonly waiting = new Map<number, (answer: FromWorker) => void>();
   private last = 0;
 
-  /** `manifest`: the URL that says where the files are. */
-  constructor(manifest: string) {
-    this.manifest = manifest;
+  /** The URL that says which release of the files is in service (`/data/current.json`). */
+  constructor(current: string) {
+    this.current = current;
   }
 
   private start() {
     const worker = new Worker(new URL("./driving.worker.ts", import.meta.url), {
       type: "module",
-      name: this.manifest,
+      name: this.current,
     });
     worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
       this.waiting.get(data.id)?.(data);
