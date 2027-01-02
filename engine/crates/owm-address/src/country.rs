@@ -136,6 +136,13 @@ pub fn town(country: &str) -> Town {
     }
 }
 
+/// Whether houses have a number in their village or part of a town, beside one on their street, and an address with either is
+/// right. Czechia: a number is there once in a part of a municipality (law 128/2000, § 31), and without a street the part and that
+/// number are the address (decree 359/2011, § 6). Slovakia: https://wiki.openstreetmap.org/wiki/Key:addr:conscriptionnumber
+pub fn numbers_places(country: &str) -> bool {
+    matches!(country, "cz" | "sk")
+}
+
 /// The part of a [`postcode`] that stands for the post office, where the rest is only a street or a single house: Ireland's "routing key",
 /// Portugal's "mail delivery centre", the United Kingdom's "postal district" (the postal union's sheets, see [`town`]).
 pub fn post_office<'a>(country: &str, postcode: &'a str) -> &'a str {
