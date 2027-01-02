@@ -5,6 +5,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 /**
  * What the server has data for (web: packages/shared/src/served-region.ts): `/tiles/region.json`,
@@ -61,7 +64,8 @@ private class RegionFile(
     val countries: List<String>, val bounds: List<Double>, val roadLimitM: Double,
     // (a server's data from before the islands has no such field)
     val islands: List<List<Double>> = emptyList(),
-    val tiles: Map<String, TilesFile> = emptyMap(),
+    // (each layer's on its own: one that makes no sense leaves that layer to its archive)
+    val tiles: JsonElement? = null,
 )
 
 @Serializable
@@ -81,6 +85,12 @@ private fun boxOf(sides: List<Double>): BBox? {
     return BBox(w, s, e, n).takeIf { -180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90 }
 }
 
+private fun parseTiles(offer: JsonElement): NamedTiles? {
+    val t = runCatching { regionJson.decodeFromJsonElement<TilesFile>(offer) }.getOrNull() ?: return null
+    if (!TILES_PATH.matches(t.path) || t.minzoom !in 0..t.maxzoom || t.maxzoom > 24) return null
+    return NamedTiles(t.path, t.minzoom, t.maxzoom, t.bounds?.let { boxOf(it) ?: return null })
+}
+
 /** The file's content, if it makes sense. Fields it has beyond these are for later versions. */
 fun parseRegion(text: String): ServedRegion? {
     val file = runCatching { regionJson.decodeFromString<RegionFile>(text) }.getOrNull() ?: return null
@@ -88,8 +98,8 @@ fun parseRegion(text: String): ServedRegion? {
     val bounds = boxOf(file.bounds) ?: return null
     val islands = file.islands.map { boxOf(it) ?: return null }
     if (!(file.roadLimitM > 0 && file.roadLimitM.isFinite())) return null
-    val tiles = file.tiles.filter { (layer, t) -> LAYER.matches(layer) && TILES_PATH.matches(t.path) && t.minzoom in 0..t.maxzoom && t.maxzoom <= 24 && (t.bounds == null || boxOf(t.bounds) != null) }
-        .mapValues { (_, t) -> NamedTiles(t.path, t.minzoom, t.maxzoom, t.bounds?.let(::boxOf)) }
+    val tiles = (file.tiles as? JsonObject).orEmpty().filterKeys(LAYER::matches)
+        .mapNotNull { (layer, offer) -> parseTiles(offer)?.let { layer to it } }.toMap()
     return ServedRegion(file.countries.toSet(), bounds, file.roadLimitM, islands, tiles)
 }
 

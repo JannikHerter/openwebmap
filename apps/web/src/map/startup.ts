@@ -5,6 +5,7 @@ import {
   InitialRanges,
   initialRanges,
   isBeyond,
+  markGone,
   namedTiles,
   RangeSource,
   rangeUrl,
@@ -21,6 +22,7 @@ type View = Camera & {
 type Message =
   | "alive"
   | "done"
+  | { gone: string }
   | { archive: string; key?: string; result?: RangeResponse; inFlight?: Set<string> };
 const archives = ["basemap", "shields", "overlays"];
 const url = (name: string) => `${location.origin}/tiles/${name}.pmtiles`;
@@ -81,8 +83,9 @@ async function prepareNamedTiles(archive: string, named: NamedTiles, view: View)
   await Promise.all(
     addresses.map(async (key) => {
       // a failed download is reported to the page, which tries again
-      const result = await readNamedTile(key).catch(() => undefined);
-      postMessage({ archive, key, result });
+      const result = await readNamedTile(key).catch(() => null);
+      if (result === undefined) postMessage({ gone: named.path });
+      postMessage({ archive, key, result: result ?? undefined });
     }),
   );
 }
@@ -172,6 +175,7 @@ function launch() {
     silent = 0;
     if (data === "alive") return;
     if (data === "done") return clearInterval(watch);
+    if ("gone" in data) return markGone(data.gone);
     const ranges = initialRanges.get(data.archive);
     if (data.key) ranges?.put(data.key, data.result);
     else ranges?.finish(data.inFlight);

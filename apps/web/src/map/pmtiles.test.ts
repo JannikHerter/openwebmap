@@ -1,4 +1,5 @@
 import { COARSER_TILE } from "@openwebmap/shared/coarser-tile";
+import type { NamedTiles } from "@openwebmap/shared/served-region";
 import { EtagMismatch } from "pmtiles";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rangeKey } from "../offline/ranges.ts";
@@ -571,6 +572,29 @@ describe("areas saved from different versions", () => {
           .map((range) => copy(cacheName.slice("owm-area-".length), range))[0],
     });
   }
+  /** As if this server offered the layer's tiles by address. */
+  const offered = (layer: string) =>
+    setNamedTiles(() => ({ [layer]: { path: `/tiles/${layer}/1`, minzoom: 0, maxzoom: 15 } }));
+  afterEach(() => setNamedTiles(() => ({})));
+
+  it("without a connection a place that an area knows to be empty is no error", async () => {
+    offered("saved-sea");
+    const url = "https://x.org/tiles/saved-sea.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY, TILE] });
+    expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
+    // the directory says so, as it does for an archive …
+    expect((await read(`${url}/1/0/0`)).data).toEqual(new Uint8Array());
+    // … but not about a closer zoom than the area's version has
+    await expect(read(`${url}/2/0/0`)).rejects.toThrow("Failed to fetch");
+  });
+
+  it("without a connection a tile that an area lacks a part of stays an error", async () => {
+    offered("saved-part");
+    const url = "https://x.org/tiles/saved-part.pmtiles";
+    saveAreas(url, { a: [HEADER, DIRECTORY], b: [HEADER, TILE] });
+    await expect(read(`${url}/1/1/0`)).rejects.toThrow("Failed to fetch");
+  });
+
   const read = (url: string) =>
     pmtilesTile(
       { url: `pmtiles://${url}` } as Parameters<typeof pmtilesTile>[0],
@@ -691,7 +715,8 @@ describe("tiles with an address each", () => {
 
   it("come from there, without the archive's header and directories", async () => {
     const bounds = [5, 45, 15, 55] as const;
-    setNamedTiles(() => ({ basemap: { ...offer("/tiles/basemap/one").basemap, bounds } }));
+    const tiles = ["https://elsewhere.org/{z}/{x}/{y}"]; // (never into the style)
+    setNamedTiles(() => ({ basemap: { ...offer("/tiles/basemap/one").basemap, bounds, tiles } }));
     const asked = serve({
       "/tiles/basemap/one/1/1/0": () => new Response(ROAD),
       "/tiles/basemap/one/4/8/5": () => new Response(null, { status: 204 }),
@@ -701,7 +726,6 @@ describe("tiles with an address each", () => {
       tiles: [`pmtiles://${archive}/{z}/{x}/{y}`],
       minzoom: 0,
       maxzoom: 15,
-      bounds,
       sparse: true,
     });
     await prepareDirectory(archive, [6, 50], 5);
@@ -735,6 +759,32 @@ describe("tiles with an address each", () => {
     expect(await load(`${other}/1/1/0`)).toEqual(new Uint8Array([42]));
     expect(await load(`${other}/1/0/0`)).toEqual(new Uint8Array());
     expect(asked.filter((path) => path.startsWith("/tiles/basemap/"))).toHaveLength(1);
+  });
+
+  it("an offer that changes under an open map counts for its next tiles", async () => {
+    let now: NamedTiles = {
+      ...offer("/tiles/basemap/small").basemap,
+      bounds: [5, 45, 8, 55],
+    };
+    setNamedTiles(() => ({ basemap: now }));
+    const asked = serve({
+      "/tiles/basemap/small/6/32/20": () => new Response(ROAD),
+      "/tiles/basemap/large/6/32/20": () => new Response(new Uint8Array([8])),
+      "/tiles/basemap/large/6/35/20": () => new Response(new Uint8Array([8])),
+    });
+    // MapLibre keeps what it hears first, so it must not hear where the layer ends
+    expect(await load(archive, "json")).not.toHaveProperty("bounds");
+    expect(await load(`${archive}/6/32/20`)).toEqual(ROAD);
+    expect(await load(`${archive}/6/35/20`)).toEqual(new Uint8Array());
+
+    now = { path: "/tiles/basemap/large", minzoom: 0, maxzoom: 14, bounds: [5, 45, 20, 55] };
+    // both of the new build, also the one that is still in memory from the old one
+    expect(await load(`${archive}/6/32/20`)).toEqual(new Uint8Array([8]));
+    expect(await load(`${archive}/6/35/20`)).toEqual(new Uint8Array([8]));
+    // closer than the new build goes: the coarser tile, drawn larger
+    const before = asked.length;
+    await expect(load(`${archive}/15/17000/11000`)).rejects.toMatchObject({ status: 404 });
+    expect(asked).toHaveLength(before);
   });
 
   it("one that fails is an error, and is asked for again", async () => {
@@ -880,6 +930,73 @@ describe("the first view from a worker", () => {
     ranges.put(key, tile);
     expect((await shown).data).toEqual(new Uint8Array([7]));
     expect(asked).toHaveLength(before);
+  });
+
+  it("what the worker heard from a server without such addresses the page doesn't ask again", async () => {
+    const workers: { onmessage: (_: { data: unknown }) => void }[] = [];
+    vi.stubGlobal(
+      "Worker",
+      class {
+        onmessage = () => {};
+        postMessage() {}
+        terminate() {}
+        constructor() {
+          workers.push(this);
+        }
+      },
+    );
+    vi.stubGlobal("document", {
+      documentElement: { hasAttribute: () => true },
+      querySelectorAll: () => [],
+    });
+    vi.stubGlobal("innerWidth", 412);
+    vi.stubGlobal("innerHeight", 839);
+    serveArchive();
+    const ranges = fetch;
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url.includes(".pmtiles")) return ranges(url, init);
+      asked.push(url);
+      return new Response(null, { status: 404 });
+    });
+    const { startInitialTiles } = await import("./startup.ts");
+    const { pmtilesTile, setNamedTiles } = await import("./pmtiles.ts");
+    setNamedTiles(() => ({ basemap: { path: "/tiles/basemap/old", minzoom: 0, maxzoom: 15 } }));
+    startInitialTiles(view);
+    const [worker] = workers;
+    const key = "https://x.org/tiles/basemap/old/1/1/0";
+    worker?.onmessage({ data: { archive: basemap, inFlight: new Set([key]) } });
+    const url = `pmtiles://${basemap}/1/1/0`;
+    const shown = pmtilesTile({ url, type: "arrayBuffer" }, new AbortController());
+    worker?.onmessage({ data: { gone: "/tiles/basemap/old" } });
+    worker?.onmessage({ data: { archive: basemap, key, result: undefined } });
+    worker?.onmessage({ data: { archive: basemap } });
+    expect((await shown).data).toEqual(new Uint8Array([42]));
+    expect(asked).toEqual([]);
+  });
+
+  it("the worker tells an address that is gone from a download that failed", async () => {
+    const messages: unknown[] = [];
+    vi.stubGlobal("postMessage", (message: unknown) => messages.push(structuredClone(message)));
+    const scope = { onmessage: (_: { data: unknown }) => {}, close: vi.fn() };
+    vi.stubGlobal("self", scope);
+    const status: Record<string, number> = { basemap: 404, shields: 503, overlays: 404 };
+    vi.stubGlobal(
+      "fetch",
+      async (url: string) => new Response(null, { status: status[url.split("/")[4] ?? ""] ?? 500 }),
+    );
+    await import("./startup.ts");
+    const offer = (layer: string) => ({ path: `/tiles/${layer}/1`, minzoom: 0, maxzoom: 15 });
+    const named = {
+      [basemap]: offer("basemap"),
+      "https://x.org/tiles/shields.pmtiles": offer("shields"),
+      "https://x.org/tiles/overlays.pmtiles": offer("overlays"),
+    };
+    scope.onmessage({ data: { ...view, zoom: 7, width: 10, height: 10, named } });
+    await vi.waitFor(() => expect(scope.close).toHaveBeenCalled());
+    expect(messages.filter((m) => typeof m === "object" && m && "gone" in m)).toEqual([
+      { gone: "/tiles/basemap/1" },
+    ]);
   });
 });
 

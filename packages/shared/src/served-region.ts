@@ -73,20 +73,17 @@ function isBox(box: unknown): box is RegionBox {
   return -180 <= w && w < e && e <= 180 && -90 <= s && s < n && n <= 90;
 }
 
-/** Only a path of the tiles' own: requests to the server follow from it. */
-function isNamedTiles(tiles: unknown): tiles is NamedTiles {
-  if (typeof tiles !== "object" || tiles === null) return false;
+const isZoom = (zoom: unknown): zoom is number =>
+  Number.isInteger(zoom) && 0 <= (zoom as number) && (zoom as number) <= 24;
+
+/** One layer's offer, if it makes sense. Only a path of the tiles' own: requests to the server follow from it. */
+function parseTiles(tiles: unknown): NamedTiles | undefined {
+  if (typeof tiles !== "object" || tiles === null) return undefined;
   const { path, minzoom, maxzoom, bounds } = tiles as Record<string, unknown>;
-  return (
-    typeof path === "string" &&
-    /^\/tiles\/[a-z0-9-]+\/[0-9a-z]+$/.test(path) &&
-    Number.isInteger(minzoom) &&
-    Number.isInteger(maxzoom) &&
-    0 <= (minzoom as number) &&
-    (minzoom as number) <= (maxzoom as number) &&
-    (maxzoom as number) <= 24 &&
-    (bounds === undefined || isBox(bounds))
-  );
+  if (typeof path !== "string" || !/^\/tiles\/[a-z0-9-]+\/[0-9a-z]+$/.test(path)) return undefined;
+  if (!isZoom(minzoom) || !isZoom(maxzoom) || minzoom > maxzoom) return undefined;
+  if (bounds === undefined) return { path, minzoom, maxzoom };
+  return isBox(bounds) ? { path, minzoom, maxzoom, bounds } : undefined;
 }
 
 /** The file's content, if it makes sense. Fields it has beyond these are for later versions. */
@@ -106,15 +103,17 @@ export function parseRegion(json: unknown): ServedRegion | undefined {
   )
     return undefined;
   // one that makes no sense leaves that layer to its archive
-  const named = Object.entries(typeof tiles === "object" && tiles !== null ? tiles : {}).filter(
-    (entry): entry is [string, NamedTiles] => /^[a-z-]+$/.test(entry[0]) && isNamedTiles(entry[1]),
-  );
+  const named: Record<string, NamedTiles> = {};
+  for (const [layer, offer] of Object.entries(typeof tiles === "object" && tiles ? tiles : {})) {
+    const parsed = /^[a-z-]+$/.test(layer) ? parseTiles(offer) : undefined;
+    if (parsed) named[layer] = parsed;
+  }
   return {
     countries: countries as string[],
     bounds,
     islands,
     roadLimitM,
-    tiles: Object.fromEntries(named),
+    tiles: named,
   };
 }
 

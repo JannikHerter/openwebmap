@@ -8,7 +8,9 @@ it("knows the layers with an address per tile, and only such paths", () => {
   expect(parseRegion(file)?.tiles).toEqual({});
   expect(parseRegion({ ...file, tiles: { basemap } })?.tiles).toEqual({ basemap });
   const within = { ...basemap, bounds: file.bounds };
-  expect(parseRegion({ ...file, tiles: { within } })?.tiles).toEqual({ within });
+  // of a whole TileJSON only what we know: its own addresses must not get into the style
+  const more = { ...within, tiles: ["https://elsewhere.org/{z}/{x}/{y}"], tilejson: "3.0.0" };
+  expect(parseRegion({ ...file, tiles: { within: more } })?.tiles).toEqual({ within });
   // the rest of the file still counts
   for (const wrong of [
     null,

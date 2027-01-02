@@ -1,4 +1,4 @@
-import { isCoarserTile } from "@openwebmap/shared/coarser-tile";
+import { COARSER_TILE, isCoarserTile } from "@openwebmap/shared/coarser-tile";
 import type { NamedTiles } from "@openwebmap/shared/served-region";
 import type { AddProtocolAction } from "maplibre-gl";
 import {
@@ -491,6 +491,9 @@ export function setNamedTiles(tiles: typeof offered) {
 }
 /** Paths the server no longer knows: what the app remembers of its offer is from another day. */
 const gone = new Set<string>();
+export function markGone(path: string) {
+  gone.add(path);
+}
 
 export function namedTiles(archive: string): NamedTiles | undefined {
   const layer = /\/tiles\/([a-z-]+)\.pmtiles(\?|$)/.exec(archive)?.[1];
@@ -498,7 +501,7 @@ export function namedTiles(archive: string): NamedTiles | undefined {
   return named && !gone.has(named.path) ? named : undefined;
 }
 
-/** Whether the layer ends before this tile. The contour lines ask for neighbours that MapLibre wouldn't. */
+/** Whether the layer ends before this tile. */
 export function isBeyond({ bounds }: NamedTiles, [z, x, y]: [z: number, x: number, y: number]) {
   if (!bounds) return false;
   const [west, south, east, north] = bounds;
@@ -524,14 +527,18 @@ async function liveTile(url: string, controller: AbortController): Promise<TileD
   const [, archive = "", place = ""] = TILE_URL.exec(url) ?? [];
   const named = namedTiles(archive);
   if (named) {
-    if (isBeyond(named, place.split("/").map(Number) as [number, number, number]))
-      return { data: new Uint8Array() };
+    const at = place.split("/").map(Number) as [number, number, number];
+    if (isBeyond(named, at)) return { data: new Uint8Array() };
+    // the map began with a build that had closer zooms
+    if (at[0] > named.maxzoom) return { data: COARSER_TILE };
     const address = new URL(`${named.path}/${place}`, archive).href;
     const early = await initialRanges.get(archive)?.take(address);
     controller.signal.throwIfAborted();
-    const tile = early ?? (await readNamedTile(address, controller.signal));
+    // (the startup worker may have found out)
+    const tile =
+      early ?? (gone.has(named.path) ? undefined : await readNamedTile(address, controller.signal));
     if (tile) return { data: new Uint8Array(tile.data), cacheControl: tile.cacheControl };
-    gone.add(named.path);
+    markGone(named.path);
   }
   // the archive with our range reader, before the library makes one of its own
   if (archive) pmtilesArchive(archive);
@@ -569,18 +576,24 @@ async function savedTile(url: string, signal: AbortSignal): Promise<TileData | u
 export const STALL_MS = 1000;
 
 const tiles = new SharedTiles(
-  async (url, signal) => {
+  async (key, signal) => {
+    const [url = ""] = key.split("#");
     const archive = TILE_URL.exec(url)?.[1];
+    const named = archive && namedTiles(archive);
     const controller = new AbortController();
     signal.addEventListener("abort", () => controller.abort(), { once: true });
     let lookup: Promise<TileData | undefined> | undefined;
-    const local = () => (lookup ??= savedTile(url, signal));
+    // That there is nothing here an archive says itself, from the directory the service worker has.
+    const local = () =>
+      (lookup ??= savedTile(url, signal).then((tile) =>
+        named || tile?.data?.byteLength ? tile : undefined,
+      ));
     const live = liveTile(url, controller).then(
       async (tile): Promise<TileData> => {
         // the version the worker picked may be from before the map covered this place
         if (navigator.onLine === false && (!tile.data?.byteLength || isCoarserTile(tile.data))) {
           const saved = await local();
-          if (saved) return saved;
+          if (saved?.data?.byteLength) return saved;
         }
         return tile;
       },
@@ -624,10 +637,9 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
     const archive = params.url.slice("pmtiles://".length);
     const named = namedTiles(archive);
     if (named) {
-      const { path: _, ...rest } = named;
-      // offline, a saved area may reach further
-      if (navigator.onLine === false) delete rest.bounds;
-      return { data: { tiles: [`${params.url}/{z}/{x}/{y}`], ...rest, sparse: true } };
+      // (not where the layer ends: liveTile knows, also when the server's region has grown since)
+      const { minzoom, maxzoom } = named;
+      return { data: { tiles: [`${params.url}/{z}/{x}/{y}`], minzoom, maxzoom, sparse: true } };
     }
     pmtilesArchive(archive);
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);
@@ -636,7 +648,9 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
       return { data: { ...(json.data as object), sparse: true, bounds: undefined } };
     return { data: { ...(json.data as object), sparse: true } };
   }
-  const tile = await tiles.get(params.url, abort.signal);
+  // a new build of the tiles under the same URL: none of the old ones
+  const build = namedTiles(TILE_URL.exec(params.url)?.[1] ?? "")?.path ?? "";
+  const tile = await tiles.get(`${params.url}#${build}`, abort.signal);
   if (tile.data && isCoarserTile(tile.data)) throw coarserInstead();
   return {
     // null as from the library: a raster tile the archive doesn't have (an empty vector
