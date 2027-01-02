@@ -2271,7 +2271,7 @@ class Router(
 
     /**
      * The best order of the stops in between (start and destination stay), from Valhalla's
-     * optimized_route: the waypoints' indexes in the new order (web: valhalla.ts
+     * optimized_route: the waypoints' indexes in the new order (web: stopPlanning.ts
      * `optimizeStopOrder`).
      */
     suspend fun optimizeStopOrder(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions): List<Int> {

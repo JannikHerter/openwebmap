@@ -82,6 +82,7 @@ import { RouteActions } from "./RouteActions.tsx";
 import { RouteErrorText } from "./RouteErrorText.tsx";
 import { routeEnergy } from "./routeEnergy.ts";
 import { StopTimes } from "./StopTimes.tsx";
+import { optimizeStopOrder } from "./stopPlanning.ts";
 import { TurnPreview } from "./TurnPreview.tsx";
 import { useRouteClock } from "./useRouteClock.ts";
 import { useTripUse } from "./useTripUse.ts";
@@ -94,7 +95,6 @@ import {
   isArrival,
   isMotorised,
   type ModeTime,
-  optimizeStopOrder,
   type Route,
   type RouteOptions,
   routeLimitM,

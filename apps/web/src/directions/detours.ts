@@ -1,12 +1,11 @@
 import { cumulative, pointAlong } from "../lib/geo.ts";
 import type { AlongPlace } from "./alongRoute.ts";
+import { MAX_MATRIX_PAIRS, travelTimes } from "./stopPlanning.ts";
 import {
-  MAX_MATRIX_PAIRS,
   type Route,
   type RouteOptions,
   routeSpeed,
   type StreetMode,
-  travelTimes,
   tripTime,
 } from "./valhalla.ts";
 
