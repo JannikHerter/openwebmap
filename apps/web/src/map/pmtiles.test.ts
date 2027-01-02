@@ -584,8 +584,9 @@ describe("areas saved from different versions", () => {
     expect((await read(`${url}/1/1/0`)).data).toEqual(new Uint8Array([42]));
     // the directory says so, as it does for an archive …
     expect((await read(`${url}/1/0/0`)).data).toEqual(new Uint8Array());
-    // … but not about a closer zoom than the area's version has
+    // … but not about zooms that the area's version doesn't have
     await expect(read(`${url}/2/0/0`)).rejects.toThrow("Failed to fetch");
+    await expect(read(`${url}/0/0/0`)).rejects.toThrow("Failed to fetch");
   });
 
   it("without a connection a tile that an area lacks a part of stays an error", async () => {

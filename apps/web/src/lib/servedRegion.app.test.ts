@@ -102,6 +102,36 @@ test("an offer of tiles by address counts right away, and from the next start's 
   expect(await offered()).toEqual(tiles);
 });
 
+test("the open map moves on to a new build of tiles by address, and only then", async () => {
+  const offer = (build: string) => ({
+    ...OURS,
+    tiles: {
+      basemap: { path: `/tiles/basemap/${build}`, minzoom: 0, maxzoom: 15 },
+      terrain: { path: "/tiles/terrain/same", minzoom: 0, maxzoom: 12 },
+    },
+  });
+  const url = (app: App, source: string) => app.map.getSource(source)?.url;
+  const offered = async () => (await import("./servedRegion.ts")).servedTiles().basemap?.path;
+  // the first visit read the archive, which has the same tiles
+  const first = await openApp("/", { routes: served(offer("old")) });
+  await expect.poll(offered).toBe("/tiles/basemap/old");
+  await new Promise((done) => setTimeout(done)); // what follows the answer
+  first.map.fire("idle");
+  expect(url(first, "protomaps")).toMatch(/\/tiles\/basemap\.pmtiles$/);
+
+  const shaded = { "map-layers": { base: "map", terrain: true } };
+  const next = await openApp("/", {
+    keepStorage: true,
+    stored: shaded,
+    routes: served(offer("new")),
+  });
+  await waitFor(() => {
+    next.map.fire("idle");
+    expect(url(next, "protomaps")).toContain("/tiles/basemap.pmtiles?v=");
+  });
+  expect(url(next, "owm-dem")).toMatch(/\/tiles\/terrain\.pmtiles$/);
+});
+
 test("a server from before the islands has the box it names, and nothing else", async () => {
   const { islands: _, ...before } = OURS;
   const app = await openApp("/", { routes: served(before) });

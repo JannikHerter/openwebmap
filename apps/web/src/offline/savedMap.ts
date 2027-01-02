@@ -1,7 +1,8 @@
+import type { ServedRegion } from "@openwebmap/shared/served-region";
 import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
-import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
+import { namedTiles, pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
+import { STYLE_SOURCES } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
 /**
@@ -84,7 +85,7 @@ async function replace(archive: string) {
   replacing.add(archive);
   const url = `${archive}?v=${Date.now()}`;
   try {
-    await pmtilesArchive(url).getHeader();
+    if (!namedTiles(archive)) await pmtilesArchive(url).getHeader();
     // MapLibre leaves a tile that is still loading as it is: wait until none is
     await new Promise<void>((resolve) => {
       instance.once("idle", () => resolve());
@@ -92,7 +93,7 @@ async function replace(archive: string) {
       instance.triggerRepaint();
     });
     if (map !== instance) return;
-    for (const id of [BASEMAP_SOURCE, SHIELD_TILES_SOURCE]) {
+    for (const id of STYLE_SOURCES) {
       const source = instance.getSource<VectorTileSource>(id);
       if (source?.url?.startsWith(`pmtiles://${archive}`)) {
         source.setUrl(`pmtiles://${url}`);
@@ -109,6 +110,16 @@ async function replace(archive: string) {
   }
 }
 const replacing = new Set<string>();
+
+/**
+ * The map began with the tiles the app remembered (servedRegion.ts), and the server has others by
+ * now. The browser can still have the old ones, and the map has learnt where they end.
+ */
+export function reopenChanged(before: ServedRegion["tiles"], now: ServedRegion["tiles"]) {
+  for (const [layer, { path }] of Object.entries(before))
+    if (now[layer]?.path !== path)
+      void replace(new URL(`/tiles/${layer}.pmtiles`, window.location.origin).href);
+}
 
 let known = readAreas();
 const cacheIds = () => known.map((area) => area.cacheId ?? area.id);

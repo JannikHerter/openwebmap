@@ -1181,7 +1181,10 @@ might return the following JSON.
   Both apps then ask for `<path>/<z>/<x>/<y>` instead of reading byte ranges out of the archive. `bounds` is where that
   layer ends: without it, a map that shows more asks for tiles that don't exist. The archives have to stay: a first visit,
   offline areas, Android's 3D view and older apps read them. In the web app a 404 at such an address means that the server has
-  gone back to archives only, and the app does the same (`namedTiles` in `src/map/pmtiles.ts`).
+  gone back to archives only, and the app does the same (`namedTiles` in `src/map/pmtiles.ts`). It starts with the build it
+  remembers. When region.json names another one, the open map reopens that layer (`reopenChanged` in `src/offline/savedMap.ts`),
+  as the browser can still have the old tiles. Contour lines already drawn stay until the next start. The embed reads the
+  archives until it has the answer.
 
 **Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them

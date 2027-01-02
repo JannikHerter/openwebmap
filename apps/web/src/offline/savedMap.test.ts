@@ -95,6 +95,20 @@ it("says so until the server answers, and then shows the newer map", async () =>
   expect(fetch).toHaveBeenCalledTimes(requests);
 });
 
+it("reads the archive anew when the server no longer offers its tiles by address", async () => {
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  const tiles = { basemap: { path: "/tiles/basemap/old", minzoom: 0, maxzoom: 15 } };
+  savedMap.reopenChanged(tiles, { ...tiles });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(source.setUrl).not.toHaveBeenCalled();
+  savedMap.reopenChanged(tiles, {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(source.setUrl).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(`^pmtiles://${ARCHIVE}\\?v=\\d+$`),
+  );
+});
+
 it("leaves the map alone when the server has the same version", async () => {
   const { map, source } = fakeMap();
   savedMap.trackSavedMap(map);

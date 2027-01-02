@@ -225,7 +225,6 @@ function fitRoute(
 
 async function start() {
   const gl = await loadGl();
-  setNamedTiles(servedTiles);
   gl.addProtocol("pmtiles", pmtilesTile);
   const ratio = litePixelRatio(
     container.clientWidth,
@@ -296,7 +295,8 @@ async function start() {
   map.once("style.load", () => onMove());
   map.once("idle", () => {
     container.dataset.ready = "true";
-    void refreshRegion({ keep: false });
+    // tiles by address only from here on: an offer remembered by the app may be from an old build
+    void refreshRegion({ keep: false }).then(() => setNamedTiles(servedTiles));
   });
   onRegionChange(() => {
     map.setMaxBounds(phoneCameraBounds());

@@ -38,8 +38,8 @@ const listeners = new Set<() => void>();
 
 export const servedRegion = (): ServedRegion => current;
 
-/** The layers with an address per tile. Apart from the region, as a new build of them is no reason
- * to draw the map again: the next tiles just come from there (map/pmtiles.ts). */
+/** The layers with an address per tile. Apart from the region, as a new build of them needs no new
+ * style: the map reopens those sources (reopenChanged in offline/savedMap.ts). */
 export const servedTiles = (): Readonly<Record<string, NamedTiles>> => tiles;
 
 export function onRegionChange(listener: () => void): () => void {

@@ -66,7 +66,7 @@ export const INDOOR_DIM_LAYER = "owm-indoor-dim";
 export const INDOOR_HIT_LAYER = "owm-indoor-hit";
 
 /** Sources that belong to the style itself (rebuilt by buildStyle, not carried over). */
-const STYLE_SOURCES = new Set([
+export const STYLE_SOURCES = new Set([
   BASEMAP_SOURCE,
   SHIELD_TILES_SOURCE,
   WORLD_SOURCE,

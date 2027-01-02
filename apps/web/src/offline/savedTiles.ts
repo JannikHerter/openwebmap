@@ -75,8 +75,10 @@ export async function savedTile(tileUrl: string, signal: AbortSignal) {
     const tile = await archive.getZxy(Number(z), Number(x), Number(y), signal).catch(() => null);
     signal.throwIfAborted();
     if (!tile?.data.byteLength) {
-      if (tile !== null && Number(z) <= (await archive.getHeader()).maxZoom)
-        empty = { data: new Uint8Array() };
+      if (tile !== null) {
+        const { minZoom, maxZoom } = await archive.getHeader();
+        if (minZoom <= Number(z) && Number(z) <= maxZoom) empty = { data: new Uint8Array() };
+      }
       continue;
     }
     const saved = { data: new Uint8Array(tile.data) };
