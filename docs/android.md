@@ -1225,6 +1225,7 @@ New UI tests go into `AppFlowTest`, on the JVM ([why, and which don't](#where-a-
 | Offline regions: the list, the downloads, which region answers a trip, server or phone | `app/src/test/…/core/offline`, `…/data/OfflineStoreTest` | JVM (Robolectric) |
 | Offline search: names, addresses, typos, reverse, categories, Wikipedia texts over a real region file (`fixtures/offline/tuebingen-mitte.search.sqlite`); when search asks the server or the phone | `app/src/test/…/core/offline/search/OfflineSearchTest`, `…/core/offline/SearchHttpTest` | JVM (Robolectric) |
 | The compass: the phone's direction in each posture and screen rotation, smoothing | `app/src/test/…/location/HeadingTest` | JVM (Robolectric) |
+| Recorded drives: a drive as planned but for a red light, a new route, a recording cut off; the store | `app/src/test/…/core/nav/DriveComparisonTest`, `…/data/DriveStoreTest` | JVM |
 | Timeline: visits, trips, gaps and modes from synthetic days, the recording policy, GPX/GeoJSON export, visit names; the store (positions, names asked for) | `app/src/test/…/core/timeline`, `…/data/TimelineStoreTest` | JVM (Robolectric for the store) |
 | Main journeys: search, save, directions (stops, public transport, a changed option), place cards, the offline screen, simulated drive to arrival, links from other apps, back, panel placement (phone, tablet, folded), the first start's card | `app/src/test/…/AppFlowTest`, again at a tablet's width in `AppFlowTabletTest` | JVM (Robolectric) |
 | The navigation banner in each state (turn, no position, new route on its way, the question after arrival), and other single parts of a screen | `app/src/test/…/NavigationBannerTest`, `SheetTest`, `WeatherLegendTest`, … | JVM (Robolectric) |
@@ -1632,6 +1633,8 @@ install it from the track's opt-in link on the phone.
   one, the navigation banner and car screen warn that directions are silent, and the app
   asks the engine again every 5 seconds: a new phone may still be downloading its voice.
   Network voices would send street names to their maker, so the app never selects them.
+  Samsung's engine names its voices with three-letter codes (`deu_DEU_f00`): compare a voice's
+  locale only through `voiceLocale` (`core/text/VoiceLocale.kt`).
 - Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
   adding search selections and navigation destinations to Recent, including on Android Auto.
   Earlier entries stay until cleared. Saving places and recording a timeline work independently.
@@ -1708,6 +1711,35 @@ before anything is recorded. Then the precise location is asked for if missing, 
 
 To try it on an emulator, play a route with the emulator's extended controls (Location → Routes)
 or `adb -s <serial> emu geo fix <lon> <lat>` every few seconds, then open the day view.
+
+## Recorded drives
+
+Settings → Navigation → "Record drives" (off by default) is for finding out why an arrival time was wrong.
+From the next trip on, the app keeps every navigation by GPS, on the phone and on Android Auto, by car, by bike and on
+foot. Simulated drives are left out: they go faster than planned on purpose.
+
+"Recorded drives" below the switch lists them. Each shows planned and actual travel time, arrival and distance, the time
+spent standing, how many new routes there were, and:
+
+- a line of how late guidance expected to arrive during the drive. It rises where time was lost; a finger on it puts
+  a dot on the map at that place.
+- every step driven from its beginning to its end, with its planned and actual time. A stay at a stop counts
+  to the step after it.
+- on the map, the planned route (grey) and what was driven (blue).
+
+What the numbers mean: the plan is what guidance showed at the start, with the live traffic of then, and its
+clock runs from the tap on Start, not from when the car leaves. A drive ended before its destination is compared
+by the arrival guidance expected last. Guidance counts an arrival up to 25 m before the end of the route, so the
+time planned for that rest is added.
+
+- `nav/DriveRecorder` listens to the navigation session, `core/nav/DriveLog.kt` turns its states into lines, and
+  `core/nav/DriveComparison.kt` compares them.
+- `data/DriveStore` keeps a JSON Lines file per drive (about half a megabyte an hour) in `no_backup/drives`: in no backup
+  and no device transfer, and nothing is sent. They stay until they are deleted.
+- "Export" saves that file. Lines: `start` (trip, options, planned arrival), `route` (the planned one and each later
+  one: times, steps, shape as a polyline with 6 decimals), `position` (speed, place along and beside the route, expected
+  arrival, speed limit), `status` (rerouting, no GPS), `switch` (a faster way taken, or one round a closure) and `end`. Times are epoch
+  milliseconds. All positions of a trip: `jq -c 'select(.type == "position")' drive-….jsonl`.
 
 ## Offline
 

@@ -1519,6 +1519,29 @@
         <item quantity="many">%d lieux</item>
         <item quantity="other">%d lieux</item>
     </plurals>
+    <!-- recorded drives (docs/android.md#recorded-drives) -->
+    <string name="driveRecord">Enregistrer les trajets</string>
+    <string name="driveRecordHint">Pour le débogage : conserve chaque navigation par GPS, pour comparer les temps réels aux temps prévus. Dès le prochain trajet, uniquement sur ce téléphone.</string>
+    <string name="drives">Trajets enregistrés</string>
+    <string name="drivesEmpty">Aucun trajet enregistré. Activez « Enregistrer les trajets » et lancez la navigation. Les trajets simulés ne sont pas enregistrés.</string>
+    <string name="driveUnreadable">Ce trajet est illisible.</string>
+    <string name="driveExport">Exporter</string>
+    <string name="driveDeleteAsk">Supprimer cet enregistrement de ce téléphone ? Cette action est irréversible.</string>
+    <string name="driveDeleteAll">Supprimer tous les trajets enregistrés</string>
+    <string name="driveDeleteAllAsk">Supprimer tous les trajets enregistrés de ce téléphone ? Cette action est irréversible.</string>
+    <string name="drivePlanned">Prévu</string>
+    <string name="driveActual">Réel</string>
+    <string name="driveTime">Temps de trajet</string>
+    <string name="driveArrival">Arrivée</string>
+    <string name="driveDistance">Distance</string>
+    <string name="driveLater">%1$s plus tard que prévu</string>
+    <string name="driveEarlier">%1$s plus tôt que prévu</string>
+    <string name="driveOnTime">Comme prévu</string>
+    <string name="driveEndedEarly">Terminé avant la destination : l\'arrivée réelle est celle attendue à la fin.</string>
+    <string name="driveStanding">À l\'arrêt : %1$s</string>
+    <string name="driveNewRoutes">Nouveaux itinéraires en route : %1$d</string>
+    <string name="driveDelays">Retard pendant le trajet</string>
+    <string name="driveSteps">Étape par étape</string>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelSnapshot">Relevé du %1$s</string>
     <string name="fuelPrices">Prix des carburants</string>

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openwebmap.app.R
+import org.openwebmap.app.core.text.voiceLocale
 import org.openwebmap.app.nav.TtsVoice
 import org.openwebmap.app.nav.chosenVoice
 import java.util.Locale
@@ -112,7 +113,7 @@ internal fun VoiceDialog(
                         Column(Modifier.selectableGroup()) {
                             VoiceOption(stringResource(R.string.voiceAutomatic), voices.first().name, automatic) { onChoose(null) }
                             for (voice in voices) {
-                                VoiceOption(voice.locale.displayName, voice.name, voice.name == preferred) { onChoose(voice.name) }
+                                VoiceOption(voiceLocale(voice.locale).displayName, voice.name, voice.name == preferred) { onChoose(voice.name) }
                             }
                         }
                     }
