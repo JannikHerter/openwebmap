@@ -1,0 +1,12 @@
+[package]
+name = "owm-address"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Which street, town, municipality and postcode everything in OpenStreetMap belongs to"
+
+# as few as possible, and plain Rust, so that a server, a runner and a phone can all use them
+[dependencies]
+# logarithms that are the same to the last digit on every machine: the system's aren't
+libm = "0.2"

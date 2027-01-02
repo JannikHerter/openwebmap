@@ -61,7 +61,9 @@ engine/                  Rust that apps and server share. `owm-core`: logic that
                          `owm-heights` makes terrain tiles from heights stored near their source's resolution,
                          in packs that tools/height-pack makes and checks (ADR 0026).
                          `tools/owm-living` (ADR 0028, not in use yet): OSM as a store that takes its
-                         changes, and the map tiles made from it.
+                         changes, and the map tiles made from it. `owm-address` (ADR 0029, not in use yet):
+                         our own rules for addresses, measured with `tools/address-lab`. Never open
+                         Nominatim's code for them (docs/address-rules.md).
 packages/shared          Types shared by the apps (traffic + places API contracts).
 packages/valhalla-traffic  Reader/writer for Valhalla's live traffic archive + GraphId utils.
 infra/                   docker-compose (Valhalla, geocoder, MOTIS, transit, Caddy gateway, traffic,
