@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { readStored, useStored } from "../lib/storage.ts";
 import type { BaseLayer } from "./style.ts";
 
@@ -39,25 +40,6 @@ export interface MapLayers {
 export const IMAGERY_YEARS = [2016, 2018, 2020, 2022, 2024] as const;
 
 const KEY = "map-layers";
-export const DEFAULT_LAYERS: MapLayers = {
-  base: "map",
-  terrain: false,
-  contours: false,
-  radar: false,
-  air: false,
-  warnings: false,
-  temperature: false,
-  wind: false,
-  sky: false,
-  hiking: false,
-  cycling: false,
-  indoor: false,
-  transit: false,
-  streetPhotos: false,
-  speedSigns: false,
-  globe: false,
-  imageryYear: 0,
-};
 
 function fromStored(stored: Partial<MapLayers>): MapLayers {
   return {
@@ -90,6 +72,6 @@ export function readMapLayers(): MapLayers {
 
 export function useMapLayers(): [MapLayers, (change: Partial<MapLayers>) => void] {
   const [stored, setStored] = useStored<Partial<MapLayers>>(KEY, {});
-  const layers = fromStored(stored);
+  const layers = useMemo(() => fromStored(stored), [stored]);
   return [layers, (change) => setStored((prev) => ({ ...prev, ...change }))];
 }

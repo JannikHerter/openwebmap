@@ -1,9 +1,8 @@
-import { regionBoxes } from "@openwebmap/shared/served-region";
+import { regionBoxes, type ServedRegion } from "@openwebmap/shared/served-region";
 import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
 import { createMap, gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { ServedRegion } from "@openwebmap/shared/served-region";
 import {
   createContext,
   type ReactNode,
@@ -29,7 +28,7 @@ import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
 import type { trackLabelOcclusion } from "./labelOcclusion.ts";
-import { readMapLayers, useMapLayers } from "./layers.ts";
+import { type MapLayers, readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
 import { isLite, litePixelRatio, readMapDetail, useMapDetail } from "./renderer.ts";
@@ -83,35 +82,34 @@ function initialView(): typeof DEFAULT_VIEW {
   };
 }
 
-function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
-  const layers = readMapLayers();
+function styleLayers(layers: MapLayers) {
   return {
-    dark: isDark(),
     base: layers.base,
     terrain: layers.terrain,
-    tilted: INITIAL_VIEW.pitch > TILT_3D,
-    lite: isLite(readMapDetail(), canvas),
     hiking: layers.hiking,
     cycling: layers.cycling,
     indoor: layers.indoor,
     transit: layers.transit,
     imageryYear: layers.imageryYear,
     globe: layers.globe,
-    // contours load lazily once the map is up (MapStyle)
   };
+}
+
+function styleKey(options: StyleOptions, region: ServedRegion, models: boolean) {
+  return JSON.stringify([options, regionBoxes(region), models]);
 }
 
 /** Rebuilds the style when the colour scheme, the chosen layers or the tilt change. */
 function MapStyle({
   map,
-  startRegion,
+  startKey,
   directions,
   driving3d,
   models,
 }: {
   map: MapLibreMap;
-  /** The region of the map's first style: the server's may have come since. */
-  startRegion: ServedRegion;
+  /** Settings and bounds when setStyle ran, which can change before style.load. */
+  startKey: string;
   directions: boolean;
   driving3d: boolean;
   models: boolean;
@@ -132,12 +130,7 @@ function MapStyle({
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
   const [contoursUrl, setContoursUrl] = useState<string>();
-  const applied = useRef<string | undefined>(undefined);
-  applied.current ??= JSON.stringify([
-    initialStyleOptions(map.getCanvas()),
-    regionBoxes(startRegion),
-    true,
-  ]);
+  const applied = useRef<string | undefined>(startKey);
 
   useEffect(() => {
     if (!layers.contours || contoursUrl) return;
@@ -158,18 +151,11 @@ function MapStyle({
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     const options: StyleOptions = {
       dark,
-      base: layers.base,
-      ...(driving3d && { driving3d }),
-      terrain: layers.terrain,
-      tilted: map.getPitch() > TILT_3D,
       lite,
+      tilted: map.getPitch() > TILT_3D,
+      ...styleLayers(layers),
+      ...(driving3d && { driving3d }),
       contoursUrl: layers.contours ? contoursUrl : undefined,
-      hiking: layers.hiking,
-      cycling: layers.cycling,
-      indoor: layers.indoor,
-      transit: layers.transit,
-      imageryYear: layers.imageryYear,
-      globe: layers.globe,
     };
     let disposed = false;
     const apply = () => {
@@ -184,7 +170,7 @@ function MapStyle({
           }
         });
       }
-      const key = JSON.stringify([options, regionBoxes(region), models]);
+      const key = styleKey(options, region, models);
       if (key === applied.current) return;
       applied.current = key;
       // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
@@ -213,24 +199,7 @@ function MapStyle({
       disposed = true;
       map.off(event, onPitch);
     };
-  }, [
-    map,
-    driving3d,
-    models,
-    dark,
-    layers.base,
-    layers.terrain,
-    layers.contours,
-    layers.hiking,
-    layers.cycling,
-    layers.indoor,
-    layers.transit,
-    layers.imageryYear,
-    layers.globe,
-    contoursUrl,
-    lite,
-    region,
-  ]);
+  }, [map, driving3d, models, dark, layers, contoursUrl, lite, region]);
 
   // maxBounds constrains the whole screen, including the part behind the sidebar
   // or sheet. Let fitTrip use that space for padding even on a region-wide trip.
@@ -421,7 +390,8 @@ export function MapView({
   driving3d: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
-  const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [loaded, setLoaded] = useState<{ map: MapLibreMap; startKey: string } | null>(null);
+  const map = loaded?.map ?? null;
   const scale = useRef<maplibregl.ScaleControl>(null);
   const { units } = useDistances();
   const [alwaysShowScale] = useStored("always-show-scale", true);
@@ -453,7 +423,6 @@ export function MapView({
   const [slow, setSlow] = useState(false);
   /** Some basemap tiles have drawn (a ref: the timer below reads it). */
   const drawn = useRef(false);
-  const startRegion = useRef(servedRegion());
   useEffect(() => {
     const timer = setTimeout(() => setSlow(true), 1500);
     // a hint, not a state to get stuck in: after 20 s without any basemap (a tile server
@@ -493,8 +462,9 @@ export function MapView({
     }
 
     // Until we know the renderer, keep the first allocation within the lite map's limit.
+    const detail = readMapDetail();
     const startRatio =
-      readMapDetail() !== "full"
+      detail !== "full"
         ? litePixelRatio(
             container.current.clientWidth,
             container.current.clientHeight,
@@ -502,7 +472,9 @@ export function MapView({
           )
         : undefined;
     let started: MapLibreMap | undefined;
+    let startKey: string;
     try {
+      const layers = readMapLayers();
       started = createMap({
         container: container.current,
         transformRequest: glyphRequest,
@@ -531,15 +503,20 @@ export function MapView({
         // We only have tiles for this region: don't let the view leave it (zooming out beyond
         // it showed an empty, half-loaded world). The globe shows the world: no bounds, so a
         // link's "#map=2/…" keeps its zoom.
-        ...(readMapLayers().globe ? { minZoom: 1 } : { maxBounds: cameraBounds() }),
+        ...(layers.globe ? { minZoom: 1 } : { maxBounds: cameraBounds() }),
       });
       // a link opened in this tab moves the map even right after a move of its own
       guardHashWrites(started);
       // Creating a second WebGL context just to identify the GPU blocks the main thread.
       // Choose the same style and resolution on the map's canvas before the first frame.
-      const options = initialStyleOptions(started.getCanvas());
-      syncPixelRatio(started, !!options.lite);
-      startRegion.current = servedRegion();
+      const options = {
+        dark: isDark(),
+        lite: isLite(detail, started.getCanvas()),
+        tilted: INITIAL_VIEW.pitch > TILT_3D,
+        ...styleLayers(layers),
+      };
+      syncPixelRatio(started, options.lite);
+      startKey = styleKey(options, servedRegion(), true);
       started.setStyle(buildStyle(options, gl.shaded));
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
@@ -585,7 +562,7 @@ export function MapView({
     instance.addControl(scale.current, "bottom-left");
     // not "load": that waits for every tile in view, and one slow aerial photo publisher
     // would keep the layer picker, traffic and routes off the map until it answers
-    instance.once("style.load", () => setMap(instance));
+    instance.once("style.load", () => setLoaded({ map: instance, startKey }));
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
     trackSavedMap(instance);
@@ -643,7 +620,7 @@ export function MapView({
     return () => {
       if (currentInstance === instance) currentInstance = null;
       instance.remove();
-      setMap(null);
+      setLoaded(null);
     };
   }, [glReady]);
 
@@ -661,14 +638,8 @@ export function MapView({
           {t("mapLoading")}
         </p>
       ) : null}
-      {map ? (
-        <MapStyle
-          map={map}
-          models={models}
-          startRegion={startRegion.current}
-          directions={directions}
-          driving3d={driving3d}
-        />
+      {loaded ? (
+        <MapStyle {...loaded} models={models} directions={directions} driving3d={driving3d} />
       ) : null}
       {/* Children render immediately (search works before the style has loaded); map-dependent
           components get null from useMap() until then and must handle it. */}
