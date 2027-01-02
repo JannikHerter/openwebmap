@@ -131,3 +131,23 @@ test("a server with too many plans to make says so", async () => {
   await click(button("Try again"));
   await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
 });
+
+test("a trip among stops whose timetable has ended says so, with connections and without", async () => {
+  const MILAN = "/?dir=9.19,45.4642;9.2042,45.4841&names=Duomo|Centrale&mode=transit";
+  const note =
+    /Near your start or destination, we don't have all timetables from Friday, January 1 yet/;
+  const noTimetable = { from: "2027-01-01" };
+  let plan: object = { itineraries: [], direct: [], noTimetable };
+  const { $ } = await openApp(MILAN, { routes: { ...driveRoutes, [PLAN]: () => plan } });
+  expect(await screen.findByText(note)).toBeTruthy();
+  expect(screen.getByText("No route found.")).toBeTruthy();
+  plan = { ...connections, noTimetable };
+  await click(button("Refresh route"));
+  await waitFor(() => expect($(".itinerary-option")).not.toBeNull());
+  expect(screen.getByText(note)).toBeTruthy();
+  // (the new file is there)
+  plan = connections;
+  await click(button("Refresh route"));
+  await waitFor(() => expect(screen.queryByText(note)).toBeNull());
+  expect($(".itinerary-option")).not.toBeNull();
+});

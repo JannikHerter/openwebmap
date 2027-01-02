@@ -1,0 +1,1396 @@
+Vulkan: assemble the tilted map on the tile worker
+
+For OpenWebMap's three opaque solid extrusion layers, use the tile geometry and
+nearby features to choose roofs and walls, place trees and carry railway tracks.
+Keep the existing paint bindings, feature state, vertex stride and draw batches.
+The high bits of the unused pattern distance select a material. The low bits
+encode a height relative to the paint value, or a corner of a tree or track.
+A worker owns the neighbouring geometry only for the duration of layout.
+
+Style toggles select the scene. The camera, including the car screen's insets,
+drives a cutaway around the vehicle on the GPU. Use the existing line and fill
+passes to shade the ground. No extra textures, model downloads or per-frame
+callbacks to the app. See docs/android.md, 3D buildings and navigation.
+
+diff --git a/include/mln/shaders/vulkan/fill.hpp b/include/mln/shaders/vulkan/fill.hpp
+index 0387ff1..4a18f4c 100644
+--- a/include/mln/shaders/vulkan/fill.hpp
++++ b/include/mln/shaders/vulkan/fill.hpp
+@@ -149,6 +149,10 @@ struct ShaderSource<BuiltIn::FillShader, gfx::Backend::Type::Vulkan> {
+     static constexpr auto prelude = fillShaderPrelude;
+     static constexpr auto vertex = R"(
+
++#if !defined(ROUNDED_CORNER_ENABLED)
++layout(location = 3) out vec4 surface;
++#endif
++
+ #if defined(ROUNDED_CORNER_ENABLED)
+ layout(location = 4) in uvec3 in_triangle_indices;
+ #endif
+@@ -330,12 +334,20 @@ void main() {
+ #endif
+
+     gl_Position = drawable.matrix * vec4(position, 0.0, 1.0);
++#if !defined(ROUNDED_CORNER_ENABLED)
++    vec2 origin = vec2(floor(drawable.pad2/8.),mod(drawable.pad2,8.))*128.;
++    surface = vec4(origin + position/64.,drawable.pad1,gl_Position.w/paintParams.camera_to_center_distance);
++#endif
+     applySurfaceTransform();
+ }
+ )";
+
+     static constexpr auto fragment = R"(
+
++#if !defined(ROUNDED_CORNER_ENABLED)
++layout(location = 3) in vec4 surface;
++#endif
++
+ #if !defined(HAS_UNIFORM_u_color)
+ layout(location = 0) in vec4 frag_color;
+ #endif
+@@ -439,6 +451,45 @@ void main() {
+ #endif
+
+     out_color = color * opacity;
++#if !defined(ROUNDED_CORNER_ENABLED)
++    if (surface.z > 0.) {
++        vec2 pos = surface.xy;
++        // A z12 origin keeps the pattern continuous across source tiles.
++        vec2 grid = mat2(.5,.25,-.25,.5) * pos;
++        vec3 fold = abs(fract(vec3(grid*.0625,(grid.x+grid.y)*.125))-.5);
++        float shade = dot(fold,vec3(.7,.5,.3))-.375;
++        float px = length(fwidth(pos));
++        bool night = color.r < .3;
++        if (surface.z > 3.5) {
++            vec3 sky = night ? vec3(.16,.29,.45) : vec3(.77,.89,.95);
++            vec3 water = night ? vec3(.067,.22,.32) : vec3(.282,.616,.714);
++            water = mix(water,sky,.46*smoothstep(.6,2.4,surface.w));
++            vec2 r = pos*vec2(1.5,2.5);
++            vec2 across = dFdx(r);
++            across *= inversesqrt(max(dot(across,across),1e-8));
++            r.x += fract(floor(r.y)*.4140625);
++            vec2 seed = fract(floor(r) * mat2(.243,.375,.697,.985));
++            vec2 d = fract(r)-.5-(seed-.5)*.42;
++            d = vec2(dot(across,d),dot(vec2(-across.y,across.x),d));
++            float sparkle = max(0.,1.-dot(d*d,vec2(6.+12.*seed.y,119.)));
++            water += sparkle * (1.-smoothstep(.10,.47,px))*(seed.x-.18)*(night?.12:.29);
++            out_color.rgb = water * out_color.a;
++        } else if (surface.z > 2.5) {
++            out_color.rgb *= 1.+(.16*shade-.10)*(1.-smoothstep(.5,3.,px));
++        } else {
++            // Reserve crop rows for mapped farmland. Unclassified ground
++            // gets a quiet wash under the optional aerial colour.
++            bool farm = surface.z > 1.5;
++            float rows = abs(fract(grid.x*3.+.24*shade)-.5)-.25;
++            float slope = dot(abs(fract(pos*.0078125)-.5)-.25,vec2(.65,.35));
++            vec3 base = farm ? vec3(.916,.898,.728)+.12*rows*(1.-smoothstep(.20,.62,px))
++                             : vec3(.808,.828,.701)+.11*slope;
++            base += shade * (farm ? .24 : .068);
++            if (night) base *= vec3(.142,.17,.22);
++            out_color.rgb = mix(out_color.rgb,base*out_color.a,1.-smoothstep(.24,1.3,px));
++        }
++    }
++#endif
+ }
+ )";
+ };
+diff --git a/include/mln/shaders/vulkan/fill_extrusion.hpp b/include/mln/shaders/vulkan/fill_extrusion.hpp
+index f556b66..8dc3456 100644
+--- a/include/mln/shaders/vulkan/fill_extrusion.hpp
++++ b/include/mln/shaders/vulkan/fill_extrusion.hpp
+@@ -13,6 +13,13 @@ constexpr auto fillExtrusionShaderPrelude = R"(
+ #define idFillExtrusionPropsUBO                 layerUBOStartId
+ #define idFillExtrusionInstancedDrawableUBO     drawableSSBOStartId
+
++// Orthogonal distances from the anchor of the padded camera. Combine them
++// per fragment: even one wide facade can straddle the whole junction.
++vec2 owmSight(vec4 clip, float rise, float anchor) {
++    float distance = paintParams.camera_to_center_distance;
++    float range = max(1., min(.53 * distance, abs(rise) * 110.));
++    return vec2((clip.x-anchor*clip.w) * paintParams.aspect_ratio, clip.w-distance)/range;
++}
+ )";
+
+ template <>
+@@ -79,6 +86,8 @@ layout(set = LAYER_SET_INDEX, binding = idFillExtrusionPropsUBO) uniform FillExt
+ } props;
+
+ layout(location = 0) out mediump vec4 frag_color;
++layout(location = 1) out vec4 model;
++layout(location = 2) out vec2 sight;
+
+ void main() {
+     const FillExtrusionDrawableUBO drawable = drawableVector.drawable_ubo[constant.ubo_index];
+@@ -106,6 +115,62 @@ void main() {
+     const float z = t > 0.0 ? height : base;
+     const vec2 decimals = unpack_float(floor(in_decimals_ed.x / 2)) / 128.0;
+
++    model = vec4(0.);
++    sight = vec2(0.,1.);
++    if (drawable.pad1 > 0. && in_decimals_ed.y != 0u) {
++        float metres = drawable.pad1;
++        vec2 p = in_position + decimals;
++        int bits = int(in_decimals_ed.y);
++        int kind = bits >> 11;
++        bool night = color.g < .48;
++        float tag = night ? -float(kind) : float(kind);
++        if (height <= base) {
++            // hasParts may change without re-tessellating the roof.
++            gl_Position = vec4(2.,2.,2.,1.);
++            frag_color = vec4(0.);
++            return;
++        }
++        if (kind >= 26) {
++            // Four copies of the same root. Offset in view space about
++            // that root, using the projection's own metres-to-pixels scale.
++            int corner = bits & 3;
++            float seed = float((bits & 2047) >> 2) / 512.;
++            vec2 uv = vec2(corner == 0 || corner == 3 ? -1. : 1., corner < 2 ? 1. : -.09);
++            float width = (kind == 28 ? 2.9 : kind == 27 ? 3.9 : 5.3) * (.76+.45*seed);
++            float tall = (kind == 28 ? 2.7 : kind == 27 ? 16. : 12.5) * (.72+.59*seed);
++            gl_Position = drawable.matrix * vec4(p, uv.y * tall, 1.);
++            gl_Position.x += uv.x * width * length(vec2(drawable.matrix[0].x,drawable.matrix[1].x))/metres;
++            if (props.vertical_gradient < .5) sight = owmSight(gl_Position,drawable.matrix[2].w,props.pad2);
++            model = vec4(uv,seed,tag);
++            frag_color = vec4(mix(vec3(.12,.34,.23),vec3(.54,.72,.28),fract(seed*7.31)),1.);
++            if (kind == 27) frag_color.rgb *= vec3(.71,.91,1.);
++            if (night) frag_color.rgb *= vec3(.38,.47,.59);
++        } else if (kind == 15 || kind == 16 || (kind == 14 && height < 2.)) {
++            gl_Position = drawable.matrix * vec4(p, kind == 15 ? .32 : 1., 1.);
++            model = vec4(float(bits & 1)*2.-1.,float((bits & 2047) >> 1)*.2,0.,tag);
++            frag_color = vec4(color.rgb,1.);
++        } else {
++            float top = max(base, height + float((bits & 2047)-1024)*.1);
++            gl_Position = drawable.matrix * vec4(p, top, 1.);
++            model = vec4(p * metres,top,tag);
++            vec3 tint = vec3(.64,.64,.62);
++            if (kind == 2) tint = vec3(.74,.396,.247);
++            if (kind == 3 || kind == 4) tint = vec3(.445,.38,.31);
++            if (kind == 5 || kind == 6 || kind == 7) tint = vec3(.30,.39,.45);
++            if (kind == 8 || kind == 12) tint = vec3(.46,.61,.68);
++            if (kind == 9) tint = vec3(.35,.43,.48);
++            if (kind == 13) tint = vec3(.75,.72,.65);
++            if (kind == 14) tint = vec3(.66,.53,.39);
++            if (kind == 17) tint = vec3(.38,.64,.40);
++            if (kind == 19) tint = vec3(.25,.55,.49);
++            if (night) tint *= vec3(.29,.36,.48);
++            frag_color = vec4(tint,1.);
++            if (props.vertical_gradient < .5 && (kind < 13 || kind > 17)) sight = owmSight(gl_Position,drawable.matrix[2].w,props.pad2);
++        }
++        applySurfaceTransform();
++        return;
++    }
++
+     gl_Position = drawable.matrix * vec4(in_position + decimals, z, 1.0);
+     applySurfaceTransform();
+
+@@ -155,10 +220,79 @@ void main() {
+     static constexpr auto fragment = R"(
+
+ layout(location = 0) in vec4 frag_color;
++layout(location = 1) in vec4 model;
++layout(location = 2) in vec2 sight;
+ layout(location = 0) out vec4 out_color;
+
+ void main() {
+     out_color = frag_color;
++    if (model.w != 0.) {
++        int kind = int(abs(model.w)+.5);
++        vec2 uv = model.xy;
++        if (kind >= 26) {
++            // Crown, trunk and lit edge. No texture atlas, one quad per tree.
++            float seed = model.z;
++            float v = uv.y;
++            float angle = (fract(seed*16.3)-.5)*.24;
++            float x = uv.x + angle * (v-.5);
++            float edge = max(.006,fwidth(x));
++            float leaf;
++            float light;
++            if (kind == 27) {
++                float branch = fract(3.55*v+.34);
++                float r = .04 + 1.14*(1.-v)*(.68+.32*(1.-branch));
++                leaf = max(abs(x)-r, .12-v);
++                light = .81 + .26*branch - .26*x;
++            } else {
++                vec2 q = vec2(x,(v-(kind == 28 ? .45 : .57))*(kind == 28 ? 1.94 : 2.24));
++                float a = length(q);
++                float b = length(q*1.52-vec2(.67,.14));
++                float c = length(q*1.72+vec2(.78,.32));
++                float crown = min(a*.99,min(b,c));
++                leaf = crown - .87;
++                float n = sqrt(max(0.,1.-crown*crown));
++                light = .55+.38*n+dot(q,vec2(-.26,.33));
++            }
++            float trunk = max(abs(x)-.042,max(v-.38,-v));
++            vec2 footprint = vec2(x-.10, v*11.);
++            float shadow = .33*max(0.,1.-dot(footprint,footprint));
++            float alpha = clamp(.5-min(leaf,trunk)/edge,0.,1.);
++            if (max(alpha,shadow) < .07) discard;
++            vec3 bark = model.w < 0. ? vec3(.11,.08,.07) : vec3(.34,.225,.14);
++            vec3 rgb = mix(bark,frag_color.rgb*light,clamp(.5-leaf/edge,0.,1.));
++            out_color = vec4(rgb*alpha,alpha+shadow*(1.-alpha));
++        } else if (kind == 15 || kind == 16) {
++            float across = abs(uv.x);
++            float px = max(.002,fwidth(uv.x));
++            float side = clamp((across-.86)/px+.5,0.,1.);
++            if (kind == 15) {
++                float sleeper = (1.-smoothstep(.20,.29,abs(fract(uv.y*1.54)-.5)))*
++                                (1.-smoothstep(.32,.85,fwidth(uv.y)*1.54));
++                float rail = clamp((.046-abs(across-.45))/px+.5,0.,1.);
++                out_color.rgb *= (1.-.33*sleeper)*(1.-.21*side);
++                out_color.rgb = mix(out_color.rgb,vec3(model.w < 0. ? .49 : .84),rail);
++            } else {
++                out_color.rgb *= 1.18 + .32*side;
++            }
++        } else {
++            // The plane normal comes from the actual height gradient. Long
++            // narrow strips (slates, metal seams, turf) fade before aliasing.
++            vec3 n = cross(dFdx(model.xyz),dFdy(model.xyz));
++            n *= sign(n.z) * inversesqrt(max(dot(n,n),.0000000001));
++            float diffuse = clamp(dot(n,vec3(-.72,-.34,.73)),.05,1.);
++            float shade = .64+.46*diffuse;
++            float stripe = kind == 17 ? uv.x*.11 : kind == 14 ? uv.y*3. : dot(uv,vec2(.8,1.3));
++            float pixels = fwidth(stripe);
++            float detail = 1.-smoothstep(.20,.68,pixels);
++            if (kind == 17) shade += .048*sign(fract(stripe)-.5);
++            else if (kind != 1 && kind != 13) shade -= .15*detail*(1.-smoothstep(.03,.16,abs(fract(stripe)-.5)));
++            out_color.rgb *= shade;
++        }
++        float visibility = sight.y + min(.19,abs(sight.x)*.16);
++        if (visibility <= .12) discard;
++        out_color *= smoothstep(.12,1.,visibility);
++    }
++
+ }
+ )";
+ };
+@@ -236,9 +370,13 @@ layout(std430, set = DRAWABLE_UBO_SET_INDEX, binding = idFillExtrusionInstancedD
+ } instanceVector;
+
+ layout(location = 0) out mediump vec4 frag_color;
++layout(location = 1) out vec4 model;
++layout(location = 2) out vec2 sight;
+
+ void main() {
+
++    model = vec4(0.);
++    sight = vec2(0.,1.);
+     const vec2 instancePos = unpack_int(instanceVector.instance[gl_InstanceIndex].pos);
+     const vec2 instanceDecimalsEd = unpack_uint(instanceVector.instance[gl_InstanceIndex].decimals_ed);
+
+@@ -279,6 +417,46 @@ void main() {
+     const float t = float(in_position.y);
+     const float z = t > 0.0 ? height : base;
+
++    if (drawable.pad1 > 0. && instanceDecimalsEd.y > 0.) {
++        int bits = int(instanceDecimalsEd.y);
++        int kind = bits >> 11;
++        if (height <= base || length(p2-p1) < .001) {
++            gl_Position = vec4(2.,2.,2.,1.);
++            frag_color = vec4(0.);
++            return;
++        }
++        float h1 = max(base,height + float((bits & 2047)-1024)*.1);
++        float h2 = max(base,height + float((int(nextInstanceDecimalsEd.y) & 2047)-1024)*.1);
++        float wall = min(h1,h2) - base;
++        float up = t * (mix(h1,h2,float(in_position.x))-base);
++        vec2 position = in_position.x == 0. ? p1 : p2;
++        gl_Position = drawable.matrix * vec4(position,base+up,1.);
++        if (props.vertical_gradient < .5 && (kind < 13 || kind > 17)) sight = owmSight(gl_Position,drawable.matrix[2].w,props.pad2);
++        applySurfaceTransform();
++
++        bool church = kind == 5 || kind == 6 || kind == 7 || kind == 19;
++        bool service = kind == 3 || kind == 4 || kind == 11;
++        bool night = color.g < .48;
++        float width = length(p2-p1)*drawable.pad1;
++        float bays = max(1.,floor(.5+width/(church ? 4.5 : service ? 4. : kind == 9 ? 2. : 3.05)));
++        float floors = max(1.,floor(.5+wall/(church ? 9. : 3.18)));
++        if (service || kind == 9) floors = 1.;
++        float tag = float(kind);
++        if (wall < 1.65 || width < 1.55 || kind == 13 || kind == 14 || kind == 17) tag = 18.;
++        model = vec4(float(in_position.x)*bays,up*floors/max(.1,wall),floors,night ? -tag : tag);
++        float sun = smoothstep(-.85,.88,dot(normal.xy,props.light_position_base.xy));
++        float shade = (.67+.38*sun)*(.83+.17*t);
++        vec3 plaster = mix(vec3(.82,.83,.83),vec3(.94,.835,.70),fract(height*.331));
++        if (church) plaster = vec3(.81,.75,.66);
++        if (service) plaster = kind == 11 ? vec3(.66,.69,.70) : vec3(.62,.478,.34);
++        if (kind == 8 || kind == 12) plaster = vec3(.71,.78,.82);
++        if (kind == 9) plaster = vec3(.88,.81,.72);
++        if (kind == 10) plaster = vec3(.77,.57,.45);
++        if (night) plaster *= vec3(.28,.35,.47);
++        frag_color = vec4(shade * plaster,1.);
++        return;
++    }
++
+     gl_Position = drawable.matrix * vec4(in_position.x == 0.0 ? p1 : p2, z, 1.0);
+     applySurfaceTransform();
+
+@@ -329,10 +507,54 @@ void main() {
+     static constexpr auto fragment = R"(
+
+ layout(location = 0) in vec4 frag_color;
++layout(location = 1) in vec4 model;
++layout(location = 2) in vec2 sight;
+ layout(location = 0) out vec4 out_color;
+
+ void main() {
+     out_color = frag_color;
++    if (model.w != 0.) {
++        int kind = int(abs(model.w)+.5);
++        vec2 uv = model.xy;
++        vec2 aa = max(fwidth(uv),vec2(.001));
++        vec2 bay = abs(fract(uv)-.5);
++        float detail = 1.-smoothstep(.20,.58,max(aa.x,aa.y));
++        bool night = model.w < 0.;
++        bool church = kind == 5 || kind == 6 || kind == 7 || kind == 19;
++        float eaves = model.z-uv.y;
++        float lintel = 1.-smoothstep(.015,.06,abs(eaves-.055));
++        float plinth = 1.-smoothstep(.055,.105,uv.y);
++        vec3 wall = frag_color.rgb*(1.-detail*(.29*lintel+.18*plinth));
++        if (kind == 3 || kind == 4 || kind == 11) {
++            float plank = 1.-smoothstep(.01,.14,abs(fract(uv.x*12.)-.5));
++            float gate = step(bay.x,.40)*step(uv.y,.73)*step(uv.x,1.);
++            wall *= 1.-detail*(.18*plank*(1.-smoothstep(.015,.065,aa.x))+.33*gate);
++        } else if (kind != 18 && uv.y <= model.z && detail > .001) {
++            // Derivative-filtered reveals, mullions and recessed panes.
++            bool glazed = kind == 8 || kind == 12;
++            vec2 size = glazed ? vec2(.45,.414) : kind == 9 ? vec2(.4,.345) :
++                        kind == 10 ? vec2(.334,.28) : vec2(.24,.253);
++            if (church) {
++                size = vec2(.174,.343);
++                float y = max(0.,fract(uv.y)-.655);
++                bay.x = length(vec2(bay.x,y));
++            }
++            vec2 mask = clamp((size-bay)/aa+.5,0.,1.);
++            vec2 trim = clamp((size+.045-bay)/aa+.5,0.,1.);
++            float bars = max(clamp((.015-bay.x)/aa.x+.5,0.,1.),
++                             clamp((.012-abs(fract(uv.y)-.655))/aa.y+.5,0.,1.));
++            float sill = clamp((.027-abs(fract(uv.y)-(.45-size.y)))/aa.y+.5,0.,1.)*trim.x;
++            float seed = fract(dot(floor(uv),vec2(.63271,.32731))+model.z*.273);
++            vec3 glass = mix(vec3(.15,.202,.26),vec3(.37,.506,.613),.53*fract(uv.y)+.38*seed);
++            if (night) glass = mix(vec3(.045,.086,.14),vec3(.996,.745,.372),smoothstep(.76,.91,seed));
++            wall *= 1.+detail*(.24*sill-.29*trim.x*trim.y);
++            wall = mix(wall, mix(glass,frag_color.rgb*1.14,bars),detail*mask.x*mask.y);
++        }
++        float visibility = sight.y + min(.19,abs(sight.x)*.16);
++        if (visibility <= .12) discard;
++        out_color = vec4(wall,1.)*smoothstep(.12,1.,visibility);
++    }
++
+ }
+ )";
+ };
+diff --git a/include/mln/shaders/vulkan/line.hpp b/include/mln/shaders/vulkan/line.hpp
+index 54bb9f0..b629095 100644
+--- a/include/mln/shaders/vulkan/line.hpp
++++ b/include/mln/shaders/vulkan/line.hpp
+@@ -25,6 +25,8 @@ struct ShaderSource<BuiltIn::LineShader, gfx::Backend::Type::Vulkan> {
+     static constexpr auto prelude = lineShadePrelude;
+     static constexpr auto vertex = R"(
+
++layout(location = 6) out vec3 street;
++
+ layout(location = 0) in ivec2 in_pos_normal;
+ layout(location = 1) in uvec4 in_data;
+
+@@ -136,6 +138,23 @@ void main() {
+     mediump float width = props.width;
+ #endif
+
++    street = vec3(0.);
++    if (drawable.pad1 != 0.) {
++#ifdef HAS_UNIFORM_u_color
++        float opacity = props.color.a;
++#else
++        float opacity = frag_color.a;
++#endif
++        // At z18 a tile unit of the z15 basemap is half a logical pixel.
++        // Leave the translucent road overlay of the satellite map alone.
++        if (opacity > .99) {
++            float scale = 2. * drawable.ratio;
++            float fade = smoothstep(.10,.36,scale);
++            street = vec3((floor(in_data.z / 4.0) + in_data.w * 64.0)/19.,fade,drawable.pad1);
++            width *= 1.+fade*clamp(2.24*scale-1.,.96,12.);
++        }
++    }
++
+     // the distance over which the line edge fades out.
+     // Retina devices need a smaller distance to avoid aliasing.
+     const float ANTIALIASING = 1.0 / DEVICE_PIXEL_RATIO / 2.0;
+@@ -184,6 +203,8 @@ void main() {
+
+     static constexpr auto fragment = R"(
+
++layout(location = 6) in vec3 street;
++
+ layout(location = 0) in lowp vec2 frag_normal;
+ layout(location = 1) in lowp vec2 frag_width2;
+ layout(location = 2) in lowp float frag_gamma_scale;
+@@ -249,6 +270,29 @@ void main() {
+     float alpha = clamp(min(dist - (frag_width2.t - blur2), frag_width2.s - dist) / blur2, 0.0, 1.0);
+
+     out_color = color * (alpha * opacity);
++    if (street.y > 0.) {
++        bool dark = color.r < .59;
++        vec3 road;
++        if (street.z < 0.) {
++            road = dark ? vec3(.14,.20,.25) : vec3(.89,.87,.82);
++        } else {
++            float edge = length(frag_normal);
++            if (street.z > 1.5) {
++                road = dark ? vec3(.29,.37,.45) : vec3(.51,.58,.64);
++                float px = max(.001,fwidth(street.x));
++                float dash = clamp((.27-abs(fract(street.x)-.5))/px+.5,0.,1.);
++                float center = 1.-smoothstep(0.,max(.6,frag_width2.x*.074),dist);
++                road = mix(road,vec3(1.,.98,.89),center*dash*(1.-smoothstep(.16,.53,px)));
++                float marking = 1.-smoothstep(0.,.06,abs(edge-.84));
++                road += vec3(.18,.17,.15) * marking * smoothstep(5.,15.,frag_width2.x);
++            } else {
++                road = dark ? vec3(.27,.32,.38) : vec3(.69,.70,.70);
++            }
++            road *= 1.-.11*smoothstep(.74,.97,edge);
++        }
++        out_color.rgb = mix(out_color.rgb,road*out_color.a,street.y);
++    }
++
+ }
+ )";
+ };
+diff --git a/src/mln/layout/pattern_layout.hpp b/src/mln/layout/pattern_layout.hpp
+index 599ddb1..07e1f9d 100644
+--- a/src/mln/layout/pattern_layout.hpp
++++ b/src/mln/layout/pattern_layout.hpp
+@@ -93,6 +93,7 @@ public:
+         : sourceLayer(std::move(sourceLayer_)),
+           zoom(parameters.tileID.overscaledZ),
+           overscaling(parameters.tileID.overscaleFactor()),
++          globalState(parameters.globalState),
+           hasPattern(false),
+           retainFeaturesById(parameters.retainFeaturesById),
+           renderedFeatureProperties(parameters.renderedFeatureProperties) {
+@@ -214,6 +215,11 @@ public:
+             }
+         }
+
++        // OpenWebMap's solid extrusions share a little context across a tile.
++        // Borrow its vector data only for this worker's synchronous layout.
++        if constexpr (requires { bucket->beginScene(canonical, featureIndex->getData(), globalState.get()); }) {
++            if (!features.empty() && !hasPattern) bucket->beginScene(canonical, featureIndex->getData(), globalState.get());
++        }
+         for (auto& patternFeature : features) {
+             const auto i = patternFeature.i;
+             const auto& feature = patternFeature.feature;
+@@ -229,6 +235,7 @@ public:
+             featureIndex->insert(geometries, i, sourceLayerID, bucketLeaderID);
+             bucket->addFeature(*feature, geometries, patternPositions, patterns, i, canonical);
+         }
++        if constexpr (requires { bucket->endScene(); }) bucket->endScene();
+         if (bucket->hasData()) {
+             for (const auto& pair : layerPropertiesMap) {
+                 renderData.emplace(pair.first, LayerRenderData{bucket, pair.second});
+@@ -247,6 +254,7 @@ protected:
+     const float zoom;
+     const uint32_t overscaling;
+     std::string sourceLayerID;
++    const std::shared_ptr<const GlobalStateMap> globalState;
+     bool hasPattern;
+     bool retainFeaturesById = false;
+     RenderedFeatureProperties renderedFeatureProperties = RenderedFeatureProperties::all();
+diff --git a/src/mln/renderer/buckets/fill_extrusion_bucket.cpp b/src/mln/renderer/buckets/fill_extrusion_bucket.cpp
+index e56d6e2..302cdd2 100644
+--- a/src/mln/renderer/buckets/fill_extrusion_bucket.cpp
++++ b/src/mln/renderer/buckets/fill_extrusion_bucket.cpp
+@@ -47,6 +47,10 @@ struct nth<1, mln::GeometryCoordinateFloat> {
+ } // namespace util
+ } // namespace mapbox
+
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++#include <mln/renderer/buckets/owm_scene.hpp>
++#endif
++
+ namespace mln {
+
+ using namespace style;
+@@ -60,6 +64,10 @@ FillExtrusionBucket::FillExtrusionBucket(
+     const uint32_t /* overscaling */)
+     : layout(std::move(layout_)) {
+     for (const auto& pair : layerPaintProperties) {
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++        const auto opacity = getEvaluated<FillExtrusionLayerProperties>(pair.second).get<FillExtrusionOpacity>();
++        if (layerPaintProperties.size() == 1 && detailed(pair.first, opacity)) sceneLayer = pair.first;
++#endif
+         paintPropertyBinders.emplace(
+             std::piecewise_construct,
+             std::forward_as_tuple(pair.first),
+@@ -67,6 +75,30 @@ FillExtrusionBucket::FillExtrusionBucket(
+     }
+ }
+
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++bool FillExtrusionBucket::detailed(const std::string& id, float opacity) {
++    return opacity == 1 && (id == "owm-buildings-3d" || id == "owm-canopy" || id == "owm-transport-3d");
++}
++
++float FillExtrusionBucket::metresPerUnit(const CanonicalTileID& id) {
++    if (id.z < 15) return 0;
++    const auto n = std::exp2(id.z);
++    const auto latitudeScale = std::cosh(util::M2PI * ((id.y + 0.5) / n - 0.5));
++    return static_cast<float>(util::M2PI * util::EARTH_RADIUS_M / (n * util::EXTENT * latitudeScale));
++}
++
++void FillExtrusionBucket::beginScene(const CanonicalTileID& tile,
++                                     const GeometryTileData* data,
++                                     const GlobalStateMap* state) {
++    if (!sceneLayer.empty()) scene = std::make_unique<owm::Scene>(*this, tile, data, state);
++}
++
++void FillExtrusionBucket::endScene() {
++    if (scene && !instanceSegments.empty()) instanceSegments.back().instanceCount = vertices.elements();
++    scene.reset();
++}
++#endif
++
+ FillExtrusionBucket::~FillExtrusionBucket() {
+     sharedVertices->release();
+ }
+@@ -81,7 +113,15 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
+
+     const auto vertexOffset = vertices.elements();
+
+-    for (auto& polygon : classifyRings(geometry)) {
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++    const auto handled = scene && scene->draw(feature, geometry);
++#else
++    constexpr bool handled = false;
++#endif
++    for (auto& polygon : handled ? std::vector<GeometryCollection>{} : classifyRings(geometry)) {
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++        if (scene && scene->roof(feature, polygon)) continue;
++#endif
+         // Optimize polygons with many interior rings for earcut tessellation.
+         limitHoles(polygon, 500);
+
+@@ -122,7 +162,7 @@ void FillExtrusionBucket::addFeature(const GeometryTileFeature& feature,
+         const auto processRingPoints =
+             [&](const Point<double>& p1, const std::optional<Point<double>>& p2, std::size_t& edgeDistance) {
+ #if MLN_USE_FILL_EXTRUSION_INSTANCING
+-                vertices.emplace_back(layoutVertex(p1, edgeDistance, !p2));
++                vertices.emplace_back(layoutVertex(p1, scene ? scene->surface : edgeDistance, !p2));
+                 flatIndices.emplace_back(triangleIndex);
+                 triangleIndex++;
+
+diff --git a/src/mln/renderer/buckets/fill_extrusion_bucket.hpp b/src/mln/renderer/buckets/fill_extrusion_bucket.hpp
+index 3c18b33..6284b56 100644
+--- a/src/mln/renderer/buckets/fill_extrusion_bucket.hpp
++++ b/src/mln/renderer/buckets/fill_extrusion_bucket.hpp
+@@ -13,6 +13,9 @@ namespace mln {
+
+ class BucketParameters;
+ class RenderFillExtrusionLayer;
++namespace owm {
++class Scene;
++}
+
+ using FillExtrusionBinders = PaintPropertyBinders<style::FillExtrusionPaintProperties::DataDrivenProperties>;
+ using FillExtrusionStaticVertex = gfx::Vertex<TypeList<attributes::pos>>;
+@@ -50,6 +53,13 @@ public:
+     void update(const FeatureStates&, const GeometryTileLayer&, const std::string&, const ImagePositions&) override;
+
+ #if MLN_USE_FILL_EXTRUSION_INSTANCING
++    void beginScene(const CanonicalTileID&, const GeometryTileData*, const GlobalStateMap*);
++    void endScene();
++    static float metresPerUnit(const CanonicalTileID&);
++    static bool detailed(const std::string&, float opacity);
++    std::unique_ptr<owm::Scene> scene;
++    std::string sceneLayer;
++
+     static FillExtrusionLayoutVertex layoutVertex(const Point<double>& p, uint16_t edgeDistance, bool isDiscarded) {
+         auto intPart = Point<double>(std::floor(p.x), std::floor(p.y));
+         // Multiply factional part by 2^7 to pack them into integers [0..127]
+diff --git a/src/mln/renderer/buckets/owm_scene.hpp b/src/mln/renderer/buckets/owm_scene.hpp
+new file mode 100644
+index 0000000..c2e3192
+--- /dev/null
++++ b/src/mln/renderer/buckets/owm_scene.hpp
+@@ -0,0 +1,647 @@
++#pragma once
++
++// The OpenWebMap style uses only solid extrusions. Patterns' two bytes of edge
++// distance carry a material and an offset from the paint height. This leaves
++// the eight-byte position, feature-state binding and feature index intact.
++// Everything here runs in the tile worker. See the two solid Vulkan shaders.
++#include <mln/renderer/buckets/fill_extrusion_bucket.hpp>
++#include <mln/renderer/render_static_data.hpp>
++#include <mln/util/constants.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++
++namespace mln::owm {
++
++using P = Point<double>;
++constexpr int extent = util::EXTENT;
++
++enum Material {
++    Wall = 1,
++    Tile,
++    Shed,
++    Barn,
++    Church,
++    Nave,
++    Spire,
++    Station,
++    Kiosk,
++    School,
++    Hall,
++    Glass,
++    Platform,
++    Pier,
++    Rail,
++    Bridge,
++    Pitch,
++    Drum,
++    Dome,
++    Broadleaf = 26,
++    Fir,
++    Bush
++};
++
++inline uint16_t code(Material m, double dz = 0) {
++    return static_cast<uint16_t>((m << 11) + 1024 + std::round(std::clamp(dz, -102.4, 102.3) * 10));
++}
++
++inline std::string text(const GeometryTileFeature& f, const std::string& key) {
++    const auto v = f.getValue(key);
++    return v && v->is<std::string>() ? v->get<std::string>() : std::string();
++}
++
++inline double number(const GeometryTileFeature& f, const std::string& key, double fallback = 0) {
++    const auto v = f.getValue(key);
++    if (!v) return fallback;
++    if (v->is<uint64_t>()) return static_cast<double>(v->get<uint64_t>());
++    if (v->is<int64_t>()) return static_cast<double>(v->get<int64_t>());
++    if (v->is<double>() && std::isfinite(v->get<double>())) return v->get<double>();
++    return fallback;
++}
++
++inline P pt(GeometryCoordinate p) {
++    return {double(p.x), double(p.y)};
++}
++inline double length(P v) {
++    return std::hypot(v.x, v.y);
++}
++inline double dot(P a, P b) {
++    return a.x * b.x + a.y * b.y;
++}
++inline double cross(P a, P b) {
++    return a.x * b.y - a.y * b.x;
++}
++
++struct Bounds {
++    double l = 32768, r = -32768, t = 32768, b = -32768;
++    void add(P p) {
++        l = std::min(l, p.x);
++        r = std::max(r, p.x);
++        t = std::min(t, p.y);
++        b = std::max(b, p.y);
++    }
++    bool has(P p, double d = 0) const { return p.x >= l - d && p.x <= r + d && p.y >= t - d && p.y <= b + d; }
++    P mid() const { return {(l + r) * .5, (t + b) * .5}; }
++};
++
++inline bool contains(const GeometryCollection& polygon, P p) {
++    bool hit = false;
++    for (const auto& ring : polygon) {
++        for (size_t i = 1; i < ring.size(); ++i) {
++            const P a = pt(ring[i - 1]), b = pt(ring[i]);
++            if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y)) hit = !hit;
++        }
++    }
++    return hit;
++}
++
++template <class Fn>
++void visit(const GeometryTileData* data, const std::string& name, const Fn& fn) {
++    if (!data) return;
++    if (auto layer = data->getLayer(name)) {
++        const auto count = layer->featureCount();
++        for (size_t i = 0; i < count; ++i) {
++            if (auto feature = layer->getFeature(i)) fn(*feature);
++        }
++    }
++}
++
++// Sparse hints from this tile. An address or a business must be inside the
++// footprint. Never turn every house by the tracks into a station.
++class Sites {
++public:
++    enum Hint : unsigned {
++        Number = 1,
++        Worship = 2,
++        Counter = 4,
++        Stop = 8,
++        Campus = 16,
++        Works = 32
++    };
++    unsigned numbers = 0, buildings = 0;
++    double typical = 0;
++
++    Sites(const GeometryTileData* data, const CanonicalTileID& tile, const GlobalStateMap* state) {
++        if (state) {
++            const auto it = state->find("owmChurches");
++            if (it != state->end() && it->second.is<mapbox::base::ValueArray>()) {
++                const auto& xy = it->second.get<mapbox::base::ValueArray>();
++                const double n = std::exp2(tile.z);
++                for (size_t i = 1; i < xy.size(); i += 2) {
++                    if (!xy[i - 1].is<double>() || !xy[i].is<double>()) continue;
++                    P p{(xy[i - 1].get<double>() * n - tile.x) * extent, (xy[i].get<double>() * n - tile.y) * extent};
++                    if (p.x >= -512 && p.x <= extent + 512 && p.y >= -512 && p.y <= extent + 512) {
++                        points[cell(p.y) * side + cell(p.x)].emplace_back(p, Worship);
++                        churches.push_back(p);
++                    }
++                }
++            }
++        }
++        unsigned measured = 0;
++        visit(data, "pois", [&](const GeometryTileFeature& f) {
++            auto k = text(f, "kind");
++            if ((k == "place_of_worship" || k == "attraction") && text(f, "kind_detail") == "christian")
++                add(f, Worship);
++            else if (k == "station" || k == "halt")
++                add(f, Stop);
++            else if (k == "fast_food" || k == "kiosk" || k == "cafe" || k == "bar")
++                add(f, Counter);
++        });
++        visit(data, "landuse", [&](const GeometryTileFeature& f) {
++            const auto k = text(f, "kind");
++            if (k == "industrial" || k == "school" || k == "platform") {
++                zones.push_back({k, {}, f.getGeometries().clone()});
++                for (auto& ring : zones.back().polygon)
++                    for (auto p : ring) zones.back().box.add(pt(p));
++            }
++        });
++        visit(data, "buildings", [&](const GeometryTileFeature& f) {
++            if (f.getType() == FeatureType::Point) {
++                if (text(f, "kind") == "address") {
++                    add(f, Number);
++                    ++numbers;
++                }
++                return;
++            }
++            if (text(f, "kind") != "building") return;
++            ++buildings;
++            const auto h = number(f, "height");
++            if (h >= 5 && h <= 28) {
++                typical += h;
++                ++measured;
++            }
++            // Match outlying parts of a church to the same footprint as its
++            // POI, but only decode these extra rings on tiles with a church.
++            if (churches.empty()) return;
++            const auto& g = f.getGeometries();
++            for (auto p : churches) {
++                if (!contains(g, p)) continue;
++                zones.push_back({"church", {}, g.clone()});
++                for (auto& ring : g)
++                    for (auto q : ring) zones.back().box.add(pt(q));
++                break;
++            }
++        });
++        typical = measured >= 6 ? typical / measured : 0.;
++    }
++
++    unsigned match(const GeometryCollection& poly, const Bounds& box, bool part, double metres) const {
++        unsigned flags = 0;
++        for (int y = cell(box.t); y <= cell(box.b); ++y) {
++            for (int x = cell(box.l); x <= cell(box.r); ++x) {
++                for (auto [p, hint] : points[y * side + x]) {
++                    if (!(flags & hint) && box.has(p) && contains(poly, p)) flags |= hint;
++                }
++            }
++        }
++        bool platform = false;
++        for (const auto& z : zones) {
++            if (z.kind == "platform") {
++                if ((flags & Stop) && z.box.has(box.mid(), 45 / metres)) platform = true;
++            } else if (z.box.has(box.mid()) && contains(z.polygon, box.mid())) {
++                if (z.kind == "school")
++                    flags |= Campus;
++                else if (z.kind == "industrial")
++                    flags |= Works;
++                else if (part)
++                    flags |= Worship;
++            }
++        }
++        return platform ? flags : (flags & ~Stop);
++    }
++
++private:
++    struct Zone {
++        std::string kind;
++        Bounds box;
++        GeometryCollection polygon;
++    };
++    static constexpr int side = 12;
++    static int cell(double x) { return std::clamp(int(x * side / extent), 0, side - 1); }
++    std::array<std::vector<std::pair<P, Hint>>, side * side> points;
++    std::vector<P> churches;
++    std::vector<Zone> zones;
++
++    void add(const GeometryTileFeature& f, Hint hint) {
++        const auto& g = f.getGeometries();
++        if (g.empty() || g.front().empty()) return;
++        auto p = pt(g.front().front());
++        points[cell(p.y) * side + cell(p.x)].emplace_back(p, hint);
++        if (hint == Worship) churches.push_back(p);
++    }
++};
++
++// One jittered grid per source tile. Scan conversion includes holes, clips
++// to the canonical tile and only reads each obstruction once. The limit is
++// independent of overscaling, the number of landuse polygons and the pitch.
++class Groves {
++public:
++    static constexpr int side = 72;
++    static constexpr double step = double(extent) / side;
++    explicit Groves(const GeometryTileData* data, double metres) {
++        auto block = [&](int i) {
++            used[i] = true;
++        };
++        for (const auto layer : {"buildings", "water"}) {
++            visit(data, layer, [&](const auto& f) {
++                if (f.getType() == FeatureType::Polygon)
++                    scan(f.getGeometries(), block);
++                else if (f.getType() == FeatureType::LineString)
++                    path(f.getGeometries(), 3. / metres);
++            });
++        }
++        visit(data, "roads", [&](const auto& f) {
++            if (f.getValue("is_tunnel")) return;
++            const auto k = text(f, "kind");
++            path(f.getGeometries(), (k == "highway" ? 11 : k == "major_road" ? 8 : k == "path" ? 2 : 5) / metres);
++        });
++    }
++
++    template <class Emit>
++    void grow(const GeometryCollection& g, bool scrub, const Emit& emit) {
++        scan(g, [&](int i) {
++            if (used[i]) return;
++            used[i] = true;
++            const uint32_t hash = seed(i);
++            const auto kind = scrub ? Bush : (hash % 5 == 0 ? Fir : Broadleaf);
++            emit(anchor(i), static_cast<uint16_t>((kind << 11) | ((hash >> 12) & 2044)));
++        });
++    }
++
++private:
++    std::array<bool, side * side> used{};
++    std::vector<double> xs;
++    static uint32_t seed(int i) {
++        uint32_t h = (uint32_t(i) + 7) * 0x9e3779b9u;
++        h = (h ^ (h >> 16)) * 0x7feb352du;
++        return h ^ (h >> 15);
++    }
++    static P anchor(int i) {
++        const auto h = seed(i);
++        return {(i % side + .13 + (h & 255) * .0029) * step, (i / side + .13 + ((h >> 8) % 3) * .37) * step};
++    }
++    static int cell(double d) { return std::clamp(int(d / step), 0, side - 1); }
++    template <class Visit>
++    void scan(const GeometryCollection& g, const Visit& visitCell) {
++        Bounds bounds;
++        for (const auto& r : g)
++            for (auto p : r) bounds.add(pt(p));
++        for (int row = cell(bounds.t); row <= cell(bounds.b); ++row) {
++            // A common y for this row makes a single intersection list
++            // sufficient, even in a forest with hundreds of clearings.
++            for (int band = 0; band < 3; ++band) {
++                const double y = (row + .13 + band * .37) * step;
++                xs.clear();
++                for (auto& r : g)
++                    for (size_t i = 1; i < r.size(); ++i) {
++                        const auto a = pt(r[i - 1]), b = pt(r[i]);
++                        if ((a.y > y) != (b.y > y)) xs.push_back(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y));
++                    }
++                std::sort(xs.begin(), xs.end());
++                for (size_t j = 1; j < xs.size(); j += 2) {
++                    for (int col = cell(xs[j - 1]); col <= cell(xs[j]); ++col) {
++                        const int index = row * side + col;
++                        if (int((seed(index) >> 8) % 3) != band) continue;
++                        const double x = anchor(index).x;
++                        if (x >= xs[j - 1] && x < xs[j]) visitCell(index);
++                    }
++                }
++            }
++        }
++    }
++    void path(const GeometryCollection& g, double radius) {
++        for (auto& r : g)
++            for (size_t i = 1; i < r.size(); ++i) {
++                auto a = pt(r[i - 1]), b = pt(r[i]), v = b - a;
++                const double square = std::max(.01, dot(v, v));
++                for (int y = cell(std::min(a.y, b.y) - radius); y <= cell(std::max(a.y, b.y) + radius); ++y) {
++                    for (int x = cell(std::min(a.x, b.x) - radius); x <= cell(std::max(a.x, b.x) + radius); ++x) {
++                        const int j = y * side + x;
++                        const P d = anchor(j) - a;
++                        if (length(d - v * std::clamp(dot(d, v) / square, 0., 1.)) <= radius) used[j] = true;
++                    }
++                }
++            }
++    }
++};
++
++class Scene {
++public:
++    uint16_t surface = 0;
++    Scene(FillExtrusionBucket& b,
++          const CanonicalTileID& tile,
++          const GeometryTileData* data_,
++          const GlobalStateMap* state)
++        : bucket(b),
++          data(data_),
++          metres(FillExtrusionBucket::metresPerUnit(tile)) {
++        if (metres && b.sceneLayer == "owm-buildings-3d") sites = std::make_unique<Sites>(data, tile, state);
++    }
++
++    // True means the feature has been consumed. Never pass a forest polygon
++    // or a road to the default wall tessellator, including during zoom fades.
++    bool draw(const GeometryTileFeature& feature, const GeometryCollection& geometry) {
++        surface = 0;
++        if (bucket.sceneLayer == "owm-buildings-3d") return feature.getType() != FeatureType::Polygon;
++        if (!metres) return true;
++        const auto kind = text(feature, "kind");
++        if (bucket.sceneLayer == "owm-transport-3d") {
++            if (feature.getType() != FeatureType::LineString || feature.getValue("is_tunnel")) return true;
++            const auto rail = kind == "rail";
++            const auto pier = text(feature, "kind_detail") == "pier";
++            const double width = rail                   ? 3.2
++                                 : pier                 ? 3.
++                                 : kind == "path"       ? 2.8
++                                 : kind == "highway"    ? 9.5
++                                 : kind == "major_road" ? 7.5
++                                                        : 5.2;
++            for (auto& line : geometry) ribbon(line, rail ? Rail : pier ? Pier : Bridge, width);
++            return true;
++        }
++        if (feature.getType() != FeatureType::Polygon) return true;
++        if (kind == "wood" || kind == "forest" || kind == "scrub") {
++            if (!groves) groves = std::make_unique<Groves>(data, metres);
++            groves->grow(geometry, kind == "scrub", [&](P root, uint16_t tree) {
++                begin(4, false);
++                for (uint16_t side = 0; side < 4; ++side) vertex(root, tree | side, true);
++                quad();
++            });
++            return true;
++        }
++        if (kind == "platform")
++            surface = code(Platform, -7.2);
++        else if (kind == "pier")
++            surface = code(Pier, -7.);
++        else if (kind == "pitch")
++            surface = code(Pitch, -7.9);
++        else
++            return true;
++        return false;
++    }
++
++    // An ordinary roof keeps the original rings, courtyards and earcut
++    // triangulation. Only an uncut, regular footprint receives a new mesh.
++    bool roof(const GeometryTileFeature& feature, const GeometryCollection& polygon) {
++        if (!sites || polygon.empty() || polygon.front().size() < 4) return false;
++        const auto& ring = polygon.front();
++        const size_t count = ring.size() - 1;
++        double twice = 0, longest = 0;
++        size_t start = 0;
++        Bounds box;
++        bool cut = false;
++        for (size_t i = 0; i < count; ++i) {
++            const P p = pt(ring[i]), q = pt(ring[i + 1]);
++            box.add(p);
++            twice += cross(p, q);
++            const auto d = dot(q - p, q - p);
++            if (d > longest) {
++                start = i;
++                longest = d;
++            }
++            cut |= p.x <= 0 || p.y <= 0 || p.x >= extent || p.y >= extent;
++        }
++        surface = code(Wall);
++        if (!longest || twice <= 0 || ring.front() != ring.back()) return false;
++        const auto corner = [&](size_t i) {
++            return pt(ring[(i + start) % count]);
++        };
++        const auto axis = (corner(1) - corner(0)) * (1. / std::sqrt(longest));
++        Bounds aligned;
++        for (auto q : ring) aligned.add({dot(pt(q), axis), cross(axis, pt(q))});
++        const auto dx = (aligned.r - aligned.l) * metres, dy = (aligned.b - aligned.t) * metres;
++        const auto width = std::min(dx, dy), span = std::max(dx, dy);
++        const auto area = .5 * twice * metres * metres;
++        if (width < .5 || area < 1.) return false;
++        const bool part = text(feature, "kind") == "building_part";
++        const auto hints = sites->match(polygon, box, part, metres);
++        const auto base = number(feature, "min_height");
++        const auto raw = number(feature, "height", -1);
++        const bool measured = raw >= 0;
++        const bool church = hints & Sites::Worship;
++        const bool station = !church && (hints & Sites::Stop) && area > 45;
++        const bool kiosk = !part && !church && !station && (hints & Sites::Counter) && area < 75;
++        const bool school = (hints & Sites::Campus) && area >= 300;
++        const bool house = (hints & Sites::Number);
++        const bool rural = sites->buildings < 230 && sites->numbers >= 8 && sites->typical < 10.;
++        const bool shed = !house && !church && !station && !school && !kiosk && !part &&
++                          (!measured || raw - base <= 6) &&
++                          (area < 29 || (width < 4.2 && area < 48) ||
++                           (rural && (area < 85 || (span > 16 && width >= 8 && area < 2400 && count <= 12))));
++        const bool hall = (hints & Sites::Works) && area > 180 && !house;
++        const double fullness = area / (span * width);
++        const bool concourse = station && base == 0 && !part && !cut && count == 4 && polygon.size() == 1 &&
++                               span >= 55 && width >= 20 && span >= 1.75 * width && fullness > .93;
++        double height = measured ? raw : 8.;
++        if (!measured && !part && !cut && base == 0) {
++            if (church)
++                height = std::min(16., 6. + width * .57);
++            else if (kiosk)
++                height = 3.45;
++            else if (concourse)
++                height = std::clamp(.42 * width, 13., 30.);
++            else if (station || hall || school)
++                height = area > 1500 ? 11.5 : 8.5;
++            else if (shed)
++                height = area < 60 ? std::min(4.4, 2.45 + .29 * width) : std::min(9., 2.6 + .42 * width);
++            else if (house)
++                height = std::min({11., 6. + width * .34, 4. + std::max(0., area - 25.) * .34});
++            else if (sites->typical >= 13 && area >= 120)
++                height = std::min(15., .85 * sites->typical);
++            else if (sites->numbers > 10 && area < 112)
++                height = 3. + .045 * area;
++        }
++        const double delta = measured ? 0. : height - 8.;
++        const auto rise = height - base;
++        const auto material = church      ? Church
++                              : station   ? Station
++                              : kiosk     ? Kiosk
++                              : school    ? School
++                              : shed      ? Shed
++                              : hall      ? Hall
++                              : rise > 35 ? Glass
++                                          : Wall;
++        surface = code(material, delta);
++        if (cut || polygon.size() != 1 || rise < 2.5 || kiosk || school || hall) return false;
++        // A long, rectangular station with tracks alongside it. Each end
++        // follows the same arch. Share the vertices between glass panes.
++        if (concourse && rise > 8.) {
++            const double arch = std::min(rise * .47, width * .23);
++            constexpr size_t steps = 12;
++            const auto frame = [&](P a, P b, size_t j, bool last = false) {
++                const double t = double(j) / steps;
++                vertex(a + (b - a) * t, code(Station, delta - arch * (2 * t - 1) * (2 * t - 1)), last);
++            };
++            begin(2 * steps + 3, true);
++            frame(corner(0), corner(3), 0);
++            for (size_t j = 0; j <= steps; ++j) frame(corner(1), corner(2), j);
++            for (size_t j = 0; j <= steps; ++j) frame(corner(0), corner(3), steps - j, j == steps);
++            for (size_t j = 0; j < steps; ++j) {
++                const size_t a = 2 * steps + 2 - j, b = j + 1;
++                triangle(a, b + 1, b);
++                triangle(a, a - 1, b + 1);
++            }
++            return true;
++        }
++        // Only a positively identified place of worship can acquire a
++        // steeple or a dome. An observation deck stays inside its outline.
++        const bool spire = church && measured && width >= 3 && span <= 18 && width > .68 * span &&
++                           rise >= std::max(16., 1.9 * span);
++        const bool dome = church && measured && count >= 8 && width > 21 && width > .84 * span && fullness >= .72 &&
++                          fullness <= .87 && rise > span * 1.15;
++        if ((spire || dome) && count <= 64 && contains(polygon, box.mid())) {
++            for (size_t i = 0; i < count; ++i)
++                if (cross(corner(i + 1) - corner(i), box.mid() - corner(i)) <= 0.) return false;
++            const auto h = std::min(.51 * rise, span * (dome ? .46 : 1.65));
++            const Material style = dome ? Dome : Spire;
++            begin(count + 2 + (dome ? count : 0), true);
++            for (size_t i = 0; i <= count; ++i) vertex(corner(i), code(style, -h), i == count);
++            const size_t centre = count + 1;
++            vertex(box.mid(), code(style), true);
++            if (dome) {
++                for (size_t i = 0; i < count; ++i)
++                    vertex(corner(i) * .71 + box.mid() * .29, code(style, -h * .29), true);
++            }
++            for (size_t i = 0; i < count; ++i) {
++                const auto a = centre + 1 + i, b = centre + 1 + (i + 1) % count;
++                if (dome) {
++                    triangle(i, a, i + 1);
++                    triangle(i + 1, a, b);
++                    triangle(a, centre, b);
++                } else
++                    triangle(i, centre, i + 1);
++            }
++            return true;
++        }
++        if (count < 4 || count > 14 || fullness < (count == 4 ? .9 : .73) || width < 2.6 || rise > (church ? 28 : 15) ||
++            span > (church || station ? 85
++                    : shed            ? 55
++                                      : 39) ||
++            width > (church || station ? 30
++                     : shed            ? 25
++                                       : 17) ||
++            (part && !church) || base > 0)
++            return false;
++        // The two short sides meet at the ridge. Keep both windows and
++        // the ridge below an explicit OSM height, never add to it.
++        const double pitch = std::min(rise * (shed ? .25 : .33), width * (shed ? .16 : church ? .38 : .27));
++        if (pitch < .65) return false;
++        const auto kind = church ? Nave : shed ? Barn : station ? Station : Tile;
++        // Clip the footprint at the ridge. For convex rings each side
++        // remains convex so the faces need only a fan. Keep the original
++        // mesh for an indentation, a hole or an ambiguous roof axis.
++        const auto direction = dx >= dy ? axis : P{-axis.y, axis.x};
++        const auto mid = dx >= dy ? (aligned.t + aligned.b) * .5 : -(aligned.l + aligned.r) * .5;
++        const double radius = .5 * width / metres;
++        std::array<P, 16> rim;
++        std::array<double, 16> offset;
++        std::array<std::array<size_t, 16>, 2> faces;
++        size_t n = 0, sizes[2] = {};
++        const auto append = [&](P v, double h) {
++            rim[n] = v;
++            offset[n] = h;
++            if (h <= 0) faces[0][sizes[0]++] = n;
++            if (h >= 0) faces[1][sizes[1]++] = n;
++            ++n;
++        };
++        const auto relative = [&](P v) {
++            const double d = (cross(direction, v) - mid) / radius;
++            return std::abs(d) < .001 ? 0. : d;
++        };
++        for (size_t i = 0; i < count; ++i) {
++            const auto a = corner(i), b = corner(i + 1);
++            if (cross(b - a, corner(i + 2) - b) < 0 || n >= rim.size() - 1) return false;
++            const double l = relative(a), r = relative(b);
++            append(a, l);
++            if (l * r < 0) append(a + (b - a) * (l / (l - r)), 0);
++        }
++        if (sizes[0] < 3 || sizes[1] < 3) return false;
++        begin(n + 1, true);
++        for (size_t i = 0; i <= n; ++i) vertex(rim[i % n], code(kind, delta - pitch * std::abs(offset[i % n])), i == n);
++        for (size_t j = 0; j < 2; ++j) {
++            const auto& f = faces[j];
++            for (size_t i = 2; i < sizes[j]; ++i) triangle(f[0], f[i], f[i - 1]);
++        }
++        if (church && !measured && !part && width >= 4 && width <= 12 && span <= 26 && span >= width * 1.25 &&
++            span <= width * 3 && count >= 6) {
++            // The one full-width wall flanked by two long, straight
++            // sides of a chapel with an apse (web: chapelFront).
++            std::optional<size_t> end;
++            for (size_t i = 0; i < count; ++i) {
++                const auto a = corner(i), b = corner(i + 1), edge = b - a;
++                const auto w = length(edge);
++                if (std::abs(w * metres - width) > .075 * width) continue;
++                const auto side = [&](P v) {
++                    return cross(edge, v) * metres > .55 * w * span && std::abs(dot(edge, v)) * metres < .09 * w * span;
++                };
++                if (!side(corner(i + count - 1) - a) || !side(corner(i + 2) - b)) continue;
++                if (end) return true;
++                end = i;
++            }
++            if (end) {
++                const auto a = corner(*end), b = corner(*end + 1);
++                const auto u = (b - a) * .113, v = P{-u.y, u.x}, centre = (a + b) * .5 + v * 1.28;
++                const double top = delta + width * .47;
++                begin(6, true);
++                for (const auto& off : {u + v, v - u, (u + v) * -1., u - v}) vertex(centre + off, code(Spire, top));
++                vertex(centre + u + v, code(Spire, top), true);
++                vertex(centre, code(Spire, top + width * .61), true);
++                for (size_t i = 0; i < 4; ++i) triangle(i, 5, i + 1);
++            }
++        }
++        return true;
++    }
++
++private:
++    FillExtrusionBucket& bucket;
++    const GeometryTileData* data;
++    const double metres;
++    std::unique_ptr<Sites> sites;
++    std::unique_ptr<Groves> groves;
++    size_t index = 0;
++
++    // Indices in a segment are local 16-bit offsets. Wall instances use
++    // consecutive positions, ending each ring with a discarded duplicate.
++    void begin(size_t n, bool walls) {
++        auto& segments = bucket.triangleSegments;
++        if (segments.empty() || segments.back().vertexLength + n > 65535)
++            segments.emplace_back(bucket.vertices.elements(), bucket.triangles.elements());
++        auto& segment = segments.back();
++        index = segment.vertexLength;
++        segment.vertexLength += n;
++        if (walls && bucket.instanceSegments.empty())
++            bucket.instanceSegments.emplace_back(RenderStaticData::fillExtrusionSegment());
++    }
++    void vertex(P p, uint16_t value, bool skip = false) {
++        bucket.vertices.emplace_back(FillExtrusionBucket::layoutVertex(p, value, skip));
++    }
++    void triangle(size_t a, size_t b, size_t c) {
++        bucket.triangles.emplace_back(
++            static_cast<uint16_t>(index + a), static_cast<uint16_t>(index + b), static_cast<uint16_t>(index + c));
++        bucket.triangleSegments.back().indexLength += 3;
++    }
++    void quad() {
++        triangle(0, 2, 1);
++        triangle(0, 3, 2);
++    }
++
++    void ribbon(const GeometryCoordinates& line, Material kind, double width) {
++        for (size_t i = 1; i < line.size(); ++i) {
++            const auto a = pt(line[i - 1]), b = pt(line[i]), delta = b - a;
++            const double span = length(delta);
++            if (span < 1) continue;
++            const P side = P{-delta.y, delta.x} * (.5 * width / (span * metres));
++            // One bed, with a continuous pair of rails across its width.
++            const uint16_t id = kind << 11;
++            const auto end = static_cast<uint16_t>(2 * std::clamp(std::round(span * metres * 5), 1., 1023.));
++            begin(4, false);
++            vertex(a - side, id, true);
++            vertex(b - side, id | end, true);
++            vertex(b + side, id | end | 1, true);
++            vertex(a + side, id | 1, true);
++            quad();
++        }
++    }
++};
++
++} // namespace mln::owm
+diff --git a/src/mln/renderer/layers/fill_extrusion_layer_tweaker.cpp b/src/mln/renderer/layers/fill_extrusion_layer_tweaker.cpp
+index 014ce74..8507506 100644
+--- a/src/mln/renderer/layers/fill_extrusion_layer_tweaker.cpp
++++ b/src/mln/renderer/layers/fill_extrusion_layer_tweaker.cpp
+@@ -54,7 +54,8 @@ void FillExtrusionLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintP
+         .fade = crossfade.t,
+         .from_scale = crossfade.fromScale,
+         .to_scale = crossfade.toScale,
+-        .pad2 = 0};
++        // Camera centre in clip space. The driver's panel may occupy one side.
++        .pad2 = static_cast<float>((state.getEdgeInsets().left() - state.getEdgeInsets().right()) / std::max(1u, state.getSize().width))};
+     auto& layerUniforms = layerGroup.mutableUniformBuffers();
+     layerUniforms.createOrUpdate(idFillExtrusionPropsUBO, &propsUBO, context);
+
+@@ -128,7 +129,13 @@ void FillExtrusionLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintP
+             .color_t = std::get<0>(binders->get<FillExtrusionColor>()->interpolationFactor(zoom)),
+             .pattern_from_t = std::get<0>(binders->get<FillExtrusionPattern>()->interpolationFactor(zoom)),
+             .pattern_to_t = std::get<0>(binders->get<FillExtrusionPattern>()->interpolationFactor(zoom)),
++#if MLN_USE_FILL_EXTRUSION_INSTANCING
++            .pad1 = FillExtrusionBucket::detailed(getID(), propsUBO.opacity) && !hasPattern
++                        ? FillExtrusionBucket::metresPerUnit(tileID.canonical)
++                        : 0.0f
++#else
+             .pad1 = 0
++#endif
+         };
+
+ #if MLN_UBO_CONSOLIDATION
+diff --git a/src/mln/renderer/layers/fill_layer_tweaker.cpp b/src/mln/renderer/layers/fill_layer_tweaker.cpp
+index cd56e79..cad3a6d 100644
+--- a/src/mln/renderer/layers/fill_layer_tweaker.cpp
++++ b/src/mln/renderer/layers/fill_layer_tweaker.cpp
+@@ -1,6 +1,7 @@
+ #include <mln/renderer/layers/fill_layer_tweaker.hpp>
+
+ #include <mln/gfx/context.hpp>
++#include <mln/util/constants.hpp>
+ #include <mln/gfx/drawable.hpp>
+ #include <mln/gfx/renderable.hpp>
+ #include <mln/gfx/renderer_backend.hpp>
+@@ -66,6 +67,15 @@ void FillLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
+     std::vector<FillTilePropsUnionUBO> tilePropsUBOVector(layerGroup.getDrawableCount());
+ #endif
+
++    float surface = 0;
++    if (zoom >= 15 && parameters.state.getPitch() > util::M2PI / 18) {
++        const auto& layer = getID();
++        if (layer == "earth" || layer == "landuse_residential") surface = 1;
++        else if (layer == "landuse_farm") surface = 2;
++        else if (layer == "landuse_park" || layer == "landuse_pitch") surface = 3;
++        else if (layer == "water") surface = 4;
++    }
++
+     visitLayerGroupDrawables(layerGroup, [&](gfx::Drawable& drawable) {
+         if (!drawable.getTileID() || !checkTweakDrawable(drawable)) {
+             return;
+@@ -122,8 +132,8 @@ void FillLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
+
+                     .color_t = std::get<0>(binders->get<FillColor>()->interpolationFactor(zoom)),
+                     .opacity_t = std::get<0>(binders->get<FillOpacity>()->interpolationFactor(zoom)),
+-                    .pad1 = 0,
+-                    .pad2 = 0
++                    .pad1 = tileID.canonical.z == 15 ? surface : 0.0f,
++                    .pad2 = static_cast<float>((tileID.canonical.x % 8) * 8 + tileID.canonical.y % 8)
+                 };
+
+ #if !MLN_UBO_CONSOLIDATION
+diff --git a/src/mln/renderer/layers/line_layer_tweaker.cpp b/src/mln/renderer/layers/line_layer_tweaker.cpp
+index 3c6162b..cc44323 100644
+--- a/src/mln/renderer/layers/line_layer_tweaker.cpp
++++ b/src/mln/renderer/layers/line_layer_tweaker.cpp
+@@ -1,6 +1,7 @@
+ #include <mln/renderer/layers/line_layer_tweaker.hpp>
+
+ #include <mln/gfx/context.hpp>
++#include <mln/util/constants.hpp>
+ #include <mln/gfx/drawable.hpp>
+ #include <mln/gfx/line_drawable_data.hpp>
+ #include <mln/geometry/line_atlas.hpp>
+@@ -201,6 +202,15 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
+     std::vector<LineTilePropsUnionUBO> tilePropsUBOVector(layerGroup.getDrawableCount());
+ #endif
+
++    float surface = 0;
++    if (zoom >= 15 && parameters.state.getPitch() > util::M2PI / 18) {
++        const auto& layer = getID();
++        if (layer == "roads_minor" || layer == "roads_bridges") surface = 1;
++        else if (layer == "roads_major" || layer == "roads_highway") surface = 2;
++        else if (layer == "roads_minor_casing" || layer == "roads_major_casing" ||
++                 layer == "roads_highway_casing" || layer == "roads_bridges_casing") surface = -1;
++    }
++
+     visitLayerGroupDrawables(layerGroup, [&](gfx::Drawable& drawable) {
+         const auto shader = drawable.getShader();
+         if (!drawable.getTileID() || !shader || !checkTweakDrawable(drawable)) {
+@@ -246,7 +256,7 @@ void LineLayerTweaker::execute(LayerGroupBase& layerGroup, const PaintParameters
+                     .gapwidth_t = std::get<0>(binders->get<LineGapWidth>()->interpolationFactor(zoom)),
+                     .offset_t = std::get<0>(binders->get<LineOffset>()->interpolationFactor(zoom)),
+                     .width_t = std::get<0>(binders->get<LineWidth>()->interpolationFactor(zoom)),
+-                    .pad1 = 0
++                    .pad1 = tileID.canonical.z == 15 ? surface : 0.0f
+                 };
+
+ #if !MLN_UBO_CONSOLIDATION
+diff --git a/src/mln/renderer/layers/render_fill_extrusion_layer.cpp b/src/mln/renderer/layers/render_fill_extrusion_layer.cpp
+index c3d55ae..c74553e 100644
+--- a/src/mln/renderer/layers/render_fill_extrusion_layer.cpp
++++ b/src/mln/renderer/layers/render_fill_extrusion_layer.cpp
+@@ -477,6 +477,8 @@ void RenderFillExtrusionLayer::update(gfx::ShaderRegistry& shaders,
+         finish(*colorBuilder);
+
+ #if MLN_USE_FILL_EXTRUSION_INSTANCING
++        // An entire forest or railway can be triangles without a single wall.
++        if (bucket.instanceSegments.empty()) continue;
+         if (doDepthPass && !instancedDepthBuilder) {
+             if (auto builder = context.createDrawableBuilder(layerPrefix + "depthInstanced")) {
+                 builder->setShader(instancedShader);
+diff --git a/src/mln/renderer/render_orchestrator.cpp b/src/mln/renderer/render_orchestrator.cpp
+index 77abffe..6d3fdcf 100644
+--- a/src/mln/renderer/render_orchestrator.cpp
++++ b/src/mln/renderer/render_orchestrator.cpp
+@@ -432,6 +432,12 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
+                     // paint properties (i.e. expressions retained in the
+                     // evaluated properties).
+                     const bool globalStateRequiresRelayout = [&] {
++                        // This hint is baked into the building mesh directly,
++                        // outside the style expression evaluator.
++                        if (globalStateChanged && layerIsVisible && layerId == "owm-buildings-3d" &&
++                            (!changedGlobalStateKeys || changedGlobalStateKeys->count("owmChurches"))) {
++                            return true;
++                        }
+                         if (!globalStateChanged || !((layer.baseImpl->getLayoutDependencies() |
+                                                       layer.evaluatedProperties->getEvaluatedDependencies()) &
+                                                      expression::Dependency::GlobalState)) {

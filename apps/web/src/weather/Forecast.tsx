@@ -1,4 +1,5 @@
-import type { ForecastHour, ForecastResponse, ForecastSky } from "@openwebmap/shared";
+import type { ForecastResponse, ForecastSky } from "@openwebmap/shared";
+import { weekHour } from "@openwebmap/shared/week";
 import { useEffect, useState } from "react";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatTime, isElsewhere } from "../lib/format.ts";
@@ -8,7 +9,7 @@ import { locale, type MessageKey, t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { hoursAhead, isWet } from "./hours.ts";
+import { HOUR_MS, type HourAhead, hoursAhead, isWet } from "./hours.ts";
 
 export const SKY: Record<ForecastSky, MessageKey> = {
   clear: "skyClear",
@@ -72,10 +73,9 @@ export function ForecastSource({ forecast }: { forecast: ForecastResponse }) {
  * The next 24 hours in a row that scrolls: every one of them, as a shower may last only one. On
  * the clock of the place, and said so where the device's shows another time.
  */
-function ForecastHours({ hours, timeZone }: { hours: ForecastHour[]; timeZone: string }) {
+function ForecastHours({ ahead, timeZone }: { ahead: HourAhead[]; timeZone: string }) {
   const { units, kmPerUnit } = useDistances();
   const windFmt = units === "miles" ? mphFmt : kphFmt;
-  const ahead = hoursAhead(hours);
   // a dry day needs no empty line
   const rainLine = ahead.some(isWet);
   return (
@@ -115,37 +115,73 @@ function ForecastHours({ hours, timeZone }: { hours: ForecastHour[]; timeZone: s
   );
 }
 
+/** /v1/forecast has max-age=900. An hour can end while the browser still has the same reply. */
+const REFRESH_MS = 15 * 60_000;
+
+function useForecast([lon, lat]: LngLat) {
+  const url = `/api/places/v1/forecast?lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}${FORECAST_SOURCES}`;
+  const [reply, setReply] = useState<{ url: string; forecast: ForecastResponse }>();
+  const [at, setAt] = useState(Date.now);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let controller: AbortController | undefined;
+    let next = 0;
+    const update = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      setAt(now);
+      if (now >= next) {
+        next = now + REFRESH_MS;
+        controller?.abort();
+        controller = new AbortController();
+        const signal = withTimeout(controller.signal);
+        fetch(url, { signal })
+          .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
+          .then((forecast) => {
+            if (!signal.aborted && forecast?.hours.length) setReply({ url, forecast });
+          })
+          // A failed refresh leaves the hours that are still ahead.
+          .catch(() => {});
+      }
+      timer = setTimeout(update, Math.min(next - now, HOUR_MS - (now % HOUR_MS)));
+    };
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", update);
+      controller?.abort();
+    };
+  }, [url]);
+  return { forecast: reply?.url === url ? reply.forecast : undefined, at };
+}
+
 /** Weather of the next hours and days: the nearest DWD station's, or MET Norway's. */
 export function Forecast({ lngLat }: { lngLat: LngLat }) {
-  // the hours as they are there, whatever the device's zone
   const timeZone = useZoneAt()(lngLat);
-  const [forecast, setForecast] = useState<ForecastResponse>();
-  const key = `${lngLat[0].toFixed(2)},${lngLat[1].toFixed(2)}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` captures the position
-  useEffect(() => {
-    setForecast(undefined);
-    const controller = new AbortController();
-    fetch(
-      `/api/places/v1/forecast?lat=${lngLat[1].toFixed(4)}&lon=${lngLat[0].toFixed(4)}${FORECAST_SOURCES}`,
-      { signal: withTimeout(controller.signal) },
-    )
-      .then((r) => (r.ok ? (r.json() as Promise<ForecastResponse>) : undefined))
-      .then((d) => d?.hours.length && setForecast(d))
-      .catch(() => {});
-    return () => controller.abort();
-  }, [key]);
-
-  const now = forecast?.hours[0];
-  if (!forecast || !now) return null;
+  const { forecast, at } = useForecast(lngLat);
+  if (!forecast) return null;
+  const ahead = hoursAhead(forecast.hours, at);
+  const now = ahead[0];
+  if (!now) return null;
+  const today = weekHour(at, timeZone).date;
+  const days = forecast.days.filter((d) => d.date >= today);
   return (
     <details className="forecast">
       <summary>
-        <Icon name={`sky-${now.sky}`} size={18} />
-        {t("forecast")}: <strong>{temp(now.tempC)}</strong> {t(SKY[now.sky])}
+        {now.start <= at ? (
+          <>
+            <Icon name={`sky-${now.sky}`} size={18} />
+            {t("forecast")}: <strong>{temp(now.tempC)}</strong> {t(SKY[now.sky])}
+          </>
+        ) : (
+          t("forecast")
+        )}
       </summary>
-      <ForecastHours hours={forecast.hours} timeZone={timeZone} />
+      <ForecastHours ahead={ahead} timeZone={timeZone} />
       <ol className="forecast-days" aria-label={t("forecastDays")}>
-        {forecast.days.map((d) => (
+        {days.map((d) => (
           <li key={d.date}>
             <span className="forecast-day">{dayFmt.format(Date.parse(`${d.date}T12:00:00Z`))}</span>
             <Icon name={`sky-${d.sky}`} size={18} />

@@ -27,4 +27,5 @@ test.each([
     routes: { "/tiles/sky.json": SKY },
   });
   await waitFor(() => expect(app.$(".panel")?.textContent).toMatch(text));
+  expect(app.$(".sun-outside")?.textContent).toMatch(/Heights: Geobasis NRW \(dl-de\/zero-2-0\)$/);
 });

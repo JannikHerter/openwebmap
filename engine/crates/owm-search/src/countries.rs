@@ -26,6 +26,10 @@
 //!   word of the address they stand for ("ag aargau": "Reinach AG"). Only this way round: "Luzern" isn't
 //!   Luxembourg's LU. The word is one of the local name, which every index has.
 //! - `flats`: patterns, as for postcodes, of a flat's own number (Norway's "H0201": 2nd floor, 1st door).
+//! - `municipality`: the `admin_level` of municipalities ("LAU" in the table of
+//!   https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative). Only the build needs it: with it a
+//!   village's municipality counts as its address's town. (Not Denmark's: "Roskilde Kommune" is no name
+//!   people type. Towns that are a district of their own, such as Linz, have a lower level: not known here.)
 //!
 //! Only the rows of the countries in the index apply, so a country's rules can't change another
 //! region's answers.
@@ -54,6 +58,7 @@ struct Country {
     flats: Vec<String>,
     numbered: Vec<String>,
     quarters: Vec<String>,
+    municipality: Option<u8>,
     letters: Vec<String>,
 }
 
@@ -73,6 +78,7 @@ impl Country {
             flats: list("flats"),
             numbered: list("numbered"),
             quarters: list("quarters"),
+            municipality: row["municipality"].as_f64().map(|level| level as u8),
             letters: list("letters"),
         }
     }
@@ -96,35 +102,75 @@ fn table() -> &'static BTreeMap<String, Country> {
 pub struct Words {
     pub words: Vec<String>,
     pub seps: Vec<char>,
+    // Only allocated if a number part differs before German folding ("13-AE" vs "13-A").
+    number_words: Option<Vec<String>>,
 }
 
 impl Words {
     pub fn new(raw: &str) -> Words {
-        let folded = text::fold(raw);
-        let words = text::words_folded(&folded, false);
-        let mut seps = Vec::with_capacity(words.len());
+        let folded = text::fold_letters(raw);
+        let mut out = Words::default();
         let mut at = 0;
-        for w in &words {
+        for w in text::words_folded(&folded, false) {
             let start = folded[at..].find(w.as_str()).map(|i| at + i).unwrap_or(at);
             let gap = &folded[at..start];
-            seps.push([',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' '));
+            let mut sep = [',', '/', '-', '.'].into_iter().find(|c| gap.contains(*c)).unwrap_or(' ');
             // ("ul. Długa": a dot and a space separate words like a space does)
-            if seps.last() != Some(&',') && gap.chars().any(char::is_whitespace) {
-                *seps.last_mut().unwrap() = ' ';
+            if sep != ',' && gap.chars().any(char::is_whitespace) {
+                sep = ' ';
             }
             at = start + w.len();
+            // The same word can be the addition in "5-Koeln" or the town "Köln".
+            if w.contains('e') {
+                let name = text::german_digraphs(&w);
+                let number = name != w
+                    && (w.starts_with(|c: char| c.is_ascii_digit())
+                        || (matches!(sep, '-' | '/') && out.words.last().is_some_and(|s| is_hn_word(s))));
+                out.push(name, sep, number.then_some(w));
+            } else {
+                out.push(w, sep, None);
+            }
         }
-        Words { words, seps }
+        out
+    }
+
+    pub(crate) fn spaced(words: Vec<String>) -> Self {
+        Words { seps: vec![' '; words.len()], words, ..Default::default() }
+    }
+
+    pub(crate) fn number_words(&self) -> &[String] {
+        self.number_words.as_deref().unwrap_or(&self.words)
+    }
+
+    pub(crate) fn push(&mut self, word: String, sep: char, number: Option<String>) {
+        if let Some(number) = number {
+            self.number_words.get_or_insert_with(|| self.words.clone()).push(number);
+        } else if let Some(numbers) = &mut self.number_words {
+            numbers.push(word.clone());
+        }
+        self.words.push(word);
+        self.seps.push(sep);
+    }
+
+    fn join_last(&mut self, w: &str) {
+        self.words.last_mut().unwrap().push_str(w);
+        if let Some(numbers) = &mut self.number_words {
+            numbers.last_mut().unwrap().push_str(w);
+        }
+    }
+
+    /// Keep a word's spelling with it when a rewrite drops or inserts other words.
+    pub(crate) fn push_from(&mut self, q: &Words, i: usize) {
+        let number = q.number_words.as_ref().map(|words| words[i].clone());
+        self.push(q.words[i].clone(), q.seps[i], number);
     }
 
     pub fn truncate(&mut self, n: usize) {
         self.words.truncate(n);
         self.seps.truncate(n);
-    }
-
-    fn push(&mut self, word: String, sep: char) {
-        self.words.push(word);
-        self.seps.push(sep);
+        if let Some(numbers) = &mut self.number_words {
+            numbers.truncate(n);
+        }
     }
 }
 
@@ -446,8 +492,8 @@ impl Rules {
             let plain = self.without_extras(q, whole);
             add(plain.clone(), whole, Vec::new(), None);
             let mut short = Words::default();
-            for (w, s) in plain.words.iter().zip(&plain.seps).filter(|(w, _)| !self.omit.contains(*w)) {
-                short.push(w.clone(), *s);
+            for i in (0..plain.words.len()).filter(|&i| !self.omit.contains(&plain.words[i])) {
+                short.push_from(&plain, i);
             }
             let short = Some(short).filter(|s| has_name(&s.words));
             if let Some(short) = &short {
@@ -456,9 +502,10 @@ impl Rules {
             let mut glued = Words::default();
             for (i, (w, s)) in plain.words.iter().zip(&plain.seps).enumerate() {
                 let before = i > 0 && plain.words[i - 1].chars().all(char::is_alphabetic);
-                match glued.words.last_mut() {
-                    Some(last) if before && *s == ' ' && self.glued.contains(w) => last.push_str(w),
-                    _ => glued.push(w.clone(), *s),
+                if before && *s == ' ' && self.glued.contains(w) {
+                    glued.join_last(w);
+                } else {
+                    glued.push_from(&plain, i);
                 }
             }
             add(glued, whole, Vec::new(), None);
@@ -487,7 +534,7 @@ impl Rules {
         }
         let mut rest = Words::default();
         for i in (0..q.words.len()).filter(|i| !(at..=end).contains(i)) {
-            rest.push(q.words[i].clone(), q.seps[i]);
+            rest.push_from(q, i);
         }
         (at < end && !rest.words.is_empty()).then(|| (rest, q.words[at..end].to_vec()))
     }
@@ -513,7 +560,7 @@ impl Rules {
         };
         let mut rest = Words::default();
         for i in (0..q.words.len()).filter(|i| !town.contains(i)) {
-            rest.push(q.words[i].clone(), q.seps[i]);
+            rest.push_from(q, i);
         }
         let street = (0..q.words.len()).filter(|i| !town.contains(i) && !(at..at + n).contains(i));
         let street: Vec<String> = street.map(|i| q.words[i].clone()).collect();
@@ -526,17 +573,17 @@ impl Rules {
     fn without_extras(&self, q: &Words, whole: bool) -> Words {
         // abbreviations split at a dot, dash or slash in one: "P.za", "b-dul", "s/n"
         let mut w = Words::default();
-        for (x, s) in q.words.iter().zip(&q.seps) {
+        for (i, (x, s)) in q.words.iter().zip(&q.seps).enumerate() {
             if matches!(s, '.' | '-' | '/')
                 && let Some(last) = w.words.last()
             {
                 let one = format!("{last}{x}");
                 if one == "sn" || NUMBER_WORDS.contains(&one.as_str()) || self.same.contains_key(&one) {
-                    *w.words.last_mut().unwrap() = one;
+                    w.join_last(x);
                     continue;
                 }
             }
-            w.push(x.clone(), *s);
+            w.push_from(q, i);
         }
         let digit = |x: &str| x.starts_with(|c: char| c.is_ascii_digit());
         let pcs = self.postcodes(&w);
@@ -588,9 +635,9 @@ impl Rules {
             i += 1;
         }
         let mut out = Words::default();
-        for (i, (x, s)) in w.words.into_iter().zip(w.seps).enumerate() {
-            if keep[i] {
-                out.push(x, s);
+        for (i, keep) in keep.into_iter().enumerate() {
+            if keep {
+                out.push_from(&w, i);
             }
         }
         out
@@ -663,6 +710,11 @@ pub fn two_numbers(cc: &str) -> bool {
     table().get(cc).is_some_and(|c| c.two_numbers)
 }
 
+/// The `admin_level` of the country's municipalities, if the table has it.
+pub fn municipality(cc: &str) -> Option<u8> {
+    table().get(cc).and_then(|c| c.municipality)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -696,6 +748,7 @@ mod tests {
                 let good = match name.as_str() {
                     "address" => v.is_string(),
                     "two_numbers" => v.is_boolean(),
+                    "municipality" => v.as_u64().is_some_and(|level| (2..=11).contains(&level)),
                     n => LISTS.contains(&n) && v.as_array().is_some_and(|l| l.iter().all(Value::is_string)),
                 };
                 assert!(good, "{cc}: {name}");

@@ -37,7 +37,10 @@ internal fun isCjk(c: Int): Boolean = c in 0x1100..0x11FF || c in 0x3040..0x30FF
     c in 0x30000..0x323AF
 
 /** Lower case, without diacritics of Latin/Greek/Cyrillic letters, ß → ss, German digraphs folded. */
-fun fold(s: String): String {
+fun fold(s: String): String = germanDigraphs(foldLetters(s))
+
+/** Before interpreting "ae", "oe" and "ue" as German spelling variants. */
+internal fun foldLetters(s: String): StringBuilder {
     val out = StringBuilder(s.length)
     var strip = false
     var i = 0
@@ -86,14 +89,14 @@ fun fold(s: String): String {
             }
         }
     }
-    return germanDigraphs(out)
+    return out
 }
 
 /** Rust's `char::to_lowercase` (the full mapping: "İ" → "i̇"). */
 private fun lowercase(c: Int): String = String(Character.toChars(c)).lowercase(java.util.Locale.ROOT)
 
 /** Lucene's GermanNormalizationFilter: "ae", "oe", "ue" lose the "e" unless after a diphthong. */
-private fun germanDigraphs(s: StringBuilder): String {
+internal fun germanDigraphs(s: StringBuilder): String {
     // This pass only drops letters. Move the rest down in the existing buffer.
     var end = 0
     // 0: none, 1: after a vowel that takes an umlaut, 2: after another vowel

@@ -7,13 +7,49 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.importer.parsePlaces
 import org.openwebmap.app.core.text.mergePlaces
+import org.openwebmap.app.core.text.placeLink
+import org.openwebmap.app.core.text.placeLinkIn
+import org.openwebmap.app.core.text.toGeoJSON
 
 /** Ports the list operations of apps/web/src/place/saved.test.ts; the recent places are new. */
 class SavedTest {
     private val dom = Place(id = "w1", name = "Kölner Dom", lngLat = LngLat(6.958, 50.941))
     private val office = Place(id = "n2", name = "Office", lngLat = LngLat(6.9, 50.9))
     private fun numbered(i: Int) = Place(id = "n$i", name = "P$i", lngLat = LngLat(6.0, 50.0))
+
+    @Test
+    fun `a place saved from search stays saved through its link and after restoring a backup`() {
+        val found = dom.copy(id = "W1", osmType = "way", osmId = 1)
+        val link = placeLinkIn(placeLink("https://maps.example.org", found))!!.place
+        val mine = listOf(SavedPlace(found, note = "South tower", list = "Trip"))
+        val restored = mergePlaces(emptyList(), parsePlaces(toGeoJSON(mine))).saved
+        assertSame(mine, withSaved(mine, link))
+        assertSame(restored, withSaved(restored, found))
+        assertEquals(mine.single().copy(label = PlaceLabel.HOME), withLabel(mine, link, PlaceLabel.HOME)!!.single())
+        assertEquals(restored.single().copy(ownLabel = "Tower"), withOwnLabel(restored, found, "Tower")!!.single())
+        val again = withSaved(emptyList(), link)!!
+        assertEquals(listOf(mine.single().copy(place = link)), withUndone(again, mine, emptyList()))
+    }
+
+    @Test
+    fun `a matching OSM object keeps its stored id and old duplicates stay separately editable`() {
+        val link = SavedPlace(dom.copy(osmType = "way", osmId = 1), note = "Meet here")
+        val search = SavedPlace(link.place.copy(id = "W1"), note = "Other note")
+        val saved = listOf(link)
+        val pin = SavedPlace(dom.copy(id = "pin:6.958,50.941"), list = "Trip")
+        assertEquals(listOf(link.copy(list = "Trip")), withResolved(saved + pin, pin.place.id, search.place))
+        assertSame(saved, withResolved(saved, link.place.id, search.place))
+        assertEquals(listOf(link, search.copy(ownLabel = "Tower")), withOwnLabel(saved + search, search.place, "Tower"))
+        assertEquals(saved + search, withUndone(saved, saved + search, saved))
+        // Same coordinates, even the same number on another kind of OSM object.
+        val node = dom.copy(id = "N1", osmType = "node", osmId = 1)
+        assertEquals(listOf(SavedPlace(node), link), withSaved(saved, node))
+        assertEquals(listOf(SavedPlace(pin.place), link), withSaved(saved, pin.place))
+        val kiosk = pin.place.copy(id = "poi:Kiosk", name = "Kiosk")
+        assertEquals(listOf(SavedPlace(kiosk), pin), withSaved(listOf(pin), kiosk))
+    }
 
     @Test
     fun `two names of one place`() {

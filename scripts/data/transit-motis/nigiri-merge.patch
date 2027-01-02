@@ -466,10 +466,10 @@ index af53b4f..cad91a8 100644
 +}
 diff --git a/test/rt/merged_copy_update_test.cc b/test/rt/merged_copy_update_test.cc
 new file mode 100644
-index 0000000..01ca443
+index 0000000..c0b6038
 --- /dev/null
 +++ b/test/rt/merged_copy_update_test.cc
-@@ -0,0 +1,277 @@
+@@ -0,0 +1,319 @@
 +#include "gtest/gtest.h"
 +
 +#include <array>
@@ -533,13 +533,15 @@ index 0000000..01ca443
 +R,AG,1,,0
 +
 +# stops.txt
-+stop_id,stop_name,stop_lat,stop_lon
-+S1_{0},Stop 1,{1:.6f},7.0
-+S2_{0},Stop 2,{2:.6f},7.0
-+S3_{0},Stop 3,{3:.6f},7.0
-+S4_{0},Stop 4,{4:.6f},7.0
-+FAR_{0},Elsewhere,48.5,7.0
-+EXTRA_{0},Close to Stop 3,{5:.6f},7.0
++stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
++P1_{0},Station 1,{1:.6f},7.0,1,
++S1_{0},Stop 1,{1:.6f},7.0,0,P1_{0}
++ALT_{0},Other platform,{1:.6f},7.0,0,P1_{0}
++S2_{0},Stop 2,{2:.6f},7.0,0,
++S3_{0},Stop 3,{3:.6f},7.0,0,{6}
++S4_{0},Stop 4,{4:.6f},7.0,0,
++FAR_{0},Elsewhere,48.5,7.0,0,
++EXTRA_{0},Close to Stop 3,{5:.6f},7.0,0,
 +
 +# trips.txt
 +route_id,service_id,trip_id
@@ -552,7 +554,8 @@ index 0000000..01ca443
 +T_{0},09:04:00,09:04:00,S3_{0},3
 +T_{0},09:06:00,09:06:00,S4_{0},4
 +)__",
-+      tag, lat(at[0]), lat(at[1]), lat(at[2]), lat(at[3]), lat(at[2] - 45)));
++      tag, lat(at[0]), lat(at[1]), lat(at[2]), lat(at[3]), lat(at[2] - 45),
++      at[2] == at[0] ? fmt::format("P1_{}", tag) : ""));
 +}
 +
 +transit_realtime::FeedMessage message(
@@ -709,6 +712,45 @@ index 0000000..01ca443
 +                      {"S4_b", std::nullopt, kArr, 4}},
 +                     kTurning))
 +        << keep;
++  }
++}
++
++// A skipped platform and the replacement at the same time are one call.
++// SNCF can give different delays for the two, even at the first stop.
++TEST(rt, merged_copy_update_platform_change) {
++  using namespace transit_realtime;
++  auto const replay = [](char const* keep, std::string const& next,
++                         int const minutes, auto const& at) {
++    auto msg = message("b", {{"S1_b", std::nullopt, kDep, 1},
++                             {next, std::nullopt, kDep, 3},
++                             {"S4_b", std::nullopt, kArr, 5}});
++    auto* const stops = msg.mutable_entity(0)->mutable_trip_update();
++    auto* const first = stops->mutable_stop_time_update(0);
++    first->set_schedule_relationship(
++        TripUpdate_StopTimeUpdate_ScheduleRelationship_SKIPPED);
++    auto const time = [](int const m) {
++      return static_cast<std::int64_t>(
++          test::to_unix(kDay + 7h + std::chrono::minutes{m}));
++    };
++    first->mutable_departure()->set_time(time(3));
++    stops->mutable_stop_time_update(1)->mutable_departure()->set_time(
++        time(minutes));
++    return update_all(keep, {{'b', msg}}, at);
++  };
++
++  for (auto const* keep : {"a", "b"}) {
++    for (auto const* next : {"P1_b", "ALT_b"}) {
++      EXPECT_EQ((result{{3, 3, 3, 3, 3, 5}, stops_of(keep), "...."}),
++                replay(keep, next, 3, kTram));
++    }
++    // The following stop is nearby, but it isn't the same station.
++    EXPECT_EQ("x...", replay(keep, "S2_b", 3, kTram).calls_);
++    // The tram returns to the first station at another platform.
++    auto const loop = std::array{places{0, 900, 0, -800},
++                                 places{25, 900, 25, -800}};
++    auto const twice = replay(keep, "S3_b", 7, loop);
++    EXPECT_EQ("x...", twice.calls_);
++    EXPECT_EQ(3, twice.delays_[4]);
 +  }
 +}
 +

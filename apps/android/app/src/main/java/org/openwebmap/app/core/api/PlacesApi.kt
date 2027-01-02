@@ -254,7 +254,11 @@ data class WeatherWarning(
 }
 
 @Serializable
-private data class WarningsResponse(val warnings: List<WeatherWarning> = emptyList())
+data class WarningsResponse(
+    val warnings: List<WeatherWarning>,
+    /** One per point. Older servers omit it, so an empty answer cannot confirm coverage. */
+    val coverage: List<String> = emptyList(),
+)
 
 @Serializable
 data class AirComponent(val code: String = "", val value: Double = 0.0, val unit: String = "")
@@ -270,10 +274,13 @@ data class AirQuality(
     val source: String = "",
     val license: String = "",
     val provisional: Boolean = false,
-)
+) {
+    /** First millisecond past the service's four-hour limit (places/air/hourly.ts). */
+    val expiresAt: Long get() = parseTime(measuredAt)?.plus(4 * 3_600_000L + 1) ?: 0L
+}
 
 @Serializable
-private data class AirQualityResponse(val air: AirQuality? = null)
+data class AirQualityResponse(val air: AirQuality? = null)
 
 /** A measuring station's latest reading, for the air quality layer (packages/shared AirStation). */
 @Serializable
@@ -282,7 +289,9 @@ data class AirStation(
     val name: String = "",
     val lon: Double,
     val lat: Double,
-    val index: Int,
+    val index: Int? = null,
+    val monitorId: Long? = null,
+    val contributor: String? = null,
     val measuredAt: String = "",
     val components: List<AirComponent> = emptyList(),
     val source: String = "",
@@ -291,7 +300,10 @@ data class AirStation(
 )
 
 @Serializable
-private data class AirStationsResponse(val stations: List<AirStation> = emptyList())
+private data class AirStationsResponse(
+    val stations: List<AirStation> = emptyList(),
+    val sensors: List<AirStation> = emptyList(),
+)
 
 /** A frame of the rain radar: `id` ("202611241500") names its image; `forecast`: a nowcast, not measured. */
 @Serializable
@@ -489,15 +501,17 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     /**
      * Official weather warnings at these points (a place, or samples along a route): Germany's,
      * the Netherlands', Austria's and Luxembourg's, elsewhere MeteoAlarm's. Only of the publishers
-     * this app can credit ([WARNING_SOURCES]). None when the service has no answer.
+     * this app can credit ([WARNING_SOURCES]). Null on failure, distinct from an older
+     * server reporting an empty list without coverage.
      */
-    suspend fun warnings(points: List<LngLat>): List<WeatherWarning> {
-        if (points.isEmpty()) return emptyList()
+    suspend fun warnings(points: List<LngLat>): WarningsResponse? {
+        if (points.isEmpty()) return WarningsResponse(emptyList())
         val q = points.joinToString(";") { "${coord(it.lon, WEATHER_DIGITS)},${coord(it.lat, WEATHER_DIGITS)}" }
-        return get<WarningsResponse>(
+        val answer = get<WarningsResponse>(
             "/api/places/v1/warnings",
             listOf("points" to q, "sources" to WARNING_SOURCES.joinToString(",")),
-        )?.warnings.orEmpty()
+        ) ?: return null
+        return if (answer.coverage.size == points.size) answer else answer.copy(coverage = emptyList())
     }
 
     /** All warnings with simplified areas, and where none can be shown; null when the service has no answer. */
@@ -516,13 +530,15 @@ class PlacesApi(private val http: Http, private val language: () -> String) {
     suspend fun warningAreas(ids: List<String>): WarningAreas? =
         get<WarningAreas>("/api/places/v1/warnings/areas", ids.take(50).map { "id" to it })
 
-    /** The air quality at the nearest measuring station; null without one. */
-    suspend fun air(at: LngLat): AirQuality? =
-        get<AirQualityResponse>("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1", "national" to "1"))?.air
+    /** An empty answer means no station nearby. Only a failed request returns null. */
+    suspend fun air(at: LngLat): AirQualityResponse? =
+        get("/api/places/v1/air", listOf("lat" to coord(at.lat, AIR_DIGITS), "lon" to coord(at.lon, AIR_DIGITS), "eea" to "1", "national" to "1"))
 
     /** The stations with a recent reading; null when the service has no answer. */
     suspend fun airStations(): List<AirStation>? =
-        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1"))?.stations
+        get<AirStationsResponse>("/api/places/v1/air/stations", listOf("eea" to "1", "national" to "1", "sensors" to "1"))?.let { body ->
+            body.stations + body.sensors.filter { it.index == null && (it.monitorId ?: 0) > 0 }
+        }
 
     /** The rain radar's frames; null when the service has no answer (DWD's list can take seconds). */
     suspend fun radarFrames(): RadarFrames? =

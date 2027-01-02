@@ -109,6 +109,7 @@ export function formatDuration(seconds: number): string {
 }
 
 const TIME = { hour: HOUR, minute: "2-digit" } as const;
+const WEEKDAY = { weekday: "short" } as const;
 const DAY_TIME = { weekday: "short", day: "numeric", month: "short", ...TIME } as const;
 const DATE = { dateStyle: "short" } as const;
 const LONG_DATE = { weekday: "long", day: "numeric", month: "long" } as const;
@@ -132,6 +133,10 @@ function dateFormat(options: Intl.DateTimeFormatOptions, timeZone?: string): Int
 /** The time on the device's clock, or on the clock of a zone (`zoneAt`). */
 export function formatTime(date: Date | number, timeZone?: string): string {
   return dateFormat(TIME, timeZone).format(date);
+}
+
+export function formatWeekday(date: Date | number): string {
+  return dateFormat(WEEKDAY).format(date);
 }
 
 /** "Monday, November 12" / "Montag, 12. November", on the device's calendar or a zone's. */
@@ -161,21 +166,6 @@ export function formatTimeAt(at: Date | number, timeZone: string): string {
 export function formatDateTimeAt(iso: string | number, timeZone?: string): string {
   const time = formatDateTime(iso, undefined, timeZone);
   return timeZone && isElsewhere(new Date(iso), timeZone) ? t("localTime", { time }) : time;
-}
-
-/**
- * From a departure to an arrival, each on the clock of its place: "09:00–18:40 local time".
- * `dated`: with the day of the departure.
- */
-export function formatSpan(
-  [start, from]: [at: number, timeZone: string],
-  [end, to]: [at: number, timeZone: string],
-  dash = " – ",
-  dated = false,
-): string {
-  const departure = dated ? formatDateTime(start, undefined, from) : formatTime(start, from);
-  const time = `${departure}${dash}${formatTime(end, to)}`;
-  return isElsewhere(start, from) || isElsewhere(end, to) ? t("localTime", { time }) : time;
 }
 
 /** Whether two moments, each on the clock of its place, fall on the same date. */

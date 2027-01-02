@@ -79,7 +79,7 @@ esac`,
   data("data/download-terrain.sh", "echo terrain >tiles/terrain.pmtiles");
   data(
     "data/import-geocoder.sh",
-    `echo "search checks $HEALTH_QUERY $HEALTH_REVERSE" >>"${tmp}/calls"; mkdir geocoder/index`,
+    `echo "search checks $HEALTH_QUERY $HEALTH_REVERSE" >>"${tmp}/calls"; mkdir -p geocoder/index`,
   );
   data(
     "data/build-routing.sh",
@@ -95,7 +95,7 @@ esac`,
   write(
     join(bin, "docker"),
     `${note("docker")}case "$*" in
-  info*) echo "\${DOCKER_ROOT:-/}" ;;
+  info*) echo "\${DOCKER_ROOT:-$HOME}" ;;
   "ps -a"*) cat "${tmp}/stacks" 2>/dev/null ;;
   "image inspect"*) [[ -e "${tmp}/images" && "$*" != *--format* ]] ;;
   "manifest inspect"*) [[ -e "${tmp}/registry" ]] || { cat "${tmp}/registry-error" 2>/dev/null || echo "manifest unknown"; exit 1; } >&2 ;;
@@ -248,6 +248,27 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
     expect(calls()).toContain("data/build-routing.sh");
   });
 
+  it("gets what an island needs that has come to the country since", () => {
+    alone();
+    expect(quickstart(FORCE).code).toBe(0);
+    const regions = join(root, "scripts/data/regions.sh");
+    const before = readFileSync(regions, "utf8");
+    const after = before.replace(
+      /^(lu +\S+ +\S+)( +\S+ +\S+)$/m,
+      "$1,africa/island$2;-20,20,-19,21",
+    );
+    expect(after).not.toBe(before);
+    writeFileSync(regions, after);
+    commit();
+    write(join(tmp, "calls"), "");
+    const { code, text } = quickstart(FORCE);
+    expect(code, text).toBe(0);
+    for (const again of ["download.sh osm", "download.sh tiles", "download-terrain.sh"])
+      expect(calls()).toContain(again);
+    write(join(tmp, "calls"), "");
+    expect(quickstart(FORCE).text.match(/done already/g)).toHaveLength(9);
+  });
+
   it("--dry-run shows the sizes and changes nothing", () => {
     alone();
     const { code, text } = quickstart(["lu", "--dry-run", "--force"], {
@@ -288,8 +309,15 @@ describe.skipIf(process.platform !== "linux" || process.arch !== "x64")("quickst
       refuses("data/ holds the map of other countries (de,nl)");
     });
 
+    it("another region's roads", () => {
+      alone();
+      write(join(root, "data/valhalla/region.inputs"), "belgium-latest.osm.pbf");
+      refuses("data/ holds the roads of other countries (belgium-latest.osm.pbf)");
+    });
+
     it("another checkout's stack", () => {
-      write(join(tmp, "stacks"), "/elsewhere/infra\n");
+      // Include our own containers too, so the script doesn't probe the host's real ports.
+      write(join(tmp, "stacks"), `${root}/infra\n/elsewhere/infra\n`);
       refuses("another checkout's stack is on this machine (/elsewhere/infra)");
     });
   });

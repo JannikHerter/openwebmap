@@ -28,7 +28,7 @@ fun leavingFrom(chosen: Long?, now: Long): Long {
     return chosen ?: ((now + step - 1) / step * step)
 }
 
-enum class NoTransitArea { NO_STOPS, NO_DEPARTURES, OUTSIDE_TIMETABLE }
+enum class NoTransitArea { NO_MODES, NO_STOPS, NO_DEPARTURES, OUTSIDE_TIMETABLE }
 
 /** The largest step first, each with a point on its edge for its label. */
 data class TransitArea(
@@ -76,10 +76,10 @@ internal data class TransitAreaDto(
     )
 }
 
-internal fun transitAreaQuery(at: LngLat, minutes: Int, time: Long, regionalOnly: Boolean): List<Pair<String, String>> = buildList {
+internal fun transitAreaQuery(at: LngLat, minutes: Int, time: Long, modes: String?): List<Pair<String, String>> = buildList {
     add("lat" to "%.6f".format(Locale.ROOT, at.lat))
     add("lon" to "%.6f".format(Locale.ROOT, at.lon))
     add("time" to time.toString())
     add("contours" to reachSteps(minutes).joinToString(","))
-    if (regionalOnly) add("transitModes" to REGIONAL_MODES.joinToString(","))
+    if (modes != null) add("transitModes" to modes)
 }

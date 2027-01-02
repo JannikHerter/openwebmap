@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { findWaysOn, type IfMissed, stationOffsets, suggest, waysAhead } from "../src/changes.ts";
+import replay from "../../android/app/src/test/resources/fixtures/transit/updates.json" with {
+  type: "json",
+};
+import plan from "../../web/src/transit/fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
+import {
+  changesOf,
+  findWaysOn,
+  type IfMissed,
+  lateChance,
+  stationOffsets,
+  suggest,
+  waysAhead,
+} from "../src/changes.ts";
 import type { Departure, MotisItinerary, MotisLeg } from "../src/motis.ts";
 
 const T0 = Date.parse("2026-12-28T08:00:00Z");
@@ -9,8 +21,9 @@ type Ride = [line: string, from: string, dep: number, to: string, arr: number, m
 
 const leg = (mode: string, from: string, dep: number, to: string, arr: number): MotisLeg => ({
   mode,
-  from: { name: from, stopId: from, lat: 50, lon: 7 },
-  to: { name: to, stopId: to, lat: 51, lon: 13 },
+  // in Vienna: no delays measured there, so a new table changes nothing here
+  from: { name: from, stopId: from, lat: 48.2, lon: 16.4 },
+  to: { name: to, stopId: to, lat: 48.2, lon: 16.4 },
   duration: (arr - dep) * 60,
   startTime: at(dep),
   endTime: at(arr),
@@ -284,10 +297,145 @@ describe("the suggested connection", () => {
     expect((await run([gone, change])).recommended).toEqual(["S 1", "ICE 7"]);
   });
 
+  it("keeps the warnings but recommends neither steps nor an unchecked walk", async () => {
+    const walk = leg("WALK", "START", 0, "A", 2);
+    const early = trip(["S 5", "A", 2, "B", 12]);
+    const change = trip(["S 1", "A", 2, "X", 5], ["S 2", "X", 10, "B", 13]);
+    for (const it of [early, change]) {
+      it.legs.unshift({ ...walk });
+      it.startTime = walk.startTime;
+      it.duration += walk.duration;
+    }
+    early.legs[0] = { ...walk, steps: true };
+    const later = trip(["RE 1", "A", 39, "B", 51]);
+    expect((await run([early, later])).recommended).toEqual(["RE 1"]);
+
+    later.legs.push({ ...leg("WALK", "B", 51, "END", 55), stepsUnchecked: true });
+    later.endTime = at(55);
+    later.duration += 240;
+    const { out, recommended } = await run([early, later]);
+    expect(recommended).toBeUndefined();
+    expect(out[0]?.legs[0]?.steps).toBe(true);
+    expect(out[1]?.legs.at(-1)?.stepsUnchecked).toBe(true);
+
+    // Keep the transfer if its walk is better, but skip it for the same stairs.
+    expect((await run([early, change])).recommended).toEqual(["S 1", "S 2"]);
+    change.legs[0] = { ...walk, stepsUnchecked: true };
+    expect((await run([early, change])).out).toHaveLength(2);
+    change.legs[0] = { ...walk, steps: true };
+    expect((await run([early, change])).out).toHaveLength(1);
+  });
+
   it("comes without the trips that change more often for next to nothing", async () => {
     const pointless = trip(["S 1", "A", 44, "X", 60, "SUBURBAN"], ["ICE 7", "X", 90, "B", 370]);
     const faster = trip(["S 1", "A", 44, "X", 60, "SUBURBAN"], ["ICE 7", "X", 90, "B", 340]);
     expect((await run([pointless, direct])).out).toHaveLength(1);
     expect((await run([faster, direct])).out).toHaveLength(2);
   });
+});
+
+describe("how often a change fails", () => {
+  const fails = (mode: string, slack: number, country?: string, onto = "REGIONAL_RAIL") =>
+    Math.round(lateChance(mode, slack, { country, onto }) * 1000) / 10;
+
+  it("is what was measured where the change is, and the guess elsewhere", () => {
+    expect(fails("REGIONAL_FAST_RAIL", 5, "ch")).toBeCloseTo(3.6, 0);
+    expect(fails("REGIONAL_FAST_RAIL", 5, "de")).toBeCloseTo(18.3, 0);
+    expect(fails("REGIONAL_FAST_RAIL", 5, "at")).toBe(12.9);
+    expect(fails("REGIONAL_FAST_RAIL", 5)).toBe(12.9);
+    // only trains were measured in Germany; onto a bus counts as onto a regional train
+    expect(fails("BUS", 5, "de")).toBe(8.6);
+    expect(fails("HIGHSPEED_RAIL", 5, "de", "BUS")).toBe(fails("HIGHSPEED_RAIL", 5, "de"));
+  });
+
+  /** Whether a change is worth a warning from an RE that comes from one place, by others (minute, place), to a third one. */
+  const warned = async (
+    from: [number, number],
+    to: [number, number],
+    by: Array<[number, [number, number]]> = [],
+  ) => {
+    const place = ([lat, lon]: [number, number]) => ({ lat, lon, tz: "Europe/Berlin" });
+    const it0 = trip(["RE 1", "A", 0, "X", 90, "REGIONAL_RAIL"], ["RE 5", "X", 98, "B", 150]);
+    for (const l of it0.legs) {
+      Object.assign(l.from, place(l.tripId === "RE 1" ? from : to));
+      Object.assign(l.to, place(to));
+    }
+    const stops = by.map(([min, p]) => ({
+      name: "S",
+      arrival: at(min),
+      departure: at(min),
+      ...place(p),
+    }));
+    Object.assign(it0.legs[0] as MotisLeg, { intermediateStops: stops });
+    const { out } = await run([it0], { 99: [trip(["RE 5 later", "X", 218, "B", 270])] });
+    return missed(out[0], "RE 5")?.risky;
+  };
+  const frankfurt: [number, number] = [50.107, 8.663];
+  const zurich: [number, number] = [47.378, 8.54];
+  const basel: [number, number] = [47.547, 7.589];
+
+  it("goes by where the stop is, not its time zone, and tells a regional express by its name", async () => {
+    expect(await warned(frankfurt, frankfurt)).toBe(true);
+    expect(await warned(zurich, zurich)).toBe(false);
+  });
+
+  it("goes by where the train was an hour before", async () => {
+    expect(await warned(frankfurt, basel)).toBe(true);
+    expect(await warned(zurich, basel)).toBe(false);
+    // in Switzerland for longer than that, or not yet
+    // (before it leaves its last stop on the way)
+    const near: [number, [number, number]] = [86, zurich];
+    expect(await warned(frankfurt, zurich, [[25, basel], near])).toBe(false);
+    expect(await warned(frankfurt, zurich, [[27, basel], near])).toBe(true);
+    // where nothing was measured the place of the change counts
+    expect(await warned([48.2, 16.4], frankfurt)).toBe(true);
+  });
+
+  it("never rises with more minutes to spare", () => {
+    for (const country of ["ch", "de", "at"])
+      for (const mode of ["HIGHSPEED_RAIL", "REGIONAL_RAIL", "BUS"]) {
+        const curve = Array.from({ length: 180 }, (_, i) =>
+          lateChance(mode, i / 2 - 5, { country }),
+        );
+        expect(
+          curve.every((p, i) => p >= 0 && p <= 1 && (i === 0 || p <= (curve[i - 1] ?? 0))),
+        ).toBe(true);
+      }
+  });
+});
+
+it("the Köln change loses its two spare minutes, then the feeder is cancelled and restored", async () => {
+  const [trip, later, direct] = plan.itineraries as unknown as MotisItinerary[];
+  if (!trip || !later || !direct) throw new Error("Missing Köln plan");
+  const feeder = trip.legs.find((l) => l.tripId === replay.feeder);
+  const next = later.legs.find((l) => l.tripId === replay.fallback);
+  if (!feeder || !next) throw new Error("Missing recorded train");
+  const way = { ...later, startTime: next.startTime, legs: later.legs.slice(1) };
+  const observations = [];
+  for (const update of [{ late: 0, cancelled: false }, ...replay.updates]) {
+    const endTime = new Date(Date.parse(feeder.endTime) + update.late * 60_000).toISOString();
+    const legs = trip.legs.map((l) =>
+      l === feeder ? { ...l, endTime, cancelled: update.cancelled } : l,
+    );
+    const current = { ...trip, legs };
+    const out = await suggest([current, direct], {
+      query: new URLSearchParams(),
+      arriveBy: false,
+      firstPage: true,
+      signal: new AbortController().signal,
+      search: async (_, departures) => {
+        expect(departures.map((d) => d.time)).toEqual(["2026-11-20T17:59:00.000Z"]);
+        return [[way]];
+      },
+    });
+    const withChange = out.find((t) => t.legs.some((l) => l.tripId === replay.feeder));
+    expect(lines(missed(withChange, replay.connection)?.itinerary)).toEqual([replay.fallback]);
+    observations.push(changesOf(current)[0]?.slackMin);
+    if (!update.late || update.cancelled) {
+      expect(lines(out.find((t) => t.recommended))).toEqual(
+        lines(update.cancelled ? direct : trip),
+      );
+    }
+  }
+  expect(observations).toEqual([2, -4, -4, 2]);
 });

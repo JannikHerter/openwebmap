@@ -48,7 +48,8 @@
 #      offline-<the live search index's generation> of offline-search.yml; empty: cut here, slow and at
 #      the live search's cost),
 #      TERRAIN_DAYS (90), REGION_BBOX, WIKI_USER_AGENT and OFFLINE_WIKI (build-offline.sh; =cached: the
-#      offline regions of many new countries in hours, not days), WORKFLOW_REF (main),
+#      offline regions of many new countries in hours, not days), OFFLINE_LIMIT_SPEEDS=1 (from 25 January 2027 on:
+#      the step offline refuses the first graphs with speeds from the limits without it), WORKFLOW_REF (main),
 #      swap-staged.sh's (HEALTH_QUERY, HEALTH_FROM, HEALTH_TO, COMPOSE, …)
 set -euo pipefail
 
@@ -188,7 +189,6 @@ stage() {
   mv -T "$RUN/$1/$2" "$DATA/$3"
   rm -rf "${RUN:?}/$1"
 }
-swap() { env "$@"; }
 
 start() {
   local image inputs=() new
@@ -247,7 +247,7 @@ search() {
     fi
     # (a leftover of remote-build.sh: which index the serve host built itself)
     rm -f "$DATA/jobs/search.staged"
-    swap SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
+    env SEARCH_DATA=geocoder/index SEARCH_SERVICE=geocoder REQUIRE_SEARCH=1 STAGED_SEARCH_ON=build \
       GEOCODER_ALLOW_SHRINK="${ALLOW_SHRINK:-0}" bash "$SCRIPTS/swap-staged.sh" "$ROOT" search
   else
     rm -rf "$DATA/geocoder/index.old" # (cut while swap-staged.sh deleted it)
@@ -310,7 +310,7 @@ layers() {
     (cd "$up" && { stat -c '%n %i %s' -- *.*; [[ ! -d junctions ]] || find junctions -name '*.json' -printf '%p %i %s\n'; } | sort >.done.tmp &&
       mv .done.tmp .done)
   fi
-  swap STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
+  env STAGED_UPLOAD_REQUEST="$generation" bash "$SCRIPTS/swap-staged.sh" "$ROOT" tiles
   # inputs of a search index built here (import-geocoder.sh)
   for f in geocoder/venues.geojsonl facilities/places.jsonl worship/names/names.jsonl overture/search/places.jsonl overture/stats.csv; do
     [[ -s $RUN/layers/$f ]] || continue
@@ -323,7 +323,7 @@ layers() {
 # tiles_stage <"terrain" | "basemap">: data/tiles/.next, swap-staged.sh's staged-tiles
 STAGE="$DATA/tiles/.next"
 # what the stage was made for (COARSE_AROUND: with or without the tiles around a country at the edge)
-stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}"; }
+stage_request() { echo "$generation-$1${COARSE_AROUND+-around-${COARSE_AROUND:-none}}${REGION_ISLANDS:+-islands-$REGION_ISLANDS}"; }
 # Is every file of the stage still there, or in service from it? (Not after going back with a copy
 # of the previous map: then they have to come again.)
 tiles_staged() { [[ $(cat "$STAGE/.request" 2>/dev/null) == "$(stage_request "$1")" ]] && stage_whole "$STAGE"; }
@@ -370,7 +370,7 @@ terrain() {
     return 0
   fi
   tiles_stage terrain # (checks the disk itself, once the size is known)
-  swap STAGED_TILES_REQUEST="$(stage_request terrain)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  env STAGED_TILES_REQUEST="$(stage_request terrain)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
 }
 
 # the graph's large files, in the order of a release (by name)
@@ -412,7 +412,7 @@ graph() {
     drop "$DATA/valhalla-next.deleted"
     fail "the packed graph can't be mounted or isn't the release's: deleted. $(plain_next)"
   fi
-  swap STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
+  env STAGED_ROUTING_INPUTS="$(field routing_inputs)" KEEP_PREVIOUS_GRAPH=1 bash "$SCRIPTS/swap-staged.sh" "$ROOT" routing
   rm -f "$WENT_BACK"
 }
 
@@ -472,7 +472,7 @@ basemap() {
     fail "the routing graph of $generation isn't live: the step graph comes first"
   fi
   tiles_stage basemap
-  swap STAGED_TILES_REQUEST="$(stage_request basemap)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
+  env STAGED_TILES_REQUEST="$(stage_request basemap)" bash "$SCRIPTS/swap-staged.sh" "$ROOT" staged-tiles
   drop_previous_graph # (still there if the basemap was staged before)
 }
 
@@ -485,19 +485,25 @@ offline() {
   [[ ! -e $DATA/geocoder/index.swapping ]] ||
     fail "the search index's swap was cut before its health check: run the step search again first"
   # (after a way back that failed, the generation under way can have fewer countries than what is live:
-  # their regions would go missing without a word)
-  python3 -I - "$DATA/tiles/region.json" "$COUNTRIES" <<'PY' || fail "the live map isn't of $generation: name the one it is from (GENERATION=data-… $0 wait offline), or finish the way back first"
+  # their regions would go missing without a word. A newer one can have islands the live map lacks)
+  python3 -I - "$DATA/tiles/region.json" "$COUNTRIES" "$REGION_ISLANDS" <<'PY' || fail "the live map isn't of $generation: name the one it is from (GENERATION=data-… $0 wait offline), or finish the way back first"
 import json, os, sys
 path, wanted = sys.argv[1], set(sys.argv[2].split())
-live = set(json.load(open(path))["countries"]) if os.path.exists(path) else wanted
+islands = {tuple(map(float, box.split(","))) for box in sys.argv[3].split(";") if box}
+if not os.path.exists(path):
+    sys.exit()
+region = json.load(open(path))
+live = set(region["countries"])
 if live != wanted:
     sys.exit(f"the live map has other countries than this generation: {' '.join(sorted(live ^ wanted))}")
+if {tuple(map(float, box)) for box in region.get("islands", [])} != islands:
+    sys.exit("the live map has other islands than this generation")
 PY
   note_live_search
   if ours geocoder/index geocoder/index; then from="$(cut -d' ' -f2 "$(note geocoder/index)")"; fi
   OFFLINE_SEARCH="${OFFLINE_SEARCH-https://github.com/$repo/releases/download/offline-$from}" \
     WIKI_USER_AGENT="${WIKI_USER_AGENT:-OpenWebMap offline-region-builder (https://${site:-openwebmap})}" \
-    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
+    OFFLINE_WIKI="${OFFLINE_WIKI:-1}" OFFLINE_LIMIT_SPEEDS="${OFFLINE_LIMIT_SPEEDS:-0}" DISK_MARGIN_GB="${DISK_MARGIN_GB:-10}" \
     "${low[@]}" bash "$SCRIPTS/build-offline.sh"
 }
 
@@ -545,6 +551,9 @@ for step in "${steps[@]}"; do
       export REGION_COUNTRIES="$COUNTRIES"
       REGION_BBOX="$(field bbox)"
       export REGION_BBOX
+      # (none in a generation from before the islands came)
+      REGION_ISLANDS="$(field islands)"
+      export REGION_ISLANDS
       # A map that needs a newer web app than the one that runs: said before any part goes live
       if [[ $step != offline && $step != graph-back ]]; then
         (source "$SCRIPTS/regions.sh" && coarser_tiles_shown "${WEB_URL:-http://127.0.0.1:8080}") ||

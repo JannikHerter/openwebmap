@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
-import { download, toGPXRoute } from "../lib/exchange.ts";
+import { download } from "../lib/exchange.ts";
+import { toGPXRoute } from "../lib/exportGpx.ts";
 import { bboxOf } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
 import { shareableUrl } from "../lib/url.ts";
@@ -100,10 +101,12 @@ function setPrintPicture(picture: Awaited<ReturnType<typeof snapshotRoute>>) {
 
 export function RouteActions({
   route,
+  following,
   alternative,
   waypoints,
 }: {
   route: Route;
+  following: boolean;
   alternative: boolean;
   waypoints: Place[];
 }) {
@@ -111,7 +114,12 @@ export function RouteActions({
   const [{ globe }] = useMapLayers();
   const hasMyLocation = waypoints.some((w) => w.isMyLocation);
   const hintId = useId();
-  const linkHint = alternative ? hintId : undefined;
+  const hint = following
+    ? t(hasMyLocation ? "shareTrackLocationHint" : "shareTrackHint")
+    : alternative
+      ? t(hasMyLocation ? "shareAlternativeLocationHint" : "shareAlternativeHint")
+      : undefined;
+  const linkHint = hint ? hintId : undefined;
   const [qr, setQr] = useState(false);
   const [embed, setEmbed] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -124,8 +132,8 @@ export function RouteActions({
       try {
         await navigator.share({ title, url });
         return;
-      } catch {
-        // cancelled — fall back to copying
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
       }
     }
     try {
@@ -170,12 +178,10 @@ export function RouteActions({
   return (
     <>
       <div className="route-actions">
-        {alternative ? (
+        {hint ? (
           <p className="fact info" id={hintId}>
             <Icon name="info" size={16} />
-            <span>
-              {t(hasMyLocation ? "shareAlternativeLocationHint" : "shareAlternativeHint")}
-            </span>
+            <span>{hint}</span>
           </p>
         ) : null}
         <PinRoute />
@@ -208,7 +214,13 @@ export function RouteActions({
           <LiveShare titled />
         </div>
       ) : null}
-      {qr ? <QrDialog url={shareableUrl()} onClose={() => setQr(false)} /> : null}
+      {qr ? (
+        <QrDialog
+          url={shareableUrl()}
+          note={following ? hint : undefined}
+          onClose={() => setQr(false)}
+        />
+      ) : null}
       {embed ? (
         <EmbedDialog
           appUrl={shareableUrl()}

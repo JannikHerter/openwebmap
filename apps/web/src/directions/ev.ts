@@ -1,8 +1,11 @@
 import type { ChargeLocation } from "@openwebmap/shared";
 import { fetchChargingAlong } from "../charging/charging.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
+import type { Place } from "../search/photon.ts";
+import type { TransitTime } from "../state.tsx";
 import { firstAt, RANGE_KWH_PER_KM, type Span, type Use, valueAt } from "./evUse.ts";
-import type { EvPlug, RouteOptions } from "./valhalla.ts";
+import type { EvPlug, Route, RouteOptions } from "./valhalla.ts";
+import { isFixed, tripTimes, type Visit, waitedS } from "./visits.ts";
 
 /** A charger to stop at, and where it lies along the route. */
 export interface ChargingStop {
@@ -123,20 +126,63 @@ export const needsCharging = ({ high }: Use, battery: Battery): boolean =>
 export interface Charge {
   /** Shares of a full battery on arrival, after a drive that used much and one that used little. */
   arrive: Span;
-  /** The share to charge to. */
+  /** The share reached, limited by a stay the driver set. */
   leave: number;
-  /** In steps of five. Missing when the charger's power isn't known. */
+  /** Time spent charging. Missing when the charger's power isn't known. */
   minutes?: Span;
+  /** How much longer to stay to reach the target even on the higher use. */
+  extraMin?: number;
+  /** A short stay leaves different amounts in the battery on the two drives. */
+  leaveHigh?: number;
+}
+
+export function chargeInput({ place, alongM }: { place: Place; alongM: number }) {
+  return { alongM, powerKw: place.charger?.powerKw, stayMin: place.visit?.stayMin };
+}
+
+interface TripStop {
+  visit?: Visit;
+  minutes?: Span;
+  suggested?: boolean;
+}
+
+/**
+ * Minutes at all stops in route order. Charging may fit in the wait here or shorten a
+ * wait further on, so run the itinerary with each end of the charging estimate.
+ */
+export function stoppedMinutes(
+  stops: TripStop[],
+  legTimesS: Route["legTimesS"],
+  when: TransitTime,
+  departure: number | undefined,
+): Span | undefined {
+  // A stay set by the driver already includes charging.
+  const stay = (stop: TripStop, end: 0 | 1) => stop.visit?.stayMin ?? stop.minutes?.[end] ?? 0;
+  if (!stops.some((s) => isFixed(s.visit))) {
+    const sum = (end: 0 | 1) => stops.reduce((minutes, s) => minutes + stay(s, end), 0);
+    return [sum(0), sum(1)];
+  }
+  const legs = legTimesS?.filter((s) => s !== undefined);
+  if (departure === undefined || !legs || legs.length !== legTimesS?.length) return;
+  // A suggestion has no leg of its own yet. Keep the whole drive to the next waypoint
+  // on that waypoint's leg. Only the time of charging in between matters.
+  for (const [i, stop] of stops.entries()) if (stop.suggested) legs.splice(i, 0, 0);
+  if (legs.length !== stops.length + 1) return;
+  const total = (end: 0 | 1) => {
+    const visits = stops.map((s) => ({ ...s.visit, stayMin: stay(s, end) }));
+    return Math.round(waitedS(tripTimes(legs, [null, ...visits, null], when, departure)) / 60);
+  };
+  return [total(0), total(1)];
 }
 
 /**
  * The battery at each stop and at the destination, charging what the next leg needs and the
  * reserve: the last stop before the destination is often a short top-up. At the power that both
  * the charger and the car manage (much less near the top) and 85 % efficiency.
- * Every stop charges enough for a drive that uses much, so that the reserve is kept then too.
+ * Aim for the higher use, but never count on more charge than fits in a stay the driver set.
  */
 export function chargePlan(
-  stops: { alongM: number; powerKw?: number }[],
+  stops: { alongM: number; powerKw?: number; stayMin?: number }[],
   { cum, low, high }: Use,
   battery: Battery,
 ): { stops: Charge[]; arrive: Span } {
@@ -152,25 +198,45 @@ export function chargePlan(
     at = m;
     return [left[0] / fullM, left[1] / fullM];
   };
-  const charged = stops.map(({ alongM, powerKw }, i): Charge => {
+  const charged = stops.map(({ alongM, powerKw, stayMin }, i): Charge => {
     const arrive = driveTo(alongM);
     const next = used(high, alongM, stops[i + 1]?.alongM ?? total);
     const [least, most] = left;
     const to = Math.max(least, Math.min(fullM, next + reserveM));
-    left = [to, Math.max(most, to)];
-    const leave = to / fullM;
-    if (to === least) return { arrive, leave, minutes: [0, 0] };
-    // The energy needed is known even at a manual stop without a charging rate.
-    if (!powerKw) return { arrive, leave };
-    const hours = (m: number, kw: number) =>
-      ((m / fullM) * kwh) / (Math.min(powerKw, chargeKw, kw) * 0.85);
-    const minutes = (from: number) => {
-      if (from >= to) return 0;
-      const slowM = Math.max(0, to - Math.max(from, fullM * FAST_SHARE));
-      const time = (hours(to - from - slowM, chargeKw) + hours(slowM, SLOW_KW)) * 60;
-      return Math.max(5, Math.round(time / 5) * 5);
+    if (to === least) return { arrive, leave: least / fullM, minutes: [0, 0] };
+    if (!powerKw) {
+      // Without a time limit the driver can charge to the target. With one, no gain is certain.
+      if (stayMin === undefined) left = [to, Math.max(most, to)];
+      return { arrive, leave: left[0] / fullM };
+    }
+    // Metres of range gained per minute, before and after the battery reaches 80%.
+    const rate = (kw: number) => (Math.min(powerKw, chargeKw, kw) * 0.85 * fullM) / (60 * kwh);
+    const fast = rate(chargeKw);
+    const slow = rate(SLOW_KW);
+    const chargeFrom = (from: number) => {
+      if (from >= to) return { left: from, minutes: 0, extraMin: 0 };
+      const fastM = Math.max(0, Math.min(to, fullM * FAST_SHARE) - from);
+      const slowM = Math.max(0, to - from - fastM);
+      const time = fastM / fast + slowM / slow;
+      if (stayMin === undefined) {
+        return { left: to, minutes: Math.max(5, Math.round(time / 5) * 5), extraMin: 0 };
+      }
+      // Compare before rounding to five minutes: even a six-minute charge looks like five.
+      const neededMin = Math.ceil(time);
+      if (neededMin <= stayMin) return { left: to, minutes: neededMin, extraMin: 0 };
+      const gained = Math.min(fastM, stayMin * fast) + Math.max(0, stayMin - fastM / fast) * slow;
+      return { left: from + gained, minutes: stayMin, extraMin: neededMin - stayMin };
     };
-    return { arrive, leave, minutes: [minutes(most), minutes(least)] };
+    const lowCharge = chargeFrom(least);
+    const highCharge = chargeFrom(most);
+    left = [lowCharge.left, highCharge.left];
+    return {
+      arrive,
+      leave: lowCharge.left / fullM,
+      minutes: [highCharge.minutes, lowCharge.minutes],
+      extraMin: lowCharge.extraMin || undefined,
+      leaveHigh: lowCharge.extraMin ? highCharge.left / fullM : undefined,
+    };
   });
   return { stops: charged, arrive: driveTo(total) };
 }

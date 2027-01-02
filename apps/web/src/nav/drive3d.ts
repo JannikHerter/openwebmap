@@ -25,8 +25,10 @@ export function driveCamera(
   const close = Math.max(0, Math.min(1, Math.max((280 - toTurn) / 210, (115 - sinceTurn) / 100)));
   return {
     bearing,
-    pitch: 63 + 5 * close,
-    zoom: 17.5 + 1.5 * close - fast * (1.55 - 0.5 * close),
+    // At a steeper pitch a small change in heading loads whole city
+    // blocks near the horizon, hidden behind the directions on a phone.
+    pitch: 60.5 + close,
+    zoom: 17.35 + 1.35 * close - fast * (1.55 - 0.5 * close),
   };
 }
 

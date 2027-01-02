@@ -64,6 +64,7 @@ function build(...parts: string[]) {
       HOME: root,
       OWM_DATA: join(root, "data"),
       LAYERS_READY: "1",
+      REGION_BBOX: "4.9,51.9,5.1,52.1", // Four cells per network, including 10-104.
       FAILS: fails,
     },
     encoding: "utf8",
@@ -81,6 +82,9 @@ it("writes the junction cells with the full files", () => {
   });
   // a region without any junctions, routes or indoor maps
   expect(joined()).toBe("pois.mbtiles");
+  expect(readFileSync(join(root, "docker.log"), "utf8")).toMatch(
+    /osmium tags-filter .* nwr\/leisure=playground .*pois\.osm\.pbf/,
+  );
 });
 
 it("goes on without cells, the previous build's included, when they can't be written", () => {

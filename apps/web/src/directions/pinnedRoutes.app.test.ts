@@ -6,6 +6,27 @@ import { bodyOf, driveRoutes } from "../test/drive.ts";
 const PIN = "Pin route";
 const unpin = () => screen.findByRole("button", { name: "Unpin route" });
 
+test("a bar in the start of an old pin leaves the station as its destination", async () => {
+  const start = "Zahnarztpraxis Spektrum | Berlin Mitte";
+  const end = "Berlin Hauptbahnhof";
+  const pin = new URLSearchParams({
+    dir: "13.394147,52.509537;13.369661,52.524945",
+    names: `${start}|${end}`,
+    mode: "auto",
+  }).toString();
+  await openApp("/", { stored: { "pinned-routes": [pin] }, routes: driveRoutes });
+  const row = `${end} Car · ${start}`;
+  await click(button(row));
+  expect(box("Start").value).toBe(start);
+  expect(box("Destination").value).toBe(end);
+  await click(await unpin());
+  expect(localStorage.getItem("owm:pinned-routes")).toBe("[]");
+  await click(button(PIN));
+  await click(button("Back"));
+  await click(button(row));
+  await unpin();
+});
+
 test("a pinned drive keeps its fixed start and can be removed from home", async () => {
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
   await openApp(

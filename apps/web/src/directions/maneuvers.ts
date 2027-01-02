@@ -59,7 +59,3 @@ export function maneuverIcon({
       return "arrow-straight";
   }
 }
-
-export function isArrival(type: number): boolean {
-  return type === 4 || type === 5 || type === 6;
-}

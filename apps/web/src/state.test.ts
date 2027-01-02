@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_ROUTE_OPTIONS, type RouteOptions } from "./directions/valhalla.ts";
 import { parseNavigationUri } from "./lib/incoming.ts";
-import { pageKey, snapshotOf } from "./lib/url.ts";
+import { pageKey, snapshotOf, stateFromUrl } from "./lib/url.ts";
 import type { Place } from "./search/photon.ts";
 import {
   type AppState,
   activeTrack,
   initialState,
-  isLoop,
   reducer,
   rememberTrack,
   restoredTrack,
@@ -17,6 +16,7 @@ import {
 } from "./state.tsx";
 import connections from "./transit/fixtures/plan-koeln-duesseldorf.json";
 import { type MotisPlanResponse, parsePlan } from "./transit/motis.ts";
+import { isLoop } from "./trip/roundTrip.ts";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -89,14 +89,43 @@ describe("reducer", () => {
     expect(reducer(trip, { type: "home" }).options.vehicle).toBe("car");
   });
 
-  it("an answer to an earlier form's note isn't a later form's, and isn't kept in history", () => {
+  it("Back to a shared drive keeps newer defaults, even if a Tour or pin follows", () => {
+    const own = { ...DEFAULT_ROUTE_OPTIONS, ownVehicle: "leaf", evRangeKm: 240 };
+    const link = stateFromUrl("?dir=6,51;7,51&at=2027-01-13T08:00:00Z", own);
+    const diesel = reducer(link, {
+      type: "setOptions",
+      options: { carFuel: "diesel", evRangeKm: 0 },
+    });
+    const next = reducer(diesel, { type: "openDirections", to: place(8) });
+    expect(next.options).toEqual(own);
+    expect(next.transitTime.time).toBeUndefined();
+    const edited = reducer(next, { type: "setOptions", options: { bikeType: "road" } });
+    const back = reducer(edited, { type: "restore", snapshot: snapshotOf(diesel) });
+    expect(back.options).toMatchObject({ ownVehicle: "", evRangeKm: 0, carFuel: "diesel" });
+    const home = reducer(back, { type: "home" });
+    expect(home.options).toEqual(edited.options);
+    // Both start a trip whose edits stay on that trip, even though a pin uses the URL reader.
+    const pin = reducer(home, { type: "openPinnedRoute", snapshot: snapshotOf(link) });
+    const tour = reducer(back, {
+      type: "planTour",
+      waypoints: [place(1), place(2)],
+      outing: { approach: "car" },
+      leave: 5,
+    });
+    expect(tour.options).toEqual({ ...edited.options, walkType: "hike" });
+    for (const trip of [pin, tour]) {
+      const changed = reducer(trip, { type: "setOptions", options: { avoidFerries: true } });
+      expect(reducer(changed, { type: "home" }).options).toEqual(edited.options);
+    }
+  });
+
+  it("a late answer belongs to its own form, even after another one opens", () => {
     const at: [number, number] = [6.95, 50.94];
     const first = reducer(initialState, { type: "openAddPlace", lngLat: at });
-    const form = first.addPlace?.form ?? 0;
-    const sending = reducer(first, { type: "addPlaceSending", form, sending: true });
+    const form = first.addPlace?.form ?? -1;
+    const sending = reducer(first, { type: "addPlaceSending", form });
     expect(sending.addPlace?.sending).toBe(true);
-    // back there later: a form waiting for an answer that went to the page of then
-    expect(snapshotOf(sending).addPlace?.sending).toBeUndefined();
+    const snapshot = structuredClone(snapshotOf(sending));
     // closed while sending, another one opened: a new form
     const second = reducer(reducer(sending, { type: "closeAddPlace" }), {
       type: "openAddPlace",
@@ -104,11 +133,12 @@ describe("reducer", () => {
     });
     expect(second.addPlace?.form).not.toBe(form);
     const sent = { url: "https://www.openstreetmap.org/note/7", name: "A" };
-    expect(reducer(second, { type: "addPlaceSent", form, sent })).toBe(second);
-    expect(reducer(second, { type: "addPlaceSending", form, sending: false })).toBe(second);
+    const answered = reducer(second, { type: "addPlaceSent", form, sent });
+    expect(answered.addPlace).toBe(second.addPlace);
+    expect(reducer(answered, { type: "restore", snapshot }).addPlace?.sent).toEqual(sent);
     // the pin stays while its note is on its way
-    const own = second.addPlace?.form ?? 0;
-    const busy = reducer(second, { type: "addPlaceSending", form: own, sending: true });
+    const own = second.addPlace?.form ?? -1;
+    const busy = reducer(second, { type: "addPlaceSending", form: own });
     expect(reducer(busy, { type: "moveAddPlace", lngLat: at }).addPlace?.lngLat).toEqual([
       6.96, 50.95,
     ]);
@@ -173,6 +203,11 @@ describe("reducer", () => {
     const saved = reducer(left, { type: "setOptions", options: { speeds } });
     const reopened = reducer(saved, { type: "restore", snapshot: snapshotOf(tour) });
     expect(reopened.beforeTour?.options.speeds).toEqual(speeds);
+    // (so is what the lists show)
+    const sure = reducer(left, { type: "setOptions", options: { chances: true } });
+    expect(reducer(sure, { type: "restore", snapshot: snapshotOf(driving) }).options.chances).toBe(
+      true,
+    );
     const changed = reducer(reopened, {
       type: "setOptions",
       options: { speeds: { pedestrian: 4 } },
@@ -527,6 +562,11 @@ describe("reducer", () => {
     // an own vehicle belongs to the device: added, edited or deleted, it isn't the trip's of then
     const leaf = { ownVehicle: "leaf", evRangeKm: 240, evBatteryKwh: 39 };
     const own = reducer(electric, { type: "setOptions", options: leaf });
+    const reload = stateFromUrl("?dir=6,51;7,51&ev=240", own.options);
+    const edited = reducer(own, { type: "setOptions", options: { ...leaf, evRangeKm: 220 } });
+    expect(
+      reducer(edited, { type: "restore", snapshot: snapshotOf(reload) }).options.evRangeKm,
+    ).toBe(220);
     expect(reducer(own, { type: "restore", snapshot: snapshotOf(driving) }).options).toMatchObject(
       leaf,
     );
@@ -615,6 +655,20 @@ describe("reducer", () => {
     expect(s.view).toBe("navigating");
   });
 
+  it("a route taken as it came is asked for again once another tab has dropped it", () => {
+    const trip = { ...initialState, view: "directions" as const, mode: "auto" as const };
+    const taken = reducer(trip, {
+      type: "takeRoute",
+      waypoints: [place(6), place(7)],
+      route: {} as never,
+    });
+    expect(taken.takenRoute).toBe(routeRequestKey(taken));
+    const bike = reducer(taken, { type: "setMode", mode: "bicycle" });
+    const back = reducer(bike, { type: "setMode", mode: "auto" });
+    expect(back.routes).toEqual([]);
+    expect(back.takenRoute).not.toBe(routeRequestKey(back));
+  });
+
   it("'Try again' asks for the same trip once more", () => {
     const once = reducer(initialState, { type: "retryRoutes" });
     const twice = reducer(once, { type: "retryRoutes" });
@@ -666,7 +720,12 @@ describe("GPX tracks", () => {
   });
 
   it("is followed while the trip runs between its ends", () => {
-    expect(activeTrack(withTrack)).toBe(track);
+    expect(activeTrack(withTrack)?.points).toBe(track);
+  });
+  it("keeps numbered junctions as junctions when reversing the trip", () => {
+    const trip = { ...withTrack, track: { points: track, junctions: true as const } };
+    const swapped = reducer(trip, { type: "swapWaypoints" });
+    expect(activeTrack(swapped)).toEqual({ points: track.toReversed(), junctions: true });
   });
   it("stops counting once the trip changes", () => {
     const changed = reducer(withTrack, { type: "setWaypoint", index: 1, place: place(8) });
@@ -840,6 +899,39 @@ describe("preferred transit modes", () => {
     );
   const order = (state: AppState) => transitOrder(state).map(([index]) => index);
 
+  it.each(["depart at", "leave now"])(
+    "respects the original minute after paging earlier (%s)",
+    (when) => {
+      const at = Date.parse("2026-11-20T10:00:45Z");
+      const early = { ...bus, id: "early", start: Date.parse("2026-11-20T09:55Z") };
+      const onTime = { ...bus, id: "on time", start: Date.parse("2026-11-20T10:05Z") };
+      const train = { ...direct, start: onTime.start + 60_000 };
+      const loaded = reducer(
+        {
+          ...initialState,
+          mode: "transit",
+          transitTime: when === "leave now" ? { arriveBy: false } : { arriveBy: false, time: at },
+        },
+        {
+          type: "itinerariesLoaded",
+          requestedAt: when === "leave now" ? onTime.start + 45_000 : early.start,
+          itineraries: [train, onTime],
+          cursors: { earlier: "before" },
+        },
+      );
+      const paged = reducer(loaded, {
+        type: "itinerariesLoaded",
+        page: "earlier",
+        itineraries: [early],
+      });
+      const chosen = prefer(paged);
+      expect(chosen.itineraries[chosen.selectedRoute]?.id).toBe(onTime.id);
+      expect(order(chosen)).toEqual([1, 0, 2]);
+      const manual = reducer(chosen, { type: "selectRoute", index: 0 });
+      expect(manual.itineraries[manual.selectedRoute]).toBe(early);
+    },
+  );
+
   it("puts mixed trips with any selected mode first, not cancelled or late ones", () => {
     const depart = prefer({});
     expect(order(depart)).toEqual([2, 3, 0, 1]);
@@ -863,10 +955,16 @@ describe("preferred transit modes", () => {
   it("selects a trip with a shared vehicle only when no other uses the modes", () => {
     const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
     const byBike = { ...metro, legs: [...metro.legs, rental] };
-    const chosen = (...trips: AppState["itineraries"]) =>
-      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
-    expect(chosen(direct, byBike)).toBe(1);
-    expect(chosen(direct, byBike, bus)).toBe(2);
+    const chosen = (...trips: AppState["itineraries"]) => {
+      const state = prefer({
+        sharing: { status: "ready", firstCount: trips.length, rentalsFirst: false },
+        selectedRoute: trips.length,
+        itineraries: [...trips, byBike],
+      });
+      return state.itineraries[state.selectedRoute];
+    };
+    expect(chosen(direct)).toBe(byBike);
+    expect(chosen(direct, bus)).toBe(bus);
   });
 });
 
@@ -923,5 +1021,142 @@ describe("routeRequestKey", () => {
     expect(routeRequestKey(wheelchair)).not.toBe(key);
     const tolls = { ...trip, options: { ...trip.options, avoidTolls: !trip.options.avoidTolls } };
     expect(routeRequestKey(tolls)).toBe(key);
+  });
+});
+
+describe("how sure the arrivals are", () => {
+  const chancesId = "of this search";
+  const { itineraries } = parsePlan({ ...connections, chancesId } as MotisPlanResponse);
+  const answer = (asked: string, inTime: number[]) => ({
+    type: "chancesLoaded" as const,
+    asked,
+    trips: new Map(
+      inTime.map((chance, i) => [
+        itineraries[i]?.id ?? "",
+        { chances: { likely: 0, inTime: chance, guessed: false } },
+      ]),
+    ),
+  });
+  const search = reducer(initialState, { type: "itinerariesLoaded", itineraries });
+  const suggested = (state: AppState) => state.itineraries.map((it) => it.recommended === true);
+
+  it("an answer for another search with the same trains is left out", () => {
+    const now = reducer(search, answer("of an older search", [0.97]));
+    expect(now.itineraries).toEqual(search.itineraries);
+    expect(suggested(reducer(search, answer(chancesId, [0.97])))).toEqual([true, false, false]);
+  });
+
+  it("none is suggested where walking is as quick, and never a cancelled one", () => {
+    const [first, ...others] = itineraries;
+    if (!first) throw new Error("not in the Köln fixture");
+    const walk = {
+      ...first,
+      id: "walk",
+      durationS: 60,
+      legs: first.legs.filter((l) => l.kind === "walk"),
+    };
+    const { chances: _none, ...onFoot } = walk;
+    const listed = (all: typeof itineraries) =>
+      reducer(search, { type: "itinerariesLoaded", itineraries: all });
+    const answered = (all: typeof itineraries) =>
+      suggested(reducer(listed(all), answer(chancesId, [0.99, 0.96, 0.5])));
+    expect(answered([onFoot, ...itineraries])).toEqual([false, false, false, false]);
+    expect(answered([first, ...others.map((it) => ({ ...it, cancelled: true }))])).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("somebody who picked the one that was suggested stays with it", () => {
+    expect(search.selectedRoute).toBe(0);
+    const chances = answer(chancesId, [0.5, 0.97, 0.4]);
+    expect(reducer(search, chances).selectedRoute).toBe(1);
+    const chosen = reducer(search, { type: "selectRoute", index: 0 });
+    expect(reducer(chosen, chances).selectedRoute).toBe(0);
+    // (a new search is a new choice)
+    const again = reducer(chosen, { type: "itinerariesLoaded", itineraries });
+    expect(reducer(again, chances).selectedRoute).toBe(1);
+  });
+
+  const bikes = itineraries.map((it) => ({
+    ...it,
+    id: `${it.id} by bike`,
+    chances: { asked: "with bikes" },
+    legs: it.legs.map((l) => (l.kind === "walk" ? { ...l, kind: "rental" as const } : l)),
+  }));
+
+  it("a list with shared vehicles gets its own answer and leaves the first one's suggestion", () => {
+    const answered = answer("with bikes", []);
+    const later = { likely: 0, inTime: 0.99, guessed: false };
+    for (const { id } of bikes) answered.trips.set(id, { chances: later });
+    const first = reducer(initialState, {
+      type: "itinerariesLoaded",
+      itineraries,
+      sharing: "loading",
+    });
+    const both = reducer(first, { type: "sharingLoaded", plan: { itineraries: bikes } });
+    // whichever answer is there first
+    const theirsLast = reducer(reducer(both, answer(chancesId, [0.5, 0.97, 0.4])), answered);
+    const theirsFirst = reducer(both, answered);
+    expect(theirsFirst.selectedRoute).toBe(0);
+    for (const state of [theirsLast, reducer(theirsFirst, answer(chancesId, [0.5, 0.97, 0.4]))]) {
+      expect(suggested(state)).toEqual([false, true, false, false, false, false]);
+      expect(state.selectedRoute).toBe(1);
+      expect(state.itineraries.slice(3).map((it) => it.chances)).toEqual([later, later, later]);
+    }
+  });
+
+  it("the selection stays in the first list where only a shared one has a preferred mode", () => {
+    const boats = bikes.map((it) => ({
+      ...it,
+      legs: it.legs.map((l) => (l.kind === "transit" ? { ...l, vehicle: "ferry" as const } : l)),
+    }));
+    const preferring = { ...initialState, preferredModes: ["ferry" as const] };
+    const first = reducer(preferring, {
+      type: "itinerariesLoaded",
+      itineraries,
+      sharing: "loading",
+    });
+    const both = reducer(first, { type: "sharingLoaded", plan: { itineraries: boats } });
+    const chances = answer(chancesId, [0.5, 0.97, 0.4]);
+    expect(reducer(both, chances).selectedRoute).toBe(1);
+    // (one the preference moved it to is left alone too)
+    const asked = reducer(both, { type: "setPreferredModes", modes: ["ferry"] });
+    expect(asked.selectedRoute).toBeGreaterThanOrEqual(itineraries.length);
+    expect(reducer(asked, chances).selectedRoute).toBe(asked.selectedRoute);
+  });
+
+  it("an answer leaves the trips it says nothing new about as they are, with what is live", () => {
+    const first = reducer(search, answer(chancesId, [0.97, 0.99, 0.4]));
+    expect(reducer(first, answer("of an older search", [0.5]))).toBe(first);
+    const both = reducer(
+      {
+        ...first,
+        sharing: { status: "loading", firstCount: first.itineraries.length, rentalsFirst: false },
+      },
+      { type: "sharingLoaded", plan: { itineraries: bikes } },
+    );
+    const now = reducer(both, answer("with bikes", []));
+    for (const [i, it] of first.itineraries.entries()) expect(now.itineraries[i]).toBe(it);
+    // another page: only the one suggested before and the one suggested now change
+    const next = itineraries.map((it) => ({
+      ...it,
+      id: `${it.id} next`,
+      start: it.start + 1,
+      chances: { asked: "next page" },
+    }));
+    const paged = { ...first, itineraries: [...first.itineraries, ...next] };
+    const sure = { chances: { likely: 0, inTime: 0.99, guessed: false } };
+    const later = { ...answer("next page", []), trips: new Map([[next[1]?.id ?? "", sure]]) };
+    const after = reducer(paged, later).itineraries;
+    const same = first.itineraries.map((it, i) => after[i] === it);
+    expect(same).toEqual(first.itineraries.map((it) => !it.recommended));
+  });
+
+  it("another page keeps what is known", () => {
+    const known = reducer(search, answer(chancesId, [0.97]));
+    const paged = reducer(known, { type: "itinerariesLoaded", page: "later", itineraries });
+    expect(paged.itineraries[0]?.chances).toEqual(known.itineraries[0]?.chances);
   });
 });

@@ -197,6 +197,45 @@
           [7.625, 51.46]
         ]
       }
+    },
+    {
+      "identifier": "2026-000005--example.2026-11-20_07-00-00-000.de3",
+      "icon": "250",
+      "isBlocked": "false",
+      "future": false,
+      "extent": "51.2,7.4,51.201,7.399",
+      "point": "51.2,7.4",
+      "startLcPosition": "31",
+      "impact": {
+        "symbols": ["SEPARATE", "CLOSED", "CLOSED"]
+      },
+      "display_type": "CLOSURE",
+      "subtitle": " AS Westfeld (aus Richtung Neudorf) nach A1",
+      "title": "A1 Tunnelsanierung Westfeld",
+      "startTimestamp": "2026-11-20T07:00:00+01:00",
+      "coordinate": {
+        "lat": 51.2,
+        "long": 7.4
+      },
+      "description": [
+        "Zeitraum dieser Bauphase:",
+        "Beginn: 20.11.26 um 07:00 Uhr",
+        "Ende: 30.06.27 um 16:00 Uhr",
+        "(Ende der Gesamtmaßnahme: 30.06.27)",
+        "",
+        "Von Auffahrt auf die A1: AS Westfeld (aus Richtung Neudorf) nach A1: Südstadt -> Nordstadt, zwischen AS Westfeld und 1.1 km vor AS Ostfeld",
+        "",
+        "Länge: konnte nicht ermittelt werden",
+        "",
+        "A1 Tunnelsanierung Westfeld"
+      ],
+      "routeRecommendation": [],
+      "footer": [],
+      "lorryParkingFeatureIcons": [],
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[7.4, 51.2], [7.3995, 51.2005], [7.399, 51.201]]
+      }
     }
   ],
   "roadworks": [

@@ -18,14 +18,16 @@ it("the keep list has what every style and reader needs of the basemap's tiles",
 it("the rules of released Android versions stay when the style moves on", () => {
   const rules = readKeep().rules;
   const versions = new Set(rules.flatMap((r) => r.by).filter((b) => b.startsWith("android-")));
-  expect([...versions]).toEqual(expect.arrayContaining(["android-0.1.0", "android-0.8.0"]));
+  expect([...versions]).toEqual(expect.arrayContaining(["android-0.8.0", "android-0.10.0"]));
   expect(versions).toContain(`android-${androidVersion()}`);
   const gone = {
     ...{ layer: "transit", zooms: [3, 9] as [number, number], filter: ["has", "old"] },
-    ...{ reads: ["old"], by: ["web", "android-0.0.9"] },
+    ...{ reads: ["old"], by: ["web", "android-0.7.0", "android-0.8.0"] },
   };
-  expect(keepOf([...rules, gone]).rules).toContainEqual({ ...gone, by: ["android-0.0.9"] });
-  expect(keepOf([{ ...gone, by: ["web"] }]).rules).not.toContainEqual(gone);
+  expect(keepOf([...rules, gone]).rules).toContainEqual({ ...gone, by: ["android-0.8.0"] });
+  expect(keepOf([{ ...gone, by: ["android-0.7.0"] }]).rules).not.toContainEqual(
+    expect.objectContaining({ filter: gone.filter }),
+  );
 }, 60_000);
 
 it("knows the last zoom of a downloaded region's tiles, which are drawn further in too", () => {
@@ -49,9 +51,16 @@ it("refuses what it can't read the attributes from", () => {
     filter: ["match", ["get", "kind"], ["path", "rail"], true, false],
     reads: expect.arrayContaining(["colour"]),
   });
-  expect(layer({}, ["all", ["has", "ref"], ["within", {}]])[0]?.filter).toEqual([
-    ...["all", ["has", "ref"], ["maybe"]],
-  ]);
+  for (const test of [
+    ["within", {}],
+    ["!", ["boolean", ["global-state", "terrain"], false]],
+  ]) {
+    expect(layer({}, ["all", ["has", "ref"], test])[0]?.filter).toEqual([
+      "all",
+      ["has", "ref"],
+      ["maybe"],
+    ]);
+  }
   expect(() => layer({ "line-color": ["get", ["concat", "a", "b"]] })).toThrow("which attribute");
   expect(() => layer({ "line-width": { property: "width" } })).toThrow("legacy");
   expect(() => layer({ "line-color": ["get", "a", ["properties"]] })).toThrow();

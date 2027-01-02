@@ -36,13 +36,14 @@ class PlaceKind(
 
 /** The words of the table for one app language: what `parseQuery` looks up after its own. */
 class KindWords internal constructor(
+    internal val language: String,
     internal val phrases: Map<String, ListedKind>,
     /** Names of towns too: they never complete to a longer word ("Massa" to "massage"). */
     internal val alsoNames: Set<String>,
     /** Kinds a town has one of, or few: an airport, a zoo. */
     internal val onePerTown: Set<ListedKind>,
     /** The words of the app's language: only these are completed ("Reserved" to no "reservedele"). */
-    own: Map<String, ListedKind>,
+    internal val own: Map<String, ListedKind>,
 ) {
     /** First word → words of the longest phrase. */
     internal val lengths: Map<String, Int> = phraseLengths(phrases.keys)
@@ -85,5 +86,5 @@ private fun buildKindWords(language: String): KindWords {
         }
         if (lang == language) own = phrases.toMap()
     }
-    return KindWords(phrases, alsoNames, rows.filter { it.onePerTown }.map { it.kind }.toSet(), own)
+    return KindWords(language, phrases, alsoNames, rows.filter { it.onePerTown }.map { it.kind }.toSet(), own)
 }

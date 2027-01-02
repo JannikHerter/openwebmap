@@ -35,13 +35,18 @@ JOBS="${MOTIS_BUILD_JOBS:-4}"
 declare -A DEP_COMMITS=([motis]=${MOTIS_COMMIT:0:7} [cista]=f89fd09 [nigiri]=18bf63c [osr]=248b798)
 # Separate patches so a tree with the mmap patches already applied can be reused.
 patches=(cista nigiri nigiri.ticketing nigiri-merge nigiri-alerts nigiri-search nigiri-rt nigiri.walks
-  nigiri.departures nigiri-times nigiri-days osr motis motis.departures motis.times)
+  nigiri.departures nigiri-times nigiri-days osr motis motis.departures motis.times motis.bounds)
 # (nigiri.walks uses its given_time())
 patches+=(nigiri-transfers)
 disabled=()
 suffix=""
 # from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later
 patches+=(nigiri-starts)
+# (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near, nigiri-threads)
+patches+=(nigiri-bounds nigiri-near)
+patches+=(nigiri.strategy motis.strategy)
+# (its test uses nigiri.strategy's one_to_all(), motis.days changes lines of motis.bounds)
+patches+=(nigiri-threads motis.days)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;

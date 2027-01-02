@@ -1,6 +1,7 @@
+import { regionBoxes } from "@openwebmap/shared/served-region";
 import type * as maplibregl from "maplibre-gl";
 import type { Map as MapLibreMap, StyleSpecification } from "maplibre-gl";
-import { gl, glLoaded, loadGl } from "./gl.ts";
+import { createMap, gl, glLoaded, loadGl } from "./gl.ts";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { ServedRegion } from "@openwebmap/shared/served-region";
 import {
@@ -20,13 +21,14 @@ import { t } from "../lib/i18n.ts";
 import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion.ts";
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
-import { trackSavedMap } from "../offline/savedMap.ts";
-import { desktopQuery, isMobile } from "../ui/layout.ts";
+import { glyphRequest, readGlyph, trackSavedMap } from "../offline/savedMap.ts";
+import { useAppState } from "../state.tsx";
+import { desktopQuery, isMobile, useIsMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
 import { guardHashWrites } from "./hashGuard.ts";
-import { trackLabelOcclusion } from "./labelOcclusion.ts";
+import type { trackLabelOcclusion } from "./labelOcclusion.ts";
 import { readMapLayers, useMapLayers } from "./layers.ts";
 import { addPill } from "./pill.ts";
 import { pmtilesTile, prepareDirectory } from "./pmtiles.ts";
@@ -37,7 +39,6 @@ import { movedInitialView, startInitialTiles, stopInitialTiles } from "./startup
 import {
   BASEMAP_PATH,
   BASEMAP_SOURCE,
-  BUILDINGS_3D_LAYER,
   buildStyle,
   CONTOUR_SOURCE,
   carryOverOverlays,
@@ -55,13 +56,6 @@ const cameraBounds = () => (isMobile() ? phoneCameraBounds() : desktopCameraBoun
 
 /** Tilted = 3D: extruded buildings are only drawn when the map is pitched. */
 export const TILT_3D = 10;
-
-function syncBuildings3d(map: MapLibreMap) {
-  if (!map.getLayer(BUILDINGS_3D_LAYER)) return;
-  const want = map.getPitch() > TILT_3D ? "visible" : "none";
-  if (map.getLayoutProperty(BUILDINGS_3D_LAYER, "visibility") !== want)
-    map.setLayoutProperty(BUILDINGS_3D_LAYER, "visibility", want);
-}
 
 const MapContext = createContext<MapLibreMap | null>(null);
 
@@ -95,7 +89,7 @@ function initialStyleOptions(canvas: HTMLCanvasElement): StyleOptions {
     dark: isDark(),
     base: layers.base,
     terrain: layers.terrain,
-    terrain3d: layers.terrain && INITIAL_VIEW.pitch > TILT_3D,
+    tilted: INITIAL_VIEW.pitch > TILT_3D,
     lite: isLite(readMapDetail(), canvas),
     hiking: layers.hiking,
     cycling: layers.cycling,
@@ -113,12 +107,14 @@ function MapStyle({
   startRegion,
   directions,
   driving3d,
+  models,
 }: {
   map: MapLibreMap;
   /** The region of the map's first style: the server's may have come since. */
   startRegion: ServedRegion;
   directions: boolean;
   driving3d: boolean;
+  models: boolean;
 }) {
   const region = useSyncExternalStore(onRegionChange, servedRegion);
   // the world backdrop only while the view reaches beyond the region (see style.ts)
@@ -135,20 +131,13 @@ function MapStyle({
   const [detail] = useMapDetail();
   const lite = isLite(detail, map.getCanvas());
   const dark = useDark();
-  const [tilted, setTilted] = useState(() => map.getPitch() > TILT_3D);
   const [contoursUrl, setContoursUrl] = useState<string>();
   const applied = useRef<string | undefined>(undefined);
-  applied.current ??= JSON.stringify([initialStyleOptions(map.getCanvas()), startRegion.bounds]);
-
-  useEffect(() => {
-    // Only after the camera has settled: changing the style (terrain) mid-animation would
-    // interrupt the 3D button's easeTo.
-    const onPitch = () => setTilted(map.getPitch() > TILT_3D);
-    map.on("pitchend", onPitch);
-    return () => {
-      map.off("pitchend", onPitch);
-    };
-  }, [map]);
+  applied.current ??= JSON.stringify([
+    initialStyleOptions(map.getCanvas()),
+    regionBoxes(startRegion),
+    true,
+  ]);
 
   useEffect(() => {
     if (!layers.contours || contoursUrl) return;
@@ -172,7 +161,7 @@ function MapStyle({
       base: layers.base,
       ...(driving3d && { driving3d }),
       terrain: layers.terrain,
-      terrain3d: layers.terrain && tilted,
+      tilted: map.getPitch() > TILT_3D,
       lite,
       contoursUrl: layers.contours ? contoursUrl : undefined,
       hiking: layers.hiking,
@@ -182,20 +171,52 @@ function MapStyle({
       imageryYear: layers.imageryYear,
       globe: layers.globe,
     };
-    const key = JSON.stringify([options, region.bounds]);
-    if (key === applied.current) return;
-    applied.current = key;
-    // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
-    // some filters of the backdrop, and in the satellite view the box of the photos' source: those
-    // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
-    // without one phones and the globe would load photos beyond the region too.
-    map.setStyle(buildStyle(options), {
-      transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
-        carryOverOverlays(previous, next, driving3d),
-    });
+    let disposed = false;
+    const apply = () => {
+      if (models && options.tilted && !lite && layers.base === "map" && gl.shaded === undefined) {
+        void gl.loadShading().then(() => {
+          if (disposed || !options.tilted) return;
+          if (gl.shaded) map.triggerRepaint();
+          else {
+            // A missed chunk offline still leaves a usable map with plain buildings.
+            applied.current = undefined;
+            apply();
+          }
+        });
+      }
+      const key = JSON.stringify([options, regionBoxes(region), models]);
+      if (key === applied.current) return;
+      applied.current = key;
+      // diffed by MapLibre: toggling a layer doesn't reload the whole map. Another region changes
+      // some filters of the backdrop, and in the satellite view the box of the photos' source: those
+      // are asked for again, from the browser's cache. MapLibre can't change a source's box, and
+      // without one phones and the globe would load photos beyond the region too.
+      map.setStyle(buildStyle(options, models && gl.shaded), {
+        transformStyle: (previous: StyleSpecification | undefined, next: StyleSpecification) =>
+          carryOverOverlays(previous, next, driving3d),
+      });
+    };
+    apply();
+
+    // Switch before MapLibre loads the new tiles. Even waiting one frame
+    // can make it lay them out twice. Terrain interrupts the camera, so
+    // wait for the end of the animation when that layer is selected.
+    const event = layers.terrain ? "pitchend" : "pitch";
+    const onPitch = () => {
+      const tilted = map.getPitch() > TILT_3D;
+      if (options.tilted === tilted) return;
+      options.tilted = tilted;
+      apply();
+    };
+    map.on(event, onPitch);
+    return () => {
+      disposed = true;
+      map.off(event, onPitch);
+    };
   }, [
     map,
     driving3d,
+    models,
     dark,
     layers.base,
     layers.terrain,
@@ -206,7 +227,6 @@ function MapStyle({
     layers.transit,
     layers.imageryYear,
     layers.globe,
-    tilted,
     contoursUrl,
     lite,
     region,
@@ -371,9 +391,12 @@ function addWithoutValidation(map: MapLibreMap) {
 
 const FailureContext = createContext<"map" | "tiles" | null>(null);
 
-export function MapFailure() {
+export function MapFailure({ inSheet = false }: { inSheet?: boolean }) {
   const failure = useContext(FailureContext);
-  if (!failure) return null;
+  const { view } = useAppState();
+  // The phone's directions sheet can cover the middle of the map, especially with Options open.
+  const retryInSheet = useIsMobile() && view === "directions" && failure === "tiles";
+  if (!failure || inSheet !== retryInSheet) return null;
   return failure === "map" ? (
     <p className="map-failed" role="alert">
       {t("mapUnavailable")}
@@ -424,6 +447,7 @@ export function MapView({
   }, [map, alwaysShowScale]);
   const [failed, setFailed] = useState(false);
   const [tilesFailed, setTilesFailed] = useState(false);
+  const [models, setModels] = useState(true);
   /** The basemap has drawn: until then (and after a second) say that it's coming. */
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -463,6 +487,7 @@ export function MapView({
     if (!glReady || !container.current) return;
     if (!protocolRegistered) {
       gl.addProtocol("pmtiles", pmtilesTile);
+      gl.addProtocol("owm-glyph", readGlyph);
       reserveConnections();
       protocolRegistered = true;
     }
@@ -478,8 +503,9 @@ export function MapView({
         : undefined;
     let started: MapLibreMap | undefined;
     try {
-      started = new gl.Map({
+      started = createMap({
         container: container.current,
+        transformRequest: glyphRequest,
         ...INITIAL_VIEW,
         // where a finger has moved the start map meanwhile
         ...firstMap()?.camera(),
@@ -495,6 +521,9 @@ export function MapView({
           "Popup.Close": t("close"),
         },
         maxPitch: 70,
+        // Keep a short label fade without painting two placements for the
+        // full 300 ms each time the map switches between flat and tilted.
+        fadeDuration: 150,
         dragRotate: true,
         // validated by the unit tests (basemap.test.ts); at runtime MapLibre would check the
         // whole style again on every change (setStyle)
@@ -511,7 +540,7 @@ export function MapView({
       const options = initialStyleOptions(started.getCanvas());
       syncPixelRatio(started, !!options.lite);
       startRegion.current = servedRegion();
-      started.setStyle(buildStyle(options));
+      started.setStyle(buildStyle(options, gl.shaded));
     } catch {
       // no WebGL (disabled, blocked or a broken driver): search and directions still work
       started?.remove();
@@ -534,6 +563,10 @@ export function MapView({
       // After a fast 503 MapLibre can still report the source as loaded when its
       // layers become visible. No data arrived to clear the error.
       if (e.sourceDataType === "visibility") return;
+      // The worker can be missing its own chunk offline even if the shader
+      // loaded. Restore platforms and railway markings with the flat style.
+      const index = e.tile?.latestFeatureIndex;
+      if (index && "owmMissingModels" in index) setModels(false);
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
         drawn.current = true;
         setTilesFailed(false);
@@ -578,16 +611,34 @@ export function MapView({
       else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
     const onPitch = () => {
-      syncBuildings3d(instance);
       const haze = Math.max(0, Math.min(1, (instance.getPitch() - 57) / 10));
       instance.getContainer().style.setProperty("--haze", String(haze));
     };
     instance.on("pitch", onPitch);
-    // First load and switching from lite to full detail create the layer hidden.
     instance.on("styledata", onPitch);
-    trackBuildingParts(instance, trackLabelOcclusion(instance));
+    // The flat map needs no line-of-sight queries. Once tilted, keep the
+    // tracker attached so it can also restore hidden labels on return to 2D.
+    let checkLabels: ReturnType<typeof trackLabelOcclusion> | undefined;
+    trackBuildingParts(instance, (...args) => checkLabels?.(...args));
+    const loadLabels = () => {
+      if (instance.getPitch() <= TILT_3D) return;
+      instance.off("pitch", loadLabels);
+      void import("./labelOcclusion.ts").then(
+        ({ trackLabelOcclusion }) => {
+          if (currentInstance !== instance) return;
+          checkLabels = trackLabelOcclusion(instance);
+          // The first idle event may have passed while the code was loading.
+          instance.triggerRepaint();
+        },
+        () => {
+          // Without the chunk offline, leave the labels visible.
+        },
+      );
+    };
+    instance.on("pitch", loadLabels);
+    loadLabels();
     // debugging/e2e aid in development only
-    if (import.meta.env.DEV) (window as unknown as { __owmMap?: MapLibreMap }).__owmMap = instance;
+    if (import.meta.env.DEV) window.__owmMap = instance;
 
     return () => {
       if (currentInstance === instance) currentInstance = null;
@@ -613,6 +664,7 @@ export function MapView({
       {map ? (
         <MapStyle
           map={map}
+          models={models}
           startRegion={startRegion.current}
           directions={directions}
           driving3d={driving3d}

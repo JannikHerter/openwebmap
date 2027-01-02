@@ -30,6 +30,20 @@ class ImagerySourcesTest {
     }
 
     @Test
+    fun `local colours credit the coarse survey even when the street rounds to a point`() = runTest {
+        val street = BBox(6.9572, 50.941, 6.9576, 50.943)
+        assertEquals(ImageryNote.ZoomIn, imageryNote(http, street, 16.4, ground = true))
+        http.on("/api/places/v1/imagery/sources") { ok("""{"sources":[{"id":"eu-s2","attribution":"Copernicus"}]}""") }
+        val notes = imageryNotes(http, street, 19.2, tilted = true, ground = true).toList()
+        assertEquals(listOf(ImageryNote.Credit(listOf("Copernicus"))), notes)
+        val asked = http.to("/api/places/v1/imagery/sources").single()
+        assertEquals("6.95,50.94,6.96,50.95", asked.param("bbox"))
+        assertEquals("14", asked.param("zoom"))
+        assertEquals("1", asked.param("ground"))
+        assertNull(asked.param("tilted"))
+    }
+
+    @Test
     fun `a tilted view says so, it mixes tile zooms`() = runTest {
         http.on("/api/places/v1/imagery/sources") { ok("""{"sources":[{"id":"eu-s2","attribution":"Copernicus"}],"minZoom":5,"maxZoom":19}""") }
         assertEquals(ImageryNote.Credit(listOf("Copernicus")), imageryNote(http, box, 14.7, tilted = true))

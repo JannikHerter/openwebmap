@@ -11,6 +11,18 @@ class LicensesTest {
     private fun urls(text: String) = licenseParts(text).filterIsInstance<LicensePart.Licence>().map { it.text to it.url }
 
     @Test
+    fun `links both Madrid registers and their licence`() {
+        assertEquals(
+            listOf("Fuentes de agua para beber" to "https://datos.madrid.es/dataset/300051-0-fuentes/information", "CC BY 4.0" to by4),
+            urls("Ayuntamiento de Madrid (Fuentes de agua para beber, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28"),
+        )
+        assertEquals(
+            listOf("Aseos públicos fijos con publicidad" to "https://datos.madrid.es/dataset/300103-0-aseos-publicos-operativos/information", "CC BY 4.0" to by4),
+            urls("Ayuntamiento de Madrid (Aseos públicos fijos con publicidad, datos filtrados y convertidos, CC BY 4.0) · 2026-12-28"),
+        )
+    }
+
+    @Test
     fun `links air network credits and their licences`() {
         assertEquals(
             listOf(
@@ -152,6 +164,42 @@ class LicensesTest {
     }
 
     @Test
+    fun `links the Finnish city surveys and their licence`() {
+        assertEquals(
+            listOf("Espoon ortokartta 2024" to "https://www.espoo.fi/fi/paikkatiedon-avoin-data", "CC BY 4.0" to by4),
+            urls("Espoon ortokartta 2024 (tiled, CC BY 4.0)"),
+        )
+        assertEquals(
+            listOf("Turun ilmakuva 2026 True ortho" to "https://avoindata.suomi.fi/data/fi/apiset/turun-wms-palvelu", "CC BY 4.0" to by4),
+            urls("Turun ilmakuva 2026 True ortho (tiled, CC BY 4.0)"),
+        )
+    }
+
+    @Test
+    fun `links each Icelandic drone survey and its licence`() {
+        for ((town, record) in listOf(
+            "Akureyri" to "f2fd04a5-e4f6-4a98-802b-b3b9077dde43",
+            "Búðardalur" to "1f72f031-d911-4514-be4f-43522aa1677d",
+            "Hólmavík" to "e0b4e0b0-7a03-4a52-a336-5f562b725210",
+        )) {
+            val title = "Drone imagery from Náttúrufræðistofnun – $town"
+            assertEquals(
+                listOf(title to "https://gatt.natt.is/geonetwork/srv/api/records/$record?language=eng", "CC BY 4.0" to by4),
+                urls("$title (tiled, CC BY 4.0)"),
+            )
+        }
+    }
+
+    @Test
+    fun `links the dated OpenAerialMap record and licence`() {
+        val title = "Dikeveien, 19 Jul 2026"
+        assertEquals(
+            listOf(title to "https://api.openaerialmap.org/meta/6a5d486cac94857a6f4ad028", "CC BY 4.0" to by4),
+            urls("$title · Johannes Andersen, contributors of Open Imagery Network (resampled, CC BY 4.0)"),
+        )
+    }
+
+    @Test
     fun `links both the Croatian survey and its licence`() {
         assertEquals(
             listOf(
@@ -178,6 +226,7 @@ class LicensesTest {
         assertEquals(listOf("MZK-Pabianice open data" to "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"), urls("MZK-Pabianice open data"))
         assertEquals(listOf("ZIM Słupsk open data" to "https://zimslupsk.pl/otwarte-dane.html"), urls("ZIM Słupsk open data"))
         assertEquals(listOf("MZK Zielona Góra open data" to "https://www.mzk.zgora.pl/dla-deweloperow"), urls("MZK Zielona Góra open data"))
+        assertEquals(listOf("AMB open data" to "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"), urls("AMB (AMB open data)"))
         assertEquals(listOf("POLREGIO open data" to "https://polregio.pl/pl/bip/rozklad-jazdy/"), urls("POLREGIO open data"))
         assertEquals(listOf("ZTM open data" to "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"), urls("ZTM Warszawa (ZTM open data)"))
         assertEquals(listOf("SODL" to "https://data.gov.rs/sr/terms/"), urls("Grad Beograd (SODL)"))

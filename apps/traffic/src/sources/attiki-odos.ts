@@ -1,7 +1,7 @@
 import { flowLevel } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
+import { greekGridToWgs84 } from "@openwebmap/shared/projections";
 import type { Matcher } from "../matcher.ts";
-import { greekGridToWgs84 } from "../projections.ts";
 import { edgeOfPoint, type RoadPoint } from "../road-point.ts";
 import { localParts } from "../schedule.ts";
 import type { MatchedEdge } from "../valhalla.ts";

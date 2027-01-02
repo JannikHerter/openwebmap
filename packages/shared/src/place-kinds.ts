@@ -27,4 +27,4 @@ export interface KindTable {
   kinds: KindRow[];
 }
 
-export const PLACE_KINDS = table as unknown as KindTable;
+export const PLACE_KINDS = table as KindTable;

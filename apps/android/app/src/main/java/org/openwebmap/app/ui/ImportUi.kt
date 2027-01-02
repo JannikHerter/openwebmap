@@ -108,11 +108,11 @@ private fun Outcome(text: String) = Text(
 private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
     val places by vm.places.collectAsStateWithLifecycle()
     val saved = places.saved
-    val roughAddress = stringResource(R.string.importRoughAddress)
     val choice by produceState<ImportChoice?>(null, review.items, review.leftOut, review.wanted, saved) {
-        value = vm.importChoice(review, saved, roughAddress)
+        value = vm.importChoice(review, saved)
     }
     val chosen = choice?.places.orEmpty()
+    val count = choice?.count ?: 0
     val skipped = choice?.skipped ?: 0
     // the groups whose places are shown, by their key below
     var open by remember { mutableStateOf(emptySet<String>()) }
@@ -125,13 +125,13 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
         properties = DialogProperties(dismissOnClickOutside = false),
         title = { Text(stringResource(R.string.importPlaces)) },
         text = {
-            LazyColumn(Modifier.fillMaxWidth().testTag("importReview")) {
+            val rows: LazyListScope.() -> Unit = {
                 // (what is missing comes first: the lists below can be long)
                 if (review.read.tooBig) item { Missing(stringResource(R.string.importTooBig)) }
                 if (review.read.damaged) item { Missing(stringResource(R.string.importDamaged)) }
                 item { LookupCard(vm, review) }
-                if (review.lists.isNotEmpty()) {
-                    item { Heading(pluralStringResource(R.plurals.importReady, review.lists.values.sumOf { it.size }, review.lists.values.sumOf { it.size })) }
+                if (review.ready.isNotEmpty()) {
+                    item { Heading(pluralStringResource(R.plurals.importReady, review.ready.size, review.ready.size)) }
                 }
                 for ((list, items) in review.lists) {
                     val key = "list:$list"
@@ -166,15 +166,17 @@ private fun ImportReviewDialog(vm: AppViewModel, review: ImportReview) {
                     }
                     if ("missing" in open) places(review.missing)
                 }
-                item {
-                    if (review.read.shapes) Hint(stringResource(R.string.importShapes))
-                    if (skipped > 0) Hint(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()))
-                }
+                if (review.read.shapes) item { Hint(stringResource(R.string.importShapes)) }
+            }
+            Column {
+                LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().testTag("importReview"), content = rows)
+                if (skipped > 0) Hint(stringResource(R.string.transferFull, skipped.toString(), MAX_SAVED.toString()))
+                else if (count == 0 && chosen.isNotEmpty()) Hint(stringResource(R.string.importAlreadySaved))
             }
         },
         confirmButton = {
-            Button(onClick = { vm.saveImport(chosen) }, enabled = chosen.isNotEmpty() && choice?.isOf(review, saved) == true, modifier = Modifier.testTag("importSave")) {
-                Text(pluralStringResource(R.plurals.importSave, chosen.size, chosen.size))
+            Button(onClick = { vm.saveImport(chosen) }, enabled = count > 0 && choice?.isOf(review, saved) == true, modifier = Modifier.testTag("importSave")) {
+                Text(pluralStringResource(R.plurals.importSave, count, count))
             }
         },
         dismissButton = { TextButton(onClick = vm::closeImport) { Text(stringResource(R.string.cancel)) } },

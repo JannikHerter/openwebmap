@@ -12,7 +12,7 @@ const styleOf = (look: MapLook) =>
     dark: look === "dark",
     base: look === "satellite" ? "satellite" : "map",
     terrain: false,
-    terrain3d: false,
+    tilted: false,
     contoursUrl: "owm-contours://{z}/{x}/{y}",
     hiking: true,
     cycling: true,

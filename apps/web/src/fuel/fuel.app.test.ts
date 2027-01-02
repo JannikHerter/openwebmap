@@ -1,7 +1,19 @@
 // @vitest-environment page
 import type { FuelResponse, FuelStation } from "@openwebmap/shared";
-import { expect, test } from "vitest";
-import { button, change, click, fill, openApp, screen, waitFor, within } from "../test/app.tsx";
+import { expect, test, vi } from "vitest";
+import {
+  act,
+  button,
+  change,
+  click,
+  fill,
+  later,
+  openApp,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { bodyOf } from "../test/drive.ts";
 
 /** Fuel prices in the list and on the card. The prices are made up. */
@@ -112,7 +124,35 @@ test("gas stations show their prices, sort by the cheapest and take reports of w
   expect(sent).toEqual([{ station: stations[0]?.id, type: "wrongPriceDiesel", price: 1.639 }]);
 });
 
-test("a country's open station prices come with its pump names, times and publisher", async () => {
+test("a cheaper price cannot move the station under a press", async () => {
+  const refresh = later<FuelResponse>();
+  const { $, asked } = await openApp("/#map=15/52.4925/13.3850", {
+    now: Date.now(),
+    routes: {
+      "/api/search/*": found(osm(1, "Esso", [13.3901, 52.4929], "DE")),
+      [FUEL]: vi.fn().mockReturnValueOnce({ stations, max }).mockReturnValue(refresh.promise),
+    },
+  });
+  await click(button("Gas stations"));
+  await click(await screen.findByRole("button", { name: "Cheapest first" }));
+  const first = () => $(".category .list-item") as HTMLElement;
+  const row = first();
+  expect(row.textContent).toContain("JET");
+  await tick(120_000);
+  expect(asked(FUEL)).toHaveLength(2);
+  const press = { bubbles: true, isPrimary: true, pointerId: 1, button: 0 };
+  await act(async () => void row.dispatchEvent(new PointerEvent("pointerdown", press)));
+  await refresh.resolve({
+    stations: stations.map((s) => (s.brand === "ESSO" ? { ...s, prices: { e10: 1.659 } } : s)),
+    max,
+  });
+  expect(first()).toBe(row);
+  await act(async () => void row.dispatchEvent(new PointerEvent("pointercancel", press)));
+  await waitFor(() => expect(first().textContent).toContain("Esso"));
+  expect(first().textContent).toContain("Super E10 1.659 €");
+});
+
+function frenchPrices(): FuelResponse {
   const fr = (id: number, rest: Partial<FuelStation>): FuelStation => ({
     id: `fuel:fr:${id}`,
     name: "",
@@ -122,7 +162,7 @@ test("a country's open station prices come with its pump names, times and publis
     source: "fr",
     ...rest,
   });
-  const answer: FuelResponse = {
+  return {
     stations: [
       fr(89100001, {
         address: "84 ROUTE DE MAILLOT, 89100 SENS",
@@ -146,6 +186,66 @@ test("a country's open station prices come with its pump names, times and publis
     },
     max,
   };
+}
+
+test("returning to Gas stations refreshes the chosen fuel and order without a new search", async () => {
+  const answer = frenchPrices();
+  let offline = false;
+  const { $, $$, asked } = await openApp("/#map=15/48.1876/3.3040", {
+    now: "2026-12-18T10:10+01:00",
+    routes: {
+      "/api/search/*": found(osm(3, "TotalEnergies", [3.3042, 48.1877], "FR")),
+      [FUEL]: () => (offline ? new Response("", { status: 503 }) : answer),
+    },
+  });
+  await click(button("Gas stations"));
+  await click(await screen.findByRole("button", { name: "Gazole" }));
+  await click(button("Cheapest first"));
+  const prices = () => $$(".category .fuel-price").map((el) => el.textContent);
+  expect(prices()).toEqual(["Gazole 1.899 € Dec 18, 10:08 AM"]);
+  const searches = asked("/api/search/*").length;
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!visible);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await show(false);
+  answer.stations = answer.stations.map((s, i) => ({
+    ...s,
+    prices: { ...s.prices, diesel: i === 0 ? 1.919 : 1.879 },
+    updated: "2026-12-18T10:35+01:00",
+  }));
+  await tick(30 * 60_000);
+  expect(asked(FUEL)).toHaveLength(1);
+  await show(true);
+  expect(prices()).toEqual(["Gazole 1.879 € Dec 18, 10:35 AM", "Gazole 1.919 € Dec 18, 10:35 AM"]);
+  expect($(".category .list-item")?.textContent).toContain("2 RUE DE LYON");
+  expect($(".category .fuel-source")?.textContent).toContain("prix-carburants.gouv.fr");
+  expect(asked(FUEL)).toHaveLength(2);
+
+  // No "cheapest" on a failed lookup. The next answer uses the same choices.
+  offline = true;
+  await tick(120_000);
+  expect(prices()).toEqual([]);
+  expect($(".category .result-name")?.textContent).toBe("TotalEnergies");
+  expect($(".category .place-list")?.textContent).toContain("2 RUE DE LYON");
+  expect($(".category .fuel-source")?.textContent).toContain(
+    "Gas stations · Source: prix-carburants.gouv.fr",
+  );
+  offline = false;
+  await tick(120_000);
+  expect(prices()[0]).toBe("Gazole 1.879 € Dec 18, 10:35 AM");
+  expect($(".category .fuel-source")?.textContent).toContain(
+    "Fuel prices · Source: prix-carburants.gouv.fr",
+  );
+  expect(button("Gazole").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Cheapest first").getAttribute("aria-pressed")).toBe("true");
+  expect(asked("/api/search/*")).toHaveLength(searches);
+});
+
+test("a country's open station prices come with its pump names, times and publisher", async () => {
+  const answer = frenchPrices();
   const { $, $$, requests } = await openApp("/#map=15/48.1876/3.3040", {
     routes: {
       "/api/search/*": found(osm(3, "TotalEnergies", [3.3042, 48.1877], "FR")),

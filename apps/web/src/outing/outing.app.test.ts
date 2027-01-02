@@ -4,14 +4,17 @@ import type { LngLat } from "../lib/geo.ts";
 import {
   type App,
   button,
+  change,
   click,
+  fill,
   openApp,
   type Routes,
   screen,
   waitFor,
   within,
 } from "../test/app.tsx";
-import { askedRouter, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
+import { catchDownloads } from "../test/downloads.ts";
+import { askedRouter, followTrace, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 import type { MotisItinerary, MotisLeg, MotisPlanResponse } from "../transit/motis.ts";
 import type { Stage } from "./hikes.ts";
 
@@ -106,6 +109,39 @@ test("an outing starts from the trip tools and goes by car", async () => {
   expect(param("outing")).toBeNull();
 });
 
+// From Porto to a walk across the border from Tui (Spain) to Valença (Portugal).
+const PORTO: LngLat = [-8.611, 41.149];
+const BORDER = "/?dir=-8.6445,42.0477;-8.6438,42.0279&names=Tui|Valença&mode=pedestrian";
+
+test("an outing leaves on the clock at home and arrives on the clock at the walk’s start", async () => {
+  const app = await openApp(BORDER, { routes, position: null, timeZone: "Europe/Berlin" });
+  await waitFor(() => expect(app.$(".route-summary")).not.toBeNull());
+  const watches = app.device.watching();
+  await click(button("Trip tools"));
+  await click(button("By car"));
+  expect(app.device.watching()).toBe(watches + 1);
+  await app.device.move(PORTO);
+  await waitFor(() => expect(total(app)).toBeDefined());
+  const when = screen.getByLabelText("When");
+  await change(when, "Depart at");
+  const field = screen.getByLabelText("Date and time");
+  await fill(field, "2026-12-31T08:15");
+  const depart = param("at");
+  await change(when, "Arrive by");
+  await fill(field, "2026-12-31T10:45");
+  expect([depart, param("at")]).toEqual(["2026-12-31T08:15:00.000Z", "2026-12-31T09:45:00.000Z"]);
+});
+
+test("the departure field shows a shared time at saved Home", async () => {
+  const app = await openApp(`${BORDER}&outing=car&at=2026-12-31T08:15:00Z`, {
+    routes,
+    stored: { saved: [{ id: "home", name: "Porto", lngLat: PORTO, label: "home" }] },
+    timeZone: "Europe/Berlin",
+  });
+  await waitFor(() => expect(card(app)).toContain("from Porto"));
+  expect(screen.getByLabelText<HTMLInputElement>("Date and time").value).toBe("2026-12-31T08:15");
+});
+
 test("an outing by park and ride asks for a drive on the way there only", async () => {
   const app = await openApp(`${OUTING}&outing=transit`, { routes });
   await waitFor(() => expect(total(app)).toBeDefined());
@@ -156,7 +192,8 @@ const stage: Stage = {
   from: { stopId: "a", name: "Bonn Hbf", lat: 50.732, lon: 7.0971, travelS: 46 },
   to: { stopId: "b", name: "Königswinter", lat: 50.7008, lon: 7.1839, travelS: 2467 },
   ...{ lengthM: 11886, ascentM: 261, descentM: 194, hikeS: 12962 },
-  shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`C",
+  // The line reaches the far end of the Stage. A long jump to the last stop would split it.
+  shape: "mgttHoajj@|F}MXcHmB{GHaHeM`D{BlAm@`Cpc@ypAr{@{zA~z@{_Bvt@_cBjRk}A",
 };
 const openHikes = async (stages: Stage[]) => {
   const app = await openApp("/", {
@@ -164,12 +201,7 @@ const openHikes = async (stages: Stage[]) => {
     routes: {
       ...routes,
       "/api/transit/v1/hikes": { stages },
-      "/api/route/trace_route": async (request) => {
-        const { shape } = (await request.clone().json()) as { shape: LngLat[] };
-        return {
-          trip: straightTrip([HANNOVER, BROCKEN], { speed: 4, heights: () => shape.length }),
-        };
-      },
+      "/api/route/trace_route": followTrace({ speed: 4, heights: () => 100 }),
     },
   });
   await click(button("Hikes"));
@@ -209,6 +241,38 @@ test("a Stage of a waymarked route becomes a hike with an Outing", async () => {
   await click(button("Trip tools"));
   await click(button("Stop"));
   expect(screen.queryByText(stage.route.name)).toBeNull();
+});
+
+test("sharing a hike explains how the GPX file keeps the path between the stops", async () => {
+  const { panel } = await openHikes([stage]);
+  await click(within(panel).getByRole("button", { name: /Bonn Hbf/ }));
+  await screen.findByRole("button", { name: "Share" });
+  const hint = /link and QR code.*recalculated.*GPX file/i;
+  for (const name of ["Share", "Send to phone"])
+    screen.getByRole("button", { name, description: hint });
+  expect(button("Embed").hasAttribute("aria-describedby")).toBe(false);
+  const files = catchDownloads();
+  await click(button("GPX file"));
+  const gpx = await files[0]?.blob.text();
+  expect(gpx?.match(/<trkpt /g)?.length).toBeGreaterThan(2);
+  await click(button("Share"));
+  const link = await navigator.clipboard.readText();
+  await click(button("Send to phone"));
+  const dialog = screen.getByRole("dialog", { name: "Send to phone" });
+  await within(dialog).findByRole("img", { name: "QR code with the link" });
+  expect(dialog.dataset.url).toBe(link);
+  expect(dialog.textContent).toMatch(hint);
+
+  // On another device there is no track in session storage.
+  const recipient = await openApp(link, { routes });
+  await waitFor(() => expect(recipient.$(".route-summary")).not.toBeNull());
+  expect(recipient.asked("/api/route/trace_route")).toEqual([]);
+  const walk = (await askedRouter(recipient)).find((r) => r.costing === "pedestrian");
+  expect(stopsOf(walk)).toEqual([
+    [7.0971, 50.732],
+    [7.1839, 50.7008],
+  ]);
+  expect(button("Share").hasAttribute("aria-describedby")).toBe(false);
 });
 
 test("a Stage without heights shows no climb, not 0 m", async () => {

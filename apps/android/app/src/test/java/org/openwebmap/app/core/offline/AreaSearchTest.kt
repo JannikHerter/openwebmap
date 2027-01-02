@@ -59,9 +59,33 @@ class AreaSearchTest {
         assertEquals("München Hauptbahnhof", geocoder.find("Muenchen Hbf", square).places.single().name)
         // A short form of Frankfurt am Main, ahead of the hotel named after the station.
         assertEquals("Frankfurt (Main) Hauptbahnhof", geocoder.find("Frankfurt Hauptbahnhof", square).places.first().name)
+        val stations = listOf("q" to "Munich", "osm_tag" to "railway:station", "osm_tag" to "place:city")
+        assertEquals(503, search.get("/api/search/api", stations).status)
         assertEquals(503, search.get("/api/search/api", listOf("q" to "Unknown")).status)
         installed = emptyList()
         assertFalse(search.answersOnPhone())
+        assertTrue(server.requests.isEmpty())
+    }
+
+    @Test
+    fun `a translated town name locates only places around that town`() = runTest {
+        val search = search()
+        val geocoder = Geocoder(search, search::answersOnPhone, server) { "en" }
+        val frankfurt = LngLat(8.68, 50.11)
+        for (query in listOf("Marienplatz Munich", "Marienplatz Monaco di Baviera")) {
+            val place = geocoder.find(query, frankfurt).places.single()
+            assertEquals("Marienplatz", place.name)
+            assertTrue(distanceM(square, place.lngLat) < 100)
+        }
+        assertEquals("München", geocoder.find("Munich", frankfurt).places.single().name)
+        // A regional result can already have the translated name and the same local name.
+        val indexed = search("""{"features":[{"properties":{"name":"Munich","local_name":"München"},"geometry":{"coordinates":[11.5753,48.1371]}}]}""")
+        val both = Geocoder(indexed, indexed::answersOnPhone, server) { "en" }
+        assertEquals("Munich", both.find("Munich", frankfurt).places.single().name)
+        // The hotel near the map centre is in Frankfurt, not Munich.
+        assertTrue(geocoder.find("IntercityHotel", frankfurt).places.single().name.startsWith("IntercityHotel"))
+        val query = listOf("q" to "IntercityHotel Munich", "lon" to "8.68", "lat" to "50.11")
+        assertEquals(503, search.get("/api/search/api", query).status)
         assertTrue(server.requests.isEmpty())
     }
 

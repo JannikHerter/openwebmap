@@ -157,7 +157,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
 | Shields (#729) | the Autobahn number is a hexagon, Swiss motorways are red |
 | Region (#712) | `curl -s https://openwebmap.org/tiles/region.json` names seven countries |
 | Matching in less memory (#744) | `grep -A3 '"grid"' data/valhalla/valhalla.json` has `"cache_size": 200` |
-| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds`; a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
+| Lower bounds (#730) | `docker logs openwebmap-valhalla-1 2>&1 \| grep -i "lower bounds"` after a long route says `Lower bounds …: … vertices`, not `No lower bounds` (but for `truck.bounds`, which graphs from 2026 lack); a bike ride Köln–Hamburg (356 km in a straight line, more than the 300 without bounds) works |
 | Packed graph (#717) | `findmnt -t erofs` lists `data/valhalla/packed`; `ls -l data/valhalla/valhalla_tiles.tar` is a link |
 | Offline regions | `tail data/logs/build-offline.log` ends without an error (1–3 h later) |
 
@@ -165,7 +165,7 @@ more have to be uploaded (uncompressed: 19 min at 40 Mbit/s).
   first update after 2027-03-11. `FORCE=1` does it now, but downloads everything else again too. It saves 0.5 GB.
 - **Do it before mid-February 2027:** Overture deletes the release #754 reads about 60 days after it came out. Once the server has
   converted it, it keeps the result. Later, [take a newer release](data-sources/addresses.md#a-new-release) first.
-- **Lower Saxony** (#754) asks to tell its survey office, LGLN, about the use (AGNB 7.2). Nobody has yet.
+- **Lower Saxony** (#754): the operator handles the [LGLN notice for address search](data-sources/licence-requests.md#lgln-address-notice) under AGNB 7.2.
 - **If it stops:** each part is checked with a real query and swapped back by itself. Fix the cause, then go on where it
   stopped (more cases: hosting.md, just above [The tiles phase](hosting.md#the-tiles-phase)):
   - *The build on your PC failed:* run `OFFLINE_SEARCH= scripts/data/monthly-update.sh $box` again. Don't go on at the upload, it would send
@@ -225,8 +225,9 @@ done
    docker compose $files restart valhalla motis traffic        # $files as in step 1
    ```
 
-2. Once the old version runs, build the offline regions again, with the old scripts (1–3 h). The old places service can't read
-   the new ones: until then, downloads for a route fail, and those of whole regions for apps up to 0.3. On your PC:
+2. Once the old version runs, build the offline regions again, with the old scripts (1–3 h). The old places service
+   cannot serve route corridors. Rebuild all regions together because those scripts need a plain tar
+   to recognise a build. On your PC:
 
    ```bash
    git worktree add ../openwebmap-old <old commit>
@@ -654,6 +655,41 @@ pass it on. A licence of the converter, or one that only Transitous' list names,
 | Yerevan's buses and metro | no feed found | |
 
 What would change it: a stated licence or a written permission from Georgian Railway, the city of Tbilisi or Armenia's railway. Nobody has asked them yet.
+
+### Remote islands
+
+The Canary Islands, the Azores, Madeira (with the Selvagens) and Svalbard (with Bjørnøya) belong to countries we serve, but lie far outside
+the map's box. One box around everything would add half an ocean, the Sahara and Arctic Russia. So a row of `EUROPE_TABLE` can have more
+boxes after a semicolon, and more than one Geofabrik extract. `regions.sh` gives them as `TILES_ISLANDS`, and all boxes together as
+`TILES_BOXES`. Jan Mayen already lies in the large box.
+
+What Protomaps and Mapterhorn have for them, before slimming (`pmtiles extract --dry-run`, 2026-12-28, boxes about 0.1° larger):
+
+| | Basemap | Terrain, z0–12 |
+|---|---|---|
+| Canary Islands | 64 MB | 21 MB |
+| Azores | 24 MB | 6 MB |
+| Madeira | 13 MB | 3 MB |
+| Svalbard | 67 MB | 831 MB |
+| **all of them** | **167 MB** | **860 MB** |
+| one box around everything instead | 1.6 GB | 8.3 GB |
+
+- **Roads and places:** Geofabrik's extracts of Portugal and Norway have their islands. The Canaries are an extract of their own
+  (`africa/canary-islands`, 61 MB). The search dumps have all of them.
+- **`region.json`** has the boxes in a field of its own, `islands`. `bounds` stays the large box, so apps from before it work as they did. An old
+  Android app also shows the islands' detailed tiles, only with the world overview's coarse outlines drawn with them.
+- **Another `REGION_BBOX`** than the countries' own is taken alone, without islands. `REGION_ISLANDS` names others, or none when it is empty.
+- **Offline regions** for the islands are rows made by hand in `offline-regions.tsv`; a test fails for an island without one.
+- **Not there:** aerial photos (the overview mosaic is of the mainland, `imagery-coverage-land.ts`), weather warnings' outlines for Madeira and
+  the western Azores ([weather.md](data-sources/weather.md)), and timetables except Madeira's buses.
+
+**To put them live**, deploy first, then update the data: `region-update.sh` as every month. Until the data is there, the server's
+`region.json` has no `islands` and nothing changes for anybody. The terrain is downloaded again although it is new, because its box is a wider
+one: that step needs the most room.
+
+**To go back** to a release from before, as always: `GENERATION=data-europe51-… scripts/data/region-update.sh wait …`. A release's
+`generation.json` has the boxes it was made with, as `islands`. An older one has none, so its graph, map and offline regions are taken without
+them, whatever `regions.sh` lists by then. Go back with all parts: a map with the islands on a graph without them would offer routes that aren't there.
 
 ### Timetables
 

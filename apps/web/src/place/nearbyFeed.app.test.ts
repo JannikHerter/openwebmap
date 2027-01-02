@@ -131,6 +131,34 @@ test.each([
   },
 );
 
+test("the rider restriction stays with a count matched to an existing car park", async () => {
+  const { parking, badges, $, texts } = await nearby([garage]);
+  await click(button("Parking"));
+  const area = await parking.call();
+  expect(area.url.searchParams.get("riders")).toBe("1");
+  await area.answer({
+    sites: [
+      {
+        id: "city:star.A",
+        name: "P+R Market P2",
+        source: "city",
+        lngLat: [lon, lat + 0.0015],
+        standardSpacesFor: "STAR",
+        free: 8,
+        capacity: 20,
+        publisher: "STAR – Keolis Rennes (ODbL 1.0)",
+      },
+    ],
+  });
+  const note = "Standard spaces for STAR riders only";
+  await waitFor(() => expect(badges()).toEqual([`8 spaces free · ${note}`]));
+  expect(texts(".parking-source a")).toEqual(["ODbL 1.0"]);
+  await click($(".category .list-item"));
+  await waitFor(() =>
+    expect($(".parking-info")?.textContent).toContain(`8 of 20 spaces free · ${note}`),
+  );
+});
+
 test("closer car parks cannot move a row under a press, and Back returns to it", async () => {
   const { parking, badges, asked, $, $$ } = await nearby([garage]);
   // rows 60 px high in a panel that scrolls
@@ -337,6 +365,8 @@ test("the same chargers keep their counts until a new search has newer ones", as
     capped(station("East", 0.0015, east), station("West", 0.004, west));
   await (await charging.call(1)).answer(counts(1, 2));
   await waitFor(() => expect(badges()).toEqual(["1 of 4 free", "2 of 4 free"]));
+  // The hours too: a list that waits for what reads them asks for its counts later.
+  await waitFor(() => expect(document.querySelectorAll(".result-open")).toHaveLength(2));
   await click(button("Open now"));
   await (await charging.call(2)).answer(capped());
   // The new list is there and asks for its counts, for the stations it had before.
@@ -372,8 +402,8 @@ test("a failed feed leaves the OSM places and the other feed's stations intact",
   expect(map.getZoom()).toBeLessThan(16);
 });
 
-test("feed-only gas stations appear without a false empty state and sort by price", async () => {
-  const { fuel, texts, $ } = await nearby([]);
+test("feed-only stations keep their price order on Back from a map dot", async () => {
+  const { fuel, texts, $, map } = await nearby([]);
   await click(button("Gas stations"));
   const area = await fuel.call();
   await screen.findByText("Searching…");
@@ -404,4 +434,12 @@ test("feed-only gas stations appear without a false empty state and sort by pric
   expect(first()).toContain("East Fuel");
   expect(first()).toContain("Super E10 1.699 €");
   expect(fuel.calls).toHaveLength(1);
+
+  const pin = map.data("owm-nearby").find((f) => f.properties.name === cheaper.name);
+  map.features = [{ ...pin, layer: { id: "owm-nearby-dots" } }];
+  await act(async () => map.pointer("click", pin.geometry.coordinates));
+  expect($(".place-card h2")?.textContent).toBe("East Fuel");
+  await click(button("Back"));
+  await waitFor(() => expect(first()).toContain("East Fuel"));
+  expect(button("Cheapest first").getAttribute("aria-pressed")).toBe("true");
 });

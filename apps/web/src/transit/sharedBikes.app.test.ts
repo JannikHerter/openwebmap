@@ -88,6 +88,38 @@ function later() {
   return { reply, promise, answer: (plan: object) => resolve(plan) };
 }
 
+const chances = (min: number) => ({
+  trips: connections.itineraries.map(({ endTime }) => {
+    const sure = new Date(Date.parse(endTime) + min * 60_000).toISOString();
+    return { chances: { likely: endTime, sure } };
+  }),
+});
+
+test("each list says how sure its arrivals are, the first without waiting for the other", async () => {
+  const { reply, answer } = later();
+  const app = await openTrip(
+    SHARING,
+    (url) => {
+      const plan = reply(url);
+      return plan === connections ? { ...connections, chancesId: "first" } : plan;
+    },
+    {
+      now: NOW,
+      stored: { "route-options": { sharing: true, chances: true } },
+      routes: {
+        "/api/transit/v6/chances": (_request: Request, url: URL) =>
+          chances(url.searchParams.get("id") === "first" ? 9 : 20),
+      },
+    },
+  );
+  const sure = () => app.lists().map((rows) => rows.map((r) => /95% sure by/.test(r.textContent)));
+  await waitFor(() => expect(sure()).toEqual([[true, true, true]]));
+  const before = app.lists()[0]?.map((r) => r.textContent);
+  answer({ ...withBikes(), chancesId: "with-bikes" });
+  await waitFor(() => expect(sure()).toEqual([Array(3).fill(true), Array(3).fill(true)]));
+  expect(app.lists()[0]?.map((r) => r.textContent)).toEqual(before);
+});
+
 test("the trips without shared bikes come first, and those with them in a list of their own", async () => {
   const { reply, answer } = later();
   const app = await openTrip(SHARING, reply, { now: NOW });
@@ -196,6 +228,32 @@ test("each list has pages of its own", async () => {
   expect(asksForBikes(app.plans().at(-1) as URL)).toBe(false);
 });
 
+test("a failed page of the shared list can be retried on its own", async () => {
+  let failed = false;
+  const app = await openTrip(SHARING, (url) => {
+    if (!asksForBikes(url)) return connections;
+    if (!url.searchParams.has("pageCursor")) return withBikes();
+    if (failed) return connections; // no trips with bikes in that interval
+    failed = true;
+    return new Response("", { status: 429 });
+  });
+  await waitFor(() => expect(app.counts()).toEqual([3, 3]));
+  const more = () => screen.getAllByText("Later connections")[1];
+  await click(more());
+  expect(app.$('[role="alert"]')?.textContent).toContain("too many requests");
+  expect(app.line()).toContain("3 trips");
+  await click(more());
+  expect(await screen.findByText(/No new connections/)).toBeTruthy();
+  expect(app.$('[role="alert"]')).toBeNull();
+  expect(app.counts()).toEqual([3, 3]);
+  expect(
+    app
+      .asked(PLAN)
+      .slice(-2)
+      .map((u) => u.searchParams.get("pageCursor")),
+  ).toEqual(["bikes-later", "bikes-later"]);
+});
+
 test("a page of the first list leaves the order of the second one", async () => {
   // a ride all the way leaves before the others and is there after them
   const slow = withBikes((plan) => {
@@ -258,12 +316,23 @@ test("a way on foot found first is left when the search with shared bikes fails 
   }
 });
 
-test("a slow first search doesn't hold up the one with shared bikes for long", async () => {
-  const first = later();
+test("when the trips with shared bikes come first, the others follow without moving them", async () => {
+  const ordinary = later();
+  const estimates = later();
   const app = await openTrip(
     SHARING,
-    (url) => (!isList(url) ? connections : asksForBikes(url) ? withBikes() : first.promise),
-    { now: NOW },
+    (url) => {
+      if (!isList(url)) return connections;
+      return asksForBikes(url) ? { ...withBikes(), chancesId: "bikes" } : ordinary.promise;
+    },
+    {
+      now: NOW,
+      stored: { "route-options": { sharing: true, chances: true } },
+      routes: {
+        "/api/transit/v6/chances": (_request: Request, url: URL) =>
+          url.searchParams.get("id") === "bikes" ? estimates.promise : chances(9),
+      },
+    },
   );
   // it has the service to itself at first
   await tick(400);
@@ -271,9 +340,70 @@ test("a slow first search doesn't hold up the one with shared bikes for long", a
   await tick(300);
   await waitFor(() => expect(app.counts()).toEqual([3]));
   expect(app.plans().map(asksForBikes)).toEqual([false, true]);
-  // too late: the whole plan is there
-  first.answer(connections);
-  await tick(100);
+  const [rides] = app.lists();
+  await click(rides?.[1]);
+  const details = app.$(".route-details");
+  expect(details?.querySelector(".rental-leg")).not.toBeNull();
+  await act(async () => ordinary.answer({ ...connections, chancesId: "ordinary" }));
+  await waitFor(() => expect(app.lists()[1]?.[0]?.textContent).toContain("95% sure by"));
+  await act(async () => estimates.answer(chances(20)));
+  await waitFor(() => expect(app.lists()[0]?.[0]?.textContent).toContain("95% sure by"));
+  expect(app.counts()).toEqual([3, 3]);
+  expect(app.lists()[0]).toEqual(rides);
+  expect(app.selected()).toBe(1);
+  expect(app.$(".route-details")).toBe(details);
+  expect(app.line()).toContain("More trips without rentals");
+  expect(app.$(".sharing-title")?.textContent).toBe("More trips without rentals");
+  await click(app.lists()[1]?.[0]);
+  expect(app.selected()).toBe(3);
+  expect(app.$(".rental-leg")).toBeNull();
+});
+
+test("a mixed answer keeps its pages and only missing trips are added to the other list", async () => {
+  const ordinary = later();
+  const mixed = withBikes((plan) => {
+    plan.itineraries.push(...connections.itineraries.slice(0, 1));
+  });
+  const app = await openTrip(
+    SHARING,
+    (url) => {
+      if (!isList(url)) return connections;
+      const plan = asksForBikes(url) ? mixed : connections;
+      if (url.searchParams.has("pageCursor"))
+        return JSON.parse(JSON.stringify(plan).replaceAll("2026-11-20T", "2026-11-21T"));
+      return asksForBikes(url) ? plan : ordinary.promise;
+    },
+    { now: NOW },
+  );
+  await tick(700);
+  await waitFor(() => expect(app.counts()).toEqual([4]));
+  // Even the page requested before the second answer belongs to the mixed list.
+  await click(button("Later connections"));
+  await waitFor(() => expect(app.counts()).toEqual([8]));
+  expect(app.plans().at(-1)?.searchParams.get("pageCursor")).toBe("bikes-later");
+  expect(asksForBikes(app.plans().at(-1) as URL)).toBe(true);
+  await act(async () => ordinary.answer(connections));
+  await waitFor(() => expect(app.counts()).toEqual([8, 2]));
+  const [shown] = app.lists();
+  await click(screen.getAllByText("Later connections")[1]);
+  await waitFor(() => expect(app.counts()).toEqual([8, 4]));
+  expect(app.plans().at(-1)?.searchParams.get("pageCursor")).toBe(connections.nextPageCursor);
+  expect(asksForBikes(app.plans().at(-1) as URL)).toBe(false);
+  expect(app.lists()[0]).toEqual(shown);
+});
+
+test("an answer without rental legs is shown once when it comes first", async () => {
+  const ordinary = later();
+  const app = await openTrip(
+    SHARING,
+    (url) => (asksForBikes(url) ? connections : ordinary.promise),
+    {
+      now: NOW,
+    },
+  );
+  await tick(700);
+  await waitFor(() => expect(app.counts()).toEqual([3]));
+  await act(async () => ordinary.answer(connections));
   expect(app.counts()).toEqual([3]);
   expect(app.line()).toBeUndefined();
 });
@@ -572,6 +702,19 @@ async function openPaged() {
     },
   };
 }
+
+test("a failed check for shared bikes is distinct from finding none on a new page", async () => {
+  const app = await openTrip(SHARING, (url) => {
+    if (!url.searchParams.has("pageCursor")) return connections;
+    if (asksForBikes(url)) return new Response("", { status: 503 });
+    return JSON.parse(JSON.stringify(connections).replaceAll("2026-11-20T", "2026-11-21T"));
+  });
+  await waitFor(() => expect(app.line()).toContain("No trips found"));
+  await click(button("Later connections"));
+  await waitFor(() => expect(app.counts()).toEqual([6]));
+  await waitFor(() => expect(app.line()).toContain("Couldn't be checked"));
+  expect(app.$('[role="alert"]')).toBeNull();
+});
 
 test("after a page that failed the next one is asked for", async () => {
   const app = await openPaged();

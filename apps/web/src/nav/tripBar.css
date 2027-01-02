@@ -1,12 +1,16 @@
 /* Room for the overview button in the trip bar on small phones: loaded with the navigation view,
    after styles.css, which has the bar's other rules. */
 
+/* Keep End in place when the estimate disappears on arrival. */
+.nav-footer {
+  justify-content: flex-end;
+}
+
 /* Upright phones: up to four buttons leave no room for the arrival time beside them. It gets a
    line of its own, in a bar that still ends below the speed (--nav-speed-bottom). */
 @media (max-width: 540px) and (orientation: portrait) {
   .nav-footer {
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 0 8px;
     padding-block: 5px;
   }
@@ -24,5 +28,110 @@
 @media (max-height: 480px) and (orientation: landscape) and (max-width: 399px) {
   .navigation:not(:has(.nav-recenter)) > .nav-footer .icon-button {
     width: 26px;
+  }
+}
+
+/* Share the space above the trip bar between the speed display and the map buttons.
+   MapLibre's (i) takes 24px plus two 10px margins. */
+.view-navigating {
+  --credit-start: 10px;
+  --credit-end: var(--controls-space);
+}
+.view-navigating:where(:has(.nav-speed)) {
+  --credit-start: calc(20px + var(--nav-speed-size));
+}
+.view-navigating:where(:has(.speed-sign + .speedometer)) {
+  --credit-start: calc(28px + 2 * var(--nav-speed-size));
+}
+.view-navigating .maplibregl-ctrl-bottom-right {
+  margin-inline: var(--credit-start) var(--credit-end);
+  inset-block-end: var(--trip-inset, 90px);
+}
+.view-navigating .imagery-credit {
+  inset-inline: auto calc(var(--credit-end) + 44px);
+  inset-block-end: calc(var(--trip-inset, 90px) + 6px);
+  max-width: calc(100vw - var(--credit-start) - var(--credit-end) - 44px);
+  overflow-wrap: anywhere;
+  max-block-size: 12dvh;
+  overflow-y: auto;
+}
+.view-navigating .imagery-credit.scrollable {
+  pointer-events: auto;
+}
+
+/* Once opened the attribution needs its own row. */
+.view-navigating:has(.maplibregl-compact-show) .imagery-credit {
+  inset-block-end: calc(var(--trip-inset, 90px) + var(--attrib-h, 34px) + 4px);
+}
+.view-navigating .maplibregl-ctrl-attrib-inner {
+  max-height: 20dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+/* In landscape the turn and the vehicle use the first half and the centre.
+   On the narrowest screens both sit in separate rows above and below the credits. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .view-navigating {
+    --credit-end: 114px;
+    --credit-start: calc(50vw + 28px);
+  }
+  .view-navigating .imagery-credit {
+    max-block-size: 30dvh;
+  }
+  @media (max-width: 540px) {
+    .view-navigating {
+      --credit-start: 8px;
+      --credit-end: 0px;
+    }
+    /* The (i) stays at the top of the opened attribution. Keep it below the turn. */
+    .view-navigating .maplibregl-ctrl-attrib-inner {
+      max-height: 20px;
+    }
+    .view-navigating .imagery-credit {
+      max-block-size: 36px;
+    }
+  }
+}
+
+/* In portrait the speed display and trip bar cover the legend, and lifting it
+   just above the speed display would hide the car. Give it a row above the turn. */
+@media (orientation: portrait) {
+  .view-navigating:where(:has(.air-legend)) {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .view-navigating:where(:has(.air-legend)) .navigation {
+    grid-row: -2 / -1;
+  }
+
+  .view-navigating .air-legend {
+    position: static;
+    grid-row: 1;
+    transform: none;
+    width: auto;
+    max-width: 560px;
+    margin-inline: 10px var(--controls-space);
+    margin-top: max(4px, env(safe-area-inset-top));
+    padding: 4px 8px;
+    overflow-wrap: anywhere;
+    max-height: 25dvh;
+    overflow-y: auto;
+  }
+
+  /* The turn starts lower now. Keep the buttons beside it and the car below. */
+  .view-navigating:has(.air-legend) .nav-banner {
+    margin-inline-end: var(--controls-space);
+    max-height: clamp(80px, 100% - var(--nav-speed-bottom) - var(--nav-speed-size) - 96px, 50%);
+    overflow-y: auto;
+    padding: 8px 10px;
+    line-height: 1.15;
+  }
+
+  /* overviewPadding needs 48px above the route for the pin, 48px for the
+     route and 32px below it. Allow for the banner's top margin too. */
+  .view-navigating:has(.air-legend) .navigation:has(.nav-recenter) .nav-banner {
+    max-height: clamp(80px, 100% - var(--nav-speed-bottom) - var(--nav-speed-size) - 140px, 50%);
   }
 }

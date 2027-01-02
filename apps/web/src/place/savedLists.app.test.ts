@@ -1,5 +1,5 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import {
   box,
   button,
@@ -75,6 +75,22 @@ test("the own label is a shortcut on the home screen and finds the place", async
   expect((await option(/Kölner Dom/)).textContent).toContain("👵 Granny");
 });
 
+test("typing istanbul finds every place on the İstanbul list", async () => {
+  const mine = places(4, "⭐ İstanbul");
+  await openApp("/", { stored: { language: "tr", saved: mine } });
+  await fill(box("Yer ve adres ara"), "istanbul");
+  await option(/P3/);
+});
+
+test("typing istanbul on a second place reuses İstanbul", async () => {
+  await openApp(DOM, { stored: { language: "tr", saved: places(1, "İstanbul") } });
+  await click(button("Kaydet"));
+  await click(button("Yeni liste"));
+  await fill(screen.getByRole("textbox", { name: "Yeni liste" }), "istanbul");
+  await press("Enter");
+  expect(summary()).toEqual(["Kölner Dom | İstanbul", "P0 | İstanbul"]);
+});
+
 test("the search offers a place on several lists once, and leaves room for others", async () => {
   const [first, ...others] = places(3, "Food");
   const mine = [{ ...first, moreLists: ["Köln", "Berlin"] }, ...others];
@@ -90,9 +106,12 @@ test("a place saved again is without its old lists until Undo brings them back",
   await openApp("/", { stored: { saved: mine } });
   await fill(box("Search places and addresses"), "tower");
   await click(await option(/Kölner Dom/));
-  await click(await screen.findByRole("button", { name: "Saved" }));
+  const savedButton = await screen.findByRole("button", { name: "Saved" });
+  // On a busy machine Undo can expire while the test saves the place again.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await click(savedButton);
   expect(saved()).toEqual([]);
-  await click(await screen.findByRole("button", { name: "Save" }));
+  await click(button("Save"));
   expect(saved()).toEqual([dom]);
   await click(button("Undo"));
   expect(saved()).toEqual(mine);
@@ -134,6 +153,22 @@ test("a list gets a new name and icon, and two become one", async () => {
   screen.getByText("“Restaurants” is now part of “Köln”.");
   await click(button("Undo"));
   expect(summary()[0]).toBe("P0 | 🍽️ Restaurants");
+});
+
+test("undoing a deletion keeps a new icon on the other list of a shared place", async () => {
+  const mine = [...places(1, "Köln"), { ...dom, list: "Sights", moreLists: ["Köln"] }];
+  await openApp("/", { stored: { saved: mine }, now: "2026-12-25T12:00:00Z" });
+  await click(button("Sights"));
+  await click(await screen.findByRole("button", { name: "Delete list" }));
+  await click(button("Delete the list, keep its places"));
+  await click(await screen.findByRole("button", { name: "Köln" }));
+  await click(await screen.findByRole("button", { name: "Rename" }));
+  await click(button("🏛️"));
+  await click(button("Save"));
+  expect(summary()).toEqual(["P0 | 🏛️ Köln", "Kölner Dom | 🏛️ Köln"]);
+  screen.getByText("List “Sights” deleted.");
+  await click(button("Undo"));
+  expect(summary()).toEqual(["P0 | 🏛️ Köln", "Kölner Dom | Sights | 🏛️ Köln"]);
 });
 
 test("a list is deleted with or without its places, and comes back with Undo", async () => {

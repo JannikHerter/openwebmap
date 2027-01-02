@@ -8,7 +8,7 @@ import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { useMap } from "../map/MapView.tsx";
 import { LABELS_START_LAYER } from "../map/style.ts";
-import { useAppState, useDispatch } from "../state.tsx";
+import { forNewTour, useAppState, useDispatch } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { fitPadding } from "../ui/layout.ts";
 import { hikingDay } from "./design.ts";
@@ -90,7 +90,7 @@ function useStagesLayer(stages: Stage[], active: number | undefined) {
  */
 export function HikesPanel() {
   const { formatDistance } = useDistances();
-  const { hikes, transitTime } = useAppState();
+  const { hikes, transitTime } = forNewTour(useAppState());
   const dispatch = useDispatch();
   const route = hikes?.route;
   const home = useOutingHome({ approach: "transit" });

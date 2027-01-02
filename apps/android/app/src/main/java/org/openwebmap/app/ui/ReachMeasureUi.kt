@@ -157,6 +157,7 @@ private fun TransitReach(vm: AppViewModel, reach: ReachUi) {
     val outside = outsideTransitCoverage(listOf(at))
     val why = when (area?.none) {
         null -> null
+        NoTransitArea.NO_MODES -> stringResource(R.string.reachNoModes)
         NoTransitArea.NO_STOPS -> if (outside != null) stringResource(R.string.transitNotIn, countryName(outside, locale)) else stringResource(R.string.reachNoStops)
         NoTransitArea.NO_DEPARTURES -> stringResource(R.string.reachNoDepartures)
         NoTransitArea.OUTSIDE_TIMETABLE -> area.timetable?.let { days ->

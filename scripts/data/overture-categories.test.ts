@@ -92,7 +92,7 @@ describe("osmPlace", () => {
     const at = { type: "Point", coordinates: [7, 50] };
     expect(
       osmPlace({ geometry: at, properties: { "disused:shop": "bakery", "disused:name": "Back" } }),
-    ).toMatchObject({ name: "Back", names: ["Back"] });
+    ).toMatchObject({ name: "Back", aliases: ["Back"] });
   });
 
   it("goes by all its names, each once, a list split", () => {
@@ -109,7 +109,13 @@ describe("osmPlace", () => {
           name_1: "not a name key",
         },
       }),
-    ).toEqual({ lon: 7, lat: 50, name: "Neu", names: ["Neu", "Neu GmbH", "Alt", "Älter"] });
+    ).toEqual({
+      lon: 7,
+      lat: 50,
+      name: "Neu",
+      names: ["Neu"],
+      aliases: ["Neu GmbH", "Alt", "Älter"],
+    });
     // (its name whole: the words of each place a list names)
     expect(osmPlace({ geometry: at, properties: { name: "Dr. A;Dr. B" } })).toMatchObject({
       name: "Dr. A;Dr. B",
@@ -118,7 +124,7 @@ describe("osmPlace", () => {
     expect(osmPlace({ geometry: at, properties: { alt_name: "Anders" } })).toEqual({
       lon: 7,
       lat: 50,
-      names: ["Anders"],
+      aliases: ["Anders"],
     });
   });
 

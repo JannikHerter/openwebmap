@@ -148,12 +148,28 @@ class OfflineGeocoder(private val regions: SearchEngines) {
             }
         }
         if (failed == engines.size) throw NoAnswer()
-        // … and similar streets only if none has the street typed
-        val typo = begun.values.none { it.strong }
+        // … and similar streets, or a house near the village typed, only if none has the street typed
         val foundStreet = begun.values.any { it.foundStreet }
+        val foundHouse = begun.values.any { it.foundHouse }
+        var near = false
+        if (begun.values.any { it.wantsVillage(foundHouse, foundStreet) }) {
+            val searched = begun.keys.toList()
+            for ((e, r) in searched.zip(inParallel(searched) { begun.getValue(it).lookNearVillage() })) {
+                r.onSuccess { near = near || it }.onFailure { x ->
+                    regions.failed(e, x)
+                    begun.remove(e)
+                }
+            }
+            if (begun.isEmpty()) throw NoAnswer()
+        }
+        val typo = !near && begun.values.none { it.strong }
+        // A nearby or a well-known literal match in any region also rules out a local spelling retry.
+        val onlyDistant = begun.values.all { it.onlyDistant }
         // … and a doctor in one puts off the far villages of another that only begin so
         val calledNear = begun.values.any { it.calledNear }
-        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) { begun.getValue(it).finish(typo, foundStreet, calledNear) }
+        return answer(begun.keys.toList(), sp.limit, lang, kindWord = isKind(normPhrase(sp.q))) {
+            begun.getValue(it).finish(typo, foundStreet, calledNear, near, onlyDistant)
+        }
     }
 
     /**
@@ -171,12 +187,13 @@ class OfflineGeocoder(private val regions: SearchEngines) {
     private fun reverse(engines: List<OfflineSearch>, p: Params): String {
         val (lon, lat) = latLon(p) ?: throw BadRequest("lat and lon are required")
         val lang = lang(engines, p)
+        val tags = tags(p)
         val rp = ReverseParams(
             lon = lon,
             lat = lat,
             radius = (p.float("radius") ?: 1.0).coerceIn(0.0, MAX_RADIUS_KM),
-            limit = (p.int("limit") ?: 1).coerceIn(1, 50),
-            tags = tags(p),
+            limit = (p.int("limit") ?: 1).coerceIn(1, if (tags.isEmpty()) 50 else 100),
+            tags = tags,
             layers = layers(p),
             extra = p.list("osm_extra").map { ExtraFilter.parse(it) ?: throw BadRequest("Invalid format for osm_extra parameter.") },
         )

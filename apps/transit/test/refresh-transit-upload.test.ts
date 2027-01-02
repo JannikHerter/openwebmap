@@ -145,7 +145,7 @@ describe("refresh-transit.sh upload", { timeout: 60_000 }, () => {
     expect(swapped()).toBe(true);
     expect(readFileSync(join(T(), "live/.stale-feeds"), "utf8")).toBe("lu\nch-sbb\n");
     expect(r.out).toContain(
-      "(too old, many failed at once, or realtime against rt_trips, see the report): lu ch-sbb",
+      "(too old, many failed at once, realtime against rt_trips, or many stops in a wrong place, see the report): lu ch-sbb",
     );
   });
 

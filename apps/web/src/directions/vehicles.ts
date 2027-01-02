@@ -1,6 +1,7 @@
 import { useStored } from "../lib/storage.ts";
 import type { CarFuel } from "./fuel.ts";
-import { DEFAULT_ROUTE_OPTIONS, type EvPlug, type RouteOptions, type Vehicle } from "./valhalla.ts";
+import type { EvPlug, RouteOptions, Vehicle } from "./valhalla.ts";
+import { anyVehicle } from "./vehicleDefaults.ts";
 
 /** A vehicle of the user's, kept on this device only. Match Android's OwnVehicle.kt. */
 export interface OwnVehicle {
@@ -21,12 +22,6 @@ export interface OwnVehicle {
 
 export const useVehicles = () => useStored<OwnVehicle[]>("vehicles", []);
 
-/** Any vehicle of that kind: nothing more is known about its battery. */
-export function anyVehicle(vehicle: Vehicle): Partial<RouteOptions> {
-  const { ownVehicle, evBatteryKwh, evMaxKw, evPlugs } = DEFAULT_ROUTE_OPTIONS;
-  return { ownVehicle, vehicle, evBatteryKwh, evMaxKw, evPlugs };
-}
-
 /** What choosing a vehicle sets. The rest (avoid tolls, the charge now) belongs to the trip. */
 export function vehicleOptions(v: OwnVehicle): Partial<RouteOptions> {
   const plain = { ...anyVehicle(v.kind), ownVehicle: v.id };
@@ -39,21 +34,6 @@ export function vehicleOptions(v: OwnVehicle): Partial<RouteOptions> {
     evBatteryKwh: v.batteryKwh,
     evMaxKw: v.maxKw,
     evPlugs: v.plugs,
-  };
-}
-
-/**
- * A trip's options from before (the browser's Back) with the vehicle chosen on this device now:
- * it may have been added, edited or deleted since. Without one in either, the trip's stay.
- */
-export function withOwnVehicle(trip: RouteOptions, device: RouteOptions): RouteOptions {
-  if (!trip.ownVehicle && !device.ownVehicle) return trip;
-  const { ownVehicle, vehicle, truckHeightM, truckWeightT } = device;
-  const { evRangeKm, evBatteryKwh, evMaxKw, evPlugs } = device;
-  return {
-    ...trip,
-    ...{ ownVehicle, vehicle, truckHeightM, truckWeightT },
-    ...{ evRangeKm, evBatteryKwh, evMaxKw, evPlugs },
   };
 }
 

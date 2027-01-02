@@ -48,12 +48,12 @@ async function openBikeTrip(wait?: Promise<void>) {
       expect($<HTMLButtonElement>(".start-button")?.disabled).toBe(false);
     });
   /** The car route is open, and the Bike tab has asked for its ride (the nth). */
-  const compared = async (nth: number) => {
+  const compared = async (nth: number, label = /\d/) => {
     await opened("auto");
     await waitFor(() => expect(asked.rides).toHaveLength(nth));
     if (!wait)
       await waitFor(() =>
-        expect(tab("bicycle")?.querySelector(".mode-time")?.textContent).toMatch(/\d/),
+        expect(tab("bicycle")?.querySelector(".mode-time")?.textContent).toMatch(label),
       );
   };
   await compared(1);
@@ -76,7 +76,8 @@ test("opening Bike shows the ride its time came from, also after a change for th
   const { asked, tab, opened, compared, $ } = await openBikeTrip();
   // a changed trip asks for its own ride
   await click(button("Swap start and destination"));
-  await compared(2);
+  // The recorded ride still runs in the original direction, missing both swapped stops.
+  await compared(2, /^Part way$/);
   const { drives, reports } = asked;
   await click($(".options-toggle"));
   await click(screen.getByLabelText("Avoid tolls"));
@@ -87,6 +88,7 @@ test("opening Bike shows the ride its time came from, also after a change for th
   const before = asked.reports;
   await click(tab("bicycle"));
   await opened("bicycle");
+  expect(tab("bicycle")?.querySelector(".mode-time")?.textContent).toBe("Part way");
   // what is live is looked up as for any route that opens
   await waitFor(() => expect(asked.reports).toBeGreaterThan(before));
   expect(asked.rides).toHaveLength(2);

@@ -586,7 +586,7 @@ class OkHttpApi(private val baseUrl: () -> String) : Http, FileDownloads, AreaRa
                                 if (source.request(MAX_BODY_BYTES + 1)) throw IOException("answer too large")
                                 source.readUtf8()
                             }
-                            HttpResponse(it.code, text)
+                            HttpResponse(it.code, text, missingTraffic = it.header("X-Owm-Traffic-Missing"))
                         }
                     } catch (e: IOException) {
                         if (cont.isActive) cont.resumeWithException(ApiException(e.message ?: "request failed", e))

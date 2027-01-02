@@ -51,7 +51,7 @@ class OfflineRoutingTest {
             val routes = container.router.routes(waypoints, TravelMode.CAR, RouteOptions())
             val route = routes.first()
             assertTrue(route.onPhone)
-            assertEquals(route.timeS, checkNotNull(estimates[TravelMode.CAR]), 1.0)
+            assertEquals(route.timeS, checkNotNull(estimates[TravelMode.CAR]).seconds, 1.0)
             assertTrue("a route of 1–5 km, got ${route.lengthM} m", route.lengthM in 1_000.0..5_000.0)
             assertTrue(route.maneuvers.size >= 3)
             assertTrue(route.shape.size > 10)
@@ -59,7 +59,7 @@ class OfflineRoutingTest {
             // profile rather than one of made-up values
             for (mode in listOf(TravelMode.BIKE, TravelMode.WALK)) {
                 val other = container.router.routes(waypoints, mode, RouteOptions()).first()
-                assertEquals(other.timeS, checkNotNull(estimates[mode]), 1.0)
+                assertEquals(other.timeS, checkNotNull(estimates[mode]).seconds, 1.0)
                 assertTrue("a $mode route of 1–5 km, got ${other.lengthM} m", other.lengthM in 1_000.0..5_000.0)
                 assertTrue(other.onPhone)
                 other.elevation?.let { e -> assertTrue("heights of $mode: ${e.heightsM.take(5)}", e.heightsM.all { it in -500.0..5_000.0 }) }

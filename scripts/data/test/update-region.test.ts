@@ -141,12 +141,16 @@ cd "$(dirname "$0")/../.."
 [[ -d data/tiles && -f infra/.env ]]
 # The worker must keep the launcher lock while it owns the log.
 if flock -n data/logs/build-offline.lock true; then exit 1; fi
-echo "$WIKI_USER_AGENT from <$OFFLINE_SEARCH>"
+echo "$WIKI_USER_AGENT allowed=$OFFLINE_LIMIT_SPEEDS from <$OFFLINE_SEARCH>"
 cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
 `,
   );
-  // Execute the remote shell locally and wait for its detached worker.
-  writeFileSync(join(root, "test-ssh"), '#!/bin/bash\neval "$2"\nwait\n', { mode: 0o755 });
+  // Execute the remote shell locally, without our environment like ssh, and wait for its detached worker.
+  writeFileSync(
+    join(root, "test-ssh"),
+    '#!/bin/bash\nunset OFFLINE_LIMIT_SPEEDS OFFLINE_SEARCH\neval "$2"\nwait\n',
+    { mode: 0o755 },
+  );
   const launch = () =>
     spawnSync("bash", ["scripts/data/monthly-update.sh", "test-box", "offline"], {
       cwd: root,
@@ -154,6 +158,7 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
         PATH: process.env.PATH,
         SSH: join(root, "test-ssh"),
         SERVE_DIR: host,
+        OFFLINE_LIMIT_SPEEDS: "1",
         OFFLINE_SEARCH: "",
       },
       encoding: "utf8",
@@ -177,7 +182,7 @@ cat scripts/data/offline-regions.tsv scripts/data/*.py > data/built
   const result = whileLocked("data/tiles/offline/.build.lock");
   expect(result.status, result.stdout + result.stderr).toBe(0);
   expect(readFileSync(join(host, "data/logs/build-offline.log"), "utf8")).toContain(
-    "https://maps.example.org) from <>",
+    "(https://maps.example.org) allowed=1 from <>",
   );
   expect(readFileSync(join(host, "data/built"), "utf8")).toBe("current".repeat(5));
   expect(readFileSync(older, "utf8")).toBe("old");

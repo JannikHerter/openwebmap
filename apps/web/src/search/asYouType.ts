@@ -1,4 +1,5 @@
 import { expandAbbreviations, type Place } from "./photon.ts";
+import { isStation } from "./stationListings.ts";
 
 /**
  * Search as you type. The suggestions used to wait for a pause of 250 ms in typing: at an
@@ -63,7 +64,10 @@ export function stillMatching(results: Place[], resultsFor: string, typed: strin
   if (fold(typed) === fold(resultsFor)) return results;
   const wanted = words(expandAbbreviations(typed));
   return results.filter((place) => {
-    const have = words([place.name, place.address, place.tags?.name].filter(Boolean).join(" "));
+    const expanded = isStation(place) ? expandAbbreviations(place.name) : undefined;
+    const have = words(
+      [place.name, expanded, place.address, place.tags?.name].filter(Boolean).join(" "),
+    );
     return wanted.every((w) => have.some((h) => h.startsWith(w)));
   });
 }

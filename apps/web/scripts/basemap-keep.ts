@@ -10,8 +10,7 @@
  * read of the features it takes. The tool keeps a feature that any rule takes, with those
  * attributes and the ones the filters need to answer as before. The rules are
  * - every layer of every style the web app and the Android app can build,
- * - the same of every Android version released: installed apps read the same archive. Rules of
- *   `android-<version>` are only ever added to, so each version's stay when the style moves on,
+ * - every supported Android release (0.8.0 onwards): installed apps read the same archive,
  * - the code that reads tiles or their features itself (READERS, and `CLICKED`).
  *
  * After a change here the tiles on the servers don't have what the new rules ask for until
@@ -139,18 +138,19 @@ function legacy(f: unknown): boolean {
 }
 
 /**
- * `within` needs the outlines of countries, and the tool doesn't count a road's numbers (`split`,
- * for its second and third shield): left out, it keeps what they might take.
+ * The converter can't see the map's live settings, country outlines (`within`) or
+ * individual road numbers (`split`). Keep whatever those tests might select.
  */
 function decidable(e: unknown): unknown {
   if (!Array.isArray(e)) return e;
   if (e[0] === "literal") return e;
-  if (e[0] === "within" || e[0] === "split") return ["maybe"];
+  if (["within", "split", "global-state"].includes(e[0])) return ["maybe"];
   const out = e.map(decidable);
   const args = out.slice(1);
   const open = args.filter((v) => Array.isArray(v) && v[0] === "maybe").length;
-  // a number worked out from an unknown one is as unknown, and so is a test of unknowns only
-  const unknown = ["length", "+", "<"].includes(e[0])
+  // A fallback for a missing boolean can't tell us the value of a live setting.
+  // Calculations with unknown inputs and tests of unknowns only are unknown too.
+  const unknown = ["length", "+", "<", "boolean"].includes(e[0])
     ? open > 0
     : ["all", "any", "!"].includes(e[0]) && open > 0 && open === args.length;
   return unknown ? ["maybe"] : out;
@@ -184,7 +184,10 @@ export function rulesOf(layers: LayerSpecification[], by: string, langs = LANGS)
     const { "source-layer": tiles, minzoom = 0, maxzoom = MAX_ZOOM } = layer;
     const { filter, metadata } = layer as { filter?: unknown; metadata?: Record<string, unknown> };
     if (!tiles) throw new Error(`${layer.id} has no source-layer`);
-    const reads = [...readsOf([layer.layout, layer.paint]), ...(CLICKED[tiles] ?? [])];
+    const fields = readsOf([layer.layout, layer.paint]);
+    // Added on the client to a building without a height (maplibre-roofs.ts).
+    if (tiles === "buildings") fields.delete("owmHeight");
+    const reads = [...fields, ...(CLICKED[tiles] ?? [])];
     // the Android app's exported styles name the language when they are loaded
     const read = reads.flatMap((r) => (r === `name:${LANG}` ? langs.map((l) => `name:${l}`) : [r]));
     for (const f of [filter, metadata?.["owm:transit-filter"]]) {
@@ -222,7 +225,7 @@ function webRules(): Rule[] {
                       globe,
                       driving3d,
                       terrain: overlays,
-                      terrain3d: overlays,
+                      tilted: overlays,
                       transit: overlays,
                       hiking: overlays,
                       cycling: overlays,
@@ -282,10 +285,15 @@ function merged(rules: Rule[]): Rule[] {
     .map(([, r]) => ({ ...r, reads: r.reads.sort(), by: r.by.sort(order) }));
 }
 
-/** The rules of released apps in `before` stay; everything else is worked out again. */
+function supportedAndroid(reader: string): boolean {
+  const match = /^android-(\d+)\.(\d+)\.\d+$/.exec(reader);
+  return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 8);
+}
+
+/** Keep supported releases when the current styles move on. */
 export function keepOf(before: Rule[], more: Rule[] = []): Keep {
   const released = before.flatMap((r) => {
-    const by = r.by.filter((b) => /^android-\d/.test(b));
+    const by = r.by.filter(supportedAndroid);
     // its reads include what others read of it: at worst a few attributes too many
     return by.length ? [{ ...r, by }] : [];
   });

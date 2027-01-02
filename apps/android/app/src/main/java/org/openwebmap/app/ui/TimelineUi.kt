@@ -254,7 +254,7 @@ fun TimelinePanel(vm: AppViewModel, day: TimelineDay, prefs: Prefs) {
                     listOf(
                         resources.getQuantityString(R.plurals.timelinePlaces, summary.visits, summary.visits),
                         displayDistance(summary.totalDistanceM, locale),
-                        formatDuration(summary.movingMs / 1000.0, vm.strings),
+                        if (summary.movingMs == 0L) "0 ${vm.strings.minAbbr}" else formatDuration(summary.movingMs / 1000.0, vm.strings),
                     ).joinToString(" · "),
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("timelineSummary"),
                     style = MaterialTheme.typography.bodyMedium,

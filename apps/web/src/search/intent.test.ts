@@ -12,6 +12,8 @@ import { PLACE_KINDS, placeKinds } from "./kindTable.ts";
 
 interface Case {
   q: string;
+  /** App language where a word is ambiguous. Defaults to English. */
+  lang?: string;
   intent: Partial<QueryIntent> | null;
   search?: string;
   /** What it asks for if its `location` is a town ("Köln Apotheke"); without it a name. */
@@ -39,7 +41,7 @@ const full = (i: Partial<QueryIntent>): QueryIntent => ({
 
 describe("parseQuery: the eval set", () => {
   it.each(cases)("$q", (c) => {
-    const parsed = parseQuery(c.q, words);
+    const parsed = parseQuery(c.q, c.lang ? placeKinds(PLACE_KINDS, c.lang).words : words);
     expect(parsed.intent ?? null).toEqual(c.intent ? full(c.intent) : null);
     if (c.guess) expect(parsed.guess).toEqual(full(c.guess));
     if (c.search !== undefined) expect(parsed.searchText).toBe(c.search);

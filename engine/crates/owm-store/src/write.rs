@@ -1,10 +1,11 @@
 //! Writing packs. The same sections and blocks always give the same bytes.
 
+use std::borrow::Cow;
 use std::io::{self, Write};
 
 use crate::bytes::put_varint;
 use crate::crc::crc32;
-use crate::pack::{Codec, Kind, MAX_BLOCK, MAX_STORED, PAGE, Trailer, put_keys};
+use crate::pack::{Codec, Kind, Link, MAX_BLOCK, MAX_STORED, PAGE, SHEET, Trailer, put_keys};
 use crate::patch;
 
 /// Directories up to this size are read together with the root.
@@ -17,6 +18,8 @@ struct Open {
     kind: Kind,
     meta: Vec<u8>,
     count: usize,
+    /// where the first block is
+    start: u64,
     /// the directory's finished pages, one after the other, and their lengths
     dir: Vec<u8>,
     pages: Vec<usize>,
@@ -53,6 +56,8 @@ pub struct PackWriter<W> {
     at: u64,
     sections: Vec<Open>,
     level: u8,
+    /// hash of the CRCs that only stand in the blocks themselves
+    own: u128,
 }
 
 /// What a manifest says about a pack.
@@ -61,18 +66,19 @@ pub struct Built {
     pub len: u64,
     /// where the root starts: a reader's first request is `root..len`
     pub root: u64,
-    /// hash of the root, and through its CRCs of everything in the pack
+    /// hash of everything in the pack, through its CRCs
     pub id: u128,
 }
 
 impl<W: Write> PackWriter<W> {
     pub fn new(out: W) -> Self {
-        PackWriter { out, at: 0, sections: Vec::new(), level: 9 }
+        PackWriter { out, at: 0, sections: Vec::new(), level: 9, own: FNV }
     }
 
     /// Starts the next section; the blocks that follow belong to it.
     pub fn section(&mut self, name: &str, version: u16, kind: Kind, codec: Codec) {
         assert!(self.sections.iter().all(|s| s.name != name), "section {name} twice");
+        assert!(codec != Codec::Patch || matches!(kind, Kind::Dense | Kind::Keyed), "patches need keys");
         self.sections.push(Open {
             name: name.into(),
             version,
@@ -80,6 +86,7 @@ impl<W: Write> PackWriter<W> {
             kind,
             meta: Vec::new(),
             count: 0,
+            start: self.at,
             dir: Vec::new(),
             pages: Vec::new(),
             first_keys: Vec::new(),
@@ -99,23 +106,80 @@ impl<W: Write> PackWriter<W> {
     /// Adds a block to the current section. Dense sections take keys 0, 1, 2 …, keyed ones
     /// ascending keys.
     pub fn block(&mut self, key: u64, data: &[u8]) -> io::Result<()> {
-        if data.len() > MAX_BLOCK {
-            return Err(io::Error::other(format!("a block of {} bytes", data.len())));
-        }
-        let codec = self.sections.last().expect("a section").codec;
-        match codec {
+        let packed = self.packed(data)?;
+        if packed.is_empty() {
             // (a stored length of 0 is a removed block)
-            Codec::Raw if data.is_empty() => Err(io::Error::other("an empty block in a raw section")),
-            Codec::Raw => self.stored(key, data),
-            Codec::Deflate => {
-                let packed = miniz_oxide::deflate::compress_to_vec(data, self.level);
-                self.stored(key, &packed)
-            }
-            Codec::Patch => {
-                let whole = self.tagged(&[patch::WHOLE], data);
-                self.stored(key, &whole)
-            }
+            return Err(io::Error::other("an empty block in a raw section"));
         }
+        self.stored(key, &packed)
+    }
+
+    /// A block as the current section stores it.
+    pub fn packed<'a>(&self, data: &'a [u8]) -> io::Result<Cow<'a, [u8]>> {
+        let s = self.sections.last().expect("a section");
+        if data.len() > s.kind.most() {
+            return Err(io::Error::other(format!("section {}: a block of {} bytes", s.name, data.len())));
+        }
+        Ok(match s.codec {
+            Codec::Raw => data.into(),
+            Codec::Deflate => miniz_oxide::deflate::compress_to_vec(data, self.level).into(),
+            Codec::Patch => self.tagged(&[patch::WHOLE], data).into(),
+        })
+    }
+
+    /// Adds a block to a `Kind::Linked` section; the link is all there is to find it again.
+    pub fn linked(&mut self, data: &[u8]) -> io::Result<Link> {
+        let packed = self.packed(data)?;
+        self.linked_packed(&packed)
+    }
+
+    /// The same for a block that is [`PackWriter::packed`] already.
+    pub fn linked_packed(&mut self, bytes: &[u8]) -> io::Result<Link> {
+        let s = self.sections.last().expect("a section");
+        assert_eq!(s.kind, Kind::Linked);
+        if bytes.len() > MAX_STORED {
+            return Err(io::Error::other(format!("a stored block of {} bytes", bytes.len())));
+        }
+        if bytes.is_empty() {
+            // (it would begin where the next one does)
+            return Err(io::Error::other("an empty block in a raw section"));
+        }
+        let len = bytes.len() as u32;
+        let link = Link { at: self.at - s.start, len, crc: crc32(bytes) };
+        self.own = fnv128(self.own, &link.crc.to_le_bytes());
+        self.out.write_all(bytes)?;
+        self.at += bytes.len() as u64;
+        Ok(link)
+    }
+
+    /// A sheet as the current section stores it (without its CRC), or None if the data doesn't fit.
+    pub fn packed_sheet(&self, data: &[u8]) -> io::Result<Option<Vec<u8>>> {
+        if data.len() > Kind::Sheets.most() {
+            return Ok(None);
+        }
+        let mut rest = self.packed(data)?.into_owned();
+        let fits = rest.len() <= SHEET - 4;
+        rest.resize(SHEET - 4, 0);
+        Ok(fits.then_some(rest))
+    }
+
+    /// Adds a sheet to a `Kind::Sheets` section: its number, or None if the data doesn't fit.
+    pub fn sheet(&mut self, data: &[u8]) -> io::Result<Option<u32>> {
+        let Some(rest) = self.packed_sheet(data)? else { return Ok(None) };
+        let s = self.sections.last_mut().expect("a section");
+        assert_eq!(s.kind, Kind::Sheets);
+        let number = u32::try_from(s.count).map_err(io::Error::other)?;
+        s.count += 1;
+        self.with_crc(crc32(&rest) ^ number, &rest)?;
+        Ok(Some(number))
+    }
+
+    fn with_crc(&mut self, crc: u32, rest: &[u8]) -> io::Result<()> {
+        self.own = fnv128(self.own, &crc.to_le_bytes());
+        self.out.write_all(&crc.to_le_bytes())?;
+        self.out.write_all(rest)?;
+        self.at += 4 + rest.len() as u64;
+        Ok(())
     }
 
     /// The same in a `Codec::Patch` section for a block that replaces `old` of the lowest pack, whose
@@ -150,6 +214,7 @@ impl<W: Write> PackWriter<W> {
         let in_order = match s.kind {
             Kind::Dense => key == s.count as u64,
             Kind::Keyed => s.last_key.is_none_or(|last| key > last),
+            Kind::Linked | Kind::Sheets => panic!("section {} takes no keys", s.name),
         };
         if !in_order {
             return Err(io::Error::other(format!("section {}: key {key} is out of order", s.name)));
@@ -175,12 +240,14 @@ impl<W: Write> PackWriter<W> {
         // the large directories before the root, the small ones as its first part
         let mut places = Vec::new();
         let mut root_bytes = Vec::new();
+        let without = |s: &&Open| matches!(s.kind, Kind::Linked | Kind::Sheets);
+        places.extend(self.sections.iter().filter(without).map(|s| (s.name.clone(), s.start)));
         for s in self.sections.iter().filter(|s| s.dir.len() > INLINE_DIR) {
             places.push((s.name.clone(), self.at));
             self.out.write_all(&s.dir)?;
             self.at += s.dir.len() as u64;
         }
-        for s in self.sections.iter().filter(|s| s.dir.len() <= INLINE_DIR) {
+        for s in self.sections.iter().filter(|s| s.dir.len() <= INLINE_DIR && !without(s)) {
             places.push((s.name.clone(), self.at + root_bytes.len() as u64));
             root_bytes.extend_from_slice(&s.dir);
         }
@@ -209,7 +276,7 @@ impl<W: Write> PackWriter<W> {
                 put_keys(table, &s.first_keys);
             }
         }
-        let id = fnv128(&root_bytes[table_at..]);
+        let id = fnv128(self.own, &root_bytes[table_at..]);
         Trailer::append(&mut root_bytes, self.at, self.at + table_at as u64);
         self.out.write_all(&root_bytes)?;
         self.out.flush()?;
@@ -217,8 +284,9 @@ impl<W: Write> PackWriter<W> {
     }
 }
 
-fn fnv128(data: &[u8]) -> u128 {
-    data.iter().fold(0x6c62272e07bb014262b821756295c58d, |h, b| {
-        (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B)
-    })
+const FNV: u128 = 0x6c62272e07bb014262b821756295c58d;
+
+/// Goes on with a hash that began as [`FNV`].
+fn fnv128(hash: u128, data: &[u8]) -> u128 {
+    data.iter().fold(hash, |h, b| (h ^ *b as u128).wrapping_mul(0x0000000001000000000000000000013B))
 }

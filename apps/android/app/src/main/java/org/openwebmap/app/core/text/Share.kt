@@ -9,12 +9,15 @@ import org.openwebmap.app.core.model.EV_START_PCT
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
 import org.openwebmap.app.core.model.SAC_LEVELS
+import org.openwebmap.app.core.model.TRUCK_HEIGHT
+import org.openwebmap.app.core.model.TRUCK_WEIGHT
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Vehicle
 import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.place.overtureParams
 import java.net.URLEncoder
 import java.time.Instant
@@ -30,6 +33,7 @@ fun placeLink(serverUrl: String, place: Place): String = buildString {
     append(serverUrl.trimEnd('/'))
     append("/?place=%.6f,%.6f".format(Locale.ROOT, place.lngLat.lon, place.lngLat.lat))
     if (!place.isPin) append("&name=").append(enc(place.name))
+    if (isApproximate(place)) append("&approx=1")
     if (place.osmType != null && place.osmId != null) append("&osm=").append(place.osmType[0]).append(place.osmId)
     for ((key, value) in overtureParams(place)) append('&').append(key).append('=').append(enc(value))
 }
@@ -53,7 +57,7 @@ private fun number(v: Double): String = if (v == Math.floor(v)) v.toLong().toStr
 /**
  * The route options that change the route, so a shared wheelchair, truck or road-bike route
  * opens as one (web: url.ts `routeOptionParams`): `veh=truck&th=4&tw=18`, `bike=road`, `wc=1`,
- * `rent=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
+ * `rent=1`, `reg=1`, `avoid=tolls,highways,ferries,planned`, `ev=400`, `eco=1`.
  */
 fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>> {
     val p = ArrayList<Pair<String, String>>()
@@ -66,8 +70,8 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
     )
     if (car && o.vehicle != Vehicle.CAR) p += "veh" to o.vehicle.name.lowercase(Locale.ROOT)
     if (car && o.vehicle == Vehicle.TRUCK) {
-        p += "th" to number(o.truckHeightM)
-        p += "tw" to number(o.truckWeightT)
+        p += "th" to o.truckHeightM?.takeIf { it in TRUCK_HEIGHT }?.let(::number).orEmpty()
+        p += "tw" to o.truckWeightT?.takeIf { it in TRUCK_WEIGHT }?.let(::number).orEmpty()
     }
     if (mode == "bicycle" && o.bikeType != BikeType.CITY) p += "bike" to o.bikeType.name.lowercase(Locale.ROOT)
     if ((mode == "pedestrian" || mode == "transit") && o.wheelchair) p += "wc" to "1"
@@ -77,6 +81,7 @@ fun routeOptionParams(o: RouteOptions, mode: String): List<Pair<String, String>>
         if (o.hikeDifficulty != DEFAULT_HIKE_DIFFICULTY) p += "sac" to o.hikeDifficulty.toString()
     }
     if (mode == "transit" && o.sharing) p += "rent" to "1"
+    if (mode == "transit" && o.regionalOnly) p += "reg" to "1"
     if (mode == "transit" && o.bikeOnBoard) p += "bikes" to "1"
     if (mode == "transit" && o.parkRide) p += "pr" to "1"
     if (car && o.vehicle == Vehicle.CAR && o.evRangeKm > 0) {
@@ -100,8 +105,6 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     val avoid = params["avoid"].orEmpty().split(',').toSet()
     var o = base.copy(avoidFerries = "ferries" in avoid)
     if (mode == "auto") {
-        val h = params["th"]?.toDoubleOrNull()
-        val w = params["tw"]?.toDoubleOrNull()
         val ev = params["ev"]?.toIntOrNull()
         val vehicle = Vehicle.entries.firstOrNull { it.name.lowercase(Locale.ROOT) == params["veh"] } ?: Vehicle.CAR
         val range = ev?.takeIf { it in 50..1000 } ?: 0
@@ -113,10 +116,13 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
             avoidTolls = "tolls" in avoid,
             avoidHighways = "highways" in avoid,
             avoidPlanned = "planned" in avoid,
-            truckHeightM = h?.takeIf { it in 1.5..5.0 } ?: o.truckHeightM,
-            truckWeightT = w?.takeIf { it in 2.0..60.0 } ?: o.truckWeightT,
             evRangeKm = range,
             eco = vehicle != Vehicle.SCOOTER && params["eco"] == "1",
+        )
+        // Old links omitted the dimensions. An empty field explicitly asks for a correction.
+        if (vehicle == Vehicle.TRUCK) o = o.copy(
+            truckHeightM = if ("th" in params) params["th"]?.toDoubleOrNull()?.takeIf { it in TRUCK_HEIGHT } else o.truckHeightM,
+            truckWeightT = if ("tw" in params) params["tw"]?.toDoubleOrNull()?.takeIf { it in TRUCK_WEIGHT } else o.truckWeightT,
         )
         if (o.evRangeKm > 0) {
             val usual = RouteOptions()
@@ -133,7 +139,10 @@ fun routeOptionsFrom(params: Map<String, String>, mode: String, base: RouteOptio
     if (mode == "pedestrian" && o.walkType == WalkType.HIKE) {
         o = o.copy(hikeDifficulty = params["sac"]?.toIntOrNull()?.takeIf { it in SAC_LEVELS } ?: DEFAULT_HIKE_DIFFICULTY)
     }
-    if (mode == "transit") o = o.copy(sharing = params["rent"] == "1", bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1")
+    if (mode == "transit") o = o.copy(
+        sharing = params["rent"] == "1", regionalOnly = params["reg"] == "1",
+        bikeOnBoard = params["bikes"] == "1", parkRide = params["pr"] == "1",
+    )
     return o
 }
 
@@ -177,9 +186,21 @@ fun directionsLink(
     q += "dir" to stops.joinToString(";") { w ->
         if (w == null || w.isMyLocation) "" else "%.6f,%.6f".format(Locale.ROOT, w.lngLat.lon, w.lngLat.lat)
     }
-    q += "names" to stops.joinToString("|") { w -> if (w == null || w.isMyLocation) "" else w.name }
+    // Web: lib/tripNames.ts. Leave one slot per stop even for older readers.
+    val names = stops.map { w -> if (w == null || w.isMyLocation) "" else w.name }
+    val needsEscape = names.any { '|' in it }
+    q += "names" to names.joinToString("|") {
+        if (needsEscape) it.replace("%", "%25").replace("|", "%7C") else it
+    }
+    if (needsEscape) q += "nameEsc" to "1"
+    val approximate = stops.indices.filter { stops[it]?.let(::isApproximate) == true }
+    if (approximate.isNotEmpty()) q += "approx" to approximate.joinToString(",")
     val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
-    if (charging.isNotEmpty()) q += "chg" to charging.joinToString(",")
+    if (charging.isNotEmpty()) {
+        q += "chg" to charging.joinToString(",")
+        val powers = charging.map { i -> stops[i]?.charger?.let { "${it.source}:${number(it.powerKw)}" }.orEmpty() }
+        if (powers.any { it.isNotEmpty() }) q += "chgKw" to powers.joinToString(",")
+    }
     q += visitParams(stops.map { it?.visit })
     q += "mode" to m
     q += routeOptionParams(options, m)

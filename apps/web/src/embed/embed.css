@@ -139,6 +139,37 @@ body {
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.4);
 }
 
+/* A custom route frame can be just 150px tall. Keep the link and the full credits
+   legible while leaving room between them for both markers and the line. */
+@media (max-height: 240px) {
+  .embed-route .embed-card {
+    top: 4px;
+    inset-inline-start: 4px;
+    max-width: min(320px, calc(100% - 56px));
+    padding: 2px 4px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .embed-route .maplibregl-ctrl-attrib.maplibregl-compact {
+    margin: 4px;
+    line-height: 1.25;
+  }
+
+  .marker.pin.end {
+    width: 18px;
+    height: 24px;
+  }
+
+  .marker.start,
+  .marker.via {
+    width: 12px;
+    height: 12px;
+    border-width: 3px;
+    font-size: 10px;
+  }
+}
+
 /* MapLibre's controls follow the theme (as in src/styles.css) */
 .maplibregl-map .maplibregl-ctrl.maplibregl-ctrl-attrib,
 .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {

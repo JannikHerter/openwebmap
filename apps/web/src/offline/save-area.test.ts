@@ -31,10 +31,11 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
   const controller = new AbortController();
   const progress = vi.fn();
   const reads: string[] = [];
+  const add = vi.fn(async (_request: Request) => {});
   vi.stubGlobal("window", { location: { origin: "https://map.test" } });
   vi.stubGlobal("caches", {
     open: async () => ({
-      add: async () => {},
+      add,
       put: async (key: string, res: Response) => saved.set(key, res),
       match: async (key: string) => saved.get(key)?.clone(),
       keys: async () => [...saved.keys()].map((key) => ({ url: `https://map.test${key}` })),
@@ -58,10 +59,20 @@ function setup(intercept?: (url: string, range: string, response: Response) => R
   });
   const save = (options?: Omit<Parameters<typeof saveArea>[5], "id">) =>
     saveArea("world", world, plan, progress, controller.signal, { id: "area", ...options });
-  return { saved, controller, progress, reads, save };
+  return { saved, controller, progress, reads, save, add };
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("saves the Noto notice before downloading glyphs, even on a first save", async () => {
+  const { add, save } = setup();
+  add.mockImplementation(async (request) => {
+    if (new URL(request.url).pathname === "/map-assets/fonts/OFL.txt")
+      throw new Error("notice unavailable");
+  });
+  await expect(save()).rejects.toThrow("notice unavailable");
+  expect(add.mock.calls.some(([request]) => request.url.endsWith(".pbf"))).toBe(false);
+});
 
 it("joins only adjacent ranges and saves each original request once, including the indexes", async () => {
   const { saved, progress, reads, save } = setup();

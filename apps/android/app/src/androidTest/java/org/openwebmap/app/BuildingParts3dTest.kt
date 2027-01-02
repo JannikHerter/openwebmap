@@ -7,10 +7,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.sources.VectorSource
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.PM_HEADER_BYTES
@@ -18,6 +20,8 @@ import org.openwebmap.app.core.geo.zxyToTileId
 import org.openwebmap.app.map.MapController
 import org.openwebmap.app.map.MapStyleKind
 import org.openwebmap.app.map.MapTap
+import org.openwebmap.app.map.MePuck
+import org.openwebmap.app.map.NavigationIcon
 import org.openwebmap.app.ui.MapEvents
 import org.openwebmap.app.ui.MapSurface
 import java.io.ByteArrayOutputStream
@@ -47,7 +51,7 @@ class BuildingParts3dTest {
     private class Building(val id: Int, val kind: String, val height: Int, val x: Int, val y: Int, val size: Int)
 
     private val church = Building(1, "building", 100, x = 1700, y = 1915, size = 266)
-    private val chapel = Building(2, "building_part", 10, x = 1800, y = 2015, size = 66)
+    private val chapel = Building(2, "building_part", 10, x = 1730, y = 1945, size = 206)
     private val block = Building(3, "building", 100, x = 2130, y = 1915, size = 266)
 
     private fun at(x: Int, y: Int): LngLat {
@@ -88,6 +92,21 @@ class BuildingParts3dTest {
         picture().run { groundBehind(church) && !groundBehind(block) }
     }
 
+    /** A band inside the south face alternates between walls and windows.
+     * The old single-colour extrusions had one shade across each row. */
+    private fun Bitmap.windows(): Boolean = compose.runOnUiThread {
+        val map = checkNotNull(controller).map
+        val values = (30..block.size - 30 step 2).map { dx ->
+            val p = at(block.x + dx, block.y - 180)
+            val screen = map.projection.toScreenLocation(LatLng(p.lat, p.lon))
+            Color.red(getPixel((screen.x * width / map.width).toInt(), (screen.y * height / map.height).toInt()))
+        }
+        values.max() - values.min() > 25
+    }
+
+    private fun MapController.gradient() =
+        map.style?.getLayerAs<FillExtrusionLayer>("owm-buildings-3d")?.fillExtrusionVerticalGradient?.value
+
     @Test
     fun anOutlineWithPartsLiesFlatAndStaysSoInAnotherStyleAndRenderer() {
         val app = ApplicationProvider.getApplicationContext<OwmApp>()
@@ -101,6 +120,8 @@ class BuildingParts3dTest {
             override fun onReady(controller: MapController) {
                 this@BuildingParts3dTest.controller = controller
                 controller.follow(at(2048, 2048), 0.0, 16.5, 50.0, durationMs = 0)
+                // Even a pending Wi-Fi opt-in must not enable an offline raster.
+                controller.setGroundColours(true)
                 controller.show(MapStyleKind.LIGHT)
             }
             override fun onTap(tap: MapTap, at: LngLat) = Unit
@@ -111,6 +132,51 @@ class BuildingParts3dTest {
         compose.setContent { MapSurface(events, Modifier.fillMaxSize()) }
         waitFor { marked(church) && !marked(block) }
         waitForPicture()
+        assertTrue("missing window detail", picture().windows())
+
+        // A signal drop alone keeps this style and its building state.
+        compose.runOnUiThread {
+            val c = checkNotNull(controller)
+            fun showingGround() = c.map.style?.getLayer("owm-ground")?.visibility?.value == "visible"
+            assertTrue(!showingGround())
+            c.setStyle(MapStyleKind.LIGHT, "file://$server", "en", offline = false)
+            assertTrue(showingGround())
+            c.show(MapStyleKind.LIGHT)
+            assertTrue(!showingGround())
+        }
+
+        // The target behind the block should be visible while following.
+        // Leaving guidance restores the same wall without a style reload.
+        compose.runOnUiThread {
+            val c = checkNotNull(controller)
+            c.setTurn(listOf(at(2000, 1700), at(2010, 1680), at(2020, 1700), at(2000, 1700)))
+            c.setMe(MePuck(at(2048, 2048), null, 0.0, icon = NavigationIcon.CAR))
+            c.follow(at(block.x + block.size / 2, block.y - 213), 0.0, 16.5, 50.0, durationMs = 0)
+        }
+        waitFor {
+            gradient() == false &&
+                map.style?.getLayer("owm-turn-arrow")?.visibility?.value == "visible" &&
+                map.style?.getLayer("owm-shadow")?.visibility?.value == "none" &&
+                map.style?.getLayer("owm-ground")?.visibility?.value == "none" &&
+                map.style?.getLayer("roads_labels_minor")?.visibility?.value == "none" &&
+                map.style?.getLayer("address_label")?.visibility?.value == "none"
+        }
+        compose.waitUntil(30_000) { picture().groundBehind(block) }
+        compose.runOnUiThread { checkNotNull(controller).stopFollowing() }
+        waitFor {
+            gradient() == true &&
+                map.style?.getLayer("owm-turn-arrow")?.visibility?.value == "none" &&
+                map.style?.getLayer("owm-shadow")?.visibility?.value == "visible" &&
+                map.style?.getLayer("roads_labels_minor")?.visibility?.value == "visible" &&
+                map.style?.getLayer("address_label")?.visibility?.value == "visible"
+        }
+        waitForPicture()
+        compose.runOnUiThread {
+            checkNotNull(controller).apply {
+                setMe(null)
+                setTurn(emptyList())
+            }
+        }
 
         compose.runOnUiThread { checkNotNull(controller).show(MapStyleKind.DARK) }
         waitFor { marked(church) && !marked(block) }

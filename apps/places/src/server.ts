@@ -10,11 +10,12 @@ import type {
   StreetViewpointsResponse,
 } from "@openwebmap/shared";
 import { distanceM } from "@openwebmap/shared/geo";
-import { clientKey, isPrivateAddress } from "@openwebmap/shared/limits";
+import { clientKey, type RateLimiter } from "@openwebmap/shared/limits";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { compress } from "hono/compress";
+import type { AirGradient } from "./air/airgradient.ts";
 import type { AirQualityStore } from "./air/uba.ts";
 import type { AndroidReleases } from "./android-release.ts";
 import type { ChargingStore } from "./charging/store.ts";
@@ -33,22 +34,19 @@ import {
   WORLDCOVER,
 } from "./imagery.ts";
 import type { TileCache } from "./imagery-cache.ts";
-import { defaultLimits, type RateLimiter } from "./limits.ts";
-import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
-import type { OfflineFiles } from "./offline-files.ts";
-
-export { clientKey, isPrivateAddress };
-
+import { defaultLimits } from "./limits.ts";
 import type { LiveShares } from "./live.ts";
 import { getMedia, type MediaDeps, type MediaQuery, takeFollowUp } from "./media.ts";
 import { createOsmNote, type NoteLimiter, noteLinks, validateNote } from "./notes.ts";
 import type { OccupancyStore } from "./occupancy/store.ts";
+import { type CorridorKind, layoutTag, type OfflineCorridors } from "./offline-corridor.ts";
+import type { OfflineFiles } from "./offline-files.ts";
 import type { ParkingStore } from "./parking.ts";
 import { parsePlaceLink, previewPage, previewZoom } from "./preview/page.ts";
 import { type LinkPreviews, PreviewBusy } from "./preview/service.ts";
 import { allowedSource, type ImageCache, proxyUrl, UpstreamBusy, verify } from "./proxy.ts";
 import { RADAR_FOREIGN_SOURCES, RADAR_OPERA_SOURCE, type RadarService } from "./radar.ts";
-import { inBounds, region, servedCountries } from "./region.ts";
+import { inRegion, servedCountries } from "./region.ts";
 import {
   isReviewId,
   type ReviewMirror,
@@ -179,6 +177,7 @@ export function createApp(
     /** Air quality providers (one per country); the nearest station wins. */
     air?: Array<Pick<AirQualityStore, "at" | "recent">>;
     eea?: Pick<AirQualityStore, "at" | "recent">;
+    sensors?: Pick<AirGradient, "recent">;
     national?: Pick<AirQualityStore, "at" | "recent">;
     live?: { shares: LiveShares; limiter: NoteLimiter };
     /** Per-client limits on the endpoints that can make us call other services. */
@@ -211,14 +210,15 @@ export function createApp(
   // post notes or start shares (a text/plain POST needs no CORS preflight). Browsers say
   // where a request comes from (Sec-Fetch-Site); JSON is required, which a plain form or
   // no-cors fetch can't send.
-  for (const path of [
+  const writePaths = [
     "/v1/notes",
     "/v1/reviews",
     "/v1/reviews/summary",
     "/v1/live",
     "/v1/live/*",
     "/v1/fuel/complaints",
-  ])
+  ];
+  for (const path of writePaths)
     app.use(path, async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD") return next();
       const site = c.req.header("sec-fetch-site");
@@ -230,14 +230,7 @@ export function createApp(
       await next();
     });
   // bodies are read before they're checked: cap them first (the gateway does too)
-  for (const path of [
-    "/v1/notes",
-    "/v1/reviews",
-    "/v1/reviews/summary",
-    "/v1/live",
-    "/v1/live/*",
-    "/v1/fuel/complaints",
-  ])
+  for (const path of writePaths)
     app.use(
       path,
       bodyLimit({
@@ -315,7 +308,9 @@ export function createApp(
         c.req.header("x-forwarded-host") ?? c.req.header("host"),
       );
     if (!origin) return c.text("Not found", 404);
-    const address = await deps.previews.address(link, previewLang(c.req.header("accept-language")));
+    const address = link.approximate
+      ? undefined
+      : await deps.previews.address(link, previewLang(c.req.header("accept-language")));
     const html = previewPage({
       link,
       address,
@@ -480,13 +475,8 @@ export function createApp(
     return c.json(media);
   });
 
-  /**
-   * The publishers a client can credit (`?sources=ndw,chargy,…`). Without the parameter only
-   * those clients built before BFE knew: an older Android build would credit a Swiss site
-   * as "Source: bfe" instead of the author, title and link BFE's terms ask for.
-   */
-  const chargingSources = (q: string | undefined) =>
-    new Set((q ?? "ndw,chargy,ocpdb,bnetza").split(","));
+  /** Only send data from publishers the client says it can credit. */
+  const chargingSources = (q: string | undefined) => new Set(q?.split(","));
 
   /**
    * Live EV charging availability (NL: NDW DOT-NL, LU: Chargy, DE: OCPDB, CH and LI: BFE, …) in a
@@ -589,7 +579,11 @@ export function createApp(
       return c.json({ error: "bbox too large" }, 400);
     if (!deps.parking) return c.json({ sites: [] });
     c.header("cache-control", "public, max-age=120");
-    return c.json(await deps.parking.inBbox(W, S, E, N, cached !== undefined));
+    const result = await deps.parking.inBbox(W, S, E, N, cached !== undefined);
+    // Older apps would present rider-only spaces as ordinary public parking.
+    if (c.req.query("riders") !== "1")
+      result.sites = result.sites.filter((s) => !s.standardSpacesFor);
+    return c.json(result);
   });
 
   /**
@@ -656,9 +650,7 @@ export function createApp(
   /**
    * Official weather warnings (DWD, KNMI, GeoSphere, MeteoLux; elsewhere MeteoAlarm) at points:
    * `?points=lon,lat;lon,lat…` (≤ 200 points, e.g. a place or samples along a route). A client
-   * names the publishers it can credit (`&sources=dwd,knmi,…`); one that names none is an app
-   * from before GeoSphere and MeteoLux, which would show their warnings under DWD's credit:
-   * it gets DWD's and KNMI's.
+   * names the publishers it can credit (`&sources=dwd,knmi,…`).
    */
   app.get("/v1/warnings", (c) => {
     const points = (c.req.query("points") ?? "")
@@ -671,9 +663,9 @@ export function createApp(
       );
     if (!points.length || points.length > 200)
       return c.json({ error: "1–200 points required" }, 400);
-    if (!deps.warnings) return c.json({ warnings: [] });
-    const credited = (c.req.query("sources") ?? "dwd,knmi").split(",");
-    const res = deps.warnings.at(points);
+    if (!deps.warnings) return c.json({ warnings: [], coverage: points.map(() => "none") });
+    const credited = c.req.query("sources")?.split(",") ?? [];
+    const res = deps.warnings.at(points, Date.now(), credited);
     // (MeteoAlarm's terms: at most ten minutes from its feeds to the user, five on average)
     c.header("cache-control", "public, max-age=60");
     return c.json({ ...res, warnings: res.warnings.filter((w) => credited.includes(w.source)) });
@@ -907,7 +899,8 @@ export function createApp(
         s.recent(),
       ),
     };
-    if (body.stations.some((s) => s.license === "CC BY-SA 4.0"))
+    if (c.req.query("sensors") === "1" && deps.sensors) body.sensors = deps.sensors.recent();
+    if (body.sensors?.length || body.stations.some((s) => s.license === "CC BY-SA 4.0"))
       body.databaseLicense = "CC BY-SA 4.0";
     c.header("cache-control", "public, max-age=600");
     return c.json(body);
@@ -929,7 +922,7 @@ export function createApp(
 
   app.get("/v1/radar/:frame{[0-9]{12}}/image", async (c) => {
     if (!deps.radar) return c.text("radar disabled", 503);
-    // the other products only for clients that credit them (older ones show DWD alone)
+    // Each overlay requires credit for its publishers.
     const sources = new Set((c.req.query("sources") ?? "").split(","));
     const foreign = RADAR_FOREIGN_SOURCES.every((s) => sources.has(s));
     const result = await deps.radar
@@ -1016,7 +1009,7 @@ export function createApp(
   app.get("/v1/street/viewpoints", async (c) => {
     const lat = num(c.req.query("lat"));
     const lon = num(c.req.query("lon"));
-    if (lat === undefined || lon === undefined || !inBounds(region(), lat, lon))
+    if (lat === undefined || lon === undefined || !inRegion(lat, lon))
       return c.json({ error: "map centre outside the region" }, 400);
     try {
       const pictures = await street.viewpoints(lon, lat, c.req.query("close") === "1");
@@ -1115,6 +1108,7 @@ export function createApp(
               bbox as [number, number, number, number],
               zoom,
               c.req.query("tilted") === "1",
+              c.req.query("ground") === "1",
             )
           : [OVERVIEW_SOURCE, WORLDCOVER, ...imagery.sources.map((s) => s.source)];
       const body: ImagerySourcesResponse = {
@@ -1136,7 +1130,14 @@ export function createApp(
       const year = c.req.param("year");
       const history = year !== undefined && z >= ORTHO_MIN_ZOOM;
       const entry = history ? imagery.history?.get(Number(year)) : undefined;
-      const layers = tileLayers(history ? (entry ? [entry] : []) : imagery.sources, z, x, y);
+      const ground = !history && z >= 15 && z <= 17 && c.req.query("ground") === "1";
+      const layers = tileLayers(
+        history ? (entry ? [entry] : []) : imagery.sources,
+        z,
+        x,
+        y,
+        ground,
+      );
       const [first] = layers;
       if (!first) {
         // No open imagery here (or zoomed out): an empty tile, and the map shows what's below.
@@ -1147,7 +1148,7 @@ export function createApp(
           "x-imagery-source": "none",
         });
       }
-      if (layers.length === 1) {
+      if (layers.length === 1 && !ground) {
         const result = await imagery.tiles.get(
           first.source,
           z,
@@ -1160,13 +1161,24 @@ export function createApp(
           c.header("retry-after", "5");
           return c.text(result.status === "busy" ? "busy" : "upstream error", 503);
         }
+        const remaining =
+          result.expiresAt === undefined
+            ? undefined
+            : Math.floor((result.expiresAt - Date.now()) / 1000);
         return c.body(new Uint8Array(result.tile.body), 200, {
           "content-type": result.tile.contentType,
-          "cache-control": history ? "public, max-age=2592000" : "public, max-age=604800",
+          "cache-control":
+            remaining !== undefined
+              ? remaining > 0
+                ? `public, max-age=${remaining}`
+                : "no-store"
+              : history
+                ? "public, max-age=2592000"
+                : "public, max-age=604800",
           "x-imagery-source": first.source.id,
         });
       }
-      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal);
+      const stacked = await imagery.tiles.getStacked(layers, z, x, y, c.req.raw.signal, ground);
       if (stacked.status !== "ok") {
         c.header("retry-after", "5");
         return c.text(stacked.status === "busy" ? "busy" : "upstream error", 503);
@@ -1174,7 +1186,11 @@ export function createApp(
       return c.body(new Uint8Array(stacked.tile.body), 200, {
         "content-type": stacked.tile.contentType,
         // a publisher's photos are missing: the whole tile again soon
-        "cache-control": `public, max-age=${stacked.complete ? 604800 : 300}`,
+        "cache-control": layers.some(
+          ({ source }) => source.upstream.kind === "wmts" && source.upstream.maxAgeS !== undefined,
+        )
+          ? "no-store"
+          : `public, max-age=${stacked.complete ? 604800 : 300}`,
         "x-imagery-source": stacked.drawn.join(","),
       });
     };

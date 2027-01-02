@@ -635,7 +635,10 @@ export const shieldSlots = (row: ShieldRow): number[] => (row === NEUTRAL ? [0] 
  * (top, bottom, and the outer sides of its first and third slot; the right of a second slot
  * that ends a group has 2 px, which the next group's left side makes up for).
  */
-function spacing(slot: "alone" | "first" | "middle" | "last"): ExpressionSpecification {
+function spacing(
+  slot: "alone" | "first" | "middle" | "last",
+  detailed3d: boolean,
+): ExpressionSpecification {
   const at = (room: number) => {
     const left = slot === "alone" || slot === "first" ? room : 2;
     const right = slot === "alone" || slot === "last" ? room : 2;
@@ -653,6 +656,7 @@ function spacing(slot: "alone" | "first" | "middle" | "last"): ExpressionSpecifi
     at(16),
     13,
     at(8),
+    ...(detailed3d ? [16, at(43)] : []),
   ] as unknown as E;
 }
 
@@ -665,6 +669,7 @@ function shieldLayout(
   text: E,
   offset: E | undefined,
   icon: E,
+  detailed3d = false,
 ) {
   return {
     // one group in the middle of each piece of road, the same point in every slot's layer.
@@ -675,7 +680,15 @@ function shieldLayout(
     // expression along with every tile, and the shields' one was large
     "text-field": text,
     "text-font": ["Noto Sans Medium"],
-    "text-size": ["interpolate", ["linear"], ["zoom"], 6, TEXT_SIZE, 16, TEXT_SIZE + 1],
+    "text-size": [
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      6,
+      TEXT_SIZE,
+      16,
+      TEXT_SIZE + (detailed3d ? 3 : 1),
+    ],
     "text-rotation-alignment": "viewport",
     ...(offset ? { "text-offset": offset } : {}),
     // no image without a shield: an empty text and no icon draw nothing
@@ -683,7 +696,7 @@ function shieldLayout(
     "icon-rotation-alignment": "viewport",
     "icon-text-fit": "both",
     "icon-text-fit-padding": [0, PAD_X, 0, PAD_X],
-    "icon-padding": spacing(side),
+    "icon-padding": spacing(side, detailed3d),
   };
 }
 
@@ -743,7 +756,7 @@ export function shieldLayers(
  * all countries (a road is in one), and one for the neutral shields outside them, which keep
  * more room on their sides. The neutral shields are placed first, then slot 1, 2, 3.
  */
-export function shieldTileLayers(source: string): LayerSpecification[] {
+export function shieldTileLayers(source: string, detailed3d = false): LayerSpecification[] {
   // looks by the colour of their text, the most common one (white) as the default
   const texts = new Map<string, ShieldLook[]>();
   for (const look of LOOKS) {
@@ -781,6 +794,7 @@ export function shieldTileLayers(source: string): LayerSpecification[] {
         ["format", ["get", `text${n}`], { "text-color": textColor }] as unknown as E,
         side === "alone" ? undefined : xOffset(["coalesce", ["get", `offset${n}`], 0]),
         ["concat", "shield-", look],
+        detailed3d,
       ),
     } as LayerSpecification;
   };

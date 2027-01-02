@@ -43,6 +43,11 @@ const ALLOWED_HOSTS = [
   /^files\.mangrove\.reviews$/,
 ];
 const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+// IGN's Panoramax catalogue now links straight to these JPEGs. The picture's UUID
+// starts with four pairs of hex digits stored as directories. Never allow the whole bucket.
+const IGN_DERIVATES = "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/";
+const IGN_JPEG =
+  /^(?:[0-9a-f]{2}\/){4}(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(?:sd|thumb|tiles\/\d+_\d+)\.jpg$/;
 
 let federatedHosts: readonly string[] = [];
 
@@ -53,6 +58,7 @@ export function allowFederatedHosts(hosts: readonly string[]): void {
 
 export function allowedSource(src: string): boolean {
   try {
+    if (src.startsWith(IGN_DERIVATES)) return IGN_JPEG.test(src.slice(IGN_DERIVATES.length));
     const url = new URL(src);
     if (url.protocol !== "https:") return false;
     const host = url.hostname;
@@ -242,15 +248,11 @@ export class ImageCache {
     let url = src;
     let res: Response | undefined;
     for (let hop = 0; hop < 3; hop++) {
-      // IGN redirects its SD photos to this public bucket. Accept that hop only,
-      // without allowing the bucket as an image source in feed metadata.
-      const ignPhoto =
-        hop === 1 &&
-        src.startsWith("https://panoramax.ign.fr/api/pictures/") &&
-        url.startsWith(
-          "https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net/derivates/",
-        );
-      if (!ignPhoto && !allowedSource(url)) return undefined;
+      // Only IGN's own picture API may redirect to its storage.
+      if (hop > 0 && url.startsWith(IGN_DERIVATES)) {
+        if (hop !== 1 || !src.startsWith("https://panoramax.ign.fr/api/pictures/"))
+          return undefined;
+      } else if (!allowedSource(url)) return undefined;
       res = await fetch(url, {
         headers: { "user-agent": this.userAgent },
         redirect: "manual",
@@ -269,15 +271,22 @@ export class ImageCache {
       await res.body?.cancel();
       throw this.refusedBy(hostname, res);
     }
-    const contentType = res.headers.get("content-type") ?? "";
+    let contentType = res.headers.get("content-type") ?? "";
+    // Some IGN files are labelled as generic binary data. Check the JPEG signature
+    // before serving those, and never forward the generic type to the browser.
+    const binary = url.startsWith(IGN_DERIVATES) && contentType === "binary/octet-stream";
     // (no SVG from a review: opened from our address it could run a script there)
     const script = hostname === "files.mangrove.reviews" && contentType.startsWith("image/svg");
-    if (!res.ok || !contentType.startsWith("image/") || script) {
+    if (!res.ok || (!binary && !contentType.startsWith("image/")) || script) {
       await res.body?.cancel();
       return undefined;
     }
     const body = await readCapped(res, MAX_IMAGE_BYTES);
     if (!body) return undefined;
+    if (binary) {
+      if (body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) return undefined;
+      contentType = "image/jpeg";
+    }
     // each file appears whole (temp file + rename), the body last: a reader that finds both
     // never gets half an image (served with a long cache lifetime)
     const tmp = `${file}.${process.pid}.${++this.writes}.tmp`;

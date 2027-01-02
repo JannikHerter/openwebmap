@@ -8,6 +8,7 @@ import { terrainHeight } from "@openwebmap/shared/terrain";
 import { Airports } from "./airports.ts";
 import { config } from "./config.ts";
 import { loadCredits } from "./credits.ts";
+import { EndedStops } from "./ended.ts";
 import { loadStationExits } from "./exits.ts";
 import { withinServiceHours } from "./gbfs/bikes.ts";
 import { loadFeedList } from "./gbfs/poller.ts";
@@ -26,6 +27,7 @@ import { RentalPlanner } from "./rental.ts";
 import { prepareInWorker } from "./rt-worker.ts";
 import { type AppDeps, createApp } from "./server.ts";
 import { sharingCredits, sharingPublishers } from "./sharing-credits.ts";
+import { loadShortTransfers } from "./short-transfers.ts";
 import { Limiter, Valhalla } from "./valhalla.ts";
 
 const log = (msg: string) => console.log(`${new Date().toISOString()} ${msg}`);
@@ -39,7 +41,8 @@ const valhalla = new Valhalla(
   },
   new Limiter(config.valhallaConcurrency),
 );
-const motis = new Motis(config.motisUrl);
+const shortTransfers = loadShortTransfers(join(dirname(config.credits), "short-transfers.sqlite"));
+const motis = new Motis(config.motisUrl, undefined, undefined, shortTransfers);
 
 // Shared vehicles, polled live
 let store: GbfsStore | undefined;
@@ -114,6 +117,7 @@ const deps: AppDeps = {
   served: { publishers: config.served, transferTimes: config.transferTimes },
   timetable: timetableRange(motisConfig),
   addOccupancy: loadOccupancy(config.occupancy, log),
+  endedStops: EndedStops.load(join(dirname(config.credits), "ended-stops.sqlite"), log),
   motis,
   valhalla,
   stationExits,

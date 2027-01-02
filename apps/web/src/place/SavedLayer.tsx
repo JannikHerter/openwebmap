@@ -9,10 +9,8 @@ import {
   SAVED_MIN_ZOOM,
   SAVED_NAMES_LAYER,
   type ShownPlace,
-  tidyHidden,
-  useHiddenLists,
 } from "./savedOnMap.ts";
-import { useSaved } from "./savedStore.ts";
+import { tidyHidden, useHiddenLists, useSaved } from "./savedStore.ts";
 
 const EVENTS_LAYER = "owm-events-icon";
 const NONE: ShownPlace[] = [];
@@ -133,7 +131,9 @@ export function SavedLayer() {
   );
   const listOpen = view === "saved" && savedList !== undefined;
 
-  useEffect(tidyHidden, []);
+  useEffect(() => {
+    tidyHidden();
+  }, []);
   useEffect(() => {
     if (!map) return;
     const again = () => draw(map, places, dark, listOpen);

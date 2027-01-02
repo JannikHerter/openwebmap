@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Position } from "@openwebmap/shared";
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createDigitrafficSource,
@@ -69,13 +70,6 @@ describe("Digitraffic announcements", () => {
     expect(item?.lines.length).toBe(1);
   });
 
-  it("only shows what doesn't close a road: a ferry that isn't running", () => {
-    const [item] = parseDigitraffic(byId(FERRY), NOW);
-    expect(item?.event).toMatchObject({ kind: "other", blocking: false });
-    expect(item?.closure).toBeUndefined();
-    expect(item?.lines).toEqual([]);
-  });
-
   it("doesn't close on an unconfirmed report, and drops ended and withdrawn ones", () => {
     const f = byId(BRIDGE);
     f.properties.trafficAnnouncementType = "UNCONFIRMED_OBSERVATION";
@@ -117,6 +111,82 @@ describe("Digitraffic announcements", () => {
     // without a way to tell the line's direction nothing is closed
     location.secondaryPoint = location.primaryPoint;
     expect(parseDigitraffic(f, NOW)[0]?.lines).toEqual([]);
+  });
+});
+
+describe("Digitraffic ferry suspensions", () => {
+  // The announcement is on the pier. The ferry has the same name as the road and no number.
+  const crossing: Position[] = [
+    [28.386074, 61.608986],
+    [28.385399, 61.60437],
+  ];
+  const ferry = {
+    use: "ferry",
+    wayId: 2,
+    names: ["Kietävälänvirta"],
+    distanceM: 17,
+    polyline: encodePolyline(crossing, 6),
+  };
+  const pair = [located(3, ferry), located(4, { ...ferry, forward: false })];
+  const road = { use: "road", names: ["15176", "Kietävälänvirta"], distanceM: 0.3 };
+  const pier = [located(1, road), located(2, { ...road, forward: false })];
+  const context = (edges: LocatedEdge[]) => {
+    const { ctx } = pollContext("2026-12-23T12:14:00Z");
+    ctx.matcher.locate = async () => edges;
+    return ctx;
+  };
+
+  it("closes only the crossing, both ways, until the active feed drops the report", async () => {
+    const source = createDigitrafficSource();
+    const ctx = context([...pier, ...pair]);
+    const reports = [byId(FERRY)];
+    stubFetch((url) => Response.json({ features: url.includes("ROAD_WORK") ? [] : reports }));
+    const active = await source.poll(ctx);
+    expect(active.events[0]).toMatchObject({
+      kind: "closure",
+      blocking: true,
+      ferry: true,
+      closedRoads: [ferry.polyline, encodePolyline(crossing.toReversed(), 6)],
+    });
+    expect(active.events[0]?.routable).toBeUndefined();
+    expect([...active.edgeSpeeds.keys()]).toEqual([3, 4]);
+    for (const speed of active.edgeSpeeds.values())
+      expect(speed).toMatchObject({ closed: true, speedKph: 0 });
+    reports.pop();
+    expect((await source.poll(ctx)).edgeSpeeds.size).toBe(0);
+  });
+
+  it("requires one unambiguous two-way ferry even when the approach has the road number", async () => {
+    for (const candidates of [
+      [],
+      [located(3, ferry)],
+      [located(3, ferry), located(4, { ...ferry, wayId: 3, forward: false })],
+      [...pair, located(5, { ...ferry, wayId: 3 })],
+      pair.map((e) => ({ ...e, distanceM: 30 })),
+      pair.map((e) => ({ ...e, use: "road" })),
+    ]) {
+      const result = await digitrafficSnapshot(
+        parseDigitraffic(byId(FERRY), NOW),
+        context([...pier, ...candidates]),
+      );
+      expect(result.edgeSpeeds.size).toBe(0);
+      expect(result.unmatched).toEqual([`digitraffic:${FERRY}`]);
+    }
+  });
+
+  it("only acts during a confirmed suspension, including one with a known end", () => {
+    const f = byId(FERRY);
+    const a = announcement(f);
+    a.features = [{ name: "Lauttaliikenne on keskeytetty" }];
+    a.timeAndDuration = { startTime: "2026-12-23T12:14:00Z", endTime: "2026-12-23T12:15:00Z" };
+    expect(parseDigitraffic(f, NOW - 1)[0]?.at).toBeUndefined();
+    expect(parseDigitraffic(f, NOW)[0]?.at).toMatchObject({ ferry: true });
+    expect(parseDigitraffic(f, NOW + 60_000)).toEqual([]);
+    f.properties.trafficAnnouncementType = "UNCONFIRMED_OBSERVATION";
+    expect(parseDigitraffic(f, NOW)[0]?.at).toBeUndefined();
+    f.properties.trafficAnnouncementType = "GENERAL";
+    a.features = [{ name: "Lauttaliikenne jatkuu" }];
+    expect(parseDigitraffic(f, NOW)[0]?.at).toBeUndefined();
   });
 });
 

@@ -272,11 +272,11 @@ export class Matcher {
    * graph is rebuilt, so cached matches of an older build must not be used: they would put
    * speeds and closures on the wrong roads. Returns true if the cache was cleared.
    */
-  setGraphVersion(version: string): boolean {
+  setGraphVersion(version: string, replaced = false): boolean {
     const row = this.db.prepare("SELECT value FROM meta WHERE key = 'graph'").get() as
       | { value: string }
       | undefined;
-    if (row?.value === version) return false;
+    if (!replaced && row?.value === version) return false;
     this.generation++;
     this.located.clear();
     this.db.exec("DELETE FROM packed; DELETE FROM locates");

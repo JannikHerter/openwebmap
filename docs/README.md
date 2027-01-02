@@ -10,6 +10,7 @@
 - [i18n.md](i18n.md) — interface languages: dictionaries, plurals, right-to-left, reviewing
 - [map-style.md](map-style.md) — our map style: POI categories and tiers, road shields, sprite, reference views
 - [data-sources/traffic.md](data-sources/traffic.md) — traffic feeds and OSM mapping
+- [data-sources/archive.md](data-sources/archive.md) — the recorded history of the traffic and realtime feeds: format, licences, size
 - [data-sources/imagery.md](data-sources/imagery.md) — aerial imagery publishers, licences, proxy
 - [data-sources/terrain.md](data-sources/terrain.md) — terrain (Mapterhorn), sizes, licences
 - [data-sources/transit.md](data-sources/transit.md) — timetables, realtime, bike and scooter sharing (GBFS), fares (yearly upkeep)
@@ -18,6 +19,7 @@
 - [data-sources/lez.md](data-sources/lez.md) — low-emission zones on car routes
 - [data-sources/charging.md](data-sources/charging.md) — EV charging, charging stops on long drives
 - [data-sources/parking.md](data-sources/parking.md) — car park occupancy
+- [data-sources/opening-hours.md](data-sources/opening-hours.md) — how both apps read OSM's opening hours, and nights past midnight
 - [data-sources/occupancy.md](data-sources/occupancy.md) — how busy other places are, from operators' open counts
 - [data-sources/street-sky.md](data-sources/street-sky.md) — sun and shade on the streets
 - [data-sources/weather.md](data-sources/weather.md) — weather warnings, rain radar, air quality

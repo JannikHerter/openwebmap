@@ -303,8 +303,8 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(some.out).toContain("ov-hr: conversion up to date");
   });
 
-  /** 1,200 houses each in Uder (Thüringen) and in Berlin. */
-  function germany(): Record<string, string> {
+  /** 1,200 houses each in Uder (Thüringen) and in Berlin (or a town of another state). */
+  function germany(state = "BE"): Record<string, string> {
     release(1);
     const file = join(root, "de.parquet");
     execFileSync(DUCKDB, ["-no-agent", "-bail"], {
@@ -313,7 +313,7 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
           (i // 4 + 1)::VARCHAR AS number,
           NULL::VARCHAR AS unit, NULL::VARCHAR AS postcode, NULL::VARCHAR AS postal_city,
           CASE WHEN i % 2 = 1 THEN [{'value': 'TH'}, {'value': 'Uder'}]
-            ELSE [{'value': 'BE'}, {'value': 'Berlin'}] END AS address_levels,
+            ELSE [{'value': '${state}'}, {'value': 'Berlin'}] END AS address_levels,
           {'xmin': 10 + i / 10000, 'xmax': 10.0, 'ymin': 51.3, 'ymax': 51.3} AS bbox
         FROM range(2400) t(i)
       ) TO '${file}' (FORMAT parquet);`,
@@ -325,6 +325,82 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     const r = await download(germany(), "ov-de");
     expect(r.code, r.out).toBe(0);
     expect(r.out).toContain("ov-de: 1200 addresses");
+  });
+
+  function luxembourg() {
+    const overture = release(1);
+    execFileSync(DUCKDB, ["-no-agent", "-bail"], {
+      input: `COPY (
+        SELECT 'LU' AS country, 'Rue du Test' AS street, (i+1)::VARCHAR AS number,
+          NULL::VARCHAR AS unit, '4832' AS postcode, NULL::VARCHAR AS postal_city,
+          [{'value': 'Rodange'}] AS address_levels,
+          {'xmin': 5.81, 'ymin': 49.54 + i / 100000} AS bbox
+        FROM range(1200) t(i)
+      ) TO '${overture.OVERTURE_ADDRESSES}' (FORMAT parquet);`,
+    });
+    return { ...overture, REGION_COUNTRIES: "lu" };
+  }
+
+  it("doesn't hide a change to the Luxembourg dataset behind a copy", async () => {
+    mkdirSync(join(root, "served"));
+    writeFileSync(join(root, "served/adresses-georeferencees-bd-adresses"), '{"resources":[]}');
+    const changed = await download(luxembourg(), "");
+    expect(changed.code, changed.out).toBe(1);
+    expect(changed.out).toContain("no addresses.csv in dataset metadata");
+  });
+
+  it("uses the Luxembourg copy after lookup timeouts, then replaces it when the portal answers", async () => {
+    const output = join(root, "output");
+    const env = { ...luxembourg(), GITHUB_OUTPUT: output };
+    const path = join(root, "addresses/jsonl/lu.jsonl");
+    const first = () => JSON.parse(readFileSync(path, "utf8").split("\n")[0] ?? "");
+    const curl = join(root, "bin/curl");
+    const serveFiles = readFileSync(curl, "utf8");
+    writeFileSync(curl, "#!/bin/bash\necho 000\nexit 28\n");
+    const missing = await download({ ...env, OVERTURE_ADDRESSES: "/none" }, "");
+    expect(missing.code, missing.out).toBe(1);
+    expect(readFileSync(output, "utf8")).toBe("missing=lu\n");
+    rmSync(output);
+    const r = await download(env, "");
+    expect(r.code, r.out).toBe(0);
+    expect(r.out.match(/dataset lookup failed/g)).toHaveLength(3);
+    expect(r.out).not.toContain("SyntaxError");
+    expect(r.out).toContain("copy of the register is used instead: lu");
+    expect(readFileSync(output, "utf8")).toBe("copies=lu\n");
+    expect(lines(path)).toBe(1200);
+    expect(first()).toMatchObject({
+      src: "ov-lu",
+      c: "lu",
+      city: { default: "Rodange" },
+      pc: "4832",
+    });
+    expect(existsSync(join(root, "addresses/jsonl/ov-lu.jsonl.zst"))).toBe(false);
+
+    writeFileSync(curl, serveFiles);
+    mkdirSync(join(root, "served"));
+    const dataset = join(root, "served/adresses-georeferencees-bd-adresses");
+    writeFileSync(
+      dataset,
+      JSON.stringify({
+        resources: [
+          { format: "csv", title: "addresses.csv", url: "https://example.org/addresses.csv" },
+        ],
+      }),
+    );
+    writeFileSync(
+      join(root, "served/addresses.csv"),
+      [
+        "rue;numero;localite;code_postal;lat_wgs84;lon_wgs84;commune",
+        ...Array.from(
+          { length: 1100 },
+          (_, i) => `Rue du Test;${i + 1};Rodange;4832;49.54;5.81;Pétange`,
+        ),
+      ].join("\n"),
+    );
+    const later = await download(env, "");
+    expect(later.code, later.out).toBe(0);
+    expect(lines(path)).toBe(1100);
+    expect(first()).toMatchObject({ src: "lu", loc: "Pétange" });
   });
 
   it("takes a German state's register from Overture when its portal doesn't answer", async () => {
@@ -353,6 +429,27 @@ describe.skipIf(!existsSync(DUCKDB))("Overture's addresses", { timeout: 60_000 }
     expect(lines(jsonl())).toBe(1300);
     expect(from()).toMatchObject({ s: { default: "Teststraße" }, src: "de-be" });
   });
+
+  // Each response runs the whole conversion. Give it its own fixture and timeout.
+  it.each([
+    ["de-be", "000", "copies=de-be\n"],
+    ["de-be", "503", "copies=de-be\n"],
+    ["de-be", "408", "copies=de-be\n"], // request timeout
+    ["de-be", "403", ""],
+    ["de-nw", "000", ""], // this portal never answers GitHub
+  ])(
+    "checks whether to ask the next runner for %s after curl reports %s",
+    async (source, http, expected) => {
+      const output = join(root, "output");
+      const env = { ...germany(source.slice(3).toUpperCase()), GITHUB_OUTPUT: output };
+      writeFileSync(join(root, "bin/curl"), `#!/bin/bash\nprintf '%s' "${http}"\nexit 22\n`);
+      writeFileSync(output, "");
+      const r = await download(env, source);
+      expect(r.code, r.out).toBe(0);
+      expect(r.out).toContain(`copy of the register is used instead: ${source}`);
+      expect(readFileSync(output, "utf8")).toBe(expected);
+    },
+  );
 
   it("fails when a German state's download doesn't convert, although Overture has a copy", async () => {
     serve("HKO_EPSG25833/addresses.txt", houses(1200));

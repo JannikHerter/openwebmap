@@ -276,14 +276,28 @@ Rhine-Westphalia, 291,867 in Baden-Württemberg's; the highest real ones are abo
 apart from a university campus in Rheinland-Pfalz that numbers its buildings from 9901). Neither has
 postcodes. It takes 95 s and 1.8 GB on a laptop.
 
+**Luxembourg** uses the same fallback when the dataset lookup or CSV download fails. On
+1 January 2027 the lookup timed out on both runners. The [OpenAddresses source](https://github.com/openaddresses/openaddresses/blob/master/sources/lu/countrywide.json)
+reads the shapefile of the same [BD-Adresses register](https://data.public.lu/fr/datasets/adresses-georeferencees-bd-adresses/)
+(CC0, no status column). Overture's [copy](https://docs.overturemaps.org/attribution/#luxembourg)
+keeps the locality and postcode but lacks the separate municipality. The copy collected on
+8 December 2026 yielded 179,077 addresses. Compared by street, number, postcode and locality
+with the official CSV of 21 December, 272 addresses were missing and 73 were only in the copy.
+Both conversions write `lu.jsonl`, so a successful retry replaces the copy.
+
 **One runner of GitHub's gets no answer, another one does.** On 23 December 2026 `opendata.bosa.be`
 (Belgium) took no connection from one build's runner from 23:09 to 23:52 UTC, while another
 runner downloaded all three files from 23:33 to 23:41. Two other builds and nine test runners reached
 it too. So the "Region data" workflow asks for the registers in a job
 of its own (`registers`), and for those still missing at its end once more on another runner
 (`registers-again`), while the map's layers are built. If that one gets no answer either, the job fails;
-"Re-run failed jobs" then repeats only it and what waits for it. (A German state that doesn't answer isn't asked for again: Overture's
-copy has taken its place by then, if that can be had. That happened to Baden-Württemberg's in another build.)
+"Re-run failed jobs" then repeats only it and what waits for it.
+
+**Luxembourg or a German state that doesn't answer** has Overture's copy in its place by then. The second runner still
+asks for the original file, two tries five minutes apart, and the copy stays if there is no answer. Baden-Württemberg
+answered three builds from 25 to 26 December 2026 and not the one of 29 December, whose index then lacked 98,653 of
+Germany's house numbers. It doesn't ask when the portal refused (HTTP 4xx, except 408, a timeout: we don't go around that), nor for North
+Rhine-Westphalia, which has never answered GitHub (`NO_ANSWER_TO_GITHUB` in `download-addresses.sh`).
 
 **Belgium doesn't come from Overture,** although Overture has the same three registers (CC BY 4.0). Its rows don't
 have the registers' `status`, so in Flanders houses that are gone or only planned can't be told from
@@ -414,8 +428,8 @@ France (Base Adresse Nationale). The others have terms of their own:
   - Lower Saxony: open data "können unter den Bedingungen der Lizenz „Creative Commons“
     (CC-BY 4.0) kostenfrei intern und extern genutzt werden", "© GeoBasis-DE/LGLN Jahr, Daten
     geändert" ([AGNB, no. 7](https://www.lgln.niedersachsen.de/download/59483/Allgemeine_Geschaefts-_und_Nutzungsbedingungen_AGNB_.pdf)).
-    A use whose note isn't next to the data, like ours, must be reported to them (no. 7.2: "ist
-    die Nutzung der Geodaten dem LGLN anzuzeigen"): the operator has to, not done yet.
+    We credit LGLN in the legal notice and Android's About screen, away from the search results.
+    No. 7.2 calls for the operator to [notify LGLN of this use](licence-requests.md#lgln-address-notice).
   - Saarland: dl-de/by-2-0, "© GeoBasis DE/LVGL-SL (Jahr)" (the dataset's metadata).
   - Saxony-Anhalt: the free data (among them "Gebäudereferenzen", which these are: without
     postcodes) are dl-de/by-2-0 ([open data](https://www.lvermgeo.sachsen-anhalt.de/de/gdp-open-data.html)).
@@ -481,7 +495,7 @@ web app and Android already handle that (`photon.ts`: id from the coordinates).
   `data/addresses/raw/<id>` and converts it into `data/addresses/jsonl/<id>.jsonl`. A source
   that fails (a portal under maintenance, a format change that leaves < 1000 addresses) keeps
   its previous conversion, with a warning. **A source that fails and has none fails the
-  script** (except [a German state's portal that doesn't answer](#a-portal-that-doesnt-answer)),
+  script** (except [an unreachable portal with a copy in Overture](#a-portal-that-doesnt-answer)),
   and `update-region.sh` and `remote-build.sh`'s search phase then build no index:
   the import takes the `*.jsonl` that are there and can't tell that one is missing, and its
   check before the swap counts documents (a register adds house numbers to streets, hardly

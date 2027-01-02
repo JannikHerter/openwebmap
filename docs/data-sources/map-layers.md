@@ -19,7 +19,7 @@ together.
 | `routes` | Route relations `route=hiking/foot/bicycle/mtb` as multilinestrings with `name`, `ref`, `network`, `osmc:symbol`, `colour` | by network: international/national from z5–6, regional from z8, local from z10 (`overlay-zooms.ts`) |
 | `indoor` | `indoor=room/corridor/area/level` polygons and lines with `name`, `ref`, `level` | z15, overzoomed beyond |
 | `junctions` | Numbered junctions of the cycling and walking node networks (fietsknooppunten, wandelknooppunten, Knotenpunkte): nodes with `rcn_ref` / `rwn_ref`, as points with `network` (`cycling`/`hiking`) and `ref` | z11–15 |
-| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); toilets and playgrounds mapped as an area without a name (`kind` only, not `access=private/no`), which the basemap leaves out; places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
+| `pois` | The named `healthcare=*` and `office=*` places the basemap leaves out (without a key it makes a POI of: `amenity`, `shop`, `craft`, `tourism`, `leisure`, …), as points (an area's at the centre of its largest polygon) with `kind` (the `healthcare` value, else the `office` value), `name`, `name:en/de/nl/fr/tr/ar`; id = OSM id × 10 + 1/2/3 (node/way/relation). 212,000 in 2026-12 (`scripts/data/extra-pois.ts`); unnamed toilet areas except `access=private/no`, and public playgrounds (see below); places of worship OSM has no name for, with the name of another source ([worship-names.md](worship-names.md); `kind_detail` = `religion`); and the 1.1 M places only Overture Maps has (`data/overture/places.geojsonl`, [overture-places.md](overture-places.md); `overture` = its source, id × 10 + 4); the web app's `pois_extra` layer ([map-style.md](../map-style.md#pois)) | z15, overzoomed beyond |
 
 Every layer goes up to z15, the archive's maximum: MapLibre reads z15 tiles from z15 on, and a
 layer that stopped at z14 vanished there (routes did until 2026-11-27).
@@ -27,6 +27,17 @@ layer that stopped at z14 vanished there (routes did until 2026-11-27).
 A region with no routes, indoor maps or numbered junctions (Georgia has none of the last) gets an
 `overlays.pmtiles` without that layer: the part leaves an empty `.mbtiles`, and `join` leaves it
 out. The apps draw nothing for it. A `.mbtiles` that is missing still stops `join`.
+
+**Playgrounds.** Only this layer supplies playground icons on web and Android. The builder
+applies the [Nearby access rules](../research/2026-12-nearby-facilities.md#access-and-identity)
+to the object's own tags before dropping them. A missing access tag is common and allowed.
+The overlay and geocoder share the cases in `apps/geocoder/testdata/playground-access.json`.
+
+Rebuild the overlays (`scripts/data/build-overlays.sh`) before releasing the style, then
+refresh the Android offline regions. Older overlays have only unnamed playground areas
+and checked only `access=private/no`. Older apps can still draw the basemap's unfiltered
+points. Web downloads save only the basemap and shields, so playground icons need a
+connection there, like other extra POIs.
 
 **Extra POIs offline.** The same build writes the `pois` layer alone into
 `data/tiles/pois.pmtiles` (82.9 MB for the seven countries, 13.5 MB of it OSM's, the rest the
@@ -46,9 +57,17 @@ line each for hikes by public transport (14.1 MB; `scripts/data/hiking-routes.ts
 **Junction routes.** Trip tools → "Cycle junction numbers" or "Walking junction numbers"
 turns "31 28 16" into a trip. The first junction is the one with that number nearest to the
 start (or the middle of the map, within 30 km), each next one the nearest to the junction
-before (within 15 km). Valhalla routes junction to junction (10 locations per request), and the app
-follows the joined shape like a GPX track (≤ 195 km), so a trip can have up to 40 junctions —
-more than the 6 stops of a normal trip. Numbers repeat across a country. A junction mapped as
+before (within 15 km). A trip can have up to 40 junctions (≤ 195 km). The apps ask Valhalla
+for directions through them in order, with up to 10 locations per request and one shared
+junction between requests. Interior points are `via` so the rider gets a turn instruction
+even when reaching a sign means turning round. Matching the line a second time as a GPX
+can cut off that turn. The apps check that the directions meet at the shared junction and
+pass within 25 m of each number in order (a sign can be across the road from the cycle lane).
+If two sections meet on different roads or the rider must turn back at the join, the apps
+try once more. They move the breaks up to three numbers earlier to avoid splitting at a
+U-turn. A continuous route can still use the next section's departure instruction there.
+The apps refuse a route with a gap between roads.
+Numbers repeat across a country. A junction mapped as
 several nodes is fine (the nearest wins). The route between two junctions is Valhalla's bike or
 walking route, which usually but not always follows the signposted network link.
 
@@ -75,7 +94,7 @@ its main checkout. The container needs no project dependencies.
 source scripts/data/regions.sh
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/data/tiles:/tiles" \
   -v "$PWD/scripts/data:/owm/scripts/data:ro" -v "$PWD/packages/shared/src:/owm/packages/shared/src:ro" \
-  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BBOX"
+  node:24-bookworm-slim node /owm/scripts/data/junction-tiles.ts /tiles "$TILES_BOXES"
 ```
 
 - `download.sh` [merges](https://docs.osmcode.org/osmium/latest/osmium-merge.html)
@@ -233,9 +252,10 @@ does it with the same few parts (`apps/web/src/ui/LayerLegend.tsx`):
   steps with names (air quality), or a band of colours between two words (rain).
 
 A card may be rendered anywhere in the tree. It appears in the one stack at the bottom of the
-map (`LayerStack`, once in `App.tsx`), so cards never cover each other. Something of another
-shape goes in with `InLayerStack` (the radar's time bar, the card of a place opened beside the
-directions).
+map (`LayerStack`, once in `App.tsx`), so cards never cover each other. On phones, once Directions
+has two stops, the map style's keys start folded without changing the saved choice. When only
+buttons remain, they sit at the top, clear of the trip pins. Something of another shape goes in
+with `InLayerStack` (the radar's time bar, the card of a place opened beside the directions).
 
 **A layer of tiles** gets its state from `useDrawnState(map, { source, layers, from })`
 (`map/layerState.ts`): it asks the map what it has drawn, once after each move. Is nothing of it

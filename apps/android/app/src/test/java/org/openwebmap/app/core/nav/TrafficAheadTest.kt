@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.model.EventGeometry
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
@@ -74,6 +75,26 @@ class TrafficAheadTest {
     fun `does not count a closure of the other carriageway, drawn the other way`() {
         val opposite = closure.copy(geometry = EventGeometry.Line(listOf(road[102], road[100])))
         assertTrue(avoidsClosures(listOf(opposite), road, road))
+        // unless our direction is closed too
+        val ours = road.subList(100, 103)
+        val both = opposite.copy(closedRoads = listOf(ours, ours.reversed()).map { encodePolyline(it, 6) })
+        assertFalse(avoidsClosures(listOf(both), road, road))
+    }
+
+    @Test
+    fun `measures to the closed road, however far off and whichever way the line is drawn`() {
+        val closed = road.subList(80, 91)
+        val roads = listOf(closed.reversed(), closed).map { encodePolyline(it, 6) }
+        val drawn = listOf(road[90], road[80]).map { LngLat(it.lon, 50.901) }
+        val against = event("two-way", 90, 80).copy(geometry = EventGeometry.Line(drawn), closedRoads = roads)
+        assertEquals(30 * 70.2, eventsAhead(listOf(against), road, along)[0].aheadM, 30.0)
+        // in it, and past it
+        assertEquals(0.0, eventsAhead(listOf(against), road, 85 * 70.2)[0].aheadM, 0.0)
+        assertEquals(emptyList<EventAhead>(), eventsAhead(listOf(against), road, 95 * 70.2))
+        // there and back on one road, and only the way back is closed
+        val thereAndBack = road.subList(0, 121) + road.subList(0, 120).reversed()
+        val back = eventsAhead(listOf(against.copy(closedRoads = roads.take(1))), thereAndBack, 0.0).single()
+        assertEquals(150 * 70.2, back.aheadM, 50.0)
     }
 
     @Test
@@ -217,5 +238,74 @@ class TrafficAheadTest {
     fun `the same road to the end can be followed, and a way that ends within the lead`() {
         assertTrue(canStillFollow(road, road, road[100], 300.0))
         assertTrue(canStillFollow(road.take(12), road, road[10], 300.0))
+    }
+
+    // ---- what the voice says of a closure ----
+
+    private val nowMs = java.time.Instant.parse("2026-12-28T12:00:00Z").toEpochMilli()
+
+    private fun closed(id: String, from: Int, to: Int) = event(id, from, to, blocking = true).copy(
+        kind = TrafficEventKind.CLOSURE,
+        closedRoads = listOf(encodePolyline(road.subList(from, to + 1), 6)),
+    )
+
+    /** The ids said one after the other, standing at a point of the road (~70 m apart). */
+    private fun said(events: List<TrafficEvent>, at: Int, announced: MutableSet<String> = mutableSetOf()): List<String> {
+        val ahead = eventsAhead(events, road, at * 70.2)
+        return generateSequence { reportToSay(ahead, announced, nowMs)?.also { announced += recordsOf(it, ahead) } }
+            .map { it.event.id }.toList()
+    }
+
+    @Test
+    fun `calls only a whole closed carriageway a closed road`() {
+        val closure = closed("a", 60, 70)
+        assertTrue(isClosedRoad(closure))
+        assertFalse(isClosedRoad(closure.copy(rampOnly = true)))
+        assertFalse(isClosedRoad(closure.copy(ferry = true)))
+        assertFalse(isClosedRoad(closure.copy(advisory = true)))
+        // avoided where possible, or lanes only: the router doesn't close the road
+        assertFalse(isClosedRoad(closure.copy(blocking = false, penalized = true)))
+        assertFalse(isClosedRoad(closure.copy(blocking = false)))
+        // an open bridge, or a line nobody could place: maybe the road beside ours
+        assertFalse(isClosedRoad(closure.copy(closedRoads = emptyList())))
+    }
+
+    @Test
+    fun `says a closure with two records once, whichever begins first`() {
+        assertEquals(listOf("a"), said(listOf(closed("a", 60, 70), closed("b", 61, 69)), 50))
+        // a later answer has only the other record
+        val announced = mutableSetOf<String>()
+        said(listOf(closed("a", 60, 70), closed("b", 61, 69)), 50, announced)
+        assertEquals(emptyList<String>(), said(listOf(closed("b", 61, 69)), 51, announced))
+        // the second record comes with a later answer, and begins 70 m before the first
+        assertEquals(emptyList<String>(), said(listOf(closed("a", 60, 70), closed("b", 59, 69)), 50, mutableSetOf("a")))
+        // the same for two records of a slip road
+        val ramps = listOf(closed("a", 60, 63), closed("b", 61, 63)).map { it.copy(rampOnly = true) }
+        assertEquals(listOf("a"), said(ramps, 50))
+    }
+
+    @Test
+    fun `says the next closure once the first is passed`() {
+        val events = listOf(closed("a", 60, 65), closed("b", 70, 75))
+        val announced = mutableSetOf<String>()
+        assertEquals(listOf("a"), said(events, 50, announced))
+        assertEquals(emptyList<String>(), said(events, 62, announced))
+        assertEquals(listOf("b"), said(events, 66, announced))
+    }
+
+    @Test
+    fun `still says a closed road after a closed slip road, and a jam before a closure`() {
+        val slipRoad = closed("ramp", 60, 61).copy(rampOnly = true)
+        assertEquals(listOf("ramp", "road"), said(listOf(slipRoad, closed("road", 61, 70)), 50))
+        assertEquals(listOf("jam", "road"), said(listOf(event("jam", 55, 60), closed("road", 60, 70)), 50))
+    }
+
+    @Test
+    fun `leaves out a report whose time is over`() {
+        assertEquals(emptyList<String>(), said(listOf(closed("over", 60, 70).copy(endsAt = "2026-12-28T11:59:00Z")), 50))
+        assertEquals(listOf("on"), said(listOf(closed("on", 60, 70).copy(endsAt = "2026-12-28T12:01:00Z")), 50))
+        // one that was announced and is over holds nothing back
+        val over = closed("over", 60, 65).copy(endsAt = "2026-12-28T11:59:00Z")
+        assertEquals(listOf("on"), said(listOf(over, closed("on", 68, 75)), 50, mutableSetOf("over")))
     }
 }

@@ -1,8 +1,53 @@
 // @vitest-environment page
 import { expect, test } from "vitest";
+import type { LngLat } from "../lib/geo.ts";
 import { act, box, button, click, fill, later, openApp, screen, waitFor } from "../test/app.tsx";
-import { bodyOf } from "../test/drive.ts";
+import { bodyOf, DRIVE, driveRoutes, recorded } from "../test/drive.ts";
 import { straightRoutes } from "../test/router.ts";
+
+test("a blank stop hides the previous drive until the stop is chosen", async () => {
+  const from: LngLat = [13.38, 52.51];
+  const via: LngLat = [13.4, 52.52];
+  const to: LngLat = [13.41, 52.54];
+  const { map } = await openApp(`/?dir=${from};${to}&mode=auto`, { routes: straightRoutes() });
+  const line = () => map.data("owm-routes")[0]?.geometry.coordinates;
+  await waitFor(() => expect(line()).toEqual([from, to]));
+  button("Start");
+  button("Share");
+  await click(button("Add stop"));
+  expect(box("Stop").value).toBe("");
+  expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+  expect(line()).toBeUndefined();
+
+  await act(async () => map.pointer("click", via));
+  await waitFor(() => expect(line()).toEqual([from, via, to]));
+  button("Start");
+  button("Share");
+});
+
+test("adding a stop while routing clears the loading message and ignores the old answer", async () => {
+  const answer = later();
+  await openApp(DRIVE, {
+    routes: { ...driveRoutes, "/api/route/route": () => answer.promise },
+  });
+  await screen.findByText("Finding routes…");
+  await click(button("Add stop"));
+  expect(screen.queryByText("Finding routes…")).toBeNull();
+  await answer.resolve({ trip: recorded.trip });
+  expect(screen.queryByRole("button", { name: "Start" })).toBeNull();
+
+  await click(screen.getAllByRole("button", { name: "Remove stop" })[1]);
+  await screen.findByRole("button", { name: "Start" });
+});
+
+test("adding a stop keeps the destination search from a navigation link", async () => {
+  const link = "google.navigation:q=Nuremberg&mode=d";
+  await openApp(`/#share_text=${encodeURIComponent(link)}`);
+  expect(box("Destination").value).toBe("Nuremberg");
+  await click(button("Add stop"));
+  expect(box("Destination").value).toBe("Nuremberg");
+});
 
 test("each stop and arrival shows the time from the previous place", async () => {
   const { $$ } = await openApp(

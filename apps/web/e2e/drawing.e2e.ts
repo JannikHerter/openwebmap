@@ -1,4 +1,5 @@
 import { encodePolyline } from "@openwebmap/shared/polyline";
+import type { Map as DevMap } from "maplibre-gl";
 import { DARK, WARM_LIGHT } from "../src/map/basemap/palette.ts";
 import { expect, mapIdle, type Page, test } from "./fixtures.ts";
 
@@ -33,11 +34,7 @@ test.describe(() => {
       await page.emulateMedia({ colorScheme });
       const water = colorScheme === "dark" ? DARK.water : WARM_LIGHT.water;
       await page.waitForFunction(
-        (color) =>
-          (window as unknown as { __owmMap?: DevMap }).__owmMap?.getPaintProperty(
-            "water",
-            "fill-color",
-          ) === color,
+        (color) => window.__owmMap?.getPaintProperty("water", "fill-color") === color,
         water,
       );
       await mapIdle(page);
@@ -77,7 +74,7 @@ test.describe(() => {
       license: "dl-de/by-2-0",
     };
     const stations = [station, { ...station, id: "e2e:2", name: "West", lon: 4.888, lat: 52.3715 }];
-    await page.route("**/api/places/v1/air/stations?eea=1&national=1", (route) =>
+    await page.route("**/api/places/v1/air/stations?eea=1&national=1&sensors=1", (route) =>
       route.fulfill({ json: { stations } }),
     );
     // No area card: a live weather warning can make it cover the first dot.
@@ -94,7 +91,7 @@ test.describe(() => {
     await mapIdle(page);
     for (const s of stations) {
       const { x, y } = await page.evaluate(({ lon, lat }) => {
-        const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+        const map = window.__owmMap as DevMap;
         return map.project([lon, lat]);
       }, s);
       await page.mouse.click(x, y);
@@ -117,18 +114,20 @@ test.describe(() => {
     await page.setViewportSize({ width: 400, height: 300 });
     await layersOn(page, { terrain: true });
     await page.goto("/#map=12/47.47/11.06/0/40");
-    await page.waitForFunction(() =>
-      Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getTerrain()),
-    );
+    await page.waitForFunction(() => Boolean(window.__owmMap?.getTerrain()));
     expect(await pixelsOf(page, /^owm-hillshade$/)).toBeGreaterThan(10_000);
   });
 
-  test("the 3D view shows the buildings' walls and roofs", {
+  test("the 3D view draws buildings, trees, water and railways", {
     tag: ["@desktop", "@draws"],
   }, async ({ page }) => {
-    await page.goto("/#map=16.5/50.9413/6.9583/0/60");
+    // The railway viaduct crosses the canal by Berlin Zoo.
+    await page.goto("/#map=17.57/52.5108/13.3351/22/55");
     await layerThere(page, "owm-buildings-3d");
     expect(await pixelsOf(page, /^owm-buildings-3d$/)).toBeGreaterThan(10_000);
+    expect(await pixelsOf(page, /^owm-canopy$/)).toBeGreaterThan(5_000);
+    expect(await pixelsOf(page, /^owm-transport-3d$/)).toBeGreaterThan(1_000);
+    expect(await pixelsOf(page, /^water$/)).toBeGreaterThan(1_000);
   });
 
   test("the globe shows land and sea", { tag: ["@desktop", "@draws"] }, async ({ page }) => {
@@ -207,8 +206,6 @@ test("embed: the route's line shows on the map", { tag: ["@desktop", "@draws"] }
   expect(await pixelsOf(page, /^roads_highway$/)).toBeGreaterThan(500);
 });
 
-type DevMap = import("maplibre-gl").Map;
-
 /** The layer picker's choice, before the page loads. */
 function layersOn(page: Page, layers: Record<string, unknown>) {
   return page.addInitScript(
@@ -218,15 +215,12 @@ function layersOn(page: Page, layers: Record<string, unknown>) {
 }
 
 function layerThere(page: Page, id: string) {
-  return page.waitForFunction(
-    (id) => Boolean((window as unknown as { __owmMap?: DevMap }).__owmMap?.getLayer(id)),
-    id,
-  );
+  return page.waitForFunction((id) => Boolean(window.__owmMap?.getLayer(id)), id);
 }
 
 function rendered(page: Page, id: string) {
   return page.evaluate((id) => {
-    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    const map = window.__owmMap as DevMap;
     return map.getLayer(id) ? map.queryRenderedFeatures({ layers: [id] }).length : 0;
   }, id);
 }
@@ -238,12 +232,11 @@ function rendered(page: Page, id: string) {
 async function pixelsOf(page: Page, layers: RegExp): Promise<number> {
   await mapIdle(page);
   return page.evaluate(async (pattern) => {
-    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
+    const map = window.__owmMap as DevMap;
     const picture = async () => {
-      await new Promise<void>((resolve) => {
-        map.once("idle", () => resolve());
-        map.triggerRepaint();
-      });
+      const idle = map.once("idle");
+      map.triggerRepaint();
+      await idle;
       return new Promise<Uint32Array>((resolve) => {
         // the drawing buffer is only readable right after a frame was drawn
         map.once("render", () => {
@@ -276,10 +269,19 @@ async function pixelsOf(page: Page, layers: RegExp): Promise<number> {
 /** A point of the page with nothing but water around it, not under a panel. */
 function openWater(page: Page) {
   return page.evaluate(() => {
-    const map = (window as unknown as { __owmMap: DevMap }).__owmMap;
-    for (let y = 10; y < innerHeight; y += 10)
+    const map = window.__owmMap as DevMap;
+    // Shadows let clicks through to the canvas. Leave room for the controls'
+    // 16 px blur and 4 px offset, including at the corners.
+    const canvas = map.getCanvas();
+    const offsets = [0, -24, 24];
+    const clear = (x: number, y: number) =>
+      offsets.every((dx) =>
+        offsets.every((dy) => document.elementFromPoint(x + dx, y + dy) === canvas),
+      );
+    // Start below the phone's area card, which can still grow after map idle.
+    for (let y = Math.floor(innerHeight / 2); y < innerHeight; y += 10)
       for (let x = 10; x < innerWidth; x += 10) {
-        if (document.elementFromPoint(x, y) !== map.getCanvas()) continue;
+        if (!clear(x, y)) continue;
         const near = map.queryRenderedFeatures([
           [x - 5, y - 5],
           [x + 5, y + 5],

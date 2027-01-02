@@ -22,6 +22,30 @@ class HouseNumberRangeTest {
     }
 
     @Test
+    fun `an addition with letters belongs to the number`() {
+        for ((typed, hn) in listOf("13-ZW" to "13-zw", "5a-H58" to "5a-h58", "580-GB35" to "580-gb35", "14-BIS" to "14-bis")) {
+            val r = hnReadings("Hoofdstraat $typed, Haarlem")
+            assertTrue("$typed: $r", r.any { it.second == hn && it.third == listOf("hoofdstraat", "haarlem") })
+        }
+        // … or it is the town
+        assertTrue(hnReadings("Hauptstraße 5-Köln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+        assertFalse(hnReadings("Hauptstraße 5 - Köln").any { '-' in it.second })
+    }
+
+    @Test
+    fun `German spellings apply to names but not house numbers`() {
+        val r = hnReadings("Koelner Straße 13-AE, Muenchen")
+        assertEquals(r, hnReadings("Kölner Straße 13-ae, München"))
+        assertEquals("13-ae", r.first().second)
+        assertEquals(listOf("kolner", "strasse", "munchen"), r.first().third)
+        val joined = QueryWords.of("Koelnerstrasse 13-AE, Muenchen")
+        val split = requireNotNull(splitStreetWords(joined, true, false)).first
+        assertEquals(r, hnReadings(split, AddressRules.BEFORE))
+        assertFalse(r.any { it.second in listOf("13a", "13/a", "13-a") })
+        assertTrue(hnReadings("Hauptstraße 5-Koeln").any { it.second == "5" && it.third == listOf("hauptstrasse", "koln") })
+    }
+
+    @Test
     fun `a French bis belongs to the number`() {
         val r = hnReadings("12 bis Place Carnot, Paris")
         assertEquals("12bis", r[0].second)

@@ -3,7 +3,13 @@ import { LineIndex } from "../along.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import { contradicts, type NamedRoad } from "../road-names.ts";
-import { closedRoadsOf, type MatchedEdge, type MatchResult } from "../valhalla.ts";
+import {
+  closedRoadsOf,
+  isRamp,
+  type MatchedEdge,
+  type MatchResult,
+  mostlyRamps,
+} from "../valhalla.ts";
 import {
   child,
   childrenNamed,
@@ -202,8 +208,6 @@ export interface ClosureEdges {
   errors: number;
 }
 
-const isRamp = (e: MatchedEdge) => e.use === "ramp" || e.use === "turn_channel";
-
 /**
  * Matches a closure's lines and returns the edges to close. Notes their road on the event
  * (`closedRoads`), for the apps, if every line could be placed.
@@ -237,6 +241,7 @@ export async function closureEdges(
   const keep = (e: MatchedEdge) => !closure.rampOnly || isRamp(e);
   const { maxSnapM } = opts;
   const roads = new Map<Position[], string[]>();
+  const closedEdges: MatchedEdge[] = [];
   const close = (line: Position[], ...matched: Array<[MatchResult, readonly MatchedEdge[]]>) => {
     const found = matched.map(([match, edges]) => ({ match, closed: edges.filter(keep) }));
     // A ramp may have either road's number, or none: it can speak for the closure, not against.
@@ -251,6 +256,7 @@ export async function closureEdges(
     for (const { match, closed } of found) {
       for (const edge of closed) result.edges.set(edge.id, speed);
       if (closed.length) result.applied = true;
+      closedEdges.push(...closed);
       const named = closedRoadsOf(match, closed);
       if (named.length) roads.set(line, [...(roads.get(line) ?? []), ...named]);
     }
@@ -292,9 +298,10 @@ export async function closureEdges(
     close(line, ...matched);
   }
   // naming only some of them would tell the apps that the rest is open
-  if (roads.size && closure.lines.every((line) => roads.has(line)))
+  if (roads.size && closure.lines.every((line) => roads.has(line))) {
     closure.event.closedRoads = [...new Set([...roads.values()].flat())];
-  else delete closure.event.closedRoads;
+    if (mostlyRamps(closedEdges)) closure.event.rampOnly = true;
+  } else delete closure.event.closedRoads;
   return result;
 }
 

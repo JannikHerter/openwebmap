@@ -43,8 +43,9 @@ const rad = Math.PI / 180;
  * well (within the position's error) it is the first one: a route asked from where the car is
  * begins at the car. Beyond the route's start (a trip opened again on the way back) it is the
  * first one the car drives along, and `unsure` as long as there is none (standing, or still
- * turning into the road): ask again with the next position. The Android app's `firstSnap` does
- * the same.
+ * turning into the road): ask again with the next position. After a gap in the positions
+ * (`snapAhead`) the same goes for the parts from `fromM` on, before those behind it. The
+ * Android app's `firstSnap` does the same.
  */
 export function firstSnap(
   shape: LngLat[],
@@ -52,6 +53,7 @@ export function firstSnap(
   maxDistanceM: number,
   accuracyM = 0,
   headingDeg?: number,
+  fromM = 0,
 ): { snap: Snap; unsure: boolean } | undefined {
   const nearest = snapToLine(shape, p);
   if (!nearest) return undefined;
@@ -74,20 +76,25 @@ export function firstSnap(
       pass = undefined;
     }
   }
+  passes.sort((a, b) => Number(a.alongM < fromM) - Number(b.alongM < fromM));
   const first = passes[0] ?? nearest;
   if (passes.length < 2 || first.alongM <= maxDistanceM) return { snap: first, unsure: false };
-  const driven = passes.find(({ index }) => {
-    if (headingDeg === undefined) return false;
-    const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
-    return Math.abs(((turn + 540) % 360) - 180) <= WITH_DEG;
-  });
+  const driven = passes.find(({ index }) => drivesAlong(shape, index, headingDeg));
   return { snap: driven ?? first, unsure: !driven };
+}
+
+function drivesAlong(shape: LngLat[], index: number, headingDeg?: number) {
+  if (headingDeg === undefined) return false;
+  const turn = bearingDeg(shape[index] as LngLat, shape[index + 1] as LngLat) - headingDeg;
+  return Math.abs(((turn + 540) % 360) - 180) <= WITH_DEG;
 }
 
 /**
  * Where the position is on the route, looking only near the last known spot along it, so a
  * route that passes near itself (out and back, a loop) doesn't make the position jump to the
- * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap).
+ * other part. Falls back to the whole route when nothing near fits (e.g. after a long gap): to
+ * the first part ahead, or the one the car drives along. `unsure` as in `firstSnap`: ask again
+ * from the same last spot with the next position.
  */
 export function snapAhead(
   shape: LngLat[],
@@ -98,7 +105,7 @@ export function snapAhead(
   /**
    * Where along the route the trip's stops are: only within a stop's reach (`STOP_REACHED_M`,
    * but not from before the middle to the stop before it; see `behind`: where the route may
-   * turn back, and the stop counts as reached anyway) does the direction decide, and
+   * turn back, and the stop counts as reached anyway) does the direction change the score, and
    * positions are matched only up to where the next stop's reach begins. A car that turns
    * round long before its stop stays on the way out (and gets a new route to the stop), not
    * on the way back beyond the stop. The Android app's `snapAhead` does the same.
@@ -108,9 +115,10 @@ export function snapAhead(
   cum?: number[],
   /** How many of these stops are reached: the way back from them may be the car's. */
   reached = 0,
+  accuracyM = 0,
   /** Set by `snapAhead` itself: not beyond here (see `comesBack`). */
   limitM = Number.POSITIVE_INFINITY,
-): Snap | undefined {
+): (Snap & { unsure?: boolean }) | undefined {
   if (lastAlongM === undefined) return firstSnap(shape, p, maxDistanceM, 0, headingDeg)?.snap;
   // (from as far before a stop as it counts as reached: 40 m, but not from before the middle
   // between it and the stop before it, or the start; see `behind`)
@@ -138,9 +146,11 @@ export function snapAhead(
   const backWeight = near ? BACK_WEIGHT : ALONG_WEIGHT;
   const kx = Math.cos(p[1] * rad) * R * rad;
   const ky = R * rad;
-  let best: Snap | undefined;
+  let best: (Snap & { unsure?: boolean }) | undefined;
   let bestScore = Number.POSITIVE_INFINITY;
-  const fromM = lastAlongM - SNAP_BACK_M;
+  // not back before a stop it has reached (which may lie a little ahead: reached from 40 m before)
+  const reachedM = turnsAlongM.slice(0, reached).findLast((t) => t !== undefined) ?? 0;
+  const fromM = Math.max(lastAlongM - SNAP_BACK_M, Math.min(reachedM, lastAlongM));
   const toM = Math.min(lastAlongM + SNAP_AHEAD_M, untilM);
   // Only project segments in the window. Keep one extra metre before it because a
   // zero-length segment uses a denominator of 1 in the boundary test below.
@@ -163,7 +173,8 @@ export function snapAhead(
     // only the part of the segment inside the window along the route
     const lo = Math.max(0, (fromM - along) / (segM || 1));
     const hi = Math.min(1, (toM - along) / (segM || 1));
-    if (lo <= hi) {
+    // (not one that only ends where the window begins: the next one begins there)
+    if (lo <= hi && (lo < 1 - 1e-9 || segM === 0)) {
       const tt = len2 === 0 ? lo : Math.max(lo, Math.min(hi, -(ax * dx + ay * dy) / len2));
       const px = ax + dx * tt;
       const py = ay + dy * tt;
@@ -188,15 +199,28 @@ export function snapAhead(
     along += segM;
   }
   if (!best || best.distanceM > maxDistanceM) {
-    // nothing near in the window: the whole line, but near a stop not beyond the next one's
-    // reach (a car turned round early, after a gap, is off the route then, not past a stop it
-    // never got to)
-    const anywhere = snapToLine(shape, p);
-    if (!anywhere || anywhere.alongM <= untilM || !best) best = anywhere;
+    // nothing near in the window: the whole line, but near a stop not beyond the next one when
+    // the route comes back from it (a car turned round early, after a gap, is off the route
+    // then, not past a stop it never got to); nor before a stop it has reached: on a street the
+    // route used on the way there, the car is off the route
+    const first = firstSnap(shape, p, maxDistanceM, accuracyM, headingDeg, fromM);
+    const anywhere = first && { ...first.snap, unsure: first.unsure };
+    if (
+      !anywhere ||
+      !best ||
+      (anywhere.alongM >= reachedM &&
+        (anywhere.alongM <= untilM ||
+          (next !== undefined &&
+            !comesBack(shape, cum ?? cumulative(shape), lastAlongM, next, anywhere, headingDeg))))
+    )
+      best = anywhere;
   }
   if (!best || near || Number.isFinite(limitM)) return best;
   const stop = turnsAlongM.slice(reached).find((t) => t !== undefined && t > lastAlongM);
-  if (stop === undefined || !comesBack(shape, cum ?? cumulative(shape), lastAlongM, stop, best))
+  if (
+    stop === undefined ||
+    !comesBack(shape, cum ?? cumulative(shape), lastAlongM, stop, best, headingDeg)
+  )
     return best;
   const limit = Math.max(lastAlongM, stop - STOP_REACHED_M);
   return snapAhead(
@@ -208,21 +232,35 @@ export function snapAhead(
     turnsAlongM,
     cum,
     reached,
+    accuracyM,
     limit,
   );
 }
 
 /**
- * Whether the route, from the stop ahead to `to`, comes back past the last spot. A car there
+ * Whether the route comes back to the last spot or close to it after the stop. A car there
  * got there from the last spot, not by way of the stop: it turned back before it, or drives
  * away from it behind the start of a new route.
  */
-function comesBack(shape: LngLat[], cum: number[], lastAlongM: number, stopM: number, to: Snap) {
+function comesBack(
+  shape: LngLat[],
+  cum: number[],
+  lastAlongM: number,
+  stopM: number,
+  to: Snap,
+  headingDeg?: number,
+) {
   if (to.alongM <= stopM) return false;
   const last = pointAlong(shape, cum, lastAlongM).point;
+  const halfway = distanceM(last, pointAlong(shape, cum, stopM).point) / 2;
+  // A loop may come back on another street. A short move even in the right direction
+  // can just be a corrected wrong start. Further out, require a heading along that street.
+  const awayM = distanceM(last, to.point);
+  if (awayM < halfway && (awayM <= SNAP_BACK_M || !drivesAlong(shape, to.index, headingDeg)))
+    return true;
   // (also on the other carriageway; and less than to the stop, so that a road straight on
   // past the stop doesn't count)
-  const nearM = Math.min(STOP_REACHED_M, distanceM(last, pointAlong(shape, cum, stopM).point) / 2);
+  const nearM = Math.min(STOP_REACHED_M, halfway);
   const back = snapToLine(shape.slice(0, to.index + 2), last, 0, stopM);
   return back !== undefined && back.distanceM <= nearM && to.alongM >= back.alongM - nearM;
 }
@@ -390,29 +428,122 @@ export function stopsReached(
   return Math.min(n, stops);
 }
 
+/** On a road taken more than once, only the last pass can turn it grey. Index
+ * the later segments at both ends, once per shape. A stop can cut the same
+ * road at a different point, so keep the part outside the overlap. */
+function lastPasses(shape: LngLat[]) {
+  const later = new Map<string, LngLat[]>();
+  // No entry means the whole segment, null means none of it.
+  const cuts = new Map<number, [LngLat, LngLat] | null>();
+  function ends(at: LngLat) {
+    const key = String(at);
+    let list = later.get(key);
+    if (!list) {
+      list = [];
+      later.set(key, list);
+    }
+    return list;
+  }
+  function trim(a: LngLat, b: LngLat) {
+    const adjacent = ends(a);
+    let from = a;
+    // Stops can divide just one pass. Follow the later pass through them,
+    // always getting closer to b, or record where it continues past b.
+    let at: LngLat;
+    do {
+      at = from;
+      for (const c of at === a ? adjacent : ends(at)) {
+        if (c[0] === b[0] && c[1] === b[1]) return b;
+        // Same ray from at, within the rounding of the router's six decimal places.
+        if ((b[0] - at[0]) * (c[0] - at[0]) + (b[1] - at[1]) * (c[1] - at[1]) <= 0) continue;
+        const shorter = distanceM(at, c) < distanceM(at, b);
+        const hit = shorter ? snapToLine([at, b], c) : snapToLine([at, c], b);
+        if (!hit || hit.distanceM > 0.15) continue;
+        if (!shorter) {
+          ends(b).push(c);
+          return b;
+        }
+        if (distanceM(c, b) < distanceM(from, b)) from = c;
+      }
+    } while (from !== at);
+    adjacent.push(b);
+    return from;
+  }
+  const start = shape[0] as LngLat;
+  for (let i = shape.length - 2; i >= 0; i--) {
+    const a = shape[i] as LngLat;
+    const b = shape[i + 1] as LngLat;
+    const from = trim(a, b);
+    const to = trim(b, a);
+    if (from === b || to === a) cuts.set(i, null);
+    else if (from !== a || to !== b) cuts.set(i, [from, to]);
+    // A loop may pass the parked car mid-segment, sharing neither endpoint with the way out.
+    if (
+      (a[0] - start[0]) * (b[0] - start[0]) + (a[1] - start[1]) * (b[1] - start[1]) < 0 &&
+      (snapToLine([a, b], start)?.distanceM ?? Infinity) <= 0.15
+    )
+      ends(start).push(a, b);
+  }
+  return cuts;
+}
+
 export interface TraveledLine {
-  prefix: LngLat[] | undefined;
-  end: LngLat[];
+  prefix: LngLat[][] | undefined;
+  end: LngLat[][];
+  split: number;
+  cuts: ReturnType<typeof lastPasses>;
 }
 
 const TRAVELED_STEP = 128;
 
 /** From the start of this shape to the snapped position. As on Android, the two map
- * sources share the vertex at the split. Reuse the prefix so only the short end needs
+ * sources split at a route vertex. Each holds separate lines across gaps where
+ * the route comes back. Reuse the prefix so only the short end needs
  * retiling on most fixes. Pass the previous line only for the same shape. */
 export function traveledLine(
   shape: LngLat[],
   snap: Pick<Snap, "index" | "point">,
   previous?: TraveledLine,
 ): TraveledLine {
+  const cuts = previous?.cuts ?? lastPasses(shape);
+  function parts(start: number, end: number, point?: LngLat) {
+    const lines: LngLat[][] = [];
+    let line: LngLat[] | undefined;
+    for (let i = start; i < end + (point ? 1 : 0); i++) {
+      const cut = cuts.get(i);
+      if (cut === null) {
+        line = undefined;
+        continue;
+      }
+      const a = shape[i] as LngLat;
+      const b = shape[i + 1] as LngLat;
+      const from = cut?.[0] ?? a;
+      let to = i === end && point ? point : b;
+      if (cut) {
+        if (from !== a) line = undefined;
+        if (distanceM(a, cut[1]) < distanceM(a, to)) to = cut[1];
+        if (distanceM(a, from) >= distanceM(a, to)) {
+          line = undefined;
+          continue;
+        }
+      }
+      if (!line) {
+        line = [from];
+        lines.push(line);
+      }
+      line.push(to);
+      if (to !== b) line = undefined;
+    }
+    return lines;
+  }
   let prefix = previous?.prefix;
-  let split = prefix ? prefix.length - 1 : 0;
+  let split = previous?.split ?? 0;
   if (!previous || snap.index < split || snap.index >= split + 2 * TRAVELED_STEP) {
     // Leave room on both sides so GPS jitter across the boundary doesn't move it back.
     split = Math.max(0, snap.index - TRAVELED_STEP);
-    prefix = split ? shape.slice(0, split + 1) : undefined;
+    prefix = split ? parts(0, split) : undefined;
   }
-  return { prefix, end: [...shape.slice(split, snap.index + 1), snap.point] };
+  return { prefix, end: parts(split, snap.index, snap.point), split, cuts };
 }
 
 /** The trip from here when `reached` of its stops are behind: those still ahead and the destination. */

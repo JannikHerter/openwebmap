@@ -11,6 +11,16 @@ const val MAX_RECENT = 20
 const val MAX_NOTE = 1000
 const val MAX_OWN_LABEL = 40
 
+/**
+ * Search calls a way "W123", links and backups "w123". Keep the stored id for edits,
+ * preferring the exact entry if an older version already saved both. Pins keep their own ids.
+ */
+fun findSaved(saved: List<SavedPlace>, place: Place): SavedPlace? {
+    val exact = saved.firstOrNull { it.place.id == place.id }
+    if (exact != null || place.osmType == null || place.osmId == null) return exact
+    return saved.firstOrNull { it.place.osmType == place.osmType && it.place.osmId == place.osmId }
+}
+
 /** Changes the note of a saved place; empty text removes it. */
 fun withNote(saved: List<SavedPlace>, id: String, text: String): List<SavedPlace> {
     val note = text.trim().take(MAX_NOTE).ifEmpty { null }
@@ -24,10 +34,11 @@ fun withNote(saved: List<SavedPlace>, id: String, text: String): List<SavedPlace
  */
 fun withOwnLabel(saved: List<SavedPlace>, place: Place, text: String): List<SavedPlace>? {
     val ownLabel = cleanName(text, MAX_OWN_LABEL).ifEmpty { null }
-    val next = if (ownLabel != null) withSaved(saved, place) else saved
-    return next?.map { p ->
+    val next = if (ownLabel == null) saved else withSaved(saved, place) ?: return null
+    val entry = findSaved(next, place)
+    return next.map { p ->
         when {
-            p.place.id != place.id -> p
+            p !== entry -> p
             ownLabel == null -> p.copy(ownLabel = null)
             else -> p.copy(label = null, ownLabel = ownLabel)
         }
@@ -39,7 +50,7 @@ fun withOwnLabel(saved: List<SavedPlace>, place: Place, text: String): List<Save
  * place is ever dropped to make room for another.
  */
 fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace>? {
-    if (saved.any { it.place.id == place.id }) return saved
+    if (findSaved(saved, place) != null) return saved
     return if (saved.size < MAX_SAVED) listOf(SavedPlace(place.copy(facility = null))) + saved else null
 }
 
@@ -51,9 +62,9 @@ fun withSaved(saved: List<SavedPlace>, place: Place): List<SavedPlace>? {
  */
 fun withResolved(saved: List<SavedPlace>, provisionalId: String, place: Place): List<SavedPlace> {
     val provisional = saved.firstOrNull { it.place.id == provisionalId } ?: return saved
-    if (provisionalId == place.id) return saved
-    val existing = saved.firstOrNull { it.place.id == place.id }
+    val existing = findSaved(saved, place)
         ?: return saved.map { if (it.place.id == provisionalId) it.copy(place = place) else it }
+    if (existing === provisional) return saved
     val labelled = if (existing.label != null || existing.ownLabel != null) existing else provisional
     val merged = existing.copy(label = labelled.label, ownLabel = labelled.ownLabel, note = existing.note ?: provisional.note)
         .withLists(existing.lists + provisional.lists)
@@ -203,12 +214,14 @@ fun withoutSaved(saved: List<SavedPlace>, id: String): List<SavedPlace> = saved.
  * already has it. Only one place has each label. Null when there is no room to save it.
  */
 fun withLabel(saved: List<SavedPlace>, place: Place, label: PlaceLabel): List<SavedPlace>? {
-    if (saved.firstOrNull { it.place.id == place.id }?.label == label) {
-        return saved.map { if (it.place.id == place.id) it.copy(label = null) else it }
+    val next = withSaved(saved, place) ?: return null
+    val entry = findSaved(next, place)
+    if (entry?.label == label) {
+        return next.map { if (it === entry) it.copy(label = null) else it }
     }
-    return withSaved(saved, place)?.map {
+    return next.map {
         when {
-            it.place.id == place.id -> it.copy(label = label, ownLabel = null)
+            it === entry -> it.copy(label = label, ownLabel = null)
             it.label == label -> it.copy(label = null)
             else -> it
         }

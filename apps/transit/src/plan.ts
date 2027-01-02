@@ -1,8 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes, type WalkAccess, walkAccess, walkOffsets } from "./access.ts";
 import type { Airports, Door } from "./airports.ts";
 import { TtlCache } from "./cache.ts";
-import { type SearchOn, suggest, type WaysAhead, waysAhead } from "./changes.ts";
+import { type SearchOn, stepFree, suggest, type WaysAhead, waysAhead } from "./changes.ts";
 import { nearbyExit, type StationExits } from "./exits.ts";
 import { distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import {
@@ -32,6 +33,8 @@ import { nameTrains } from "./names.ts";
 import { type CarParks, parkRideSide } from "./parkride.ts";
 import type { RentalPlanner, RentalTrip, RentalTripInput } from "./rental.ts";
 import { namesPublishers } from "./sharing-credits.ts";
+import { type ChancesOf, chancesOf } from "./strategy/chances.ts";
+import { type Aboard, isSameTrip, staysOn } from "./strategy/underway.ts";
 import { fillTransfers, withoutPointlessWalks } from "./transfers.ts";
 import { type Costing, Limiter, type Valhalla } from "./valhalla.ts";
 
@@ -77,6 +80,18 @@ export interface PlanDeps {
   maxPrePostS: number;
   maxDirectS: number;
   now?: () => Date;
+  /** Keeps what to ask for the chances of a plan's trips (`/v6/chances`); none: there are none. */
+  chances?: { set: (id: string, question: ChancesOf) => void };
+  /** For somebody on their way: what is left of their trip (if they can take its next ride) and whether a later one breaks, the vehicle they sit in, and when they want to be there. */
+  following?: {
+    rest?: MotisItinerary;
+    broken?: boolean;
+    suggested?: boolean;
+    aboard?: Aboard;
+    deadline?: number;
+    /** A ride that is known not to be, which MOTIS doesn't know (any more). */
+    isGone?: (leg: MotisLeg) => boolean;
+  };
 }
 
 export class PlanError extends Error {
@@ -165,13 +180,18 @@ export function walkSide(access: WalkAccess | undefined, exits?: StationExits): 
       // MOTIS hands parent stations on to their platforms: those we place on the tree here
       const reach = known?.reach ?? access.tree.snap(stopPlace.lat, stopPlace.lon);
       if (!reach) return [leg];
-      const shape = access.tree.path(reach, stopPlace);
-      const exit = stopPlace.stopId && nearbyExit(exits?.get(stopPlace.stopId), shape);
+      const shape = access.tree.path(reach, known?.exit ?? stopPlace);
+      // (the line has no floors: from the exit straight to the platform)
+      if (known?.exit) shape[access.reverse ? "unshift" : "push"]([stopPlace.lat, stopPlace.lon]);
+      const exit =
+        exits &&
+        stopPlace.stopId &&
+        (known?.exit ? known.exit.label : nearbyExit(exits.get(stopPlace.stopId), shape));
       return [
         {
           ...leg,
           ...(exit ? { nearbyExit: exit } : {}),
-          distance: Math.round(reach.distM),
+          distance: Math.round(known?.distM ?? reach.distM),
           legGeometry: {
             points: encodePolyline(shape.map(swapLatLon), 6),
             precision: 6,
@@ -308,7 +328,10 @@ function cachedWalk(
   let v = accessCache.get(key);
   if (!v) {
     // not tied to this request's signal: another request may use it
-    v = detach(() => walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing));
+    const exits = costing === "wheelchair" ? undefined : deps.stationExits;
+    v = detach(() =>
+      walkAccess(deps.motis, deps.valhalla, p, maxS, reverse, undefined, costing, exits),
+    );
     v.catch(() => accessCache.delete(key));
     // a longer walk (the app's second try) is a tree of up to ~4 MB: shared only while it
     // is being computed, not kept
@@ -559,9 +582,6 @@ async function cachedRental(
   }
 }
 
-/** Not marked by `withoutSteps`, which only looks at trips in a wheelchair. */
-const stepFree = (it: MotisItinerary) => !it.legs.some((l) => l.steps || l.stepsUnchecked);
-
 /** No further terminal is tried after this: the apps wait 15 s. */
 const OTHER_TERMINALS_MS = 5_000;
 
@@ -607,6 +627,8 @@ function nameTerminals(plan: MotisPlan, from?: Door, to?: Door): MotisPlan {
 const STREET_PARAMS = [
   // (ours: what missing a change costs, changes.ts)
   "missedChanges",
+  // (ours: whether somebody will ask for the chances, strategy/chances.ts)
+  "chances",
   // (ours: the app names the publisher on each rental leg, sharing-credits.ts)
   "credits",
   "preTransitModes",
@@ -669,6 +691,18 @@ function directFactor(params: URLSearchParams): number {
   return Number.isFinite(factor) && factor > 0 ? factor : 1;
 }
 
+/** A plan with what its trips' chances can be asked for with, while the trips may still change. */
+type Askable = MotisPlan & { asking?: Parameters<typeof chancesOf>[1] };
+
+/** The plan with the id for `/v6/chances`, if they may be asked for: their answer goes by the order of its trips. */
+function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): MotisPlan {
+  const of = asking && chancesOf(res.itineraries, asking);
+  if (!of || !chances) return res;
+  const id = randomUUID();
+  chances.set(id, of);
+  return { ...res, chancesId: id };
+}
+
 async function planBetween(
   deps: PlanDeps,
   params: URLSearchParams,
@@ -677,22 +711,28 @@ async function planBetween(
   const result = await planTrips(deps, params, signal);
   // MOTIS keeps only the faster access to each departure. If the time of a
   // filled leg rules out the bike, ask again with the walks so the bus stays.
-  if (!deps.rentalOpen) return result;
-  const open = result.itineraries.filter(deps.rentalOpen);
-  if (open.length === result.itineraries.length) return result;
-  const { rental: _, ...onFoot } = deps;
+  if (!deps.rentalOpen) return withChancesId(deps, result);
+  const { rentalOpen, following } = deps;
+  // the trip somebody is on stays, and stays the first (`Following.own`)
+  const theirs = following?.rest;
+  const open = result.itineraries.filter((it) => it === theirs || rentalOpen(it));
+  if (open.length === result.itineraries.length) return withChancesId(deps, result);
+  const { rental: _rental, ...onFoot } = deps;
   const walked = await planTrips(onFoot, params, signal).catch(() => {
     signal?.throwIfAborted();
     return undefined;
   });
-  if (!walked) return { ...result, itineraries: open };
+  // (from here on no chances with the ways of `result`: some are on the vehicles that are closed)
+  const { asking: _asking, ...found } = result;
+  if (!walked) return { ...found, itineraries: open };
   // MOTIS sizes pages by the trips it finds. Continue from the nearer
   // cursor, or the next page could skip departures only reachable on foot.
   const rides = pageOf(result, params);
   const walks = pageOf(walked, params);
   const shorter = rides && walks && (rides.back ? walks.from > rides.from : walks.to < rides.to);
   const page = shorter ? walks : rides;
-  const onPage = (it: MotisItinerary) => !page || isOn(page, timeOn(page, it));
+  // (on their way nobody pages, and to stay in the vehicle is a way that starts now)
+  const onPage = (it: MotisItinerary) => !!following || !page || isOn(page, timeOn(page, it));
   const itineraries = open.filter(onPage);
   const key = (it: MotisItinerary) =>
     JSON.stringify(
@@ -700,15 +740,20 @@ async function planBetween(
         .filter((l) => l.tripId)
         .map((l) => [l.tripId, l.scheduledStartTime, l.from.stopId, l.to.stopId]),
     );
-  const kept = new Set(itineraries.map(key));
+  const kept = new Map(itineraries.map((it) => [key(it), it]));
   const recommended = itineraries.some((it) => it.recommended);
   for (const it of walked.itineraries) {
-    if (!onPage(it) || kept.has(key(it))) continue;
+    if (!onPage(it)) continue;
+    const same = kept.get(key(it));
+    // (the one suggested before may be on the closed vehicle)
+    if (same && it.recommended && !recommended) same.recommended = true;
+    if (same) continue;
     if (recommended) delete it.recommended;
     itineraries.push(it);
   }
   itineraries.sort(
     (a, b) =>
+      Number(b === theirs) - Number(a === theirs) ||
       Date.parse(a.startTime) - Date.parse(b.startTime) ||
       Date.parse(a.endTime) - Date.parse(b.endTime),
   );
@@ -716,14 +761,16 @@ async function planBetween(
     ...walked.direct,
     ...result.direct.filter((it) => it.legs.some((l) => l.rental)),
   ].sort((a, b) => a.duration - b.duration);
-  return { ...(shorter ? walked : result), itineraries, direct };
+  const { asking } = walked;
+  const merged = { ...(shorter ? walked : found), itineraries, direct };
+  return withChancesId(deps, { ...merged, ...(asking ? { asking } : {}) });
 }
 
 async function planTrips(
   deps: PlanDeps,
   params: URLSearchParams,
   signal?: AbortSignal,
-): Promise<MotisPlan> {
+): Promise<Askable> {
   const began = Date.now();
   const from = parsePlace(params.get("fromPlace"));
   const to = parsePlace(params.get("toPlace"));
@@ -813,7 +860,12 @@ async function planTrips(
       : undefined,
     parkRide && deps.carParks
       ? parkRideSide(
-          { motis: deps.motis, valhalla: deps.valhalla, carParks: deps.carParks },
+          {
+            motis: deps.motis,
+            valhalla: deps.valhalla,
+            carParks: deps.carParks,
+            stationExits: deps.stationExits,
+          },
           from,
           deps.maxPrePostS,
           signal,
@@ -837,6 +889,8 @@ async function planTrips(
     rent && deps.rentalOpen ? rent.direct.filter(deps.rentalOpen) : (rent?.direct ?? []);
   if (rent?.start) startSides.push(shorterRides(rent.start, rides));
   if (parked) startSides.push(parked);
+  const { following } = deps;
+  if (following?.aboard) startSides.push(following.aboard.side);
   if (rent?.dest) destSides.push(shorterRides(rent.dest, rides));
   let direct = [...(walkDirect ? [walkDirect] : []), ...rides].sort(
     (a, b) => a.duration - b.duration,
@@ -850,7 +904,8 @@ async function planTrips(
   // only a walk known to be step-free counts
   const usable = wheelchair ? direct.filter(stepFree) : direct;
   // Nothing that takes as long as walking the whole way (MOTIS' rule for all its direct trips)
-  const fast = fastestDirect(usable, directFactor(params));
+  // (who is stranded sees both: a ride mustn't go when they have got off for it)
+  const fast = fastestDirect(following ? [] : usable, directFactor(params));
   const fromOffsets = pruneOffsets(mergeOffsets(startSides), mergeOffsets(destSides), fast.all);
   const toOffsets = pruneOffsets(mergeOffsets(destSides), mergeOffsets(startSides), fast.all);
   const query = new URLSearchParams(params);
@@ -902,34 +957,83 @@ async function planTrips(
   };
   /** Those of MOTIS' first trips: most stay in the plan. */
   let ahead: WaysAhead | undefined;
-  /** The plan with what each missed change costs, if asked for: last, over all its trips. */
-  const weighed = async (res: MotisPlan): Promise<MotisPlan> => {
+  /** The trips with what each missed change costs, if asked for: last, over the whole plan. */
+  const weighed = async (res: MotisPlan): Promise<MotisItinerary[]> => {
     const ways = waysOn(res);
-    if (!ways) return res;
+    if (!ways) return res.itineraries;
     // no trip is recommended where walking is quicker than all of them
     const suggesting = firstPage && !quickestOnFoot(res);
     const { search, stop } = ways;
     const o = { query: routed, arriveBy, firstPage: suggesting, search, signal: stop, ahead };
     const itineraries = await suggest(res.itineraries, o);
     signal?.throwIfAborted();
-    return { ...res, itineraries };
+    return itineraries;
   };
+  /** The trip somebody is on first, then the other ways, among them to stay where they sit. */
+  const withTheirs = async (
+    found: MotisItinerary[],
+    { rest, aboard, isGone }: NonNullable<PlanDeps["following"]>,
+  ): Promise<MotisItinerary[]> => {
+    const others = isGone ? found.filter((it) => !it.legs.some(isGone)) : found;
+    const end = { name: "END", lat: to.lat, lon: to.lon };
+    const staying = aboard?.staying(toOffsets, end);
+    const stepFree = async (its: MotisItinerary[]) =>
+      wheelchair ? withoutSteps(deps.valhalla, its, signal, undefined) : its;
+    const ways = [
+      ...(staying ? await stepFree([await fillLegs(staying, [], destSides)]) : []),
+      // (MOTIS doesn't know that one changes from a vehicle to the first of its own)
+      ...(aboard
+        ? others.flatMap((it) =>
+            staysOn(it, aboard.numbers) ? [] : [{ ...it, transfers: it.transfers + 1 }],
+          )
+        : others),
+    ];
+    // (in a wheelchair a way with steps is no way on)
+    const open = ways.filter((it) => !it.legs.some((l) => l.steps));
+    return rest ? [rest, ...open.filter((it) => !isSameTrip(it, rest))] : open;
+  };
+  const askable = async (found: MotisPlan): Promise<Askable> => {
+    const res = following
+      ? { ...found, itineraries: await withTheirs(found.itineraries, following) }
+      : found;
+    if (params.get("chances") !== "true") return res;
+    const asking = {
+      query: routed,
+      fromOffsets,
+      toOffsets,
+      deadline: arriveBy ? time.getTime() : following?.deadline,
+      ...(following
+        ? {
+            following: {
+              now: time.getTime(),
+              aboard: !!following.aboard,
+              own: !!following.rest,
+              broken: !!following.broken,
+              suggested: !!following.suggested,
+            },
+          }
+        : {}),
+    };
+    return { ...res, asking };
+  };
+  const ask = (q: URLSearchParams, stop = signal) =>
+    deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn, following?.aboard);
   const search = async (
     first?: (res: MotisPlan, trips: MotisItinerary[], tookMs: number) => void,
   ) => {
-    if (wheelchair) return deps.motis.plan(query, fromOffsets, toOffsets, signal, deps.turn);
+    if (wheelchair) return ask(query);
     const began = Date.now();
-    const res = await deps.motis.plan(routed, fromOffsets, toOffsets, signal, deps.turn);
+    const res = await ask(routed);
     const tookMs = Date.now() - began;
     if (tookMs > SLOW_MS) slow.until = Date.now() + Math.round(tookMs * SLOW_MORE);
     try {
       const repaired = withoutPointlessWalks(res.itineraries, query, window?.time, (q) => {
-        if (!slow.until) return deps.motis.plan(q, fromOffsets, toOffsets, signal, deps.turn);
+        if (!slow.until) return ask(q);
         const leftMs = Math.max(0, slow.until - Date.now());
         q.set("timeout", String(Math.max(1, Math.ceil(leftMs / 1000))));
         const deadline = AbortSignal.timeout(leftMs);
         const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
-        return raceAbort(deps.motis.plan(q, fromOffsets, toOffsets, stop, deps.turn), stop);
+        return raceAbort(ask(q, stop), stop);
       });
       repaired.catch(() => {}); // (awaited below)
       if (!slow.until) {
@@ -953,12 +1057,12 @@ async function planTrips(
   if (wheelchair) {
     const { res, filled } = await search().then(fill);
     const itineraries = await withoutSteps(deps.valhalla, filled, signal, window);
-    return weighed({ ...res, itineraries });
+    return askable({ ...res, itineraries: await weighed({ ...res, itineraries }) });
   }
   const shown = async (found: MotisPlan) => {
     let res = found;
     // (a walk known already has dropped all that is slower)
-    if (directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
+    if (!following && directModes.has("WALK") && directMax > 0 && !Number.isFinite(fast.walk)) {
       const deadline = AbortSignal.timeout(COMPARE_MS);
       const stop = signal ? AbortSignal.any([signal, deadline]) : deadline;
       const walk = () => directWalk(deps.valhalla, from, to, deps.maxDirectS, time, arriveBy, stop);
@@ -977,19 +1081,8 @@ async function planTrips(
         );
       }
     }
-    const [chosen, filled] = await Promise.all([
-      weighed(res),
-      fillTransfers(deps.valhalla, res.itineraries, signal),
-    ]);
-    // (`weighed` leaves out trips and changes rides, not walks)
-    const walks = new Map<MotisLeg, MotisLeg | undefined>();
-    for (const [i, it] of res.itineraries.entries())
-      for (const [k, leg] of it.legs.entries()) walks.set(leg, filled[i]?.legs[k]);
-    const itineraries = chosen.itineraries.map((it) => ({
-      ...it,
-      legs: it.legs.map((leg) => walks.get(leg) ?? leg),
-    }));
-    return { ...chosen, itineraries };
+    const itineraries = await fillTransfers(deps.valhalla, res.itineraries, weighed(res), signal);
+    return askable({ ...res, itineraries });
   };
   // not for one trip only (the duration on the app's tab, asked for with every route): they
   // take MOTIS as long again
@@ -1088,7 +1181,7 @@ const MISSED_CHANGES_UNTIL_MS = 12_000;
 
 /** Whether walking the whole way takes no longer than any trip: the apps then list the walk too. */
 function quickestOnFoot({ direct = [], itineraries }: MotisPlan): boolean {
-  const walks = direct.filter((it) => it.legs.every((l) => l.mode === "WALK"));
+  const walks = direct.filter((it) => stepFree(it) && it.legs.every((l) => l.mode === "WALK"));
   const walk = Math.min(...walks.map((it) => it.duration));
   return itineraries.every((it) => it.duration >= walk);
 }
@@ -1153,7 +1246,15 @@ export function withoutPointlessDrives(itineraries: MotisItinerary[]): MotisItin
 const MAX_AVOIDED = 10;
 
 type StepFreeWalk =
-  | { ok: true; replacement?: { timeS: number; distM: number; shape: Array<[number, number]> } }
+  | {
+      ok: true;
+      replacement?: {
+        timeS: number;
+        distM: number;
+        shape: Array<[number, number]>;
+        nearby?: boolean;
+      };
+    }
   /** The walk couldn't be checked (no map match, an error): not known either way. */
   | { ok: true; unchecked: true }
   | { ok: false };
@@ -1185,8 +1286,10 @@ export async function withoutSteps(
       ? minute(endMs) <= minute(window.time.getTime())
       : minute(startMs) >= minute(window.time.getTime()));
   const checks = new Map<string, Promise<StepFreeWalk>>();
+  const pin = (p: MotisPlace) => p.vertexType === "NORMAL" && !p.stopId;
+  const endpoint = (p: MotisPlace) => `${p.lat},${p.lon},${pin(p)}`;
   const check = (leg: MotisLeg): Promise<StepFreeWalk> => {
-    const key = `${leg.from.lat},${leg.from.lon}|${leg.to.lat},${leg.to.lon}|${leg.legGeometry.points}`;
+    const key = `${endpoint(leg.from)}|${endpoint(leg.to)}|${leg.legGeometry.points}`;
     let v = checks.get(key);
     if (!v) {
       // known to have steps: an error on the way round must not clear that
@@ -1196,15 +1299,27 @@ export async function withoutSteps(
         if (!spots) return { ok: true, unchecked: true };
         if (!spots.length) return { ok: true };
         stairs = true;
+        // Only try adjacent paths at user pins on the original walk, never at a platform.
+        const pins = {
+          start: pin(leg.from) ? spots[0]?.start : undefined,
+          end: pin(leg.to) ? spots.at(-1)?.end : undefined,
+          direct: pin(leg.from) && pin(leg.to) ? leg.legGeometry.points : undefined,
+        };
         const avoided: LatLon[] = [];
         for (let round = 0; round < 3 && spots.length; round++) {
           avoided.push(...spots);
           if (avoided.length > MAX_AVOIDED) break;
-          const alt = await valhalla.routeAvoiding(leg.from, leg.to, avoided, signal);
+          const alt = await valhalla.routeAvoiding(
+            leg.from,
+            leg.to,
+            avoided,
+            signal,
+            round === 0 ? pins : undefined,
+          );
           if (!alt) break;
           const found = await valhalla.stepsOn(alt.shape, signal);
           // a way round that can't be checked isn't known to be step-free
-          if (!found) break;
+          if (!found || (alt.nearby && found.length)) break;
           spots = found;
           if (!spots.length)
             return {
@@ -1212,6 +1327,7 @@ export async function withoutSteps(
               replacement: {
                 timeS: alt.timeS,
                 distM: alt.distM,
+                nearby: alt.nearby,
                 shape: [
                   [leg.from.lat, leg.from.lon],
                   ...decodePolyline(alt.shape, 6).map(swapLatLon),
@@ -1264,7 +1380,7 @@ export async function withoutSteps(
           legs[i] = { ...leg, steps: true };
           continue;
         }
-        legs[i] = streetLeg(
+        const replacement = streetLeg(
           "WALK",
           leg.from,
           leg.to,
@@ -1273,6 +1389,10 @@ export async function withoutSteps(
           r.replacement.distM,
           r.replacement.shape,
         );
+        // The short link from the pin to the nearby path may be on another floor.
+        // Keep a warning and don't let this walk rule out public transport.
+        if (r.replacement.nearby) replacement.stepsUnchecked = true;
+        legs[i] = replacement;
       }
       const s0 = legs[0]?.startTime ?? it.startTime;
       const e0 = legs[legs.length - 1]?.endTime ?? it.endTime;

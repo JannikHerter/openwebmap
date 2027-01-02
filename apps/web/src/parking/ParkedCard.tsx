@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
+import { locateStart } from "../directions/shortcut.ts";
 import { formatDuration } from "../lib/format.ts";
 import { t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -10,14 +11,14 @@ import { Icon } from "../ui/Icon.tsx";
 import { mapPadding } from "../ui/layout.ts";
 import { ShareSpotButton } from "../ui/ShareSpotButton.tsx";
 import {
+  currentParkedMove,
   editParked,
-  isMovingParked,
   MAX_PARKED_NOTE,
   parkedTime,
-  setMovingParked,
-  useMovingParked,
+  setParkedMove,
   useNow,
   useParked,
+  useParkedMove,
 } from "./parked.ts";
 import "./parked.css";
 
@@ -34,13 +35,14 @@ export function ParkedCard({ place }: { place: Place }) {
   const dispatch = useDispatch();
   const map = useMap();
   const now = useNow();
-  const moving = useMovingParked();
-  const [locating, setLocating] = useState<"busy" | "failed">();
+  const move = useParkedMove();
+  const moving = !!move;
+  const locating = move?.locating;
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true });
-    return () => setMovingParked(false);
+    return () => setParkedMove(undefined);
   }, []);
 
   useEffect(() => {
@@ -53,19 +55,17 @@ export function ParkedCard({ place }: { place: Place }) {
   }, [map, moving]);
 
   const walkBack = () => {
-    dispatch({ type: "openDirections", to: place });
+    dispatch({ type: "openDirections", to: place, startRequest: locateStart(dispatch) });
     dispatch({ type: "setMode", mode: "pedestrian" });
-    myLocationPlace()
-      .then((here) => dispatch({ type: "fillStart", place: here }))
-      .catch(() => {}); // no position: the start stays empty for the user to choose
   };
 
   const moveToMe = async () => {
-    setLocating("busy");
+    const request = { locating: "busy" } as const;
+    setParkedMove(request);
     const here = await myLocationPlace().catch(() => undefined);
-    // (given up with "Done" meanwhile: the car stays)
-    setLocating(here ? undefined : "failed");
-    if (!here || !isMovingParked()) return;
+    // The user may have moved the pin, pressed Done or started another request.
+    if (currentParkedMove() !== request) return;
+    if (!here) return setParkedMove({ locating: "failed" });
     editParked({ lngLat: here.lngLat });
     if (map && !map.getBounds().contains(here.lngLat))
       map.easeTo({ center: here.lngLat, padding: mapPadding(40) });
@@ -101,10 +101,7 @@ export function ParkedCard({ place }: { place: Place }) {
               type="button"
               className={`action${moving ? " active" : ""}`}
               aria-pressed={moving}
-              onClick={() => {
-                setLocating(undefined);
-                setMovingParked(!moving);
-              }}
+              onClick={() => setParkedMove(moving ? undefined : {})}
             >
               <Icon name="pin" />
               <span>{t("parkedMove")}</span>
@@ -148,7 +145,7 @@ export function ParkedCard({ place }: { place: Place }) {
                 <button
                   type="button"
                   className="chip-button active"
-                  onClick={() => setMovingParked(false)}
+                  onClick={() => setParkedMove(undefined)}
                 >
                   {t("done")}
                 </button>

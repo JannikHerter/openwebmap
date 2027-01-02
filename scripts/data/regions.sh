@@ -71,18 +71,20 @@ xk
 TIMETABLES="de nl be lu at ch li cz fr eu sk si hr rs al lv is fi no se ie es pt it pl dk lt bg cy hu ee gr mc ro"
 # Every country of Europe that Geofabrik and Photon have, one per line:
 #
-#   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north
+#   ISO code | OSM relation | Geofabrik extract | Photon dump | west,south,east,north[;islands]
 #
 # - The relation is the complete admin_level=2 one, for Valhalla's admins.sqlite (e.g. NL
 #   2323309, not the European part 47796). XK is OSM's (and Overture's) code for Kosovo.
 # - Extracts and dumps are below /europe/ of their servers, which spell some names differently. One
-#   from another folder has it in front: asia/armenia.
+#   from another folder has it in front: asia/armenia. Several extracts have a comma between them:
+#   Geofabrik keeps the Canaries apart from Spain, in africa/.
 #   One can serve several countries (Italy's has San Marino and the Vatican, Spain's Gibraltar):
 #   it is on each one's row and imported once. Ireland's extract has Northern Ireland too.
-# - The box is the land in Europe, rounded out to 0.1°. It leaves out what neither the extract nor a
-#   map of Europe has: the Canaries, French and Dutch overseas territories, Svalbard and Jan
-#   Mayen, and also the Azores, Madeira and Rockall (their roads are in the graph, but the box
-#   would be half ocean).
+# - The box is the land in Europe, rounded out to 0.1°. Islands far from it have boxes of their own
+#   after a semicolon (the Canaries, the Azores, Madeira with the Selvagens, Svalbard with
+#   Bjørnøya): one box around everything would add half an ocean, the Sahara and Arctic Russia,
+#   9.9 GB of map and terrain instead of 1.0 (docs/rollout-europe.md#remote-islands). Left out is
+#   what the extracts don't have, French and Dutch overseas territories, and Rockall.
 # - Not here: Kaliningrad (Photon has it only in the 1.5 GB dump of all of Russia, and its border
 #   relation is Russia's). Azerbaijan. Belarus, Türkiye and Georgia are on both servers' Europe
 #   pages, Armenia is on their Asia pages.
@@ -104,7 +106,7 @@ cz 51684   czech-republic               czech-republic            12.0,48.5,18.9
 de 51477   germany                      germany                   5.8,47.2,15.1,55.1
 dk 50046   denmark                      denmark                   8.0,54.5,15.3,57.8
 ee 79510   estonia                      baltics                   21.7,57.5,28.3,59.9
-es 1311341 spain                        spain                     -9.4,35.2,4.4,43.9
+es 1311341 spain,africa/canary-islands  spain                     -9.4,35.2,4.4,43.9;-18.2,27.6,-13.3,29.5
 fi 54224   finland                      finland                   19.1,59.5,31.6,70.1
 fo 52939   faroe-islands                iceland-faroe             -7.7,61.3,-6.2,62.4
 fr 2202162 france                       france-monacco            -5.2,41.3,9.6,51.1
@@ -130,9 +132,9 @@ me 53296   montenegro                   montenegro                18.4,41.8,20.4
 mk 53293   macedonia                    macedonia                 20.4,40.8,23.1,42.4
 mt 365307  malta                        malta                     14.1,35.7,14.6,36.1
 nl 2323309 netherlands                  netherlands               3.3,50.7,7.3,53.6
-no 2978650 norway                       norway                    4.4,57.9,31.2,71.2
+no 2978650 norway                       norway                    4.4,57.9,31.2,71.2;10.4,74.3,33.6,80.9
 pl 49715   poland                       poland                    14.1,48.9,24.2,54.9
-pt 295480  portugal                     portugal                  -9.6,36.9,-6.1,42.2
+pt 295480  portugal                     portugal                  -9.6,36.9,-6.1,42.2;-31.3,36.9,-24.7,39.8;-17.3,30.0,-15.8,33.2
 ro 90689   romania                      romania                   20.2,43.6,29.8,48.3
 rs 1741311 serbia                       serbia                    18.8,42.2,23.1,46.2
 se 52822   sweden                       sweden                    10.9,55.3,24.2,69.1
@@ -153,12 +155,14 @@ COARSE_AROUND="${COARSE_AROUND-tr ge am}"
 # without editing the list, for tests and checks: set it for every script of a build or for none.
 # REGION_COUNTRIES="be lu" does the same for a run of .github/workflows/region-data.yml and the
 # update that fetches it (region-update.sh), and REGION_BBOX=w,s,e,n takes another box than the
-# countries' own.
+# countries' own. REGION_ISLANDS="w,s,e,n;…" says which islands far from it a published build has
+# (generation.json); empty: none, as in every build from before they came.
 eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" -v around="${COARSE_AROUND//$'\n'/ }" '
   function once(list, item) { return index(" " list " ", " " item " ") ? list : list " " item }
   function min(a, b) { return a < b ? a : b }
   function max(a, b) { return a > b ? a : b }
   function path(name) { return name ~ "/" ? name : "europe/" name }
+  function boxed(b) { return sprintf("%.1f,%.1f,%.1f,%.1f", b[1], b[2], b[3], b[4]) }
   NF == 5 { table[$1] = $0; every = every " " $1 }
   END {
     n = split(served == "all" ? every : served, codes, /[ \t\n]+/)
@@ -169,9 +173,13 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
         print "regions.sh: " (codes[i] in seen ? "listed twice" : "not in EUROPE_TABLE") ": " codes[i] | "cat >&2"
         print "false"; exit
       }
-      seen[codes[i]]; split(table[codes[i]], c, " "); split(c[5], box, ",")
+      seen[codes[i]]; split(table[codes[i]], c, " ")
+      many = split(c[5], boxes, ";"); split(boxes[1], box, ",")
+      for (j = 2; j <= many; j++) apart[++islands] = boxes[j]
       iso = iso " " c[1]; relations = relations " " c[2]
-      extracts = once(extracts, path(c[3])); dumps = once(dumps, path(c[4]))
+      many = split(c[3], names, ",")
+      for (j = 1; j <= many; j++) extracts = once(extracts, path(names[j]))
+      dumps = once(dumps, path(c[4]))
       w = min(w, box[1] + 0); s = min(s, box[2] + 0); e = max(e, box[3] + 0); north = max(north, box[4] + 0)
       if (index(" " around " ", " " c[1] " ")) {
         # (half a degree more: no edge right at the border)
@@ -185,14 +193,27 @@ eval "$(LC_ALL=C awk -v served="${OWM_COUNTRIES:-${REGION_COUNTRIES:-$SERVED}}" 
     printf "GEOFABRIK_EXTRACTS=(%s) PHOTON_COUNTRIES=(%s)\n", extracts, dumps
     # west,south,east,north: the full detail rectangle, including the space between countries
     printf "TILES_BBOX=%.1f,%.1f,%.1f,%.1f\n", w, s, e, north
+    # the islands outside it, with a semicolon between them
+    for (i = 1; i <= islands; i++) {
+      split(apart[i], box, ",")
+      if (box[1] < w || box[2] < s || box[3] > e || box[4] > north) far = far (far == "" ? "" : ";") boxed(box)
+    }
+    printf "TILES_ISLANDS=\"%s\"\n", far
     # <the deepest zoom that is whole>:<the areas with every zoom>, for apps/tiles
     adds = w < w2 || s < s2 || e > e2 || north > n2
-    if (own != "" && w2 < e2 && adds) printf "COARSE_OUTSIDE=\"10:%.1f,%.1f,%.1f,%.1f%s\"\n", w2, s2, e2, n2, own
+    if (own != "" && w2 < e2 && adds) printf "COARSE_OUTSIDE=\"10:%.1f,%.1f,%.1f,%.1f%s%s\"\n", w2, s2, e2, n2, own, far == "" ? "" : ";" far
     else print "COARSE_OUTSIDE="
   }' <<<"$EUROPE_TABLE")"
-# (another box than the countries' own is wanted whole)
-[[ ${REGION_BBOX:-$TILES_BBOX} == "$TILES_BBOX" ]] || COARSE_OUTSIDE=""
+# (another box than the countries' own is wanted whole, and alone)
+[[ ${REGION_BBOX:-$TILES_BBOX} == "$TILES_BBOX" ]] || COARSE_OUTSIDE="" TILES_ISLANDS=""
 TILES_BBOX="${REGION_BBOX:-$TILES_BBOX}"
+if [[ -n ${REGION_ISLANDS+set} && $REGION_ISLANDS != "$TILES_ISLANDS" ]]; then
+  [[ -z $COARSE_OUTSIDE ]] ||
+    COARSE_OUTSIDE="${COARSE_OUTSIDE%"${TILES_ISLANDS:+;$TILES_ISLANDS}"}${REGION_ISLANDS:+;$REGION_ISLANDS}"
+  TILES_ISLANDS="$REGION_ISLANDS"
+fi
+# All boxes with full detail, the large one first
+TILES_BOXES="$TILES_BBOX${TILES_ISLANDS:+;$TILES_ISLANDS}"
 if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   TRANSIT_COUNTRIES=""
   for code in $TIMETABLES; do
@@ -201,10 +222,28 @@ if [[ -z ${TRANSIT_COUNTRIES:-} ]]; then
   unset code
 fi
 
-# <code>: the Geofabrik extract of a served country, nothing for another one
+# offline_regions <offline-regions.tsv>: the rows of the served countries that are on this map (an
+# island's isn't in a build from before the islands): id, name, box, and the countries whose whole
+# land it is, if any
+offline_regions() {
+  awk -F'\t' -v served=" ${COUNTRY_CODES[*]} " -v boxes="$TILES_BOXES" '
+    function on_map(row, box, all, i, b) {
+      split(row, box, ",")
+      for (i = split(boxes, all, ";"); i; i--) {
+        split(all[i], b, ",")
+        if (box[1] + 0 < b[3] + 0 && box[3] + 0 > b[1] + 0 && box[2] + 0 < b[4] + 0 && box[4] + 0 > b[2] + 0) return 1
+      }
+      return 0
+    }
+    /^#/ || !NF { next }
+    { n = split($4, codes, ","); for (i = 1; i <= n; i++) if (index(served, " " codes[i] " ")) {
+        if (on_map($3)) print $1 "\t" $2 "\t" $3 "\t" $5; next } }' "$1"
+}
+
+# <code>: the (first) Geofabrik extract of a served country, nothing for another one
 country_extract() {
   [[ " ${COUNTRY_CODES[*]} " == *" $1 "* ]] || return 0
-  awk -v a="$1" 'NF == 5 && $1 == a { print ($3 ~ "/" ? "" : "europe/") $3 }' <<<"$EUROPE_TABLE"
+  awk -v a="$1" 'NF == 5 && $1 == a { sub(/,.*/, "", $3); print ($3 ~ "/" ? "" : "europe/") $3 }' <<<"$EUROPE_TABLE"
 }
 
 # Pairs of countries ("cy-tr") whose ferries no route takes: the routing graph is built without the
@@ -268,7 +307,7 @@ OVERTURE_COUNTRIES=("${COUNTRY_CODES[@]^^}")
 ROAD_ROUTE_LIMIT_M=5000000
 # Opt-in, off by default: TILES_REGION=<GeoJSON Polygon/MultiPolygon file> makes the basemap
 # and terrain extracts (download.sh tiles, download-terrain.sh) follow that outline instead
-# of the bbox, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.
+# of the boxes, e.g. DE, NL, BE and LU + 10 km: basemap 9.4 → 7.6 GB, terrain 1.5 → 1.1 GB.
 # Beyond the outline only the zoom 0–8 world overview remains (less detail across the
 # border), so keep the bbox unless disk is really short.
 TILES_REGION="${TILES_REGION:-}"
@@ -285,15 +324,26 @@ coarser_tiles_shown() {
   echo "the web app at $1 can't show a map with tiles left out around ${COARSE_AROUND//$'\n'/ }: deploy a newer version first, name the right one (WEB_URL), or make the whole map (COARSE_AROUND=\"\")" >&2
   return 1
 }
-# pmtiles extract area arguments for the above
+# pmtiles extract area arguments for the above. It takes one box or a file with an outline: with
+# islands the boxes are written into one. Needs DATA.
 tiles_area() {
   if [[ -n $TILES_REGION ]]; then
     [[ -s $TILES_REGION ]] || { echo "TILES_REGION: no file $TILES_REGION" >&2; return 1; }
     echo "--region=$TILES_REGION"
+  elif [[ -n $TILES_ISLANDS ]]; then
+    local file="$DATA/bin/tiles-area.geojson" tmp
+    mkdir -p "$DATA/bin" && tmp="$(mktemp "$file.XXXXXX")" &&
+      LC_ALL=C awk -v RS=';' -F, 'BEGIN { printf "{\"type\":\"MultiPolygon\",\"coordinates\":[" }
+        { $4 += 0
+          printf "%s[[[%s,%s],[%s,%s],[%s,%s],[%s,%s],[%s,%s]]]", (NR > 1 ? "," : ""), $1, $2, $3, $2, $3, $4, $1, $4, $1, $2 }
+        END { print "]}" }' <<<"$TILES_BOXES" >"$tmp" && mv "$tmp" "$file" || return 1
+    echo "--region=$file"
   else
     echo "--bbox=$TILES_BBOX"
   fi
 }
+# What tiles_area covers, to say it and to compare it with another run's
+tiles_area_name() { echo "${TILES_REGION:-$TILES_BOXES}"; }
 # region_json <version>: what the apps and the places service need to know about the region
 # (packages/shared/src/served-region.ts), served as /tiles/region.json. download.sh writes it
 # after the tiles. For tiles from before December 2026, in the checkout:
@@ -301,8 +351,8 @@ tiles_area() {
 region_json() {
   local list
   printf -v list '"%s",' "${COUNTRY_CODES[@]}"
-  printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"roadLimitM":%d}\n' \
-    "$1" "${list%,}" "$TILES_BBOX" "$ROAD_ROUTE_LIMIT_M"
+  printf '{"format":1,"version":"%s","countries":[%s],"bounds":[%s],"islands":[%s],"roadLimitM":%d}\n' \
+    "$1" "${list%,}" "$TILES_BBOX" "${TILES_ISLANDS:+[${TILES_ISLANDS//;/],[}]}" "$ROAD_ROUTE_LIMIT_M"
 }
 # lean_pmtiles <command> <arguments…>: `pmtiles` in less memory, for region-update.sh's MemoryMax=2G
 # (docs/rollout-europe.md). Needs DATA (data/bin/pmtiles).

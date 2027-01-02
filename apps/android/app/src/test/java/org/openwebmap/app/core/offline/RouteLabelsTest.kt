@@ -70,7 +70,7 @@ class RouteLabelsTest {
             phone += "${file.name} ${path.substringAfterLast('/')}$retry"
             engine.answer(file, path, body)
         },
-        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { closures },
+        offlineFirst = { offline }, nowMs = { now }, serverOf = { http.serverUrl }, avoid = { listOf(closures) },
     )
     private val router = Router(routing, { "en" }) { "" }
 
@@ -186,6 +186,7 @@ class RouteLabelsTest {
             }
         }
         val found = router.routes(points, TravelMode.CAR, RouteOptions()).single()
+        assertTrue(found.passesClosure)
         assertEquals(listOf("B55a", "L100"), found.via)
         assertEquals(listOf("koeln.1 route", "koeln.1 route", "koeln.1 trace_attributes"), phone)
         assertTrue(http.to(trace).isEmpty())
@@ -214,7 +215,7 @@ class RouteLabelsTest {
         http.on("/api/traffic/v1/events/along") {
             ok(
                 """{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"LineString","coordinates":[$closed]},
-                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"blocking":true,"routable":true}}]}""",
+                "properties":{"id":"w1","source":"autobahn","kind":"closure","title":"","active":false,"startsAt":"2026-06-09T10:00:00Z","blocking":true,"routable":true}}]}""",
             )
         }
         val planning = Router(routing, { "en" }, TrafficApi(http)) { "" }

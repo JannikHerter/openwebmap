@@ -93,9 +93,6 @@ export class LngLat {
   toArray(): [number, number] {
     return [this.lng, this.lat];
   }
-  wrap() {
-    return this;
-  }
   static convert(value: Any): LngLat {
     if (value instanceof LngLat) return value;
     return Array.isArray(value)
@@ -179,7 +176,6 @@ export class FakeMap extends Evented {
   private canvas = document.createElement("canvas");
   private corners: Record<string, HTMLElement> = {};
   private cursor = document.createElement("div");
-  private terrain: Any = null;
   private pixelRatio = 1;
 
   constructor(options: Any) {
@@ -280,7 +276,6 @@ export class FakeMap extends Evented {
     return { ...this.style, sources, layers: [...this.layers] };
   }
   isStyleLoaded = () => true;
-  loaded = () => true;
   areTilesLoaded = () => true;
   isSourceLoaded = () => true;
   private source(id: string, spec: Any) {
@@ -421,12 +416,7 @@ export class FakeMap extends Evented {
     return this;
   }
   getProjection = () => this.style.projection;
-  setTerrain(terrain: Any) {
-    this.terrain = terrain;
-    return this;
-  }
-  getTerrain = () => this.terrain;
-  refreshTiles() {}
+  getTerrain = () => this.style.terrain ?? null;
   triggerRepaint() {}
 
   // what the tiles hold, as the test said
@@ -465,7 +455,10 @@ export class FakeMap extends Evented {
     return this;
   }
   private arrive(options: Any, data?: Any) {
-    if (options.center) this.center = LngLat.convert(options.center);
+    // MapLibre skips easing altogether for an instant move (including reduced motion).
+    if (this.animates && options.duration) options.easing?.(1);
+    if (options.center)
+      this.center = this.cameraUpdate?.().center ?? LngLat.convert(options.center);
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     const pitched = options.pitch !== undefined && options.pitch !== this.pitch;
@@ -497,10 +490,7 @@ export class FakeMap extends Evented {
   }
   zoomIn = (_?: Any, data?: Any) => this.move("zoomIn", { zoom: this.zoom + 1 }, data);
   zoomOut = (_?: Any, data?: Any) => this.move("zoomOut", { zoom: this.zoom - 1 }, data);
-  setCenter = (center: Any) => this.move("jumpTo", { center });
   setZoom = (zoom: number) => this.move("jumpTo", { zoom });
-  setPitch = (pitch: number) => this.move("jumpTo", { pitch });
-  setBearing = (bearing: number) => this.move("jumpTo", { bearing });
   cameraForBounds(bounds: Any, options: Any = {}) {
     const box = bounds instanceof LngLatBounds ? bounds : new LngLatBounds(bounds);
     const wide = (box.getEast() - box.getWest()) / 360;
@@ -520,6 +510,16 @@ export class FakeMap extends Evented {
   getBearing = () => this.bearing;
   getPitch = () => this.pitch;
   getPadding = () => this.padding;
+  private cameraUpdate: (() => { center?: LngLat }) | null = null;
+  setTransformCameraUpdate(update: typeof this.cameraUpdate) {
+    this.cameraUpdate = update;
+  }
+  /** Draw an intermediate frame of a move whose path the app supplies. */
+  cameraFrame(t: number) {
+    this.moves.at(-1)?.options.easing?.(t);
+    this.center = this.cameraUpdate?.().center ?? this.center;
+    this.fire("move");
+  }
   setPadding(padding: Any) {
     this.padding = padding;
     return this;
@@ -527,16 +527,11 @@ export class FakeMap extends Evented {
   getVerticalFieldOfView = () => 36.87;
   isMoving = () => !!this.endMove;
   isZooming = () => this.isMoving() && this.zooms;
-  isRotating = () => false;
-  isEasing = () => false;
   maxBounds?: LngLatBounds;
   setMaxBounds(bounds?: Any) {
     this.maxBounds = bounds ? new LngLatBounds(bounds) : undefined;
   }
   setMinZoom() {}
-  setMaxZoom() {}
-  getMinZoom = () => 0;
-  getMaxZoom = () => 22;
   private get scale() {
     return 512 * 2 ** this.zoom;
   }
@@ -588,16 +583,8 @@ export class FakeMap extends Evented {
     control.onRemove?.(this);
     return this;
   }
-  hasControl = () => false;
-  private handler = { enable() {}, disable() {}, isEnabled: () => true, isActive: () => false };
-  dragPan = this.handler;
-  dragRotate = this.handler;
-  scrollZoom = this.handler;
-  keyboard = { ...this.handler, enableRotation() {}, disableRotation() {} };
-  boxZoom = this.handler;
-  doubleClickZoom = this.handler;
-  touchZoomRotate = { ...this.handler, enableRotation() {}, disableRotation() {} };
-  touchPitch = this.handler;
+  keyboard = { disableRotation() {} };
+  touchZoomRotate = { disableRotation() {} };
   remove() {
     this.removed = true;
     this._hash?.remove();
@@ -644,7 +631,6 @@ export class FakeMap extends Evented {
 class Marker extends Evented {
   private element: HTMLElement;
   private at = new LngLat(0, 0);
-  private popup: Popup | undefined;
   private draggable: boolean;
   constructor(options: Any = {}) {
     super();
@@ -668,21 +654,8 @@ class Marker extends Evented {
     return this;
   }
   getElement = () => this.element;
-  setPopup(popup?: Popup) {
-    this.popup = popup;
-    return this;
-  }
-  getPopup = () => this.popup;
-  setDraggable(draggable: boolean) {
-    this.draggable = draggable;
-    return this;
-  }
   isDraggable = () => this.draggable;
   setRotation = () => this;
-  setOffset = () => this;
-  setPitchAlignment = () => this;
-  setRotationAlignment = () => this;
-  setOpacity = () => this;
 }
 
 class Popup extends Evented {
@@ -719,17 +692,7 @@ class Popup extends Evented {
     if (this.map && this.focusAfterOpen)
       this.element.querySelector<HTMLElement>("a[href], button, input, select")?.focus();
   }
-  setText(text: string) {
-    this.content.textContent = text;
-    return this;
-  }
-  setMaxWidth = () => this;
-  setOffset = () => this;
   setPadding = () => this;
-  addClassName(name: string) {
-    this.element.classList.add(name);
-    return this;
-  }
   addTo(map: FakeMap) {
     this.map = map;
     map.getContainer().append(this.element);
@@ -737,7 +700,6 @@ class Popup extends Evented {
     this.fire("open");
     return this;
   }
-  isOpen = () => !!this.map;
   getElement = () => this.element;
   remove() {
     if (!this.map) return this;
@@ -823,7 +785,6 @@ export const fakeMapLibre = {
   GeolocateControl,
   AttributionControl: Control,
   MapMouseEvent,
-  MercatorCoordinate: class {},
   addProtocol(_scheme: string, _load: Any) {},
   removeProtocol() {},
   setWorkerUrl() {},

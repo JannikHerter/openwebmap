@@ -44,14 +44,13 @@ import org.openwebmap.app.core.geo.isElsewhere
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.model.MAX_STAY_MIN
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.core.model.Visit
 import org.openwebmap.app.core.text.AppStrings
 import org.openwebmap.app.core.text.formatDuration
-import org.openwebmap.app.core.text.nextChange
-import org.openwebmap.app.core.text.openAt
-import org.openwebmap.app.core.text.placeNow
-import org.openwebmap.app.core.text.simpleSchedule
+import org.openwebmap.app.core.text.OpenState
+import org.openwebmap.app.core.text.openingHours
 import org.openwebmap.app.data.Prefs
 import java.time.ZoneId
 
@@ -81,10 +80,10 @@ internal fun List<StopTime>?.stayedS(): Int = this?.let(::waits)?.sum() ?: 0
 /** "10:25" on the clock there, with the day when it isn't the one of `day`. */
 private fun clock(context: Context, at: Long, zone: ZoneId, day: Long) = clockSpan(context, at, zone, now = day)
 
-/** When a route arrives, with the day when a stay moves it to another one. */
-internal fun arrivalClock(context: Context, times: List<StopTime>?, otherwise: Long, zone: ZoneId): String {
-    val arrival = times?.lastOrNull()?.arrive ?: otherwise
-    return if (times.stayedS() == 0) localClock(context, arrival, zone) else clock(context, arrival, zone, times!!.first().leave)
+/** The arrival alone, relative to the day at the start of the trip. */
+internal fun arrivalClock(context: Context, route: Route, times: List<StopTime>?, departure: Long): String {
+    val arrival = times?.lastOrNull()?.arrive ?: departure + (route.timeS * 1000).toLong()
+    return clockSpan(context, arrival, route.endZone, now = times?.firstOrNull()?.leave ?: departure, nowZone = route.startZone)
 }
 
 /**
@@ -96,8 +95,9 @@ internal fun StopTimes(vm: AppViewModel, ui: UiState, prefs: Prefs) {
     val to = ui.to ?: return
     val context = LocalContext.current
     val visits = ui.visits(prefs)
-    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs) else null
-    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR } ?: System.currentTimeMillis()
+    val day = ui.tripTime?.takeIf { prefs.mode == TravelMode.CAR }
+        ?: if (ui.routeLoad == RouteLoad.READY) vm.currentMinute() else vm.now()
+    val times = if (ui.routeLoad == RouteLoad.READY) ui.stopTimes(prefs, day) else null
     var editing by rememberSaveable { mutableStateOf<Int?>(null) }
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp).testTag("stopTimes")) {
         (ui.via + to).forEachIndexed { i, place ->
@@ -152,18 +152,16 @@ private fun summary(visit: Visit?, context: Context, zone: ZoneId, day: Long, st
     ).joinToString(" · ")
 }
 
-/** Too late for the time to be there by, or the place is closed then (only simple hours: SimpleHours.kt). */
+/** Too late for the time to be there by, or the place is closed then. */
 @Composable
 private fun problems(place: Place, time: StopTime, context: Context, zone: ZoneId, day: Long, strings: AppStrings): List<String> = buildList {
     time.lateS?.let { add(stringResource(R.string.stopTooLate, place.name, formatDuration(it.toDouble(), strings))) }
-    val hours = place.tags["opening_hours"]
-    val schedule = remember(hours) { hours?.let(::simpleSchedule) } ?: return@buildList
-    val arrival = placeNow(zone, time.arrive)
-    val next = nextChange(schedule, arrival)
-    if (!openAt(schedule, arrival)) {
+    val hours = remember(place, time.arrive, zone) { place.openingHours(time.arrive, zone = zone) } ?: return@buildList
+    val next = hours.nextChange
+    if (hours.state == OpenState.CLOSED) {
         val closed = stringResource(R.string.closedOnArrival, place.name, clock(context, time.arrive, zone, day))
         add(if (next == null) closed else "$closed · ${stringResource(R.string.opensAt, clock(context, next, zone, time.arrive))}")
-    } else if (next != null && next < time.leave) {
+    } else if (hours.state == OpenState.OPEN && next != null && next < time.leave) {
         add(stringResource(R.string.closesDuringStay, place.name, clock(context, next, zone, time.arrive)))
     }
 }

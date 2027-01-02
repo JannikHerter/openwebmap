@@ -61,7 +61,8 @@ f="${join(root, "web")}/\${url##*/}"
 [[ -n $out ]] || { cat "$f"; exit; }
 [[ -f $out ]] && from=$(stat -c %s "$out")
 echo "\${url##*/} from $from" >>"${join(root, "curl.log")}"
-((from < $(stat -c %s "$f"))) || exit 22
+# (nothing left to send is no error to curl, a file longer than the server's is)
+((from <= $(stat -c %s "$f"))) || exit 33
 tail -c +$((from + 1)) "$f" >>"$out"`,
   );
   // osmium in a container: the header's time is the file's first word, a filter marks its input
@@ -69,12 +70,12 @@ tail -c +$((from + 1)) "$f" >>"$out"`,
     "docker",
     `if [[ $1 == build ]]; then cat >/dev/null; echo image; exit; fi
 args=("$@")
-for a in "\${args[@]}"; do case $a in *:/parts*) parts=\${a%%:/parts*} ;; *:/out) out=\${a%:/out} ;; esac; done
+for a in "\${args[@]}"; do case $a in *:/parts*) parts=\${a%%:/parts*} ;; *:/raw:ro) raw=\${a%:/raw:ro} ;; *:/out) out=\${a%:/out} ;; esac; done
 if [[ $* == *"osmium merge"* ]]; then
   for a in "\${args[@]}"; do case $a in /parts/*) cat "$parts/\${a#/parts/}" ;; esac; done >"$out/.layers.osm.pbf"
 elif [[ $* == *replication_timestamp* ]]; then
-  for a in "\${args[@]}"; do case $a in /parts/*) n=$parts/\${a#/parts/} ;; esac; done
-  cut -d' ' -f1 "$n.raw" >"$n.timestamp"; echo "filtered $(cat "$n.raw")" >"$n.osm.pbf"
+  for a in "\${args[@]}"; do case $a in /parts/*) n=$parts/\${a#/parts/} ;; /raw/*) raw=$raw/\${a#/raw/} ;; esac; done
+  cut -d' ' -f1 "$raw" >"$n.timestamp"; echo "filtered $(cat "$raw")" >"$n.osm.pbf"
 else
   cp "${path("layers/layers.osm.pbf")}" "${path("osm/admin-boundaries.osm.pbf.part")}"
 fi`,
@@ -97,6 +98,38 @@ it("filters each country and merges them, without keeping the extracts", () => {
     "filtered 2026-12-22T21:00:00Z aaaa\nfiltered 2026-12-22T21:00:00Z bbbb\n",
   );
   expect(existsSync(path("osm/admin-boundaries.osm.pbf"))).toBe(true);
+});
+
+it("keeps the extracts for the merge, and a job run again only downloads what is missing", () => {
+  const keep = { LAYERS_KEEP_EXTRACTS: "1" };
+  // b fails: what a second try finds is a, and a part of b
+  rmSync(join(root, "web", `b-${DAY}.osm.pbf`));
+  expect(run(["layers", "europe/a", "europe/b"], keep).code).toBe(1);
+  expect(read(path("osm/a-latest.osm.pbf"))).toBe("2026-12-22T21:00:00Z aaaa");
+  rmSync(path("layers"), { recursive: true });
+  writeFileSync(path("osm/b-latest.osm.pbf.part"), "2026-12-22T");
+  publish("b", "2026-12-22T21:00:00Z bbbb");
+  const r = run(["layers", "europe/a", "europe/b"], keep);
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).toContain("complete already");
+  expect(calls()).toEqual([`a-${DAY}.osm.pbf from 0`, `b-${DAY}.osm.pbf from 11`]);
+  expect(read(path("osm/b-latest.osm.pbf"))).toBe("2026-12-22T21:00:00Z bbbb");
+  expect(read(path("layers/parts/a.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z aaaa\n");
+  expect(read(path("layers/parts/b.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z bbbb\n");
+});
+
+it.each([
+  ["a damaged one", "2026-12-22T21:00:00Z aaXX"],
+  ["one that a failed restore cut", "2026-12-22T21"],
+  ["a shorter one of another day", "2026-12-21T21:00:00Z a"],
+  ["a longer one of another day", "2026-12-21T21:00:00Z aaaaaaaa"],
+])("doesn't take a kept extract for the day's: %s", (_, content) => {
+  writeFileSync(path("osm/a-latest.osm.pbf"), content);
+  const r = run(["layers", "europe/a"], { LAYERS_KEEP_EXTRACTS: "1" });
+  expect(r.code, r.out).toBe(0);
+  expect(r.out).not.toContain("complete already");
+  expect(read(path("osm/a-latest.osm.pbf"))).toBe("2026-12-22T21:00:00Z aaaa");
+  expect(read(path("layers/parts/a.osm.pbf"))).toBe("filtered 2026-12-22T21:00:00Z aaaa\n");
 });
 
 it("resumes a cut download, and takes a complete one that wasn't checked yet", () => {

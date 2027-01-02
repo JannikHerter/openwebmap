@@ -64,7 +64,11 @@ class PlaceForecastTest {
         compose.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.Locales(LocaleList(language))) {
                 CompositionLocalProvider(LocalDistanceUnits provides units) {
-                    OwmTheme(ThemeChoice.LIGHT) { Box(Modifier.requiredWidth(360.dp)) { ForecastSection(forecast, "place", ZoneId.of(zone)) } }
+                    OwmTheme(ThemeChoice.LIGHT) {
+                        Box(Modifier.requiredWidth(360.dp)) {
+                            ForecastSection(forecast, "place", ZoneId.of(zone), first.minusSeconds(1800).toEpochMilli())
+                        }
+                    }
                 }
             }
         }

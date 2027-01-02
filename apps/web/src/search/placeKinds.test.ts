@@ -34,6 +34,23 @@ describe("the kinds of place in the app's language", () => {
     expect(asks("market", "tr")).toBe("supermarket");
   });
 
+  it("finds parks for Dutch 'parken' and parking for German 'parken'", () => {
+    const { words } = placeKinds(PLACE_KINDS, "nl");
+    expect(parseQuery("parken in Utrecht", words).intent).toMatchObject({
+      categories: ["leisure=park"],
+      location: "Utrecht",
+    });
+    expect(parseQuery("parken bij mij in de buurt", words).intent).toMatchObject({
+      categories: ["leisure=park"],
+      nearMe: true,
+    });
+    expect(parseQuery("De Parken", words)).toEqual({ searchText: "De Parken" });
+    expect(asks("parkeren", "nl")).toBe("parking");
+    expect(asks("parken", "de")).toBe("parking");
+    expect(asks("wo parken", "de")).toBe("parking");
+    expect(asks("parken", "en")).toBe("parking");
+  });
+
   it("keeps the categories' own words as they are", () => {
     expect(asks("Drogerie", "de")).toBe("pharmacy");
     expect(asks("ijssalon", "nl")).toBe("cafe");

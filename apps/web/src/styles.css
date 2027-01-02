@@ -13,7 +13,9 @@
   --route: #3b82f6;
   /* text links and hints: --route is for lines, too light for text on white */
   --link: #1d4ed8;
+  /* Keep the solid red dark enough for white labels on buttons and the GPS notice. */
   --danger: #dc2626;
+  --danger-text: var(--danger);
   --warn: #b45309;
   --star: #a16207;
   --ok: #15803d;
@@ -45,6 +47,7 @@
   --accent-fg: #052e14;
   --accent-soft: #14361f;
   --link: #60a5fa;
+  --danger-text: #f87171;
   --warn: #f59e0b;
   --star: #fbbf24;
   --ok: #22c55e;
@@ -137,10 +140,23 @@ h3 {
   background: color-mix(in srgb, var(--accent) 85%, var(--fg));
 }
 
+dialog {
+  border: none;
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
 /* disclosure toggles: at least 24 px tall to hit (WCAG 2.5.8) */
 summary {
   min-height: 24px;
   padding-block: 3px;
+  list-style: none;
   cursor: pointer;
 }
 
@@ -202,7 +218,7 @@ summary {
 }
 
 .status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .hint {
@@ -357,15 +373,11 @@ summary {
 }
 
 /* disclosure: a chevron instead of the browser's triangle, the same everywhere */
-summary {
-  list-style: none;
-}
-
 summary::-webkit-details-marker {
   display: none;
 }
 
-summary:not(.plain)::after {
+summary::after {
   content: "";
   display: inline-block;
   width: 16px;
@@ -376,7 +388,7 @@ summary:not(.plain)::after {
   transition: transform 0.15s;
 }
 
-details[open] > summary:not(.plain)::after {
+details[open] > summary::after {
   transform: rotate(180deg);
 }
 
@@ -540,6 +552,14 @@ details[open] > summary:not(.plain)::after {
   text-overflow: ellipsis;
 }
 
+.nearby-wait {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: 10px 6px;
+}
+
 .leg-duration {
   color: var(--accent);
   font-size: 0.8rem;
@@ -578,9 +598,7 @@ details[open] > summary:not(.plain)::after {
   inset-inline-start: 0;
   inset-inline-end: 0;
   top: calc(100% + 6px);
-  margin: 0;
   padding: 6px 0;
-  list-style: none;
   background: var(--bg-elevated);
   border-radius: 12px;
   box-shadow: var(--shadow);
@@ -601,8 +619,9 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg-muted);
 }
 
-.place-results > div.active,
-.place-results > div:hover {
+/* The hover tint puts both muted and red status text below 4.5:1 contrast. */
+.place-results > div:hover:not([data-theme="light"] .result-status),
+.place-results > .active {
   background: var(--bg-hover);
 }
 
@@ -627,24 +646,26 @@ details[open] > summary:not(.plain)::after {
 }
 
 .place-results .result-status.error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
-/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
-.place-results > div.result-add-place {
+.place-results > :is(.result-add-place, .result-add-number) {
   align-items: center;
-  border-block-start: 1px solid var(--border);
   color: var(--accent);
 }
 
-.place-results > div.result-add-place .icon {
+.place-results > :is(.result-add-place, .result-add-number) .icon {
   margin-block-start: 0;
   color: var(--accent);
 }
 
+/* "Can't find it? Add a missing place" after the results, an option like them (ui/AddPlacePanel.tsx) */
+.place-results > div.result-add-place {
+  border-block-start: 1px solid var(--border);
+}
+
 /* "Add street number" under a street: a pill below its name (search/streetNumber.ts) */
 .place-results > div.result-add-number {
-  align-items: center;
   gap: 6px;
   width: fit-content;
   min-height: 32px;
@@ -655,12 +676,6 @@ details[open] > summary:not(.plain)::after {
   border: 1px solid var(--border);
   border-radius: 999px;
   font-size: 0.87em;
-  color: var(--accent);
-}
-
-.place-results > div.result-add-number .icon {
-  margin-block-start: 0;
-  color: var(--accent);
 }
 
 @media (pointer: coarse) {
@@ -678,6 +693,15 @@ details[open] > summary:not(.plain)::after {
   display: block;
   font-size: 0.87em;
   color: var(--fg-muted);
+}
+
+/* The usual muted and green text fall below 4.5:1 on the light selection background. */
+[data-theme="light"] .place-results > :is(.active, :hover) .result-address {
+  color: #4b5563;
+}
+
+[data-theme="light"] :is(.result-add-place, .result-add-number):is(.active, :hover) {
+  color: #166534;
 }
 
 /* --- home -------------------------------------------------------------------- */
@@ -722,7 +746,6 @@ details[open] > summary:not(.plain)::after {
     border: 1px solid var(--border);
     border-radius: 999px;
     background: var(--bg-elevated);
-    color: var(--text);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
     cursor: pointer;
     pointer-events: auto;
@@ -831,7 +854,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .result-open.closed {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .search-area {
@@ -879,6 +902,7 @@ details[open] > summary:not(.plain)::after {
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   background: none;
@@ -1279,12 +1303,11 @@ details[open] > summary:not(.plain)::after {
 }
 
 .oh-state.closed {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
 .oh-week summary {
-  cursor: pointer;
   color: var(--fg-muted);
   font-size: 0.9em;
   margin-top: 4px;
@@ -2045,7 +2068,7 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .outing-timeline > li.outing-total {
@@ -2095,7 +2118,7 @@ details[open] > summary:not(.plain)::after {
 
 .fact.bad,
 .fact.bad > .icon {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .fact.info > .icon {
@@ -2145,7 +2168,6 @@ details[open] > summary:not(.plain)::after {
   border-top: 1px solid var(--border);
 }
 
-.section-title,
 .elevation figcaption,
 .breakdown figcaption,
 .along-route h3,
@@ -2242,6 +2264,7 @@ details[open] > summary:not(.plain)::after {
 /* --- settings panel --------------------------------------------------------- */
 
 /* every panel's title: Settings, Traffic, Nearby, Reachable in … */
+.add-place h2,
 .settings-panel h2,
 .traffic-panel h2,
 .category h2,
@@ -2631,11 +2654,59 @@ details[open] > summary:not(.plain)::after {
   display: none;
 }
 
-/* the scale sits beside the side panel and above the attribution, which can get wide */
+/* Keep the credits beside the map buttons even when the buttons wrap into two columns.
+   If there is too little space below the sidebar, stay beside it too (ui/layout.ts). */
 @media (min-width: 768px) {
+  .app:not(.view-navigating) {
+    /* Keep room for the categories, a row of controls and MapLibre's padding and margin. */
+    --credit-room: calc(100dvh - 80px - 50px - 14px);
+    /* A 22px scale or the aerial photo publishers, with a gap on each side. */
+    --scale-row: max(30px, var(--imagery-h, 0px) + 8px);
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-end: var(--controls-space);
+  }
+
+  .credits-beside-panel .app:not(.view-navigating) .maplibregl-ctrl-bottom-right {
+    margin-inline-start: calc(var(--panel-width) + 32px);
+    --below-panel: 100dvh;
+  }
+
+  /* Only the text scrolls, never the (i) button. */
+  .app:not(.view-navigating) .maplibregl-ctrl-attrib-inner {
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    max-height: max(
+      32px,
+      min(var(--credit-room) - var(--scale-row), var(--below-panel, 100dvh) - 20px)
+    );
+    overflow-y: auto;
+  }
+
   .maplibregl-ctrl-bottom-left {
     left: calc(var(--panel-width) + 12px);
     bottom: 26px;
+  }
+
+  .app:not(.view-navigating) .maplibregl-ctrl-bottom-left {
+    /* Clear the home panel's scrollbar. The scale itself has 10px margins. */
+    margin-inline-start: 10px;
+    bottom: calc(var(--attrib-h, 34px) - 8px);
+  }
+
+  .app:not(.view-navigating) .imagery-credit {
+    inset-inline-end: var(--controls-space);
+    /* The scale starts 32px past the panel and can be up to 100px wide. */
+    max-width: calc(100vw - var(--panel-width) - var(--controls-space) - 136px);
+    /* A border can have several publishers. Leave two lines of credits and both gaps. */
+    max-height: max(32px, var(--credit-room) - 32px - 8px);
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+  }
+
+  .app:not(.view-navigating) .imagery-credit.scrollable {
+    pointer-events: auto;
   }
 }
 
@@ -2645,7 +2716,7 @@ details[open] > summary:not(.plain)::after {
   position: absolute;
   z-index: 1;
   inset-inline-end: 64px;
-  bottom: 36px;
+  bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
   max-width: calc(100vw - var(--panel-width) - 200px);
   padding: 2px 8px;
   border-radius: 6px;
@@ -2824,7 +2895,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .traffic-popup .blocking {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -2845,6 +2916,25 @@ details[open] > summary:not(.plain)::after {
   display: flex;
 }
 
+@media (width >= 768px) {
+  /* Count the tip when MapLibre first measures the menu, before its anchor
+     class sets the flex direction. */
+  :where(.context-menu) {
+    flex-direction: column;
+  }
+
+  .context-menu {
+    /* Above the search chips when opening upwards. */
+    z-index: 3;
+    /* Half the map is always free on one side. Allow for the 4px gap and rounding. */
+    max-block-size: calc(50dvh - 6px);
+  }
+
+  .context-menu .maplibregl-popup-content {
+    overflow-y: auto;
+  }
+}
+
 .context-menu .maplibregl-popup-content > div {
   display: flex;
   flex-direction: column;
@@ -2857,7 +2947,9 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  white-space: nowrap;
+  @media (width < 768px) {
+    white-space: nowrap;
+  }
 }
 
 .context-menu button:hover {
@@ -2891,6 +2983,17 @@ details[open] > summary:not(.plain)::after {
   :where(input[type="checkbox"], input[type="radio"]) {
     appearance: auto;
     background: none;
+  }
+
+  /* The background tint disappears. Keep the selected option solid even when hovered. */
+  .place-results > [role="option"]:hover {
+    outline: 2px dashed CanvasText;
+    outline-offset: -4px;
+  }
+
+  .place-results > [role="option"].active {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
   }
 
   /* the stop dots match the map's markers: keep their colours */
@@ -3135,17 +3238,8 @@ details[open] > summary:not(.plain)::after {
 .drive-search {
   inline-size: min(440px, 94vw);
   max-block-size: 90dvh;
-  border: 0;
-  border-radius: var(--radius);
   padding: 16px;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
   overflow-wrap: anywhere;
-}
-
-.drive-search::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .drive-search :is(header, form, footer) {
@@ -3251,8 +3345,8 @@ details[open] > summary:not(.plain)::after {
     margin: 0;
   }
 
-  /* while typing, the results take that space */
-  .panel:not(.home-panel):has(.search-bar:focus-within) .search-chips {
+  /* The search results or the pending location take that space. */
+  .panel:not(.home-panel):has(.search-bar:focus-within, .nearby-wait) .search-chips {
     display: none;
   }
 
@@ -3374,13 +3468,7 @@ details[open] > summary:not(.plain)::after {
   }
 
   .directions-panel {
-    max-height: 55%;
-  }
-
-  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
-     the card fits above the route's Start bar */
-  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
-    max-height: 85%;
+    max-height: min(55%, var(--sheet-limit, 100%));
   }
 
   /* --sheet-h = current height of the bottom sheet, --attrib-h that of the map attribution
@@ -3459,7 +3547,6 @@ details[open] > summary:not(.plain)::after {
   .imagery-credit {
     inset-inline-start: 8px;
     inset-inline-end: 64px;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 4px);
     max-width: none;
     white-space: normal;
   }
@@ -3723,19 +3810,9 @@ details[open] > summary:not(.plain)::after {
 
 .pronunciation-dialog,
 .qr-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   max-width: min(360px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
   text-align: center;
-}
-
-.pronunciation-dialog::backdrop,
-.qr-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 
 .pronunciation-dialog h2,
@@ -3779,8 +3856,13 @@ details[open] > summary:not(.plain)::after {
 }
 
 .qr-code {
-  width: 240px;
-  max-width: 100%;
+  /* Center the loading message in the square allotted to the code. */
+  display: grid;
+  place-items: center;
+  inline-size: 240px;
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  margin-inline: auto;
   /* white quiet zone also in dark mode: scanners need it */
   border-radius: 8px;
 }
@@ -3954,10 +4036,6 @@ details[open] > summary:not(.plain)::after {
   margin: 8px 16px;
 }
 
-.nearby-photo-credit summary {
-  cursor: pointer;
-}
-
 .nearby-photo-credit ul {
   margin: 4px 0 0;
   padding-inline-start: 16px;
@@ -4048,6 +4126,13 @@ details[open] > summary:not(.plain)::after {
   font-size: 0.9em;
 }
 
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .offline-notice {
+  position: static;
+  transform: none;
+  overflow-y: auto;
+}
+
 /* a place that couldn't be saved, or that the browser may delete */
 .saved-notice {
   position: absolute;
@@ -4102,20 +4187,20 @@ details[open] > summary:not(.plain)::after {
 .layer-stack {
   position: absolute;
   z-index: 2;
-  left: 50%;
-  bottom: 64px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  width: min(420px, calc(100vw - var(--panel-width) - 120px));
-  /* up to the search's chips, then it scrolls; the map stays draggable between the cards */
-  max-height: calc(100dvh - 64px - 72px);
+  /* The map stays draggable between the cards. */
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
   pointer-events: none;
-  transform: translateX(-50%);
+}
+
+/* The stack follows the map, so at the same z-index it would cover a popup's actions. */
+.map:has(> .maplibregl-popup:not(.context-menu)) ~ .layer-stack {
+  z-index: 1;
 }
 
 .layer-stack > * {
@@ -4188,27 +4273,13 @@ details[open] > summary:not(.plain)::after {
 }
 
 .legend-folded.failed {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* above the radar's time bar when both are shown */
 .radar-bar.street-alert,
 .radar-bar.traffic-alert {
   bottom: 116px;
-}
-
-.legend-band {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.72em;
-  color: var(--fg-muted);
-}
-
-.legend-band > :nth-child(2) {
-  flex: 1;
-  height: 6px;
-  border-radius: 3px;
 }
 
 /* when the bar is narrow, the time wraps ("11:00 · prévision · / chargement") instead of
@@ -4219,54 +4290,80 @@ details[open] > summary:not(.plain)::after {
   font-variant-numeric: tabular-nums;
 }
 
-.radar-time.forecast {
-  /* (not the place card's .forecast margin, which made the bar jump while playing) */
-  margin: 0;
+.radar-time.is-forecast {
   color: var(--fg-muted);
 }
 
 /* centred between the side panel and the map buttons; from 1220px, when there is room,
    between the panel and the layer picker on the right */
 @media (min-width: 768px) {
-  .radar-bar,
+  .app:not(.view-navigating) :is(.layer-stack, .indoor-levels) {
+    /* Between the scale and the category chips, clear of the home panel's scrollbar. */
+    --legend-bottom: calc(var(--attrib-h, 34px) + var(--scale-row));
+    bottom: var(--legend-bottom);
+    max-height: calc(100dvh - var(--legend-bottom) - 80px);
+    overflow-y: auto;
+  }
+
   .layer-stack {
+    inset-inline: calc(var(--panel-width) + var(--legend-inset, 32px)) var(--controls-space);
+    margin-inline: auto;
+    max-width: 420px;
+  }
+
+  /* A narrow card must not push Play past the edge of the scroll area. */
+  .app:not(.view-navigating) .layer-stack :is(.radar-bar, .warnings-times) {
+    flex-wrap: wrap;
+  }
+
+  .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - var(--controls-space)) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - var(--controls-space) - 32px));
   }
 }
 
 @media (min-width: 1220px) {
-  .radar-bar,
   .layer-stack {
+    inset-inline-end: 376px;
+  }
+
+  .radar-bar {
     left: calc(var(--panel-width) + (100vw - var(--panel-width) - 360px) / 2);
     width: min(420px, calc(100vw - var(--panel-width) - 400px));
   }
 }
 
 @media (width < 768px) {
+  .app {
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + var(--legend-gap, 40px));
+  }
+
   .radar-bar,
   .layer-stack {
     inset-inline-start: 8px;
     inset-inline-end: var(--controls-space);
     width: auto;
     transform: none;
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    bottom: var(--legend-bottom);
   }
 
-  .layer-stack {
-    max-height: calc(
-      100dvh -
-      var(--sheet-h, 0px) -
-      var(--attrib-h, 34px) -
-      40px -
-      var(--legend-top, 136px)
-    );
+  .layer-stack,
+  .indoor-levels {
+    max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
-  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
-  .view-directions .layer-stack {
-    --legend-top: max(8px, env(safe-area-inset-top));
-    scrollbar-width: thin;
+  /* The area card can wrap or grow when its weather details open. */
+  .view-home:has(.area-card) .layer-stack {
+    --legend-top: calc(var(--map-top, 128px) + 8px);
+  }
+
+  /* In landscape let the home panel scroll, leaving a 56px legend row and an 8px gap.
+     The floor picker reserves more room. Search results can extend past the panel. */
+  .view-home:has(.area-card):not(:has(.indoor-levels, .place-results:not(.inline)))
+    .layer-stack:has(.radar-bar, .legend-folded)
+    ~ .home-panel {
+    max-block-size: calc(100dvh - var(--legend-bottom) - 64px);
+    overflow: auto;
   }
 
   .view-navigating:has(.nav-speed) {
@@ -4554,13 +4651,14 @@ details[open] > summary:not(.plain)::after {
   flex-wrap: wrap;
 }
 
+.air-quality,
 .forecast {
   margin: 8px 0;
   font-size: 0.92em;
 }
 
+.air-quality summary,
 .forecast summary {
-  cursor: pointer;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4612,19 +4710,6 @@ details[open] > summary:not(.plain)::after {
   margin: 4px 0 0;
 }
 
-.air-quality {
-  margin: 8px 0;
-  font-size: 0.92em;
-}
-
-.air-quality summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
 .air-quality p {
   margin-block: 4px 0;
   margin-inline: 18px 0;
@@ -4667,34 +4752,14 @@ details[open] > summary:not(.plain)::after {
   padding: 8px 12px;
 }
 
+/* During guidance the stack is display: contents. Keep the air legend and radar playback
+   below an open traffic report without lowering the warnings. */
+.view-navigating:has(.traffic-popup) .radar-bar:is(.air-legend, :has(> .radar-scale)) {
+  z-index: 1;
+}
+
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
-}
-
-.air-scale {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72em;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.air-scale li {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.air-swatch {
-  height: 8px;
-  border-radius: 4px;
-  /* the light levels need an edge on a light bar, very poor on a dark one */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
 .air-note {
@@ -4752,6 +4817,14 @@ details[open] > summary:not(.plain)::after {
   color: var(--fg);
   box-shadow: var(--shadow);
   font-size: 0.9em;
+}
+
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .live-banner {
+  position: static;
+  transform: none;
+  order: -1;
+  margin-inline: auto;
 }
 
 .live-dot {
@@ -4886,6 +4959,7 @@ details[open] > summary:not(.plain)::after {
     --accent-fg: #ffffff;
     --accent-soft: #dcfce7;
     --link: #1d4ed8;
+    --danger-text: var(--danger);
     --warn: #b45309;
     --star: #a16207;
     --ok: #15803d;
@@ -5126,7 +5200,7 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-info .busy {
-  color: var(--danger);
+  color: var(--danger-text);
   font-weight: 600;
 }
 
@@ -5246,27 +5320,18 @@ details[open] > summary:not(.plain)::after {
 }
 
 .charging-badge.busy {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* --- report a problem (OSM note) -------------------------------------------------------- */
 
 .location-dialog,
 .report-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   width: min(440px, calc(100vw - 32px));
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
 }
 
-.location-dialog::backdrop,
-.report-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-}
-
+.shortcuts-dialog h2,
 .location-dialog h2,
 .report-dialog h2 {
   margin: 0 0 4px;
@@ -5281,13 +5346,6 @@ details[open] > summary:not(.plain)::after {
 }
 
 /* "Add a missing place" (ui/AddPlacePanel.tsx): a panel, the map beside it moves the pin */
-.add-place h2 {
-  font-size: 1.3em;
-  line-height: 1.25;
-  padding-top: 8px;
-  margin: 0 0 10px;
-}
-
 .add-place-pin {
   display: flex;
   gap: 8px;
@@ -5350,6 +5408,8 @@ details[open] > summary:not(.plain)::after {
   border-inline-start: 4px solid var(--warn);
 }
 
+.area-warning.severe,
+.area-warning.extreme,
 .weather-warning.severe,
 .weather-warning.extreme {
   background: color-mix(in srgb, var(--danger) 12%, transparent);
@@ -5360,12 +5420,6 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   gap: 6px;
   align-items: flex-start;
-  cursor: pointer;
-  list-style: none;
-}
-
-.weather-warning summary::-webkit-details-marker {
-  display: none;
 }
 
 .weather-warning summary > svg {
@@ -5373,6 +5427,7 @@ details[open] > summary:not(.plain)::after {
   margin-top: 2px;
 }
 
+.area-warning p,
 .weather-warning p {
   margin: 6px 0 0;
 }
@@ -5383,6 +5438,7 @@ details[open] > summary:not(.plain)::after {
   white-space: pre-line;
 }
 
+.area-warning .small,
 .weather-warning .small {
   font-size: 0.8em;
 }
@@ -5445,31 +5501,11 @@ details[open] > summary:not(.plain)::after {
   border-inline-start: 4px solid var(--warn);
 }
 
-.area-warning.severe,
-.area-warning.extreme {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  border-inline-start-color: var(--danger);
-}
-
 .area-warning summary {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  cursor: pointer;
-  list-style: none;
-}
-
-.area-warning summary::-webkit-details-marker {
-  display: none;
-}
-
-.area-warning p {
-  margin: 6px 0 0;
-}
-
-.area-warning .small {
-  font-size: 0.8em;
 }
 
 .area-traffic {
@@ -5661,15 +5697,7 @@ details[open] > summary:not(.plain)::after {
   inline-size: min(440px, 94vw);
   max-block-size: 85dvh;
   padding: 0;
-  background: var(--bg-elevated);
-  color: var(--fg);
-  border: none;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
   overflow-wrap: anywhere;
-}
-.journey-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
 }
 .journey-dialog header {
   padding: 12px 16px;
@@ -5742,7 +5770,7 @@ details[open] > summary:not(.plain)::after {
 .rt-time.late,
 .departure-time.late,
 .delay {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .track {
   margin-inline-start: 6px;
@@ -5755,7 +5783,7 @@ details[open] > summary:not(.plain)::after {
 }
 .track.changed {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .leg-stops .cancelled {
   text-decoration: line-through;
@@ -5824,7 +5852,6 @@ details[open] > summary:not(.plain)::after {
   margin-top: 4px;
 }
 .leg-stops summary {
-  cursor: pointer;
   color: var(--fg-muted);
 }
 .leg-stops ol {
@@ -6032,6 +6059,21 @@ details[open] > summary:not(.plain)::after {
 }
 
 @media (width < 768px) {
+  .directions-panel > .map-failed {
+    position: static;
+    flex: none;
+    padding: 4px 10px;
+
+    /* Below the map credits and the header, a wrapped warning can push Retry off screen. */
+    @media (height < 300px) {
+      display: grid;
+      grid-template-columns: 1fr max-content;
+      align-items: center;
+      padding-block: 0;
+      line-height: 1.2;
+    }
+  }
+
   /* Let the cards scroll on short screens, but let the search dropdown extend
      past the panel when it opens. */
   .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
@@ -6039,9 +6081,9 @@ details[open] > summary:not(.plain)::after {
     overflow-y: auto;
   }
 
-  /* The tile error already explains an unsaved offline area. The general notice
-     would cover Retry when the translation wraps. */
-  .view-home:has(.map-failed button) .offline-notice {
+  /* The tile error already explains an unsaved offline area. A second notice
+     would cover Retry on Home or take up room in the Directions sheet. */
+  .app:has(.panel .map-failed button) .offline-notice {
     display: none;
   }
 }
@@ -6391,8 +6433,9 @@ details[open] > summary:not(.plain)::after {
   }
 }
 
-/* indoor maps: floor picker on the left, above the scale */
+/* indoor maps: floor picker above the scale */
 .indoor-levels {
+  anchor-name: --floors;
   position: absolute;
   z-index: 2;
   inset-inline-start: 12px;
@@ -6400,18 +6443,19 @@ details[open] > summary:not(.plain)::after {
   display: flex;
   flex-direction: column;
   border-radius: var(--radius);
-  overflow: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
   box-shadow: var(--shadow);
   background: var(--bg-elevated);
 }
 @media (min-width: 768px) {
   .indoor-levels {
-    inset-inline-start: calc(var(--panel-width) + 24px);
+    inset-inline-start: calc(var(--panel-width) + 32px);
   }
 }
 @media (width < 768px) {
   .indoor-levels {
-    bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 36px);
+    bottom: var(--legend-bottom);
   }
 }
 .indoor-levels-head {
@@ -6460,12 +6504,6 @@ details[open] > summary:not(.plain)::after {
 .rental-chip {
   color: #0f766e;
 }
-.sharing-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.92em;
-}
 fieldset.indoor-levels {
   margin: 0;
   padding: 0;
@@ -6483,7 +6521,6 @@ fieldset.indoor-levels {
   font-size: 0.92em;
 }
 
-.energy-line,
 .route-signals {
   display: flex;
   align-items: center;
@@ -6585,33 +6622,19 @@ fieldset.indoor-levels {
 }
 
 .shortcuts-dialog {
-  border: none;
-  border-radius: var(--radius);
   padding: 20px;
   max-width: min(480px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
-  background: var(--bg-elevated);
-  color: var(--fg);
-  box-shadow: var(--shadow);
 }
 
-.shortcuts-dialog::backdrop {
-  background: rgb(0 0 0 / 0.45);
-}
-
-.shortcuts-dialog h2 {
-  margin: 0 0 4px;
-  font-size: 1.1em;
-}
-
-.shortcuts {
+table.shortcuts {
   width: 100%;
   margin: 12px 0 16px;
   border-collapse: collapse;
 }
 
-.shortcuts th,
-.shortcuts td {
+table.shortcuts th,
+table.shortcuts td {
   padding: 6px 0;
   border-top: 1px solid var(--border);
   vertical-align: top;
@@ -6620,19 +6643,19 @@ fieldset.indoor-levels {
 
 /* on a phone both columns wrap ("Menütaste / Umschalt + F10", "Verkehrsmeldung"), a key
    never: the table stays inside the dialog */
-.shortcuts th {
+table.shortcuts th {
   padding-inline-end: 16px;
   font-weight: normal;
 }
 
-.shortcuts td {
+table.shortcuts td {
   hyphens: auto;
   /* only long words ("Verkehrsmel-dung"), not "sa-gen" */
   hyphenate-limit-chars: 12 5 5;
   overflow-wrap: anywhere;
 }
 
-.shortcuts kbd {
+table.shortcuts kbd {
   display: inline-block;
   white-space: nowrap;
   padding: 1px 6px;
@@ -6665,21 +6688,20 @@ fieldset.indoor-levels {
    beside the panel, and MapLibre's corner containers (its own CSS is physical). Turn arrows,
    the compass and the map itself never mirror: a right turn is a right turn. */
 @media (min-width: 768px) {
-  [dir="rtl"] :is(.radar-bar, .layer-stack) {
+  [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + var(--controls-space) / 2);
   }
 }
 
 @media (min-width: 1220px) {
-  [dir="rtl"] :is(.radar-bar, .layer-stack) {
+  [dir="rtl"] .radar-bar {
     left: calc(50vw - var(--panel-width) / 2 + 180px);
   }
 }
 
 @media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner,
-  [dir="rtl"] .measure-bar {
+  [dir="rtl"] .live-banner {
     left: calc(50% - var(--panel-width) / 2);
   }
 }

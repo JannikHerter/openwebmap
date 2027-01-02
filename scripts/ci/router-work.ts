@@ -7,6 +7,8 @@
 // graph, twice, before it said so: 20 s on openwebmap.org for a trip of 14 km. Now it gives up and
 // searches from both ends (infra/valhalla/lower-bounds). Counted, so the machine's speed doesn't
 // matter. CI runs it on Luxembourg (.github/workflows/dev-routing.yml).
+import { roadPieces } from "./expansion.ts";
+
 const [url, ...ends] = process.argv.slice(2);
 const [from, to] = ends.map((s) => s.split(",").map(Number) as [number, number]);
 if (!url || !from || !to) throw new Error("usage: router-work.ts <url> <lat,lon> <lat,lon>");
@@ -42,21 +44,9 @@ const answer = await (await ask("/route", closed)).text();
 if (open.status !== 200 || !answer.includes('"error_code":442'))
   throw new Error(`not the trip for this test: ${open.status}, ${answer.slice(0, 200)}`);
 
-/** The pieces in Valhalla's drawing of the search: a gigabyte of text if it looks at everything. */
-async function lookedAt(extra: object): Promise<number> {
-  const answer = await ask("/expansion", { action: "route", ...extra });
-  const piece = '"LineString"';
-  let [count, rest] = [0, ""];
-  for await (const chunk of (answer.body as ReadableStream<Uint8Array>).pipeThrough(
-    new TextDecoderStream(),
-  )) {
-    const parts = (rest + chunk).split(piece);
-    count += parts.length - 1;
-    rest = parts.at(-1)?.slice(1 - piece.length) ?? "";
-  }
-  if (!answer.ok || count === 0) throw new Error(`nothing drawn: ${answer.status}`);
-  return count;
-}
+/** The road pieces the router looks at. */
+const lookedAt = async (extra: object): Promise<number> =>
+  roadPieces(await ask("/expansion", { action: "route", ...extra }));
 const [usual, work] = [await lookedAt({}), await lookedAt(closed)];
 console.log(`road pieces looked at: ${usual} with a way, ${work} without one`);
 const most = 300_000;

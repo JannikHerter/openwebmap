@@ -1,6 +1,7 @@
 import { decodePolyline, encodePolyline, simplifyLine } from "@openwebmap/shared/polyline";
 import { describe, expect, it } from "vitest";
 import type { LngLat } from "../lib/geo.ts";
+import { stateFromUrl } from "../lib/url.ts";
 import {
   clampEmbedSize,
   directionsQuery,
@@ -21,6 +22,19 @@ function line(n: number): LngLat[] {
 }
 
 describe("parseEmbed", () => {
+  it("keeps bars in names on the embedded route and in directions to one place", () => {
+    const query = "?dir=;6,50;7,51&names=%7CA%257CB%7CStation&nameEsc=1";
+    const embed = parseEmbed(new URL(embedUrl(`https://openwebmap.org/${query}`)).search);
+    expect(embed.content).toMatchObject({
+      kind: "route",
+      waypoints: [{ name: "A|B" }, { name: "Station" }],
+    });
+    expect(stateFromUrl(embed.appQuery).waypoints[1]?.name).toBe("A|B");
+    const trip = stateFromUrl(directionsQuery([6, 50], "A|B"));
+    expect(trip.waypoints[0]).toBeNull();
+    expect(trip.waypoints[1]?.name).toBe("A|B");
+  });
+
   it("reads a place, and passes the app's parameters on to the larger map", () => {
     const e = parseEmbed(
       "?place=6.958,50.941&name=K%C3%B6lner+Dom&osm=w4532022&cat=amenity=place_of_worship&theme=dark",
@@ -72,7 +86,7 @@ describe("parseEmbed", () => {
   });
 
   it("never passes a live-location id or a test drive on", () => {
-    const e = parseEmbed("?place=6.9,50.9&live=abc&simulate=1");
+    const e = parseEmbed("?place=6.9,50.9&live=abc&simulate=1&rules=shared");
     expect(e.appQuery).toBe("place=6.9%2C50.9");
   });
 });

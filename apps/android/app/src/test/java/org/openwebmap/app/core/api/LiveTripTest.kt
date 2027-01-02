@@ -1,6 +1,7 @@
 package org.openwebmap.app.core.api
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.Serializable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -146,5 +147,30 @@ class LiveTripTest {
         assertEquals(FailureKind.MISSED, failureOf(live.trip)!!.why)
         val down = refreshTrip(live, at("17:46")) { null }
         assertEquals(LiveTrip(live.trip, at("17:45"), at("17:46"), failed = true), down)
+    }
+
+    @Serializable
+    private data class Update(val at: String, val late: Long, val cancelled: Boolean)
+
+    @Serializable
+    private data class Replay(val from: String, val feeder: String, val connection: String, val fallback: String, val updates: List<Update>)
+
+    @Test
+    fun `a missed change then cancellation and recovery on the same open connection`() = runTest {
+        val replay = lenientJson.decodeFromString<Replay>(fixture("transit/updates.json"))
+        assertEquals(listOf(replay.feeder, replay.connection, replay.fallback), listOf(rb.tripId, ice.tripId, next.tripId))
+        var live = LiveTrip(found, Instant.parse(replay.from).toEpochMilli())
+        assertNull(failureOf(live.trip))
+        val failures = replay.updates.map { update ->
+            val runs = mapOf(run(rb, update.late, cancelled = update.cancelled), run(ice), run(next))
+            val time = Instant.parse(update.at).toEpochMilli()
+            live = refreshTrip(live, time) { runs[it] }
+            assertEquals(time, live.at)
+            val failure = failureOf(live.trip)
+            if (failure?.why == FailureKind.MISSED) assertEquals(at("18:11"), failure.wayOn!!.start)
+            failure?.why
+        }
+        assertEquals(listOf(FailureKind.MISSED, FailureKind.CANCELLED, null), failures)
+        assertEquals(emptyList<TripChange>(), changesSince(found, live.trip, live.at))
     }
 }

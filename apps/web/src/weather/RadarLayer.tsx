@@ -2,9 +2,10 @@ import type { RadarFramesResponse } from "@openwebmap/shared";
 import { licenseUrl } from "@openwebmap/shared/licenses";
 import type { ImageSource, ErrorEvent as MapErrorEvent, Map as MapLibreMap } from "maplibre-gl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatTime } from "../lib/format.ts";
+import { formatTime, formatTimeAt } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
+import { useZoneAt } from "../lib/zone.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
 import { useAppState } from "../state.tsx";
@@ -312,8 +313,9 @@ export function RadarLayer() {
 
   const index = useMemo(() => list.findIndex((f) => f.id === frame), [list, frame]);
   const navigating = useAppState().view === "navigating";
-  // (while navigating the camera is the drive's: its zoom says nothing about the radar)
+  // The drive's camera seldom settles. Keep the device clock during guidance.
   const view = useSettledView(map, layers.radar && !navigating);
+  const zoneAt = useZoneAt();
   if (!layers.radar) return null;
   const state = stateOf(frames, framesFailed, view);
   // (DWD's frame list can take seconds: "loading" instead of an empty map)
@@ -327,15 +329,18 @@ export function RadarLayer() {
         className="radar-state"
       />
     );
-  if (!frames || index < 0) return null;
   const current = list[index];
-  const label = current
-    ? current.id === frames.now
-      ? `${t("radarNow")} · ${formatTime(new Date(current.time))}`
-      : `${formatTime(new Date(current.time))}${current.forecast ? ` · ${t("radarForecast")}` : ""}`
-    : "";
+  if (!frames || !current) return null;
+  const at = new Date(current.time);
+  const time = view ? formatTimeAt(at, zoneAt(view.center)) : formatTime(at);
+  const label =
+    current.id === frames.now
+      ? `${t("radarNow")} · ${time}`
+      : current.forecast
+        ? `${time} · ${t("radarForecast")}`
+        : time;
   // (without the rest of Europe there's nothing to tell apart)
-  const area = current?.forecast && frames.around ? t("radarForecastArea") : "";
+  const area = current.forecast && frames.around ? t("radarForecastArea") : "";
 
   return (
     <InLayerStack>
@@ -368,7 +373,7 @@ export function RadarLayer() {
             ends={[t("radarLight"), t("radarHeavy")]}
           />
         </div>
-        <span className={`radar-time${current?.forecast ? " forecast" : ""}`}>
+        <span className={`radar-time${current.forecast ? " is-forecast" : ""}`}>
           {label}
           {loading ? <span className="radar-loading"> · {t("radarLoading")}</span> : null}
           {area && !loading ? <span className="radar-area">{area}</span> : null}

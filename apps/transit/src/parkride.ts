@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { decodePolyline } from "@openwebmap/shared/polyline";
 import { ceilMinutes } from "./access.ts";
 import { TtlCache } from "./cache.ts";
+import { extraInside, type StationExits } from "./exits.ts";
 import { boxAround, distanceM, type LatLon, swapLatLon } from "./geo.ts";
 import type { Motis, MotisLeg, MotisPlace, PlanOffset } from "./motis.ts";
 import { type AccessSide, raceAbort, streetLeg } from "./plan.ts";
@@ -111,6 +112,8 @@ interface Chain {
   driveS: number;
   walkS: number;
   walkM: number;
+  /** Of `walkS`, what the way inside the station takes more (exits.ts). */
+  insideS: number;
   totalS: number;
 }
 
@@ -118,6 +121,7 @@ interface ParkRideDeps {
   motis: Motis;
   valhalla: Valhalla;
   carParks: CarParks;
+  stationExits?: StationExits;
 }
 
 /** Only the times and distances to the stops. Each plan routes its own legs below. */
@@ -157,15 +161,19 @@ async function parkRideAccess(
           complete = false;
           continue;
         }
-        if (w.timeS > walkMax) continue;
-        const totalS = drive.timeS + PARK_S + w.timeS;
+        const { stationExits, valhalla } = deps;
+        const insideS = extraInside(carPark, stop, stationExits, false, valhalla.walkSpeed);
+        const walkS = w.timeS + insideS;
+        if (walkS > walkMax) continue;
+        const totalS = drive.timeS + PARK_S + walkS;
         const known = best.get(stop.stopId);
         if (!known || totalS < known.totalS)
           best.set(stop.stopId, {
             carPark,
             driveS: drive.timeS,
-            walkS: w.timeS,
+            walkS,
             walkM: w.distM,
+            insideS,
             totalS,
           });
       }
@@ -357,7 +365,7 @@ async function parkRideLegs(
     ...(r ? decodePolyline(r.shape, 6).map(swapLatLon) : []),
     [b.lat, b.lon],
   ];
-  const walkS = walk?.timeS ?? c.walkS;
+  const walkS = walk ? walk.timeS + c.insideS : c.walkS;
   const driveS = drive?.timeS ?? c.driveS;
   const endMs = Date.parse(leg.endTime);
   const walkStart = endMs - walkS * 1000;

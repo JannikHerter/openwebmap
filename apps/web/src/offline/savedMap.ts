@@ -1,6 +1,6 @@
-import type { Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
+import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
-import { pmtilesArchive, rangeUrl } from "../map/pmtiles.ts";
+import { pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
 import { BASEMAP_SOURCE, SHIELD_TILES_SOURCE } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
 
@@ -13,8 +13,8 @@ const CHECK_EVERY_MS = 10_000;
 /** The range every area has. */
 const HEADER = "bytes=0-16383";
 
-/** The saved version (ETag) that is shown of each archive. */
-const shown = new Map<string, string>();
+/** The saved header's ETag, or null when tiles can come from several versions. */
+const shown = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -24,8 +24,8 @@ export function subscribeSavedMap(listener: () => void) {
 }
 export const showsSavedMap = () => shown.size > 0;
 
-function show(archive: string, version?: string) {
-  if (version) shown.set(archive, version);
+function show(archive: string, version?: string | null) {
+  if (version !== undefined) shown.set(archive, version);
   else shown.delete(archive);
   if (shown.size === 0) {
     clearInterval(timer);
@@ -46,18 +46,21 @@ async function check(archive: string) {
     signal: withTimeout(),
   }).catch(() => undefined);
   const version = shown.get(archive);
-  if (response?.status !== 206 || !version) return;
-  if (response.headers.get("etag") === version) show(archive);
+  if (response?.status !== 206 || version === undefined) return;
+  if (version && response.headers.get("etag") === version) show(archive);
   else await replace(archive);
 }
 
 /** Where the map reads an archive now, if not at its plain address (`replace`). */
 const replaced = new Map<string, string>();
+/** Give slow live tiles time to finish, or the one-byte probe can start the
+ * same replacement every ten seconds. Only exempt requests started in that interval. */
+const refreshing = new Set<string>();
 
 /** The worker tells every tab, and also when its saved copy came too late to be used. */
 async function told(archive: string, version: string) {
   const { etag } = await pmtilesArchive(replaced.get(archive) ?? archive).getHeader();
-  if (etag === version) show(archive, version);
+  if (etag === version && shown.get(archive) !== null) show(archive, version);
 }
 
 let map: MapLibreMap | undefined;
@@ -91,7 +94,11 @@ async function replace(archive: string) {
     if (map !== instance) return;
     for (const id of [BASEMAP_SOURCE, SHIELD_TILES_SOURCE]) {
       const source = instance.getSource<VectorTileSource>(id);
-      if (source?.url?.startsWith(`pmtiles://${archive}`)) source.setUrl(`pmtiles://${url}`);
+      if (source?.url?.startsWith(`pmtiles://${archive}`)) {
+        source.setUrl(`pmtiles://${url}`);
+        refreshing.add(url);
+        setTimeout(() => refreshing.delete(url), CHECK_EVERY_MS);
+      }
     }
     replaced.set(archive, url);
     show(archive);
@@ -103,8 +110,30 @@ async function replace(archive: string) {
 }
 const replacing = new Set<string>();
 
-const cacheIds = () => readAreas().map((area) => area.cacheId ?? area.id);
-let known = cacheIds();
+let known = readAreas();
+const cacheIds = () => known.map((area) => area.cacheId ?? area.id);
+
+/** A street at a closer zoom can need a font range that neither the download nor the
+ * overview used. Only limit the wait where a saved map can draw without the server. */
+export function glyphRequest(url: string, type?: string, preview = false) {
+  if (type !== "Glyphs") return;
+  if (!preview) {
+    if (!known.length || !map) return;
+    const bounds = map.getBounds();
+    if (!known.some((area) => bounds.intersects(area.bbox))) return;
+  }
+  return { url: `owm-glyph://${url}` };
+}
+
+/** MapLibre waits for every glyph before drawing the whole tile. On a failed request it
+ * uses local fonts. Keep the URL the service worker knows and time out the body too. */
+export const readGlyph: AddProtocolAction = async ({ url }, { signal }) => {
+  const response = await fetch(url.slice("owm-glyph://".length), {
+    signal: withTimeout(signal, STALL_MS),
+  });
+  if (!response.ok) throw new Error(`map font: HTTP ${response.status}`);
+  return { data: await response.arrayBuffer() };
+};
 
 /**
  * The list of areas changed, here or in another tab. A new download, also an update's
@@ -113,9 +142,9 @@ let known = cacheIds();
  * any more, it moves to the new one, or nothing saved would fit it without a connection.
  */
 async function areasChanged() {
-  const before = known;
-  known = cacheIds();
-  const added = known.find((id) => !before.includes(id));
+  const before = cacheIds();
+  known = readAreas();
+  const added = cacheIds().find((id) => !before.includes(id));
   if (!map || !added) return; // renamed or deleted
   for (const path of archives) {
     const versionIn = async (id: string) =>
@@ -131,11 +160,24 @@ async function areasChanged() {
         headers: { range: HEADER },
         signal: withTimeout(),
       }).catch(() => {});
-    } else if (!(await Promise.all(known.map(versionIn))).includes(etag)) await replace(archive);
+    } else if (!(await Promise.all(cacheIds().map(versionIn))).includes(etag))
+      await replace(archive);
   }
 }
 
 if (typeof window !== "undefined") {
+  setSavedTiles({
+    load: () => import("./savedTiles.ts"),
+    available: (url) =>
+      known.length > 0 && !refreshing.has(url) && archives.includes(new URL(url).pathname),
+    used(url) {
+      // Even if the server still has the open header, a tile from another area
+      // can be older. Reopen this source on recovery, ignoring late tiles of its predecessor.
+      const archive = url.split("?")[0] as string;
+      if (url === (replaced.get(archive) ?? archive) && shown.get(archive) !== null)
+        show(archive, null);
+    },
+  });
   window.addEventListener("online", checkAll);
   const changed = (key: string | null) => {
     if (key === areasKey) void areasChanged().catch(() => {});

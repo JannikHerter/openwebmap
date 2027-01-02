@@ -53,7 +53,7 @@ class OccupancyTest {
         val card = checkNotNull(venue(OccupancyReading("2026-12-20T02:32:00Z", "2026-12-20T03:02:00Z", 3), chart).forCard(place, now - 7 * 3600_000))
         assertNull(card.live)
         assertEquals(6..21, hourRange(checkNotNull(card.typical)))
-        assertEquals(142, card.typical?.week?.get(6)?.get(10))
+        assertEquals(142, card.typical.week[6][10])
     }
 
     @Test

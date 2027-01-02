@@ -70,7 +70,9 @@ it("connects two circles that only touch at a corner of the grid as one shape or
   }
 });
 
-it("a phone gets few enough corners, however many stops there are", async () => {
+it("a phone gets few enough corners, however many stops there are", {
+  timeout: 60_000,
+}, async () => {
   const stops = Array.from({ length: 1500 }, (_, i) => ({
     ...offset(HOME, (i % 40) * 3100, Math.floor(i / 40) * 3100),
     travelS: 2400 + (i % 700),

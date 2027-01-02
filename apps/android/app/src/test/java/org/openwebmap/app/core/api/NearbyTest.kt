@@ -14,10 +14,12 @@ import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Category
 import org.openwebmap.app.core.model.Cuisine
+import org.openwebmap.app.core.model.isOpenAt
 import org.openwebmap.app.core.offline.SearchHttp
 import org.openwebmap.app.core.offline.search.GeocoderAnswer
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
+import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NearbyTest {
@@ -84,6 +86,60 @@ class NearbyTest {
         assertEquals(listOf("1.0", "25.0"), http.requests.map { it.param("radius") })
         assertEquals(4, found.places.size)
         assertEquals(25.0, feed)
+    }
+
+    @Test
+    fun `a full list of closed pharmacies also checks the next fifty at the reported radius`() = runTest {
+        val sunday = Instant.parse("2026-12-13T11:00:00Z").toEpochMilli()
+        val pharmacies = (1..101).map { id ->
+            val hours = if (id == 51 || id == 101) "24/7" else "Mo-Sa 08:00-20:00"
+            """{"geometry":{"coordinates":[7,${51.0 + id / 10000.0}]},"properties":{"name":"Pharmacy $id","osm_id":$id,"osm_type":"N","osm_key":"amenity","osm_value":"pharmacy","extra":{"opening_hours":"$hours"}}}"""
+        }
+        http.on(reverse) { request ->
+            val limit = request.param("limit")!!.toInt()
+            val places = if ("amenity:pharmacy" in request.params("osm_tag")) pharmacies.take(limit) else emptyList()
+            ok(collection(*places.toTypedArray(), km = 5.0))
+        }
+        val (found, _) = geocoder.nearbyPlaces(listOf(Category.PHARMACY), center, 1.0, null, emptyList(), hasIndex = false) { it.isOpenAt(sunday) }
+        assertEquals(listOf("Pharmacy 51"), found.places.filter { it.isOpenAt(sunday) }.map { it.name })
+        assertEquals(listOf("1.0", "5.0", "5.0"), http.requests.map { it.param("radius") })
+        assertEquals(listOf("50", "100", "50"), http.requests.map { it.param("limit") })
+        assertTrue(http.requests.drop(1).all { it.param("radius_steps") == null })
+    }
+
+    @Test
+    fun `a failed extra lookup keeps the open match and stops`() = runTest {
+        http.on(reverse) { request ->
+            if (request.param("limit") == "50") ok(collection(*(1..50).map { place(it) }.toTypedArray()))
+            else HttpResponse(503, "")
+        }
+        val (found, _) = geocoder.nearbyPlaces(listOf(Category.PARKING), center, 1.0, null, emptyList(), hasIndex = false) { it.id == "N1" }
+        assertTrue(found.places.any { it.id == "N1" })
+        assertEquals(listOf("50", "100"), http.requests.map { it.param("limit") })
+    }
+
+    @Test
+    fun `offline the phone only expands a full list with too few open places`() = runTest {
+        val limits = mutableListOf<Int>()
+        val phone = SearchHttp(
+            http, engine = { _, query ->
+                val limit = query.toMap().getValue("limit").toInt()
+                limits += limit
+                GeocoderAnswer(200, collection(*(1..limit).map { place(it) }.toTypedArray()))
+            },
+            hasIndex = { true }, offlineFirst = { true }, phoneContext = Dispatchers.Unconfined,
+        )
+        val client = Geocoder(phone, phone::answersOnPhone, http) { "de" }
+        suspend fun parking(open: (String) -> Boolean) =
+            client.nearbyPlaces(listOf(Category.PARKING), center, 1.0, null, emptyList(), hasIndex = true) { open(it.id) }
+        parking { it in listOf("N1", "N2", "N3") }
+        assertEquals(listOf(50), limits)
+        val (found, feed) = parking { it == "N51" }
+        assertEquals(listOf(50, 50, 100), limits)
+        assertTrue(found.places.any { it.id == "N51" })
+        assertTrue(found.fromPhone)
+        assertNull(feed)
+        assertTrue(http.requests.isEmpty())
     }
 
     @Test

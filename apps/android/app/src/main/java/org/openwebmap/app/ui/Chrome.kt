@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -126,7 +127,7 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
             shadowElevation = MAP_ELEVATION,
             color = MaterialTheme.colorScheme.surface,
         ) {
-            HomeSearchRow(vm, near)
+            HomeSearchRow(vm, near, onMap = true)
         }
         ShortcutChips(vm, saved, Modifier.padding(top = 8.dp), near = near)
         OfflineOffer(offer.takeIf { near == null }, onShown = vm::offerShown, onDownload = vm::downloadOffer, onClose = vm::closeOffer)
@@ -136,11 +137,12 @@ fun HomeTopBar(vm: AppViewModel, saved: Places, offer: OfflineRegion?, near: Pla
 
 /** Shared by the floating bar and the wide home panel. A place card has its own Directions button. */
 @Composable
-internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
-    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null, onMap: Boolean = false) {
+    @Composable
+    fun RowScope.SearchAndActions() {
         Row(
             Modifier.weight(1f).testTag("searchBar").clickable(role = Role.Button, onClick = { vm.openSearch(near = near) })
-                .heightIn(min = 52.dp).padding(start = 16.dp),
+                .heightIn(min = 52.dp).padding(start = if (onMap) 16.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OwmIcon(R.drawable.ic_search, null)
@@ -150,16 +152,30 @@ internal fun HomeSearchRow(vm: AppViewModel, near: Place? = null) {
                     near.isPin -> stringResource(R.string.searchNearPin)
                     else -> stringResource(R.string.searchNear, near.name)
                 },
-                Modifier.padding(start = 12.dp),
+                Modifier.padding(start = if (onMap) 12.dp else 8.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
-        IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        Row {
+            IconButton(onClick = vm::openSaved) { OwmIcon(R.drawable.ic_star, stringResource(R.string.savedPlaces)) }
+            IconButton(onClick = vm::openSettings) { OwmIcon(R.drawable.ic_settings, stringResource(R.string.settings)) }
+        }
+    }
+
+    Row(Modifier.padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onMap) {
+            SearchAndActions()
+        } else {
+            // The side panel can be just 270 dp wide. Move Saved and Settings together below
+            // the prompt if it would be cut short, keeping Directions beside Search.
+            FlowRow(Modifier.weight(1f), Arrangement.End, itemVerticalAlignment = Alignment.CenterVertically) {
+                SearchAndActions()
+            }
+        }
         if (near == null) {
-            FilledIconButton(onClick = { vm.openDirections() }) {
+            FilledIconButton(onClick = { vm.openDirections() }, Modifier.align(Alignment.Top).padding(top = 2.dp)) {
                 OwmIcon(R.drawable.ic_directions, stringResource(R.string.directions))
             }
         }
@@ -253,9 +269,11 @@ fun ShortcutChips(
     val atHome = near == null
     val parked = atHome && vm.screenPrefs.collectAsStateWithLifecycle().value.parked != null
     val homePlaces = if (atHome) saved.saved else emptyList()
-    val chips = remember(vm, parked, homePlaces, atHome, withSearch) {
+    val onTrip = atHome && vm.following.collectAsStateWithLifecycle().value != null
+    val chips = remember(vm, onTrip, parked, homePlaces, atHome, withSearch) {
         buildList {
             if (withSearch) add(Shortcut(R.drawable.ic_search, R.string.search) { vm.openSearch(near = currentNear) })
+            if (onTrip) add(Shortcut(R.drawable.ic_train, R.string.followResume, "followResume") { vm.openFollowing() })
             if (parked) add(Shortcut(R.drawable.ic_parking, R.string.parkedCar, "parkedCar") { vm.showParkedCar() })
             if (atHome) for (label in PlaceLabel.entries) {
                 val place = homePlaces.firstOrNull { it.label == label }?.place ?: continue
@@ -372,7 +390,7 @@ fun MapButtons(
     val compact = availableHeight != null && availableHeight < columnHeight
     val imageryLine: @Composable () -> Unit = {
         val line = imageryText(imagery).takeIf { imageryCreditShown || imagery?.credits.isNullOrEmpty() }
-        if (line != null && prefs.baseLayer == BaseLayer.SATELLITE) {
+        if (line != null) {
             Surface(
                 Modifier.widthIn(max = 260.dp).testTag("imageryCredit"),
                 shape = LabelShape,
@@ -443,7 +461,7 @@ fun MapButtons(
     val controls: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) Box(Modifier.weight(1f, fill = false)) { imageryLine() }
-            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
+            MapCreditsButton(satellite = prefs.baseLayer == BaseLayer.SATELLITE || imagery != null, radar = prefs.radar, air = layers.air, warnings = layers.warnings, forecast = layers.forecast != null, imagery = imagery)
         }
         if (kotlin.math.abs(bearing) > 1 && kotlin.math.abs(bearing - 360) > 1) {
             MapButton(R.drawable.ic_north, stringResource(R.string.resetNorth), onNorth, rotation = -bearing.toFloat())
@@ -745,7 +763,8 @@ private fun MapCreditsDialog(satellite: Boolean, radar: Boolean, air: Boolean, w
                 MapCredits(satellite)
                 if (radar) Text(licensed("${stringResource(R.string.attrRadar)} Deutscher Wetterdienst (CC BY 4.0), MeteoSwiss (CC BY 4.0), GeoSphere Austria (CC BY 4.0), EUMETNET OPERA (CC BY 4.0)") +
                     licensed(" · OPERA + Radar-DPC (${stringResource(R.string.attrRadarAdapted)}, CC BY-SA 4.0)", "https://dpc-radar.readthedocs.io/it/latest/"))
-                if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0), ${stringResource(R.string.airAttributionEea)} (CC BY 4.0), Miljødirektoratet (NLOD 2.0), ARSO, FMI / mittausverkot, Datenquelle: Land Oberösterreich - data.ooe.gv.at, Amt für Umwelt und Energie Basel-Stadt, ČHMÚ, Ayuntamiento de Madrid, Arpae Emilia-Romagna (CC BY 4.0), LCSQA / Geod’air (Licence Ouverte 2.0), Naturvårdsverket / SMHI (CC0 1.0), SEPA / Košava (SODL), Federalni hidrometeorološki zavod (FHMZ) (zrak.fhmzbih.gov.ba), Department of Labour Inspection (Cyprus) (CC BY-SA 4.0). ${stringResource(R.string.airProcessed)} ${stringResource(R.string.airDatabase)}"))
+                if (air) Text(licensed("AirGradient · ${stringResource(R.string.airSensor)} · ${stringResource(R.string.airSensorFiltered)} (CC BY-SA 4.0)", "https://www.airgradient.com/air-quality-api/"))
+                if (air) Text(licensed("${stringResource(R.string.attrAir)} Umweltbundesamt (dl-de/by-2-0), IRCEL-CELINE (CC BY 4.0), ${stringResource(R.string.airAttributionEea)} (CC BY 4.0), Miljødirektoratet (NLOD 2.0), ARSO, FMI / mittausverkot, Datenquelle: Land Oberösterreich - data.ooe.gv.at, Amt für Umwelt und Energie Basel-Stadt, ČHMÚ, Ayuntamiento de Madrid, Arpae Emilia-Romagna (CC BY 4.0), LCSQA / Geod’air (Licence Ouverte 2.0), Naturvårdsverket / SMHI (CC0 1.0), SEPA / Košava (SODL), Federalni hidrometeorološki zavod (FHMZ) (zrak.fhmzbih.gov.ba), © Crown ${java.time.Year.now(java.time.ZoneOffset.UTC)} copyright Defra via uk-air.defra.gov.uk, licenced under the Open Government Licence v3.0 (OGL), Department of Labour Inspection (Cyprus) (CC BY-SA 4.0). ${stringResource(R.string.airProcessed)} ${stringResource(R.string.airDatabase)}"))
                 if (warnings) Text(licensed("${stringResource(R.string.wxWarnings)}: Deutscher Wetterdienst (CC BY 4.0), KNMI (CC BY 4.0), GeoSphere Austria (CC BY 4.0), MeteoLux (CC0), Fuente: AEMET, FMI (CC BY 4.0), ANM (CC BY 4.0), DHMZ (Otvorena dozvola), EUMETNET – MeteoAlarm (www.meteoalarm.org)"))
                 if (forecast) Text(licensed("${stringResource(R.string.layerTemperature)}, ${stringResource(R.string.layerWind)}: ${stringResource(R.string.wxModelSource)} Deutscher Wetterdienst (CC BY 4.0)"))
             }

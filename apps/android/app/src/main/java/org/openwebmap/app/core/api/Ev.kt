@@ -8,10 +8,15 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.firstSegment
+import org.openwebmap.app.core.model.Charger
 import org.openwebmap.app.core.model.EvPlug
 import org.openwebmap.app.core.model.Place
+import org.openwebmap.app.core.model.Route
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.Visit
+import org.openwebmap.app.core.nav.stopsAlong
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -31,6 +36,7 @@ data class ChargingStop(val location: ChargeLocation, val alongM: Double, val po
         category = "amenity=charging_station",
         address = location.address,
         plannedChargingMinutes = minutes,
+        charger = Charger(location.source, powerKw),
     )
 }
 
@@ -38,7 +44,7 @@ data class ChargingStop(val location: ChargeLocation, val alongM: Double, val po
 private const val MIN_POWER_KW = 50.0
 
 /** For a car that can't charge at those. */
-private const val MIN_AC_KW = 11.0
+internal const val MIN_AC_KW = 11.0
 
 private const val MAX_DETOUR_M = 1500.0
 
@@ -124,17 +130,81 @@ private const val SLACK = 1.15
 
 /**
  * Shares of a full battery on arrival (after a drive that used much and one that used little) and
- * to charge to; `minutes` in steps of five, null when the charger's power isn't known.
+ * on departure. Minutes spent charging, null without a known rate. Extra minutes are what the
+ * driver would need beyond the stay to keep the reserve even on the higher use.
  */
-data class Charge(val arrive: Span<Double>, val leave: Double, val minutes: Span<Int>?)
+data class Charge(
+    val arrive: Span<Double>, val leave: Double, val minutes: Span<Int>?, val extraMin: Int = 0,
+    /** A short stay leaves different amounts in the battery on the two drives. */
+    val leaveHigh: Double = leave,
+) {
+    /** One time for the clock during guidance: the middle. */
+    val plannedMinutes get() = minutes?.let { (it.low + it.high) / 2 } ?: 0
+}
 
-/** A charging station that is a stop of the trip already; `minutes`: what the planner gave it, if it did. */
-data class ChargingPlace(val alongM: Double, val minutes: Int?)
+/** A station already on the trip. Keep its index: the same station can be visited twice. */
+data class ChargingPlace(val alongM: Double, val viaIndex: Int, val charger: Charger? = null, val stayMin: Int? = null)
+
+/** In the order chargePlan visits them. Prefer the actual leg ends, as on the web. */
+fun chargingPlaces(route: Route, via: List<Place>): List<ChargingPlace> {
+    val stations = via.withIndex().filter { it.value.category == "amenity=charging_station" }
+    if (stations.isEmpty()) return emptyList()
+    val ends = stopsAlong(route, via.size)
+    return stations.map { (i, p) ->
+        ChargingPlace(ends?.get(i) ?: alongOf(route.shape, p.lngLat), i, p.charger, stayMin = p.visit?.stayMin)
+    }.sortedBy { it.alongM }
+}
+
+/** Only accepted stops count towards the arrival time. A stay set by the driver still wins in visitsOf. */
+fun List<Place>.withChargingMinutes(charged: List<ChargingPlace>, use: Use, battery: Battery): List<Place> {
+    if (charged.isEmpty()) return this
+    val charges = if (use.coveredBy(battery)) null else chargePlan(emptyList(), use, battery, charged).others
+    val via = toMutableList()
+    charged.forEachIndexed { i, station ->
+        val index = station.viaIndex
+        via[index] = via[index].copy(plannedChargingMinutes = charges?.get(i)?.plannedMinutes ?: 0)
+    }
+    return via
+}
 
 /** `stops`: the planned ones; `others`: at the stations that were stops already. */
 data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arrive: Span<Double>) {
-    /** One time each, for the clock during guidance: the middle. */
-    val minutes: List<Int> get() = stops.map { s -> s.minutes?.let { (it.low + it.high) / 2 } ?: 0 }
+    val minutes: List<Int> get() = stops.map { it.plannedMinutes }
+
+    /** A charge may fit in the wait here or shorten one further on (web: ev.ts stoppedMinutes). */
+    fun stoppedMinutes(
+        via: List<Place>, existing: List<ChargingPlace>, suggestions: List<ChargingStop>,
+        route: Route, time: PlannedTime?,
+    ): Span<Int>? {
+        if (via.none { it.visit?.isFixed == true }) {
+            // Stays set by the driver already include charging.
+            val stays = via.sumOf { it.visit?.stayMin ?: 0 }
+            val added = stops + others.filterIndexed { i, _ -> existing[i].stayMin == null }
+            return Span(stays + added.sumOf { it.minutes?.low ?: 0 }, stays + added.sumOf { it.minutes?.high ?: 0 })
+        }
+        if (time == null || route.legTimesS.size != via.size + 1) return null
+        val legs = knownLegs(route.legTimesS)?.toMutableList() ?: return null
+        val at = existing.indices.associate { existing[it].viaIndex to others[it].minutes }
+        val all = via.mapIndexed { i, place -> place.visit to at[i] }.toMutableList()
+        // A suggestion has no leg yet. Keep the whole drive on the leg to the next waypoint.
+        if (suggestions.isNotEmpty()) {
+            val ends = stopsAlong(route, via.size) ?: via.map { alongOf(route.shape, it.lngLat) }
+            suggestions.forEachIndexed { i, stop ->
+                val index = i + ends.count { it <= stop.alongM }
+                all.add(index, null to stops[i].minutes)
+                legs.add(index, 0.0)
+            }
+        }
+        fun total(minutes: (Span<Int>) -> Int): Int {
+            val visits = all.map { (visit, charge) ->
+                if (visit?.stayMin != null || charge == null) visit
+                else (visit ?: Visit()).copy(stayMin = minutes(charge))
+            }
+            val times = tripTimes(legs, listOf(null) + visits + null, time, time.atMs)
+            return (waits(times).sum() / 60.0).roundToInt()
+        }
+        return Span(total { it.low }, total { it.high })
+    }
 
     /** Whether less can be left somewhere than should be, in the steps of five the plan shows. */
     fun below(reservePct: Int) = ((stops + others).map { it.arrive } + arrive).any { (it.low * 20).roundToInt() * 5 < reservePct }
@@ -144,7 +214,7 @@ data class ChargePlan(val stops: List<Charge>, val others: List<Charge>, val arr
  * The battery at each stop and at the destination, charging what the next leg needs and the
  * reserve: the last stop before the destination is often a short top-up. At the power that both
  * the charger and the car manage (much less near the top) and 85 % efficiency.
- * Every stop charges enough for a drive that uses much, so that the reserve is kept then too.
+ * Aim for the higher use, but never count on more charge than fits in a stay the driver set.
  */
 fun chargePlan(stops: List<ChargingStop>, use: Use, battery: Battery, others: List<ChargingPlace> = emptyList()): ChargePlan {
     val full = battery.fullM
@@ -160,27 +230,50 @@ fun chargePlan(stops: List<ChargingStop>, use: Use, battery: Battery, others: Li
         at = m
         return Span(least / full, most / full)
     }
-    fun charge(alongM: Double, nextM: Double, planned: ChargingStop?, known: Int?): Charge {
+    data class TopUp(val left: Double, val minutes: Int, val extraMin: Int = 0)
+    fun charge(alongM: Double, nextM: Double, powerKw: Double?, stayMin: Int?): Charge {
         val arrive = driveTo(alongM)
         val low = least
         val high = most
         val to = max(low, min(full, used(use.high, alongM, nextM) + battery.reserveM))
-        least = to
-        most = max(high, to)
-        fun minutes(from: Double, power: Double): Int {
-            if (from >= to) return 0
-            fun hours(m: Double, kw: Double) = m / full * battery.kwh / (minOf(power, battery.chargeKw, kw) * 0.85)
-            val slowM = max(0.0, to - max(from, full * FAST_SHARE))
-            return max(5, ((hours(to - from - slowM, battery.chargeKw) + hours(slowM, SLOW_KW)) * 60 / 5).roundToInt() * 5)
+        if (to == low) return Charge(arrive, low / full, Span(0, 0))
+        if (powerKw == null) {
+            // With a time limit and no charging rate, no gain is certain.
+            if (stayMin != null) return Charge(arrive, low / full, null)
+            least = to
+            most = max(high, to)
+            return Charge(arrive, to / full, null)
         }
+        // Metres of range gained per minute, before and after the battery reaches 80%.
+        fun rate(kw: Double) = minOf(powerKw, battery.chargeKw, kw) * 0.85 * full / (60 * battery.kwh)
+        val fast = rate(battery.chargeKw)
+        val slow = rate(SLOW_KW)
+        fun chargeFrom(from: Double): TopUp {
+            if (from >= to) return TopUp(from, 0)
+            val fastM = max(0.0, min(to, full * FAST_SHARE) - from)
+            val slowM = max(0.0, to - from - fastM)
+            val time = fastM / fast + slowM / slow
+            if (stayMin == null) return TopUp(to, max(5, (time / 5).roundToInt() * 5))
+            // A six-minute charge looks like five. Compare before rounding for display.
+            val neededMin = ceil(time).toInt()
+            if (neededMin <= stayMin) return TopUp(to, neededMin)
+            val gained = min(fastM, stayMin * fast) + max(0.0, stayMin - fastM / fast) * slow
+            return TopUp(from + gained, stayMin, neededMin - stayMin)
+        }
+        val lowCharge = chargeFrom(low)
+        val highCharge = chargeFrom(high)
+        least = lowCharge.left
+        most = highCharge.left
         return Charge(
-            arrive, to / full,
-            if (to == low) Span(0, 0) else planned?.let { Span(minutes(high, it.powerKw), minutes(low, it.powerKw)) } ?: known?.let { Span(it, it) },
+            arrive, least / full, Span(highCharge.minutes, lowCharge.minutes), lowCharge.extraMin,
+            leaveHigh = if (lowCharge.extraMin > 0) most / full else least / full,
         )
     }
     val all = (stops.map { it.alongM to it } + others.map { it.alongM to it }).sortedBy { it.first }
     val charges = all.mapIndexed { i, (at, stop) ->
-        stop to charge(at, all.getOrNull(i + 1)?.first ?: totalM, stop as? ChargingStop, (stop as? ChargingPlace)?.minutes)
+        val existing = stop as? ChargingPlace
+        val powerKw = (stop as? ChargingStop)?.powerKw ?: existing?.charger?.powerKw
+        stop to charge(at, all.getOrNull(i + 1)?.first ?: totalM, powerKw, existing?.stayMin)
     }
     val (planned, there) = charges.partition { it.first is ChargingStop }
     return ChargePlan(planned.map { it.second }, there.map { it.second }, driveTo(totalM))

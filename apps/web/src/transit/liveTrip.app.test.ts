@@ -1,6 +1,10 @@
 // @vitest-environment page
-import { expect, test } from "vitest";
-import { button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+
+import { expect, test, vi } from "vitest";
+import replay from "../../../android/app/src/test/resources/fixtures/transit/updates.json" with {
+  type: "json",
+};
+import { act, button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
 import { driveRoutes } from "../test/drive.ts";
 import plans from "./fixtures/plan-koeln-duesseldorf.json" with { type: "json" };
 import type { MotisPlanResponse } from "./motis.ts";
@@ -17,6 +21,7 @@ async function openLive() {
   const [first, second] = plan.itineraries;
   const ice = first?.legs[3];
   if (!ice || !second) throw new Error("not in the Köln fixture");
+  first.recommended = true;
   const way = { ...second, startTime: "2026-11-20T18:11:00Z", legs: second.legs.slice(1) };
   ice.ifMissed = { risky: false, itinerary: way };
   /** What the feeds say, by trip id. */
@@ -42,7 +47,7 @@ async function openLive() {
     return { legs: [{ ...leg, from, to, realTime: true, cancelled: cancelled === true }] };
   };
   const app = await openApp(URL_, {
-    now: "2026-11-20T17:40:00Z",
+    now: replay.from,
     timeZone: "Europe/Berlin",
     routes: { ...driveRoutes, [PLAN]: plan, [TRIP]: answer },
   });
@@ -53,8 +58,51 @@ async function openLive() {
   const setDown = (is: boolean) => {
     down = is;
   };
-  return { ...app, now, status, minute, id, setDown, rides: () => app.asked(TRIP).length };
+  return { ...app, plan, now, status, minute, id, setDown, rides: () => app.asked(TRIP).length };
 }
+
+test("returning to Leave now keeps the open train but retires the old recommendation", async () => {
+  const { $, plan, status, asked } = await openLive();
+  const badge = () => $(".recommended")?.closest("button")?.textContent;
+  expect(badge()).toContain("RB 48");
+  const searches = asked(PLAN).length;
+  // The walk starts at 17:50 UTC, the train at 17:52. The passenger might be on it.
+  const hidden = vi.spyOn(document, "hidden", "get");
+  const show = (visible: boolean) =>
+    act(async () => {
+      hidden.mockReturnValue(!visible);
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  await show(false);
+  vi.setSystemTime(new Date("2026-11-20T17:55:10Z"));
+  await show(true);
+  await waitFor(() => expect(status()).toContain("Live times, as of 6:55"));
+  expect($(".legs")?.textContent).toContain("RB 48");
+  expect(badge()).toBeUndefined();
+  expect(screen.getByText("The suggested start time has passed.")).toBeTruthy();
+  expect(asked(PLAN)).toHaveLength(searches);
+
+  plan.itineraries.shift();
+  Object.assign(plan.itineraries[0] ?? {}, { recommended: true });
+  await click(button("Find other connections"));
+  await waitFor(() => expect(badge()).toContain("ICE 104"));
+  expect(asked(PLAN).at(-1)?.searchParams.has("time")).toBe(false);
+});
+
+test("the suggested start includes the walk and follows a delay through the displayed minute", async () => {
+  const { $, now, id, status, minute, setDown } = await openLive();
+  // RB 48 and its connecting ICE run six minutes late. Start walking at 17:56, board at 17:58.
+  now[id(0, 1)] = { late: 6 };
+  now[id(0, 3)] = { late: 6 };
+  vi.setSystemTime(new Date("2026-11-20T17:55:10Z"));
+  await minute();
+  await waitFor(() => expect(status()).toContain("Live times, as of 6:56"));
+  expect($(".recommended")?.closest("button")?.textContent).toContain("RB 48");
+  setDown(true);
+  await minute();
+  expect($(".recommended")).toBeNull();
+  expect($(".legs")?.textContent).toContain("RB 48");
+});
 
 test("an open connection follows its trains, says what changed and how old that is", async () => {
   const { $, $$, now, status, minute, id, rides } = await openLive();
@@ -131,4 +179,39 @@ test("nothing is asked while the page is hidden, and at once when it is back", a
   } finally {
     Reflect.deleteProperty(document, "hidden");
   }
+});
+
+test("the open trip recovers after a missed change and a cancellation", async () => {
+  const { $, now, status, id, asked } = await openLive();
+  expect([id(0, 1), id(0, 3), id(1, 1)]).toEqual([
+    replay.feeder,
+    replay.connection,
+    replay.fallback,
+  ]);
+  expect(status()).toContain("only the timetable");
+  const searches = asked(PLAN).length;
+  let previous = Date.parse(replay.from);
+  for (const [i, update] of replay.updates.entries()) {
+    now[replay.feeder] = update;
+    await tick(Date.parse(update.at) - previous);
+    previous = Date.parse(update.at);
+    await waitFor(() => expect(status()).toContain(`Live times, as of 6:4${i + 1}`));
+    if (i === 0) {
+      expect(status()).toContain("no longer works");
+      expect(status()).toContain("7:11 PM instead");
+      expect(
+        asked(TRIP)
+          .map((u) => u.searchParams.get("tripId"))
+          .sort(),
+      ).toEqual([replay.feeder, replay.connection, replay.fallback].sort());
+    } else if (i === 1) {
+      expect(status()).toContain("RB 48 from Köln Hbf is cancelled.");
+      expect(status()).not.toContain("no longer works");
+    }
+  }
+  expect(status()).not.toMatch(/cancelled|no longer works|instead/);
+  expect($(".legs")?.textContent).toContain("6:54 PM");
+  expect($(".legs")?.textContent).not.toContain("Not enough time to change");
+  expect($(".itinerary-option")?.textContent).not.toMatch(/cancelled|no longer works/);
+  expect(asked(PLAN)).toHaveLength(searches);
 });

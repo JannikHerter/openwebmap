@@ -92,6 +92,11 @@ describe("sharing-feeds.jsonl", () => {
     expect(json({ REGION_COUNTRIES: "li" })).toEqual([]);
   });
 
+  it("leaves Bolt out of trips until use of the operator name is cleared across the bundles", () => {
+    const feeds = [...json(), ...withHeader()];
+    expect(feeds.filter((f) => f.url.includes("/bolt"))).toEqual([]);
+  });
+
   it("has the systems that need a header only where an older service doesn't look", () => {
     const hosts: Record<string, string> = {
       "Client-Identifier": "gbfs.urbansharing.com",

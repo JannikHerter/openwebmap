@@ -1,8 +1,8 @@
 import { type FlowSegment, flowLevel, type Position } from "@openwebmap/shared";
 import { describeError } from "@openwebmap/shared/errors";
 import { distanceM } from "@openwebmap/shared/geo";
+import { lambertConic } from "@openwebmap/shared/projections";
 import type { Matcher } from "../matcher.ts";
-import { lambertConic } from "../projections.ts";
 import type { Stretch } from "../stretch.ts";
 import {
   descendants,

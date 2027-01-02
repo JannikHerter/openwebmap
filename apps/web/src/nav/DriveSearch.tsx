@@ -10,6 +10,7 @@ import type { Place } from "../search/photon.ts";
 import { useAppState } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
 import { STOP_REACHED_M, tripFrom } from "./progress.ts";
+import { routeWarning } from "./traffic.ts";
 
 interface Preview {
   place: Place;
@@ -34,7 +35,7 @@ export function DriveSearch({
   getReached: () => number;
   onAdd: (waypoints: Array<Place | null>, route: Route) => void;
 }) {
-  const { waypoints, options } = useAppState();
+  const { waypoints, options, charging } = useAppState();
   const { formatDistance } = useDistances();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -82,7 +83,7 @@ export function DriveSearch({
       for (const plan of plans) {
         const points = plan.waypoints.flatMap((w) => (w ? [w.lngLat] : []));
         // (with the stays, as the route it is compared with)
-        const waitsS = staysS(plan.waypoints.map((w) => w?.visit));
+        const waitsS = staysS(plan.waypoints.map((w) => w && (charging?.get(w) ?? w.visit)));
         const when = { arriveBy: false, waitsS };
         void fetchLiveRoute(points, "auto", options, signal, when, { underway: true })
           .catch(() => null)
@@ -171,6 +172,7 @@ export function DriveSearch({
           {status ? <p>{t(status)}</p> : null}
           {results.map((plan) => {
             const { place, route } = plan;
+            const warning = routeWarning(route);
             const minutes = route ? Math.round((route.timeS - plan.remainingS) / 60) : 0;
             return (
               <article key={place.id}>
@@ -181,11 +183,7 @@ export function DriveSearch({
                   </div>
                 ) : null}
                 <div>{t("alongAt", { dist: formatDistance(plan.distance) })}</div>
-                {route?.timeRestricted || route?.passesClosure ? (
-                  <p className="dialog-note warning">
-                    {t(route.timeRestricted ? "routeTimeRestricted" : "routePassesClosure")}
-                  </p>
-                ) : null}
+                {warning ? <p className="dialog-note warning">{t(warning)}</p> : null}
                 {route ? (
                   <footer>
                     <bdi>{t("minutesShort", { n: minutes >= 0 ? `+${minutes}` : minutes })}</bdi>

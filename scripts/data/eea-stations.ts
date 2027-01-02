@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { EEA_COUNTRIES, type EeaSite } from "../../apps/places/src/air/eea-stations.ts";
 import { csvRows } from "../../apps/places/src/charging/parse.ts";
-import { REGION_BOX } from "../../packages/shared/src/region.ts";
+import { BUILT_IN_REGION, inRegion } from "../../packages/shared/src/served-region.ts";
 
 export function eeaSites(csv: string, countries = EEA_COUNTRIES): EeaSite[] {
   const [header, ...rows] = csvRows(csv, ",");
@@ -26,7 +26,6 @@ export function eeaSites(csv: string, countries = EEA_COUNTRIES): EeaSite[] {
     end = column("OperationalActivityEnd");
   const mobile = column("Mobile"),
     year = column("Year");
-  const [west, south, east, north] = REGION_BOX;
   const sites = new Map<string, EeaSite>();
   const ambiguous = new Set<string>();
   const owner = new Map<string, string>();
@@ -44,7 +43,7 @@ export function eeaSites(csv: string, countries = EEA_COUNTRIES): EeaSite[] {
     if (!["PM10", "PM2.5", "O3", "NO2"].includes(code)) continue;
     const lon = Number(longitude(row)),
       lat = Number(latitude(row));
-    if (!longitude(row) || !(lon >= west && lon <= east && lat >= south && lat <= north)) continue;
+    if (!longitude(row) || !inRegion(BUILT_IN_REGION, lon, lat)) continue;
     // The pinned EEAaq extract prepends a spatial join (sometimes "NA"). EEA's own
     // country prefix comes from the EoI code, not the municipality containing the sensor.
     const local = point(row).replace(/^(?:[A-Z]{2})\//, "");

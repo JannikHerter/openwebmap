@@ -8,6 +8,7 @@ import {
 } from "@maplibre/maplibre-gl-style-spec";
 import { PbfReader } from "pbf";
 import { expect, test } from "vitest";
+import { FIRST_MAX_ZOOM } from "../map/defaultView.ts";
 import { evaluate, type Feature, parseColor, propsRead } from "./expression.ts";
 import { firstStyle } from "./style.ts";
 import { readTile } from "./tile.ts";
@@ -15,7 +16,7 @@ import { readTile } from "./tile.ts";
 const bytes = new Uint8Array(readFileSync(new URL("overview.mvt", import.meta.url)));
 const tile = readTile(bytes);
 const styles = [firstStyle(false), firstStyle(true)];
-const ZOOMS = [5, 5.6, 6, 6.37, 7.5, 8.6];
+const ZOOMS = [5, 5.6, 6, 6.37, 7.5, FIRST_MAX_ZOOM];
 
 /** What MapLibre makes of a value of the style. */
 function theirs(name: string, value: unknown, zoom: number, feature: Feature): unknown {
@@ -79,6 +80,7 @@ test("reads the start map's tile as Mapbox's own reader does", () => {
 test("works out the style's values and filters as MapLibre does", () => {
   let compared = 0;
   for (const layer of styles.flat()) {
+    expect(layer.minzoom ?? 0).toBeLessThanOrEqual(FIRST_MAX_ZOOM);
     const features = tile.get(layer.from ?? "")?.features ?? [];
     // one of each kind of feature is enough
     const names = [...propsRead([layer.filter, Object.values(layer.look)])];

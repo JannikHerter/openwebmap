@@ -10,7 +10,12 @@
  * all CC0 (an `owm/` set of our own drawings would go next to them; none was needed so far).
  * Files: apps/web/map-icons/<set>/.
  */
-import type { ExpressionSpecification, FilterSpecification, LayerSpecification } from "maplibre-gl";
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  LayerSpecification,
+  MapGeoJSONFeature,
+} from "maplibre-gl";
 import type { Palette, PoiCategory } from "./palette.ts";
 import { POI_COLORS } from "./palette.ts";
 
@@ -30,11 +35,10 @@ export interface PoiKind {
   unnamed?: boolean;
   /**
    * Which POI layer has the kind: the basemap's (`pois`, the default), the extra one
-   * (EXTRA_POI_LAYER: a value of `healthcare=*` or `office=*`, scripts/data/extra-pois.ts) or
+   * (EXTRA_POI_LAYER: offices, healthcare and playgrounds, scripts/data/extra-pois.ts) or
    * both: the extra layer also has the Overture places OSM lacks, as the tag of their category
-   * (scripts/data/overture-categories.ts), and the unnamed toilets and playgrounds mapped as
-   * areas. A layer's expressions list only its kinds, which
-   * keeps the style small.
+   * (scripts/data/overture-categories.ts), and unnamed toilet areas. Each layer's
+   * expressions list only its kinds to keep the style small.
    */
   layer?: "extra" | "both";
 }
@@ -47,8 +51,8 @@ const k = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = fal
 });
 
 /** A kind of the extra POI layer only (PoiKind.layer). */
-const x = (category: PoiCategory, tier: Tier, icon: string | null): PoiKind => ({
-  ...k(category, tier, icon),
+const x = (category: PoiCategory, tier: Tier, icon: string | null, unnamed = false): PoiKind => ({
+  ...k(category, tier, icon, unnamed),
   layer: "extra",
 });
 /** A kind both POI layers have (PoiKind.layer). */
@@ -406,7 +410,8 @@ export const POI_KINDS: Record<string, PoiKind> = {
   // Nature & sport
   park: k("nature", 2, "maki:park"),
   garden: k("nature", 3, "maki:garden"),
-  playground: b("nature", 3, "maki:playground", true),
+  // Only the overlay can check access. Even named points in the basemap lack those tags.
+  playground: x("nature", 3, "maki:playground", true),
   dog_park: k("nature", 4, "maki:dog-park"),
   cemetery: k("nature", 3, "maki:cemetery"),
   picnic_site: k("nature", 4, "maki:picnic-site"),
@@ -622,6 +627,10 @@ export function poiSortKey(kinds: Kinds = BASEMAP_POI_KINDS): ExpressionSpecific
  * only invisible: dropping it would move the labels around it on every camera stop.
  */
 export const OCCLUDED_STATE = "occluded";
+/** Clicks and the keyboard must skip labels hidden behind a building. */
+export const occluded = (f: Pick<MapGeoJSONFeature, "state">): boolean =>
+  f.state?.[OCCLUDED_STATE] === true;
+
 const unlessOccluded: ExpressionSpecification = [
   "case",
   ["boolean", ["feature-state", OCCLUDED_STATE], false],
@@ -632,7 +641,7 @@ const unlessOccluded: ExpressionSpecification = [
 /** The basemap's POI layer: the app looks POIs up by its id (map clicks, category search). */
 export const POI_LAYER = "pois";
 /**
- * The offices, healthcare places and unnamed toilets and playgrounds the basemap leaves out
+ * Public playgrounds and the offices, healthcare places and unnamed toilets the basemap leaves out
  * (scripts/data/extra-pois.ts) and the Overture places OSM doesn't have (scripts/data/build-overture.sh, ADR 0020), from our own
  * tiles (overlays.pmtiles, layer `pois`): drawn like the `pois` layer, right below it, so the
  * basemap's POIs are placed first where two collide.
@@ -642,7 +651,7 @@ export const EXTRA_POI_LAYER = "pois_extra";
 export const POI_LAYERS = [POI_LAYER, EXTRA_POI_LAYER];
 
 /**
- * A POI layer: the basemap's (`pois`), or with `extraSource` the extra one (EXTRA_POI_LAYER,
+ * A POI layer: the basemap's (`pois`), or the extra one (EXTRA_POI_LAYER,
  * only its kinds: EXTRA_POI_KINDS).
  */
 export function poiLayer(
@@ -650,8 +659,10 @@ export function poiLayer(
   palette: Palette,
   dark: boolean,
   name: ExpressionSpecification,
-  extra = false,
+  mode: "flat" | "tilted" | "extra",
 ): LayerSpecification {
+  const extra = mode === "extra";
+  const label: ExpressionSpecification = ["coalesce", name, ""];
   const kinds = extra ? EXTRA_POI_KINDS : BASEMAP_POI_KINDS;
   return {
     id: extra ? EXTRA_POI_LAYER : POI_LAYER,
@@ -665,12 +676,28 @@ export function poiLayer(
       "symbol-sort-key": poiSortKey(kinds),
       "icon-image": poiIcon(kinds),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.85, 17, 1],
-      "icon-padding": 1,
-      "text-field": ["coalesce", name, ""],
+      // Leave space between the signs over the skyline. Only the basemap is laid out
+      // again for buildings. Changing "extra" would reprocess the overlay tiles too.
+      "icon-padding": mode === "tilted" ? 18 : 1,
+      // Keep local shops and cafés tappable, but only lay out their names up close.
+      "text-field":
+        mode === "tilted"
+          ? [
+              "step",
+              ["zoom"],
+              ["case", ["in", KIND, ["literal", kindsUpTo(2)]], label, ""],
+              17,
+              label,
+            ]
+          : label,
       "text-font": ["Noto Sans Medium"],
       "text-size": ["interpolate", ["linear"], ["zoom"], 15, 10.5, 19, 13],
       "text-max-width": 8,
-      "text-variable-anchor": ["left", "right", "top", "bottom"],
+      // One position above the icon saves shaping and placing three versions of each
+      // name while panning the much deeper view. A crowded spot keeps just the icon.
+      ...(mode === "tilted"
+        ? { "text-anchor": "bottom" as const, "text-padding": 7 }
+        : { "text-variable-anchor": ["left", "right", "top", "bottom"] as const }),
       // labels without an icon sit on the point itself
       "text-radial-offset": matchKind(kinds, (_, poi) => (poi.icon ? undefined : 0), 1.05),
       "text-justify": "auto",

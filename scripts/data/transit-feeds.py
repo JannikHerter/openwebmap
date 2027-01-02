@@ -74,7 +74,9 @@ The list is transit-feeds.jsonl, one feed per line:
                   that one, for all their passengers, are left out here, while it's good enough to
                   replace them (see replaces)
     not_in_m      with not_in, when that feed is another publisher's, whose stops have other ids: a
-                  station is the same one at most this many metres away. Only its trains are compared
+                  station is the same one at most this many metres away. Only trains are compared by default
+    not_in_bus_lines  with not_in_m, compare these local bus lines ("LINE@operator") with the other
+                  file's buses and coaches instead
     same_trips    "any-number": it has regional trains twice on a day, under two numbers. Those that are the
                   same in all else run once (transit-prepare-feed.py, 9.). Not with realtime data, see rt_trips
     rt            its realtime feeds, fetched by apps/transit/src/realtime.ts
@@ -157,6 +159,7 @@ LICENCES = {
     "OGL-UK-3.0": ("OGL 3.0", "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"),
     "OGL-ROU-1.0": ("OGL-ROU-1.0", "https://data.gov.ro/base/images/logoinst/OGL-ROU-1.0.pdf"),
     "NLOD-2.0": ("NLOD 2.0", "https://data.norge.no/nlod/en/2.0"),
+    "IODL-2.0": ("IODL 2.0", "https://www.dati.gov.it/content/italian-open-data-license-v20"),
     "HR-OD-1.0": ("Otvorena dozvola", "https://data.gov.hr/otvorena-dozvola"),
     "RS-SODL": ("SODL", "https://data.gov.rs/sr/terms/"),
     "Straeto-open-data": ("Strætó open data", "https://www.straeto.is/en/open-data"),
@@ -165,6 +168,8 @@ LICENCES = {
     "MZK-Pabianice-open-data": ("MZK-Pabianice open data", "https://komunikacjapabianice.pl/dokumenty/otwarte-dane-rozkladowe-gtfs/"),
     "ZIM-Slupsk-open-data": ("ZIM Słupsk open data", "https://zimslupsk.pl/otwarte-dane.html"),
     "MZK-Zielona-Gora-open-data": ("MZK Zielona Góra open data", "https://www.mzk.zgora.pl/dla-deweloperow"),
+    "AMB-open-data": ("AMB open data", "https://www.amb.cat/s/web/area-metropolitana/dades-obertes/condicions-d-us.html"),
+    "Catalunya-open-data": ("Llicència oberta d'ús d'informació - Catalunya", "https://web.gencat.cat/ca/generalitat/dades-indicadors/dades-obertes/llicencies"),
     "POLREGIO-open-data": ("POLREGIO open data", "https://polregio.pl/pl/bip/rozklad-jazdy/"),
     # the city's transport authority allows every use, changes and showing it to others included
     "ZTM-Warszawa-open-data": ("ZTM open data", "https://www.ztm.waw.pl/pliki-do-pobrania/dane-rozkladowe/"),
@@ -214,6 +219,11 @@ TABLES = {"stops.txt", "routes.txt", "trips.txt", "stop_times.txt"}
 HORIZON = 120
 # the days on which a new file is compared with the one before
 COMPARE_DAYS = 14
+# a new file with less than a tenth of the older one's trips on this many of them has lost those days: on
+# 1 January 2027 two files of a city had no working days any more, and as many trips as before on Sundays
+LOST_DAYS = 3
+# and it waits for a better one at most this long: perhaps the publisher means it (school holidays)
+LOST_WAIT_DAYS = 7
 # a file that broke the import is tried again after this long (MOTIS may have been updated)
 RETRY_BROKEN_DAYS = 7
 # another feed's trips are left out only while the file with the same ones goes on for this long
@@ -222,6 +232,9 @@ REPLACES_DAYS = 14
 UNREAD_DAYS = 3
 # The report names files that end within this many days
 ENDS_SOON_DAYS = 7
+# and those that go on but have no trips at all for this long. Shorter ones are holidays and weekends:
+# ten files had none from 30 December 2026 to 3 January 2027
+EMPTY_DAYS = 7
 # and asks for a look at a watched one this many days before (nearly) nothing departs any more: time to
 # find out why there is no new file. Many publishers renew theirs late, so not earlier.
 ENDS_NOW_DAYS = 3
@@ -235,6 +248,10 @@ class Bad(Exception):
 
 class Refused(Bad):
     """The server gave a file, but it can't be used."""
+
+
+class Lost(Refused):
+    """A new file without the trips of several days: the older one is used for LOST_WAIT_DAYS at most."""
 
 
 class Waits(Bad):
@@ -305,9 +322,18 @@ def realtime(f):
     return f.get("rt", []) if f.get("rt_licence") in LICENCES else []
 
 
+NOTED_RT = ("rt_names_trips", "rt_unread")
+# What transit-prepare-feed.py finds in a file and leaves out: a file with many more of it than the day before needs a look.
+# (what is counted, what its new file has then, the report's heading for all of them)
+FOUND = {
+    "misplaced": ("calls at stops in a wrong place", "wrong positions or times", "Stops in a wrong place"),
+    "one-night": ("trips of one night in two service days", "a night's trips twice, or wrong days", "Night trips in two service days"),
+}
+
+
 def noted(st):
-    """What stays noted of a feed whatever becomes of its file (look_for_trips)."""
-    return {k: st[k] for k in ("rt_names_trips", "rt_unread") if k in st}
+    """What stays noted of a feed whatever becomes of its file (look_for_trips, imported)."""
+    return {k: st[k] for k in (*NOTED_RT, *FOUND) if k in st}
 
 
 def names_trips(f, state):
@@ -383,8 +409,10 @@ def shell():
             print("prepare", f"{f['id']}|--not-in|{zip_of(other['id'])}")
             if f.get("not_in_m"):
                 print("prepare", f"{f['id']}|--not-in-m|{f['not_in_m']}")
-        # (realtime data names a trip by its id: all of them stay, whether we use that data or not)
-        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts")
+            for line in f.get("not_in_bus_lines", []):
+                print("prepare", f"{f['id']}|--not-in-bus-line|{line}")
+        # Keep trip ids that realtime can name. Föli gets its ids from the already merged timetable.
+        if (not f.get("rt") or f.get("rt_adapter") in ("pid", "avl", "alerts", ["foli-alerts", "foli"])
                 or f.get("rt_trips") is False and not names_trips(f, state)):
             print("prepare", f"{f['id']}|--same-trips|{f.get('same_trips', 'merge')}")
     for f in feeds:
@@ -747,6 +775,36 @@ def runs_out(stats, day):
     return dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)
 
 
+def empty_days(stats, day):
+    """Of a file that goes on after ENDS_SOON_DAYS but has no trips for EMPTY_DAYS (or more) that begin
+    before: the first day without any and the next one with some (of the next file too, if it is known), None when
+    none was counted. Bastia's file ran until the summer, with departures only until 1 January 2027."""
+    if "trips" not in stats or stats.get("last_day", "") < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat():
+        return None
+    first, known = dt.date.fromisoformat(stats["from"]), stats.get("next", {})
+    if day < first:
+        return None
+    counted = len(stats["trips"]) - (day - first).days
+    for i in range(min(ENDS_SOON_DAYS, counted - EMPTY_DAYS + 1)):
+        since = day + dt.timedelta(days=i)
+        if not any(trips_on(stats, since + dt.timedelta(days=n)) for n in range(EMPTY_DAYS)):
+            again = next((day + dt.timedelta(days=n) for n in range(i + EMPTY_DAYS, counted)
+                          if trips_on(stats, day + dt.timedelta(days=n))), None)
+            # From its first day on the next file is used, and it can have its first trips later. (On that day it
+            # was to be taken: if it wasn't, it doesn't help)
+            if known.get("departs") and known["starts"] > day.isoformat() and not (again and again.isoformat() < known["starts"]):
+                again = dt.date.fromisoformat(known["departs"])
+                if (again - since).days < EMPTY_DAYS:
+                    return None
+            return since, again
+    return None
+
+
+def departs(stats):
+    """The first day a file has trips on, of those counted, or None: a calendar can begin days before."""
+    return next(((dt.date.fromisoformat(stats["from"]) + dt.timedelta(days=i)).isoformat() for i, n in enumerate(stats["trips"]) if n), None)
+
+
 def starts_fully(new, old):
     """The first day on which a new file (its check's result) has at least half of the older one's trips
     (of its busiest day), or None. A few trains can start days before the buses."""
@@ -785,13 +843,45 @@ def follows(feed, st, day):
     return (full - thin).days <= 3
 
 
+def lost_until(said):
+    """The day until which an older file is used because the new one has lost days, from what was said then
+    (refuse), or None: of something else that was said, or of nothing."""
+    found = re.match(r"file: lost \d+ trips .*? until (\d{4}-\d\d-\d\d)", said or "")
+    try:
+        return found and dt.date.fromisoformat(found[1])
+    except ValueError:
+        return None
+
+
+def lost(st):
+    """What was said of a feed whose older file is used because its new one has lost days, or None. It stays when
+    the publisher is away for a day."""
+    until = lost_until(st.get("lost"))
+    return st["lost"] if until and today() < until else None
+
+
 def halved(was, now):
     # (a handful of trips halves easily)
     return was >= 20 and now < was / 2
 
 
-def refuse(new, old, day):
-    """Why a new file (its check's result) mustn't replace the old one, or None."""
+def lost_days(new, old, day):
+    """The days on which a new file (its check's result) has hardly any of the old one's trips, if they are
+    LOST_DAYS or more. Only those before a day that has them again: a file that (nearly) ends earlier isn't
+    wrong, its publisher renews it earlier (some have a few trips for a year, and the city's for some weeks)."""
+    gone = [d for d in (day + dt.timedelta(days=i) for i in range(COMPARE_DAYS))
+            if trips_on(old, d) >= 20 and trips_on(new, d) < trips_on(old, d) / 10]
+    # (at least half of that day's, and more than such a rest)
+    rest = max((trips_on(old, d) for d in gone), default=0) / 10
+    again = max((d for d in (day + dt.timedelta(days=i) for i in range(HORIZON))
+                 if trips_on(old, d) >= 20 and trips_on(new, d) >= max(rest, trips_on(old, d) / 2)), default=day)
+    gone = [d for d in gone if d < again]
+    return gone if len(gone) >= LOST_DAYS else []
+
+
+def refuse(new, old, day, until=None):
+    """Why a new file (its check's result) mustn't replace the old one, or None. `until`: how long at most one waits
+    that has lost days, when the feed's wait has begun already."""
     if new["last_day"] < day.isoformat():
         return f"expired on {new['last_day']}"
     if not old or old["last_day"] < day.isoformat() or os.environ.get("FORCE") == "1":
@@ -804,6 +894,12 @@ def refuse(new, old, day):
     was, now = (max(trips_on(s, d) for d in span) for s in (old, new))
     if halved(was, now):
         return f"collapsed: {now} trips on its busiest day of the next {COMPARE_DAYS}, {was} before"
+    until = min(until or dt.date.max, day + dt.timedelta(days=LOST_WAIT_DAYS))
+    gone = lost_days(new, old, day)
+    if gone and day < until:
+        fewer = sum(trips_on(old, d) - trips_on(new, d) for d in gone)
+        return (f"lost {fewer} trips on {len(gone)} of the next {COMPARE_DAYS} days, the older file is used until {until} at the latest: "
+                + ", ".join(d.isoformat() for d in gone))
     return None
 
 
@@ -897,7 +993,12 @@ def join_days(url, part, alone, checks, end):
 
 # The stored zip is already filtered. Bump when changing a filter so even an unchanged
 # source is downloaded again, including in the trial import.
-PASSENGER_FILTERS = {"lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1}
+PASSENGER_FILTERS = {
+    "lv-riga": 1, "es-generalitat-valenciana": 1, "pl-polregio": 1, "it-sta": 1,
+    "fr-hdf-aisne": 1, "fr-hdf-nord-1": 1, "fr-hdf-nord-2": 1, "fr-hdf-nord-3a": 1,
+    "fr-hdf-nord-4": 1, "pt-metro-transportes-do-sul": 1,
+    "es-amb": 1, "es-catalonia-intercity-bus": 1,
+}
 
 
 def polregio_trips(z, files):
@@ -914,16 +1015,52 @@ def polregio_trips(z, files):
             stops[r["stop_id"]] = pos
     stops = {k: pos for k, pos in stops.items() if pos in platforms and len(names[pos]) == 1}
 
+    return plausible_trips(z, files, stops)
+
+
+def sta_trips(z, files):
+    """STA lists all operators as one agency. Keep local rail (3), leaving the
+    other trains to ÖBB and Trenord. Trentino has B140, Switzerland 273 and 811."""
+    routes = {r["route_id"]: r for r in rows(z, files["routes.txt"])}
+    # ÖBB's through trains on 124 and 400 have different stops or times, and
+    # sometimes other numbers (e.g. STA's 16225 is ÖBB's 1883). See transit.md.
+    through = {"1826", "1827", "1828", "1829", "1840", "1856", "1863", "1864",
+               "1876", "1880", "1887", "16225", "16308", "16719"}
+    limits = {}
+    for r in rows(z, files["trips.txt"]):
+        route = r["route_id"]
+        kind = routes[route]["route_type"]
+        if kind == "2":
+            if not route.startswith("3-"):
+                continue
+            if route.startswith(("3-124-", "3-400-")) and r["trip_short_name"] in through:
+                continue
+        elif routes[route]["route_short_name"] in ("140", "273", "811", "B400", "SEV223"):
+            continue
+        limits[r["trip_id"]] = 120 if kind == "3" else 200
+    stops, parents = {}, {}
+    for r in rows(z, files["stops.txt"]):
+        stops[r["stop_id"]] = float(r["stop_lat"]), float(r["stop_lon"])
+        if r.get("parent_station"):
+            parents[r["stop_id"]] = r["parent_station"]
+    trips, used = plausible_trips(z, files, stops, limits)
+    return trips, used | {parents[s] for s in used if s in parents}
+
+
+def plausible_trips(z, files, stops, limits=None):
+    """Only complete trips between known stops, allowing one minute for rounded times."""
     def seconds(s):
         h, m, sec = map(int, s.split(":"))
         return h * 3600 + m * 60 + sec
 
     trips = collections.defaultdict(list)
     for r in rows(z, files["stop_times.txt"]):
+        if limits is not None and r["trip_id"] not in limits:
+            continue
         trips[r["trip_id"]].append((int(r["stop_sequence"]), r["stop_id"],
                                     seconds(r["arrival_time"]), seconds(r["departure_time"])))
 
-    def usable(calls):
+    def usable(calls, kmh):
         if len(calls) < 2:
             return False
         previous = None
@@ -933,21 +1070,48 @@ def polregio_trips(z, files):
             lat, lon = stops[stop]
             if previous:
                 y, x, left, last = previous
-                # Straight line even at 200 km/h, allowing one minute for rounded times.
                 km = 111 * math.hypot(lat - y, (lon - x) * math.cos(math.radians(lat)))
-                if seq == last or arrival < left or km > (arrival - left + 60) * 200 / 3600:
+                if seq == last or arrival < left or km > (arrival - left + 60) * kmh / 3600:
                     return False
             previous = lat, lon, departure, seq
         return True
 
-    keep = {t for t, calls in trips.items() if usable(calls)}
+    keep = {t for t, calls in trips.items() if usable(calls, 200 if limits is None else limits[t])}
     return keep, {stop for t in keep for _, stop, _, _ in trips[t]}
 
 
 def passenger_trips(z, files, fid):
     """Trips we can show as scheduled public transport, and optionally only their stops."""
+    if fid in ("es-amb", "es-catalonia-intercity-bus"):
+        # A booking can apply to just one stop. Don't suggest the trip as a walk-up service.
+        # AMB also lists some trips with no calls.
+        calls, omit = collections.Counter(), set()
+        for r in rows(z, files["stop_times.txt"]):
+            calls[r["trip_id"]] += 1
+            if r.get("pickup_type") in ("2", "3") or r.get("drop_off_type") in ("2", "3"):
+                omit.add(r["trip_id"])
+        demand = set()
+        if fid == "es-catalonia-intercity-bus":
+            # Some trips look regular even though the separate notes require a reservation,
+            # or restrict the days in ways the calendar doesn't express.
+            # Unlike the GTFS tables, a quoted note can span several lines.
+            with z.open(files["nota.txt"]) as raw:
+                omit.update(r["trip_id"] for r in csv.DictReader(io.TextIOWrapper(raw, encoding="utf-8-sig")))
+            demand = {r["route_id"] for r in rows(z, files["routes.txt"])
+                      if re.search(r"\bTAD\b|demanda|clic\.cat", r["route_long_name"], re.I)}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"])
+                if calls[r["trip_id"]] >= 2 and r["trip_id"] not in omit and r["route_id"] not in demand}, None
+    if fid.startswith("fr-hdf-"):
+        # Nord publishes the school circuits (901S etc.) alongside public lines (904, 904E).
+        # Aisne has reservation-only variants even though all their calls allow boarding.
+        pattern = r"5[0-9]{2}" if fid == "fr-hdf-aisne" else r"[89][0-9]{2}E?"
+        regular = {r["route_id"] for r in rows(z, files["routes.txt"])
+                   if re.fullmatch(pattern, r["route_short_name"].strip())}
+        return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["route_id"] in regular}, None
     if fid == "pl-polregio":
         return polregio_trips(z, files)
+    if fid == "it-sta":
+        return sta_trips(z, files)
     if fid == "lv-riga":
         # Depot trips can allow boarding at every stop even though they are marked non-revenue.
         return {r["trip_id"] for r in rows(z, files["trips.txt"]) if r["non_revenue_trip"] == "0"}, None
@@ -968,15 +1132,37 @@ def passenger_trips(z, files, fid):
     return keep, {stop for stop, regular in scheduled.items() if regular}
 
 
+def calendar_rows(lines, header, name, fid, validity):
+    """Keep the published days of service for MTS and AMB."""
+    if fid == "pt-metro-transportes-do-sul":
+        # MTS misspells its winter service in the exceptions for moveable holidays.
+        # Otherwise both Sunday and weekday trams would run on Good Friday.
+        service = header.index("service_id")
+        for row in lines:
+            if row and row[service] == "DS_inveno":
+                row[service] = "DS_inverno"
+            yield row
+    elif name == "calendar_dates.txt":
+        date = header.index("date")
+        yield from (r for r in lines if r and validity[0] <= r[date] <= validity[1])
+    else:
+        start, end = header.index("start_date"), header.index("end_date")
+        for row in lines:
+            if row and row[start] <= validity[1] and row[end] >= validity[0]:
+                row[start], row[end] = max(row[start], validity[0]), min(row[end], validity[1])
+                yield row
+
+
 def filter_passengers(path, fid):
     """Filter before checking and storing the file so the counts, MOTIS and the fallback import
     straight from the zip agree. Rīga puts its tables in a single folder whose name changes."""
     flat = path + ".flat"
     try:
         with zipfile.ZipFile(path) as src, zipfile.ZipFile(flat, "w") as dst:
+            mts = fid == "pt-metro-transportes-do-sul"
             files, folders = {}, set()
             for info in src.infolist():
-                if info.is_dir():
+                if info.is_dir() or (mts and info.filename.startswith("__MACOSX/._")):
                     continue
                 folder, _, name = info.filename.rpartition("/")
                 folders.add(folder)
@@ -984,12 +1170,19 @@ def filter_passengers(path, fid):
                         or "\\" in info.filename or ".." in (folder, name)):
                     raise Refused("file: expected one set of GTFS tables")
                 files[name] = info
-            trips, stops = passenger_trips(src, files, fid)
+            validity = None
+            if fid == "es-amb":
+                # AMB only confirms a few days of a multi-year calendar. Limit exceptions too.
+                info = next(rows(src, files["feed_info.txt"]))
+                validity = info["feed_start_date"], info["feed_end_date"]
+            trips, stops = (None, None) if mts else passenger_trips(src, files, fid)
             for name, info in files.items():
                 out = zipfile.ZipInfo(name, info.date_time)
                 out.compress_type = zipfile.ZIP_DEFLATED
                 with src.open(info) as raw, dst.open(out, "w") as target:
-                    if name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
+                    if (mts and name == "calendar_dates.txt") or (validity and name in ("calendar.txt", "calendar_dates.txt")):
+                        key = None
+                    elif trips is not None and name in ("trips.txt", "stop_times.txt", "frequencies.txt"):
                         key, keep = "trip_id", trips
                     elif name == "stops.txt" and stops is not None:
                         key, keep = "stop_id", stops
@@ -1001,6 +1194,9 @@ def filter_passengers(path, fid):
                         writer = csv.writer(text)
                         header = next(lines)
                         writer.writerow(header)
+                        if key is None:
+                            writer.writerows(calendar_rows(lines, header, name, fid, validity))
+                            continue
                         col = header.index(key)
                         stop = header.index("stop_id") if stops is not None and name == "stop_times.txt" else None
                         writer.writerows(r for r in lines if r and r[col] in keep and (stop is None or r[stop] in stops))
@@ -1080,6 +1276,8 @@ def put(part, path, old, good, new, said):
     if os.path.exists(path) and (old.get("imported") or not old):
         os.replace(path, path + ".prev")
         new["prev"] = {k: v for k, v in good.items() if k not in ("prev", "alone", "broken", "unjoined", *noted(good))}
+        if "lost" in old:  # (if the new one breaks the import: it has waited)
+            new["prev"]["lost"] = old["lost"]
     elif "prev" in old:
         new["prev"] = old["prev"]
     os.replace(part, path)
@@ -1140,7 +1338,11 @@ def fetch_from(address, feed, old, seconds, checks):
         if served and confirmed:
             now = min(now, confirmed[0])
         if served:  # (what our server saw when it made the file: Romania's converter)
-            notes = {"notes": handed_on(headers)}
+            said_there = handed_on(headers)
+            notes = {"notes": [note for note in said_there if not lost_until(note)]}
+            # (its new file waits there)
+            if waits := next(filter(lost_until, said_there), None):
+                notes["lost"] = waits
         if notes:
             missing = [note for note in notes["notes"] if note.startswith("left out ")]
             if missing and os.path.exists(part) and os.path.getsize(part):
@@ -1150,7 +1352,7 @@ def fetch_from(address, feed, old, seconds, checks):
             if xml and missing:
                 url += " incomplete"
             notes["incomplete"] = bool(missing)
-        good = {k: v for k, v in old.items() if k not in ("error", "next", "away")}
+        good = {k: v for k, v in old.items() if k not in ("error", "next", "away", "lost")}
         if not os.path.exists(part) or not os.path.getsize(part):
             if not same:
                 raise Away(f"download: HTTP {status} without a file")
@@ -1175,9 +1377,19 @@ def fetch_from(address, feed, old, seconds, checks):
         else:
             not_again(old.get("broken"), digest)
             stats = checked(part, checks)
-            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today())
+            # (a file that stays the same for months was counted then, and only HORIZON days from there)
+            if "trips" in before and "single" not in old and os.path.exists(path) \
+                    and (today() - dt.date.fromisoformat(before["from"])).days > HORIZON - 3 * COMPARE_DAYS:
+                try:
+                    before = {**before, **checked(path, checks)}
+                except Refused as e:  # (then there is nothing to keep)
+                    before, said = {}, f"{said}\n        the older one isn't good any more: {e}"
+            # (our server has compared it with the one before, and let it wait there)
+            until = today() if served else lost_until(old.get("lost"))
+            why = refuse(stats, before if os.path.exists(path) and old.get("trips") else None, today(), until)
             if why:
-                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else Refused(f"file: {why}")
+                raise Waits(stats, f"file: {why}") if why.startswith("starts on") else (
+                    Lost if why.startswith("lost ") else Refused)(f"file: {why}")
         if later:
             # They are an extra: whatever is wrong with them or with the joined file, today's comes in alone
             where["source"] = url.split(" ")[0].rsplit("#", 1)[0]
@@ -1250,8 +1462,11 @@ def download_feeds(feeds):
                 # (kept while the publisher is away, not when it has another file now: see follows)
                 if isinstance(e, Refused):
                     new.pop("next", None)
+                if isinstance(e, Lost):
+                    new["lost"] = new["error"]
                 if isinstance(e, Waits):
-                    new["next"] = {"starts": e.stats["first_day"], "full": starts_fully(e.stats, alone(old)), "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+                    new["next"] = {"starts": e.stats["first_day"], "departs": departs(e.stats), "full": starts_fully(e.stats, alone(old)),
+                                   "seen": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
             with lock:
                 state[feed["id"]] = {**noted(old), **new}
                 save_state(state)
@@ -1331,6 +1546,8 @@ def serve():
     state = load_state()
     for f in feeds:
         fid, st, how = f["id"], state.get(f["id"], {}), PASSED_ON[f["licence"]]
+        # (what was lost also when the publisher is away since, or the wait is over: the import may ask the publisher)
+        seen = [*filter(None, [st.get("lost")]), *st.get("notes", [])]
         src, part = zip_of(fid), os.path.join(public, f"{fid}.part")
         if not os.path.exists(src) or "sha256" not in st:
             continue
@@ -1363,8 +1580,8 @@ def serve():
                 "fileOf": st["date"], "confirmed": st["checked"],
                 # (the import's report names them: nobody reads this server's log)
                 # (short: they go into a header. A company that is missing first: the import keeps its older file then)
-                **({"notes": [n[:150] for n in sorted(st["notes"], key=lambda n: not n.startswith("left out "))[:5]]}
-                   if st.get("notes") else {}),
+                **({"notes": [n[:300 if lost_until(n) else 150] for n in sorted(seen, key=lambda n: not n.startswith("left out "))[:5]]}
+                   if seen else {}),
             }
             # (after each feed: one that takes all the time or memory doesn't stop the others')
             write_list()
@@ -1475,9 +1692,9 @@ def look_for_trips(feeds, state):
     nothing, but the first day of that is noted too: see unread."""
     for f in feeds:
         st = state.setdefault(f["id"], {})
-        if f.get("rt_trips") is not False and noted(st):
-            for k in noted(st):
-                del st[k]
+        if f.get("rt_trips") is not False and any(k in st for k in NOTED_RT):
+            for k in NOTED_RT:
+                st.pop(k, None)
             save_state(state)
         failed = False
         for url in realtime(f) if f.get("rt_trips") is False and not names_trips(f, state) else ():
@@ -1530,12 +1747,26 @@ def broken(fid, why):
     return 0
 
 
+def found(what):
+    """What the import found of this (FOUND): feed → (how many, its line for the report). Written by import-transit.sh
+    from what transit-prepare-feed.py (11., 12.) says."""
+    try:
+        with open(os.path.join(ROOT, f"data/transit/build/{what}.md"), encoding="utf-8", errors="replace") as f:
+            return {m[1]: (int(m[2]), m[0]) for m in re.finditer(r"^- \*\*(\S+)\*\*: (\d+) .*$", f.read(), re.M)}
+    except FileNotFoundError:
+        return {}
+
+
 def imported():
-    state = load_state()
+    state, now = load_state(), {what: found(what) for what in FOUND}
     for f in active():
         if os.path.exists(zip_of(f["id"])):
             st = state.setdefault(f["id"], {})
             st["imported"] = True
+            for what, those in now.items():
+                # [day, how many, how many there were in the last import before that day]
+                day, was, before = st.get(what, (None, None, None))
+                st[what] = [today().isoformat(), those.get(f["id"], (0,))[0], before if day == today().isoformat() else was]
             for kept in ("prev", "alone"):
                 st.pop(kept, None)
                 if os.path.exists(f"{zip_of(f['id'])}.{kept}"):
@@ -1714,7 +1945,8 @@ def watched(feed, feeds, st):
 def report(out):
     """Prints the report (Markdown). Exit 1 when somebody should look: a feed that is watched
     is missing, was made with something to look at (romania), has ended or is about to, or its last confirmed copy is too old, or more
-    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days. With `out` also writes, next to the import's data:
+    than 5 % of the feeds (at least 4) failed, or one is merged although its realtime names trips or couldn't be read for days, or
+    one suddenly has many stops in a wrong place, or a new file has lost several days' trips. With `out` also writes, next to the import's data:
         .stale-feeds   the ids to look at, for the box's monitor (none: no file)
         feeds.json     the feeds imported and their realtime, for the credits page (apps/transit/src/credits.ts)
         report.md      this report, which the box's log repeats
@@ -1735,11 +1967,14 @@ def report(out):
         ending = not ended and not quiet and last < (day + dt.timedelta(days=ENDS_NOW_DAYS)).isoformat()
         notes = st.get("notes", []) if there else []
         fading = there and not ended and not quiet and runs_out(st, day) is not None
-        look_at = watched(f, feeds, st)
+        look_at, waits = watched(f, feeds, st), lost(st) if there else None
         # (a next file that came lately says as much as this one confirmed again)
         heard = max(confirmed, st["next"]["seen"][:10]) if renewed and "next" in st else confirmed
         if look_at and (not there or ended or ending or fading or notes
                         or (day - dt.date.fromisoformat(heard)).days > f.get("max_age_days", 7)):
+            look.append(fid)
+        # (whatever its size: a trip to work that isn't there any more, and the older file stays only some days)
+        elif waits and os.environ.get("TRANSIT_TRIAL") != "1":
             look.append(fid)
         if names_trips(f, state):
             named.append(fid)
@@ -1752,9 +1987,9 @@ def report(out):
         # A trial import has yesterday's files, and asked nobody)
         silent = f.get("fetch") and there and not st.get("error") and st.get("checked") and os.environ.get("TRANSIT_TRIAL") != "1" and (
             dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(st["checked"]) > dt.timedelta(days=1))
-        if st.get("error") or silent or not there or ended or (ending or fading) and look_at or notes:
+        if st.get("error") or silent or not there or ended or (ending or fading) and look_at or notes or waits:
             uses = "left out" if not there else f"file of {st.get('date') or confirmed}, last confirmed {confirmed}"
-            why = [st.get("error"),
+            why = [st.get("error"), waits if waits != st.get("error") else None,
                    f"the publisher hasn't confirmed it to our server since {st['checked'][:16].replace('T', ' ')} UTC (its last day: {last})" if silent else None,
                    f"ended on {last}" if ended else f"ends on {last}" if ending else "most trips end within days" if fading else None, *notes]
             why = "; ".join(w for w in why if w) or "not downloaded"
@@ -1785,24 +2020,51 @@ def report(out):
     soon = sorted((state[f["id"]]["last_day"], f["id"]) for f in feeds if os.path.exists(zip_of(f["id"]))
                   and day.isoformat() <= state.get(f["id"], {}).get("last_day", "")
                   < (day + dt.timedelta(days=ENDS_SOON_DAYS)).isoformat())
+    # (nor is this: Dinan's buses have no trips in their file for the two weeks after the holidays)
+    empty = []
+    for f in feeds:
+        st = state.get(f["id"], {})
+        gap = os.path.exists(zip_of(f["id"])) and empty_days(st, day)
+        if gap:
+            since, again = gap
+            empty.append((since, f"{f['id']} ({'none now' if since == day else f'from {since}'}"
+                                 f"{f', again from {again}' if again else ''})"))
     many = len(failed) > max(3, math.floor(len(feeds) * 0.05))
     if many:
         look = sorted({*look, *failed})
+    lines = {what: {fid: line for fid, (_, line) in found(what).items() if os.path.exists(zip_of(fid))} for what in FOUND}
+    jumped = []
+    for what, those in lines.items():
+        for f in feeds:
+            _, many_now, was = state.get(f["id"], {}).get(what, (None, 0, None))
+            if f["id"] in those and was is not None and many_now > max(100, 2 * was):
+                jumped.append((f["id"], what, many_now, was))
     look += [fid for fid in named + blind if fid not in look]
+    if os.environ.get("TRANSIT_TRIAL") != "1":  # (not a pull request's fault)
+        look += [fid for fid in dict.fromkeys(j[0] for j in jumped) if fid not in look]
     text = f"Timetables of {day}: {len(credits)} of {len(feeds)} feeds imported, {len(failed)} failed today.\n"
     if look:
-        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched)\n")
+        text += f"\n**Look at:** {' '.join(look)}" + (" (many failed at once)\n" if many else " (required or watched, or a new file that has lost days)\n")
     for fid in named:
         text += (f"\n**{fid}: its realtime names a trip**, against `rt_trips` in transit-feeds.jsonl. Its trips aren't merged any more, "
                  f"which takes more memory. Take that field out ({state[fid]['rt_names_trips']}).\n")
     for fid in blind:
         text += (f"\n**{fid}: its realtime couldn't be read since {state[fid]['rt_unread']}**, so nobody would notice if it names trips now. "
                  "Then they mustn't be merged: look, and take `rt_trips` out of transit-feeds.jsonl if it does.\n")
+    for fid, what, many_now, was in jumped:
+        text += (f"\n**{fid}: {many_now} {FOUND[what][0]}, {was} in the import before.** Its new file has {FOUND[what][1]}: "
+                 "look at its line below.\n")
     if soon:
         text += (f"\n**Files that end within {ENDS_SOON_DAYS} days**, with no departures after that unless the publisher has a new one: "
                  + ", ".join(f"{fid} ({last})" for last, fid in soon) + "\n")
+    if empty:
+        text += (f"\n**Files that go on but have no trips for {EMPTY_DAYS} days or more**, so no departures then: "
+                 + ", ".join(line for _, line in sorted(empty)) + "\n")
     if table:
         text += "\n| Feed | In the import | Problem |\n|---|---|---|\n" + "\n".join(table) + "\n"
+    for what, those in lines.items():
+        if those:
+            text += f"\n**{FOUND[what][2]}**, for their publishers:\n\n" + "\n".join(those.values()) + "\n"
     print(text, end="")
     if out:
         stale = os.path.join(out, ".stale-feeds")

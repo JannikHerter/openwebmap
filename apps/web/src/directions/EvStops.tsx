@@ -3,8 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { chargingSourcesLine, isChargingStation } from "../charging/ChargingInfo.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatCount, formatDecimal, formatDuration, formatPercent } from "../lib/format.ts";
-import { cumulative, distanceM, type LngLat } from "../lib/geo.ts";
-import { t } from "../lib/i18n.ts";
+import { distanceM, type LngLat } from "../lib/geo.ts";
+import { locale, t } from "../lib/i18n.ts";
 import { useMap } from "../map/MapView.tsx";
 import type { Place } from "../search/photon.ts";
 import { useAppState, useDispatch } from "../state.tsx";
@@ -16,9 +16,11 @@ import {
   batteryOf,
   ChargersUnavailableError,
   type ChargingStop,
+  chargeInput,
   chargePlan,
   needsCharging,
   planChargingStops,
+  stoppedMinutes,
 } from "./ev.ts";
 import { ASSUMED_C, climbM, type Span } from "./evUse.ts";
 import { energyEstimate } from "./fuel.ts";
@@ -32,6 +34,9 @@ function between([low, high]: Span, format: (n: number) => string): string {
   const [a, b] = [format(low), format(high)];
   return a === b ? a : `${a}–${b}`;
 }
+
+// Below a litre or a kilogram, keep one significant digit so a short drive never reads as zero.
+const fraction = new Intl.NumberFormat(locale, { maximumSignificantDigits: 1 });
 
 /** "≈ 6.1 l petrol · 14 kg CO₂" or "≈ 17–23 kWh" for the selected car route. */
 export function EnergyLine({
@@ -63,8 +68,9 @@ export function EnergyLine({
     const e = energyEstimate(route.maneuvers, false, fuel);
     if (e.amount <= 0) return null;
     used = [e.amount, e.amount];
-    amount = formatDecimal(e.amount);
-    text = t(label, { n: amount, co2: Math.round(e.co2Kg ?? 0) });
+    amount = e.amount < 1 ? fraction.format(e.amount) : formatDecimal(e.amount);
+    const kg = e.co2Kg ?? 0;
+    text = t(label, { n: amount, co2: kg < 1 ? fraction.format(kg) : formatCount(kg) });
   }
   return (
     <div className="fact">
@@ -239,18 +245,57 @@ function arrival({ stops, arrive }: ReturnType<typeof chargePlan>, reservePct: n
   return `${t("evArrive", { charge: charges(arrive) })}${low ? ` ${t("evBelowReserve")}` : ""}`;
 }
 
+// A leg ends at each waypoint. Use that visit even if the route passes the same
+// station twice. The planner and guidance need the same distances.
+function placedStops(points: Place[], route: Route, cum: number[]) {
+  if (points.length <= 2) return [];
+  const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
+  return points.slice(1, -1).map((place, i) => ({
+    place,
+    alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
+  }));
+}
+
+/** At Start, use only stops on the selected route. A reroute doesn't know the battery left. */
+export function chargingVisits(
+  waypoints: Array<Place | null>,
+  route: Route,
+  options: RouteOptions,
+  { use }: TripUse,
+) {
+  const battery = batteryOf(options);
+  if (!needsCharging(use, battery) || !waypoints.some((w) => w?.charger)) return;
+  const plan = placedStops(
+    waypoints.filter((w) => w !== null),
+    route,
+    use.cum,
+  ).filter((s) => isChargingStation(s.place));
+  const charging = chargePlan(plan.map(chargeInput), use, battery);
+  const visits = new Map<Place, { stayMin: number }>();
+  for (const [i, { place }] of plan.entries()) {
+    const minutes = charging.stops[i]?.minutes;
+    if (!minutes || place.visit?.stayMin !== undefined) continue;
+    // One time for the clock, as on Android. A stay the driver set covers charging.
+    const stayMin = Math.floor((minutes[0] + minutes[1]) / 2);
+    if (stayMin) visits.set(place, { ...place.visit, stayMin });
+  }
+  return visits.size ? visits : undefined;
+}
+
 /** Fast chargers to stop at when the range doesn't cover the trip; one tap adds them. */
 export function EvStops({
   route,
   options,
   trip,
+  departure,
 }: {
   route: Route;
   options: RouteOptions;
   trip: TripUse;
+  departure: number | undefined;
 }) {
   const { formatDistance } = useDistances();
-  const { waypoints } = useAppState();
+  const { waypoints, transitTime } = useAppState();
   const dispatch = useDispatch();
   const [stops, setStops] = useState<ChargingStop[] | null | undefined>();
   const [unavailable, setUnavailable] = useState(false);
@@ -261,18 +306,8 @@ export function EvStops({
   const { use, ready } = trip;
   const needed = needsCharging(use, battery);
   useStopsLayer(stops);
-  // A leg ends at each waypoint. Use that visit even if the route passes the same
-  // station twice. The planner and the estimate need the same distances.
   const points = useMemo(() => waypoints.filter((w) => w !== null), [waypoints]);
-  const placed = useMemo(() => {
-    if (points.length <= 2) return [];
-    const cum = cumulative(route.shape);
-    const arrivals = new Map(route.maneuvers.map((m) => [m.stop, cum[m.beginShapeIndex]]));
-    return points.slice(1, -1).map((place, i) => ({
-      place,
-      alongM: arrivals.get(i + 1) ?? alongOf(route.shape, cum, place.lngLat),
-    }));
-  }, [points, route.shape, route.maneuvers]);
+  const placed = useMemo(() => placedStops(points, route, use.cum), [points, route, use.cum]);
 
   // A dropped pin getting its address doesn't change where the car can charge.
   const chargedAt = JSON.stringify(
@@ -326,17 +361,30 @@ export function EvStops({
   ].sort((a, b) => a.alongM - b.alongM);
   const plan = middle.filter((s) => isChargingStation(s.place));
   if (!plan.length) return covered;
-  const charging = chargePlan(
-    plan.map(({ place, alongM }) => ({ alongM, powerKw: place.charger?.powerKw })),
-    use,
-    battery,
+  const charging = chargePlan(plan.map(chargeInput), use, battery);
+  const unknown = charging.stops.some((c) => !c.minutes);
+  const staysFit = charging.stops.every(
+    (c, i) => !c.extraMin && (c.minutes || !plan[i]?.place.visit?.stayMin),
   );
-  const minutes = charging.stops.map((c) => c.minutes);
-  const totalMin = minutes.reduce<Span>(
-    (sum, m = [0, 0]) => [sum[0] + m[0], sum[1] + m[1]],
-    [0, 0],
+  const minutes = new Map(plan.map((stop, i) => [stop, charging.stops[i]?.minutes]));
+  const totalMin = stoppedMinutes(
+    middle.map((stop) => ({
+      visit: stop.place.visit,
+      minutes: minutes.get(stop),
+      suggested: !!stop.suggestion,
+    })),
+    route.legTimesS,
+    transitTime,
+    departure,
   );
   const driveMin = Math.round(route.timeS / 60);
+  const duration =
+    totalMin &&
+    t(placed.some(({ place }) => place.visit) ? "evTotalStays" : "evTotal", {
+      drive: formatDuration(route.timeS),
+      charge: durations(totalMin),
+      total: durations([driveMin + totalMin[0], driveMin + totalMin[1]]),
+    });
   const sources = plan.flatMap(({ place }) => (place.charger ? [place.charger.source] : []));
   const add = () => {
     dispatch({
@@ -350,7 +398,7 @@ export function EvStops({
       <h3>
         <Icon name="charging" size={16} /> {t("evStopsN", { n: plan.length })}
       </h3>
-      {!stops.length ? <p className="muted ev-note">{t("evCovered")}</p> : null}
+      {!stops.length && staysFit ? <p className="muted ev-note">{t("evCovered")}</p> : null}
       <ol>
         {plan.map(({ place, alongM, suggestion }, i) => {
           const at = charging.stops[i];
@@ -374,10 +422,22 @@ export function EvStops({
                 {at?.minutes ? (
                   <> · {t("evChargeMin", { n: between(at.minutes, formatCount) })}</>
                 ) : null}
-                {at ? (
-                  <> · {t("evFromTo", { from: charges(at.arrive), to: charge(at.leave) })}</>
+                {at && (at.minutes || !place.visit?.stayMin) ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    {t("evFromTo", {
+                      from: charges(at.arrive),
+                      to: charges([at.leave, at.leaveHigh ?? at.leave]),
+                    })}
+                  </>
                 ) : null}
               </span>
+              {at?.extraMin ? (
+                <p className="status error">{t("evStayShort", { n: formatCount(at.extraMin) })}</p>
+              ) : !at?.minutes && place.visit?.stayMin ? (
+                <p className="status error">{t("evStayUnknown")}</p>
+              ) : null}
             </li>
           );
         })}
@@ -387,28 +447,30 @@ export function EvStops({
           <LicensedText text={chargingSourcesLine(sources)} />
         </p>
       ) : null}
-      <p className="ev-total">
-        {minutes.includes(undefined)
-          ? t("evTimeUnknown")
-          : t("evTotal", {
-              drive: formatDuration(route.timeS),
-              charge: durations(totalMin),
-              total: durations([driveMin + totalMin[0], driveMin + totalMin[1]]),
-            })}{" "}
-        {arrival(charging, evReservePct)}
-      </p>
+      {unknown ? (
+        <p className="ev-total">
+          {t("evTimeUnknown")} {staysFit ? arrival(charging, evReservePct) : null}
+        </p>
+      ) : staysFit ? (
+        <p className="ev-total">
+          {duration ? `${duration} ` : null}
+          {arrival(charging, evReservePct)}
+        </p>
+      ) : null}
       {stops.length ? (
         <button type="button" className="action" onClick={add}>
           <Icon name="plus" size={16} />
           <span>{t("evAddStops")}</span>
         </button>
       ) : null}
-      <p className="muted small">
-        {t("evAssumes", {
-          start: formatPercent(evStartPct),
-          reserve: formatPercent(evReservePct),
-        })}
-      </p>
+      {staysFit ? (
+        <p className="muted small">
+          {t("evAssumes", {
+            start: formatPercent(evStartPct),
+            reserve: formatPercent(evReservePct),
+          })}
+        </p>
+      ) : null}
       <TripBasis trip={trip} />
     </section>
   );

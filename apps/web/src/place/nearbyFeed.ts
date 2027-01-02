@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { boxAround } from "../charging/charging.ts";
 import type { LngLat } from "../lib/geo.ts";
 import type { Place } from "../search/photon.ts";
@@ -73,4 +74,45 @@ export async function cardFeed<T>(
   const answer = await lookup(boxAround(at, radiusM), signal);
   signal.throwIfAborted();
   return answer;
+}
+
+/** Keep the open card's last answer, including its provider's own timestamps. */
+export function useCardFeed<T>(at: LngLat, lookup: Lookup<T>, radiusM: number, intervalMs: number) {
+  const [last, setLast] = useState<{ at: LngLat; answer: T; askedAt: number; stale: boolean }>();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let request: AbortController | undefined;
+    let next = 0;
+    const refresh = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const now = Date.now();
+      // Age the labels even while waiting for an answer. After a missed poll, don't
+      // say "now" until we hear back. A quiet charger's last change can be days ago.
+      setLast((old) => old && { ...old, stale: old.stale || now - old.askedAt >= 2 * intervalMs });
+      if (now >= next) {
+        next = now + intervalMs;
+        request?.abort();
+        request = new AbortController();
+        const { signal } = request;
+        cardFeed(at, lookup, radiusM, signal).then(
+          (answer) => {
+            if (!signal.aborted) setLast({ at, answer, askedAt: now, stale: false });
+          },
+          () => {
+            if (!signal.aborted) setLast((old) => old && { ...old, stale: true });
+          },
+        );
+      }
+      timer = setTimeout(refresh, Math.min(60_000, next - now));
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      request?.abort();
+    };
+  }, [at, lookup, radiusM, intervalMs]);
+  return last?.at === at ? last : undefined;
 }

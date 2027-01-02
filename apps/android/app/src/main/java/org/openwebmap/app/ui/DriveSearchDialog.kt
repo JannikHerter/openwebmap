@@ -118,6 +118,7 @@ private fun StopResults(vm: AppViewModel, request: StopSearch, server: String, o
             val preview = plan
             if (preview?.route?.timeRestricted == true) Text(stringResource(R.string.routeTimeRestricted))
             else if (preview?.route?.passesClosure == true) Text(stringResource(R.string.routePassesClosure))
+            else if (preview?.route?.trafficIncomplete == true) Text(stringResource(R.string.routeTrafficIncomplete))
             when {
                 loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 preview == null -> Text(stringResource(R.string.noRoute))

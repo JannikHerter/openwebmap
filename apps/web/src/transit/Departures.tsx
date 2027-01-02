@@ -2,31 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { formatDate, formatTime, sameDay } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
+import type { Place } from "../search/photon.ts";
 import { Icon } from "../ui/Icon.tsx";
 import {
+  type BoardAnswer,
   type BoardFilter,
   type BoardLine,
   boardRows,
   FIRST_ROWS,
+  fetchBoard,
+  fetchTripStops,
   isLine,
   kindsOf,
   nextLimit,
   rowsToAsk,
   withLines,
 } from "./board.ts";
-import { type Departure, fetchBoard, fetchTripStops } from "./motis.ts";
+import type { Departure } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import {
-  LineChip,
-  LocalTimesNote,
-  roundedNow,
-  TransitAttribution,
-  trackLabel,
-  VEHICLE_ICON,
-} from "./TransitPanel.tsx";
-import { fromLocalInput, toLocalInput } from "./time.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LineChip, LocalTimesNote, trackLabel } from "./TransitLabels.tsx";
+import { fromLocalInput, roundedNow, toLocalInput } from "./time.ts";
 import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
@@ -52,12 +51,14 @@ const KIND_LABEL = {
  * What leaves or arrives next at a stop/station (place card), refreshed every minute. Give it the
  * stop as key.
  */
-export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName?: string }) {
+export function Departures({ place }: { place: Place }) {
+  const { lngLat, name: cardName } = place;
   const [arrivals, setArrivals] = useState(false);
   const [{ time, kind, line }, setFilter] = useState<BoardFilter>({});
   const [limit, setLimit] = useState(FIRST_ROWS);
   /** By what was asked for: while an answer is on its way (or fails), an earlier one is there. */
-  const [answers, setAnswers] = useState<Record<string, { rows: Departure[]; asked: number }>>({});
+  const [answers, setAnswers] = useState<Record<string, BoardAnswer>>({});
+  const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [lines, setLines] = useState<BoardLine[]>([]);
@@ -69,32 +70,49 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   const askedKind = line?.vehicle ?? kind;
   const board = `${arrivals}|${time}|`;
   const key = `${board}${askedKind ?? ""}`;
+  const wider = useRef(false);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for what is asked for, `attempt` asks again
   useEffect(() => {
-    let controller = new AbortController();
-    const load = () => {
-      controller.abort();
+    let controller: AbortController | undefined;
+    const load = async () => {
+      controller?.abort();
       controller = new AbortController();
-      const query = { arrivals, time, kind: askedKind, n: asked };
-      fetchBoard(lngLat, query, controller.signal)
-        .then((rows) => {
-          setNow(Date.now());
-          setAnswers((all) => ({ ...all, [key]: { rows, asked } }));
-          setLines((known) => withLines(known, rows));
-          setFailed(undefined);
-        })
-        .catch((err: unknown) => {
-          if ((err as Error).name === "AbortError") return;
-          setNow(Date.now());
-          setFailed(key);
-        });
+      const { signal } = controller;
+      const query = { arrivals, time, kind: askedKind, n: asked, wider: wider.current };
+      setLoading(true);
+      const answer = await fetchBoard(place, query, signal).catch(() => null);
+      if (signal.aborted) return;
+      setNow(Date.now());
+      setLoading(false);
+      setFailed(answer ? undefined : key);
+      if (answer) {
+        wider.current ||= answer.wider;
+        setAnswers((all) => ({ ...all, [key]: answer }));
+        setLines((known) => withLines(known, answer.rows));
+      }
     };
-    load();
-    const timer = setInterval(() => !document.hidden && load(), REFRESH_MS);
+    // Drop past departures on return, even while the answer is on its way.
+    // A short switch between tabs keeps the next refresh at the same time.
+    let due = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const at = Date.now();
+      setNow(at);
+      if (at >= due) {
+        due = at + REFRESH_MS;
+        void load();
+      }
+      timer = setTimeout(refresh, due - at);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      clearInterval(timer);
-      controller.abort();
+      document.removeEventListener("visibilitychange", refresh);
+      clearTimeout(timer);
+      controller?.abort();
     };
   }, [key, asked, attempt]);
 
@@ -102,6 +120,9 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
   // of all kinds, until the one with more of this kind is there
   const loaded = (answer ?? answers[board])?.rows ?? [];
   const rows = boardRows(loaded, { time, kind, line }, now);
+  // Only wait for replacements if the old board had trains matching this filter.
+  const expired =
+    loading && !rows.length && boardRows(loaded, { kind, line }, -Infinity).length > 0;
   const shown = rows.slice(0, limit);
   const more = answer && nextLimit(limit, rows.length, answer.rows.length, answer.asked);
 
@@ -118,6 +139,8 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
 
   const kinds = kindsOf(lines);
   const choices = lines.filter((l) => !kind || l.vehicle === kind);
+  const counts = new Map<string, number>();
+  for (const { service } of choices) counts.set(service, (counts.get(service) ?? 0) + 1);
   const title = t(arrivals ? "arrivals" : "departures");
   const retry = (
     <button
@@ -131,6 +154,18 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       {t("tryAgain")}
     </button>
   );
+
+  const ended = answer?.noTimetable;
+  const noTimetable = ended ? (
+    <p className="fact info" role="status">
+      <Icon name="info" size={16} />
+      <span>
+        {t(ended.partly ? "noTimetableSome" : "noTimetableStop", {
+          date: formatDate(Date.parse(ended.from), "UTC"),
+        })}
+      </span>
+    </p>
+  ) : null;
 
   return (
     <section className="departures" aria-label={title}>
@@ -181,7 +216,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
                 aria-pressed={kind === k}
                 onClick={() => choose({ time, kind: kind === k ? undefined : k })}
               >
-                <Icon name={VEHICLE_ICON[k]} size={16} />
+                <Icon name={k} size={16} />
                 {t(KIND_LABEL[k])}
               </button>
             ))
@@ -195,7 +230,9 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
             <option value="">{t("allLines")}</option>
             {choices.map((l, i) => (
               <option key={`${l.vehicle}|${l.service}`} value={i}>
-                {l.service}
+                {counts.get(l.service) === 1
+                  ? l.service
+                  : `${t(KIND_LABEL[l.vehicle])} ${l.service}`}
               </option>
             ))}
           </select>
@@ -203,6 +240,7 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
       </div>
       {shown.length ? (
         <>
+          {noTimetable}
           {failed === key ? (
             <p role="status" className="delay">
               {t("boardStale")} {retry}
@@ -261,10 +299,12 @@ export function Departures({ lngLat, cardName = "" }: { lngLat: LngLat; cardName
         <p role="status" className="status muted">
           {t(arrivals ? "arrivalsError" : "departuresError")} {retry}
         </p>
+      ) : noTimetable && !expired ? (
+        noTimetable
       ) : (
         <p role="status" className="status muted">
           {t(
-            !answer || answer.asked < asked
+            !answer || answer.asked < asked || expired
               ? "searching"
               : arrivals
                 ? "noArrivals"
@@ -297,6 +337,15 @@ function TripStops({
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const zoneAt = useZoneAt();
+  // A timetable can stop at the first station across the border. The headsign
+  // alone can't tell us whether this particular list is complete.
+  const train = departure.vehicle === "train";
+  const countryAt = useCountryAt(train);
+  const internationalTrain =
+    train &&
+    trip &&
+    countryAt &&
+    new Set(trip.calls.map((call) => countryAt(call.lngLat)).filter(Boolean)).size > 1;
   // of an arrival the stops before this one are what is left of the trip
   const [earlier, setEarlier] = useState(departure.arrival);
   useEffect(() => {
@@ -430,6 +479,7 @@ function TripStops({
                 );
               })}
             </ol>
+            {internationalTrain ? <p className="small">{t("internationalTrainStops")}</p> : null}
             <TransitAttribution />
           </>
         ) : failed ? null : (

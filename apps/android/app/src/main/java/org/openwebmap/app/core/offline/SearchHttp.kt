@@ -93,8 +93,10 @@ class SearchHttp(
                 query.none { (key, _) -> key == "osm_tag" || key == "layer" || key == "bbox" }
         }
         if (labels == null && !hasIndex()) {
-            // Geocoder's optional airport-code lookup mustn't delay a short local match.
-            if (path == "/api/search/api" && ("osm_tag" to "aeroway:aerodrome") in query && answersOnPhone()) {
+            // Geocoder's optional airport and station lookups mustn't delay a local match.
+            val optional = ("osm_tag" to "aeroway:aerodrome") in query ||
+                (("osm_tag" to "railway:station") in query && ("osm_tag" to "place:city") in query)
+            if (path == "/api/search/api" && optional && answersOnPhone()) {
                 return HttpResponse(503, "", local = true)
             }
             return online.get(path, query)

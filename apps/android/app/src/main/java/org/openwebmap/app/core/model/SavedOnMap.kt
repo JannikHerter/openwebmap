@@ -36,7 +36,7 @@ fun placesShown(saved: List<SavedPlace>, hidden: Set<String>): List<ShownPlace> 
 
 /**
  * The switched-off lists after a list was renamed: it stays as it was, on or off. One that became
- * part of another (`merged`) is as that one is (and its own name is kept: "Undo" brings the list back).
+ * part of another (`merged`) is as that one is. Undo remembers the old switch separately.
  */
 fun hiddenAfterRename(hidden: Set<String>, from: String, to: String, merged: Boolean): Set<String> = when {
     merged || from == to -> hidden

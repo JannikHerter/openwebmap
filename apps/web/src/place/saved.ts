@@ -45,11 +45,22 @@ export function placeOnly(p: SavedPlace): Place {
 }
 
 /**
+ * Search calls a way "W123", links and backups "w123". Keep the stored id for edits,
+ * preferring the exact entry if an older version already saved both. Pins keep their own ids.
+ */
+export function findSaved(saved: SavedPlace[], place: Place): SavedPlace | undefined {
+  const exact = saved.find((p) => p.id === place.id);
+  if (exact || !place.osm) return exact;
+  const { type, id } = place.osm;
+  return saved.find((p) => p.osm?.type === type && p.osm.id === id);
+}
+
+/**
  * Saves a place (first in the list) unless it is saved already. Undefined when the list is
  * full: no place is ever dropped to make room for another.
  */
 export function withSaved(saved: SavedPlace[], place: Place): SavedPlace[] | undefined {
-  if (saved.some((p) => p.id === place.id)) return saved;
+  if (findSaved(saved, place)) return saved;
   return saved.length < MAX_SAVED ? [placeOnly(place), ...saved] : undefined;
 }
 
@@ -75,8 +86,10 @@ export function withOwnLabel(
 ): SavedPlace[] | undefined {
   const ownLabel = cleanName(text, MAX_OWN_LABEL);
   const next = ownLabel ? withSaved(saved, place) : saved;
-  return next?.map((p) => {
-    if (p.id !== place.id) return p;
+  if (!next) return undefined;
+  const entry = findSaved(next, place);
+  return next.map((p) => {
+    if (p !== entry) return p;
     const { ownLabel: _own, ...rest } = p;
     if (!ownLabel) return rest;
     const { label: _label, ...unlabelled } = rest;
@@ -93,16 +106,18 @@ export function withLabel(
   place: Place,
   label: PlaceLabel,
 ): SavedPlace[] | undefined {
-  const current = saved.find((p) => p.id === place.id);
+  const next = withSaved(saved, place);
+  if (!next) return undefined;
+  const current = findSaved(next, place);
   if (current?.label === label) {
-    return saved.map((p) => {
-      if (p.id !== place.id) return p;
+    return next.map((p) => {
+      if (p !== current) return p;
       const { label: _label, ...rest } = p;
       return rest;
     });
   }
-  return withSaved(saved, place)?.map((p) => {
-    if (p.id === place.id) {
+  return next.map((p) => {
+    if (p === current) {
       const { ownLabel: _own, ...rest } = p;
       return { ...rest, label };
     }
@@ -300,9 +315,10 @@ export function withResolved(
   place: Place,
 ): SavedPlace[] {
   const provisional = saved.find((p) => p.id === provisionalId);
-  if (!provisional || provisionalId === place.id) return saved;
+  if (!provisional) return saved;
+  const existing = findSaved(saved, place);
+  if (existing === provisional) return saved;
   const added = addedTo(provisional);
-  const existing = saved.find((p) => p.id === place.id);
   if (!existing) return saved.map((p) => (p === provisional ? { ...place, ...added } : p));
   const { label: _label, ownLabel: _own, ...unlabelled } = added;
   const merged = withLists(

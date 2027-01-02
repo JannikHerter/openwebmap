@@ -84,7 +84,7 @@ run() {
   docker rm -f "$c" >/dev/null 2>&1 || true
   echo "$(date +%T) $name $label" >&2
   local rc=0
-  docker run --rm --name "$c" --memory "$cap" --memory-swap "$cap" --cpu-shares 512 -e VALHALLA_EXTRACT_MOVE --user "$(id -u):$(id -g)" \
+  docker run --rm --name "$c" --memory "$cap" --memory-swap "$cap" --cpu-shares 512 -e VALHALLA_EXTRACT_MOVE -e VALHALLA_SEASON --user "$(id -u):$(id -g)" \
     -v "$W:/w" -v "$(dirname "$pbf"):/in:ro" -v "$DATA/valhalla-elevation:/elev:ro" -v "$HERE:/bench:ro" \
     --entrypoint /bench/stage.sh "$IMAGE" "/w/metrics/$label.txt" "/w/logs/$label.log" nice -n 10 "$@" || rc=$?
   echo "disk_bytes=$(du -sb --exclude=admins.sqlite --exclude=timezones.sqlite "$W" | cut -f1)" >>"$W/metrics/$label.txt"

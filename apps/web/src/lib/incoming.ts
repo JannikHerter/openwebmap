@@ -84,10 +84,12 @@ export function parseGeoUri(uri: string): Incoming | undefined {
   return at ? { lngLat: at } : undefined;
 }
 
+const PAIR = /^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/;
+
 /**
  * Coordinates in a map link from another app: Google Maps (`/@lat,lon,17z`, `?q=lat,lon`,
- * `!3dlat!4dlon`), Apple Maps (`ll=`), OpenStreetMap (`mlat`/`mlon`, `#map=z/lat/lon`), OsmAnd
- * (`pin=`). Short links (maps.app.goo.gl) can't be read without asking their server: undefined.
+ * `!3dlat!4dlon`), Apple Maps (`/place?coordinate=`, `ll=`), OpenStreetMap (`mlat`/`mlon`,
+ * `#map=z/lat/lon`), OsmAnd (`pin=`). Short links need a server lookup: undefined.
  */
 export function coordinatesInLink(link: string): LngLat | undefined {
   let url: URL;
@@ -97,13 +99,18 @@ export function coordinatesInLink(link: string): LngLat | undefined {
     return undefined;
   }
   const p = url.searchParams;
+  const coordinate = p.get("coordinate");
+  if (coordinate !== null && url.origin === "https://maps.apple.com" && url.pathname === "/place") {
+    const point = PAIR.exec(coordinate);
+    return point ? latLon(point[1], point[2]) : undefined;
+  }
   const place = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(url.pathname);
   if (place) return latLon(place[1], place[2]);
   const at = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(url.pathname);
   if (at) return latLon(at[1], at[2]);
   for (const key of ["q", "ll", "query", "pin", "daddr", "destination"]) {
     const v = p.get(key);
-    const m = v ? /^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/.exec(v) : null;
+    const m = v ? PAIR.exec(v) : null;
     if (m) return latLon(m[1], m[2]);
   }
   const marker = latLon(p.get("mlat") ?? undefined, p.get("mlon") ?? undefined);

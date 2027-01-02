@@ -55,8 +55,8 @@ describe("onePerRoad", () => {
 });
 
 describe("evidence", () => {
-  const seen = (photo: string, takenAt: string, px: number, distanceM: number) => ({
-    sighting: { photo, takenAt, box: [0, 0, px, px] } as unknown as Sighting,
+  const seen = (photo: string, takenAt: string, px: number, distanceM: number, width = px) => ({
+    sighting: { photo, takenAt, box: [0, 0, width, px] } as unknown as Sighting,
     distanceM,
   });
   const order = (list: ReturnType<typeof seen>[]) => evidence(list).map((s) => s.sighting.photo);
@@ -72,12 +72,22 @@ describe("evidence", () => {
     ).toEqual(["new, larger", "old and near", "new"]);
   });
 
-  it("shows the nearest where none can be read", () => {
+  it("shows the sign from the front rather than larger from the side", () => {
+    const day = "2026-03-02T10:00:00.000Z";
+    expect(order([seen("side", day, 78, 6, 37), seen("front", day, 43, 11, 40)])[0]).toBe("front");
+    // sharper than the card can show: the angle decides
+    expect(order([seen("side", day, 400, 4, 200), seen("front", day, 130, 9)])[0]).toBe("front");
+    // from the front, but a few pixels
+    expect(order([seen("side", day, 200, 5, 110), seen("front", day, 40, 30)])[0]).toBe("side");
+  });
+
+  it("shows the widest where none can be read", () => {
     const small = [
-      seen("a", "2016-01-09T10:00:00.000Z", 40, 9),
+      seen("a", "2016-01-09T10:00:00.000Z", 40, 9, 15),
       seen("b", "2026-01-09T10:00:00.000Z", 20, 20),
     ];
-    expect(order(small)).toEqual(["a", "b"]);
+    expect(order(small)).toEqual(["b", "a"]);
+    expect(order([])).toEqual([]);
   });
 });
 

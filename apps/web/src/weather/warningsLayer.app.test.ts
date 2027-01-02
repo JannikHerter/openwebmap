@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import fixture from "../../../../packages/shared/src/fixtures/warnings-map.json" with {
   type: "json",
 };
-import { act, button, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import { act, button, click, goBack, openApp, screen, tick, waitFor } from "../test/app.tsx";
 import { straightRoutes } from "../test/router.ts";
 
 const MAP = "/api/places/v1/warnings/map";
@@ -83,6 +83,61 @@ test("draws the warnings of the chosen time, and a tap shows their texts and exa
   await tap(map, [5, 50]);
   expect($(".warnings-popup")?.textContent).toContain("Belgium: there are warnings we can't show");
   expect($(".warnings-popup")?.textContent).toContain("doesn't mean that there is no warning");
+  expect(map.data("owm-warnings-exact")).toEqual([]);
+});
+
+test("a pin's exact warning area leaves with the selected day or the card", async () => {
+  const { map, $ } = await open("/#map=11/50.2/11.5", {
+    [MAP]: { ...answer, warnings: answer.warnings.filter((w) => w.id === "tomorrow") },
+  });
+  await waitFor(() => expect(map.data("owm-warnings")).toHaveLength(1));
+  await click(button("Tomorrow"));
+  await tap(map, [11.5, 50.2]);
+  await waitFor(() => expect(map.data("owm-warnings-exact")).toHaveLength(1));
+  await click(button("Tomorrow"));
+  expect(map.data("owm-warnings-exact")).toHaveLength(1);
+  await click(button("Now"));
+  expect($(".place-card")).toBeTruthy();
+  expect($(".warnings-legend")?.textContent).toContain("Nothing in this part of the map.");
+  expect(map.data("owm-warnings-exact")).toEqual([]);
+
+  await click(button("Tomorrow"));
+  await tap(map, [11.6, 50.2]);
+  await waitFor(() => expect(map.data("owm-warnings-exact")).toHaveLength(1));
+  await click(button("Back"));
+  expect($(".place-card")).toBeNull();
+  expect(map.data("owm-warnings-exact")).toEqual([]);
+});
+
+test("the outline stays when a pin becomes a house, but leaves on Back to another place", async () => {
+  const house = {
+    geometry: { coordinates: [11.5, 50.2] },
+    properties: {
+      ...{ osm_type: "W", osm_id: 7, osm_key: "building", osm_value: "house" },
+      ...{ type: "house", street: "Parkstraße", housenumber: "34", countrycode: "DE" },
+    },
+  };
+  const { map, $ } = await open("/?place=11.501,50.201&name=Park#map=18/50.2/11.5", {
+    "/api/search/reverse": { features: [house] },
+  });
+  const title = () => $(".place-card h2")?.textContent;
+  await waitFor(() => expect(map.data("owm-warnings")).toHaveLength(3));
+  expect(title()).toBe("Park");
+  await click(button("Tomorrow"));
+  const [w, s, e, n] = [11.4999, 50.1999, 11.5001, 50.2001];
+  map.features = [
+    {
+      layer: { id: "buildings" },
+      // biome-ignore format: a ring
+      geometry: { type: "Polygon", coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+      properties: { kind: "building" },
+    },
+  ];
+  await tap(map, [11.5, 50.2]);
+  await waitFor(() => expect(title()).toBe("Parkstraße 34"));
+  await waitFor(() => expect(map.data("owm-warnings-exact")).toHaveLength(1));
+  await goBack();
+  expect(title()).toBe("Park");
   expect(map.data("owm-warnings-exact")).toEqual([]);
 });
 
