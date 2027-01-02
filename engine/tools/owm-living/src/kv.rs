@@ -54,7 +54,7 @@ pub type Key = (Section, u64);
 
 const MAGIC: &[u8; 8] = b"OWMLIV01";
 
-/// Packs are put together up to about so many bytes. Both the old ones and the new one are on the disk meanwhile.
+/// Packs are put together up to so many bytes of blocks. Both the old ones and the new one are on the disk meanwhile.
 const LARGE: u64 = 4 << 30;
 
 #[derive(Clone, Copy)]
@@ -350,14 +350,15 @@ impl Kv {
 
     /// Puts the newest packs together, as long as the next older one isn't twice as large. So there are few packs,
     /// and a large one is rarely written again: a change every minute doesn't move the whole store. The new ones,
-    /// which no manifest names yet, are several after a build. None gets larger than `large`, or a continent's
-    /// tiles would need the room of the whole store a second time. So what is replaced in a large one stays on the
-    /// disk, until the next build.
+    /// which no manifest names yet, are several after a build. None is made that is larger than `large`, or a
+    /// continent's tiles would need the room of the whole store a second time. So what is replaced in a large one
+    /// stays on the disk, until the next build.
     fn merge_small(&mut self) -> io::Result<()> {
         let Some(mut first) = self.packs.iter().position(|p| !self.is_named(p)) else { return Ok(()) };
         let sizes: Vec<u64> = self.packs.iter().map(Pack::size).collect();
         let mut size: u64 = sizes[first..].iter().sum();
-        while first > 0 && sizes[first - 1] < (2 * size).min(self.large) {
+        // those the manifest names stay on the disk until the next one: no more than one new pack's worth of them
+        while first > 0 && sizes[first - 1] < 2 * size && size + sizes[first - 1] <= self.large {
             first -= 1;
             size += sizes[first];
         }
@@ -403,7 +404,7 @@ impl Kv {
         Ok(())
     }
 
-    fn write_manifest(&mut self) -> io::Result<()> {
+    fn manifest_text(&self) -> String {
         let mut text = format!("sequence {}\nnext {}\n", self.sequence, self.next);
         if let Some(tiles) = &self.tiles {
             text += &format!("tiles {} {}\n", tiles.first_zoom, tiles.format);
@@ -414,13 +415,12 @@ impl Kv {
         for pack in &self.packs {
             text += &format!("pack {}\n", pack.name);
         }
-        let new = self.dir.join("manifest.new");
-        let mut file = File::create(&new)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&new, self.dir.join("manifest"))?;
+        text
+    }
+
+    fn write_manifest(&mut self) -> io::Result<()> {
+        self.switch_manifest(self.manifest_text())?;
         File::open(&self.dir)?.sync_all()?;
-        self.manifest = text;
         // packs no manifest names any more (an open reader keeps its own)
         for entry in fs::read_dir(&self.dir)? {
             let name = entry?.file_name().to_string_lossy().into_owned();
@@ -428,6 +428,17 @@ impl Kv {
                 fs::remove_file(self.dir.join(name))?;
             }
         }
+        Ok(())
+    }
+
+    /// From here on the packs in `text` are needed, also if the commit fails after it.
+    fn switch_manifest(&mut self, text: String) -> io::Result<()> {
+        let new = self.dir.join("manifest.new");
+        let mut file = File::create(&new)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&new, self.dir.join("manifest"))?;
+        self.manifest = text;
         Ok(())
     }
 
@@ -630,6 +641,50 @@ mod tests {
             [Some(32), Some(41), Some(12), Some(31), Some(1), None]
         );
         assert_eq!(kv.keys().len(), 49 + 40);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_the_manifest_names_stays_until_the_next_one() {
+        let dir = dir("named");
+        let mut kv = Kv::open(&dir).unwrap();
+        let key = (Section::Objects, 1);
+        let on_disk = || Kv::open(&dir).unwrap().get(key).unwrap().unwrap()[0];
+        kv.put(key, vec![1; 100]).unwrap();
+        kv.commit().unwrap();
+        for i in 2..6 {
+            // puts the last commit's pack together with a new one: a crash before the manifest leads back to it
+            kv.put(key, vec![i; 100]).unwrap();
+            kv.write_changed().unwrap();
+            kv.merge_small().unwrap();
+            assert_eq!((kv.packs.len(), on_disk()), (1, i - 1));
+            // the commit fails after the switch, and the program goes on with the same store
+            kv.switch_manifest(kv.manifest_text()).unwrap();
+            assert_eq!(on_disk(), i);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_commit_writes_no_more_old_packs_again_than_fit_into_one() {
+        let dir = dir("old");
+        let mut kv = Kv::open(&dir).unwrap();
+        kv.large = 1000;
+        let (mut most, mut i) = (0, 0);
+        // three large ones, then a small one with every commit
+        for size in [450; 3].into_iter().chain([10; 300]) {
+            kv.put((Section::Objects, i), vec![1; size]).unwrap();
+            i += 1;
+            let old: Vec<(String, u64)> = kv.packs.iter().map(|p| (p.name.clone(), p.size())).collect();
+            kv.write_changed().unwrap();
+            kv.merge_small().unwrap();
+            let again = old.iter().filter(|(name, _)| !kv.packs.iter().any(|p| p.name == *name));
+            most = most.max(again.map(|(_, size)| size).sum());
+            kv.write_manifest().unwrap();
+            assert!(kv.packs.len() <= 16, "{} packs", kv.packs.len());
+        }
+        assert!(most > 500 && most <= 1000, "{most} bytes written again");
+        assert_eq!(Kv::open(&dir).unwrap().keys().len(), 303);
         fs::remove_dir_all(dir).unwrap();
     }
 
