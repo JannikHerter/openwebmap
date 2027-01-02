@@ -112,6 +112,8 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   at the destination, guidance ends at the last routable point. The screen and voice say how
   far away the destination is, and the apps skip the rating question. A round trip's points
   are left out: they are points on a circle, any way near them will do.
+- When building the graph, [walking access](data-sources/walking-access.md) on German farm and
+  forest paths is inferred even on unmarked tracks, subject to mapped restrictions.
 - **Walking directions** favour footways, sidewalks and tracks over walking along a road
   (the wheelchair profile keeps its own defaults). Where that isn't enough, both clients look at
   the roads of each walk they get (`trace_attributes`, `busyRoads` in `valhalla.ts`) for

@@ -77,6 +77,11 @@ if [[ $* == *"osmium fileinfo"* ]]; then
   done
   exit
 fi
+if [[ $* == *"osmium tags-filter /in.osm.pbf"* ]]; then
+  for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
+  printf 'n1 T x9 y48\\nn2 T x9.01 y48\\nw1 Thighway=track,access=agricultural Nn1,n2\\n' >"$out/ways.opl"
+  exit
+fi
 if [[ $* == *"osmium export"* ]]; then
   for arg in "$@"; do case $arg in *:/out) out=\${arg%:/out} ;; esac; done
   echo "ferry of \${@: -1}" >"$out/ferries.geojsonl"
@@ -120,6 +125,21 @@ if [[ \${FAIL_MERGE:-0} == 1 ]]; then exit 1; fi
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("download.sh osm", () => {
+  it("includes the walking exceptions in a German merge without changing the source", () => {
+    symlinkSync(
+      join(import.meta.dirname, "../walking-access.ts"),
+      join(root, "scripts/data/walking-access.ts"),
+    );
+    const germany = "germany-latest.osm.pbf";
+    for (const countries of ["europe/germany", "a europe/germany"]) {
+      const r = run({}, countries);
+      expect(r.status, r.stderr).toBe(0);
+      expect(contents(region)).toContain("access=agricultural,wheelchair=no,foot=yes Nn1,n2");
+      expect(contents(`osm/${germany}`)).toBe(`${germany}\n`);
+      expect(run({}, countries, "merge").stdout).toContain("up to date");
+    }
+  });
+
   it("leaves closed ferries out of the merge, and merges again when the pairs change", () => {
     const node = `#!/bin/bash\n[[ $2 == a-b ]] && cat >"${path("ferries")}" && printf 'w1\\nw2\\n'\n`;
     writeFileSync(join(root, "bin/node"), node, { mode: 0o755 });
