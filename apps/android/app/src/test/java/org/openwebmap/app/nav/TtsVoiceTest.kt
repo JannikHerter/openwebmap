@@ -48,6 +48,24 @@ class TtsVoiceTest {
         speech.release()
     }
 
+    @Test
+    fun `Samsung's voices with three-letter codes speak`() {
+        val german = Voice("de-DE-SMTf00", Locale("deu", "DEU", "f00"), 400, 300, false, emptySet())
+        val austrian = Voice("de-AT-SMTf00", Locale("deu", "AUT", "f00"), 500, 300, false, emptySet())
+        ShadowTextToSpeech.addVoice(Voice("ru-RU-SMTf00", Locale("rus", "RUS", "f00"), 500, 300, false, emptySet()))
+        ShadowTextToSpeech.addVoice(Voice("de-DE-SMTm00", Locale("deu", "DEU", "m00"), 500, 300, true, emptySet()))
+        ShadowTextToSpeech.addVoice(austrian)
+        ShadowTextToSpeech.addVoice(german)
+        val speech = TtsVoice(context, { "de-DE" }) { null }
+        speech.speak("Rechts abbiegen", interrupt = true)
+        val engine = start()
+        assertEquals(listOf(german, austrian), speech.choices.value)
+        assertFalse(speech.unavailable.value)
+        assertEquals(german, engine.currentVoice)
+        assertEquals("Rechts abbiegen", engine.lastSpokenText)
+        speech.release()
+    }
+
     /** The engine of a new phone still downloads its voice when the first drive starts, and the
      * next instruction can be minutes away. */
     @Test

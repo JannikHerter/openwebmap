@@ -1632,6 +1632,8 @@ install it from the track's opt-in link on the phone.
   one, the navigation banner and car screen warn that directions are silent, and the app
   asks the engine again every 5 seconds: a new phone may still be downloading its voice.
   Network voices would send street names to their maker, so the app never selects them.
+  Samsung's engine names its voices with three-letter codes (`deu_DEU_f00`): compare a voice's
+  locale only through `voiceLocale` (`core/text/VoiceLocale.kt`).
 - Settings → Your data → “Remember recent places” is on by default. Turn it off to stop
   adding search selections and navigation destinations to Recent, including on Android Auto.
   Earlier entries stay until cleared. Saving places and recording a timeline work independently.

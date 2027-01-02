@@ -1,7 +1,5 @@
 package org.openwebmap.app
 
-import android.speech.tts.TextToSpeech
-import android.speech.tts.Voice
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -10,7 +8,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,7 +16,6 @@ import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.PlaceAddr
 import org.openwebmap.app.ui.PronunciationAction
-import org.openwebmap.app.ui.localVoice
 import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
@@ -28,18 +24,6 @@ class PronunciationTest {
     val compose = createComposeRule()
 
     private val dutch = Locale.forLanguageTag("nl-NL")
-
-    @Test
-    fun onlyInstalledOfflineVoicesInTheRightLanguageQualify() {
-        val unsuitable = setOf(
-            Voice("network", dutch, 400, 200, true, emptySet()),
-            Voice("missing", dutch, 400, 200, false, setOf(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)),
-            Voice("english", Locale.US, 400, 200, false, emptySet()),
-        )
-        assertNull(localVoice(unsuitable, dutch))
-        val local = Voice("local", dutch, 200, 200, false, emptySet())
-        assertEquals(local, localVoice(unsuitable + local, dutch))
-    }
 
     @Test
     fun nameAndAddressCanBeSwitchedStoppedAndDismissed() {
