@@ -1131,9 +1131,9 @@ export function DirectionsPanel() {
     : noRoute && (closedArea || stopsAt.some((p) => !inCountries(p)))
       ? t("outsideRoutingArea")
       : undefined;
-  // the service leaves out the trips that have gone
+  // the service has answered (only then there are cursors) and leaves out the trips that have gone
   const tooLate =
-    mode === "transit" &&
+    !!state.transitCursors &&
     transitTime.arriveBy &&
     (transitTime.time ?? 0) > state.transitRequestedAt;
   // along a GPX track the other modes' times would be for the direct route

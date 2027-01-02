@@ -498,11 +498,11 @@ async function planLongWalks(
   const trips = filled.map((it, i) => ({ it, at: timeOn(page, kept[i] ?? it) }));
   for (const stretch of stretches(page).slice(0, once ? 1 : undefined)) {
     const far = new Map<MotisItinerary, number>();
-    for (const it of await find(stretch, res.itineraries, until)) {
-      const long = realWalks(it, preMaxS, postMaxS);
+    for (const found of await find(stretch, res.itineraries, until)) {
+      const long = realWalks(found, preMaxS, postMaxS);
       if (!long || !isOn(stretch, timeOn(page, long)) || slowerThanDirect(long, fast)) continue;
-      if (!canCatch(long)) continue;
-      far.set(await fillLegs(long, start, dest), timeOn(page, long));
+      const it = await fillLegs(long, start, dest);
+      if (canCatch(it)) far.set(it, timeOn(page, long));
     }
     const added = worthWalking(filled, [...far.keys()]).map((it) => ({ it, at: far.get(it) ?? 0 }));
     if (added.length) return withLongWalks(res, trips, added, page, stretch);
@@ -729,14 +729,12 @@ function withChancesId({ chances }: PlanDeps, { asking, ...res }: Askable): Moti
 
 /**
  * "Earlier" goes on with the trips left out because they have gone: who asks for it may still want
- * to see them. The page ends after the last of them, but never in front of a trip it has.
+ * to see them. A trip of this page that arrives before one of them is on both: the apps show it once.
  */
 function goneAreEarlier({ gone, ...res }: Askable): Askable {
   const from = Number(/^EARLIER\|(\d+)$/.exec(res.previousPageCursor ?? "")?.[1]);
   if (gone === undefined || Number.isNaN(from)) return res;
-  const arrivals = res.itineraries.map((it) => Date.parse(it.endTime) / 1000);
-  const end = Math.max(from, Math.min(gone + 60, ...arrivals));
-  return { ...res, previousPageCursor: `EARLIER|${end}` };
+  return { ...res, previousPageCursor: `EARLIER|${Math.max(from, gone + 60)}` };
 }
 
 async function planBetween(
@@ -966,10 +964,16 @@ async function planTrips(
   const keep = (its: MotisItinerary[]) =>
     withoutPointlessDrives(its.filter((it) => !slowerThanDirect(it, fast)));
   const fill = async (res: MotisPlan) => {
-    const kept = keep(res.itineraries);
+    const all = keep(res.itineraries);
     // (a ride routed only now can turn out some minutes longer, now and then longer than the walk:
     // the trip stays, as the walk to its tram isn't in MOTIS' answer)
-    const filled = await Promise.all(kept.map((it) => fillLegs(it, startSides, destSides)));
+    const legs = await Promise.all(all.map((it) => fillLegs(it, startSides, destSides)));
+    // (a drive to park and ride that takes longer has to start sooner)
+    const stays = legs.map(canCatch);
+    const [kept, filled] = [all, legs].map((its) => its.filter((_, i) => stays[i])) as [
+      MotisItinerary[],
+      MotisItinerary[],
+    ];
     return { res: { ...res, direct, itineraries: filled }, kept, filled };
   };
   // MOTIS doesn't look for public transport when walking takes ≤ 5 min

@@ -376,12 +376,9 @@ describe("plans with longer walks", () => {
       const { ask } = setup(near.slice(0, 3), far, ["06:00", "12:01"]);
       const res = await ask(by, undefined, "08:31");
       expect(times(res.itineraries)).toEqual(["09:00-10:14"]);
-      // the page doesn't end before it
-      expect(res.previousPageCursor).toBe(`EARLIER|${at("10:01") / 1000}`);
     });
 
-    it("never ends the page in front of a trip it has", async () => {
-      // the slow bus has gone and arrives after the quick one that can be caught
+    it("has a trip on Earlier that has gone and arrives after one that can be caught", async () => {
       const { ask } = setup(
         [
           ["08:09", "11:26"],
@@ -392,7 +389,7 @@ describe("plans with longer walks", () => {
       );
       const res = await ask(by, undefined, "09:00");
       expect(times(res.itineraries)).toEqual(["09:30-10:30"]);
-      expect(res.previousPageCursor).toBe(`EARLIER|${at("10:30") / 1000}`);
+      expect(res.previousPageCursor).toBe(`EARLIER|${at("11:31") / 1000}`);
     });
   });
 

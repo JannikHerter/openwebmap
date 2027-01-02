@@ -67,6 +67,26 @@ function setup() {
 }
 
 describe("park and ride", () => {
+  it("leaves out a drive that had to start before now once it is routed", async () => {
+    const { deps, query } = setup();
+    const by = query("WALK,CAR");
+    by.set("arriveBy", "true");
+    by.set("time", "2026-12-02T12:00:00Z");
+    const shown = async (driveS: number) => {
+      // (the fake MOTIS doesn't say where the station is: the walk there is 250 s)
+      vi.spyOn(deps.valhalla, "route").mockImplementation(async (_from, _to, costing) => ({
+        timeS: costing === "auto" ? driveS : 250,
+        distM: 300,
+        shape: "",
+      }));
+      const now = () => new Date(T0 + 7 * 60_000);
+      return (await plan({ ...deps, now }, by)).itineraries.map((it) => it.startTime);
+    };
+    // the train leaves at 08:00, the estimate of the drive is 800 s
+    expect(await shown(800)).toEqual(["2026-12-02T07:37:00Z"]);
+    expect(await shown(900)).toEqual([]);
+  });
+
   it("drives to a P+R car park and walks to the station, as one offset", async () => {
     const { P, motis, deps, query } = setup();
     const res = await plan(deps, query("WALK,CAR"));

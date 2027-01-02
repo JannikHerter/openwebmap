@@ -56,6 +56,11 @@ test("to be there by a time that no trip can make any more says so", async () =>
   const tooLate = "No connection that you can still catch arrives by then.";
   await openApp(`${trip}&at=${at(10)}&arrive=1`, { routes: driveRoutes });
   expect(await screen.findByText(tooLate)).toBeTruthy();
+  // (the service couldn't plan it at all)
+  await openApp(`${trip}&at=${at(10)}&arrive=1`, {
+    routes: { ...driveRoutes, [PLAN]: () => new Response("", { status: 400 }) },
+  });
+  expect(await screen.findByText("No route found.")).toBeTruthy();
   // (a time that is over, or one to leave at: there is none at all)
   for (const other of [`${at(-60)}&arrive=1`, at(10)]) {
     await openApp(`${trip}&at=${other}`, { routes: driveRoutes });
