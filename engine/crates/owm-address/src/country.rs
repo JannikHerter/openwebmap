@@ -85,6 +85,11 @@ pub fn role(country: &str, level: u8) -> Option<Role> {
     })
 }
 
+/// Whether a border is a municipality or something in it, one that nobody writes in an address included.
+pub fn is_local(country: &str, level: u8) -> bool {
+    (3..=level).any(|l| role(country, l) == Some(Role::Municipality))
+}
+
 /// Where people write the village into an address, not the municipality it belongs to. Measured in OSM itself: of the
 /// objects with `addr:city` that stand in a village of another name than the municipality, how many name which
 /// (`address-lab towns`). Elsewhere the municipality leads, by 88 to 99.8 %. The Netherlands aren't measured: their borders

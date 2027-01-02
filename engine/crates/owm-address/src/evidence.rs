@@ -42,8 +42,11 @@ pub struct Area {
     pub id: Id,
     outline: Outline,
     bounds: Bounds,
+    pub middle: Spot,
     pub level: u8,
     pub name: Option<Word>,
+    /// The key of `name` alone: Vienna's `name:pl` "Wiedeń" is the name of its 4th district.
+    pub called: Option<Word>,
     /// The value of a postcode's area.
     pub postcode: Option<Word>,
     /// Keys of all its names.
@@ -71,7 +74,10 @@ pub struct Settlement {
     bounds: Bounds,
     pub rings: Vec<Vec<Spot>>,
     pub size: Size,
+    /// As those of an [`Area`].
+    pub called: Option<Word>,
     pub keys: Vec<Word>,
+    pub shown: Vec<Word>,
 }
 
 pub struct Road {
@@ -388,6 +394,10 @@ impl Evidence {
         }
     }
 
+    pub fn settlement(&self, id: Id) -> Option<&Settlement> {
+        self.settlements.binary_search_by_key(&id, |s| s.id).ok().map(|n| &self.settlements[n])
+    }
+
     /// The numbers of the borders around a point, the largest first.
     fn areas_at(&self, p: Spot) -> Vec<u32> {
         if let Some(known) = self.squares.get(&square(p)) {
@@ -402,18 +412,29 @@ impl Evidence {
         around
     }
 
-    fn keys(&mut self, tags: &Tags, which: fn(&str) -> bool) -> Vec<Word> {
-        let names = tags.iter().filter(|(k, _)| is_name(k) && which(k)).flat_map(|(_, v)| spellings(v));
-        let mut keys: Vec<Word> =
-            names.map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k)).collect();
-        keys.sort_unstable();
-        keys.dedup();
-        keys
+    fn called(&mut self, tags: &Tags) -> Option<Word> {
+        tags.first(&["name"]).map(key).filter(|k| !k.is_empty()).map(|k| self.words.number(&k))
+    }
+
+    /// Keys of all names, and of those a map shows: `name` and its languages, whole ("Zlín - centrum" isn't "Zlín").
+    fn keys(&mut self, tags: &Tags) -> [Vec<Word>; 2] {
+        let names =
+            |shown: bool| tags.iter().filter(move |(k, _)| is_name(k) && (!shown || k.starts_with("name")));
+        let all: Vec<String> = names(false).flat_map(|(_, v)| spellings(v)).map(key).collect();
+        let shown: Vec<String> = names(true).map(|(_, v)| key(v)).collect();
+        [all, shown].map(|names| {
+            let names = names.iter().filter(|k| !k.is_empty());
+            let mut keys: Vec<Word> = names.map(|k| self.words.number(k)).collect();
+            keys.sort_unstable();
+            keys.dedup();
+            keys
+        })
     }
 
     fn add_area(&mut self, t: &Thing) {
         let Shape::Area(rings) = &t.shape else { return };
         let Some(bounds) = Bounds::of(rings.iter().flatten()) else { return };
+        let Some(middle) = middle(&t.shape) else { return };
         let postal = t.tags.get("boundary") == Some("postal_code");
         let level = t.tags.get("admin_level").and_then(|l| l.parse().ok()).unwrap_or(0);
         if !postal && !(2..=11).contains(&level) {
@@ -426,13 +447,15 @@ impl Evidence {
         let postcode = postcode.map(|p| self.words.number(p));
         let country = t.tags.first(&["ISO3166-1:alpha2", "ISO3166-1"]).filter(|_| level == 2 && !postal);
         let name = t.tags.first(&["name"]).map(|n| self.words.number(n));
-        let keys = self.keys(&t.tags, |_| true);
-        let shown = self.keys(&t.tags, |k| k.starts_with("name"));
+        let called = self.called(&t.tags);
+        let [keys, shown] = self.keys(&t.tags);
         self.areas.push(Area {
             name,
+            called,
             id: t.id,
             outline: Outline::new(rings),
             bounds,
+            middle,
             level: if postal { 0 } else { level },
             postcode,
             keys,
@@ -445,9 +468,10 @@ impl Evidence {
         let Some(size) = t.tags.get("place").and_then(size) else { return };
         let Some(at) = middle(&t.shape) else { return };
         let rings = if let Shape::Area(rings) = &t.shape { rings.clone() } else { Vec::new() };
-        let keys = self.keys(&t.tags, |_| true);
+        let called = self.called(&t.tags);
+        let [keys, shown] = self.keys(&t.tags);
         let bounds = Bounds::of(rings.iter().flatten().chain([&at])).unwrap_or(Bounds { min: at, max: at });
-        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, keys });
+        self.settlements.push(Settlement { id: t.id, at, bounds, rings, size, called, keys, shown });
     }
 
     fn add_road(&mut self, t: &Thing) {
@@ -460,7 +484,7 @@ impl Evidence {
         }
         let class = self.words.number(t.tags.get("highway").unwrap_or(""));
         let (name, key) = (self.words.number(name), self.words.number(&own));
-        let keys = self.keys(&t.tags, |_| true);
+        let [keys, _] = self.keys(&t.tags);
         let postcode = t.tags.first(&["postal_code", "addr:postcode"]).map(|p| self.words.number(p));
         let sides = t.tags.get("name:left").zip(t.tags.get("name:right"));
         let sides = sides.map(|(l, r)| [self.words.number(l), self.words.number(r)]);
