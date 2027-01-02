@@ -32,7 +32,7 @@ sealed interface DriveLine {
 @SerialName("start")
 data class DriveStart(
     override val at: Long,
-    val version: Int = DRIVE_LOG_VERSION,
+    val version: Int,
     val app: String,
     val mode: TravelMode,
     val options: RouteOptions,
@@ -149,7 +149,7 @@ class DriveLog(
         if (before == null) {
             put(
                 DriveStart(
-                    at, app = app, mode = state.route.mode, options = state.options, arrivesAt = plannedArrival(state, at),
+                    at, DRIVE_LOG_VERSION, app = app, mode = state.route.mode, options = state.options, arrivesAt = plannedArrival(state, at),
                     waypoints = state.waypoints.map { DriveStart.Waypoint(it.name, it.lngLat, it.visit?.stayMin, it.chargingMinutes) },
                 ),
             )
@@ -160,7 +160,10 @@ class DriveLog(
         }
         if ((before?.status ?: RouteStatus.READY) != state.status || before?.gps != state.gps) put(DriveStatus(at, state.status, state.gps))
         val fix = state.fix
-        if (fix != null && fix !== before?.fix) put(position(state, fix, max(at - ageMs(fix), lastAt)))
+        if (fix != null && fix !== before?.fix) {
+            // (some phones stamp positions with another clock, far ahead of this one)
+            put(position(state, fix, max(at - ageMs(fix).coerceAtLeast(0), lastAt)))
+        }
         if (state.arrived) end()
     }
 

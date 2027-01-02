@@ -58,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.openwebmap.app.R
+import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.nav.Delay
 import org.openwebmap.app.core.nav.DriveComparison
 import org.openwebmap.app.core.nav.DriveSummary
@@ -195,6 +196,8 @@ fun DrivePanel(vm: AppViewModel, drive: DriveUi) {
 private fun Overview(vm: AppViewModel, drive: DriveComparison, locale: Locale) {
     val context = LocalContext.current
     val summary = drive.summary
+    // as guidance shows it: on the clock of the destination
+    val zone = remember(drive) { drive.planned.lastOrNull()?.let(::zoneAt) ?: ZoneId.systemDefault() }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("driveOverview")) {
         summary.lateS?.let {
             Text(lateness(vm, it), Modifier.padding(bottom = 8.dp).testTag("driveLateness"), style = MaterialTheme.typography.titleMedium)
@@ -205,7 +208,7 @@ private fun Overview(vm: AppViewModel, drive: DriveComparison, locale: Locale) {
             ColumnHead(stringResource(R.string.driveActual), DRIVEN_COLOR)
         }
         Compared(stringResource(R.string.driveTime), formatDuration(drive.plannedS, vm.strings), drive.actualS?.let { formatDuration(it, vm.strings) })
-        Compared(stringResource(R.string.driveArrival), clockTime(context, summary.plannedArrival), summary.arrival?.let { clockTime(context, it) })
+        Compared(stringResource(R.string.driveArrival), localClock(context, summary.plannedArrival, zone), summary.arrival?.let { localClock(context, it, zone) })
         Compared(stringResource(R.string.driveDistance), displayDistance(drive.plannedM, locale), displayDistance(drive.drivenM, locale))
         val notes = listOfNotNull(
             stringResource(R.string.driveEndedEarly).takeIf { !summary.arrived },
@@ -303,7 +306,7 @@ private fun DelayChart(vm: AppViewModel, drive: DriveComparison) {
                     drive, points,
                     onMove = { x, width ->
                         if (width > scaleWidth) {
-                            val at = from + ((x - scaleWidth) / (width - scaleWidth)).coerceIn(0f, 1f) * spanMs
+                            val at = from + ((x - scaleWidth) / (width - scaleWidth)).coerceIn(0f, 1f).times(spanMs).toLong()
                             hover = points.minBy { abs(it.at - at) }
                         }
                     },

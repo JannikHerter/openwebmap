@@ -16,10 +16,12 @@ import org.openwebmap.app.core.api.Router
 import org.openwebmap.app.core.api.TrafficApi
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.cumulative
+import org.openwebmap.app.core.geo.encodePolyline
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.model.Fix
 import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.RouteOptions
+import org.openwebmap.app.core.model.TravelMode
 import org.openwebmap.app.testing.EnglishStrings
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.FakeVoice
@@ -51,7 +53,9 @@ class DriveComparisonTest {
 
     private inner class Recorded(val test: TestScope, val session: NavigationSession) {
         val texts = ArrayList<String>()
-        val log = DriveLog("1.0", "en", { START + test.testScheduler.currentTime }, { 0 }) { texts += encodeDriveLine(it) }
+
+        /** The positions' clock is far ahead, as on Android 11's emulator. */
+        val log = DriveLog("1.0", "en", { START + test.testScheduler.currentTime }, { -START }) { texts += encodeDriveLine(it) }
 
         /** A second passes, then the car is here. */
         fun move(alongM: Double, speedMps: Double = 8.0, east: Double = 0.0) {
@@ -144,6 +148,27 @@ class DriveComparisonTest {
         assertNotNull(drive.steps.firstOrNull())
         assertNull(compareDrive("1", emptyList()))
         assertNull(compareDrive("1", listOf(decodeDriveLine(texts.first())!!)))
+    }
+
+    @Test
+    fun stepsNotDrivenFromEndToEndHaveNoTime() {
+        fun step(text: String, from: Int, to: Int) = DriveRoute.Step(text, lengthM = 0.0, timeS = 60.0, from = from, to = to)
+        // 1 km east, 1 km north, then 10 m to the door
+        val shape = listOf(LngLat(0.0, 0.0), LngLat(0.008983, 0.0), LngLat(0.008983, 0.008983), LngLat(0.009073, 0.008983))
+        val route = DriveRoute(
+            START, timeS = 180.0, lengthM = 2_010.0, arrivesAt = START + 180_000, shape = encodePolyline(shape, 6),
+            steps = listOf(step("east", 0, 1), step("north", 1, 2), step("door", 2, 3)),
+        )
+        val start = DriveStart(START, 1, "1.0", TravelMode.CAR, RouteOptions(), emptyList(), arrivesAt = START + 180_000)
+        // begun in the middle of the first step, arrived before the last turn
+        val drive = (1..149).map { DrivePosition(START + it * 1_000L, 0.0, 0.0, alongM = 500.0 + it * 10, besideM = 0.0) }
+        val end = DriveEnd(START + 150_000, arrived = true, arrivesAt = START + 152_000)
+        assertEquals(emptyList<String>(), compareDrive("1", listOf(start, route) + drive + end)!!.steps.map { it.text })
+        // from the beginning, the second step to its end
+        val whole = (1..201).map { DrivePosition(START + it * 1_000L, 0.0, 0.0, alongM = it * 10.0, besideM = 0.0) }
+        val steps = compareDrive("1", listOf(start, route) + whole + end.copy(at = START + 201_000, arrivesAt = START + 201_000))!!.steps
+        assertEquals(listOf("east", "north", "door"), steps.map { it.text })
+        assertEquals(100.0, steps[1].actualS, 1.0)
     }
 
     private companion object {

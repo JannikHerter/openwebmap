@@ -40,7 +40,7 @@ fun summaryOf(id: String, start: DriveStart, last: DriveLine?): DriveSummary {
 data class Delay(val at: Long, val lateS: Double, val where: LngLat)
 
 /** A step of a route that was driven from its beginning to its end. */
-data class StepTime(val text: String, val lengthM: Double, val plannedS: Double, val actualS: Double, val from: LngLat)
+data class StepTime(val text: String, val lengthM: Double, val plannedS: Double, val actualS: Double)
 
 class DriveComparison(
     val summary: DriveSummary,
@@ -106,8 +106,8 @@ private fun stepTimes(route: DriveRoute, lines: List<DriveLine>): List<StepTime>
     fun reached(m: Double): Long? {
         while (next < on.size && on[next].alongM!! < m) next++
         val b = on.getOrNull(next) ?: return null
-        // (the route begins where the car is)
-        if (next == 0) return if (m <= 0) route.at else null
+        // (not for a trip begun somewhere along its route)
+        if (next == 0) return route.at.takeIf { m <= 0 && b.alongM!! <= OFF_ROUTE_M }
         val a = on[next - 1]
         if (b.at - a.at > GAP_MS) return null
         return a.at + ((b.at - a.at) * (m - a.alongM!!) / (b.alongM!! - a.alongM)).toLong()
@@ -119,9 +119,9 @@ private fun stepTimes(route: DriveRoute, lines: List<DriveLine>): List<StepTime>
         val from = begun
         // the arrival counts a little before the end of the route
         val crossed = reached(cum[step.to])
-        val to = crossed ?: arrivedAt?.takeIf { next == on.size }
+        val to = crossed ?: arrivedAt?.takeIf { step.to == shape.lastIndex }
         begun = crossed
         if (from == null || to == null) null
-        else StepTime(step.text, step.lengthM, step.timeS, (to - from) / 1000.0, shape[step.from])
+        else StepTime(step.text, step.lengthM, step.timeS, (to - from) / 1000.0)
     }
 }

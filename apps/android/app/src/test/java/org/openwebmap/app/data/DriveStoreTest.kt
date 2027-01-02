@@ -19,7 +19,7 @@ class DriveStoreTest {
     private val store by lazy { DriveStore(java.io.File(folder.root, "drives")) }
 
     private fun start(at: Long) = DriveStart(
-        at, app = "1.0", mode = TravelMode.CAR, options = RouteOptions(),
+        at, version = 1, app = "1.0", mode = TravelMode.CAR, options = RouteOptions(),
         waypoints = listOf(DriveStart.Waypoint("Koelnmesse", LngLat(6.98, 50.94))), arrivesAt = at + 600_000,
     )
 
