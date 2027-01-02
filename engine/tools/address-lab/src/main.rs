@@ -34,6 +34,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   slim <dump.jsonl>                            a dump with only what is read here, each name once: a tenth of the size
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
+  lines <store> <country>                      the houses along lines of `addr:interpolation`, with their answers
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
   twins <store> <country>                      borders and settlements that are the same place
@@ -57,6 +58,7 @@ fn main() -> ExitCode {
         ["spelled", store] => spelled(store),
         ["postcodes", store, country] => list_postcodes(store, country),
         ["tag", store, key] => tag(store, key),
+        ["lines", store, country] => lines(store, country),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["moves", store, country, rounds] => moves(store, country, rounds),
         ["fit", register, store, country, dump, ref rules @ ..] => fit(register, store, country, dump, rules),
@@ -290,6 +292,28 @@ fn tag(store: &str, key: &str) -> io::Result<()> {
     out.flush()
 }
 
+fn lines(store: &str, country: &str) -> io::Result<()> {
+    let key = "addr:interpolation";
+    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get(key).is_some())?;
+    let evidence = Evidence::new(&things, &groups);
+    let mut out = BufWriter::new(io::stdout().lock());
+    for line in things.iter().filter(|t| t.tags.get(key).is_some()) {
+        let houses = evidence.houses_along(line);
+        writeln!(out, "{}\t{}\t{} houses", line.id, line.tags.get(key).unwrap_or(""), houses.len())?;
+        for house in houses {
+            let (Some(at), Some(answer)) =
+                (middle(&house.shape), evidence.ask(&Rules::default(), &house, country))
+            else {
+                continue;
+            };
+            let street = answer.street.map_or(String::new(), |s| s.0.name);
+            let postcode = answer.postcode.map_or(String::new(), |p| p.0);
+            writeln!(out, "\t{}\t{}\t{}\t{street}\t{postcode}", at.x, at.y, answer.numbers.join(";"))?;
+        }
+    }
+    out.flush()
+}
+
 fn twins(store: &str, country: &str) -> io::Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
@@ -327,7 +351,9 @@ fn show(store: &str, country: &str, ids: &[&str]) -> io::Result<()> {
 /// Every named or addressed object's answer from all evidence, and again from only what its piece of the map needs. They have to be equal: that
 /// shows both that pieces have no seams, and that nothing beyond `Thing::reach` and `Thing::evidence` can change an answer.
 fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
-    let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any() || t.get("name").is_some())?;
+    let (things, groups) = osm::read(Path::new(store), |_, t| {
+        uses(t).any() || t.get("name").or(t.get("addr:interpolation")).is_some()
+    })?;
     let (rules, all) = (Rules::default(), Evidence::new(&things, &groups));
     let mut squares: BTreeMap<(u32, u32), Vec<&Thing>> = BTreeMap::new();
     let first = things.iter().find_map(|t| t.bounds()).ok_or_else(|| io::Error::other("empty"))?;
@@ -348,18 +374,30 @@ fn pieces(store: &str, country: &str, metres: &str) -> io::Result<()> {
         let groups: Vec<_> =
             groups.iter().filter(|g| g.members().any(|m| here.contains(&m))).cloned().collect();
         let part = Evidence::new(&needed, &groups);
-        let differs = |t: &&&Thing| all.ask(&rules, t, country) != part.ask(&rules, t, country);
-        asked
-            .iter()
-            .filter(differs)
-            .map(|t| (t.id, all.ask(&rules, t, country), part.ask(&rules, t, country)))
-            .collect()
+        // (of a line also the houses along it)
+        let answers = |e: &Evidence, t: &Thing| {
+            let houses = e.houses_along(t);
+            let along: Vec<_> = houses.iter().map(|h| e.ask(&rules, h, country)).collect();
+            (e.ask(&rules, t, country), houses, along)
+        };
+        let both = asked.iter().map(|t| (t.id, answers(&all, t), answers(&part, t)));
+        // (only those that differ are kept: a country's answers are big)
+        let seams = both.map(|(id, all, part)| {
+            let houses = all.1.len();
+            (houses, (all != part).then_some((id, all, part)))
+        });
+        seams.collect::<Vec<_>>()
     });
-    let different: Vec<_> = different.into_iter().flatten().collect();
+    let houses: usize = different.iter().flatten().map(|t| t.0).sum();
+    let different: Vec<_> = different.into_iter().flatten().filter_map(|t| t.1).collect();
     for (id, all, part) in different.iter().take(10) {
         println!("{id}\n  {all:?}\n  {part:?}");
     }
-    println!("{} objects in {} pieces, {} different", things.len(), squares.len(), different.len());
+    let counts = (things.len(), houses, squares.len(), different.len());
+    println!(
+        "{} objects and {} houses along lines in {} pieces, {} different",
+        counts.0, counts.1, counts.2, counts.3
+    );
     if different.is_empty() { Ok(()) } else { Err(io::Error::other("seams")) }
 }
 

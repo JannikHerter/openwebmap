@@ -570,7 +570,7 @@ impl Evidence {
     }
 
     /// The witnesses within `metres`, nearest first, by the distance to their outline if they have one: 0 inside. With
-    /// a `fact`, only those that say something about it.
+    /// a `fact`, only those that say something about it. (The distance is in units.)
     pub fn witnesses_near(&self, p: Spot, metres: f64, fact: Option<Fact>) -> Vec<(f64, &Witness)> {
         let (reach, close) = (units(p, metres), units(p, 200.0).powi(2));
         let grid = fact.map_or(&self.witness_grid, |f| &self.fact_grids[f as usize]);
