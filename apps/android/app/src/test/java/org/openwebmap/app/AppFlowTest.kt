@@ -5493,6 +5493,32 @@ open class AppFlowTest : AppTest() {
         assertNull(plans.last()["time"])
     }
 
+    @Test
+    fun theFirstTripsAreThereWhileTheServiceLooksForBetterOnes() {
+        val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+        fakeHttp().planHeld = held
+        clock("17:45")
+        launch()
+        searchAndChoose("Rudolfplatz")
+        tap("directionsButton")
+        waitForTag("route-0")
+        tap("mode-TRANSIT")
+        waitForTag("itinerary-1")
+        assertEquals(0, shown("itinerary-2"))
+        // nothing to page from yet
+        compose.onNodeWithTag("itinerary-later").assertIsNotEnabled()
+        saveScreen("transit-first-trips")
+        tap("itinerary-1")
+        waitForTag("transitTripPanel")
+        val opened = vm().ui.value.itinerary!!.id
+        held.complete(Unit)
+        compose.waitUntil(5_000) { vm().ui.value.transitSearch?.plan?.itineraries?.size == 3 }
+        assertEquals("the open trip stays open", opened, vm().ui.value.itinerary?.id)
+        pressBack()
+        waitForTag("itinerary-2")
+        compose.onNodeWithTag("itinerary-later").assertIsEnabled()
+    }
+
     /** One of the two answers waits for the test to release it. */
     private fun openTripWithSharing(rentalsFirst: Boolean = false): kotlinx.coroutines.CompletableDeferred<Boolean> {
         val held = kotlinx.coroutines.CompletableDeferred<Boolean>()

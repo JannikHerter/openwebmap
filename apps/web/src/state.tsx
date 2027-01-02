@@ -203,6 +203,8 @@ export interface AppState {
   following?: FollowedTrip;
   /** Paging cursors of the current transit plan (earlier / later connections). */
   transitCursors?: TransitCursors;
+  /** These are the service's first trips: it is still looking for better ones. */
+  earlyTrips?: boolean;
   /** Around the start or destination of the plan. */
   noTimetable?: TransitPlan["noTimetable"];
   /**
@@ -456,6 +458,8 @@ export type Action =
       page?: TransitPage;
       /** Waiting for the other answer. With `page`: a page of the second list. */
       sharing?: "loading" | "page" | undefined;
+      /** The first trips of a plan, which comes next (`AppState.earlyTrips`). */
+      early?: true;
     }
   /** How sure the arrival is, by trip id; of `asked`, those that aren't in `trips` have none. */
   | { type: "chancesLoaded"; asked: string; trips: Map<string, TripChances> }
@@ -577,6 +581,7 @@ function clearRoutes(state: AppState): AppState {
   const {
     gpxPreview: _preview,
     transitCursors: _cursors,
+    earlyTrips: _early,
     sharing: _sharing,
     atSharing: _at,
     destinationQuery: _query,
@@ -1329,6 +1334,7 @@ export function reducer(state: AppState, action: Action): AppState {
         ...(state.view === "navigating" ? {} : { routes: [], itineraries: [] }),
         // (nor may a page of the old list still come in)
         transitCursors: undefined,
+        earlyTrips: undefined,
         noTimetable: undefined,
         sharing: undefined,
         atSharing: undefined,
@@ -1400,10 +1406,11 @@ export function reducer(state: AppState, action: Action): AppState {
           routeStatus: merged.length ? "ready" : "no-route",
         };
       }
-      return selectTransitDefault({
+      const next = selectTransitDefault({
         ...state,
         routes: [],
         itineraries: action.itineraries,
+        earlyTrips: action.early,
         transitRequestedAt: action.requestedAt ?? 0,
         noTimetable: action.noTimetable,
         ...(action.cursors ? { transitCursors: action.cursors } : {}),
@@ -1418,6 +1425,8 @@ export function reducer(state: AppState, action: Action): AppState {
         atSharing: undefined,
         routeStatus: action.itineraries.length ? "ready" : "no-route",
       });
+      const chosen = state.isRouteChosen && state.itineraries[state.selectedRoute];
+      return state.earlyTrips && chosen ? withChosen(next, chosen) : next;
     }
     case "chancesLoaded": {
       const suggests = [...action.trips.values()].some((c) => c.recommended);
@@ -1661,6 +1670,27 @@ function byTransfers(state: AppState) {
     Number(transit(b)) - Number(transit(a)) ||
     a.transfers - b.transfers ||
     (state.transitTime.arriveBy ? j - i : i - j);
+}
+
+/** The plan after its first trips: the one somebody has picked of those stays selected, and in the list. */
+function withChosen(state: AppState, { recommended: _, ...chosen }: TransitItinerary): AppState {
+  // (its walks may be others by now)
+  const ridesOf = ({ legs }: TransitItinerary) =>
+    legs.flatMap(({ run }) => (run ? `${run.id} ${run.start}` : [])).join();
+  const same = state.itineraries.findIndex((it) => ridesOf(it) === ridesOf(chosen));
+  if (same >= 0) return { ...state, selectedRoute: same, isRouteChosen: true };
+  const after = state.itineraries.findIndex((it) => it.start > chosen.start);
+  const at = after < 0 ? state.itineraries.length : after;
+  return {
+    ...state,
+    itineraries: state.itineraries.toSpliced(at, 0, chosen),
+    selectedRoute: at,
+    isRouteChosen: true,
+    routeStatus: "ready",
+    ...(state.sharing && {
+      sharing: { ...state.sharing, firstCount: state.sharing.firstCount + 1 },
+    }),
+  };
 }
 
 function selectTransitDefault(state: AppState, onlyFirst = false): AppState {

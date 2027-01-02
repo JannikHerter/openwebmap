@@ -53,7 +53,9 @@ import org.openwebmap.app.core.api.leavingFrom
 import org.openwebmap.app.core.api.quickestS
 import org.openwebmap.app.core.api.SharedTrips
 import org.openwebmap.app.core.api.SharingLoad
+import org.openwebmap.app.core.api.asksForSharing
 import org.openwebmap.app.core.api.cursor
+import org.openwebmap.app.core.api.keeping
 import org.openwebmap.app.core.api.planInSteps
 import org.openwebmap.app.core.api.forList
 import org.openwebmap.app.core.api.usesSharing
@@ -4256,7 +4258,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val outingDeps = object : OutingDeps {
-        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit) = c.transit.plan(q, beforeLongWalk)
+        override suspend fun plan(q: TransitQuery, beforeLongWalk: suspend () -> Unit) = c.transit.plan(q, beforeLongWalk = beforeLongWalk)
         // one route, no alternatives or labels: only the first is used
         override suspend fun route(waypoints: List<LngLat>, mode: TravelMode, options: RouteOptions, planned: PlannedTime?) =
             listOf(c.router.liveRoute(waypoints, mode, options, id = "outing", planned = planned))
@@ -5118,23 +5120,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         transitFrom = start
         val asked = now()
         var listed = false
-        fun show(plan: TransitPlan, sharing: SharedTrips? = null) {
+        var early = false
+        fun show(answer: TransitPlan, sharing: SharedTrips? = null, isEarly: Boolean = false) {
+            val before = _ui.value.takeIf { early }
+            val (plan, opened) = before?.itinerary?.let(answer::keeping) ?: (answer to null)
             val found = plan.itineraries.isNotEmpty() || plan.walk != null
             val quickest = quickestS(plan)
             val outside = if (found) null else outsideRegion(transitEndpoints())
             _ui.update {
                 it.copy(
-                    transitSearch = TransitSearch(plan, s.tripTime ?: asked, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked, sharing = sharing),
+                    transitSearch = TransitSearch(plan, s.tripTime ?: asked, s.arriveBy, prefs.value.fewerTransfers, prefs.value.preferredModes, foundAt = asked, sharing = sharing,
+                        // (the whole plan is still to come: nothing to page from yet)
+                        page = if (isEarly) TransitPage(earlier = false, PageStatus.LOADING) else null),
+                    itinerary = opened ?: it.itinerary,
                     routeServer = server, routeLoad = if (found) RouteLoad.READY else noRoute(outside), outsideCountry = outside?.country,
                     modeTimes = if (quickest != null) it.modeTimes + (TRANSIT_TAB to ModeTime(quickest)) else if (!found) it.modeTimes + (TRANSIT_TAB to null) else it.modeTimes,
                 )
             }
-            if (found) fitTransit()
+            early = isEarly
+            // (after the first trips the map moves only if another one is suggested, and none is open)
+            val s = _ui.value
+            if (found && (before == null || opened == null && s.defaultTrip?.id != before.defaultTrip?.id)) fitTransit()
             loadChances(plan)
         }
         try {
             val plan = c.computeForServer(server) {
-                c.transit.planInSteps(transitQuery(start, to.lngLat, s, options)) { first ->
+                val query = transitQuery(start, to.lngLat, s, options)
+                c.transit.planInSteps(
+                    query,
+                    onEarly = { first ->
+                        withContext(Dispatchers.Main.immediate) {
+                            c.ensureServer(server)
+                            show(first, if (query.asksForSharing) SharedTrips() else null, isEarly = true)
+                        }
+                    },
+                ) { first ->
                     withContext(Dispatchers.Main.immediate) {
                         c.ensureServer(server)
                         show(first, SharedTrips(rentalsFirst = first.itineraries.any { it.usesSharing }))

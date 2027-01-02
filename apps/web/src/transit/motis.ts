@@ -999,7 +999,50 @@ export async function getJson<T>(
   body?: string,
 ): Promise<T> {
   const post = body ? { method: "POST", body } : {};
-  const res = await fetch(url, { signal: withTimeout(signal, timeoutMs), ...post });
+  const res = await getResponse(url, withTimeout(signal, timeoutMs), post);
+  const answer = await res.json();
+  keepTransitCredits(answer);
+  return answer as T;
+}
+
+/** For a plan asked for with `early=true`: its first trips go to `onEarly` as soon as they are there. */
+async function getPlan(
+  url: string,
+  signal: AbortSignal | undefined,
+  onEarly: (first: MotisPlanResponse) => void,
+): Promise<MotisPlanResponse> {
+  const res = await getResponse(url, withTimeout(signal));
+  // (a line with them and one with the plan, or only that: also from a service that doesn't know
+  // the question. apps/transit/src/server.ts)
+  let rest = "";
+  let first: MotisPlanResponse | undefined;
+  const utf8 = new TextDecoder();
+  const reader = res.body?.getReader();
+  try {
+    for (;;) {
+      const { done, value } = (await reader?.read()) ?? { done: true };
+      rest += utf8.decode(value, { stream: !done });
+      const end = first ? -1 : rest.indexOf("\n");
+      if (end >= 0) {
+        first = JSON.parse(rest.slice(0, end)) as MotisPlanResponse;
+        rest = rest.slice(end + 1);
+        keepTransitCredits(first);
+        onEarly(first);
+      }
+      if (done) break;
+    }
+    const plan = JSON.parse(rest) as MotisPlanResponse;
+    keepTransitCredits(plan);
+    return plan;
+  } catch (err) {
+    // (the first ones are right, whatever happened to the rest)
+    if (!first || signal?.aborted) throw err;
+    return first;
+  }
+}
+
+async function getResponse(url: string, signal: AbortSignal, init?: RequestInit) {
+  const res = await fetch(url, { signal, ...init });
   // (the service's "too many plans, try later")
   checkShare(res);
   if (!res.ok) {
@@ -1011,9 +1054,7 @@ export async function getJson<T>(
       res.status === 503,
     );
   }
-  const answer = await res.json();
-  keepTransitCredits(answer);
-  return answer as T;
+  return res;
 }
 
 /**
@@ -1050,10 +1091,19 @@ export async function refuseClosed(from: LngLat, to: LngLat): Promise<void> {
 }
 
 /** One plan request, without planTransit's second try with long walks. */
-export async function planOnce(q: TransitQuery, signal?: AbortSignal): Promise<TransitPlan> {
+export async function planOnce(
+  q: TransitQuery,
+  signal?: AbortSignal,
+  /** Gets the first trips before the whole plan is there, where that takes longer. */
+  onEarly?: (plan: TransitPlan) => void,
+): Promise<TransitPlan> {
   await refuseClosed(q.from, q.to);
   // An empty list can mean "all" to a planner. Never relax an exclusion.
   if (allowedModes(q) === "") return { itineraries: [] };
+  if (onEarly && !asksForSharing(q)) {
+    const url = `${planUrl(q)}&early=true`;
+    return parsePlan(await getPlan(url, signal, (first) => onEarly(parsePlan(first))));
+  }
   // shared bikes and scooters make MOTIS search many more ways: give it longer
   return parsePlan(
     await getJson<MotisPlanResponse>(planUrl(q), signal, q.sharing ? 30_000 : undefined),
@@ -1070,9 +1120,10 @@ export async function planTransit(
   signal?: AbortSignal,
   /** An Outing can hold the expensive retry until it knows the day and destination. */
   beforeLongWalk?: () => Promise<void> | void,
+  onEarly?: (plan: TransitPlan) => void,
 ): Promise<TransitPlan> {
   const ask = (query: TransitQuery) => planOnce(query, signal);
-  const plan = await ask(q);
+  const plan = await planOnce(q, signal, onEarly);
   const mark = (cursor: string | undefined) => (cursor ? `${LONG_WALK}${cursor}` : undefined);
   const far = (its: TransitItinerary[]) => its.map((it) => ({ ...it, longWalk: true }));
   if (q.cursor?.startsWith(LONG_WALK)) {
@@ -1172,6 +1223,9 @@ export async function fetchFollowed(question: string, signal: AbortSignal) {
 const HEAD_START_MS = 700;
 
 /**
+ * `planTransit` for a list. The first trips go to `onEarly` while the service still looks for better
+ * ones (docs/data-sources/transit.md#first-trips-at-once).
+ *
  * The ordinary plan gets a head start. If the plan with rentals still wins, show it at once
  * and keep the ordinary search running: MOTIS can replace every walk to a train with a ride.
  * After `onFirst` this returns the other answer. Without it this returns the only list.
@@ -1181,20 +1235,28 @@ export async function planInSteps(
   q: TransitQuery,
   signal: AbortSignal,
   onFirst: (plan: TransitPlan) => void,
+  onEarly: (plan: TransitPlan, sharing?: "loading") => void,
 ): Promise<TransitPlan> {
-  if (!asksForSharing(q)) return planTransit(q, signal);
-  const ordinary = planOnce({ ...q, sharing: false }, signal);
+  if (!asksForSharing(q)) return planTransit(q, signal, undefined, (plan) => onEarly(plan));
+  /** Whose trips are on the screen: the other answer doesn't take their place. */
+  let shown: "ordinary" | "whole" | undefined;
+  const ordinary = planOnce({ ...q, sharing: false }, signal, (plan) => {
+    if (shown) return;
+    shown = "ordinary";
+    onEarly(plan, "loading");
+  });
   const trips = ordinary.catch(() => undefined);
   await Promise.race([trips, new Promise((resolve) => setTimeout(resolve, HEAD_START_MS))]);
   // (another trip meanwhile: the service isn't asked at all)
   signal.throwIfAborted();
   const whole = planTransit(q, signal);
   // Only a successful whole plan can get ahead of the ordinary one.
-  const early = await Promise.race([trips.then(() => undefined), whole.catch(() => undefined)]);
+  const ahead = await Promise.race([trips.then(() => undefined), whole.catch(() => undefined)]);
   signal.throwIfAborted();
-  if (early) {
-    if (!early.itineraries.some(usesSharing)) return early;
-    onFirst(early);
+  if (ahead && !shown) {
+    shown = "whole";
+    if (!ahead.itineraries.some(usesSharing)) return ahead;
+    onFirst(ahead);
     return ordinary;
   }
   const first = await trips;

@@ -128,6 +128,38 @@ const ownerOf = (client: string, kind: "area" | "hike"): Owner => ({
   most: isPrivateAddress(client) && !limitsPrivateClients() ? undefined : PER_CLIENT,
 });
 
+/**
+ * An answer in JSON Lines when there is something to show before it is ready: the first line is that,
+ * the second the answer. There is none when it fails. Otherwise just the answer.
+ */
+async function inTwoLines(
+  asked: AbortSignal,
+  answer: (early: (first: unknown) => void, signal: AbortSignal) => Promise<Response>,
+): Promise<Response> {
+  const gone = new AbortController();
+  let early: (first: unknown) => void = () => {};
+  const first = new Promise<unknown>((resolve) => {
+    early = resolve;
+  });
+  const whole = answer(early, AbortSignal.any([asked, gone.signal]));
+  const head = await Promise.race([whole, first]);
+  if (head instanceof Response) return head;
+  const utf8 = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(lines) {
+      lines.enqueue(utf8.encode(`${JSON.stringify(head)}\n`));
+      const last = await whole;
+      const text = await last.text();
+      if (gone.signal.aborted) return;
+      if (last.ok) lines.enqueue(utf8.encode(`${text}\n`));
+      lines.close();
+    },
+    cancel: () => gone.abort(),
+  });
+  // (the gateway compresses `application/json*`)
+  return new Response(body, { headers: { "content-type": "application/jsonl" } });
+}
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // each plan with shared vehicles asks Valhalla for dozens of trees: don't pile them up
@@ -183,22 +215,7 @@ export function createApp(deps: AppDeps): Hono {
     const to = parsePlace(params.get("toPlace"));
     const reach = from && to ? reachOf(from, to) : "near"; // (without both: a 400 at once)
     const until = Date.now() + MAX_WAIT_MS;
-    const { signal } = c.req.raw;
-    let leave: (() => void) | undefined;
-    try {
-      leave = await plans.enter(reach, until, signal);
-      const turn = turnsIn(searches, reach, until);
-      // (`deps` as it is now: main.ts replaces the car parks and airports when their files change)
-      const res = await plan(
-        {
-          ...deps,
-          forOldApps: oldApps,
-          turn,
-          chances: { set: (id, of) => chances.set(id, { of }) },
-        },
-        params,
-        signal,
-      );
+    const answer = (res: MotisPlan) => {
       deps.addOccupancy?.(res);
       for (const { legs } of res.itineraries) nameTrains(legs);
       planNotices(res.itineraries);
@@ -208,24 +225,54 @@ export function createApp(deps: AppDeps): Hono {
       // an answer before: it always gets all it can have vehicles of
       const sharing = namesPublishers(params) ? used : TRANSIT_CREDITS.sharing;
       const noTimetable = deps.endedStops?.trip([from, to], params);
-      return c.json({
+      return {
         ...res,
         ...(noTimetable && { noTimetable }),
         credits: { ...TRANSIT_CREDITS, sharing },
-      });
-    } catch (e) {
-      if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
-      // MOTIS' own answer for bad requests (unknown parameter values …), as it would be
-      if (e instanceof MotisError && e.status >= 400 && e.status < 500)
-        return c.body(e.body, e.status as 400, { "content-type": "application/json" });
-      if (c.req.raw.signal.aborted) return c.body(null, 499 as 400);
-      if (e instanceof Error && e.name === "TimeoutError") return c.json({ error: "timeout" }, 504);
-      console.error(`${new Date().toISOString()} plan failed:`, e instanceof Error ? e.message : e);
-      const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
-      return c.json({ error: "plan failed" }, status);
-    } finally {
-      leave?.();
-    }
+      };
+    };
+    const whole = async (signal: AbortSignal, early?: (res: MotisPlan) => void) => {
+      let leave: (() => void) | undefined;
+      try {
+        leave = await plans.enter(reach, until, signal);
+        const turn = turnsIn(searches, reach, until);
+        // (`deps` as it is now: main.ts replaces the car parks and airports when their files change)
+        const res = await plan(
+          {
+            ...deps,
+            forOldApps: oldApps,
+            turn,
+            chances: { set: (id, of) => chances.set(id, { of }) },
+            early,
+          },
+          params,
+          signal,
+        );
+        return c.json(answer(res));
+      } catch (e) {
+        if (e instanceof PlanError) return c.json({ error: e.message }, e.status as 400);
+        // MOTIS' own answer for bad requests (unknown parameter values …), as it would be
+        if (e instanceof MotisError && e.status >= 400 && e.status < 500)
+          return c.body(e.body, e.status as 400, { "content-type": "application/json" });
+        if (signal.aborted) return c.body(null, 499 as 400);
+        if (e instanceof Error && e.name === "TimeoutError")
+          return c.json({ error: "timeout" }, 504);
+        console.error(
+          `${new Date().toISOString()} plan failed:`,
+          e instanceof Error ? e.message : e,
+        );
+        const status = e instanceof ValhallaError || e instanceof MotisError ? 502 : 500;
+        return c.json({ error: "plan failed" }, status);
+      } finally {
+        leave?.();
+      }
+    };
+    // (shared vehicles: what takes long is before the first trips are there)
+    if (params.get("early") !== "true" || isSharing(params)) return whole(c.req.raw.signal);
+    // (the trips share their rides with those of the plan, which are still to be worked on)
+    return inTwoLines(c.req.raw.signal, (early, signal) =>
+      whole(signal, (res) => early(answer(structuredClone(res)))),
+    );
   });
 
   // When one gets there with each trip of a plan that was asked for with `chances=true`, by its

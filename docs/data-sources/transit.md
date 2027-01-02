@@ -2322,6 +2322,28 @@ parameters and answer format, so the app didn't change.
   MOTIS' line. One whose clients have all gone away when its turn comes is skipped; one that has
   begun is finished.
 
+### First trips at once
+
+A plan isn't done when MOTIS has found trips: the service then looks for shorter walks between stops, for longer walks
+to other stops and for the ways on after missed changes. On long distances that takes longer than the first search. So
+the apps ask with `early=true` (only ours, MOTIS doesn't know it), and the service answers in two lines (JSON Lines, `application/jsonl`):
+
+1. the trips of the first search, as soon as they are there;
+2. the plan, the same as without `early`.
+
+An answer with nothing to show before the plan is ready is an ordinary one: no trips in the first search, in a wheelchair (each walk is checked for steps first),
+with shared vehicles ([they have steps of their own](#trips-in-two-steps)), or trips that may be much slower than walking. If the rest fails, the second line is missing and the apps keep the
+first trips. Apps and services from before this work with the new other one: what isn't asked for isn't sent, and an old service ignores the question.
+
+**What is in the first line** goes through the same rules as the plan (`suggestBy` in `changes.ts`): trips with more changes that save next to
+nothing stay out, and one is suggested. What a missed change costs isn't known yet, so every risky one counts as half an hour. Measured on
+55 long trips in Europe (2027-01-01): of the 238 first trips 235 were in the plan, which had 11 more, and the suggested one was the same in 47 plans. Without
+those rules 63 of 304 would have gone again. The first line came after about a third of the time.
+
+**In the apps** the first trips look like any, but "Earlier" and "Later connections" wait for the plan. It then replaces them. A trip that somebody has
+opened meanwhile stays open, and stays in the list when the plan hasn't got it (web: `withChosen` in `state.tsx`, Android: `keeping` in `TransitSharing.kt`). Otherwise
+the suggested one is opened. The chances are only asked for with the plan.
+
 ### Trips in two steps
 
 Looking for shared vehicles takes the service about three times as long as the trips alone. The web and

@@ -1210,7 +1210,7 @@ function Connections({
   hold: (card: Element) => void;
   second?: boolean;
 }) {
-  const { rentals, routeStatus } = useAppState();
+  const { rentals, routeStatus, earlyTrips } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
   const { paging, load, cursors: pages } = usePaging(second);
@@ -1225,14 +1225,16 @@ function Connections({
   const more = (page: TransitPage) => {
     const message = paging?.page === page ? paging.message : undefined;
     if (!cursors?.[page] && !message) return null;
-    const busy = paging && !paging.message;
+    const busy = earlyTrips || (paging && !paging.message);
+    // (the whole plan is still to come: the end of the list says so)
+    const searching = earlyTrips ? page === "later" : busy && paging?.page === page;
     const empty = message === "transitPageEmpty";
     return (
       <div className="transit-page" ref={message ? revealPageNotice : undefined}>
         {cursors?.[page] ? (
           <button type="button" className="link-button" disabled={busy} onClick={() => load(page)}>
             {t(
-              busy && paging.page === page
+              searching
                 ? "routing"
                 : page === "earlier"
                   ? "earlierConnections"

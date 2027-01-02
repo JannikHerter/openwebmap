@@ -18,6 +18,12 @@ interface Http {
     suspend fun postJson(path: String, body: String): HttpResponse
 
     /**
+     * Like [get], for an answer that can come in two lines (JSON Lines): the first goes to [onFirst]
+     * as soon as it is there, the second is the answer.
+     */
+    suspend fun getLines(path: String, query: List<Pair<String, String>>, onFirst: suspend (String) -> Unit): HttpResponse = get(path, query)
+
+    /**
      * Pin a cached request to the gateway used for the lookup. A client with a fixed
      * gateway can use its ordinary requests. With [preferAsync], a place card can
      * accept a 202 while the server is still looking for more photos.

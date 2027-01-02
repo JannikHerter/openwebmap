@@ -422,6 +422,17 @@ class FakeHttp(private val context: Context) : Http {
     @Volatile
     var ordinaryHeld: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
+    /** While set, a plan sends its first two trips at once and all of it only when this is there. */
+    @Volatile
+    var planHeld: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+    override suspend fun getLines(path: String, query: List<Pair<String, String>>, onFirst: suspend (String) -> Unit): HttpResponse {
+        val held = planHeld ?: return get(path, query)
+        onFirst(org.json.JSONObject(fixture(transitPlan)).apply { getJSONArray("itineraries").remove(2) }.toString())
+        held.await()
+        return get(path, query)
+    }
+
     private fun sharesVehicles(query: List<Pair<String, String>>) = ("directModes" to "WALK,RENTAL") in query
 
     /** The recorded connections as the service answers with shared bikes: the last walk is a ride. */
