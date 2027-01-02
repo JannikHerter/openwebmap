@@ -67,7 +67,8 @@ whose number the register confirms: 46 %, dump 38 %.
 ### Who may speak: borders
 
 A house across the road can be in another town, with another postcode. So only witnesses in the same section say something about town, part
-or postcode (the smallest part of a municipality with a border), or in the same municipality where there are no sections. Source: register.
+or postcode (the smallest part of a municipality with a border), or in the same municipality where there are no sections. Where neither has a border
+here, only those in the same country, or without its border in the state or province that says the country. Source: register.
 
 Where no border is a municipality, the smallest larger one with a city or town of its name in it is: Berlin and Prague are states, Trier is a
 county. Source: wiki ([table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level): in Germany level 6 is "Landkreis /
@@ -257,12 +258,31 @@ It only finds the road (for its name in other languages); using it to choose str
 
 ### The list of postcodes
 
-`postcodes.rs`: each postcode at the middle of the objects that state it. Counted in whole numbers, so pieces and edits add up to the same
+`postcodes.rs`: each postcode at the middle of the houses that state it or are in an area with it. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
 
 An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
 more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
 1081. Of the register's postcodes the list has, without → with the areas: Brussels 18 → 25 of 26, Liège 92 → 95 of 95, Namur 61 of 61.
+
+Until 28 December 2026 only houses counted that say their postcode themselves. Where an area says it few do, and one with a wrong digit moves the middle by kilometres. Now the houses in the area count too. How far the
+middle is from the register's, for postcodes with 20 addresses or more (the third nobody looks at in brackets):
+
+| | half of them within | 90 % within |
+|---|---|---|
+| Liège | 0.32 → 0.02 km (0.32 → 0.04) | 1.14 → 0.09 km (1.18 → 0.10) |
+| Namur | 0.18 → 0.06 km (0.20 → 0.06) | 1.08 → 0.19 km (0.81 → 0.45) |
+| Brussels | 0.53 → 0.00 km | 1.25 → 0.01 km |
+
+In Tirol, Vienna, the Waldviertel, Vysočina and Prague the middle stays where it was, within 0.07 km for half of them. Cottbus and the Mark say nothing here: their registers go on where the map ends.
+In Luxembourg the list is exactly the same.
+
+What a house only has from its street or its neighbours doesn't count. One house with a typo between thirty silent ones would count 31 times. Counting it too changes no
+town in the ten samples below, and the numbers above by at most 0.02 km.
+
+Some postcodes in the list are probably wrong. In the ten samples 297 of 852 are no address's in the register, with and without the areas: 176 lie beyond the register's
+end, and 121 within or at its edge. In Prague 61 of those 63 are stated by four objects or fewer, and each of the register's by at least five. There is no smallest number of houses yet: around
+Brussels and Liège 28 of the register's are stated by four or fewer too, and in other countries one house can have a postcode for itself.
 
 A postcode's town is the one most of its objects are in, by their own answers, not the one at its middle: the middle of 6830 Bouillon is in the
 village Ucimont. The municipality, county and state are those most objects in that town have, and no smaller place is named: a postcode is seldom that of
@@ -274,10 +294,10 @@ is missing. In ten samples (Namur, Liège, Brussels, Tirol, Vienna, the Waldvier
 
 | | Postcodes | Both rules right | Only the town of most | Only the town at the middle | Both wrong |
 |---|---|---|---|---|---|
-| seen | 323 | 288 | 24 | 2 | 9 |
-| in the third nobody looks at | 209 | 193 | 7 | 4 | 5 |
+| seen | 323 | 293 | 24 | 0 | 6 |
+| in the third nobody looks at | 209 | 195 | 9 | 1 | 4 |
 
-So the town of most is right for 96.6 and 95.7 % of them, the town at the middle for 89.8 and 94.3 %.
+So the town of most is right for 98.1 and 97.6 % of them, the town at the middle for 90.7 and 93.8 %. (With only the houses that say their postcode: 96.6 and 95.7 %.)
 
 ### Importance
 
@@ -297,7 +317,7 @@ weights of our search still fit.
 ## How it is measured
 
 `address-lab compare` answers for a region and scores two things on the same objects: our answers, and those in Photon's dump of
-the same day.
+about the same day (the dates are with the [results](#results)).
 
 - **Truth**: the official register of the country (`truth.sh`; sources and licences in
   [data-sources/addresses.md](data-sources/addresses.md), and for judging only: Czechia's RÚIAN from ČÚZK, France's Base Adresse Nationale, Denmark's register as Overture hands it on, Sachsen-Anhalt's from its publisher and Brandenburg's as OpenAddresses keeps it
@@ -514,8 +534,8 @@ and in Austria for the place of houses (92.57 → 92.50).
 
 Why:
 
-- **Town shown**: right is the register's village or its municipality. The dump nearly always shows the municipality, and that is
-  one of the two. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two.
+- **Town shown**: right is the register's village, its municipality or the post's town, also without what tells two post offices of a town apart. The dump nearly always shows the municipality, and that is
+  one of them. In Belgium and Luxembourg we show the village as people there do, and sometimes the wrong one of two.
 - **Namur**: `addr:city` of the houses names another village than the register does (Arsimont for Falisolle). We repeat it, and
   the dump leaves it out more often.
 - **Tirol, place**: small places inside a village (a hamlet of Maurach): we name the hamlet and leave the village out.

@@ -503,7 +503,20 @@ fn the_post_does_not_stop_at_a_municipality() {
     // also if only a province says where that is
     let what = "boundary=administrative, admin_level=4, name=St. Gallen, ISO3166-2=CH-SG";
     let province = area(3, -9000.0, 0.0, what);
-    assert_ne!(shown(&[&town[..], &[province]].concat(), ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    let with_province = [&town[..], std::slice::from_ref(&province)].concat();
+    assert_ne!(shown(&with_province, ", addr:postcode=9495").as_deref(), Some("Triesen"));
+    // where no municipality has a border, a house abroad is no witness either, with a postcode or without
+    let country = area(3, -9000.0, 0.0, "boundary=administrative, admin_level=2, name=Schweiz, ISO3166-1=CH");
+    let silent = point(1, (8.0, 0.0), "addr:housenumber=2, addr:street=Weg, addr:city=Triesen");
+    for abroad in [town[2].clone(), silent] {
+        let answer =
+            |more: &[Thing]| ask("ch", &[std::slice::from_ref(&abroad), more].concat(), &[], &shop(""));
+        assert_eq!(answer(&[]).town.unwrap().0, Named::Text("Triesen".into()));
+        for land in [&country, &province] {
+            let answer = answer(std::slice::from_ref(land));
+            assert_eq!((&answer.postcode, &answer.town), (&None, &None));
+        }
+    }
 }
 
 #[test]
