@@ -510,6 +510,25 @@ fn the_post_does_not_stop_at_a_municipality() {
 }
 
 #[test]
+fn a_province_says_its_country() {
+    // in Luxembourg the village is the town, in Austria the municipality
+    let village = Named::Object(Id::Node(100));
+    let town = |border: &str| {
+        let border = area(
+            Id::Relation(3),
+            (-9000.0, -9000.0),
+            (9000.0, 9000.0),
+            &format!("boundary=administrative, {border}"),
+        );
+        ask("at", &[&border_street()[..], &[border]].concat(), &[], &shop(0.0, 8.0)).town.unwrap().0
+    };
+    assert_ne!(town("admin_level=4, name=Mitte"), village);
+    assert_eq!(town("admin_level=4, name=Mitte, ISO3166-2=LU-ME"), village);
+    // the country's own border comes first
+    assert_ne!(town("admin_level=2, name=Land, ISO3166-1=AT, ISO3166-2=LU-ME"), village);
+}
+
+#[test]
 fn a_village_alone_is_not_the_posts_town() {
     let house = "addr:housenumber=7, addr:postcode=3305";
     let things = [

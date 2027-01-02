@@ -217,6 +217,11 @@ statistical division (which should be `boundary=statistical`), its table of leve
 their name, and mostly in Cologne (9 of 29). But in Sachsen-Anhalt 74 of 161 have one, villages among them. (A border that is tagged as a place itself isn't counted here; its addresses have it as a settlement.) What it is worth was measured only on the sums of Sachsen, a state
 held back: the register's place is right for 95.40 % of the houses with all borders of this level, 89.27 % without, and only 91.75 % with this condition. So it is too strict there. Around Dessau, in the Mark, Cottbus, the Harz and Anhalt nothing changes.
 
+The country decides which of these tables counts. It is the one whose border (level 2, with `ISO3166-1`) is around the place. A file may lack a part of that border,
+and then nothing is inside it. So without one the country is the front of a state's or province's
+[ISO3166-2](https://wiki.openstreetmap.org/wiki/Key:ISO3166-2) code, which begins with the country's: "NL-UT" is in the Netherlands. All 541 borders with such a code in the twelve
+countries here have this form. Only without both it is the country that the caller names. `address-lab borders <store>` shows how much of each country's border a file has and where it is open.
+
 ### Postcode shapes
 
 `country.rs`, 44 countries. Each agrees with the country's entry in Google's open

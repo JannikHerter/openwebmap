@@ -36,6 +36,7 @@ const USAGE: &str = "address-lab: addresses for an OSM extract, and how good the
   slim <dump.jsonl>                            a dump with only what is read here, each name once: a tenth of the size
   show <store> <country> <id>…                 an object (N1, W2, R3), what is near it, and our answer
   tag <store> <key>                            every object with this tag, and its value
+  borders <store>                              each country's border: how much of it the file has, and whether it closes
   lines <store> <country>                      the houses along lines of `addr:interpolation`, with their answers
   pieces <store> <country> <metres>            does the map in pieces of this size give the same answers as at once?
   moves <store> <country> <rounds>             moves pieces of borders: does only change what `felt` says?
@@ -63,6 +64,9 @@ fn main() -> ExitCode {
         ["postcodes", store, country] => list_postcodes(store, country, None),
         ["postcodes", store, country, register] => list_postcodes(store, country, Some(register)),
         ["tag", store, key] => tag(store, key),
+        ["borders", store] => {
+            osm::borders(Path::new(store)).map(|lines| lines.iter().for_each(|l| println!("{l}")))
+        }
         ["lines", store, country] => lines(store, country),
         ["pieces", store, country, metres] => pieces(store, country, metres),
         ["moves", store, country, rounds] => moves(store, country, rounds),
