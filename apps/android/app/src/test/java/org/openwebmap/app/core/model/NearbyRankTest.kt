@@ -47,7 +47,10 @@ class NearbyRankTest {
         assertTrue(relevance(museum, 450.0) > relevance(emptyMap(), 150.0))
         assertTrue(relevance(museum, 450.0) < relevance(emptyMap(), 50.0))
         val list = listOf("a" to (emptyMap<String, String>() to 20.0), "b" to (emptyMap<String, String>() to 10.0), "c" to (curry36 to 300.0), "d" to (emptyMap<String, String>() to 900.0))
-        assertEquals(listOf("c", "b", "a", "d"), byRelevance(list, { it.second.first }, { it.second.second }).map { it.first })
+        var distances = 0
+        val ranked = byRelevance(list, { it.second.first }, { distances++; it.second.second })
+        assertEquals(listOf("c", "b", "a", "d"), ranked.map { it.first })
+        assertEquals(list.size, distances)
     }
 
     private val places = listOf(
@@ -77,13 +80,14 @@ class NearbyRankTest {
     @Test
     fun `combines one group's chips with or, groups with and`() {
         val outdoor = setOf(NearbyFilter(FilterGroup.ATTR, NearbyAttr.OUTDOOR.name))
-        assertTrue(matchesFilters(places[0], outdoor))
-        assertFalse(matchesFilters(places[1], outdoor))
-        assertFalse(matchesFilters(places[2], setOf(NearbyFilter(FilterGroup.ATTR, NearbyAttr.WHEELCHAIR.name))))
+        val outside = matchesFilters(outdoor)
+        assertTrue(outside(places[0]))
+        assertFalse(outside(places[1]))
+        assertFalse(matchesFilters(setOf(NearbyFilter(FilterGroup.ATTR, NearbyAttr.WHEELCHAIR.name)))(places[2]))
         val pizzaOrBurger = setOf(NearbyFilter(FilterGroup.CUISINE, "pizza"), NearbyFilter(FilterGroup.CUISINE, "burger"))
-        assertEquals(3, places.count { matchesFilters(it, pizzaOrBurger) })
-        assertEquals(listOf("burger"), places.filter { matchesFilters(it, pizzaOrBurger + outdoor) }.map { it.id })
-        assertTrue(matchesFilters(place("m", "tourism=museum"), setOf(NearbyFilter(FilterGroup.KIND, "museum"))))
+        assertEquals(3, places.count(matchesFilters(pizzaOrBurger)))
+        assertEquals(listOf("burger"), places.filter(matchesFilters(pizzaOrBurger + outdoor)).map { it.id })
+        assertTrue(matchesFilters(setOf(NearbyFilter(FilterGroup.KIND, "museum")))(place("m", "tourism=museum")))
     }
 
     @Test
@@ -129,8 +133,8 @@ class NearbyRankTest {
     @Test
     fun `finds a place under each of its kinds`() {
         val belfort = place("b", "tourism=attraction").copy(otherCategories = listOf("tourism=museum"))
-        assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "museum"))))
-        assertTrue(matchesFilters(belfort, setOf(NearbyFilter(FilterGroup.KIND, "attraction"))))
+        assertTrue(matchesFilters(setOf(NearbyFilter(FilterGroup.KIND, "museum")))(belfort))
+        assertTrue(matchesFilters(setOf(NearbyFilter(FilterGroup.KIND, "attraction")))(belfort))
     }
 
     // what the lookup finds within each radius (nearest first), and whether each is open

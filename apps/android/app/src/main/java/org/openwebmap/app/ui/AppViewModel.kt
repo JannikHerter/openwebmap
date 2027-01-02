@@ -178,6 +178,7 @@ import org.openwebmap.app.core.api.boxAround
 import org.openwebmap.app.core.api.feedBoxes
 import org.openwebmap.app.core.api.freeLabel
 import org.openwebmap.app.core.api.freshStatus
+import org.openwebmap.app.core.api.chargerLookup
 import org.openwebmap.app.core.api.locationFor
 import org.openwebmap.app.core.api.namesOperator
 import org.openwebmap.app.core.api.placeFromLocation
@@ -758,7 +759,7 @@ data class UiState(
 
     /** Keep distance order for fitting the map to the nearest visible places. */
     fun categoryFiltered(base: List<Place>): List<Place> =
-        if (nearbyFilters.isEmpty()) base else base.filter { matchesFilters(it, nearbyFilters) }
+        if (nearbyFilters.isEmpty()) base else base.filter(matchesFilters(nearbyFilters))
 
     /** The list's places that pass its filters, in its order (web: CategoryPanel.tsx `visible`). */
     fun categoryShown(base: List<Place>): List<Place> {
@@ -3099,9 +3100,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val complete = response != null && !response.partial
             if (complete) categoryChargingOkAt = now
             val keepLast = !complete && now - categoryChargingOkAt < CHARGING_LIST_MAX_AGE_MS
-            val locations = response?.locations.orEmpty()
+            val locate = chargerLookup(response?.locations.orEmpty())
             for (p in chargers) {
-                val loc = locationFor(locations, p)
+                val loc = locate(p)
                 if (loc == null) {
                     if (keepLast) _ui.value.categoryLive.charging[p.id]?.let { charging[p.id] = it }
                     continue

@@ -1274,12 +1274,13 @@ export function CategoryPanel() {
   }, [at, evaluated, openStates, results, tap]);
 
   const visible = useMemo(() => {
+    const matches = matchesFilters(filters);
     const shown = results.filter(
       (p) =>
         (!openOnly ||
           (p.facility?.report?.working !== false && openStates.get(p.id)?.state === "open")) &&
         (p.def?.id !== "charging" || matchesCharger(p.tags, chargerFilters)) &&
-        matchesFilters(p, filters),
+        matches(p),
     );
     return ranked && !nearestFirst ? byRelevance(shown) : shown;
   }, [results, openOnly, openStates, chargerFilters, filters, ranked, nearestFirst]);

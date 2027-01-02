@@ -230,8 +230,17 @@ fun namesOperator(name: String?, loc: ChargeLocation): Boolean {
  * hub can have one at the same spot), an OSM station the nearest one.
  */
 fun locationFor(locations: List<ChargeLocation>, place: Place): ChargeLocation? =
-    locations.firstOrNull { place.id == it.placeId() }
-        ?: nearestLocation(locations, place.lngLat, 60.0, place.name)
+    locations.firstOrNull { place.id == it.placeId() } ?: nearbyCharger(locations, place)
+
+/** For a list of stations. A city and its national register can share an id: keep the feed order. */
+fun chargerLookup(locations: List<ChargeLocation>): (Place) -> ChargeLocation? {
+    val byId = HashMap<String, ChargeLocation>()
+    for (location in locations) byId.putIfAbsent(location.placeId(), location)
+    return { place -> byId[place.id] ?: nearbyCharger(locations, place) }
+}
+
+private fun nearbyCharger(locations: List<ChargeLocation>, place: Place) =
+    nearestLocation(locations, place.lngLat, name = place.name)
 
 /**
  * The feed location for an OSM charging station: the nearest one within `maxM`, or up to
@@ -243,8 +252,9 @@ fun nearestLocation(locations: List<ChargeLocation>, at: LngLat, maxM: Double = 
     var bestD = Double.POSITIVE_INFINITY
     for (l in locations) {
         val d = distanceM(at, l.at)
+        if (d >= bestD || d > maxOf(maxM, sameNameM)) continue
         val limit = if (namesOperator(name, l)) sameNameM else maxM
-        if (d <= limit && d < bestD) {
+        if (d <= limit) {
             best = l
             bestD = d
         }

@@ -50,6 +50,10 @@ class ChargingTest {
         assertEquals(placeFromLocation(register, "Station").id, saved.id)
         assertEquals(register, locationFor(listOf(a, register), saved))
         assertEquals(city, locationFor(listOf(a, city), saved))
+        val locate = chargerLookup(listOf(a, city, register))
+        assertEquals(city, locate(saved))
+        assertEquals(register, chargerLookup(listOf(a, register, city))(saved))
+        assertEquals(a, locate(Place("osm:node:1", "Station", at)))
         assertEquals("ocpdb:2", locationFor(listOf(a, b), Place("charging:ocpdb:ocpdb:2", "B", at))?.id)
         assertEquals("ocpdb:1", locationFor(listOf(a, b), Place("osm:node:1", "Station", at))?.id)
     }

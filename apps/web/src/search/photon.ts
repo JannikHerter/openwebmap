@@ -122,12 +122,12 @@ export function countryName(code: string | undefined): string | undefined {
 export const isNearStreet = (p: { type?: string; street?: string; housenumber?: string }) =>
   p.type === "house" && !!p.street && !p.housenumber;
 
-export function formatAddress(p: PhotonProperties, includeName = false): string {
+function formatAddress(p: PhotonProperties): string {
   const street = isNearStreet(p)
     ? t("nearStreet", { street: p.street ?? "" })
     : streetLine(p.countrycode, p.street, p.housenumber);
   const city = townLine(p.countrycode, p.postcode, p.city ?? p.locality ?? p.district);
-  const parts = [includeName ? p.name : undefined, street, city];
+  const parts: Array<string | undefined> = [street, city];
   if (!p.city && !p.street) parts.push(p.county, p.state);
   // the own-language query answers "Deutschland" in an English UI
   parts.push(countryName(p.countrycode) || p.country);

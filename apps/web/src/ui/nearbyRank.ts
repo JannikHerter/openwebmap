@@ -145,19 +145,23 @@ function parse(key: FilterKey): [FilterGroup, string] {
  * The place passes the active filters: any of a group's (pizza or burger), and every group
  * (vegan and outdoor seating). Places without the tag don't pass: the filter promises it.
  */
-export function matchesFilters(p: Filterable, active: ReadonlySet<FilterKey>): boolean {
-  if (!active.size) return true;
+export function matchesFilters(active: ReadonlySet<FilterKey>): (p: Filterable) => boolean {
+  if (!active.size) return () => true;
   const byGroup = new Map<FilterGroup, string[]>();
   for (const key of active) {
     const [group, value] = parse(key);
-    byGroup.set(group, [...(byGroup.get(group) ?? []), value]);
+    const values = byGroup.get(group);
+    if (values) values.push(value);
+    else byGroup.set(group, [value]);
   }
-  for (const [group, values] of byGroup) {
-    if (group === "attr") {
-      if (!values.every((v) => has(p, group, v))) return false;
-    } else if (!values.some((v) => has(p, group, v))) return false;
-  }
-  return true;
+  return (p) => {
+    for (const [group, values] of byGroup) {
+      if (group === "attr") {
+        if (!values.every((v) => has(p, group, v))) return false;
+      } else if (!values.some((v) => has(p, group, v))) return false;
+    }
+    return true;
+  };
 }
 
 const MAX_CUISINES = 6;
@@ -179,7 +183,7 @@ export function filterOptions(
   const baseOf = (group: FilterGroup) => {
     const others =
       group === "attr" ? active : new Set([...active].filter((k) => parse(k)[0] !== group));
-    return places.filter((p) => matchesFilters(p, others));
+    return places.filter(matchesFilters(others));
   };
   const offer = (group: FilterGroup, value: string, n: number, total: number, min: number) =>
     active.has(`${group}:${value}`) || (n >= min && n < total && labelled(group, value));

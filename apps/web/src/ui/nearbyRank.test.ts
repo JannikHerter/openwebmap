@@ -134,8 +134,8 @@ describe("filters", () => {
 
   it("finds a place under each of its kinds", () => {
     const belfort = { category: "tourism=attraction", otherCategories: ["tourism=museum"] };
-    expect(matchesFilters(belfort, new Set(["kind:museum"]))).toBe(true);
-    expect(matchesFilters(belfort, new Set(["kind:attraction"]))).toBe(true);
+    expect(matchesFilters(new Set(["kind:museum"]))(belfort)).toBe(true);
+    expect(matchesFilters(new Set(["kind:attraction"]))(belfort)).toBe(true);
   });
 
   it("leaves out values without a name in the user's language", () => {
@@ -145,24 +145,25 @@ describe("filters", () => {
 
   it("reads outdoor seating with a place ('sidewalk') as yes, and vegan as vegetarian", () => {
     const outdoor = new Set<FilterKey>(["attr:outdoor"]);
-    expect(matchesFilters({ tags: CURRY36 }, outdoor)).toBe(true);
-    expect(matchesFilters({ tags: PRIMO }, outdoor)).toBe(false);
-    expect(matchesFilters({ tags: { "diet:vegan": "only" } }, new Set(["attr:vegetarian"]))).toBe(
+    const outside = matchesFilters(outdoor);
+    expect(outside({ tags: CURRY36 })).toBe(true);
+    expect(outside({ tags: PRIMO })).toBe(false);
+    expect(matchesFilters(new Set(["attr:vegetarian"]))({ tags: { "diet:vegan": "only" } })).toBe(
       true,
     );
     // "limited" is not wheelchair access
-    expect(matchesFilters({ tags: FALAFEL }, new Set(["attr:wheelchair"]))).toBe(false);
+    expect(matchesFilters(new Set(["attr:wheelchair"]))({ tags: FALAFEL })).toBe(false);
   });
 
   it("combines one group's chips with or, groups with and", () => {
     const pizzaOrBurger = new Set<FilterKey>(["cuisine:pizza", "cuisine:burger"]);
-    expect(places.filter((p) => matchesFilters(p, pizzaOrBurger))).toHaveLength(3);
+    expect(places.filter(matchesFilters(pizzaOrBurger))).toHaveLength(3);
     const andOutdoor = new Set<FilterKey>([...pizzaOrBurger, "attr:outdoor"]);
-    expect(places.filter((p) => matchesFilters(p, andOutdoor))).toEqual([places[3]]);
+    expect(places.filter(matchesFilters(andOutdoor))).toEqual([places[3]]);
     const veganAndOutdoor = new Set<FilterKey>(["attr:vegan", "attr:outdoor"]);
-    expect(places.filter((p) => matchesFilters(p, veganAndOutdoor))).toHaveLength(2);
-    expect(matchesFilters({ category: "tourism=museum" }, new Set(["kind:museum"]))).toBe(true);
-    expect(matchesFilters({}, new Set())).toBe(true);
+    expect(places.filter(matchesFilters(veganAndOutdoor))).toHaveLength(2);
+    expect(matchesFilters(new Set(["kind:museum"]))({ category: "tourism=museum" })).toBe(true);
+    expect(matchesFilters(new Set())({})).toBe(true);
   });
 });
 
