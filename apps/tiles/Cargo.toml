@@ -9,11 +9,13 @@ publish = false
 [[bin]]
 name = "owm-tiles"
 path = "src/main.rs"
-required-features = ["remote"]
+required-features = ["terrain", "remote"]
 
-# engine/tools/height-pack only wants archives on the disk
+# engine/tools/map-pack only wants archives on the disk, without these two and what they need, height-pack
+# terrain tiles too
 [features]
-default = ["remote"]
+default = ["terrain", "remote"]
+terrain = ["dep:libwebp-sys"]
 remote = ["dep:ureq"]
 
 # Every dependency needs a reason (AGENTS.md):
@@ -26,7 +28,7 @@ libdeflater = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # terrain tiles are lossless WebP. libwebp itself, built by cc: the Rust encoders make them much larger
-libwebp-sys = "0.14"
+libwebp-sys = { version = "0.14", optional = true }
 # reads the basemap from Protomaps' server, so that the whole one needs no disk (TLS without OpenSSL)
 ureq = { version = "2", default-features = false, features = ["tls"], optional = true }
 

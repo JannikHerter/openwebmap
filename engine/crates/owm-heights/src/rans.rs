@@ -1,6 +1,6 @@
 //! Entropy coding (rANS, Jarek Duda's asymmetric numeral systems) of values below 16, each in a context whose
 //! probabilities follow what was seen. They start from trained ones, so that short blocks are cheap too.
-//! (`owm-graph` codes the same way, with tables that don't adapt.)
+//! (`owm-map` codes the same way, with other plain bits and another end; `owm-graph` with tables that don't adapt.)
 
 /// Probabilities are multiples of 1 / 32768.
 const SCALE: u32 = 15;

@@ -1,5 +1,5 @@
-//! Reading PMTiles archives and rewriting them tile by tile. The program is in main.rs;
-//! `engine/tools/height-pack` uses the same reading and the terrain tiles.
+//! Reading PMTiles archives and rewriting them tile by tile. The program is in main.rs; `engine/tools/map-pack` uses
+//! the same reading, writing and resuming, `engine/tools/height-pack` the reading and the terrain tiles.
 
 pub mod convert;
 mod filter;
@@ -12,4 +12,5 @@ mod remote;
 #[path = "no_remote.rs"]
 mod remote;
 pub mod slim;
+#[cfg(feature = "terrain")]
 pub mod terrain;
