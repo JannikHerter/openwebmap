@@ -151,13 +151,20 @@
   margin-bottom: 0;
 }
 
+/* Leave room for the sign above the credits or a folded sheet. */
+@media (width >= 768px) {
+  .sign-card:not(.sign-start) {
+    max-height: calc(100dvh - 72px - var(--attrib-h, 34px) - 40px);
+  }
+}
+
 @media (width < 768px) {
   .sign-card {
     /* under the search box and chips */
     top: calc(env(safe-area-inset-top) + 126px);
     inset-inline: 8px;
     width: auto;
-    max-height: calc(100dvh - 200px);
+    max-height: calc(100dvh - env(safe-area-inset-top) - 126px - 74px - var(--sheet-h, 0px));
   }
 
   /* a place's or the directions' sheet lies on it, and the places a search finds need the room */

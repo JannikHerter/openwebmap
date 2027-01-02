@@ -9,7 +9,7 @@ import type {
 } from "@openwebmap/shared";
 import { answersTo } from "@openwebmap/shared/signs";
 import type { MapLayerMouseEvent } from "maplibre-gl";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { download } from "../lib/exchange.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
@@ -21,7 +21,7 @@ import { StreetViewer } from "../street/StreetPhotosLayer.tsx";
 import { compassPoint } from "../street/walk.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { isMobile, mapPadding, SheetExpanded } from "../ui/layout.ts";
+import { isMobile, mapPadding, SheetExpanded, useIsMobile } from "../ui/layout.ts";
 import { SIGNS_URL } from "./available.ts";
 import {
   loadSignChecks,
@@ -74,6 +74,11 @@ export function SignChecks() {
   const { mine, lost, answer: keep } = useAnswers();
   const said = useMemo(() => answersTo(signs ?? [], mine.answers), [signs, mine]);
   const [current, setCurrent] = useState<SignCheck>();
+  // A sign tapped beside the sidebar can still be open when it becomes a bottom sheet.
+  const mobile = useIsMobile();
+  useLayoutEffect(() => {
+    if (mobile && current && !atHome.current) setSheet(false);
+  }, [mobile, current, setSheet]);
   /** Answered or skipped since the layer was opened, newest last, with the answer before: for "Undo". */
   const [done, setDone] = useState<Array<{ sign: SignCheck; before?: SignAnswered }>>([]);
   const [photos, setPhotos] = useState(false);
@@ -392,24 +397,55 @@ function SignCard({
 
   // to the sign, in the part of the map that the card and the panel leave
   useEffect(() => {
-    const rect = card.current?.getBoundingClientRect();
-    if (!map || !rect) return;
-    const box = map.getContainer().getBoundingClientRect();
-    const { top = 0, bottom = 0, left = 0, right = 0 } = mapPadding();
-    const own = map.getPadding();
+    const el = card.current;
+    if (!map || !el) return;
+    const zoom = Math.max(map.getZoom(), SIGN_ZOOM);
     const middle = (from = 0, to = 0) => (from - to) / 2;
-    const above = Math.max(top, rect.bottom - box.top + 24);
+    // MapLibre would keep padding when the card is closed.
+    const offset = (): [number, number] => {
+      const rect = el.getBoundingClientRect();
+      const container = map.getContainer();
+      const box = container.getBoundingClientRect();
+      const credit = container.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect();
+      const { top, bottom, left, right } = mapPadding();
+      const own = map.getPadding();
+      const above = Math.max(top, rect.bottom - box.top + 24);
+      const below =
+        credit?.height && !isMobile() ? Math.max(bottom, box.bottom - credit.top + 16) : bottom;
+      return [
+        middle(left, right) - middle(own.left, own.right),
+        middle(above, below) - middle(own.top, own.bottom),
+      ];
+    };
     map.flyTo({
       center: sign.lngLat,
-      zoom: Math.max(map.getZoom(), SIGN_ZOOM),
-      // an offset, not padding: MapLibre would keep the padding when the card is closed
-      offset: [
-        middle(left, right) - middle(own.left, own.right),
-        middle(above, bottom) - middle(own.top, own.bottom),
-      ],
+      zoom,
+      offset: offset(),
       // a far one at once: a flight across the country loads all the tiles on the way
       maxDuration: 1500,
     });
+
+    // Turning the phone can move both the card and the panel. Keep the sign in view
+    // until the user moves the map. A resize itself fires movestart with the map still.
+    let frame = 0;
+    const resize = () => {
+      // The sheet's ResizeObserver can still change the card height in this frame.
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        map.easeTo({ center: sign.lngLat, zoom, offset: offset(), duration: 0 }, { toSign: true });
+      });
+    };
+    const moved = (event: { type: string; toSign?: boolean }) => {
+      if (map.isMoving() && !event.toSign) stop();
+    };
+    const stop = () => {
+      cancelAnimationFrame(frame);
+      map.off("resize", resize);
+      map.off("movestart", moved);
+    };
+    map.on("resize", resize);
+    map.on("movestart", moved);
+    return stop;
   }, [map, sign]);
 
   useEffect(() => {

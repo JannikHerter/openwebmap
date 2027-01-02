@@ -15,10 +15,12 @@ import {
   openApp,
   type Routes,
   screen,
+  tick,
   waitFor,
   within,
 } from "../test/app.tsx";
 import { catchDownloads } from "../test/downloads.ts";
+import { straightRoutes } from "../test/router.ts";
 
 const LIST = "/tiles/speed-signs.json";
 const PHOTO = {
@@ -126,6 +128,47 @@ test("the layer is offered only where the server has the list", async () => {
   await click(button("Map layers"));
   await click(await screen.findByRole("button", { name: "Speed limits to check" }));
   await waitFor(() => expect(drawn(app)).toEqual(["30 open", "70 open", "70 confirmed"]));
+});
+
+test("turning the phone keeps the sign in view over Directions until the map is moved", async () => {
+  const { map } = await openApp("/?dir=6.1,50.7;6.4,50.7&names=A|B&mode=auto", {
+    routes: { ...straightRoutes(), ...routes([next]) },
+    stored: { "map-layers": { speedSigns: true } },
+    now: "2026-03-10T12:00:00Z",
+  });
+  await waitFor(() => expect(map.moves.some((m) => m.kind === "fitBounds")).toBe(true));
+  await tick(1000);
+  const [feature] = map.data("owm-signs");
+  await act(async () => {
+    map.features = [{ ...feature, layer: { id: "owm-signs-hit" } }];
+    map.pointer("click", next.lngLat);
+  });
+  const { happyDOM } = window as unknown as { happyDOM: { setViewport(size: object): void } };
+  const resize = async (width: number, height: number, cardHeight: number) => {
+    await act(async () => happyDOM.setViewport({ width, height }));
+    await act(async () => {
+      map.resize();
+      // The folded sheet's height reaches the card after MapLibre's resize.
+      card().getBoundingClientRect = () => new DOMRect(8, 126, width - 16, cardHeight);
+    });
+    await tick(1000); // let Directions refit the route if it will
+    return map.moves.at(-1)?.options;
+  };
+  const sideways = await resize(844, 390, 180);
+  expect(sideways).toMatchObject({ center: next.lngLat, duration: 0 });
+  const upright = await resize(390, 844, 526);
+  expect(document.querySelector(".directions-panel.collapsed")).not.toBeNull();
+  expect(upright).toMatchObject({ center: next.lngLat, duration: 0 });
+  const { top, bottom } = map.getPadding();
+  const y = (844 + top - bottom) / 2 + upright.offset[1];
+  expect(y).toBeGreaterThan(card().getBoundingClientRect().bottom);
+  expect(y).toBeLessThan(844);
+  await act(async () => {
+    map.resize();
+    map.easeTo({ center: near.lngLat });
+  });
+  await resize(844, 390, 180);
+  expect(map.getCenter().toArray()).toEqual(near.lngLat);
 });
 
 test("one question after the other, from the nearest; the answers stay here", async () => {
