@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -58,6 +59,7 @@ fun DataSettings(vm: AppViewModel) {
     val saved = places.saved
     var message by rememberSaveable { mutableStateOf<Int?>(null) }
     var report by remember { mutableIntStateOf(0) }
+    var reportAtExport by remember { mutableIntStateOf(0) }
     val date = LocalDate.now().toString()
 
     fun showMessage(@StringRes id: Int) {
@@ -79,9 +81,16 @@ fun DataSettings(vm: AppViewModel) {
         if (report > 0) LaunchedEffect(report) { warning.bringIntoView() }
     }
 
+    fun export(picker: ActivityResultLauncher<String>, extension: String) {
+        reportAtExport = report
+        picker.launch("openwebmap-places-$date.$extension")
+    }
+
     fun write(uri: Uri?, text: String) {
         if (uri == null) return
         scope.launch {
+            // A different export may have failed while the picker covered Settings.
+            if (message == R.string.exportFailed && report == reportAtExport) message = null
             val ok = withContext(Dispatchers.IO) {
                 try {
                     context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray()) } != null
@@ -101,10 +110,10 @@ fun DataSettings(vm: AppViewModel) {
     }
     Column(Modifier.padding(horizontal = 16.dp).testTag("dataSettings")) {
         Text(stringResource(R.string.dataHint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        TextButton(onClick = { geojson.launch("openwebmap-places-$date.geojson") }, enabled = saved.isNotEmpty(), modifier = Modifier.testTag("exportGeoJSON")) {
+        TextButton(onClick = { export(geojson, "geojson") }, enabled = saved.isNotEmpty(), modifier = Modifier.testTag("exportGeoJSON")) {
             Text(stringResource(R.string.exportGeoJSON))
         }
-        TextButton(onClick = { gpx.launch("openwebmap-places-$date.gpx") }, enabled = saved.isNotEmpty(), modifier = Modifier.testTag("exportGPX")) {
+        TextButton(onClick = { export(gpx, "gpx") }, enabled = saved.isNotEmpty(), modifier = Modifier.testTag("exportGPX")) {
             Text(stringResource(R.string.exportGPX))
         }
         Feedback(R.string.exportFailed)
