@@ -291,7 +291,13 @@ class AppContainer(
         trafficKnown = { !offlineActive },
         rulesOf = { route, places -> if (settings.prefs.value.sharedNavigationRules) CoreDrive(route, places) else OldDrive(route, places) },
     ).also { it.landmarks = mapPois }
-    val navigation = NavigationController(context, scope, navigationSession, location, voice, settings)
+
+    /** The recorded drives (off until switched on, docs/android.md#recorded-drives). */
+    val drives = org.openwebmap.app.data.DriveStore(java.io.File(context.noBackupFilesDir, "drives"))
+    val navigation = NavigationController(
+        context, scope, navigationSession, location, voice, settings,
+        org.openwebmap.app.nav.DriveRecorder(scope, drives) { strings.language },
+    )
 
     /** The trip by public transport somebody is on. */
     val following = org.openwebmap.app.nav.TripFollower(

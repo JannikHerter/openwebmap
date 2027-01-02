@@ -1510,6 +1510,29 @@
         <item quantity="one">%d plaats</item>
         <item quantity="other">%d plaatsen</item>
     </plurals>
+    <!-- recorded drives (docs/android.md#recorded-drives) -->
+    <string name="driveRecord">Ritten opnemen</string>
+    <string name="driveRecordHint">Voor foutopsporing: bewaart elke navigatie met gps om de werkelijke tijden met de geplande te vergelijken. Vanaf de volgende rit, alleen op deze telefoon.</string>
+    <string name="drives">Opgenomen ritten</string>
+    <string name="drivesEmpty">Nog geen rit opgenomen. Zet ‘Ritten opnemen’ aan en start de navigatie. Gesimuleerde ritten worden niet opgenomen.</string>
+    <string name="driveUnreadable">Deze rit kan niet worden gelezen.</string>
+    <string name="driveExport">Exporteren</string>
+    <string name="driveDeleteAsk">Deze opname van deze telefoon verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="driveDeleteAll">Alle opgenomen ritten verwijderen</string>
+    <string name="driveDeleteAllAsk">Alle opgenomen ritten van deze telefoon verwijderen? Dit kan niet ongedaan worden gemaakt.</string>
+    <string name="drivePlanned">Gepland</string>
+    <string name="driveActual">Werkelijk</string>
+    <string name="driveTime">Reistijd</string>
+    <string name="driveArrival">Aankomst</string>
+    <string name="driveDistance">Afstand</string>
+    <string name="driveLater">%1$s later dan gepland</string>
+    <string name="driveEarlier">%1$s eerder dan gepland</string>
+    <string name="driveOnTime">Zoals gepland</string>
+    <string name="driveEndedEarly">Vóór de bestemming beëindigd: de werkelijke aankomst is de aan het eind verwachte.</string>
+    <string name="driveStanding">Stilstand: %1$s</string>
+    <string name="driveNewRoutes">Nieuwe routes onderweg: %1$d</string>
+    <string name="driveDelays">Vertraging tijdens de rit</string>
+    <string name="driveSteps">Stap voor stap</string>
     <!-- fuel prices (web: fuel/FuelInfo.tsx, FuelComplaintDialog.tsx) -->
     <string name="fuelSnapshot">Momentopname %1$s</string>
     <string name="fuelPrices">Brandstofprijzen</string>

@@ -175,7 +175,7 @@ private fun ResumeRow(vm: AppViewModel) {
 }
 
 @Composable
-private fun ConfirmDelete(question: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConfirmDelete(question: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         text = { Text(question) },

@@ -186,6 +186,8 @@ import org.openwebmap.app.core.api.placeFromLocation
 import org.openwebmap.app.core.api.matchesParkingSite
 import org.openwebmap.app.core.api.tidyName
 import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.nav.DriveSummary
+import org.openwebmap.app.core.nav.compareDrive
 import org.openwebmap.app.core.nav.PARKED_ID
 import org.openwebmap.app.core.nav.ParkedCar
 import org.openwebmap.app.core.nav.walkBackMin
@@ -374,7 +376,7 @@ import kotlin.math.pow
 import androidx.annotation.StringRes
 
 /** What the panel (bottom sheet on phones, side panel on wide screens) shows. */
-enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, FOLLOWING, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, SHARED_LIST, HIKES, ADD_PLACE }
+enum class Panel { HOME, SEARCH, PLACE, CATEGORY, DIRECTIONS, STEPS, RENTALS, TRANSIT_TRIP, FOLLOWING, EVENT, SAVED, SAVED_LIST, SETTINGS, OFFLINE, OFFLINE_AREA, REACH, MEASURE, TRAFFIC, LICENCES, TIMELINE, DRIVES, DRIVE, SHARED_LIST, HIKES, ADD_PLACE }
 
 /**
  * "Add a missing place" (web: ui/AddPlacePanel.tsx `AddPlace`): its pin (taps on the map move it
@@ -431,6 +433,9 @@ data class ReachUi(
 
 /** What a search result is used for (`VIA`: a stop on the way, see `UiState.viaIndex`). */
 enum class SearchTarget { EXPLORE, FROM, TO, VIA }
+
+/** Panels that show the map of the past: where it is then is not where the user left off. */
+private val PAST = setOf(Panel.TIMELINE, Panel.DRIVE)
 
 enum class Load { IDLE, LOADING, DONE, ERROR }
 
@@ -698,6 +703,10 @@ data class UiState(
     val street: StreetUi? = null,
     /** The day of the timeline on the screen (its panel). */
     val timeline: TimelineDay? = null,
+    /** The recorded drives; null: not read yet. */
+    val drives: List<DriveSummary>? = null,
+    /** The one on the screen (its panel). */
+    val drive: DriveUi? = null,
     /** The panel is beside the map (`PaneLayout.Side`), not over it. */
     val sidePanel: Boolean = false,
     /** The whole card of a place opened over a trip was asked for, not only the small one. */
@@ -1390,6 +1399,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Panel.MEASURE -> next.copy(measure = null)
                 Panel.ADD_PLACE -> next.copy(addPlace = null)
                 Panel.TIMELINE -> next.copy(timeline = null)
+                Panel.DRIVES -> next.copy(drives = null)
+                Panel.DRIVE -> next.copy(drive = null)
                 Panel.HIKES -> next.copy(hikes = null)
                 else -> next
             }
@@ -1404,6 +1415,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (left == Panel.MEASURE) setSketch("measure", emptyList())
         if (left == Panel.TIMELINE) leaveTimeline()
+        if (left == Panel.DRIVE) leaveDrive()
         // back from what was looked for around a place (whose card a result of it replaced):
         // that place again, not the bare map (as the web app); "pizza near me": no place
         val near = s.near
@@ -1446,6 +1458,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         reachJob?.cancel()
         hikesJob?.cancel()
         if (Panel.TIMELINE in _ui.value.stack) leaveTimeline()
+        if (Panel.DRIVE in _ui.value.stack) leaveDrive()
         setSketch("reach", emptyList())
         setSketch("measure", emptyList())
         // everything of the panels goes; what the map is drawn from does not change with them
@@ -1514,10 +1527,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshOffer()
         viewBounds = bounds
         refreshImagery()
-        // (not a place of the timeline's past, nor a watched sharer's: where the app opens next
+        // (not a place of the timeline's past or a recorded drive, nor a watched sharer's: where the app opens next
         // time, and goes to a new phone)
         // Keep the opening fit out of the saved views. On relaunch it still isn't a chosen area.
-        if (!overview && _ui.value.panel != Panel.TIMELINE && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
+        if (!overview && _ui.value.panel !in PAST && _ui.value.liveView == null) c.settings.update { it.copy(camera = Triple(center.lon, center.lat, zoom)) }
         // Remember the user's view even offline, but never a sharer's: enabling traffic asks
         // about the last view right away.
         if (_ui.value.liveView == null) trafficFeed.onView(bounds, zoom)
@@ -4607,10 +4620,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The view before the timeline showed a day: back there when it closes (not saved meanwhile). */
     private var beforeTimeline: CameraCommand? = null
 
+    private fun viewNow(): CameraCommand? = viewCenter?.let {
+        if (prefs.value.camera == null && _ui.value.liveView == null) CameraCommand.Overview else CameraCommand.FlyTo(it, viewZoom)
+    }
+
     fun openTimeline(day: java.time.LocalDate = java.time.LocalDate.now()) {
-        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewCenter?.let {
-            if (prefs.value.camera == null && _ui.value.liveView == null) CameraCommand.Overview else CameraCommand.FlyTo(it, viewZoom)
-        }
+        if (_ui.value.panel != Panel.TIMELINE) beforeTimeline = viewNow()
         _ui.update { it.copy(timeline = TimelineDay(day)) }
         push(Panel.TIMELINE)
         loadTimeline(fit = true)
@@ -4771,6 +4786,77 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .map { day -> dayBounds(day, zone).let { (from, to) -> c.timeline.positions.between(from, to) } }
         }
         org.openwebmap.app.core.timeline.writePointsGPX(days ?: emptySequence(), out)
+    }
+
+    // ---- recorded drives (docs/android.md#recorded-drives) ------------------------------------
+
+    private var driveJob: Job? = null
+
+    /** The view before a drive was shown (see [beforeTimeline]). */
+    private var beforeDrive: CameraCommand? = null
+
+    /** From the next trip on. */
+    fun setRecordDrives(on: Boolean) = c.settings.update { it.copy(recordDrives = on) }
+
+    fun openDrives() {
+        push(Panel.DRIVES)
+        loadDrives()
+    }
+
+    private fun loadDrives() {
+        viewModelScope.launch {
+            val drives = withContext(Dispatchers.IO) { c.drives.list() }
+            _ui.update { if (Panel.DRIVES in it.stack) it.copy(drives = drives) else it }
+        }
+    }
+
+    fun openDrive(summary: DriveSummary) {
+        beforeDrive = viewNow()
+        _ui.update { it.copy(drive = DriveUi(summary)) }
+        push(Panel.DRIVE)
+        driveJob?.cancel()
+        driveJob = viewModelScope.launch {
+            val comparison = withContext(Dispatchers.IO) {
+                try {
+                    compareDrive(summary.id, c.drives.read(summary.id))
+                } catch (e: java.io.IOException) {
+                    android.util.Log.w("OpenWebMap", "drive not readable", e)
+                    null
+                }
+            }
+            _ui.update { it.copy(drive = it.drive?.copy(load = if (comparison == null) Load.ERROR else Load.DONE, comparison = comparison)) }
+            if (comparison == null) return@launch
+            setSketch("drive", driveSketch(comparison))
+            _camera.trySend(CameraCommand.Fit(bboxOf(comparison.planned + comparison.driven)))
+        }
+    }
+
+    private fun leaveDrive() {
+        driveJob?.cancel()
+        setSketch("drive", emptyList())
+        beforeDrive?.let { _camera.trySend(it) }
+        beforeDrive = null
+    }
+
+    fun deleteDrive() {
+        val id = _ui.value.drive?.summary?.id ?: return
+        back()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { c.drives.delete(id) }
+            loadDrives()
+        }
+    }
+
+    fun deleteDrives() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { c.drives.deleteAll() }
+            loadDrives()
+        }
+    }
+
+    /** The recording as it is. Blocking: call it off the main thread. */
+    fun exportDrive(id: String, out: java.io.OutputStream) {
+        c.drives.file(id).inputStream().use { it.copyTo(out) }
     }
 
     /**

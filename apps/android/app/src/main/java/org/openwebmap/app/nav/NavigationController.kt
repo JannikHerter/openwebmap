@@ -59,6 +59,7 @@ class NavigationController(
     private val location: LocationProvider,
     private val voice: TtsVoice,
     private val settings: Settings,
+    private val recorder: DriveRecorder,
 ) {
     val state: StateFlow<NavState?> get() = session.state
     var phonePlan: PhonePlan? = null
@@ -173,7 +174,10 @@ class NavigationController(
     ) {
         this.phonePlan = phonePlan
         val mode = settings.prefs.value.voiceMode
+        // (a trip may take the place of another one)
+        recorder.end()
         session.start(route, waypoints, options, fastestTimeS, simulation, voiceMode = mode)
+        if (settings.prefs.value.recordDrives && simulation == null) recorder.begin(session.state)
         if (mode == VoiceMode.ALERTS_ONLY) voice.prepare()
         locationJob?.cancel()
         locationJob = if (simulation != null) null else scope.launch {
@@ -213,6 +217,7 @@ class NavigationController(
         session.state.value?.let { parkedOnEnd(it, System.currentTimeMillis()) }?.let { spot -> settings.update { it.copy(parked = spot) } }
         locationJob?.cancel()
         locationJob = null
+        recorder.end()
         session.stop()
         voice.release()
     }

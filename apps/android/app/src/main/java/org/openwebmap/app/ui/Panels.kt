@@ -240,6 +240,8 @@ internal fun PanelContent(
         Panel.TRAFFIC -> TrafficPanel(vm, ui, prefs)
         Panel.LICENCES -> LicencesPanel(vm)
         Panel.TIMELINE -> ui.timeline?.let { TimelinePanel(vm, it, prefs) }
+        Panel.DRIVES -> DrivesPanel(vm, ui.drives)
+        Panel.DRIVE -> ui.drive?.let { DrivePanel(vm, it) }
         Panel.SHARED_LIST -> SharedListPanel(vm, saved)
         Panel.HIKES -> ui.hikes?.let { HikesPanel(vm, it) }
         Panel.ADD_PLACE -> ui.addPlace?.let { AddPlacePanel(vm, it) }
