@@ -19,10 +19,10 @@ import {
   withWalk,
 } from "../transit/motis.ts";
 import { useSharedPages } from "../transit/pages.ts";
-import { usesSharing } from "../transit/preferences.ts";
 import { routeChoices } from "./alternatives.ts";
 import { fetchLiveTimeS } from "./routeTraffic.ts";
 import {
+  fetchJunctionRoute,
   fetchRoutes,
   fetchTrackRoute,
   forgetTabRide,
@@ -55,7 +55,7 @@ export function RouteController() {
   const filled = waypoints.length >= 2 && !waypoints.includes(null);
   const complete = filled && !invalidTruck(mode, options);
   const key = routeRequestKey(state);
-  // a route navigation took over as it is (a faster way): nothing to ask the router
+  // A junction trip or a faster way in navigation already has directions.
   const taken = state.takenRoute === key;
   // a reroute while driving needs no more alternatives than the router's (read when the
   // request starts: starting navigation itself mustn't ask again)
@@ -166,16 +166,12 @@ export function RouteController() {
           load(plan, "loading");
         },
       )
-        .then((plan) => {
-          if (!listed) return load(plan);
-          commit({ type: "sharingLoaded", plan });
-          // (the others have theirs from the first answer)
-          if (plan.itineraries.some(usesSharing)) void loadChances(plan, commit, controller.signal);
-        })
-        // (the trips on the screen are right without the shared vehicles)
+        .then((plan) => (listed ? commit({ type: "sharingLoaded", plan }) : load(plan)))
+        // Either answer is useful on its own.
         .catch((err) => (listed ? commit({ type: "sharingLoaded" }) : failed(err)));
     } else if (track) {
-      fetchTrackRoute(track, m, opts, controller.signal)
+      const follow = track.junctions ? fetchJunctionRoute : fetchTrackRoute;
+      follow(track.points, m, opts, controller.signal)
         .then((route) => commit({ type: "routesLoaded", routes: [route] }))
         .catch(failed);
     } else {

@@ -54,6 +54,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.offline.MAX_AREA_CELLS
 import org.openwebmap.app.core.offline.OfflineBox
 import org.openwebmap.app.core.offline.OfflineRegion
+import org.openwebmap.app.data.scheduled
 import org.openwebmap.app.map.MapController
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -157,9 +158,11 @@ internal fun BoxScope.OfflineAreaPicker(vm: AppViewModel, ui: UiState, server: S
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             val installed by vm.offlineRegions.collectAsStateWithLifecycle()
+            val download by vm.offlineDownload.collectAsStateWithLifecycle()
             when {
                 ui.offline || !box.supported -> StatusRow(stringResource(R.string.offlineBoxUnavailable))
                 installed.any { it.id == box.id } -> StatusRow(stringResource(R.string.offlineBoxSaved))
+                download.scheduled(box.id) -> StatusRow(stringResource(R.string.offlineQueued))
                 controller != null -> key(box, server) { Estimate(vm, box, server, moving) }
             }
         }

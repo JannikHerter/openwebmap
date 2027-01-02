@@ -20,7 +20,7 @@ import { testWorkers } from "./scripts/test-workers.ts";
 import { securityContact } from "./security-txt.ts";
 import { isFollowing } from "./src/lib/languages.ts";
 import { SPRITE_VERSION } from "./src/map/basemap/sprite-version.ts";
-import { thirdPartyLicenses } from "./third-party-licenses.ts";
+import { LICENSES_FILE, thirdPartyLicenses } from "./third-party-licenses.ts";
 
 /**
  * Both pages need the chosen language and MapLibre. Run the small language module as
@@ -155,6 +155,32 @@ function shortIconKeys(): Plugin {
         let part = 0;
         return { code: code.replace(/\bkey: "\w+"/g, () => `key: ${part++}`), map: null };
       },
+    },
+  };
+}
+
+/** Vite looks for extensionless HTML in the project root (dist in preview), skipping public/. */
+function devLegalPages(): Plugin {
+  return {
+    name: "owm-dev-legal-pages",
+    apply: "serve",
+    configureServer({ middlewares }) {
+      middlewares.use((req, res, next) => {
+        if (!req.url || (req.method !== "GET" && req.method !== "HEAD")) return next();
+        const path = req.url.split("?")[0] ?? "";
+        if (path === `/${LICENSES_FILE}`) {
+          // Only the build knows which libraries made it into the bundle.
+          res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(
+            `The web build generates the open-source licences. Run pnpm --filter @openwebmap/web build and open apps/web/dist/${LICENSES_FILE}.\n`,
+          );
+          return;
+        }
+        // Let Vite serve the file from this checkout, as Caddy does with try_files {path}.html.
+        if (/^\/(?:impressum|datenschutz|(?:[a-z]{2}\/)?(?:legal-notice|privacy))$/.test(path))
+          req.url = `${path}.html${req.url.slice(path.length)}`;
+        next();
+      });
     },
   };
 }
@@ -321,6 +347,7 @@ export default defineConfig({
     securityContact(),
     precompress(),
     checkoutEndpoint(),
+    devLegalPages(),
     localTiles(process.env.OWM_TILES),
   ],
   css: {
@@ -345,7 +372,7 @@ export default defineConfig({
       ...(transitPlan || transit
         ? {
             // the transit service's own endpoints (infra/caddy/Caddyfile, @plan and @transitService)
-            "^/api/transit/(v6/plan|v6/chances|v1/credits|v1/carparks|v1/tour-starts|v1/reach|v1/hikes)":
+            "^/api/transit/(v6/plan|v6/chances|v6/follow|v1/credits|v1/carparks|v1/tour-starts|v1/reach|v1/hikes)":
               {
                 target: transitPlan ?? gateway,
                 changeOrigin: true,

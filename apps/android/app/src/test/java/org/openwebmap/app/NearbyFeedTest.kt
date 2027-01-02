@@ -75,7 +75,7 @@ class NearbyFeedTest : ViewModelTestBase() {
         val ui = vm.ui.value
         assertEquals(Load.DONE, ui.categoryLoad)
         assertEquals("city:star.A", ui.categoryPlaces.single().id)
-        val count = ui.categoryLive.getValue("city:star.A")
+        val count = ui.categoryLive.counts(emptySet()).getValue("city:star.A")
         assertEquals(12, count.free)
         assertEquals("STAR", count.standardSpacesFor)
         assertEquals(2, http.to(parking).size)
@@ -109,7 +109,7 @@ class NearbyFeedTest : ViewModelTestBase() {
         idle()
         assertEquals(Load.DONE, vm.ui.value.categoryLoad)
         assertFalse(vm.ui.value.categoryParkingCachedOnly)
-        assertEquals(12, vm.ui.value.categoryLive.getValue("rdw:a").free)
+        assertEquals(12, vm.ui.value.categoryLive.counts(emptySet()).getValue("rdw:a").free)
         assertTrue(http.to(parking).isNotEmpty())
         assertTrue(http.to(parking).all { it.param("bbox") != null && it.param("cachedBbox") == null })
 

@@ -62,8 +62,13 @@ describe("din33466S", () => {
     // Schierke → Brocken (7.5 km, ~540 m up): ~2 h 47 min, Valhalla walks it in 2 h 17 min
     expect(Math.round(din33466S(7_510, 540, 0) / 60)).toBe(167);
   });
-  it("is the Tour's time on foot with heights, the router's otherwise", () => {
-    expect(tourDuration(tour, "pedestrian")).toEqual({ seconds: 15_840, din: true });
+  it("keeps hiking time by default and when a personal pace would shorten it", () => {
+    const options = { ...DEFAULT_ROUTE_OPTIONS, speeds: { pedestrian: 4 } };
+    expect(tourDuration(tour, "pedestrian", options)).toEqual({ seconds: 15_840, din: true });
+    const slow = { ...tour, timeS: 6 * 3600 };
+    expect(tourDuration(slow, "pedestrian")).toEqual({ seconds: 15_840, din: true });
+  });
+  it("uses the router's time for bikes and walks without heights", () => {
     expect(tourDuration(tour, "bicycle")).toEqual({ seconds: 3 * 3600, din: false });
     expect(tourDuration(route([START, END], 999), "pedestrian")).toEqual({
       seconds: 999,
@@ -137,6 +142,30 @@ describe("planOuting by public transport", () => {
     expect(plan.ret?.start).toBe(plan.tourEnd + 0.5 * H);
     expect(plan.lastReturn?.start).toBe(T0 + 11 * H);
     expect(plan.late).toBe(false);
+  });
+
+  it("at 2 km/h the 12 km walk from 17:00 misses the last train at 22:00", async () => {
+    const last = itinerary(T0 + 14 * H, T0 + 15 * H);
+    const { deps, asked } = fakes((q) => {
+      if (q.to === START) return [itinerary(T0 + 8 * H, T0 + 9 * H)];
+      return q.arriveBy || (q.time ?? 0) <= last.start ? [last] : [];
+    }, {});
+    const plan = await planOuting(
+      {
+        home: HOME,
+        tour: { ...tour, timeS: 6 * 3600 },
+        tourMode: "pedestrian",
+        approach: "transit",
+        time: { arriveBy: false, time: T0 + 8 * H },
+        options: { ...DEFAULT_ROUTE_OPTIONS, speeds: { pedestrian: 2 } },
+      },
+      undefined,
+      deps,
+    );
+    expect(asked.find((q) => q.from === END && !q.arriveBy)?.time).toBe(T0 + 15 * H);
+    expect(plan.tourDin).toBe(false);
+    expect(plan.ret).toBeUndefined();
+    expect(plan.late).toBe(true);
   });
 
   it("warns when the Tour ends after the last Return has left", async () => {
@@ -296,7 +325,8 @@ describe("the day of an Outing", () => {
     expect(plan.late).toBe(true);
   });
   it("in a wheelchair the Tour takes the router's time, not a hiker's", () => {
-    expect(tourDuration(tour, "pedestrian", true)).toEqual({ seconds: 3 * 3600, din: false });
+    const options = { ...DEFAULT_ROUTE_OPTIONS, wheelchair: true };
+    expect(tourDuration(tour, "pedestrian", options)).toEqual({ seconds: 3 * 3600, din: false });
   });
 });
 

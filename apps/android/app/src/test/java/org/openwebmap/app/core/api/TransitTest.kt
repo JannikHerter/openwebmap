@@ -707,45 +707,29 @@ class TransitTest {
         val http = FakeHttp()
         val api = TransitApi(http) { "en" }
         val q = TransitQuery(LngLat(6.9583, 50.943), LngLat(6.7942, 51.2199))
-        http.on("/api/transit/v6/plan") { HttpResponse(422, "{}") }
-        try {
+        suspend fun failure(): TransitException = try {
             api.plan(q)
-            fail("expected a TransitException")
+            throw AssertionError("expected a TransitException")
         } catch (e: TransitException) {
-            assertTrue(e.noRoute)
+            e
         }
+        http.on("/api/transit/v6/plan") { HttpResponse(422, "{}") }
+        assertTrue(failure().noRoute)
         // the transit service's own "too many plans, try later": of this phone, and of everyone
         http.on("/api/transit/v6/plan") { HttpResponse(429, "{}") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-            assertTrue(e.tooManyRequests)
-        }
+        val limited = failure()
+        assertFalse(limited.noRoute)
+        assertTrue(limited.tooManyRequests)
         http.on("/api/transit/v6/plan") { HttpResponse(503, "{}") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-            assertTrue(e.busy)
-        }
+        val busy = failure()
+        assertFalse(busy.noRoute)
+        assertTrue(busy.busy)
         http.on("/api/transit/v6/plan") { HttpResponse(502, "") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-            assertFalse(e.busy)
-        }
+        val badGateway = failure()
+        assertFalse(badGateway.noRoute)
+        assertFalse(badGateway.busy)
         http.on("/api/transit/v6/plan") { throw ApiException("no connection") }
-        try {
-            api.plan(q)
-            fail("expected a TransitException")
-        } catch (e: TransitException) {
-            assertFalse(e.noRoute)
-        }
+        assertFalse(failure().noRoute)
     }
 
     @Test

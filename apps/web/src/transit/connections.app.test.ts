@@ -482,11 +482,47 @@ test("a departure opens its earlier and onward stops, with where each time comes
   await click(dialog.getByRole("button", { name: "Show previous stops" }));
   expect(stops()).toHaveLength(3);
   expect(stops()[0]).toMatch(/Köln Hansaring.*:47/);
+  expect(dialog.queryByText(/international trains/)).toBeNull();
   expect($(".trip-stops .transit-attribution")?.textContent).toContain(
     "all publishers and licences",
   );
   await click(dialog.getByRole("button", { name: "Close" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the last listed stop of an international train can be short of its destination", async () => {
+  const place = {
+    name: "Wien Hauptbahnhof",
+    stopId: "wien",
+    lat: 48.1845,
+    lon: 16.3783,
+    scheduledDeparture: "2026-12-30T15:10:00Z",
+  };
+  const row = {
+    place,
+    mode: "LONG_DISTANCE",
+    tripId: "ec",
+    displayName: "EC 202",
+    headsign: "Kraków Główny",
+  };
+  const to = {
+    name: "Břeclav",
+    lat: 48.754,
+    lon: 16.893,
+    scheduledArrival: "2026-12-30T16:04:00Z",
+  };
+  await openApp("/?place=16.3783,48.1845&name=Wien Hauptbahnhof&cat=railway=station", {
+    now: "2026-12-30T15:00:00Z",
+    routes: {
+      "/api/transit/v6/stoptimes": { stopTimes: [row] },
+      "/api/transit/v6/trip": { legs: [{ from: place, to }] },
+    },
+  });
+  await click(await screen.findByRole("button", { name: /Kraków Główny/ }));
+  const dialog = within(screen.getByRole("dialog", { name: "Kraków Główny" }));
+  await dialog.findByText("Břeclav");
+  expect(dialog.getAllByRole("listitem")).toHaveLength(2);
+  await dialog.findByText(/international trains.*some stops may be missing/);
 });
 
 const HERE = {

@@ -76,6 +76,9 @@ test("short landscape screens keep both turns, speed and position in view", {
   const warning = await alert.boundingBox();
   const sign = await page.locator(".nav-speed").boundingBox();
   expect(warning && sign && warning.y + warning.height <= sign.y).toBe(true);
+  // The speed display used to cover the last line of the air quality note.
+  const air = await page.locator(".air-legend").boundingBox();
+  expect(air && sign && air.y + air.height <= sign.y).toBe(true);
   // Nor may the trip bar grow into the sign: the arrival time has a line of its own.
   const bar = await page.locator(".nav-footer").boundingBox();
   expect(bar && sign && sign.y + sign.height <= bar.y).toBe(true);
@@ -233,18 +236,30 @@ test("a printed route has a picture of the map and the turns, no controls", {
 
 test("place card: send to phone fits the whole QR code on a short screen", {
   tag: "@desktop",
-}, async ({ page }) => {
+}, async ({ page, context }) => {
   await page.setViewportSize({ width: 568, height: 240 });
   await page.goto("/?place=6.958300,50.941300&name=K%C3%B6lner%20Dom");
-  await page.getByRole("button", { name: "Send to phone" }).click();
+  const send = page.getByRole("button", { name: "Send to phone" });
   const dialog = page.getByRole("dialog", { name: "Send to phone" });
   const code = dialog.getByRole("img", { name: "QR code with the link" });
+  const close = dialog.getByRole("button", { name: "Close" });
+  // Some browsers remember a failed module import even after reconnecting in the same tab.
+  await send.waitFor();
+  await context.setOffline(true);
+  await send.click();
+  await expect(dialog.getByRole("alert")).toContainText("Couldn’t show the QR code");
+  await expect(code).toHaveCount(0);
+  await expect(dialog).not.toContainText("Scan the code");
+  await close.click();
+  await expect(dialog).toBeHidden();
+  await context.setOffline(false);
+  await send.click();
   await expect(code.locator("path")).toBeAttached();
+  await expect(dialog).toContainText("Scan the code");
   // A clipped SVG still counts as visible. Check before any click can scroll the dialog.
   await expect(code).toBeInViewport({ ratio: 1 });
   const box = await code.boundingBox();
   expect(box?.width).toBe(box?.height);
-  const close = dialog.getByRole("button", { name: "Close" });
   await expect(close).toBeInViewport({ ratio: 1 });
   await close.click();
   await expect(dialog).toBeHidden();
@@ -275,6 +290,8 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   const add = bar.getByRole("button", { name: "Add point" });
   await expect(total).toHaveText("0 m");
   if (touch) {
+    // The toolbar used to take taps meant for the home card underneath it.
+    await page.locator(".area-traffic").tap({ trial: true });
     // Sent together: a pause between them would be a long press.
     await Promise.all([finger("touchStart"), finger("touchMove", -60)]);
   } else {
@@ -321,6 +338,24 @@ test("dragging the map measures to the target", async ({ page, isMobile, devBuil
   await add.click();
   await expect(page.locator(".measure-aim")).toBeHidden();
   await expect(total).toHaveText(preview);
+
+  if (isMobile) {
+    // Opening Options raises the sheet into the space the measuring tool used to cover.
+    await page.getByRole("button", { name: "Directions", exact: true }).tap();
+    const options = page.locator(".options-toggle");
+    await options.tap();
+    await expect(options).toHaveAttribute("aria-expanded", "true");
+    await bar.getByRole("button", { name: "Done" }).tap({ trial: true });
+    await page.getByRole("button", { name: "Back", exact: true }).tap();
+    await expect(page.locator(".directions-panel")).toBeHidden();
+    await expect(total).toHaveText(preview);
+  } else {
+    // In landscape a click meant for Zoom in could hit Done and discard the line.
+    await page.setViewportSize({ width: 896, height: 414 });
+    for (const name of ["Map layers", "Zoom in"]) {
+      await page.getByRole("button", { name, exact: true }).click({ trial: true, timeout: 5000 });
+    }
+  }
 });
 
 test("bike route shows way types and surface with shares", { tag: "@desktop" }, async ({
@@ -340,7 +375,9 @@ test("charging stations show live availability (NL feed) in the list and on the 
   tag: "@desktop",
 }, async ({ page }) => {
   // depends on the live NDW feed having been fetched by the places service at least once
-  const probe = await page.request.get("/api/places/v1/charging?bbox=4.88,52.36,4.91,52.38");
+  const probe = await page.request.get(
+    "/api/places/v1/charging?bbox=4.88,52.36,4.91,52.38&sources=ndw",
+  );
   const { fetched } = (await probe.json()) as { fetched?: { ndw?: string } };
   test.skip(!fetched?.ndw, "places service has no NDW charging data yet (feed unreachable?)");
   await page.goto("/#map=16/52.3739/4.8951"); // Amsterdam, Dam
@@ -401,8 +438,12 @@ test("street photos: a click hits the dots drawn from the search and from the co
   await page.route("**/api/places/v1/street/viewpoints?*", (route) =>
     route.fulfill({ json: { pictures: [searched] } }),
   );
+  const prev = picture(inTile.collection, "7", [11.575, 48.1373], "Earlier");
   await page.route(`**/api/places/v1/street/${inTile.collection}/${inTile.id}`, (route) =>
-    route.fulfill({ json: { picture: inTile } }),
+    route.fulfill({ json: { picture: { ...inTile, prev } } }),
+  );
+  await page.route(`**/api/places/v1/street/${prev.collection}/${prev.id}`, (route) =>
+    route.fulfill({ json: { picture: { ...prev, next: inTile } } }),
   );
   await page.goto("/#map=17.5/48.1372/11.57525");
   await page.waitForFunction(() => Boolean(window.__owmMap));
@@ -425,6 +466,15 @@ test("street photos: a click hits the dots drawn from the search and from the co
     }, lngLat);
     await page.mouse.click(x, y);
     await expect(dialog).toContainText(`© ${author}`);
+    if (author === inTile.author) {
+      // Disabling the focused button, even briefly during a lookup, drops keys on the page.
+      const previous = dialog.getByRole("button", { name: "Previous photo" });
+      await previous.press("Enter");
+      await expect(dialog).toContainText("© Earlier");
+      await expect(previous).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await expect(dialog).toContainText(`© ${author}`);
+    }
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
   }
@@ -432,7 +482,7 @@ test("street photos: a click hits the dots drawn from the search and from the co
 
 // (walking, dates, credits and what is fetched ahead: src/street/street.app.test.ts)
 test("street photos: a 360° picture is drawn with WebGL, and one walks on by its arrow", {
-  tag: "@desktop",
+  tag: "@phone",
 }, async ({ page }) => {
   const C = "c0000000-0000-4000-8000-000000000000";
   const ref = (id: string, northM: number) => ({
@@ -454,9 +504,14 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
   await page.route("**/test-pano*.png", (route) =>
     route.fulfill({ contentType: "image/png", body: PANO_PNG }),
   );
-  await page.route("**/api/places/v1/street?*", (route) =>
-    route.fulfill({ json: { picture: pano(here, { next: north }) } }),
-  );
+  const picture = pano(here, {
+    next: north,
+    takenAt: "2025-09-11",
+    related: [{ ...ref("3", 0), takenAt: "2024-06-21" }],
+    author: "Street photographer",
+    license: "CC BY-SA 4.0",
+  });
+  await page.route("**/api/places/v1/street?*", (route) => route.fulfill({ json: { picture } }));
   await page.route(`**/api/places/v1/street/${C}/${north.id}`, (route) =>
     route.fulfill({
       json: { picture: pano(north, { prev: here, url: "/test-pano-north.png" }) },
@@ -470,17 +525,47 @@ test("street photos: a 360° picture is drawn with WebGL, and one walks on by it
   // not the flat picture for browsers without WebGL
   await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
   await ahead;
-  await dialog.getByRole("button", { name: "Walk north, 6 m" }).click();
+  // Turn the phone sideways with the browser bars up. The date and credits wrap,
+  // but the arrow must stay on the picture, clear of the header.
+  await page.setViewportSize({ width: 568, height: 289 });
+  const arrow = dialog.getByRole("button", { name: "Walk north, 6 m" });
+  const photo = await dialog.locator("canvas.street-sphere").boundingBox();
+  const box = await arrow.boundingBox();
+  expect(photo && box && box.y >= photo.y && box.y + box.height <= photo.y + photo.height).toBe(
+    true,
+  );
+  await arrow.tap();
   await expect(dialog.getByRole("button", { name: "Walk south, 6 m" })).toBeVisible();
   await expect(dialog.locator("canvas.street-sphere")).toBeVisible();
+
+  // Keep the whole direction cone on the map when the sidebar becomes a sheet and back.
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(() => {
+      const here = document.querySelector(".street-marker")?.getBoundingClientRect();
+      const viewer = document.querySelector(".street-dialog")?.getBoundingClientRect();
+      const panel = document.querySelector(".panel")?.getBoundingClientRect();
+      return (
+        here &&
+        viewer &&
+        panel &&
+        here.top >= viewer.bottom &&
+        here.bottom <= innerHeight &&
+        here.left >= 0 &&
+        here.right <= innerWidth &&
+        (here.bottom <= panel.top || here.left >= panel.right)
+      );
+    });
+  }
 });
 
 // The router's services besides /route (sources_to_targets, trace_route, optimized_route,
 // isochrone), with its real limits. What the app makes of the answers: src/trip/tripTools,
 // src/directions/routeOptions and src/reach/reach.app.test.ts.
-test("the router times a meeting point, follows a GPX track, orders stops and finds what is in reach", {
-  tag: "@desktop",
-}, async ({ page }) => {
+test("the router times a meeting point", { tag: "@desktop" }, async ({ page }) => {
   await page.goto(COLOGNE_DUESSELDORF);
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 25_000 });
   await page.getByText("Trip tools").click();
@@ -488,7 +573,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
   const first = page.locator(".meeting-list li").first();
   await expect(first).toBeVisible({ timeout: 25_000 });
   await expect(first).toContainText(/Cologne: \d.*Düsseldorf: \d/);
+});
 
+test("the router follows a GPX track", { tag: "@desktop" }, async ({ page }) => {
   await page.goto("/?dir=;&mode=bicycle");
   await page.getByText("Trip tools").click();
   const gpx = `<gpx><trk><trkseg>${[
@@ -504,7 +591,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
     .setInputFiles({ name: "walk.gpx", mimeType: "application/gpx+xml", buffer: Buffer.from(gpx) });
   await expect(page.getByText("Following your GPX track.")).toBeVisible();
   await expect(page.locator(".route-summary")).toBeVisible({ timeout: 20_000 });
+});
 
+test("the router optimises the order of the stops", { tag: "@desktop" }, async ({ page }) => {
   // Leverkusen lies on the way to Düsseldorf
   await page.goto(
     "/?dir=6.9603,50.9375;6.7735,51.2277;6.9881,51.0327;6.7623,51.4344&names=Cologne|Düsseldorf|Leverkusen|Duisburg&mode=auto",
@@ -513,7 +602,9 @@ test("the router times a meeting point, follows a GPX track, orders stops and fi
   await expect
     .poll(() => new URL(page.url()).searchParams.get("names"), { timeout: 20_000 })
     .toBe("Cologne|Leverkusen|Düsseldorf|Duisburg");
+});
 
+test("the router finds what is in reach", { tag: "@desktop" }, async ({ page }) => {
   const reach = page.waitForResponse("**/api/route/isochrone", { timeout: 20_000 });
   await page.goto("/?reach=6.958300,50.941300&name=Dom&mode=bicycle&min=15");
   expect((await reach).status()).toBe(200);

@@ -1,4 +1,3 @@
-import type { Credit } from "@openwebmap/shared/transit-attribution";
 import { REGION_TIME_ZONE } from "@openwebmap/shared/week";
 import {
   Fragment,
@@ -15,6 +14,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useRefreshRoute } from "../directions/RefreshRoute.tsx";
+import { RouteErrorText } from "../directions/RouteErrorText.tsx";
 import { useDistances } from "../lib/DistanceSettings.tsx";
 import {
   formatCount,
@@ -22,16 +22,18 @@ import {
   formatDateTime,
   formatDuration,
   formatPrice,
-  formatSpan,
   formatTime,
   isElsewhere,
   sameDay,
 } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
+import type { LngLat } from "../lib/geo.ts";
 import { TooManyRequests } from "../lib/http.ts";
-import { language, t, tn } from "../lib/i18n.ts";
+import { t, tn } from "../lib/i18n.ts";
 import { writeStored } from "../lib/storage.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import {
+  type AppState,
   isWalkAsQuick,
   knownChances,
   SURE,
@@ -42,16 +44,17 @@ import {
   useDispatch,
 } from "../state.tsx";
 import { Icon } from "../ui/Icon.tsx";
-import { LicensedText } from "../ui/LicensedText.tsx";
 import { reveal, SheetExpanded } from "../ui/layout.ts";
 import { loadChances } from "./chances.ts";
+import { directRentals } from "./directRentals.ts";
+import { FollowTrip } from "./FollowTrip.tsx";
 import { deutschlandticketCovers, type Fare, useFares } from "./fares.ts";
 import { frequencies } from "./frequency.ts";
 import { type Connection, departureGroups } from "./journeyDepartures.ts";
 import { asFound, FailureText, LiveStatus, useLiveTrips } from "./LiveTrip.tsx";
 import { type Failure, failureOf, isOtherTime } from "./live.ts";
 import {
-  directRentals,
+  firstTransit,
   TransitError,
   type TransitItinerary,
   type TransitLeg,
@@ -60,26 +63,13 @@ import {
 } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
 import { askPage, cursorsOf, pagedTrip, sharedPage } from "./pages.ts";
-import { MODE_KEY, MODES, usesPreferredMode, usesSharing } from "./preferences.ts";
-import { sharingCredits, transitCredits } from "./sources.ts";
-import { fromLocalInput, minutesBetween, toLocalInput } from "./time.ts";
+import { MODE_KEY, MODES, usesPreferredMode } from "./preferences.ts";
+import { sharingCredits } from "./sources.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LegChips, LineChip, LocalTimesNote, rentalIcon, trackLabel } from "./TransitLabels.tsx";
+import { type Clock, fromLocalInput, minutesBetween, roundedNow, toLocalInput } from "./time.ts";
 import "./paging.css";
 import "./sharing.css";
-
-export const VEHICLE_ICON: Record<VehicleKind, string> = {
-  train: "train",
-  subway: "subway",
-  tram: "tram",
-  bus: "bus",
-  ferry: "ferry",
-  plane: "plane",
-  cable: "cable",
-};
-
-/** "Pl. 4" for trains and metros, "Stop 3" for bus and tram bays (a bare "3" reads as a count). */
-export function trackLabel(track: string, vehicle: VehicleKind | undefined): string {
-  return t(vehicle === "train" || vehicle === "subway" ? "platform" : "stopPosition", { track });
-}
 
 type When = "now" | "depart" | "arrive";
 
@@ -106,7 +96,7 @@ export function TransitModes() {
                 dispatch({ type: "setPreferredModes", modes });
               }}
             >
-              <Icon name={VEHICLE_ICON[mode]} size={16} />
+              <Icon name={mode} size={16} />
               {t(label)}
             </button>
           );
@@ -148,21 +138,25 @@ export function TransitWhen() {
 }
 
 /** The place whose clock the chosen time is on: the start for a departure, else the destination. */
-function useTimedPlace() {
-  const { transitTime, waypoints } = useAppState();
-  return transitTime.arriveBy ? waypoints.at(-1) : waypoints[0];
+function timedPlace(state: AppState, outingHome?: LngLat) {
+  const { transitTime, waypoints, outing, routes, selectedRoute } = state;
+  const start = waypoints[0]?.lngLat;
+  // An Outing times the journey from home to the start of the walk or ride.
+  if (!transitTime.arriveBy) return outing ? outingHome : start;
+  return outing ? (routes[selectedRoute]?.shape[0] ?? start) : waypoints.at(-1)?.lngLat;
 }
 
 /** The date and time for "depart at" / "arrive by" (nothing for "leave now"). */
-export function TransitDateTime() {
+export function TransitDateTime({ outingHome }: { outingHome: LngLat | undefined }) {
   const { transitTime, set } = useTransitTime();
-  const hasRoute = useAppState().routes.length > 0;
+  const state = useAppState();
+  const hasRoute = state.routes.length > 0;
   const ref = useRef<HTMLInputElement>(null);
   const again = useRef(false);
   const shown = transitTime.time !== undefined;
   const zoneAt = useZoneAt();
-  const place = useTimedPlace();
-  const timeZone = place ? zoneAt(place.lngLat) : undefined;
+  const place = timedPlace(state, outingHome);
+  const timeZone = place ? zoneAt(place) : undefined;
   /** Shown from the start (a shared link with a time): nothing to bring into view. */
   const fromStart = useRef(shown);
   // chosen "Depart at"/"Arrive by": the new field comes into view (on a phone it can open
@@ -218,14 +212,8 @@ export function TransitDateTime() {
   );
 }
 
-/** Now, rounded up to the next 5 minutes (a nicer default in the time field). */
-export function roundedNow(): number {
-  const step = 5 * 60_000;
-  return Math.ceil(Date.now() / step) * step;
-}
-
 /** Departure/arrival time, coloured when realtime data says on time / late. */
-function RtTime({
+export function RtTime({
   ms,
   timeZone,
   delayMin,
@@ -256,90 +244,6 @@ function RtTime({
   );
 }
 
-export function LineChip({
-  leg,
-}: {
-  leg: Pick<TransitLeg, "vehicle" | "line" | "color" | "textColor">;
-}) {
-  const label = leg.line ?? "";
-  return (
-    <span
-      className="line-chip"
-      style={{ background: leg.color, color: leg.textColor, borderColor: leg.color }}
-    >
-      <Icon name={VEHICLE_ICON[leg.vehicle ?? "train"]} size={14} />
-      {label ? <span>{label}</span> : null}
-    </span>
-  );
-}
-
-/** Compact leg summary for the list: 🚶 4 › RE 1 › S 6 › 🚶 7. */
-export function LegChips({ itinerary }: { itinerary: TransitItinerary }) {
-  const directRental = !firstTransit(itinerary) && itinerary.legs.some((l) => l.rental);
-  const onFoot = itinerary.legs.length === 1;
-  // short walks left out; a train that changes its number on the way (interlined, "S 41 ›
-  // S 41") shown once: it is one ride for the passenger
-  const legs = itinerary.legs
-    .filter((l) => directRental || onFoot || l.kind !== "walk" || l.durationS >= 120)
-    .filter(
-      (l, i, all) =>
-        !(
-          l.kind === "transit" &&
-          all[i - 1]?.kind === "transit" &&
-          all[i - 1]?.line === l.line &&
-          all[i - 1]?.end === l.start
-        ),
-    );
-  // read out as words ("walk 4 min, line RE 1, line S 6"), not as the chips' bare numbers
-  const spoken = legs
-    .map((l) => {
-      const min = Math.round(l.durationS / 60);
-      if (l.kind === "transit") return l.line ? t("legLine", { line: l.line }) : "";
-      return t(
-        l.kind === "rental" ? "legRentalMin" : l.kind === "car" ? "legCarMin" : "legWalkMin",
-        { min },
-      );
-    })
-    .filter(Boolean)
-    .join(", ");
-  return (
-    <>
-      <span className="visually-hidden">{spoken}</span>
-      <span className="leg-chips" aria-hidden>
-        {legs.map((l, i) => (
-          <Fragment key={`${l.start}-${l.kind}-${l.line ?? ""}`}>
-            {i > 0 ? (
-              <span className="leg-sep" aria-hidden>
-                ›
-              </span>
-            ) : null}
-            {l.kind === "transit" ? (
-              <LineChip leg={l} />
-            ) : (
-              <span
-                className={`walk-chip${l.kind === "rental" ? " rental-chip" : ""}`}
-                title={
-                  l.kind === "rental"
-                    ? (l.rental?.system ?? "")
-                    : l.kind === "car"
-                      ? t("car")
-                      : t("walk")
-                }
-              >
-                <Icon
-                  name={l.kind === "rental" ? rentalIcon(l) : l.kind === "car" ? "car" : "walk"}
-                  size={14}
-                />
-                <span>{Math.round(l.durationS / 60)}</span>
-              </span>
-            )}
-          </Fragment>
-        ))}
-      </span>
-    </>
-  );
-}
-
 /** "≈ €11.60", "€4.00 (Berlin AB)", "Free", "Deutschlandticket" (fares.rs says how far each goes). */
 function fareLabel(fare: Fare): string {
   if (fare.kind === "free") return t("fareFree");
@@ -356,12 +260,23 @@ function fareNote(fare: Fare): string {
   return t("fareEstimateNote");
 }
 
-function firstTransit(it: TransitItinerary): TransitLeg | undefined {
-  return it.legs.find((l) => l.kind === "transit");
+/** That a bus only comes for who has booked it. */
+export function BookingNote({ legs }: { legs: TransitLeg[] }) {
+  const booking = legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
+    ? t("onCallBooking")
+    : legs.some((l) => l.possibleOnCall)
+      ? t("checkBooking")
+      : null;
+  return booking ? (
+    <span className="leg-alert">
+      <Icon name="warning" size={14} />
+      {booking}
+    </span>
+  ) : null;
 }
 
 /** The service checks the first and last walks, even ones too short for LegChips. */
-function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
+export function WalkWarnings({ itinerary }: { itinerary: TransitItinerary }) {
   const [steps, unchecked] = ["walkHasSteps", "walkStepsUnchecked"] as const;
   const onFoot = itinerary.legs.length === 1;
   return itinerary.legs.map((leg, i) => {
@@ -471,6 +386,32 @@ function ArrivalNote({ itinerary }: { itinerary: TransitItinerary }) {
   );
 }
 
+/** A trip's rides, a line each. `day`: a time of the day that goes without saying. */
+export function TripRides({ trip, day }: { trip: TransitItinerary; day: number }) {
+  const zoneAt = useZoneAt();
+  const clock = (at: number, stop: TransitLeg["from"]): Clock => [at, zoneAt(stop.lngLat)];
+  return (
+    <ol>
+      {trip.legs.map((l) =>
+        l.kind === "transit" ? (
+          <li key={`${l.start}-${l.line ?? ""}`}>
+            <span className="leg-stop-time">
+              {journeyTime(clock(l.start, l.from), clock(day, l.from))}
+            </span>
+            <span>
+              <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
+              {l.from.track ? (
+                <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
+              ) : null}{" "}
+              → <bdi>{l.to.name}</bdi> {journeyTime(clock(l.end, l.to), clock(l.start, l.from))}
+            </span>
+          </li>
+        ) : null,
+      )}
+    </ol>
+  );
+}
+
 /** Before a ride one changes to: how to go on if it is missed, its trains a tap away. */
 function IfMissed({
   itinerary,
@@ -526,24 +467,7 @@ function IfMissed({
               ? t("ifMissedLater", { line, time, later: formatDuration(later * 60) })
               : t("ifMissedOnTime", { line, time })}
           </summary>
-          <ol>
-            {trip.legs.map((l) =>
-              l.kind === "transit" ? (
-                <li key={`${l.start}-${l.line ?? ""}`}>
-                  <span className="leg-stop-time">
-                    {journeyTime([l.start, zoneAt(l.from.lngLat)], endsOf(itinerary, zoneAt)[1])}
-                  </span>
-                  <span>
-                    <LineChip leg={l} /> <bdi>{l.from.name}</bdi>
-                    {l.from.track ? (
-                      <span className="track">{trackLabel(l.from.track, l.vehicle)}</span>
-                    ) : null}{" "}
-                    → <bdi>{l.to.name}</bdi> {formatTime(l.end, zoneAt(l.to.lngLat))}
-                  </span>
-                </li>
-              ) : null,
-            )}
-          </ol>
+          <TripRides trip={trip} day={itinerary.end} />
         </details>
         {hints}
       </div>
@@ -570,11 +494,6 @@ function ItineraryOption({
   const { formatDistance } = useDistances();
   const zoneAt = useZoneAt();
   const first = firstTransit(itinerary);
-  const booking = itinerary.legs.some((l) => l.mode === "ODM" || l.mode === "FLEX")
-    ? t("onCallBooking")
-    : itinerary.legs.some((l) => l.possibleOnCall)
-      ? t("checkBooking")
-      : null;
   const ride = !first && itinerary.legs.find((l) => l.rental);
   return (
     <button
@@ -589,12 +508,7 @@ function ItineraryOption({
       </span>
       <span className="route-time">{formatDuration(itinerary.durationS)}</span>
       <LegChips itinerary={itinerary} />
-      {booking ? (
-        <span className="leg-alert">
-          <Icon name="warning" size={14} />
-          {booking}
-        </span>
-      ) : null}
+      <BookingNote legs={itinerary.legs} />
       <WalkWarnings itinerary={itinerary} />
       <Arrival itinerary={itinerary} />
       <RiskyChange itinerary={itinerary} />
@@ -643,11 +557,8 @@ function ItineraryOption({
 }
 
 type ZoneAt = ReturnType<typeof useZoneAt>;
-/** A moment on the clock of its place. */
-type Clock = [at: number, timeZone: string];
-
 /** When a trip starts and ends, each on the clock there. */
-function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
+export function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock, Clock] {
   const from = legs[0]?.from.lngLat;
   const to = legs.at(-1)?.to.lngLat;
   return [
@@ -656,15 +567,8 @@ function endsOf({ start, end, legs }: TransitItinerary, zoneAt: ZoneAt): [Clock,
   ];
 }
 
-/** Says so under times that aren't the device's (a timetable has each stop's own). */
-export function LocalTimesNote({ times }: { times: Clock[] }) {
-  return times.some(([at, zone]) => isElsewhere(at, zone)) ? (
-    <p className="muted small">{t("localTimes")}</p>
-  ) : null;
-}
-
 /** Keep overnight departures and later pages distinguishable from the selected day. */
-function journeyTime(time: Clock, anchor: Clock) {
+export function journeyTime(time: Clock, anchor: Clock) {
   const [at, timeZone] = time;
   return sameDay(time, anchor) ? formatTime(at, timeZone) : formatDateTime(at, undefined, timeZone);
 }
@@ -915,12 +819,6 @@ function TransitLegView({ leg, found }: { leg: TransitLeg; found: TransitLeg }) 
   );
 }
 
-function rentalIcon(leg: TransitLeg) {
-  const type = leg.rental?.formFactor;
-  if (type === "CAR") return "car";
-  return type?.startsWith("SCOOTER") || type === "MOPED" ? "scooter" : "bike";
-}
-
 function rentalLabel(leg: TransitLeg) {
   const system = leg.rental?.system ?? "";
   const kind = rentalIcon(leg);
@@ -1086,7 +984,7 @@ function WalkLegView({ leg, last }: { leg: TransitLeg; last: boolean }) {
 }
 
 /** `found`: the connection as the search found it, to mark what is different now. */
-function ItineraryDetails({
+export function ItineraryDetails({
   itinerary,
   fare,
   found,
@@ -1160,86 +1058,17 @@ function ItineraryDetails({
   );
 }
 
-function Credits({ credits }: { credits: Credit[] }) {
-  return credits.map((c, i) => (
-    <Fragment key={`${c.name} ${c.licence}`}>
-      {i > 0 ? " · " : ""}
-      {c.url ? (
-        <a href={c.url} target="_blank" rel="noopener noreferrer">
-          {c.name}
-        </a>
-      ) : (
-        c.name
-      )}
-      {c.licence ? (
-        <>
-          {" "}
-          (<LicensedText text={c.licence} />)
-        </>
-      ) : null}
-    </Fragment>
-  ));
-}
-
-const MOTIS = {
-  name: "MOTIS",
-  licence: "MIT",
-  url: "https://github.com/motis-project/motis",
-};
-
-/** Whose timetables and shared vehicles these are, as the server says (CC BY requires it). */
-export function TransitAttribution({
-  sharing = [],
-  timetable = true,
-}: {
-  sharing?: Credit[];
-  timetable?: boolean;
-}) {
-  const credits = transitCredits();
-  return (
-    <p className="transit-attribution muted">
-      {timetable ? (
-        <>
-          {t("timetableData")} <Credits credits={credits.timetables} />
-          {credits.timetables.length ? " · " : null}
-          {credits.page ? (
-            <>
-              <a href={`${credits.page}?lang=${language}`} target="_blank" rel="noopener">
-                {t("timetablePublishers")}
-              </a>
-              {" · "}
-            </>
-          ) : null}
-          <Credits credits={[MOTIS]} />
-          {credits.realtime.length ? (
-            <>
-              <br />
-              {t("realtimeData")} <Credits credits={credits.realtime} />
-            </>
-          ) : null}
-        </>
-      ) : null}
-      {sharing.length ? (
-        <>
-          {timetable ? <br /> : null}
-          {t("sharingData")} <Credits credits={sharing} />
-        </>
-      ) : null}
-    </p>
-  );
-}
-
 function pageFailure(err: unknown) {
   if (err instanceof TransitError && err.noRoute) return "transitPageEmpty";
   if (err instanceof TransitError && err.busy) return "transitBusy";
   if (err instanceof TooManyRequests) return "tooManyRequests";
-  return navigator.onLine ? "transitPageError" : "routeOffline";
+  return "transitPageError";
 }
 
-/** Earlier / later connections (MOTIS paging cursors) of one list. `theirs`: with shared vehicles. */
-function usePaging(theirs: boolean) {
+/** Earlier / later connections (MOTIS paging cursors) of one list. */
+function usePaging(second: boolean) {
   const state = useAppState();
-  const cursors = cursorsOf(state, theirs);
+  const cursors = cursorsOf(state, second);
   const dispatch = useDispatch();
   const [paging, setPaging] = useState<{
     page: TransitPage;
@@ -1261,7 +1090,7 @@ function usePaging(theirs: boolean) {
     request.current = controller;
     setPaging({ page });
     try {
-      const found = await askPage(state, page, theirs, controller.signal);
+      const found = await askPage(state, page, second, controller.signal);
       if (controller.signal.aborted) return;
       if (found) {
         dispatch(found.loaded);
@@ -1306,7 +1135,7 @@ export function RentalResults() {
   if (rentals.status === "error") {
     return (
       <p className="status error" role="alert">
-        {t(navigator.onLine ? "routeError" : "routeOffline")}{" "}
+        <RouteErrorText message="routeError" />{" "}
         <button
           type="button"
           className="link-button"
@@ -1369,7 +1198,7 @@ function Connections({
   every,
   isOtherDay,
   hold,
-  theirs = false,
+  second = false,
 }: {
   groups: Connection[];
   current: Connection | undefined;
@@ -1379,13 +1208,12 @@ function Connections({
   isOtherDay: (group: Connection) => boolean;
   /** Keeps a card where it is when it gets selected. */
   hold: (card: Element) => void;
-  /** The list with shared vehicles, below the others. */
-  theirs?: boolean;
+  second?: boolean;
 }) {
   const { rentals, routeStatus } = useAppState();
   const dispatch = useDispatch();
   const zoneAt = useZoneAt();
-  const { paging, load, cursors: pages } = usePaging(theirs);
+  const { paging, load, cursors: pages } = usePaging(second);
   const { refresh, locating } = useRefreshRoute();
   const suggested = groups.find(({ trip }) => trip.recommended);
   const past = useSuggestionPast(suggested?.trip) ? suggested : undefined;
@@ -1414,7 +1242,7 @@ function Connections({
         ) : null}
         {message ? (
           <span className={empty ? "muted" : "status error"} role={empty ? "status" : "alert"}>
-            {t(message)}
+            {message === "transitPageError" ? <RouteErrorText message={message} /> : t(message)}
           </span>
         ) : null}
       </div>
@@ -1467,16 +1295,18 @@ function Connections({
 }
 
 /**
- * Above the connections: what there is with shared vehicles, whose list comes later and below
- * them. As high while they are looked for as after it, and it stays when there are none: nothing
+ * Above the connections: what there is in the second list. As high while the search runs as
+ * after it, and it stays when there are none: nothing
  * under it moves while someone reads or taps. Both lists with the delays known by now.
  */
 function SharingLine({
+  title,
   trips,
   others,
   onOpen,
   button,
 }: {
+  title: string;
   trips: TransitItinerary[];
   others: TransitItinerary[];
   onOpen: () => void;
@@ -1521,9 +1351,9 @@ function SharingLine({
   };
   const body = (text: string) => (
     <>
-      <Icon name="bike" />
+      <Icon name={sharing?.rentalsFirst ? "train" : "bike"} />
       <span>
-        <strong>{t("useSharing")}</strong>
+        <strong>{title}</strong>
         <span className="sharing-text">
           <span>{text}</span>
           {[...longest, ...Object.values(texts)].map((room) => (
@@ -1631,7 +1461,7 @@ function useSharingJump() {
 }
 
 /**
- * `actions`: shown after the connections, before those with shared vehicles (which come later and
+ * `actions`: shown after the first list, before the second (which comes later and
  * would push them away) and the timetable credits (the last line).
  */
 export function TransitResults({ actions }: { actions?: ReactNode }) {
@@ -1655,38 +1485,39 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
       transitTime.arriveBy ? transitTime.time : undefined,
       fareOf,
     );
-  const sharing = !rentals && state.sharing;
-  const [others, shared] = sharing
-    ? [rows.filter(([, it]) => !usesSharing(it)), rows.filter(([, it]) => usesSharing(it))]
+  const sharing = rentals ? undefined : state.sharing;
+  const split = sharing?.firstCount ?? itineraries.length;
+  const [first, second] = sharing
+    ? [rows.filter(([i]) => i < split), rows.filter(([i]) => i >= split)]
     : [rows, []];
-  const lists = [groupsOf(others), groupsOf(shared)] as const;
+  const lists = [groupsOf(first), groupsOf(second)] as const;
   const groups = lists.flat();
   const current = groups.find((group) => group.index === selectedRoute);
   // A search for tomorrow can also find connections that leave tonight: then every day's
   // connections get its date. Shared vehicles always leave now. The day of the search is the one
   // the time field shows.
-  const place = useTimedPlace();
+  const place = timedPlace(state);
   const searched = transitTime.time ?? transitRequestedAt;
-  const searchZone = place ? zoneAt(place.lngLat) : undefined;
+  const searchZone = place ? zoneAt(place) : undefined;
   const isOtherDay = ({ trip }: Connection) =>
     !rentals && !sameDay(endsOf(trip, zoneAt)[0], [searched, searchZone]);
-  // (of the first list: what comes later with shared vehicles doesn't take the note away)
+  // What comes later doesn't take the first list's note away.
   const modesMissing =
-    !rentals && preferredModes.length > 0 && !others.some(([, it]) => usesPreferredMode(it, state));
-  // (of the first list too, right above its button for earlier ones)
-  const first = others.map(([, it]) => it);
-  const inTime = first.flatMap((it) => knownChances(it)?.inTime ?? []);
+    !rentals && preferredModes.length > 0 && !first.some(([, it]) => usesPreferredMode(it, state));
+  const title = t(sharing?.rentalsFirst ? "moreWithoutRentals" : "useSharing");
+  const inFirst = first.map(([, it]) => it);
+  const inTime = inFirst.flatMap((it) => knownChances(it)?.inTime ?? []);
   const noneInTime =
     state.transitCursors?.earlier !== undefined &&
-    !first.some((it) => it.chances && !knownChances(it)) &&
+    !inFirst.some((it) => it.chances && !knownChances(it)) &&
     inTime.length > 0 &&
     Math.max(...inTime) < SURE &&
-    !isWalkAsQuick(first);
-  const list = { current, fareOf, every: frequencies(itineraries), isOtherDay, hold: useHeld() };
+    !isWalkAsQuick(inFirst);
+  const list = { current, fareOf, isOtherDay, hold: useHeld() };
   const fare = selected && fareOf(selected);
   // Below the list the trip is in: a list that comes later is under them.
-  const theirs = !!sharing && !!found && usesSharing(found);
-  const own = lists[theirs ? 1 : 0];
+  const inSecond = selectedRoute >= split;
+  const own = lists[inSecond ? 1 : 0];
   const details =
     selected && found ? (
       <div className="route-details">
@@ -1701,6 +1532,7 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           </div>
           {current ? <JourneyDepartures group={current} compact /> : null}
         </div>
+        {rentals ? null : <FollowTrip trip={selected} />}
         <ArrivalNote itinerary={selected} />
         {fare ? (
           <p className="fare-note muted small">
@@ -1718,28 +1550,46 @@ export function TransitResults({ actions }: { actions?: ReactNode }) {
           {sharing ? (
             <SharingLine
               key={transitRequestedAt}
-              trips={shared.map(([, it]) => it)}
-              others={others.map(([, it]) => it)}
+              title={title}
+              trips={second.map(([, it]) => it)}
+              others={inFirst}
               onOpen={jump.open}
               button={jump.button}
             />
           ) : null}
           {modesMissing ? (
-            <p role="status">{t(sharing ? "transitModesUnshared" : "transitModesUnavailable")}</p>
+            <p role="status">
+              {t(
+                !sharing
+                  ? "transitModesUnavailable"
+                  : sharing.rentalsFirst
+                    ? "transitModesFirst"
+                    : "transitModesUnshared",
+              )}
+            </p>
           ) : null}
           {noneInTime ? <p role="status">{t("chancesNoneInTime")}</p> : null}
-          <Connections {...list} groups={lists[0]} />
-          {theirs ? null : details}
+          <Connections
+            {...list}
+            groups={lists[0]}
+            every={frequencies(itineraries.slice(0, split))}
+          />
+          {inSecond ? null : details}
         </>
       ) : null}
       {actions}
-      {shared.length ? (
+      {second.length ? (
         <>
           <h2 className="sharing-title" ref={jump.heading} tabIndex={-1}>
-            {t("useSharing")}
+            {title}
           </h2>
-          <Connections {...list} groups={lists[1]} theirs />
-          {theirs ? details : null}
+          <Connections
+            {...list}
+            groups={lists[1]}
+            every={frequencies(itineraries.slice(split))}
+            second
+          />
+          {inSecond ? details : null}
         </>
       ) : null}
       {itineraries.length ? (

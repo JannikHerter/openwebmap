@@ -288,7 +288,7 @@ export interface Route {
   /** Trip planned ahead with "route around planned closures": how many it avoids. */
   plannedAvoided?: number | "impossible";
   /** Part of the route's schedule couldn't be looked up: closures there may be missing. */
-  plannedIncomplete?: boolean;
+  plannedLookupFailed?: boolean;
 }
 
 export interface ElevationProfile {
@@ -883,6 +883,8 @@ async function request(
     underway?: boolean | undefined;
     /** The first and the last waypoint are points of a route (`tripTime`), not stops. */
     alongRoute?: boolean;
+    /** Keep the turn at each numbered junction in one continuous leg. */
+    via?: (trip: ValhallaTrip) => void;
   } = {},
 ): Promise<ValhallaResponse> {
   const refused = refuseClosed(extra.underway ? waypoints.slice(1) : waypoints);
@@ -913,7 +915,7 @@ async function request(
       // stops are stops: a leg ends there (with its own arrival step), and turning round is
       // allowed (a stop in a dead end). "through" would route past it, and Valhalla's
       // "break_through" makes the leg but forbids the U-turn
-      type: "break",
+      type: extra.via && i > 0 && i < waypoints.length - 1 ? "via" : "break",
       // the clock of the next leg moves on by it: that leg gets the usual traffic of then, and
       // today's jams fade out as they do along a long drive (Valhalla: within an hour)
       ...(date_time && when?.waitsS?.[i] ? { waiting: when.waitsS[i] } : {}),
@@ -995,7 +997,7 @@ async function request(
     signal?.throwIfAborted();
     return { ...(detour ?? through), passesClosure: true };
   };
-  if (data.error_code === 442 && mode === "auto") {
+  if (data.error_code === 442 && mode === "auto" && !extra.via) {
     const again = (withTime: boolean, more: typeof extra, retry = false) =>
       request(waypoints, mode, options, live, detail, signal, when, exclude, withTime, retry, {
         ...extra,
@@ -1045,7 +1047,9 @@ async function request(
     const missing = res.headers.get("X-Owm-Traffic-Missing");
     if (missing && missing !== "none") data.missingTraffic = missing.split(",");
   }
-  const missed = missedBy(waypoints, data.trip);
+  // Check every answer, including a walk around a busy road, before choosing it.
+  extra.via?.(data.trip);
+  const missed = extra.via ? [] : missedBy(waypoints, data.trip);
   data.trip.gapsM = missed;
   // The same closure can also come back as a route from the far side of it, without a word: the
   // router moves a stop that hardly any roads can be reached from to the nearest road that leads on.
@@ -1283,6 +1287,23 @@ async function unreachableStops(
   return stops;
 }
 
+/** A via allows a U-turn and keeps its instruction. Matching the line as a track can cut it off. */
+export async function fetchJunctionRoute(
+  points: LngLat[],
+  mode: StreetMode,
+  options: RouteOptions,
+  signal?: AbortSignal,
+): Promise<Route> {
+  const { junctionTrip } = await import("../trip/junctionRoute.ts");
+  const trip = await junctionTrip(points, (part, via) =>
+    request(part, mode, options, false, "single", signal, undefined, [], false, false, {
+      via,
+      elevation: true,
+    }),
+  );
+  return toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
+}
+
 /** Roads along an imported track (map matching). Long tracks are thinned for the request. */
 export async function fetchTrackRoute(
   track: LngLat[],
@@ -1293,7 +1314,7 @@ export async function fetchTrackRoute(
   // (in between it may lead through one)
   const refused = refuseClosed([track[0], track.at(-1)].filter((p) => p !== undefined));
   if (refused) await refused;
-  const { trackShape, connectTrace } = await import("./track.ts");
+  const { trackShape, connectTrace, coversTrack } = await import("./track.ts");
   const shape = trackShape(track);
   const res = await fetch("/api/route/trace_route", {
     method: "POST",
@@ -1342,13 +1363,7 @@ export async function fetchTrackRoute(
   const speed = mode === "auto" && routeSpeed(mode, options);
   if (speed) await adjustMotorwayTime(trip, speed, false, signal);
   const route = toRoute(trip, "track", costingFor(mode, options), await bordersFor([trip]));
-  // Even a single, successful match can silently leave out one end of the track.
-  for (const i of [0, -1]) {
-    const stop = shape.at(i);
-    const at = route.shape.at(i);
-    if (!stop || !at || route.shape.length < 2 || distanceM(stop, at) >= MISSED_STOP_M)
-      throw new RoutingError("Incomplete track", true);
-  }
+  if (!coversTrack(shape, route.shape)) throw new RoutingError("Incomplete track", true);
   return route;
 }
 
@@ -1941,7 +1956,7 @@ export async function fetchRoutes(
         route.plannedLegs?.[0]?.leave ??
         (when?.arriveBy ? plannedTime - route.timeS * 1000 : plannedTime);
       if (options.avoidPlanned) route.plannedAvoided = avoidFailed ? "impossible" : avoid.closures;
-      if (avoid.incomplete) route.plannedIncomplete = true;
+      if (avoid.incomplete) route.plannedLookupFailed = true;
     }
     return route;
   };

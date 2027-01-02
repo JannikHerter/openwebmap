@@ -233,6 +233,14 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   it may queue at the gateway first. A ride beyond 300 km (the limit is 450) is only asked for by
   the opened Bike tab: the tab shows no time before, and there are no extra alternatives. Android marks that with `BackgroundSearch` instead, and sends
   it in slots of its own, so that it can't keep the opened ride waiting on the phone either.
+- **Bikes on mountain paths.** Valhalla can send even a city bike along a ladder. For the
+  selected ride, both apps use the same `trace_attributes` answer as the surface chart to warn
+  beside Start about paths graded for mountain or alpine hiking (`sac_scale` T2–T6), however
+  short. The warning gives the hardest grade and the chart shows the distances. The hiking
+  grade says nothing about bicycle access, so the route stays available. A missing grade or
+  an unanswered trace leaves the difficulty unknown. Android checks a ride found offline
+  against the download that routed it. A ride through numbered junctions can span several
+  downloads. Without a common graph for the whole line its difficulty stays unknown.
 - **Bikes and ferries** (`infra/valhalla/bicycle-ferry.patch`): Valhalla makes a second on the road 2 to 3.3
   times as dear for a bike, for its stress and climbs, but not one at sea. So a ride went by ferry even where the
   road is shorter and faster (Bastia → Ajaccio: 519 km in 831 min instead of 150 km in 552). When a ride takes
@@ -280,7 +288,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   view.
 - **Navigation** (`src/nav`) snaps GPS fixes to the route, announces maneuvers with the Web
   Speech API (Valhalla provides the verbal instructions), reroutes after 3 off-route fixes,
-  and keeps the screen awake with the Wake Lock API. By car it uses live traffic while
+  and keeps the screen awake with the Wake Lock API. A matched track (GPX, junction trip
+  or Stage) keeps its path on both web and Android. Its two pins alone would lose the path.
+  Off the track, guidance asks the user to rejoin it on the map and resumes turns on return.
+  Traffic reports still apply, but automatic route changes for traffic skip matched tracks.
+  By car it uses live traffic while
   driving (`src/nav/traffic.ts`): the traffic reports on the route are looked up again every
   2 minutes, the next one ahead (within 30 km) is shown and announced once at 2 km (not over a
   turn instruction); every 3 minutes one `/route` from the current position (live traffic, no
@@ -334,10 +346,11 @@ option was too heavy: the web app, the traffic pipeline, the places proxy, searc
   answers basemap range requests from areas saved in the Cache API (one cache per area; a
   range is stored as a 200 under a URL containing it). Live data is never cached.
   When offline or the geocoder fails, name search (`search.ts`) reads town and POI labels
-  directly from each saved view's cache. The first search reads one zoom level per view (up to
-  zoom 14, less for wide views) and later searches reuse those labels in memory. This also
-  works for existing saves. The web app saves views manually, without Android's automatic
-  route downloads or local router.
+  directly from each saved view's cache. The first search reads zoom 14 (or a lower zoom for
+  wide or less detailed views). It also reads zoom 15 when saved and both levels together
+  cover at most 128 tiles, since each level has names the other lacks. Later searches reuse
+  those labels in memory. This also works for existing saves. The web app saves views
+  manually, without Android's automatic route downloads or local router.
   Areas saved months apart can hold different versions of the archive, whose byte ranges don't
   fit together: the worker answers with one version, and the map reads a tile that version
   lacks from another one, with that version's own index (`savedTiles.ts`).
@@ -960,8 +973,10 @@ uses. Android Auto searches the next 100 km first and only searches farther to f
 
 What a stop costs comes from the router: one `sources_to_targets` matrix from a point of the route
 15 km before a group of places to them and on to a point 15 km after them (less on foot and by
-bike), minus the way without a stop. Only that part of the trip changes, so no route is computed,
-except to the few places (a tenth of the motorway service areas) the matrix finds no way to.
+bike), minus the way without a stop. On walks up to 5 km the matrix uses the start and destination
+of the walk, or the stops either side of the group. A stop can change the street for the rest
+of the walk. Only the few places the matrix finds no way to (a tenth of the motorway service areas)
+need a separate route.
 
 **Reverse**: the points of `rev.bin` (documents and house numbers) are scanned in rings of
 z16 cells around the point, nearest ring first, keeping only the `limit` nearest, until no

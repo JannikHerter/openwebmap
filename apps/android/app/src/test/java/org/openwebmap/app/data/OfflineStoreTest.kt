@@ -607,6 +607,89 @@ class OfflineStoreTest {
     }
 
     @Test
+    fun `taps during lookup queue once, refresh in turn and skip a deleted region`() = runTest {
+        val store = store()
+        val second = koeln.copy(id = "bonn", built = "next")
+        val removed = koeln.copy(id = "aachen")
+        files.served["/tiles/offline/bonn.next.pmtiles"] = "map!!".toByteArray()
+        files.served["/tiles/offline/bonn.next.routing.tar"] = "routing".toByteArray()
+        val first = CompletableDeferred<Unit>()
+        var lists = 0
+        http.on("/tiles/offline/regions.json") {
+            if (++lists == 1) first.await()
+            ok(encodeRegions(listOf(koeln, second, removed)))
+        }
+        store.startNewest(koeln)
+        runCurrent()
+        store.startNewest(removed)
+        store.startNewest(second.copy(built = "old"))
+        store.startNewest(second)
+        store.startNewest(koeln)
+        store.delete(removed.id)
+        runCurrent()
+        assertEquals(1, lists)
+        assertEquals(listOf("bonn"), store.download.value!!.queued.map { it.id })
+        first.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(2, lists)
+        assertEquals(listOf(koeln, second), store.installed.value)
+        assertNull(store.download.value)
+    }
+
+    @Test
+    fun `a lost connection preserves the whole queue and another tap resumes it`() = runTest {
+        val store = store()
+        val second = koeln.copy(id = "bonn")
+        val third = koeln.copy(id = "aachen")
+        val fourth = koeln.copy(id = "berlin")
+        val all = listOf(koeln, second, third, fourth)
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(all)) }
+        files.cutAfter = 2
+        store.startNewest(all.take(3)) {}
+        advanceUntilIdle()
+        assertEquals(OfflineDownload.Problem.FAILED, store.download.value?.problem)
+        assertEquals(listOf(second, third), store.download.value?.queued)
+        assertEquals(1, http.requests.size)
+        files.cutAfter = null
+        for (region in all.drop(1)) {
+            files.served["/tiles/offline/${region.files}.pmtiles"] = "map!!".toByteArray()
+            files.served["/tiles/offline/${region.files}.routing.tar"] = "routing".toByteArray()
+        }
+        store.startNewest(fourth)
+        advanceUntilIdle()
+        assertEquals(all, store.installed.value)
+        assertEquals(2L, files.asked[1].second)
+        assertNull(store.download.value)
+    }
+
+    @Test
+    fun `Wi-Fi pauses a country before any lookup and retry keeps the queue`() = runTest {
+        var wifi = false
+        val store = store { if (wifi) EmptyCoroutineContext else null }
+        val other = koeln.copy(id = "bonn")
+        val regions = listOf(koeln, other)
+        http.on("/tiles/offline/regions.json") { ok(encodeRegions(regions)) }
+        store.startNewest(regions) {}
+        assertEquals(OfflineDownload.Problem.WIFI_REQUIRED, store.download.value?.problem)
+        assertEquals(listOf(other), store.download.value?.queued)
+        wifi = true
+        store.checkDownloadNetwork()
+        runCurrent()
+        assertTrue(http.requests.isEmpty())
+        val closing = CompletableDeferred<Unit>()
+        files.closing = closing
+        store.startNewest(koeln)
+        runCurrent()
+        assertEquals(listOf(other), store.download.value?.queued)
+        store.cancelAll()
+        closing.complete(Unit)
+        advanceUntilIdle()
+        assertNull(store.download.value)
+        assertTrue(store.installed.value.isEmpty())
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
     fun `a download that waits for the list is shown at once, and is the only one`() = runTest {
         val store = store()
         val list = CompletableDeferred<String>()

@@ -338,13 +338,17 @@ export function LiveViewer({ sheet }: { sheet: HTMLElement | null }) {
   }, [map, position, closed, following]);
 
   useEffect(() => {
-    if (!map || closed) return;
-    const stop = (e: { originalEvent?: unknown }) => {
-      if (e.originalEvent) setFollowing(false);
+    if (!map || !opened || closed) return;
+    const stop = ({ type, originalEvent: e }: maplibregl.MapMovementEvent) => {
+      // MapLibre pans with arrows via easeTo. Shift+arrows rotate or tilt instead.
+      const pan = e instanceof KeyboardEvent && !e.shiftKey && e.key.startsWith("Arrow");
+      if (pan || (type === "dragstart" && e)) setFollowing(false);
     };
     map.on("dragstart", stop);
+    map.on("movestart", stop);
     return () => {
       map.off("dragstart", stop);
+      map.off("movestart", stop);
     };
   }, [map, closed]);
 

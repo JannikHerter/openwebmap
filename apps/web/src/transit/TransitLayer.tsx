@@ -156,8 +156,8 @@ export function TransitLayer() {
   const inDirections = usePanelView() === "directions";
   const { itineraries, selectedRoute } = state.rentals ?? state;
   const itinerary =
-    tripShown(state) && (state.rentals || state.mode === "transit")
-      ? itineraries[selectedRoute]
+    tripShown(state) && (state.rentals || state.following || state.mode === "transit")
+      ? (state.following?.trip ?? itineraries[selectedRoute])
       : undefined;
   const fittedFor = useRef<string | undefined>(undefined);
   const bounds = useRef<[number, number, number, number] | undefined>(undefined);

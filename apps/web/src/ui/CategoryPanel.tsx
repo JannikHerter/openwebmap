@@ -91,7 +91,7 @@ import { CategoryChips, ScrollRow } from "./CategoryChips.tsx";
 import { CATEGORIES, categoryIcon, isKind, type ListDef } from "./categories.ts";
 import { Icon } from "./Icon.tsx";
 import { LicensedText } from "./LicensedText.tsx";
-import { fitPadding, fitWhenTaller, mapPadding } from "./layout.ts";
+import { fitPadding, fitWhenTaller, isMobile, mapPadding } from "./layout.ts";
 import {
   type Attr,
   byRelevance,
@@ -334,12 +334,13 @@ function stationBounds(stations: Place[]): [number, number, number, number] {
  * Live "2 of 4 free" for the charging stations in the list (NL, LU, DE, CH feeds), asked again
  * every two minutes while the list is shown: the service drops counts that got old.
  */
-function useChargingAvailability(places: Nearby[], tap: PendingTap) {
+function useChargingAvailability(
+  places: Nearby[],
+  tap: PendingTap,
+  filters: ReadonlySet<ChargerFilter>,
+) {
   const chargers = places.filter((p) => p.def?.id === "charging");
-  const [byId, setById] = useListAnswer(
-    chargers,
-    new Map<string, { free: number; total: number; source: ChargeLocation["source"] }>(),
-  );
+  const [byId, setById] = useListAnswer(chargers, new Map<string, ChargeLocation>());
   const okAt = useRef(0); // when the counts shown came in
   // biome-ignore lint/correctness/useExhaustiveDependencies: setById changes with the stations
   useEffect(() => {
@@ -354,16 +355,12 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
           if (tap.current) await tap.current;
           if (controller.signal.aborted) return;
           okAt.current = Date.now();
-          const map = new Map<
-            string,
-            { free: number; total: number; source: ChargeLocation["source"] }
-          >();
+          const map = new Map<string, ChargeLocation>();
           const locationFor = listLocationFor(res.locations);
           for (const p of chargers) {
             const loc = locationFor(p);
             // a status not reported for a day isn't shown as live (the card says how old it is)
-            const a = loc && freshStatus(loc) ? availability(loc) : undefined;
-            if (loc && a) map.set(p.id, { ...a, source: loc.source });
+            if (loc && freshStatus(loc)) map.set(p.id, loc);
           }
           setById(map);
         })
@@ -386,7 +383,18 @@ function useChargingAvailability(places: Nearby[], tap: PendingTap) {
       controller.abort();
     };
   }, [setById, tap]);
-  return byId;
+  // The same stations can stay visible when the driver switches plugs.
+  return useMemo(() => {
+    const counts = new Map<
+      string,
+      { free: number; total: number; source: ChargeLocation["source"] }
+    >();
+    for (const [id, loc] of byId) {
+      const a = availability(loc, filters);
+      if (a) counts.set(id, { ...a, source: loc.source });
+    }
+    return counts;
+  }, [byId, filters]);
 }
 
 /** How often the list's charging counts are asked again (the card: every minute). */
@@ -636,6 +644,7 @@ export function CategoryPanel() {
     brand,
     nearbyIntent,
     nearbyList: saved,
+    measure,
     options: routeOptions,
   } = useAppState();
   // a list of a kind of place that only the search knows: also after a reload or Back
@@ -717,7 +726,7 @@ export function CategoryPanel() {
     const body = section.current?.closest(".panel-body");
     if (!body) return;
     const remember = () => {
-      if (!body.closest(".collapsed")) lastScroll.current = body.scrollTop;
+      if (!isMobile() || !body.closest(".collapsed")) lastScroll.current = body.scrollTop;
     };
     body.addEventListener("scroll", remember);
     return () => body.removeEventListener("scroll", remember);
@@ -738,7 +747,10 @@ export function CategoryPanel() {
         filters,
         nearestFirst,
         cheapestFirst,
-        scrollTop: body && !body.closest(".collapsed") ? body.scrollTop : lastScroll.current,
+        scrollTop:
+          body && (!isMobile() || !body.closest(".collapsed"))
+            ? body.scrollTop
+            : lastScroll.current,
         scrollRow,
       };
       const previous = (window.history.state as { owm?: HistorySnapshot } | null)?.owm;
@@ -1297,7 +1309,7 @@ export function CategoryPanel() {
     lastComplete.current = complete;
   }, [complete]);
   const media = useRowMedia(complete);
-  const charging = useChargingAvailability(complete, tap);
+  const charging = useChargingAvailability(complete, tap, chargerFilters);
   const parking = useParkingAvailability(complete, tap);
   // open reviews, where there are any (few places have them: shown, not sorted by)
   const ratings = useReviewSummaries(complete);
@@ -1343,11 +1355,14 @@ export function CategoryPanel() {
   }
 
   // result pins with names on the map; click opens the place
+  const measuring = useRef(measure);
+  measuring.current = measure;
   useEffect(() => {
     if (!map) return;
     ensureLayers(map);
     const onStyle = () => ensureLayers(map);
     const onClick = (e: MapLayerMouseEvent) => {
+      if (measuring.current) return; // MapInteractions adds a point here
       if (trafficReportAt(map, e.point)) return; // the report on it opens instead
       const id = e.features?.[0]?.properties?.id;
       const place = visible.find((p) => p.id === id);

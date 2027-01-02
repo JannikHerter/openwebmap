@@ -1,12 +1,105 @@
 // @vitest-environment page
+import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { act, button, click, goBack, openApp, screen, waitFor, within } from "../test/app.tsx";
+import type { LngLat } from "../lib/geo.ts";
+import {
+  act,
+  button,
+  change,
+  click,
+  fill,
+  goBack,
+  openApp,
+  screen,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { bodyOf, DRIVE, driveRoutes } from "../test/drive.ts";
 import { followTrace, noPath, stopsOf, straightRoutes, straightTrip } from "../test/router.ts";
 
 const stops = () => new URL(location.href).searchParams.get("dir")?.split(";") ?? [];
 
 const openTools = () => click(button("Trip tools"));
+
+test("a ride keeps the U-turn at a numbered junction, also on refresh and reload", async () => {
+  // Utrecht 31 → 28 → 16. Matching the ride as a GPX cut off the last 47 m to 28 and back.
+  const start: LngLat = [5.11661, 52.09333];
+  const turn: LngLat = [5.11606, 52.09662];
+  const end: LngLat = [5.11175, 52.09259];
+  const fork: LngLat = [5.11606, 52.09619];
+  const ride = [start, fork, turn, fork, end];
+  const tile = "cycling-10-104";
+  const trip = {
+    legs: [
+      {
+        shape: encodePolyline(ride, 6),
+        maneuvers: [
+          {
+            type: 1,
+            instruction: "Bike north.",
+            begin_shape_index: 0,
+            end_shape_index: 2,
+            length: 0.397,
+            time: 90,
+          },
+          {
+            type: 13,
+            instruction: "Make a left U-turn.",
+            begin_shape_index: 2,
+            end_shape_index: 4,
+            length: 0.725,
+            time: 148,
+          },
+          {
+            type: 4,
+            instruction: "Arrive.",
+            begin_shape_index: 4,
+            end_shape_index: 4,
+            length: 0,
+            time: 0,
+          },
+        ],
+      },
+    ],
+    summary: { length: 1.122, time: 238 },
+  };
+  const routes = {
+    ...driveRoutes,
+    [`/tiles/junctions/${tile}.json`]: {
+      tile,
+      radiusM: 65000,
+      junctions: [
+        [...start, "31"],
+        [...turn, "28"],
+        [...end, "16"],
+      ],
+    },
+    "/api/route/route": { trip },
+  };
+  const app = await openApp("/?dir=5.1142,52.0888;&names=Utrecht|&mode=bicycle", { routes });
+  await openTools();
+  await fill(screen.getByLabelText("Junction numbers in order"), "31 28 16");
+  await click(button("Plan"));
+  await screen.findByText("Make a left U-turn.");
+  expect(app.map.data("owm-routes")[0]?.geometry.coordinates).toEqual(ride);
+  expect(app.asked("/api/route/route")).toHaveLength(1);
+  expect(app.asked("/api/route/trace_route")).toEqual([]);
+  await click(button("Refresh route"));
+  await waitFor(() => expect(app.asked("/api/route/route")).toHaveLength(2));
+  const again = await openApp(location.href, { routes, keepStorage: true });
+  await screen.findByText("Make a left U-turn.");
+  expect(again.map.data("owm-routes")[0]?.geometry.coordinates).toEqual(ride);
+  expect(again.asked("/api/route/trace_route")).toEqual([]);
+  const requests = [...app.requests, ...again.requests].filter((r) =>
+    r.url.endsWith("/api/route/route"),
+  );
+  for (const r of requests)
+    expect((await bodyOf(r)).locations).toMatchObject([
+      { type: "break", lon: start[0], lat: start[1] },
+      { type: "via", lon: turn[0], lat: turn[1] },
+      { type: "break", lon: end[0], lat: end[1] },
+    ]);
+});
 
 test("a round trip goes through three stops back to the start, another one elsewhere", async () => {
   const { $, requests } = await openApp("/?dir=6.9603,50.9375;&names=K%C3%B6ln|&mode=bicycle", {
@@ -29,6 +122,24 @@ test("a round trip goes through three stops back to the start, another one elsew
   await waitFor(() => expect(stops()[1]).not.toBe(first[1]));
   expect(stops()).toHaveLength(5);
   expect(stops()[0]).toBe(first[0]);
+});
+
+test("a long drive is flagged beside Try another until a closer loop is found", async () => {
+  let length = 58.648;
+  const { $ } = await openApp("/?dir=7.01061,50.87073;&mode=auto", {
+    routes: straightRoutes((body) => ({
+      trip: straightTrip(stopsOf(body), { summary: { length } }),
+    })),
+  });
+  await openTools();
+  await change(screen.getByLabelText("Length of the round trip"), "25 km");
+  await click(button("Plan a loop"));
+  await screen.findByText(/This loop is 59 km, much longer than requested/);
+
+  length = 31.358;
+  await click(button("Try another"));
+  await waitFor(() => expect($(".route-summary")?.textContent).toContain("31 km"));
+  expect(screen.queryByText(/much longer than requested/)).toBeNull();
 });
 
 test("a meeting point is the fairest for both, with each one's travel time", async () => {
@@ -77,6 +188,47 @@ test("a meeting point is the fairest for both, with each one's travel time", asy
   expect($$(".meeting-marker")).toEqual([]);
 });
 
+const TRACE = "/api/route/trace_route";
+const routes = { ...driveRoutes, [TRACE]: followTrace() };
+
+async function followGpx(gpx: string) {
+  const app = await openApp("/?dir=;&mode=bicycle", { routes });
+  const { $ } = app;
+  await openTools();
+  await click(button("Calculate a route from GPX"));
+  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
+  Object.defineProperty(file, "files", {
+    configurable: true,
+    value: [new File([gpx], "walk.gpx")],
+  });
+  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
+  await screen.findByText(/^Following your GPX track\./);
+  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  return app;
+}
+
+test.each(["open", "loop"])("Swap follows the %s GPX track in reverse and back", async (kind) => {
+  const shape = [
+    { lon: 9, lat: 48 },
+    { lon: 9.006, lat: 48.003 },
+    { lon: 9.002, lat: 48.007 },
+    { lon: 9, lat: kind === "loop" ? 48 : 48.01 },
+  ];
+  const points = shape.map(({ lon, lat }) => `<trkpt lat="${lat}" lon="${lon}"/>`).join("");
+  const { $, requests, asked } = await followGpx(
+    `<gpx><trk><trkseg>${points}</trkseg></trk></gpx>`,
+  );
+  for (const expected of [shape.toReversed(), shape]) {
+    const before = asked(TRACE).length;
+    await click(button("Swap start and destination"));
+    await waitFor(() => expect($(".route-summary")).not.toBeNull());
+    expect(asked("/api/route/route")).toEqual([]);
+    expect(asked(TRACE)).toHaveLength(before + 1);
+    const trace = requests.findLast((r) => r.url.endsWith(TRACE)) as Request;
+    expect((await bodyOf(trace)).shape).toEqual(expected);
+  }
+});
+
 test("a GPX track is followed along the roads, also after a reload, until it is stopped", async () => {
   // Both ends have more precision than the directions URL keeps on reload.
   const points: [number, number][] = [
@@ -91,19 +243,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
       .map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`)
       .join("")}</trkseg></trk>`;
   const gpx = `<gpx>${section(points.slice(2))}${section(points.slice(0, 3))}</gpx>`;
-  const TRACE = "/api/route/trace_route";
-  const routes = { ...driveRoutes, [TRACE]: followTrace() };
-  const { $, requests } = await openApp("/?dir=;&mode=bicycle", { routes });
-  await openTools();
-  await click(button("Calculate a route from GPX"));
-  const file = $('.trip-tools input[type="file"]') as HTMLInputElement;
-  Object.defineProperty(file, "files", {
-    configurable: true,
-    value: [new File([gpx], "walk.gpx")],
-  });
-  await act(async () => file.dispatchEvent(new Event("change", { bubbles: true })));
-  await screen.findByText(/^Following your GPX track\./);
-  await waitFor(() => expect($(".route-summary")).not.toBeNull());
+  const { requests } = await followGpx(gpx);
   const body = await bodyOf(requests.find((r) => r.url.endsWith(TRACE)) as Request);
   expect(body).toMatchObject({
     costing: "bicycle",
@@ -114,6 +254,7 @@ test("a GPX track is followed along the roads, also after a reload, until it is 
   await waitFor(() => expect(again.$(".route-summary")).not.toBeNull());
   expect(again.asked(TRACE).length).toBeGreaterThan(0);
   expect(again.asked("/api/route/route")).toEqual([]);
+  screen.getByRole("button", { name: "Share", description: /link and QR code.*GPX file/i });
   await openTools();
   expect(screen.getByText(/^Following your GPX track\./)).toBeTruthy();
   await click(button("Stop"));

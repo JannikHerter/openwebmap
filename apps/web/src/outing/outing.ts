@@ -9,6 +9,7 @@ import {
   fetchLiveRoute,
   type Route,
   type RouteOptions,
+  routeSpeed,
   type StreetMode,
 } from "../directions/valhalla.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
@@ -79,19 +80,19 @@ export function din33466S(distanceM: number, ascentM: number, descentM: number):
 }
 
 /**
- * The Tour's time: DIN 33466 on foot when the route has heights, the router's otherwise (by
- * bike, and in a wheelchair: DIN is for hikers).
+ * Use DIN 33466 for walks with heights. A personal walking speed can lengthen the
+ * Tour, but must never cut the time allowed for climbs and descents.
  */
 export function tourDuration(
   route: Route,
   mode: StreetMode,
-  wheelchair = false,
+  options: RouteOptions = DEFAULT_ROUTE_OPTIONS,
 ): { seconds: number; din: boolean } {
-  if (mode === "pedestrian" && !wheelchair && route.elevation)
-    return {
-      seconds: din33466S(route.lengthM, route.elevation.ascentM, route.elevation.descentM),
-      din: true,
-    };
+  if (mode === "pedestrian" && !options.wheelchair && route.elevation) {
+    const seconds = din33466S(route.lengthM, route.elevation.ascentM, route.elevation.descentM);
+    if (routeSpeed(mode, options) === undefined || seconds >= route.timeS)
+      return { seconds, din: true };
+  }
   return { seconds: route.timeS, din: false };
 }
 
@@ -246,11 +247,7 @@ export async function planOuting(
   const tourFrom = input.tour.shape[0];
   const tourTo = input.tour.shape.at(-1);
   if (!tourFrom || !tourTo) throw new Error("empty tour");
-  const { seconds: tourS, din: tourDin } = tourDuration(
-    input.tour,
-    input.tourMode,
-    input.options.wheelchair,
-  );
+  const { seconds: tourS, din: tourDin } = tourDuration(input.tour, input.tourMode, input.options);
   const time = input.time.time ?? now;
   const homeZone = (await loadZones([input.home]))(input.home);
   const arriveBy = input.time.arriveBy && input.time.time !== undefined;

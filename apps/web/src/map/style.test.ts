@@ -64,7 +64,7 @@ describe("buildStyle", () => {
     const style = buildStyle(tilted);
     expect(style.sources[IMAGERY_SOURCE]).toMatchObject({
       type: "raster",
-      tileSize: 2048,
+      tileSize: 512,
       minzoom: 15,
       maxzoom: 17,
       tiles: ["https://owm.test/api/places/v1/imagery/{z}/{x}/{y}?v=11&ground=1"],

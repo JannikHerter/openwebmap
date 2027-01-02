@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { formatSpan, sameDay } from "../lib/format.ts";
+import { sameDay } from "../lib/format.ts";
+import { formatSpan } from "../lib/formatSpan.ts";
 import { t } from "../lib/i18n.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import type { Place } from "../search/photon.ts";

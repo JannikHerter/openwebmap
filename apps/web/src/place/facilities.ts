@@ -7,7 +7,7 @@ import type { Place } from "../search/photon.ts";
 export async function fetchFacilities(
   [lon, lat]: LngLat,
   km: number,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<Facility[]> {
   const res = await fetch(`/api/places/v1/facilities?lon=${lon}&lat=${lat}&km=${km}`, {
     signal: withTimeout(signal),

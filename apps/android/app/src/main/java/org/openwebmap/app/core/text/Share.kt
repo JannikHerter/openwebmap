@@ -17,6 +17,7 @@ import org.openwebmap.app.core.model.WalkType
 import org.openwebmap.app.core.model.anyVehicle
 import org.openwebmap.app.core.outing.ApproachMode
 import org.openwebmap.app.core.outing.OutingSettings
+import org.openwebmap.app.core.place.isApproximate
 import org.openwebmap.app.core.place.overtureParams
 import java.net.URLEncoder
 import java.time.Instant
@@ -32,6 +33,7 @@ fun placeLink(serverUrl: String, place: Place): String = buildString {
     append(serverUrl.trimEnd('/'))
     append("/?place=%.6f,%.6f".format(Locale.ROOT, place.lngLat.lon, place.lngLat.lat))
     if (!place.isPin) append("&name=").append(enc(place.name))
+    if (isApproximate(place)) append("&approx=1")
     if (place.osmType != null && place.osmId != null) append("&osm=").append(place.osmType[0]).append(place.osmId)
     for ((key, value) in overtureParams(place)) append('&').append(key).append('=').append(enc(value))
 }
@@ -191,6 +193,8 @@ fun directionsLink(
         if (needsEscape) it.replace("%", "%25").replace("|", "%7C") else it
     }
     if (needsEscape) q += "nameEsc" to "1"
+    val approximate = stops.indices.filter { stops[it]?.let(::isApproximate) == true }
+    if (approximate.isNotEmpty()) q += "approx" to approximate.joinToString(",")
     val charging = stops.indices.filter { i -> i > 0 && i < stops.size - 1 && stops[i]?.category == "amenity=charging_station" }
     if (charging.isNotEmpty()) {
         q += "chg" to charging.joinToString(",")

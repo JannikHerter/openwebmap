@@ -10,6 +10,15 @@ import java.util.Locale
  * apps/web/src/place/address.ts.
  */
 
+// Older saves and shared lists put the warning in the address, in the sender's language.
+private val roughLabels = setOf(
+    "Approximate position", "Ungefähre Position", "Positie bij benadering",
+    "Position approximative", "Yaklaşık konum", "موقع تقريبي",
+)
+private fun hasRoughLabel(place: Place) = place.id.startsWith("pin:") && place.address in roughLabels
+
+fun isApproximate(place: Place): Boolean = place.approximate || hasRoughLabel(place)
+
 /** What the card shows as the place's address; `source` is set when it is Wikidata's, not OSM's. */
 data class CardAddress(val text: String, val source: CardSource? = null)
 
@@ -55,7 +64,7 @@ fun cardAddress(place: Place, contact: PlaceContact?, language: String): CardAdd
         if (country != null && !has(country)) parts += country
         return CardAddress(parts.filter { it.isNotEmpty() }.joinToString(", "), CardSource("Wikidata", contact.url))
     }
-    return place.address?.let { CardAddress(it) }
+    return place.address?.takeUnless { hasRoughLabel(place) }?.let { CardAddress(it) }
 }
 
 /**

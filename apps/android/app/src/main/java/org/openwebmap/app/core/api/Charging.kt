@@ -5,6 +5,9 @@ import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.encodePolyline
+import org.openwebmap.app.core.model.ChargerFilter
+import org.openwebmap.app.core.model.EvPlug
+import org.openwebmap.app.core.model.FAST_CHARGING_KW
 import org.openwebmap.app.core.model.Place
 import java.time.Instant
 import java.util.Locale
@@ -249,12 +252,25 @@ fun nearestLocation(locations: List<ChargeLocation>, at: LngLat, maxM: Double = 
     return best
 }
 
-/** Free / total connectors over all plugs, if the location has live data. */
 data class Availability(val free: Int, val total: Int)
 
-fun availability(loc: ChargeLocation): Availability? {
-    if (loc.connectors.any { it.available == null }) return null
-    return Availability(loc.connectors.sumOf { it.available ?: 0 }, loc.connectors.sumOf { it.total })
+/** Show a count only if every matching group reports availability. */
+fun availability(loc: ChargeLocation, filters: Set<ChargerFilter> = emptySet()): Availability? {
+    val fast = ChargerFilter.FAST in filters
+    val anyPlug = filters.none { it != ChargerFilter.FAST }
+    var free = 0
+    var total = 0
+    for (c in loc.connectors) {
+        if (!anyPlug && EvPlug.entries.none { it.id == c.plug && it.filter in filters }) continue
+        // As in the list filters, a DC plug counts as fast when power is unknown.
+        if (fast) {
+            val isFast = if (c.powerKw > 0) c.powerKw >= FAST_CHARGING_KW else c.plug == "ccs" || c.plug == "chademo"
+            if (!isFast) continue
+        }
+        free += c.available ?: return null
+        total += c.total
+    }
+    return if (total > 0) Availability(free, total) else null
 }
 
 /** A status this old (a station that stopped reporting) is no "free" in a list. */

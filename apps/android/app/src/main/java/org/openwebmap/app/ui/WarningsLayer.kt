@@ -103,7 +103,9 @@ data class TappedWarnings(
     val failed: Boolean = false,
     /** Their areas as published, which stay on the map when the dialog is closed. */
     val areas: List<Polygons> = emptyList(),
-    val open: Boolean = true,
+    /** A close-up tap belongs to a place card instead of the dialog. */
+    val pinId: String? = null,
+    val open: Boolean = pinId == null,
 )
 
 private fun MapWarning.withoutTexts() =
@@ -163,19 +165,23 @@ class WarningsFeed(
         start(server)
     }
 
-    fun pick(span: Int) = _ui.update { it.copy(picked = span) }
+    fun pick(span: Int) {
+        if (span == _ui.value.picked) return
+        clearTap()
+        _ui.update { it.copy(picked = span) }
+    }
 
     /**
      * A tap on an empty spot of the map: the warnings there, or why there are none to show.
-     * `open`: false where the place's card tells it all, then only their exact areas are drawn.
+     * `pinId`: set where the place's card tells it all, then only their exact areas are drawn.
      */
-    fun tap(at: LngLat, open: Boolean = true) {
+    fun tap(at: LngLat, pinId: String? = null) {
         val data = _ui.value.data
         if (watching == null || data == null) return
         clearTap()
         val found = data.at(at, _ui.value.span)
         if (found.warnings.isEmpty() && found.gap == null) return
-        _tapped.value = TappedWarnings(at, found.warnings.map { it.withoutTexts() }, found.gap, open = open)
+        _tapped.value = TappedWarnings(at, found.warnings.map { it.withoutTexts() }, found.gap, pinId = pinId)
         if (found.warnings.isEmpty()) return
         texts = scope.launch {
             val full = withContext(compute) {
@@ -203,7 +209,7 @@ class WarningsFeed(
 
 /** Keeps the layer up to date while it is `on`, draws it, and shows what a tap found. */
 @Composable
-internal fun WarningsOnMap(controller: MapController?, feed: WarningsFeed, on: Boolean, server: String, language: String) {
+internal fun WarningsOnMap(controller: MapController?, feed: WarningsFeed, on: Boolean, server: String, language: String, placeId: String?) {
     LifecycleStartEffect(on, server) {
         if (on) feed.start(server) else feed.clearTap()
         onStopOrDispose { feed.stop() }
@@ -215,6 +221,10 @@ internal fun WarningsOnMap(controller: MapController?, feed: WarningsFeed, on: B
     LaunchedEffect(controller, data, held) {
         val c = controller ?: return@LaunchedEffect
         c.setWarnings(if (data == null || held == null) null else withContext(feed.compute) { WarningShapes.of(held, data.gaps) })
+    }
+    val pinId = tapped?.pinId
+    LaunchedEffect(pinId, placeId) {
+        if (pinId != null && pinId != placeId) feed.clearTap()
     }
     val areas = tapped?.areas.takeIf { on }.orEmpty()
     LaunchedEffect(controller, areas) { controller?.setWarningAreas(areas) }

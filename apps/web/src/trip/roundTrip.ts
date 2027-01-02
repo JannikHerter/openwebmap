@@ -1,5 +1,6 @@
 import type { StreetMode } from "../directions/valhalla.ts";
 import type { LngLat } from "../lib/geo.ts";
+import type { Place } from "../search/photon.ts";
 
 const EARTH_M_PER_DEG = 111_320;
 
@@ -28,4 +29,17 @@ export function roundTripPoints(
   const centre = offset(radius, bearing, start);
   // seen from the centre the start lies at bearing + 180: go round in quarter steps from there
   return [90, 180, 270].map((step) => offset(radius, bearing + 180 + step, centre));
+}
+
+/** True for a round trip: back at the start, with stops in between. */
+export function isLoop(waypoints: Array<Place | null>): boolean {
+  const first = waypoints[0];
+  const last = waypoints[waypoints.length - 1];
+  return (
+    waypoints.length >= 4 &&
+    !!first &&
+    !!last &&
+    first.lngLat[0] === last.lngLat[0] &&
+    first.lngLat[1] === last.lngLat[1]
+  );
 }

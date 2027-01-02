@@ -2,11 +2,12 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { mergePlaces } from "../lib/exchange.ts";
 import { t, tn } from "../lib/i18n.ts";
+import { listsOf, withLists } from "../place/lists.ts";
 import { MAX_SAVED } from "../place/saved.ts";
 import { changeSaved, useSaved } from "../place/savedStore.ts";
 import { useDispatch } from "../state.tsx";
 import { TrackDialog } from "../trip/TrackDialog.tsx";
-import { chosenItems, type ImportItem, reviewLists, toSaved } from "./item.ts";
+import { type ImportItem, toSaved } from "./item.ts";
 import { canLocate, locate } from "./locate.ts";
 import { type Imported, readFiles } from "./readFiles.ts";
 import "./importDialog.css";
@@ -96,24 +97,19 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
   }, [items]);
 
   const places = useMemo(() => {
-    // (the card of such a place must not look as if it were exact)
-    const near = rough.flatMap(({ item, index }) =>
-      wanted.has(index)
-        ? [{ ...item, extra: { address: t("importRoughAddress"), ...item.extra } }]
-        : [],
-    );
+    const near = rough.filter(({ index }) => wanted.has(index)).map(({ item }) => item);
     return toSaved(chosenItems([...ready, ...near], leftOut), saved);
   }, [ready, rough, leftOut, wanted, saved]);
-  const { skipped } = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const preview = useMemo(() => mergePlaces(saved, places), [saved, places]);
+  const { skipped } = preview;
+  const count = preview.added + preview.updated;
 
   const save = () => {
-    let merged = { added: 0, updated: 0, skipped: 0 };
+    let merged = preview;
     const kept = changeSaved((now) => {
-      const { saved: next, ...counts } = mergePlaces(now, places);
-      merged = counts;
-      return next;
+      merged = mergePlaces(now, places);
+      return merged.saved;
     });
-    // (also those saved already that came with a list)
     const n = merged.added + merged.updated;
     if (kept)
       outcome.current = merged.skipped
@@ -185,15 +181,13 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
         </section>
       ) : null}
       {read.shapes ? <p className="hint">{t("importShapes")}</p> : null}
-      {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
       <div className="import-actions">
-        <button
-          type="button"
-          className="action primary"
-          disabled={places.length === 0}
-          onClick={save}
-        >
-          {tn("importSave", places.length)}
+        {skipped ? <p>{t("transferFull", { skipped, max: MAX_SAVED })}</p> : null}
+        {places.length > 0 && count === 0 && skipped === 0 ? (
+          <p>{t("importAlreadySaved")}</p>
+        ) : null}
+        <button type="button" className="action primary" disabled={count === 0} onClick={save}>
+          {tn("importSave", count)}
         </button>
         <button type="button" className="action" onClick={() => dialog.current?.close()}>
           {t("cancel")}
@@ -201,6 +195,24 @@ function Review({ read, onDone }: { read: Imported; onDone: (message?: string) =
       </div>
     </dialog>
   );
+}
+
+/** A row appears in every list it belongs to, or in the group for no list (""). */
+function reviewLists(item: ImportItem): string[] {
+  const lists = listsOf(item.extra);
+  return lists.length ? lists : [""];
+}
+
+/** A ready row needs a checked list. Rough places passed here were ticked individually. */
+function chosenItems(items: ImportItem[], leftOut: ReadonlySet<string>): ImportItem[] {
+  if (!leftOut.size) return items;
+  return items.flatMap((item) => {
+    const lists = reviewLists(item);
+    const kept = lists.filter((list) => !leftOut.has(list));
+    if (!kept.length && !item.approximate) return [];
+    if (kept.length === lists.length) return [item];
+    return [{ ...item, extra: withLists(item.extra, kept) }];
+  });
 }
 
 function addToList(lists: Map<string, ImportItem[]>, name: string, item: ImportItem) {

@@ -12,7 +12,7 @@ import { MAX_NOTE, MAX_SAVED, type SavedPlace } from "./saved.ts";
  *
  * The format is compact (a link of 50 OSM places stays short enough for a QR code; Overture's,
  * with their ids, about 30) and versioned:
- * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note, overture], …]}` with
+ * `{"v":1,"n":"<list name>","p":[[name, lon, lat, osm, category, address, note, overture, approximate], …]}` with
  * coordinates to 5 decimals (about 1 m) and empty strings for what a place doesn't have
  * (trailing ones left out). `overture` is a place from Overture Maps: "<source>/<id>" (overtureRef;
  * older readers leave it out).
@@ -83,6 +83,7 @@ export function encodeList(list: SharedList): string {
       p.address ?? "",
       p.note ?? "",
       overtureRef(p) ?? "",
+      p.approximate ? "1" : "",
     ];
     while (row.length > 3 && row[row.length - 1] === "") row.pop();
     return row;
@@ -108,7 +109,8 @@ export function decodeList(json: string): SharedList | undefined {
   const keys = new Set<string>();
   for (const row of p.slice(0, MAX_SHARED_PLACES)) {
     if (!Array.isArray(row)) continue;
-    const [rawName, rawLon, rawLat, osm, category, address, note, overture] = row as unknown[];
+    const [rawName, rawLon, rawLat, osm, category, address, note, overture, approximate] =
+      row as unknown[];
     if (typeof rawLon !== "number" || typeof rawLat !== "number") continue;
     if (
       !Number.isFinite(rawLon) ||
@@ -146,6 +148,7 @@ export function decodeList(json: string): SharedList | undefined {
     if (cat.includes("=")) place.category = cat;
     const addr = text(address, 300);
     if (addr) place.address = addr;
+    if (approximate === "1") place.approximate = true;
     // a note keeps its line breaks
     const noteText = typeof note === "string" ? note.trim().slice(0, MAX_NOTE) : "";
     if (noteText) place.note = noteText;

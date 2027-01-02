@@ -111,10 +111,11 @@ function stubSphere() {
 
 test("the nearest picture opens, and one steps through its sequence", async () => {
   const [first, second] = [link(1), link(2)];
-  const { dialog, inside, asked } = await openViewer([
-    flat(first, { next: second, author: "Test Author" }),
-    flat(second, { prev: first, author: "Second Author" }),
-  ]);
+  const pending = later();
+  const { dialog, inside, asked } = await openViewer(
+    [flat(first, { next: second, author: "Test Author" })],
+    { routes: { [at(second)]: () => pending.promise } },
+  );
   const photo = await inside.findByRole("img", { name: "Street view: Kölner Dom" });
   expect(photo.getAttribute("src")).toBe("/photo-1.jpg");
   expect(asked(STREET)[0]?.search).toBe("?lat=50.941300&lon=6.958300");
@@ -127,13 +128,59 @@ test("the nearest picture opens, and one steps through its sequence", async () =
     "https://example.org/pic",
   );
   const step = (name: string) => inside.getByRole<HTMLButtonElement>("button", { name });
-  expect(step("Previous photo").disabled).toBe(true);
+  expect(step("Previous photo").getAttribute("aria-disabled")).toBe("true");
   await click(step("Next photo"));
+  expect(step("Next photo").getAttribute("aria-disabled")).toBe("true");
+  await click(step("Next photo"));
+  await press("ArrowRight", step("Next photo"));
+  expect(asked(at(second))).toHaveLength(1);
+  await pending.resolve({ picture: flat(second, { prev: first, author: "Second Author" }) });
   await waitFor(() => expect(dialog.textContent).toContain("Second Author"));
-  expect(step("Next photo").disabled).toBe(true);
-  expect(step("Previous photo").disabled).toBe(false);
+  expect(step("Next photo").getAttribute("aria-disabled")).toBe("true");
+  expect(step("Previous photo").getAttribute("aria-disabled")).toBe("false");
   await click(step("Close"));
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("the date picker keeps the arrow keys that step through flat photos", async () => {
+  const [prev, here, next] = [link(1, -6), link(2), link(3, 6)];
+  const older = flat(link(4), { takenAt: "2023-04-01T10:00:00Z" });
+  const { inside, asked } = await openViewer([
+    flat(here, { prev, next, related: [older] }),
+    flat(prev),
+    flat(next),
+    older,
+  ]);
+  const date = await inside.findByRole<HTMLSelectElement>("combobox", {
+    name: "Date of the photo",
+  });
+  await press("ArrowLeft", date);
+  await press("ArrowRight", date);
+  expect(asked(at(prev))).toHaveLength(0);
+  expect(asked(at(next))).toHaveLength(0);
+  await change(date, "Apr 2023");
+  expect(asked(at(older))).toHaveLength(1);
+});
+
+test("on resize the map stays with the photo until the place sheet opens again", async () => {
+  const picture = flat(link(1, 60));
+  const { map, $ } = await openApp(`/?place=${DOM}&name=Dom`, {
+    now: "2026-01-01T12:00:00Z",
+    mobile: true,
+    routes: { [STREET]: { picture } },
+  });
+  await click(button("Street photos"));
+  await waitFor(() => expect($(".street-marker")).not.toBeNull());
+  await act(async () => void map.jumpTo({ center: picture.lngLat, zoom: 20 }));
+  const resize = async () => {
+    await act(async () => void window.dispatchEvent(new Event("resize")));
+    await tick(1000);
+  };
+  await resize();
+  expect(map.getCenter().toArray()).toEqual(picture.lngLat);
+  await click(button("Show the panel"));
+  await resize();
+  expect(map.getCenter().toArray()).toEqual(DOM);
 });
 
 test("a place without street photos says so", async () => {
@@ -198,6 +245,27 @@ test("one walks through 360° pictures, the next one ready before the tap", asyn
   expect($(".place-card")).not.toBeNull();
 });
 
+test("the date picker stays focusable while the selected photo loads", async () => {
+  const recent = flat(link(1));
+  const older = flat(link(2), { takenAt: "2023-04-01T10:00:00Z", related: [recent] });
+  const pending = later();
+  const { inside } = await openViewer([{ ...recent, related: [older] }], {
+    routes: { [at(older)]: () => pending.promise },
+  });
+  const date = await inside.findByRole<HTMLSelectElement>("combobox", {
+    name: "Date of the photo",
+  });
+  date.focus();
+  await change(date, "Apr 2023");
+  // Browsers drop focus when the select itself is disabled.
+  expect(date.disabled).toBe(false);
+  expect([...date.options].every((option) => option.disabled)).toBe(true);
+  await pending.resolve({ picture: older });
+  expect(document.activeElement).toBe(date);
+  expect(date.value).toBe(older.id);
+  expect([...date.options].some((option) => option.disabled)).toBe(false);
+});
+
 test("walking on across the view, the next picture along the street is fetched ahead", async () => {
   // a street eastwards, 10 m south of the place: one looks north, the arrows are at the side
   const refs = [0, 1, 2, 3].map((n) => link(n, -10, n * 6));
@@ -230,9 +298,8 @@ test("without WebGL a 360° picture is shown flat, with buttons to its neighbour
   const { $, inside } = await openViewer([pano(link(1), { next: link(2, 6) })], { webgl: false });
   await waitFor(() => expect($(".street-pano img")?.getAttribute("src")).toBe("/photo-1.jpg"));
   expect($(".street-sphere, .street-arrow")).toBeNull();
-  expect(inside.getByRole<HTMLButtonElement>("button", { name: "Next photo" }).disabled).toBe(
-    false,
-  );
+  const next = inside.getByRole("button", { name: "Next photo" });
+  expect(next.getAttribute("aria-disabled")).toBe("false");
 });
 
 test("a sharp tile the server is too busy for is asked for once more, and nothing is fetched ahead", async () => {

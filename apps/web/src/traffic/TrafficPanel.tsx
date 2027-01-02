@@ -1,18 +1,21 @@
-import type { SourceId, SourceStatus, SourcesResponse } from "@openwebmap/shared";
+import type { SourceId, SourceStatus, SourcesResponse, SummaryEvent } from "@openwebmap/shared";
 import { useEffect, useRef, useState } from "react";
+import { useDistances } from "../lib/DistanceSettings.tsx";
 import { formatAgo, formatCount } from "../lib/format.ts";
+import { bearingDeg, distanceM, type LngLat } from "../lib/geo.ts";
 import { type MessageKey, t, tn } from "../lib/i18n.ts";
 import { useViewingLive } from "../live/LiveShare.tsx";
 import { useMap } from "../map/MapView.tsx";
+import { countryName } from "../search/photon.ts";
 import { useSettledView, useTrafficSummary } from "../ui/AreaCard.tsx";
 import { AREA_MIN_ZOOM } from "../ui/area.ts";
 import { Icon } from "../ui/Icon.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
 import { mapPadding } from "../ui/layout.ts";
-import { fetchSources } from "./api.ts";
 import { eventTitle } from "./labels.ts";
+import { fetchSources } from "./panelApi.ts";
 import { useTraffic } from "./shown.ts";
-import { FLOW_COLORS } from "./TrafficLayer.tsx";
+import { FLOW_COLORS, pickedReport } from "./TrafficLayer.tsx";
 
 /** Source names in the UI language (the service names them in the publisher's). */
 const NAMES: Partial<Record<SourceId, MessageKey>> = {
@@ -114,7 +117,10 @@ export function TrafficPanel() {
               {s.matchedCount ? ` · ${t("matched", { n: formatCount(s.matchedCount) })}` : ""}
             </div>
             {s.lastError ? (
-              <div className="status error">{t("sourceError", { error: s.lastError })}</div>
+              <details className="status error">
+                <summary>{t("sourceUpdateFailed")}</summary>
+                <div className="muted small">{t("sourceError", { error: s.lastError })}</div>
+              </details>
             ) : null}
             <div className="muted small">
               <a href={s.homepage} target="_blank" rel="noopener noreferrer">
@@ -129,11 +135,66 @@ export function TrafficPanel() {
   );
 }
 
+const COMPASS: MessageKey[] = ["dirN", "dirNE", "dirE", "dirSE", "dirS", "dirSW", "dirW", "dirNW"];
+
+/** Compare the words on the buttons, including translated measures and any direction or delay. */
+function reportRows(events: SummaryEvent[], center: LngLat, formatDistance: (m: number) => string) {
+  const rows = events.map((e) => ({
+    event: e,
+    title: eventTitle(e),
+    detail: [e.direction, e.delayMinutes ? t("delay", { min: e.delayMinutes }) : ""]
+      .filter(Boolean)
+      .join(" · "),
+  }));
+  type Row = (typeof rows)[number];
+  const sameLabel = (a: Row, b: Row) => a !== b && a.title === b.title && a.detail === b.detail;
+
+  // The list stays in place on a tap, so measure from the area it lists, not the new map centre.
+  const located = rows.map((row) => {
+    if (!rows.some((other) => sameLabel(row, other))) return row;
+    const { point, description } = row.event;
+    const line = description[0]?.trim();
+    // A short note like a queue length helps. An authority may already be in the title.
+    const note =
+      line && line.length <= 80 && !row.title.includes(line) && !row.detail.includes(line)
+        ? line
+        : "";
+    const metres = distanceM(center, point);
+    const where =
+      metres < 5
+        ? t("areaReportCentre")
+        : t("areaReportOffset", {
+            distance: formatDistance(metres),
+            dir: t(COMPASS[Math.round(bearingDeg(center, point) / 45) % 8] ?? "dirN"),
+          });
+    return { ...row, detail: [row.detail, note, where].filter(Boolean).join(" · ") };
+  });
+
+  // Even separate closures can round to the same distance and compass point.
+  // Keep the pair together, latitude first even in right-to-left text.
+  const coordinates = ([lon, lat]: LngLat) =>
+    `\u2066${lat.toFixed(5)},\u00a0${lon.toFixed(5)}\u2069`;
+  return located.map((row, i) => {
+    if (!located.some((other) => sameLabel(row, other))) return row;
+    const coords = coordinates(row.event.point);
+    // Reports at exactly the same spot may have no further information in the summary.
+    const coincident = located.some(
+      (other) => sameLabel(row, other) && coordinates(other.event.point) === coords,
+    );
+    return {
+      ...row,
+      title: coincident ? `${formatCount(i + 1)}. ${row.title}` : row.title,
+      detail: `${row.detail} · ${coords}`,
+    };
+  });
+}
+
 /**
  * The jams, accidents and closures in view (what the start screen's area card counts), most
  * delay first; a tap shows the report on the map.
  */
 function AreaReports() {
+  const { formatDistance } = useDistances();
   const map = useMap();
   const { show: showTraffic } = useTraffic();
   // watching someone's live location: no request may name the area in view (ADR 0009), also
@@ -150,6 +211,7 @@ function AreaReports() {
   const view = listed && !watchingLive && listed.zoom >= AREA_MIN_ZOOM ? listed : undefined;
   const summary = useTrafficSummary(view);
   if (!listed || watchingLive) return null;
+  const rows = summary ? reportRows(summary.top, listed.center, formatDistance) : [];
   return (
     <section className="area-reports">
       <h3>{t("areaReports")}</h3>
@@ -157,9 +219,9 @@ function AreaReports() {
         <p className="muted">{t("areaReportsZoom")}</p>
       ) : !summary ? null : (
         <>
-          {summary.top.length ? (
+          {rows.length ? (
             <ul>
-              {summary.top.map((e) => (
+              {rows.map(({ event: e, title, detail }) => (
                 <li key={e.id}>
                   <button
                     type="button"
@@ -174,6 +236,9 @@ function AreaReports() {
                         zoom: Math.max(14, map.getZoom()),
                         padding: mapPadding(),
                       });
+                      // Keep the pick if the list closes, until the next camera move.
+                      pickedReport.set(map, e.id);
+                      map.once("movestart", () => pickedReport.delete(map));
                     }}
                   >
                     <Icon
@@ -185,20 +250,22 @@ function AreaReports() {
                             : "traffic"
                       }
                     />
-                    <span>
-                      <span className="result-name">{eventTitle(e)}</span>
-                      {e.direction || e.delayMinutes ? (
-                        <span className="result-address">
-                          {[e.direction, e.delayMinutes ? t("delay", { min: e.delayMinutes }) : ""]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      ) : null}
+                    <span style={{ overflowWrap: "anywhere" }}>
+                      <span className="result-name">{title}</span>
+                      {detail ? <span className="result-address">{detail}</span> : null}
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
+          ) : summary.reportsUnavailableFor ? (
+            <p className="muted">
+              {t("areaReportsUnavailableFor", {
+                country:
+                  countryName(summary.reportsUnavailableFor) ??
+                  summary.reportsUnavailableFor.toUpperCase(),
+              })}
+            </p>
           ) : (
             <p className="muted">{t("areaReportsNone")}</p>
           )}

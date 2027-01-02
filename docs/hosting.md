@@ -381,13 +381,10 @@ more there. Not worth it: THP off for Valhalla (1,689 MB after 2 h, no faster),
 `glibc.malloc.mmap_threshold` (−60 % throughput). Details:
 `research/2026-12-server-limits.md#finding-1-valhallas-anonymous-memory-is-allocator-waste`.
 
-The memory limits stay as they are. Valhalla's (9.5 GB on 16 GB) is mostly page cache for
-the tiles (6.9 GB) and the elevation data (2.3 GB), and what the process no longer holds
-goes to that cache under the same limit. The 16 GB limits add up to 15.2 GB: if the OS needs
-more room, Valhalla's is the one to lower, once a process with a week of uptime has stayed
-near 1.5 GB. Every deploy restarts Valhalla (its image is tagged with the commit, see
-[Deploying](#deploying)), so that takes a week without a deploy. The traffic service's limit
-(1,088 MB) is its own Node heap and doesn't depend on Valhalla's allocator.
+Most of Valhalla's allowance is for the graph's page cache. See [the limits](#a-16-gb-box).
+If the OS needs more room, lower this allowance once the process has stayed near 1.5 GB
+for a week without a [deploy](#deploying). Each new image restarts Valhalla.
+Traffic's 1,088 MB covers its own Node heap independently of the Valhalla allocator.
 
 To see it on the box, as the user the stack runs as:
 `grep Anonymous /proc/$(pgrep -o valhalla_serv)/smaps_rollup`. To run Valhalla with glibc
@@ -797,7 +794,9 @@ on the box (which would compile Rust and bundle the app next to the running serv
   a new search import with the old image, with search down until it is swapped in. Before
   going back past the offline regions' recipes (ADR 0018), build the regions as files
   (`OFFLINE_SEARCH= OFFLINE_FILES=1 scripts/data/build-offline.sh`): the older gateway answers 404
-  for a recipe. Before going back past the packed data files (ADR 0022), unpack them
+  for a recipe. After building packed-only regions, keep the new `build-offline.sh` and
+  `offline-virtual.py` together for catalogue updates. Older scripts look for a plain tar
+  and can drop packed-only builds from the list. Before going back past the packed data files (ADR 0022), unpack them
   ([Packed data files](#packed-data-files)). And if a traffic service from before 2026-12 is killed in the middle of a write,
   swap in a graph build before the newer one starts on that `traffic.tar` again: its reset
   would skip the tiles the old writer hadn't stamped yet
@@ -1486,7 +1485,7 @@ reminder comes at 35 days. The box's data before the first run: map and routing 
 | Search index | monthly | the search import script (atomic swap), after `scripts/data/build-facilities.sh` for [Nearby](research/2026-12-nearby-facilities.md) and `scripts/data/download-addresses.sh` for the register house numbers (`update-region.sh` runs all three; with `remote-build.sh` on the serve host itself: [the search phase](#the-search-phase)) |
 | Routing graph | monthly | `scripts/data/download.sh osm && scripts/data/build-routing.sh` (builds next to the live graph, then swaps and restarts Valhalla and the traffic container, whose bind mount would otherwise keep the old directory; the traffic service then re-matches its feeds against the new graph by itself) |
 | Public transport | **daily** | Dutch delays need that day's timetable (OpenOV renumbers its trips every night), and an import covers 60 days: `scripts/data/refresh-transit.sh` (downloads what changed, imports only then), on GitHub Actions with `TRANSIT_REFRESH=upload`, else on the box: `scripts/data/install-transit-timer.sh` (see below) |
-| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 answers 404 for the unpacked `.routing.tar` and offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus the regions' search files from a release (`OFFLINE_SEARCH`, [above](#offline-search-files)). Or, with `OFFLINE_SEARCH=`, Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=cached` takes only the cached ones, `OFFLINE_WIKI=0` leaves them out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
+| Offline regions of the Android app | after every new map or routing graph | `scripts/data/build-offline.sh` on the serving box, after the swap: it needs `data/tiles/basemap.pmtiles` and `data/valhalla/valhalla_tiles.tar` (what `remote-build.sh` brings over). The basemap has to be on the file system of `data/tiles/offline`: the map and routing files are recipes, which read the map through a hard link in `data/tiles/offline/.sources` and the routing tiles from a packed copy there. The places service serves them (deploy it before these scripts: one from before 2026-12-23 offers no route corridors; [ADR 0018](decisions/0018-offline-regions-as-recipes.md); `OFFLINE_FILES=1` writes copies instead: run it that way before going back to a version from before the recipes, whose gateway answers 404 for them), plus the regions' search files from a release (`OFFLINE_SEARCH`, [above](#offline-search-files)). Or, with `OFFLINE_SEARCH=`, Docker (the geocoder's image cuts each region's search index from `data/geocoder/index`) and outgoing requests to Wikidata and Wikipedia for the places' texts (cached in `data/offline-wiki/`; the first run takes hours, set `WIKI_USER_AGENT` to a contact of yours, `OFFLINE_WIKI=cached` takes only the cached ones, `OFFLINE_WIKI=0` leaves them out; `SEARCH_ONLY=1` only adds a search index to the listed builds that have none, `PACK_ONLY=1` only the packed routing tiles the app downloads, [android.md](android.md#packed-routing-tiles)) ([android.md](android.md#offline)) |
 
 **The daily transit refresh** has two modes, chosen with `TRANSIT_REFRESH` in `infra/.env`.
 `install-transit-timer.sh` reads it and writes it into the service, so the service and what

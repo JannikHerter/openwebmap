@@ -22,7 +22,8 @@ import { onRegionChange, refreshRegion, servedRegion } from "../lib/servedRegion
 import { useStored } from "../lib/storage.ts";
 import { isDark, useDark } from "../lib/theme.ts";
 import { glyphRequest, readGlyph, trackSavedMap } from "../offline/savedMap.ts";
-import { desktopQuery, isMobile } from "../ui/layout.ts";
+import { useAppState } from "../state.tsx";
+import { desktopQuery, isMobile, useIsMobile } from "../ui/layout.ts";
 import { trackBuildingParts } from "./buildings3d.ts";
 import { loadContours } from "./contours.ts";
 import { DEFAULT_VIEW } from "./defaultView.ts";
@@ -41,8 +42,6 @@ import {
   buildStyle,
   CONTOUR_SOURCE,
   carryOverOverlays,
-  GROUND_LAYER,
-  IMAGERY_SOURCE,
   JUNCTION_COLORS,
   type StyleOptions,
   syncBackdrop,
@@ -392,9 +391,12 @@ function addWithoutValidation(map: MapLibreMap) {
 
 const FailureContext = createContext<"map" | "tiles" | null>(null);
 
-export function MapFailure() {
+export function MapFailure({ inSheet = false }: { inSheet?: boolean }) {
   const failure = useContext(FailureContext);
-  if (!failure) return null;
+  const { view } = useAppState();
+  // The phone's directions sheet can cover the middle of the map, especially with Options open.
+  const retryInSheet = useIsMobile() && view === "directions" && failure === "tiles";
+  if (!failure || inSheet !== retryInSheet) return null;
   return failure === "map" ? (
     <p className="map-failed" role="alert">
       {t("mapUnavailable")}
@@ -565,15 +567,6 @@ export function MapView({
       // loaded. Restore platforms and railway markings with the flat style.
       const index = e.tile?.latestFeatureIndex;
       if (index && "owmMissingModels" in index) setModels(false);
-      if (
-        e.sourceId === IMAGERY_SOURCE &&
-        e.sourceDataType === "metadata" &&
-        instance.getLayer(GROUND_LAYER)
-      ) {
-        // Keep nearby fields at the same survey resolution across tile edges.
-        // Limit the number of tiles even when the horizon is in view.
-        instance.setSourceTileLodParams(5, 1.75, IMAGERY_SOURCE);
-      }
       if (e.sourceId === BASEMAP_SOURCE && e.isSourceLoaded) {
         drawn.current = true;
         setTilesFailed(false);

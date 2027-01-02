@@ -214,6 +214,24 @@ private fun wholeWord(text: String, q: String): Boolean {
     return false
 }
 
+/** Allow one spelling difference ("Cruyff" / "Cruijff"). Keep short qualifiers and numbers exact. */
+private fun closeSpelling(typed: List<String>, name: List<String>): Boolean {
+    if (typed.isEmpty() || typed.size != name.size) return false
+    var changed = false
+    for (i in typed.indices) {
+        val a = typed[i]
+        val b = name[i]
+        if (a == b) continue
+        val n = minOf(a.length, b.length)
+        if (changed || n < 5 || a.any(Char::isDigit) || b.any(Char::isDigit)) return false
+        val start = a.commonPrefixWith(b).length
+        val end = minOf(n - start, a.commonSuffixWith(b).length)
+        if (maxOf(a.length, b.length) - start - end > 2) return false
+        changed = true
+    }
+    return true
+}
+
 private val PART_OF_STATION = setOf(
     "railway=site", "railway=platform", "public_transport=platform",
     "public_transport=stop_position", "railway=stop", "railway=subway_entrance",
@@ -260,6 +278,7 @@ private val HBF = Regex("\\bHbf\\b\\.?", RegexOption.IGNORE_CASE)
 private val BHF = Regex("\\b(Bhf|Bf)\\b\\.?", RegexOption.IGNORE_CASE)
 private val CS = Regex("\\bCS\\b")
 private val SPACES = Regex("\\s+")
+private val WORD_HYPHEN = Regex("(\\p{L})[-\u2010](?=\\p{L})")
 private val ABOUT_PARKING = Regex("park|halte|stop|bus", RegexOption.IGNORE_CASE)
 private val STARTS_WITH_NUMBER = Regex("^-?\\d")
 
@@ -554,7 +573,11 @@ fun mergeResults(
     // International Airport"), in the name as shown or in its own language
     val words = q.split(SPACES).filter { it.isNotEmpty() }
     val nativeName = native.associate { it.id to name(it) }
-    fun allWords(n: String) = words.all { wholeWord(n, it) }
+    // "Notre-Dame" can be written "Notre Dame". Only relax a full name, so a
+    // hyphenated word can't match scattered parts of a longer airport name.
+    fun spaced(s: String) = s.replace(WORD_HYPHEN, "$1 ")
+    val fullName = spaced(q)
+    fun allWords(n: String) = words.all { wholeWord(n, it) } || (fullName != q && spaced(n) == fullName)
     // … or the query is its abbreviation or official name ("KaDeWe"), one of up to 4 letters only in
     // capitals, as the geocoder ranks them ("tum" can be the start of a street's name)
     val abbreviation = q.length > 4 || query.none { it.isLowerCase() }
@@ -626,11 +649,27 @@ fun mergeResults(
     val chain = if (brand.isNotEmpty()) brand.take(BRAND_STORES) + ranked.filterNot { ofBrand(it) || notAStore(it) } else ranked
     val first = landmark?.takeUnless(::ofBrand)
     val after = fallback?.takeUnless(::ofBrand)
-    val local = when {
+    val merged = when {
         first != null -> listOf(first) + chain
         after != null -> chain + after
         else -> chain
     }
+    // A city map's first landmark can differ in spelling or have its town in the query.
+    fun keepsLead(here: Place, away: Place): Boolean {
+        if (here.id == away.id || view == null || view.radiusKm > AROUND_KM || kind || brand.isNotEmpty()) return false
+        if (here.tags["wikidata"].isNullOrEmpty() || part(here) != 0 || here.kind in SETTLEMENT_KINDS || !near(here) || near(away)) return false
+        if (isStreet(here)) return name(here) == q && (global.isEmpty() || global.first().id == here.id)
+        if (!away.tags["wikidata"].isNullOrEmpty() && hasWord(away)) return false
+        val typed = brandWords(q)
+        fun matches(title: String, city: String?): Boolean {
+            val label = brandWords(title)
+            return closeSpelling(typed, label) || (city != null && closeSpelling(typed, label + brandWords(city)))
+        }
+        val own = native.firstOrNull { it.id == here.id }
+        return matches(here.name, here.city) || matches(own?.name ?: here.localName ?: here.name, own?.city ?: here.city)
+    }
+    val here = biased.firstOrNull()
+    val local = if (here != null && merged.isNotEmpty() && keepsLead(here, merged.first())) listOf(here) + merged else merged
     // the station itself instead of its building or a single stop of the same name; a landmark
     // beside the station it named stays itself
     val candidates = global + biased + native
@@ -681,7 +720,7 @@ fun mergeResults(
             val index = when {
                 byCode(airport) -> 0
                 lead.isNotEmpty() || exact.isNotEmpty() -> lead.size + exact.size
-                !wellKnown(airport) && !around(airport) && name(airport) != q &&
+                !wellKnown(airport) && !around(airport) && spaced(name(airport)) != fullName &&
                     best != null && wellKnown(best) && around(best) && hasWord(best) -> 1
                 else -> 0
             }

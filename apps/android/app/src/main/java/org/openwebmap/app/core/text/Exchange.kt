@@ -40,6 +40,7 @@ private fun labelText(label: PlaceLabel) = label.name.lowercase(Locale.ROOT)
  * besides `moreLists` (`fromOwnProps` reads it).
  */
 private fun ownProps(s: SavedPlace): List<Pair<String, String>> = listOfNotNull(
+    if (s.place.approximate) "approximate" to "1" else null,
     s.place.category?.let { "category" to it },
     osmRef(s.place.osmType, s.place.osmId)?.let { "osm" to it },
     // a place from Overture Maps: "<source>/<id>"

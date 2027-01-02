@@ -133,6 +133,8 @@ export interface AppOptions {
   timeZone?: string;
   /** Opens the app again in the same test: with what it stored. */
   keepStorage?: boolean;
+  /** sessionStorage of a tab that is reloaded. */
+  tab?: Record<string, string>;
 }
 
 export type App = Awaited<ReturnType<typeof openApp>>;
@@ -193,6 +195,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     localStorage.clear();
     sessionStorage.clear();
   }
+  for (const [key, value] of Object.entries(options.tab ?? {})) sessionStorage.setItem(key, value);
   for (const [key, value] of Object.entries(stored))
     localStorage.setItem(`owm:${key}`, JSON.stringify(value));
   const { happyDOM } = window as unknown as {
@@ -269,6 +272,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
     { languageReady },
     { loadAllViews },
     { loadGl },
+    { withFollowed },
   ] = await untilOver(
     Promise.all([
       import("../App.tsx"),
@@ -279,6 +283,7 @@ export async function openApp(url = "/", options: AppOptions = {}) {
       import("../lib/i18n.ts"),
       import("../lib/lazy.ts"),
       import("../map/gl.ts"),
+      import("../transit/followed.ts"),
     ]),
   );
   // Once per file it compiles the views: not in a test's waits.
@@ -286,10 +291,10 @@ export async function openApp(url = "/", options: AppOptions = {}) {
   // (a drive that begins without them has the old ones)
   if (sharedRules) await untilOver((await import("../engine/core.ts")).loadNav().catch(() => {}));
   // as main.tsx: a share from another app becomes the address and the trip, and a followed GPX
-  // track outlives a reload (`keepStorage`)
+  // track or trip outlives a reload (`keepStorage`)
   const share = takeShare();
   const track = restoredTrack();
-  const state = { ...stateFromUrl(location.search), ...(track && { track }) };
+  const state = withFollowed({ ...stateFromUrl(location.search), ...(track && { track }) });
   const initial = share?.navigation
     ? reducer(state, { type: "openNavigation", link: share.navigation })
     : share?.trip

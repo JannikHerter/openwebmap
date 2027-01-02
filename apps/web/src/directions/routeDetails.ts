@@ -1,7 +1,7 @@
 import { decodePolyline, encodePolyline } from "@openwebmap/shared/polyline";
 import { cumulative, distanceM, type LngLat, pointAlong } from "../lib/geo.ts";
 import { speechLocale } from "../lib/i18n.ts";
-import { toMph } from "../lib/roadRules.ts";
+import { signsInMph, toMph } from "../lib/roadRules.ts";
 import type { Height } from "./evUse.ts";
 import { chunkShape, post } from "./trace.ts";
 import { type Maneuver, mphAt, type Route } from "./valhalla.ts";
@@ -19,6 +19,8 @@ export interface SpeedLimitSpan {
   toM: number;
   /** km/h, or "none" (no limit, e.g. parts of German motorways). */
   limit: number | "none";
+  /** Unit of the sign when the trace identifies it, otherwise use the route. */
+  mph?: boolean;
 }
 
 export interface Lane {
@@ -71,7 +73,9 @@ export function stopShapeIndices(
 
 interface TraceAttributes {
   shape?: string;
+  admins?: { country_code?: string }[];
   edges?: Array<{
+    end_node?: { admin_index?: number };
     speed_limit?: number | string;
     tunnel?: boolean;
     begin_shape_index?: number;
@@ -87,24 +91,52 @@ interface TraceAttributes {
   }>;
 }
 
+type Edges = NonNullable<TraceAttributes["edges"]>;
+
+/**
+ * An admin crossing is an entire edge. Either end can be the one where the signs
+ * change. Use the side whose limit continues over the crossing. If neither side
+ * or both match, leave the sign out. Without node countries, fall back to the route.
+ */
+function signUnits(edges: Edges, admins: NonNullable<TraceAttributes["admins"]>) {
+  const units = admins.map(({ country_code: code }) =>
+    code ? signsInMph(code.toLowerCase()) : undefined,
+  );
+  const atEnd = (i: number) => units[edges[i]?.end_node?.admin_index ?? -1];
+  return edges.map(({ speed_limit }, i) => {
+    const before = atEnd(i - 1);
+    const after = atEnd(i);
+    if (before === undefined || after === undefined) return undefined;
+    if (before === after) return before;
+    const sameBefore = speed_limit === edges[i - 1]?.speed_limit;
+    const sameAfter = speed_limit === edges[i + 1]?.speed_limit;
+    return sameBefore === sameAfter ? null : sameBefore ? before : after;
+  });
+}
+
+function isNumericLimit(value: number | string | undefined): value is number {
+  return typeof value === "number" && value > 0 && value < 200;
+}
+
 /** Converts trace_attributes edges into speed-limit spans (metres along the chunk). */
-export function speedLimitSpans(edges: NonNullable<TraceAttributes["edges"]>, offsetM: number) {
+export function speedLimitSpans(
+  edges: Edges,
+  offsetM: number,
+  units?: (boolean | null | undefined)[],
+) {
   const spans: SpeedLimitSpan[] = [];
   let along = offsetM;
-  for (const e of edges) {
+  for (const [i, e] of edges.entries()) {
+    const mph = units?.[i];
     const len = (e.length ?? 0) * 1000;
     const raw = e.speed_limit;
-    const limit =
-      raw === "unlimited"
-        ? "none"
-        : typeof raw === "number" && raw > 0 && raw < 200
-          ? raw
-          : undefined;
-    if (limit !== undefined) {
+    const limit = raw === "unlimited" ? "none" : isNumericLimit(raw) ? raw : undefined;
+    if (limit !== undefined && mph !== null) {
       const last = spans[spans.length - 1];
       // merge consecutive edges with the same limit
-      if (last && last.limit === limit && Math.abs(last.toM - along) < 1) last.toM = along + len;
-      else spans.push({ fromM: along, toM: along + len, limit });
+      if (last && last.limit === limit && last.mph === mph && Math.abs(last.toM - along) < 1)
+        last.toM = along + len;
+      else spans.push({ fromM: along, toM: along + len, limit, ...(mph !== undefined && { mph }) });
     }
     along += len;
   }
@@ -135,6 +167,8 @@ async function roadDetailsOf(
   onLimits?: (limits: SpeedLimitSpan[], tunnels: TunnelEdge[]) => void,
 ): Promise<RoadDetails> {
   const cum = cumulative(route.shape);
+  const mixed =
+    route.mph && route.mph.reduce((n, [from, to]) => n + to - from, 0) < route.shape.length - 1;
   // Start all lookups together. Read them in route order: matched edges can extend
   // into the next piece, and speedLimitAt takes the first span in an overlap.
   const chunks = chunkShape(route.shape, undefined, stopShapeIndices(route.maneuvers));
@@ -150,6 +184,7 @@ async function roadDetailsOf(
           attributes: [
             "edge.speed_limit",
             "edge.tunnel",
+            ...(mixed ? ["node.admin_index", "admin.country_code"] : []),
             "edge.length",
             "edge.traffic_signal",
             "edge.lane_count",
@@ -170,13 +205,15 @@ async function roadDetailsOf(
     const offset = cum[start] ?? 0;
     const streets: Street[] = [];
     const tunnels: TunnelEdge[] = [];
+    const edges = data?.edges ?? [];
+    const units = data?.admins && signUnits(edges, data.admins);
     const distances =
       data?.shape === encoded
         ? cumulative(points)
         : data?.shape && traceDistances(points, decodePolyline(data.shape, 6));
     if (distances) {
       let previous: number | string | undefined;
-      for (const e of data?.edges ?? []) {
+      for (const [i, e] of edges.entries()) {
         const from = distances[e.begin_shape_index ?? -1];
         const to = distances[e.end_shape_index ?? -1];
         if (from === undefined || to === undefined || to <= from) continue;
@@ -193,20 +230,18 @@ async function roadDetailsOf(
             ? (e.lane_count ?? 0)
             : 0;
         const limit =
+          units?.[i] !== null &&
           previous !== undefined &&
           previous !== e.speed_limit &&
-          typeof e.speed_limit === "number" &&
-          e.speed_limit > 0 &&
-          e.speed_limit < 200
+          isNumericLimit(e.speed_limit)
             ? e.speed_limit
             : undefined;
         previous = e.speed_limit;
-        // The router says the new country from the end of the edge over the border on. A limit
-        // that changes on that edge is already the new country's: ask just past the edge's end.
         const mph =
-          limit &&
-          route.mph &&
-          mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index);
+          units?.[i] ??
+          (limit &&
+            route.mph &&
+            mphAt(route.mph, pointAlong(route.shape, cum, offset + to + 1).index));
         if (lanes >= 2 || e.traffic_signal || limit)
           streets.push({
             roadClass:
@@ -219,7 +254,7 @@ async function roadDetailsOf(
           });
       }
     }
-    return { speedLimits: speedLimitSpans(data?.edges ?? [], offset), streets, tunnels };
+    return { speedLimits: speedLimitSpans(edges, offset, units), streets, tunnels };
   });
   let limits: SpeedLimitSpan[] = [];
   let tunnels: TunnelEdge[] = [];
@@ -314,12 +349,9 @@ export async function fetchRouteDetails(
 }
 
 /** Speed limit at a position (metres along the route). */
-export function speedLimitAt(
-  spans: SpeedLimitSpan[],
-  alongM: number,
-): SpeedLimitSpan["limit"] | undefined {
+export function speedLimitAt(spans: SpeedLimitSpan[], alongM: number): SpeedLimitSpan | undefined {
   // spans are sorted; linear scan is fine for a few hundred spans per route
-  return spans.find((s) => alongM >= s.fromM && alongM < s.toM)?.limit;
+  return spans.find((s) => alongM >= s.fromM && alongM < s.toM);
 }
 
 /** Icon name (see ui/Icon.tsx) for a lane arrow. */
@@ -351,7 +383,7 @@ export type Breakdown = Array<{ key: string; meters: number }>;
 export interface RoadBreakdown {
   surface: Breakdown;
   roads: Breakdown;
-  /** On foot: metres per SAC hiking grade (`SAC_KEYS`). */
+  /** Metres per SAC hiking grade for walks and rides (`SAC_KEYS`). */
   difficulty: Breakdown;
   /** The hardest SAC grade on the way: 0 none, 1 = T1 … 6 = T6. */
   hardestSac: number;
@@ -412,10 +444,10 @@ export function signalPositions(edges: EdgeKinds[], offsetM: number): number[] {
 export const SURFACE_KEYS = ["paved", "compacted", "unpaved", "unknown"] as const;
 export const ROAD_KEYS_BIKE = ["cycleway", "quiet", "main", "path"] as const;
 export const ROAD_KEYS_CAR = ["motorway", "main", "local"] as const;
-/** Parts of a hike by SAC grade: none (roads, plain paths), T1, T2, T3 or harder (4 series). */
+/** The four groups in the difficulty chart are ungraded, T1, T2 and T3 or harder. */
 export const SAC_KEYS = ["sac0", "sac1", "sac2", "sac3"] as const;
 
-/** An edge's part of a hike's difficulty bar. */
+/** An edge's part of the difficulty bar. */
 export function sacPart(e: { sac_scale?: number }): (typeof SAC_KEYS)[number] {
   return SAC_KEYS[Math.min(3, Math.max(0, e.sac_scale ?? 0))] ?? "sac0";
 }

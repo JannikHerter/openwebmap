@@ -254,9 +254,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
     (the list of icons is in the script).
 - **Texts** are Android string resources in English, German, Dutch and French
   (`res/values*/strings.xml`), started from the web app's dictionary. Spanish, Italian, Polish,
-  Portuguese, Czech, Danish and Swedish follow and may miss texts; `pnpm translations` writes
-  their files in `src/main/translations` ([i18n.md](i18n.md#languages-that-may-miss-texts)). Placeholders are all
-  `%1$s` style; numbers go in as text.
+  Portuguese, Czech, Danish and Swedish follow and may miss texts. `pnpm translations` lists
+  missing and outdated texts. `pnpm translations apply <lang> <dir>` writes the files in
+  `src/main/translations` ([translation guide](i18n.md#languages-that-may-miss-texts)).
+  Placeholders use `%1$s` and numbers go in as text.
 - **Directions** have four tabs: car, bike and walking (the router, with stops on the way —
   each a `break`, where turning round is allowed, as in the web app; navigation places them
   by the router's leg ends and counts them as reached in order: on the route from 40 m
@@ -335,9 +336,12 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   closures scheduled then on the route, and "route around planned closures" (the closures the
   router applies then left out of the route, `exclude_locations` in their direction; said when
   there is no way round). The web app's `closuresToAvoid` and `PlannedWorks`.
-- **Compare departure times** in Steps keeps the selected drive first. On request it asks the
-  same server for three route summaries, 30, 60 and 120 minutes after that departure. Only
-  “Leave now” uses available live traffic. Later routes may differ and use typical speeds
+- **Compare departure times** in Steps keeps the selected drive first. Opening it asks the
+  same server for three route summaries, 30, 60 and 120 minutes after the departure shown
+  then. With “Leave now”, the selected trip and its stops follow the clock, including on
+  return to the app. The later estimates keep their requested times. When the first is due,
+  the comparison closes. Opening it again asks for fresh estimates.
+  Only “Leave now” uses available live traffic. Later routes may differ and use typical speeds
   without congestion forecasts or current or planned closure feeds. If the router cannot
   find a route at that time, the row says so. If a request fails, tap “Try again” or reopen
   the comparison. Steps repeats only the failed requests at their original departure times.
@@ -348,8 +352,8 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
 - **Trip tools** (a card opened by the "Trip tools" chip beside "Options"; the web app's `trip/`, ported to
   `core/trip/`): a round trip of a chosen length from the start (three stops on a circle, a
   new direction each time), a bike or walking trip by junction numbers (fietsknooppunten,
-  Knotenpunkte, using the same [local or full file](data-sources/map-layers.md) as the web app, routed junction to junction and
-  then followed like a track), a fair place to meet for the trip's places (cafés and
+  Knotenpunkte, using the same [junction files](data-sources/map-layers.md) as the web app,
+  with directions through each number from `Router.junctionRoute`), a fair place to meet for the trip's places (cafés and
   restaurants around the middle, ranked by the longest trip of anyone: the router's
   `sources_to_targets`; numbered on the map as in the list; kept with the places and the mode they
   were found for, as the web app's `key`, so a moved pin or another mode hides them) and following a GPX file (`Router.trackRoute`, map matching).
@@ -372,9 +376,10 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   It shows each operator returned by the gateway without changing the saved sharing option.
   The plan has no vehicle counts, remaining ranges or prices.
   With shared vehicles on, a search has two steps as in the web app (`core/api/TransitSharing.kt`,
-  [Trips in two steps](data-sources/transit.md#trips-in-two-steps)): the trips without them show first, those with
-  them come into a list of their own below, and the line above the connections leads there. That list isn't a
-  `Panel`: `SharedTrips.from` says that somebody went to it, and Back clears it first (`AppViewModel.back`).
+  [Trips in two steps](data-sources/transit.md#trips-in-two-steps)). Usually the trips without rentals show first.
+  When rentals come first, the trips without them that are missing follow below. The line above the connections
+  leads to the second list. `SharedTrips.from` records that somebody went there and Back clears it first
+  (`AppViewModel.back`).
 - **Traffic sources** (the layers menu; the web app's `traffic/TrafficPanel.tsx`): each feed
   the traffic service polls, how fresh it is, how many reports it has and how many of them
   are on the road network, its publisher and licence, and how many road segments live speeds
@@ -526,14 +531,17 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   opens below the edge raises the sheet. Panels open at half; directions further when their
   stops need it (all down to the chips and the top of the first route, up to 2/3 of the
   screen). The map buttons fade out when a high sheet pushes them under the status bar.
-  Directions have a footer pinned to the sheet's bottom (to the side panel's on wide
-  screens): the chosen route's duration, distance and arrival with Start and Steps (and one
-  line for what may stop the route, the most pressing of: a part closed at this time, steps
+  Directions pin the chosen route's duration, distance and arrival with Start and Steps
+  to the bottom of the sheet or side panel. On narrow panels the summary and buttons wrap.
+  If space runs short, the details scroll above the buttons with the most pressing warning
+  in view first. Warnings include a part closed at this time, steps
   on a step-free walk, planned closures that can't be avoided, a closure reported near the
   route, that a wheelchair walk's kerbs, width and slope aren't checked,
-  an electric car's charging (no charger, or the stops suggested), traffic reports or
-  planned works, the charger lookup on its way or failed, else a low-emission zone;
-  `ui/FooterWarning.kt`, unit-tested), so folded the sheet shows only that and the route is free on the map. The map
+  an electric car's charging (no charger, or the stops suggested), incomplete live traffic,
+  a drive calculated on the phone without live traffic, a border crossing, a motorway
+  despite the preference to avoid them, traffic reports or planned works, the charger
+  lookup on its way or failed, or a low-emission zone
+  (`ui/FooterWarning.kt`, unit-tested). The footer stays visible when the sheet folds. The map
   keeps clear what the sheet takes once it rests. Panels fade in, the search bar slides away
   and back, list rows and route results animate.
 - **Directions** (`ui/DirectionsPanels.kt`, `ui/WaypointList.kt`): one row per point, its dot
@@ -926,6 +934,10 @@ Build the APK for a GitHub release with `-Powm.updater=true` (next section):
 
 ### Updates
 
+The services and map data support Android app **0.8.0 and later**. Keep the update
+check and APK download available to earlier releases too. A phone upgrading directly
+from one of them can still have saved places, keys and offline files from that version.
+
 The APK from GitHub tells its users about a new release itself; builds for F-Droid or Google
 Play leave this out, since those stores update the app, and Google Play forbids an app to
 install its own updates (its Device and Network Abuse policy, and `REQUEST_INSTALL_PACKAGES`
@@ -1287,8 +1299,8 @@ a third of a second, on CI's emulator 6 to 10 s, and it is part of the required 
 the server's answers from recorded files (`FakeHttp`). `AppFlowTabletTest` runs the same tests in
 a 960 × 600 dp window. A test for another window: `resizeMap(width, height, fold = …)`.
 
-On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`)
-belongs what the JVM leaves out:
+On a device (`AppDeviceTest`, `MapOverlaysTest`, `BuildingParts3dTest`, `CarMapSurfaceTest`,
+`TripServiceDeviceTest`) belongs what the JVM leaves out:
 
 - **What the map draws.** On the JVM MapLibre's Java half runs, and `uitest/FakeMapLibre.kt`
   stands in for its native one: a camera, sources and layers, but no tiles, no pixels, and no
@@ -1604,9 +1616,10 @@ install it from the track's opt-in link on the phone.
 - Devices in the network (Android 17+): only asked when the server is in the home network
   (see [Server](#server)). The app looks for no other device.
 - Notifications (Android 13+): asked when navigation starts, for the notification with the
-  next turn, and when a region starts downloading, for its progress. Both work without. Also when
+  next turn, when a region starts downloading, for its progress, and when a trip by public
+  transport is [followed](#following-a-trip). All work without. Also when
   the end of a parking time is set, for its reminder, which can't come without.
-- Exact alarms (Android 12+): only for that reminder. Android 14+ grants them in its settings, where
+- Exact alarms (Android 12+): for that reminder, and on Android 12 and 13 for a followed trip. Android 14+ grants them in its settings, where
   the parked car's card leads.
 - No account, no analytics, no crash reporting. Saved places and recent destinations are a
   JSON file in the app's private storage, excluded from cloud backups; from Android 12 they
@@ -1627,6 +1640,40 @@ install it from the track's opt-in link on the phone.
   room on the map: it says "Map data © OpenStreetMap contributors" when it connects.
 - Navigation needs the precise location. With only the approximate one the map and search
   work, and the navigation banner says what is missing.
+
+## Following a trip
+
+"Follow this trip" on an opened connection (part of the trial "95 % sure") shows the next step
+of a trip by public transport, and another way only when one is needed. How it works and what the
+service answers: [transit.md](data-sources/transit.md#following-a-trip). It goes by the clock and
+the live times: no position is asked for or sent. `core/api/Following.kt` is the port of the web
+app's `transit/following.ts`; `nav/TripFollower.kt` asks once a minute near a change and every three
+minutes between, until half an hour after the last of its trains is there, also one that was missed on paper. It is kept in memory: when Android ends
+the process, the trip is no longer followed.
+
+In the pocket (`nav/TripService`): one notification stays, with the next step and a countdown,
+also on the lock screen. A second one comes with a sound, once each, when they have to do something:
+
+- three minutes before getting off;
+- when a train is cancelled, will be missed or leaves out their stop, with the way to take instead;
+- when another way has become clearly better;
+- when their next train leaves from another platform.
+
+Until 90 minutes before they leave it makes no sound, asks every half hour, and lets the phone sleep:
+an alarm that may be some minutes late does (`setAndAllowWhileIdle`).
+
+The phone sleeps, and with it every timer in the app. So an exact alarm (with a listener) wakes it
+for the next question and the next step, and it stays awake until the answer is there, at most 30 s.
+Android 12 and 13 want a permission for such an alarm (`SCHEDULE_EXACT_ALARM`; later ones don't for an alarm of a running app),
+and end the app that sets one without it. Who takes that permission away keeps the phone awake
+during the trip instead. A phone that has lain still for a while, on the table of a train,
+holds back the alarms too (Doze). While it does, the service keeps it awake: Android honours the wake
+lock of a service in the foreground. With notifications off the phone sleeps and
+looks only now and then, and the page says so. Once they are allowed, it says what nobody has heard yet.
+`TripServiceDeviceTest` shows it on Android 17's emulator; the one
+of Android 11 has no motion sensor, and without one its sleep holds no alarm back. The service is of type `specialUse`: none of Android's own types
+fits, and `dataSync` ends after 6 hours. Google Play asks for the type to be declared, with the
+reason in the manifest.
 
 ## Timeline
 
@@ -1689,9 +1736,8 @@ the app's folder on the shared storage (Android removes them with the app):
   and answers the same JSON requests as the server (`data/Offline.kt`, `core/offline`). It lacks our patches of the
   server's: a car's request gets `speed_penalty_factor: 0` for `infra/valhalla/speed-penalty.patch`.
   For `bicycle-ferry.patch` no option does the same, so a ride within one region may still take a needless ferry offline.
-  The server also has them packed (`<id>.<build>.routing.tar.gz`, about 42 % of the tar):
-  the app downloads that when the list names it and unpacks it on the way into the same
-  `.routing.tar` ([below](#packed-routing-tiles)).
+  The server sends `<id>.<build>.routing.tar.gz` (about 42 % of the tar).
+  The app unpacks the tiles as they arrive ([below](#packed-routing-tiles)).
 - `<id>.<build>.search.sqlite`, the region search index (ADR 0014): the server's search index
   cut to the region's box by `geocoder offline`, with Wikipedia's first sentences of its
   places. The app searches it with a port of the server's search (`core/offline/search`) and
@@ -1811,11 +1857,24 @@ holds for these updates too, but a blocked or stopped check says nothing and wai
 next one. A rollback or a build that would remove search or extra POIs needs a manual update.
 Interrupted transfers can resume on the next check or by hand.
 
-A manual download goes on with the app in the background: `offline/OfflineDownloadService`, a
-foreground service of type `dataSync`, runs while it does (started by the tap on the app's
-screen; without it Android freezes the process soon after the app leaves the screen). Its
-notification shows the progress and a "Stop"; when the download arrives or fails, a
-notification says so. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
+**Manual downloads** run in tap order. Tap more regions, updates or selected areas while a
+download is running. Expand the queue to remove a waiting region. Stop skips the current
+region, and Stop all clears the queue. A transfer failure, Wi-Fi restriction or lack of space
+pauses the queue. With regions waiting, another download tap resumes the queue, giving
+a new choice priority if storage ran out. With nothing waiting, tap the failed region to
+retry it or choose a different one. Changing the server drops its waiting requests.
+
+Download by country adds all offered regions of a split country except those installed,
+downloading or waiting. The size is the sum of their installed sizes. Regions stay separate,
+so an offline route still has to fit in one region. The catalogue names whole countries
+only. After changing `scripts/data/offline-regions.tsv`, run
+`node apps/android/scripts/offline-countries.ts` to update the groups, including islands
+and regions shared by several countries.
+
+`offline/OfflineDownloadService`, a foreground service of type `dataSync`, keeps the queue
+running with the app in the background. The first tap starts it. Its notification shows
+progress for the current region, the number waiting and a stop action for the whole queue.
+The queue lives in the app process. Android 15+ gives such services 6 hours a day (`onTimeout`): after that
 the download goes on only while the app is open. If Android ends the process anyway, what
 arrived stays and the next tap goes on from there. Google Play asks for the `dataSync` type to
 be declared (App content → Foreground service types), as for `location`.
@@ -1860,6 +1919,11 @@ A route the phone computed by car says so on the directions panel and in the car
 traffic plays no part, nothing is said), is not compared with the server's
 usual time ("slower than usual" needs two answers of the server), and navigation never
 takes such a route as "faster": its time has no jams in it, the current route's has.
+
+If the router fails while the phone still has a connection, the offline badge stays hidden.
+The phone then shows the local route warning beside Start as well. During guidance the
+turn banner shows it for the current drive, including after a reroute. More urgent warnings
+take priority in both places.
 
 Navigation keeps what it heard of the traffic for while it hears nothing (`KnownTraffic`):
 the reports on the route, and the closures within 5 km of it (`/v1/events/along?closing=1`,
@@ -2038,8 +2102,8 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   and the tar's end (`zcat` reads it like any other). The app
   unpacks it as it arrives (`data/Unpack.kt`, `OkHttpApi.downloadPacked`), checking each
   member's CRC-32 and length, into the `.routing.tar.part` that becomes the region's
-  `.routing.tar`: the same bytes as the server's tar (`UnpackTest` packs with the script and
-  compares; `PackedRoutingTest` compares the SHA-256 of both downloads on a device). No
+  `.routing.tar`. `UnpackTest` compares the result with the input to the packer.
+  `PackedRoutingTest` compares streaming and local unpacking on a device. No
   second copy on the phone, and the room asked for is the tar's.
 - **Going on after a cut.** After each whole member the app notes how far it is in both files
   (`<part>.resume`: bytes of the tar, bytes of the packed file; written after the bytes,
@@ -2053,16 +2117,14 @@ downloads `<files>.routing.tar.gz` where the list names it, else the tar.
   whose part is gone.
 - **Sizes on the screen** stay what the region takes on the phone (the tar's); progress counts
   bytes of the tar, so it moves faster than the network while the routing tiles come.
-- **Older apps** (0.1 to 0.3) ignore `routingGzBytes` and download the tar. Both are recipes
-  of the same packed tiles (ADR 0018), so keeping the tar for them costs no disk: the places
-  service unpacks it while it sends it.
-- **Builds from before** have no packed file. `PACK_ONLY=1 scripts/data/build-offline.sh`
-  packs the tar of each listed build without one and adds it to the list (nothing else
-  changes; phones that have the region keep it, a begun download of its tar starts its
-  routing file over); a packed file once listed is never packed again under its name (one
-  that is gone: the list names the tar again, until a new build).
+- **New builds** publish only the packed download. The build record stores `routingBytes`
+  (the size after unpacking, including tar padding) so the region list can be rebuilt
+  without a plain tar. Keep existing tar recipes until their builds are replaced.
+- **Older servers** can still have static tars. `PACK_ONLY=1 scripts/data/build-offline.sh`
+  adds a packed download to a listed build without changing its other files. If a
+  previously listed packed file goes missing, rebuild the region.
 
-What it saves, measured on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
+Before the plain download was retired, we measured both downloads on a phone-sized emulator (Pixel 9, API 31, on a busy desktop;
 `PackedRoutingTest` with `-e owmPacked <server>`, Bayern: 1864 MB of tar, 787 MB packed):
 
 | | time |

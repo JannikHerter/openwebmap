@@ -44,6 +44,7 @@ import { useAppState, useDispatch } from "../state.tsx";
 import { eventTitle } from "../traffic/labels.ts";
 import { useRouteIncidents } from "../traffic/useRouteIncidents.ts";
 import { Icon } from "../ui/Icon.tsx";
+import { sideBySideNavigation } from "../ui/layout.ts";
 import { MapControls } from "../ui/MapControls.tsx";
 import { DriveSearch } from "./DriveSearch.tsx";
 import "./drive3d.css";
@@ -51,7 +52,7 @@ import "./notices.css";
 import "./steps.css";
 import "./tripBar.css";
 import { driveCamera, useTurnArrow } from "./drive3d.ts";
-import { type GpsProblem, gpsLost, usablePosition } from "./gps.ts";
+import { type GpsProblem, gpsLost, STANDING_MPS, usablePosition } from "./gps.ts";
 import {
   type Fix,
   type Guidance,
@@ -63,7 +64,13 @@ import {
 import { useOldGuide } from "./oldGuide.ts";
 import { wayBack } from "./oldRoute.ts";
 import { positionIcons } from "./positionIcons.ts";
-import { type TraveledLine, traveledLine } from "./progress.ts";
+import {
+  STOP_APPROACH_M,
+  STOP_NEAR_M,
+  STOP_REACHED_M,
+  type TraveledLine,
+  traveledLine,
+} from "./progress.ts";
 import { type RideFrame, ride, tunnelRide } from "./ride.ts";
 import { sharedRules } from "./rules.ts";
 import { useStreetScene } from "./streetScene.ts";
@@ -603,9 +610,7 @@ function overviewPadding() {
   const banner = document.querySelector(".nav-banner")?.getBoundingClientRect();
   const footer = document.querySelector(".nav-footer")?.getBoundingClientRect();
   const speed = document.querySelector(".nav-speed")?.getBoundingClientRect();
-  const side = matchMedia(
-    "(max-height: 480px) and (orientation: landscape) and (min-width: 541px)",
-  ).matches;
+  const side = sideBySideNavigation();
   const height = window.innerHeight;
   const start = side ? (banner?.width ?? 0) + 40 : 32;
   const end = (document.querySelector(".map-controls")?.getBoundingClientRect().width ?? 0) + 44;
@@ -639,6 +644,12 @@ function observeTripBar(nav: HTMLElement | null) {
   };
 }
 
+interface ChargeForecast {
+  shape: LngLat[] | undefined;
+  reached: number;
+  charge?: { at: LngLat; ms: number; until?: number };
+}
+
 interface NavigationProps {
   onDriving3d: (on: boolean) => void;
 }
@@ -648,11 +659,14 @@ export function Navigation(props: NavigationProps) {
   const [shared, setShared] = useState(() => sharedRules() && !!loadedNav());
   const [handover, setHandover] = useState<Handover>();
   const askedAbout = useRef<string>(undefined);
+  // The break can outlast a route change or a switch to the old rules.
+  const forecast = useRef<ChargeForecast>({ shape: undefined, reached: 0 });
   return (
     <Drive
       key={String(shared)}
       {...props}
       useRules={shared ? useGuide : useOldGuide}
+      forecast={forecast}
       handover={handover}
       askedAbout={askedAbout}
       onBroken={(at) => {
@@ -666,6 +680,7 @@ export function Navigation(props: NavigationProps) {
 function Drive({
   onDriving3d,
   useRules,
+  forecast,
   handover,
   askedAbout,
   onBroken,
@@ -674,6 +689,7 @@ function Drive({
     useRules: typeof useGuide;
     /** The stop asked about aloud, also by the rules before these. */
     askedAbout: RefObject<string | undefined>;
+    forecast: RefObject<ChargeForecast>;
   }) {
   const { formatDistance } = useDistances();
   const map = useMap();
@@ -685,6 +701,7 @@ function Drive({
   const gap = routeEnd && destination ? distanceM(routeEnd, destination.lngLat) : 0;
   const endsShort = gap >= MISSED_STOP_M;
   const route = useGuidance(selected, endsShort);
+  const isTrack = route?.id === "track";
   const warning = routeWarning(route);
   const simulateParam = useMemo(
     () => new URLSearchParams(window.location.search).get("simulate"),
@@ -1018,11 +1035,11 @@ function Drive({
   // Not only along the route: an off-route fix snaps to the end too (300 m past the
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.
   const fromEndM = fix && routeEnd ? distanceM(fix.lngLat, routeEnd) : Number.POSITIVE_INFINITY;
-  // arrived by car/motorbike: remember where it is parked (on this device only)
+  // Only a real drive can replace the parked car and its ticket.
+  const canPark = !simulate && motorised && route?.costing !== "truck";
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per arrival
   useEffect(() => {
-    if (!arrived || !fix || !route || !isMotorised(route.costing) || route.costing === "truck")
-      return;
+    if (!arrived || !fix || !canPark) return;
     writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
   }, [arrived]);
 
@@ -1037,29 +1054,70 @@ function Drive({
 
   const next = progress?.next;
   const zoneAt = useZoneAt();
-  // on the clock of the destination: a drive to Finland arrives on Finnish time
-  // with the stays at the stops ahead
-  const times = progress
+  // A charger can count as reached before the last turn. Keep the break in the
+  // forecast until the car leaves, without putting the stop back in a reroute.
+  const behind = guide.reached();
+  const previous = forecast.current;
+  let charge = previous.charge;
+  const update = fix && progress && routeStatus === "ready" && (fix.accuracyM ?? 0) < OFF_ROUTE_M;
+  if (update) {
+    if (behind > (previous.shape === shape ? previous.reached : 0)) {
+      const stop = waypoints[behind];
+      const minutes = stop && charging?.get(stop)?.stayMin;
+      charge = stop && minutes ? { at: stop.lngLat, ms: minutes * 60_000 } : undefined;
+    }
+    if (charge) {
+      const end = stops[behind - 1];
+      const toStop = end === undefined ? Infinity : end - progress.snap.alongM;
+      const approaching =
+        progress.snap.distanceM <= OFF_ROUTE_M &&
+        toStop >= -STOP_REACHED_M &&
+        toStop <= STOP_APPROACH_M;
+      if (!approaching && distanceM(fix.lngLat, charge.at) > STOP_NEAR_M) charge = undefined;
+      else if (charge.until === undefined && (fix.speedMps ?? 0) < STANDING_MPS)
+        charge = { ...charge, until: fix.takenMs + charge.ms };
+    }
+  }
+
+  useEffect(() => {
+    if (update) forecast.current = { shape, reached: behind, charge };
+  }, [forecast, update, shape, behind, charge]);
+
+  // Some browsers send no fixes while parked.
+  const [, refreshClock] = useState(0);
+  const now = Date.now();
+  const active = arrived ? undefined : charge;
+  const hereMs = active?.until === undefined ? (active?.ms ?? 0) : Math.max(0, active.until - now);
+  const counting = active?.until !== undefined && hereMs > 0;
+  useEffect(() => {
+    if (!counting) return;
+    const timer = setInterval(() => refreshClock(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [counting]);
+  // The trip continues after this charge. A later stop may have a fixed departure.
+  const estimating = !arrived && progress !== undefined;
+  const times = estimating
     ? timesAhead(
         progress.remainingS,
         route?.legTimesS ?? [],
         visits,
-        guide.reached() + guide.held,
-        Date.now(),
+        behind + guide.held,
+        now + hereMs,
       )
     : [];
   const etaMs = times.at(-1)?.arrive ?? 0;
   // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
   // While rerouting the waypoints may already be shorter than the route we still show.
-  const chargingMin = charging
-    ? waypoints
-        .slice(1 - times.length, -1)
-        .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
-    : 0;
-  const etaZone = destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
-  const etaTime = progress ? formatTime(etaMs, etaZone) : "";
+  const chargingMin =
+    estimating && charging
+      ? waypoints
+          .slice(1 - times.length, -1)
+          .reduce((sum, w) => sum + ((w && charging.get(w)?.stayMin) ?? 0), 0)
+      : 0;
+  const etaZone = estimating && destination?.lngLat ? zoneAt(destination.lngLat) : undefined;
+  const etaTime = estimating ? formatTime(etaMs, etaZone) : "";
   const eta =
-    progress && etaZone && isElsewhere(etaMs, etaZone) ? (
+    etaZone && isElsewhere(etaMs, etaZone) ? (
       <>
         {etaTime} <small>{t("localTimeLabel")}</small>
       </>
@@ -1093,7 +1151,7 @@ function Drive({
       map.off("resize", resize);
     };
   }, [map, shape, cameraMode, destination, arrived]);
-  const limit =
+  const sign =
     details && progress && !gps.problem && progress.snap.distanceM <= OFF_ROUTE_M
       ? speedLimitAt(details.speedLimits, progress.snap.alongM)
       : undefined;
@@ -1106,11 +1164,12 @@ function Drive({
   // (While a new route is on its way the old one's turn stays, unlike in the Android app:
   // back on the route it is the one to follow, and nothing here calls the reroute off.)
   const live = !gps.problem;
+  const offTrack = isTrack && progress && progress.snap.distanceM > OFF_ROUTE_M;
+  const showTurn = live && !arrived && !offTrack;
   const scene =
     immersive &&
-    live &&
     following &&
-    !arrived &&
+    showTurn &&
     routeStatus === "ready" &&
     progress &&
     progress.snap.distanceM < OFF_ROUTE_M;
@@ -1230,7 +1289,11 @@ function Drive({
               </bdi>
             </div>
           </div>
-        ) : !live ? null : next ? (
+        ) : !live ? null : offTrack ? (
+          (fix?.accuracyM ?? 0) < OFF_ROUTE_M ? (
+            <div className="nav-instruction">{t("rejoinTrack")}</div>
+          ) : null
+        ) : next ? (
           <div className="nav-instruction">
             <Icon name={maneuverIcon(next)} size={40} />
             <div>
@@ -1260,7 +1323,7 @@ function Drive({
           // (without a position there's nothing being worked out: the notice above says why)
           <div className="nav-instruction">{t("routing")}</div>
         )}
-        {lanes && !arrived && live ? (
+        {lanes && showTurn ? (
           // lanes in their order on the road, left to right, in every language
           <Lanes lanes={lanes} />
         ) : null}
@@ -1304,7 +1367,7 @@ function Drive({
             ) : null}
           </div>
         ) : null}
-        {ahead && !arrived ? (
+        {ahead && !arrived && !offTrack ? (
           <div className="nav-traffic" role="status">
             <Icon name="traffic" size={18} />
             {/* the title in its own direction: a German title in Arabic is cut at its end */}
@@ -1320,8 +1383,7 @@ function Drive({
           </div>
         ) : null}
         {progress?.after &&
-        !arrived &&
-        live &&
+        showTurn &&
         !isArrival(next?.type ?? 0) &&
         progress.distanceToNext < 600 ? (
           <div className="nav-then">
@@ -1335,18 +1397,18 @@ function Drive({
 
       {!arrived && live ? (
         <SpeedDisplay
-          limit={limit}
+          limit={sign?.limit}
           speedMps={fix?.speedMps}
-          mph={!!progress && mphAt(route?.mph, progress.snap.index)}
+          mph={sign?.mph ?? (!!progress && mphAt(route?.mph, progress.snap.index))}
         />
       ) : null}
 
       <div className="nav-footer">
-        {arrived && endsShort ? null : progress ? (
+        {arrived ? null : progress ? (
           <div className="nav-eta">
             <strong>{eta}</strong>
             <span>
-              {formatDuration(progress.remainingS + chargingMin * 60)} ·{" "}
+              {formatDuration(progress.remainingS + chargingMin * 60 + hereMs / 1000)} ·{" "}
               {formatDistance(progress.remainingM)}
             </span>
           </div>
@@ -1420,13 +1482,11 @@ function Drive({
           onClick={() => {
             // ended near the destination by car: that's where it's parked
             if (
+              canPark &&
               fix &&
-              route &&
               progress &&
               progress.remainingM < PARK_ON_END_M &&
-              fromEndM < PARK_ON_END_M &&
-              isMotorised(route.costing) &&
-              route.costing !== "truck"
+              fromEndM < PARK_ON_END_M
             )
               writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
             dispatch({ type: "stopNavigation" });

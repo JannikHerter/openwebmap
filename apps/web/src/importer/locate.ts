@@ -83,6 +83,18 @@ export function placeNamed(
   const places = sights.length ? sights : near;
   const [best] = places;
   if (!best) return undefined;
+  // A short title may mean a higher-ranked landmark with a longer name. Don't silently
+  // substitute a namesake (e.g. the taxi stand outside a museum).
+  const wanted = words(name);
+  for (const p of found) {
+    if (p === best) break;
+    if (!p.tags?.wikidata || !isSight(p) || awayFrom(hint, p) > errorM) continue;
+    const longer = [p.name, p.localName, p.tags.name].some((n) => {
+      const own = words(n);
+      return own.length > wanted.length && wanted.every((w) => own.includes(w));
+    });
+    if (wanted.length && longer) return undefined;
+  }
   const elsewhere = (a: Place, b: Place) =>
     distanceM(a.lngLat, b.lngLat) > (a.category === b.category ? ONE_PLACE_M : ONE_SPOT_M);
   // the hint can be so far off that any branch in reach may be meant; a famous one stands out

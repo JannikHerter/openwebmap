@@ -310,6 +310,8 @@ it). The legal notices link to the page too.
   a minute. A regional train's number needs three digits: shorter ones are often a line's. It keeps the
   listing with a delay or cancellation, else the one that goes further, else the one of the file with most of
   the board's trains. That one gets the others' further origin and destination, alerts, and platform if it has none.
+  When it has only a line number, it also gets the train's name if the other listings agree. At Salzburg, DELFI's line 62 goes
+  further than ÖBB's EC 114. Both boards then show EC 114, with the number separate so both apps list it under EC.
   Both files may end a train at the border where people stay seated: at Wien, ÖBB's RJ 250 "to Praha" and DELFI's "to Berlin" both end at Břeclav, and no row says which is
   further. Then the other country's file names the destination, not the one of the country where the train starts (the IFOPT id of its first station says which, in the listing that starts furthest away): it has the train there only because it goes on into its country. If two other files disagree ("Frankfurt (Main)" and "Frankfurt (Oder)" do), nothing changes, nor if no id says the country and both name a place beyond the border.
   Checked on 8,962 whole-day boards (three days, about 1,500 stations): 678 rows get another destination, nearly all of them the train's real end instead of the border. NJ 468's becomes Aachen, though ÖBB says Bruxelles: no row tells
@@ -2253,7 +2255,14 @@ parameters and answer format, so the app didn't change.
   `edge.use`): one with `steps` or `escalator` is routed again around them
   (`exclude_locations`, up to three rounds) and the trip starts earlier or arrives later by
   the difference; with no way round, the walk stays and is marked `steps: true`, which the
-  app shows as "This walk has steps or an escalator". A longer step-free walk is only used when the
+  app shows as "This walk has steps or an escalator".
+  If the pin itself snapped to the excluded steps and Valhalla finds no route, we try once
+  more with a 5 m search at that pin and no lift penalty. We never widen the search at a
+  platform. The path must be within 5 m of both the pin and its old position on the steps,
+  and both directions and matched edges must be free of steps and escalators. Even then the
+  short link to the pin could cross floors. The walk gets the `stepsUnchecked` warning and
+  cannot rule out a public transport connection.
+  A longer step-free walk is only used when the
   trip still starts at or after the time asked for (arrives by it, with "arrive by"; earlier
   and later pages are not held to it). The walk the whole way is checked before it decides
   whether public transport is looked for at all: one with steps doesn't count. Kölner Dom → Köln Hbf: 969 m / 14 min instead of 451 m / 7 min round the
@@ -2315,28 +2324,32 @@ parameters and answer format, so the app didn't change.
 
 ### Trips in two steps
 
-Looking for shared vehicles takes the service about three times as long as the trips alone. The web app
-therefore sends two requests when shared vehicles are on (`planInSteps` in `apps/web/src/transit/motis.ts`): the same
-question without them first, then the whole one. The service knows nothing of it.
+Looking for shared vehicles takes the service about three times as long as the trips alone. The web and
+Android apps therefore send two requests when shared vehicles are on (`planInSteps` in the web app's
+`transit/motis.ts` and Android's `core/api/TransitSharing.kt`). They ask without shared vehicles first,
+then with them. The service knows nothing of it.
 
-- **The first list** has the trips of the first answer, and is what a trip is preselected from. A line above it
-  says that shared vehicles are still being looked for. If the first answer is empty, fails or comes last,
-  there is one list from the whole answer and no line.
-- **The second list** has the trips of the whole answer with a rental leg, below the first one. The line becomes a
-  button that leads there. Nothing in the first list moves, and a selected trip stays selected; its details are
-  between the lists, below the one it is in, and so are the buttons under them (pin, live location): the later
-  one pushes away only the credits. If the second request fails or finds no such trip, the line says so and the
-  first list stays.
+- **The first list** shows the first usable answer straight away and supplies the preselected trip. Usually
+  these are the trips without rentals. If that request fails or comes back empty before the whole answer,
+  the whole answer makes a single list.
+- **The second list** usually adds the trips with a rental leg. If the whole answer arrives first and includes
+  rentals, it stays intact and the second list adds the ordinary trips missing from it. Trips common to both
+  answers stay where they first appeared, including on later pages. When the whole answer comes first with
+  no rentals, the apps keep just that list.
+- **The line above the connections** says which trips are still being looked for and becomes a button that
+  leads to the second list. If the other request fails or finds no further trips, the line says so. The first
+  list and its buttons stay in place and the selected trip stays selected.
 - **Why not one merged list:** MOTIS doesn't add trips with shared vehicles, it replaces others with them. It leaves out
   a trip when another leaves no earlier, arrives no later and has no more changes, so a trip on foot goes once
   a bike reaches the same line. In 25 questions in as many cities and regions (2026-12-26, for a Monday at 10:00) 310 trips
   came without sharing and 330 with it, only 112 of them in both: 198 on foot were gone, and of the 218 new ones
   217 had a shared vehicle. (The other one came where the first list was empty.) In Oslo, Berlin, Köln, Wien and
   Milano no trip was in both. A list replaced by the second answer would change under the finger.
-- **Earlier and later trips** have the cursors of their own list: the first list pages without shared vehicles. While
-  the second one is empty it has no buttons: it follows the first, page by page (`useSharedPages`, one more request each).
-- **How sure an arrival is** ([Chances](#chances), off by default) each list asks for with its own answer's id: the first at once, without
-  waiting for shared vehicles, the second only if it has trips. Those cost MOTIS a second search, over the whole answer. The second list's chances never move the first one's suggestion.
+- **Earlier and later trips** use the cursors and search options of their own list, in either order. While
+  the second one is empty it has no buttons and follows the first, page by page (`useSharedPages`, one more request each).
+- With [arrival estimates](#chances) on, the apps ask how sure the first list's arrivals are as soon as it
+  appears. They use the other answer's id only if it adds trips, since MOTIS has to search the whole answer
+  again. Its estimates leave the first list's suggestion alone.
 - **History:** the second list is a page of its own (`SHARING_PAGE`), so Back returns to the first one. When the list goes,
   with another question or a refresh, that page becomes the trip's: there is no new one.
 - **A new question** cancels both requests. With shared vehicles off, in a wheelchair or with an own bike there is one request
@@ -2359,7 +2372,8 @@ used up long before that of all plans (30, then one per 2 s), also at two plans 
 
 ### How many searches at once
 
-MOTIS runs one search per core at once. Without a limit a few long trips take all cores, and trips in a
+MOTIS runs one search per core at once, and [spare threads help](../../scripts/data/transit-motis/README.md#several-threads-for-one-search)
+with the large steps of each. Without a limit a few long trips take all cores, and trips in a
 city, departure boards and live delays wait behind them. So the transit service asks for at most
 6 searches at once (`TRANSIT_MOTIS_SEARCHES`), at most 4 of them for far trips
 (`TRANSIT_MOTIS_FAR_SEARCHES`), and the others wait in line (`line.ts`). On the server's 8 cores
@@ -2782,9 +2796,13 @@ happens when a change fails. The connection list of both apps therefore asks wit
   arriving by a time) + a quarter of the travel time + the changes + what missed changes cost on
   average. A change is worth 8 % of the quickest trip, 5 to 25 minutes. The apps open that one
   and label it, unless "Fewer transfers" or a preferred mode says otherwise. None is suggested where
-  [walking](#much-slower-than-walking) is quicker than all of them.
+  [walking](#much-slower-than-walking) is quicker than all of them. In a step-free search, a walk
+  with steps, an escalator or an incomplete check rules out a recommendation for that trip.
+  Such a walk also can't suppress a recommendation for another trip, even if it goes the whole way.
 - **leaves out trips** with more changes that save next to nothing: another trip with fewer
   changes and no more risk leaves and arrives within half of what the changes are worth.
+  In a step-free search the simpler trip can't have a worse walk warning. Known steps or
+  an escalator count as worse than an unchecked walk.
 
 **How often a change fails** (`lateChance`) depends on the classes of the two vehicles, the minutes
 left after the walk to the platform, and the country in which the arriving vehicle was an hour before (as far
@@ -2926,13 +2944,65 @@ timetables. MOTIS' ordinary searches are a weaker way: made of 60 of them, the c
 real days in Germany. There are no chances when MOTIS gives up (a trip across half of Europe is too much to look at), doesn't
 answer within 10 s, or is a build without this. One plan's chances are worked out at a time, beside the plans, so that nobody's plan waits for them.
 
-The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 99). The opened trip says it in
+Delays and cancellations come together. Where another train hadn't run in the hour before, 18 to 24 % of the regional and suburban ones didn't either (2 to 4 % otherwise), and where the last
+four or more to the same next stop hadn't, 80 to 84 % (Germany, October 2026). So the curves also have what vehicles do after trouble, and MOTIS uses that for whoever has been let down on the way. Before
+the first trouble two vehicles still count as independent, which makes MOTIS' chances too hopeful: what it called 80, 95 and 99 % was 76, 90 and 95 % on real days in Germany. `real()` in `chances.ts` corrects that, so no chance
+is ever above 97 %. With that, "95 % sure by" was true for 95.1 % of the recommended trips in Germany and 94.6 % in Switzerland (there with a range of 91.4 to 97.1 %, so not proven to be above 93 %), on days kept aside for this check (trips planned before they start, without live delays), and as often for somebody who has only the app to go by. How that was measured, and how well it holds: [Does the finished service keep its word?](../../apps/transit/replay/README.md#does-the-finished-service-keep-its-word-rules-of-25-december-2026-before-the-first-run).
+
+The apps show the plan first and put one line under each connection when the answer is there: "95 % sure by 16:39", or with "arrive by" "97 % sure to be in time" (never more than 97). The opened trip says it in
 a sentence. With "arrive by", "Recommended" goes to the last connection to leave with 95 %, over all pages, and when none has that, a hint says to look at earlier ones. Without an answer the line goes
 away and the connections stay.
 
-What it can't say: two vehicles count as independent, so a storm or a closed line makes it too hopeful; tickets for one train only
+What it can't say: tickets for one train only
 aren't known; a change that the timetable allows in less time to some trips only (`short-transfers.ts`) counts as possible for
 all when it is part of the way on after a missed one; and nothing is measured outside Switzerland and Germany.
+
+### Following a trip
+
+"Follow this trip" (web, part of the same trial) shows somebody on their way the next step: where to get off or what to take, when, from which platform, and when they are there. Another way appears only
+when a train is cancelled or will be missed, or when another way has become clearly better.
+
+`POST /api/transit/v6/follow` (ours, `apps/transit/src/strategy/follow.ts`) answers it. The server doesn't know who follows what: the app sends the trip each time, in a body, so that it is in no log. As for any plan
+with chances, what those are worked out from (trip ids, times, the stops near both ends) stays in the server's memory for five minutes, under a random id.
+
+```json
+{ "query": "fromPlace=…&toPlace=…&chances=true", "rides": [{ "tripId": "…", "fromStopId": "…", "departure": "2026-12-28T08:00:00Z", "toStopId": "…", "arrival": "2026-12-28T09:00:00Z", "walk": 240 }], "start": "2026-12-28T07:50:00Z", "said": { "ride": 0, "aboard": false }, "told": { "missed": 1, "better": false } }
+```
+
+`query` is the plan's. `rides` are by the timetable, `walk` the seconds on foot after each; `fromParentId` and `toParentId`, the stations, help to find a stop that is at another platform now. `start`: when they were to leave. Before that no
+way starts, else any earlier train would look better. `told`: what the app shows already, a ride that they will miss or a better way. That holds until it is wrong by two minutes, so that it doesn't come and go with each minute of a
+delay. The answer:
+
+- `rides`: the same rides with the times of now. None: the timetable has been replaced since.
+- `known`: what is known of each ride's delay, and when that was live. The app keeps it with the trip and sends it with the next question. Live data can be gone for a while (a publisher is down, and MOTIS answers with the timetable's times), but
+  a train that was 20 minutes late isn't in time because of that. So where nothing is live the service goes on with the last known delay, also for the ways from the train's next stops. `since`: how old that is. The apps say so, and
+  there are no [chances](#chances) then: MOTIS would work them out for a train in time. A train that was cancelled stays cancelled until something live is said about it, and
+  is none of the other ways either. When only its arrival is known to be late, it still leaves by the timetable.
+- `at`: the ride they are in or wait for, **by the clock**. Nobody has to say where they are. The clock can't know who missed a train that was on time, or caught one that they should have missed: they say so themselves (`said`).
+- `broken`: the first ride that doesn't work any more: `cancelled`, `missed`, or `skipped`, when it runs but leaves out the stop where they get off. Who sits in such a train goes on from its next stops,
+  and from its last one once it has ended there.
+  Whoever is stranded a walk away from their destination also sees the walk (`plan.direct`, up to 30 minutes), below the vehicle to take,
+  or above it when that leaves more than an hour from now.
+  Who says that they sit in a train that is reported as cancelled is believed: it runs.
+- In a wheelchair, `plan` has no way with a walk that has steps. One that couldn't be checked is marked, and the apps say so.
+- `plan`: the ways from here, with a `chancesId` as any plan. In a vehicle they start at the stations it still gets to, with two minutes to change to any platform, or it is best to stay in it. (Where the
+  timetable asks for more time between two vehicles, `short-transfers.ts` checks that change too: MOTIS doesn't know that there is one.) At a stop they start there. `own`: the first
+  one is what is left of their trip. The [chances](#chances) suggest another way only when it saves five minutes or, with "arrive by", makes being in time five percentage points more likely.
+  When a ride is `broken`, they always suggest another way, if there is one: to go for the lost train all the same (it may be late as well) can be as good, but it is no advice.
+
+A train that goes on under another number is one ride: the app sends its parts (`stay`: one stays in the vehicle of the ride before), and `at` and `broken` name the first of them. Its live times come for each part, and the
+way is planned with the whole of it, so nobody is told to change where only the number does. (That is common: 257 of 2,486 vehicles sampled at 28 stations in seven countries on 28 December 2026.)
+
+The chances take MOTIS 0.2 to 2.4 s a trip, and it works out one at a time, so 25 to 300 people a minute can have new ones. The app asks for them again only when a time, the trip's state or a way has changed, else after five minutes.
+Without them (too many people, or MOTIS doesn't know the trip) nothing is suggested in place of a trip that works, also not the way out from when it didn't. New times and what is wrong are shown at once, a new way out only when its chances are there: the best one
+must not change under somebody's eyes a second later.
+
+How sure an arrival is belongs to its times: the app drops that when they change, until the new chances are there. A way that it suggests stays, unless it now loses against their trip.
+
+The web app asks once a minute while somebody looks, but only every half hour until 90 minutes before they leave and from 30 minutes after they should be there. It goes on by the clock with the last times when there is no connection, as in a tunnel.
+The trip and those times are kept in `localStorage`, because phones forget pages that aren't looked at. They are deleted when the trip is ended, or three hours after it should have been over.
+
+Not known yet: how often its suggestions are right on real days. The [check](../../apps/transit/replay/README.md) is about plans made before the trip.
 
 ## Bikes
 
@@ -3076,12 +3146,13 @@ up to 45 min, is the honest answer.
   the way back priced for it leaves, else estimated with that way back's ride after the hike.
   By car it drives to each hikers' car park and comes back to it (the same way: different
   paths up and down, which #178 asked for where they add little time, are left for later).
-- The best get the hike's DIN 33466 time with heights (one route start → goal → end each);
-  one that then misses its way back, or was estimated, asks for the next one. A Tour home
-  only the next day is dropped (the Outing plans the Return up to midnight), and the next
-  best pair takes its place, up to five pairs checked. A design takes up to 13 plans (4
+- For the best pairs, the app routes each hike from start to goal to end. As in the Outing,
+  it uses DIN 33466 with heights, or the route time at a personal walking speed if longer.
+  If the hike misses the connection or the return was estimated, the app asks for the next
+  one. If the next departure is tomorrow, the next best pair takes its place. The app
+  checks up to five pairs. A design takes up to 13 plans (4
   there, 4 back, 5 checked) and a tour-starts request of the rate limit's 30. By car every
-  car park (four at most) gets its DIN time before they are ranked.
+  car park (four at most) gets its hike time before they are ranked.
 - When the requests that decide fail (every way there, or every way back), the card says it
   failed; with starts but no connection there and back that day it says that, not "no stop".
 - A chosen Tour's hike, its wheelchair setting off and its departure are for its trip only:

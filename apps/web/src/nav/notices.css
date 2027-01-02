@@ -122,3 +122,24 @@
     margin-top: 2px;
   }
 }
+
+/* Mark the road when a report has to open beside the turn. Keep the
+   tip's height so MapLibre can still choose the anchor. */
+[data-mark-road] .maplibregl-popup-tip {
+  width: 10px;
+  height: 10px;
+  border: none;
+  border-radius: 50%;
+  background: var(--fg);
+  box-shadow: 0 0 0 3px var(--bg-elevated);
+  translate: 0 50%;
+}
+
+[data-mark-road].maplibregl-popup-anchor-top .maplibregl-popup-tip {
+  translate: 0 -50%;
+}
+
+/* A report between the turn and trip bar can overlap its own tip. */
+[data-mark-road] .maplibregl-popup-content {
+  z-index: 1;
+}

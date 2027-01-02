@@ -2,6 +2,7 @@ package org.openwebmap.app.core.model
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import org.openwebmap.app.core.api.PhoneTrace
 import org.openwebmap.app.core.api.TransitFilters
 import org.openwebmap.app.core.geo.BBox
 import org.openwebmap.app.core.geo.LngLat
@@ -51,6 +52,8 @@ data class Place(
     @Transient val facility: org.openwebmap.app.core.api.Facility? = null,
     /** Only for a stop of a trip, never part of a saved place (core/api/Visits.kt). */
     @Transient val visit: Visit? = null,
+    /** The coordinates are only a rough hint, even if the file also supplied an address. */
+    val approximate: Boolean = false,
 ) {
     val bounds: BBox?
         get() = bbox?.takeIf { it.size == 4 }?.let { BBox(it[0], it[1], it[2], it[3]) }
@@ -252,6 +255,9 @@ data class Maneuver(
     val isArrival: Boolean get() = type == 4 || type == 5 || type == 6
 }
 
+/** A recorded line, or the numbered junctions to route through in order (web: FollowedTrack). */
+data class FollowedTrack(val points: List<LngLat>, val junctions: Boolean = false)
+
 data class Route(
     val id: String,
     val mode: TravelMode,
@@ -305,6 +311,8 @@ data class Route(
      * without live traffic, and closures are not known to it.
      */
     val onPhone: Boolean = false,
+    /** A ride found on the phone checks its hiking grades against the same downloaded graph. */
+    internal val bikeTrace: PhoneTrace? = null,
     /** The heights along the route (bike and walking previews), where the router has them. */
     val elevation: ElevationProfile? = null,
     /** Departure (epoch ms) of a car trip planned ahead; null = leaving now. */
@@ -416,7 +424,7 @@ enum class CongestionLevel { MODERATE, SLOW, JAM }
 data class CongestionSpan(val level: CongestionLevel, val coordinates: List<LngLat>)
 
 /** Speed limit on a stretch of the route, in metres along it; `kph` null = no limit. */
-data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?)
+data class SpeedLimitSpan(val fromM: Double, val toM: Double, val kph: Int?, val mph: Boolean? = null)
 
 /** One tunnel edge on the matched route. A tunnel can cross several edges or chunks. */
 data class TunnelEdge(val fromM: Double, val toM: Double, val kph: Int?)

@@ -542,6 +542,51 @@ Tests: `routing.lower_bounds_not_too_far` has both rules. `routing.quick_search_
 small, so 60 minutes rarely matter there. Before a change here, run it with `kFurther = 0` and other seeds, too. (Half the limit
 for the search back, a mistake on purpose, was found with 2 of 16 seeds. Without the second rule, only the first test fails.)
 
+### Several threads for one search
+
+`nigiri-threads.patch` and `motis.days.patch`, for the server only. A long search looks at tens of thousands of lines, mostly
+on one processor while the others had nothing to do. Now other threads help with its large steps:
+
+- **The lines of a round** (and the marks, changes and walks before and after it) are split into parts of 64 lines or about 125 stops.
+  Each thread takes the next part until none is left. The answer doesn't depend on who takes which: at each stop the earliest arrival stays.
+- **Helper threads** (`helper_threads.h`) are there once for the whole process, half as many as processors, at most 5 for one step.
+  A step never waits for one, so on a busy server each search does most of its work itself. Steps under 256 lines or 1,000 stops aren't split.
+  `NIGIRI_HELPERS` in MOTIS' environment sets another number, 0 turns them off.
+- **What runs on a day** (`active_days.h`): a bit per line and per trip, made when a day is asked for first (1 MB each, the last 16 days stay).
+  Two of five lines that a search came by don't run on its days. It took two accesses somewhere in the timetable to find out, now it drops 64 lines at once.
+- **Loading ahead:** the search tells the processor which lines and stops come next. Most of its time it waited for memory.
+- **Only what a step touches:** each round and start time began with going through all stops reached so far. Now a block of
+  64 stops catches up when one of them is needed (`prepare()`).
+
+Measured on a 12-thread PC (i5-12400F) with the timetable of 2026-12-28 (1.8 M stops, 650,000 lines), 5 helpers, old and new build in
+turns, best of two (2027-01-01):
+
+| | before | now |
+|---|---|---|
+| first search of 58 trips: sum / p50 / highest | 18.4 s / 172 / 1,788 ms | **8.9 s / 111 / 618 ms** |
+| 85 follow-up searches of their plans | 24.8 s / 208 / 1,300 ms | **12.7 s / 127 / 450 ms** |
+| [chances](#the-chances-of-a-trip) of 28 of these plans | 22.4 s / 818 / 1,596 ms | **17.2 s / 637 / 1,211 ms** |
+| 16 whole plans through the transit service, 70 to 1,500 km | 8.4 s / 300 / 2,705 ms | **5.4 s / 239 / 1,551 ms** |
+| 238 searches from six clients, two runs each | 19.7, 19.5 s | 16.6, 16.2 s |
+| heap after that | 571 MiB | 592 MiB |
+
+Without helpers a search alone takes 10 to 15 % less than before. The time of a server with slower memory isn't measured yet.
+
+- **Same answers:** 293 recorded searches, 55 of them for chances, and 40 one-to-all searches, with 0 and 5 helpers. An earlier build also
+  gave the same for 289 with the saved live data of 288 feeds (few rides had any, on New Year's Day).
+- **A lost mark** was the mistake of a first version: two threads changed the same word, and now and then a plan had two trips less. It
+  showed in one of 15 searches, and only with small parts. So `routing.quick_search_with_helpers` splits even the smallest steps
+  (`split_small_steps`) and compares each way with one thread. **Run it with ThreadSanitizer after a change here.** It names the place at once. Put the
+  mistake back (`station_mark_.set()` in `update_transfers()`), and it reports it. It also finds
+  an arrival at a station that one thread writes while others read it. The release compiler in the build image has no ThreadSanitizer, clang-21 there has.
+  Build `nigiri-test` with the preset `linux-sanitizer`, `-fsanitize=thread` instead of its own sanitizers, and run it with `setarch -R`.
+
+Tried and left out:
+
+- **Remembering which vehicle of a line a search was in**, for the next rounds: 11 % fewer look-ups, no time gained.
+- **Better lower bounds**, from the lines that run on the days asked for: on six long trips they were 0 to 27 % higher. Most of what
+  they miss is waiting, which they can't know.
+
 ## Equal arrival and departure times once
 
 `nigiri-times.patch` (import and server) stores less of each line's stop times. nigiri keeps them in columns: for each stop
@@ -694,6 +739,7 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   A trip names its rides by trip id, stops and planned times. `delays` are the measured delays by place, kind of vehicle, how late it is and how far ahead
   (`Delays` in `openapi.yaml`), so MOTIS has no file of its own for them; elsewhere it uses the service's guess. Coaches, planes and ride sharing, and ships, cable cars and the rest, are two kinds
   that are measured nowhere: they don't borrow the curves of trains or buses.
+  With `trouble` and `again` they also say how that changes for somebody who has already been let down (step 4).
   A vehicle has the delays of the place where it was an hour before, if they were measured there. In November 2026 32 % of the ICEs from Germany came to Basel 15 minutes late or
   more, and 1 % of the Swiss trains; one to two hours further it was 10 %, and after that they ran like Swiss trains.
 - **Answer:** `strategy: {trips}`, and no itineraries. For each trip, in the same order: `arrivals` (minute and chance), `never` (not there by `until`)
@@ -704,6 +750,8 @@ what is best from there when a vehicle is too late, was missed or doesn't run. T
   neighbour): 0.9 s in the middle, one in ten 1.7 s, 2.3 s at most; the same connections' plans took 0.3, 1.0 and 3.3 s. With a plan at the same time, 40 trips: 0.8, 2.7 and 3.3 s. Anonymous memory
   went from 0.40 GB to 0.71 GB at the peak, with a plan beside it to 0.96 GB (plans alone: 0.46 GB). It gave up on 15 of the 60, all of them where it had to look 18 hours ahead or more. These servers had no memory
   limit; on the server look at it as [hosting.md](../../../docs/hosting.md#a-new-motis) says.
+- **On the way:** `aboard` with a trip says that one already sits in the vehicle of its first ride. Its chances then start in that vehicle, and `fromOffsets` are the stops it still gets to, for what
+  else one can do ([following a trip](../../../docs/data-sources/transit.md#following-a-trip)).
 - **An older MOTIS** ignores the field and leaves `strategy` out. The service then gives no chances.
 - With a bike: yes. Vias, cars on board, "no reservation" and transfer time settings: refused, instead of a wrong answer.
 
@@ -718,7 +766,10 @@ How it works (`src/routing/strategy.cc`):
    counts once: who has missed it has no second chance with its copy. That holds while both have the same times: when only one country's file gets live delays, a late train
    counts as two.
 4. Forward again with each trip: who catches the next vehicle stays with the trip, who misses it does what is best at that stop. What is
-   less likely than one in a thousand isn't followed any further but arrives when it can be expected to.
+   less likely than one in ten thousand isn't followed any further but arrives when it can be expected to.
+   Trouble comes together, so from somebody's first ride on, the next vehicles have the delays that vehicles had on past days after such a one at the same stop: one that came in time, 10 minutes late or more
+   (by the timetable), or didn't run, and whether there had been trouble before that. Each one in a row to the same next stop that didn't run makes it less likely that the next one there does (for two hours). Nobody is let down by a vehicle
+   that left before they got there. The search back from the destination (step 3) doesn't know what happened before, so what is best there is still chosen as if nothing had.
 
 The first version answered with the vehicles worth to take, as itineraries, and the service worked out the chances. For that they had to be limited to 120, and that was too few: in 55 of 81
 questions more than 120 were worth to take, and the "95 %" of 46 of 365 connections was off by more than 5 minutes, one by two hours.
@@ -734,7 +785,7 @@ big stops, without live delays, one core of a busy laptop, so read it as a compa
 
 So the chances cost about twice a plan. Not measured: the timetables of all our countries, which have more walks between stops.
 nigiri's tests (`strategy.*`) compare it with the search in `apps/transit/replay`, which was itself compared with trying out everything, and cover late and cancelled trains, bikes and borders. MOTIS'
-test (`motis.strategy`) covers the request: trains that go on under another number, or are split.
+test (`motis.strategy`) covers the request: trains that go on under another number, or are split, and somebody who is in the train already.
 
 ## Optional build: compact import
 

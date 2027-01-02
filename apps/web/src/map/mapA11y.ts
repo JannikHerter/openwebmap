@@ -136,4 +136,8 @@ export function describeView(view: {
  * Set when a card or popup was opened from the map by keyboard: when it closes, focus goes back
  * to the map (not to the search box), so the user continues where they were.
  */
-export const focusReturn = { toMap: false };
+export const focusReturn = {
+  toMap: false,
+  /** Only Escape in the search field reached with / returns to this canvas. */
+  search: null as { field: HTMLInputElement; canvas: HTMLCanvasElement } | null,
+};

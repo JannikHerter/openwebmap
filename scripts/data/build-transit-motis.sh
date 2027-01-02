@@ -42,9 +42,11 @@ disabled=()
 suffix=""
 # from nigiri's master, not needed once MOTIS pins a nigiri from 2026-12-11 or later
 patches+=(nigiri-starts)
-# (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near)
+# (each changes lines of the one before: nigiri-search, nigiri-bounds, nigiri-near, nigiri-threads)
 patches+=(nigiri-bounds nigiri-near)
 patches+=(nigiri.strategy motis.strategy)
+# (its test uses nigiri.strategy's one_to_all(), motis.days changes lines of motis.bounds)
+patches+=(nigiri-threads motis.days)
 case ${MOTIS_COMPACT_IMPORT:-0} in
   0) disabled+=(nigiri-compact) ;;
   1) patches+=(nigiri-compact); suffix+="-compact" ;;

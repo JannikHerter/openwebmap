@@ -2916,6 +2916,25 @@ details[open] > summary::after {
   display: flex;
 }
 
+@media (width >= 768px) {
+  /* Count the tip when MapLibre first measures the menu, before its anchor
+     class sets the flex direction. */
+  :where(.context-menu) {
+    flex-direction: column;
+  }
+
+  .context-menu {
+    /* Above the search chips when opening upwards. */
+    z-index: 3;
+    /* Half the map is always free on one side. Allow for the 4px gap and rounding. */
+    max-block-size: calc(50dvh - 6px);
+  }
+
+  .context-menu .maplibregl-popup-content {
+    overflow-y: auto;
+  }
+}
+
 .context-menu .maplibregl-popup-content > div {
   display: flex;
   flex-direction: column;
@@ -2928,7 +2947,9 @@ details[open] > summary::after {
   padding: 8px 12px;
   border-radius: 8px;
   cursor: pointer;
-  white-space: nowrap;
+  @media (width < 768px) {
+    white-space: nowrap;
+  }
 }
 
 .context-menu button:hover {
@@ -3447,13 +3468,7 @@ details[open] > summary::after {
   }
 
   .directions-panel {
-    max-height: 55%;
-  }
-
-  /* an opened Options or Trip tools card is what the user is working on: the sheet grows so
-     the card fits above the route's Start bar */
-  .directions-panel:has(.route-extras > .route-extra:not([hidden])) {
-    max-height: 85%;
+    max-height: min(55%, var(--sheet-limit, 100%));
   }
 
   /* --sheet-h = current height of the bottom sheet, --attrib-h that of the map attribution
@@ -3841,8 +3856,13 @@ details[open] > summary::after {
 }
 
 .qr-code {
-  width: 240px;
-  max-width: 100%;
+  /* Center the loading message in the square allotted to the code. */
+  display: grid;
+  place-items: center;
+  inline-size: 240px;
+  max-inline-size: 100%;
+  aspect-ratio: 1;
+  margin-inline: auto;
   /* white quiet zone also in dark mode: scanners need it */
   border-radius: 8px;
 }
@@ -4106,6 +4126,13 @@ details[open] > summary::after {
   font-size: 0.9em;
 }
 
+/* Keep the header tappable while the Directions sheet's styles load. */
+.directions-panel > .offline-notice {
+  position: static;
+  transform: none;
+  overflow-y: auto;
+}
+
 /* a place that couldn't be saved, or that the browser may delete */
 .saved-notice {
   position: absolute;
@@ -4308,7 +4335,7 @@ details[open] > summary::after {
 
 @media (width < 768px) {
   .app {
-    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + 40px);
+    --legend-bottom: calc(var(--sheet-h, 0px) + var(--attrib-h, 34px) + var(--legend-gap, 40px));
   }
 
   .radar-bar,
@@ -4325,10 +4352,18 @@ details[open] > summary::after {
     max-height: calc(100dvh - var(--legend-bottom) - var(--legend-top, 136px));
   }
 
-  /* Directions puts the search fields in the sheet, leaving the top of the map free. */
-  .view-directions .layer-stack {
-    --legend-top: max(8px, env(safe-area-inset-top));
-    scrollbar-width: thin;
+  /* The area card can wrap or grow when its weather details open. */
+  .view-home:has(.area-card) .layer-stack {
+    --legend-top: calc(var(--map-top, 128px) + 8px);
+  }
+
+  /* In landscape let the home panel scroll, leaving a 56px legend row and an 8px gap.
+     The floor picker reserves more room. Search results can extend past the panel. */
+  .view-home:has(.area-card):not(:has(.indoor-levels, .place-results:not(.inline)))
+    .layer-stack:has(.radar-bar, .legend-folded)
+    ~ .home-panel {
+    max-block-size: calc(100dvh - var(--legend-bottom) - 64px);
+    overflow: auto;
   }
 
   .view-navigating:has(.nav-speed) {
@@ -4717,39 +4752,14 @@ details[open] > summary::after {
   padding: 8px 12px;
 }
 
-/* During guidance the stack is display: contents. Keep the legend itself below the report. */
-.view-navigating:has(.traffic-popup) .air-legend {
+/* During guidance the stack is display: contents. Keep the air legend and radar playback
+   below an open traffic report without lowering the warnings. */
+.view-navigating:has(.traffic-popup) .radar-bar:is(.air-legend, :has(> .radar-scale)) {
   z-index: 1;
 }
 
 .radar-bar.air-legend.above-radar {
   bottom: 116px;
-}
-
-.air-scale {
-  display: grid;
-  grid-template-columns: repeat(5, 1fr);
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 0.72em;
-  line-height: 1.2;
-  text-align: center;
-}
-
-.air-scale li {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 3px;
-}
-
-.air-swatch {
-  height: 8px;
-  border-radius: 4px;
-  /* the light levels need an edge on a light bar, very poor on a dark one */
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
 }
 
 .air-note {
@@ -6049,6 +6059,21 @@ details[open] > summary::after {
 }
 
 @media (width < 768px) {
+  .directions-panel > .map-failed {
+    position: static;
+    flex: none;
+    padding: 4px 10px;
+
+    /* Below the map credits and the header, a wrapped warning can push Retry off screen. */
+    @media (height < 300px) {
+      display: grid;
+      grid-template-columns: 1fr max-content;
+      align-items: center;
+      padding-block: 0;
+      line-height: 1.2;
+    }
+  }
+
   /* Let the cards scroll on short screens, but let the search dropdown extend
      past the panel when it opens. */
   .panel.home-panel:has(.map-failed):not(:has(.place-results:not(.inline))) {
@@ -6056,9 +6081,9 @@ details[open] > summary::after {
     overflow-y: auto;
   }
 
-  /* The tile error already explains an unsaved offline area. The general notice
-     would cover Retry when the translation wraps. */
-  .view-home:has(.map-failed button) .offline-notice {
+  /* The tile error already explains an unsaved offline area. A second notice
+     would cover Retry on Home or take up room in the Directions sheet. */
+  .app:has(.panel .map-failed button) .offline-notice {
     display: none;
   }
 }
@@ -6676,8 +6701,7 @@ table.shortcuts kbd {
 
 @media (min-width: 768px) {
   [dir="rtl"] .offline-notice,
-  [dir="rtl"] .live-banner,
-  [dir="rtl"] .measure-bar {
+  [dir="rtl"] .live-banner {
     left: calc(50% - var(--panel-width) / 2);
   }
 }

@@ -2,6 +2,7 @@ package org.openwebmap.app.core.text
 
 import org.openwebmap.app.core.model.TrafficEvent
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.text.NumberFormat
 import java.util.Locale
@@ -32,6 +33,7 @@ interface AppStrings {
 
     /** "Route from your location…": the first route from where the car is, for a trip planned from elsewhere. */
     val routeFromHere: String
+    val toRoute: String
     val arrived: String
     val routeEnd: String
     fun routeEndsShort(distance: String): String
@@ -131,6 +133,17 @@ fun formatMeasuredDistance(meters: Double, locale: Locale, units: DistanceUnits)
     }
     // Round the decimal as written, as on the web: 1000.5 m → 1.001 km.
     return "${format.format(BigDecimal.valueOf(large).setScale(3, RoundingMode.HALF_UP))} ${units.symbol}"
+}
+
+/** Below a litre or a kilogram, keep one significant digit so a short drive never reads as zero. */
+fun formatFuelEstimate(litres: Double, co2Kg: Double, locale: Locale): Pair<String, String> {
+    fun fraction(value: Double): String {
+        val rounded = BigDecimal.valueOf(value).round(MathContext(1))
+        return NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = rounded.scale() }.format(rounded)
+    }
+    val amount = if (litres < 1) fraction(litres) else String.format(locale, "%.1f", litres)
+    val co2 = if (co2Kg < 1) fraction(co2Kg) else String.format(locale, "%.0f", co2Kg)
+    return amount to co2
 }
 
 fun formatDuration(seconds: Double, strings: AppStrings): String {

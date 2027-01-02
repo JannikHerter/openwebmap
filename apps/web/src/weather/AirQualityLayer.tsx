@@ -8,7 +8,7 @@ import { withTimeout } from "../lib/http.ts";
 import { t } from "../lib/i18n.ts";
 import { legalPage } from "../lib/legal.ts";
 import { isDark } from "../lib/theme.ts";
-import { zoneAt } from "../lib/zone.ts";
+import { loadZones, useZoneAt, zoneAt } from "../lib/zone.ts";
 import { gl } from "../map/gl.ts";
 import { useMapLayers } from "../map/layers.ts";
 import { useMap } from "../map/MapView.tsx";
@@ -46,6 +46,22 @@ function el(tag: string, className?: string, text?: string): HTMLElement {
   return node;
 }
 
+/** Only the dots tied for latest count. When their clocks disagree, name the device clock. */
+function latestTime(visible: AirPoint[], lookup: typeof zoneAt): string | undefined {
+  const newest = newestReading(visible);
+  if (!newest) return;
+  const at = Date.parse(newest);
+  let zone: string | undefined;
+  for (const s of visible) {
+    if (s.measuredAt !== newest) continue;
+    const here = "monitorId" in s ? SENSOR_ZONE : lookup([s.lon, s.lat]);
+    if (zone && zone !== here && formatTime(at, zone) !== formatTime(at, here))
+      return t("deviceTime", { time: formatTime(at) });
+    zone = here;
+  }
+  return zone && formatTimeAt(at, zone);
+}
+
 /** Popup DOM, built with textContent only (station names come from the publishers). */
 function stationPopup(s: AirPoint): HTMLElement {
   const root = el("div", "air-popup");
@@ -64,15 +80,20 @@ function stationPopup(s: AirPoint): HTMLElement {
   }
   root.append(head);
   root.append(el("div", undefined, s.name));
-  root.append(
-    el(
-      "div",
-      "muted",
-      t(sensor ? "airHourEnding" : "airMeasuredAt", {
-        time: formatTimeAt(Date.parse(s.measuredAt), sensor ? SENSOR_ZONE : zoneAt([s.lon, s.lat])),
-      }),
-    ),
-  );
+  const measured = el("div", "muted");
+  const showTime = (zone: string) => {
+    measured.textContent = t(sensor ? "airHourEnding" : "airMeasuredAt", {
+      time: formatTimeAt(Date.parse(s.measuredAt), zone),
+    });
+  };
+  if (sensor) showTime(SENSOR_ZONE);
+  else {
+    showTime(zoneAt([s.lon, s.lat]));
+    // Unlike the React legend this DOM won't redraw when the exact borders arrive.
+    const zones = loadZones([[s.lon, s.lat]]);
+    if (zones instanceof Promise) void zones.then((lookup) => showTime(lookup([s.lon, s.lat])));
+  }
+  root.append(measured);
   if (s.components.length)
     root.append(
       el("div", "muted", s.components.map((c) => `${c.code} ${c.value} ${c.unit}`).join(" · ")),
@@ -151,16 +172,18 @@ function addLayer(map: maplibregl.Map) {
 export function AirQualityLayer() {
   const map = useMap();
   const { view, measure } = useAppState();
-  const stateRef = useRef({ view, measure });
-  stateRef.current = { view, measure };
   const [layers] = useMapLayers();
   const on = layers.air;
   const [stations, setStations] = useState<AirPoint[]>();
+  const stateRef = useRef({ view, measure, stations });
+  stateRef.current = { view, measure, stations };
   const [failed, setFailed] = useState(false);
   // when the stations were last asked for: what "old" is measured from (also after a failed
   // refresh, so readings kept from before a pause are faded as what they are)
   const [checkedAt, setCheckedAt] = useState(() => Date.now());
-  const sensorPopup = useRef<maplibregl.Popup | undefined>(undefined);
+  const selected = useRef<{ popup: maplibregl.Popup; body: HTMLElement; station: AirPoint } | null>(
+    null,
+  );
   const controller = useRef<AbortController | undefined>(undefined);
 
   const load = useCallback(() => {
@@ -213,8 +236,20 @@ export function AirQualityLayer() {
   // the map layer (again after a style swap, e.g. light ↔ dark)
   useEffect(() => {
     if (!map || !on) return;
-    sensorPopup.current?.remove();
-    sensorPopup.current = undefined;
+    const open = selected.current;
+    if (open) {
+      // Sensors still close on every check. A failed request retains indexed stations only.
+      const next = stations?.find((s) => s.id === open.station.id);
+      if (!next || "monitorId" in open.station) open.popup.remove();
+      else if (next !== open.station) {
+        // Keep Escape working from the licence link without stealing focus from e.g. search.
+        const focused = open.body.contains(document.activeElement);
+        open.body.replaceChildren(stationPopup(next));
+        if (focused) open.body.querySelector("a")?.focus({ preventScroll: true });
+        open.popup.setLngLat([next.lon, next.lat]);
+        open.station = next;
+      }
+    }
     const data = stationsToGeoJson(stations ?? [], checkedAt);
     const add = () => {
       addLayer(map);
@@ -232,31 +267,28 @@ export function AirQualityLayer() {
   // a click on a dot: what was measured there
   useEffect(() => {
     if (!map || !on) return;
-    let popup: maplibregl.Popup | undefined;
     const onClick = (e: MapLayerMouseEvent) => {
       // a click there measures, or nothing happens while navigating (MapInteractions, RoutePopups)
       if (stateRef.current.measure || stateRef.current.view === "navigating") return;
       const f = e.features?.[0];
       if (f?.geometry.type !== "Point") return;
-      let station: AirPoint;
-      try {
-        station = JSON.parse(String(f.properties.station)) as AirPoint;
-      } catch {
-        return;
-      }
+      const station = stateRef.current.stations?.find((s) => s.id === f.properties.stationId);
+      if (!station) return;
       // MapLibre still calls the previous popup's close listener on this click.
-      popup?.remove();
-      popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
-      if ("monitorId" in station) sensorPopup.current = popup;
+      selected.current?.popup.remove();
+      const popup = new gl.Popup({ closeButton: true, maxWidth: popupMaxWidth(280) });
+      const body = el("div");
+      body.append(stationPopup(station));
+      selected.current = { popup, body, station };
+      popup.on("close", () => {
+        selected.current = null;
+      });
       keepPopupInView(popup, map);
-      popup
-        .setLngLat(f.geometry.coordinates as [number, number])
-        .setDOMContent(stationPopup(station))
-        .addTo(map);
+      popup.setLngLat([station.lon, station.lat]).setDOMContent(body).addTo(map);
     };
     map.on("click", AIR_LAYER, onClick);
     return () => {
-      popup?.remove();
+      selected.current?.popup.remove();
       map.off("click", AIR_LAYER, onClick);
     };
   }, [map, on]);
@@ -270,6 +302,7 @@ export function AirQualityLayer() {
 
   // (the camera hardly rests while navigating, and stations are kilometres apart)
   const settled = useSettledView(map, on && view !== "navigating");
+  const lookup = useZoneAt();
   if (!on) return null;
   // Even while navigating (no settled view), explain only the points on this map.
   const bounds = map?.getBounds();
@@ -282,10 +315,7 @@ export function AirQualityLayer() {
         : settled && airState(stations, settled, checkedAt);
   const sensors = visible.some((s) => "monitorId" in s);
   const indexed = !sensors || visible.some((s) => "index" in s);
-  const newest = newestReading(visible);
-  const latest =
-    newest &&
-    (indexed ? formatTime(new Date(newest)) : formatTimeAt(Date.parse(newest), SENSOR_ZONE));
+  const latest = latestTime(visible, lookup);
   const someOld = visible.some((s) => isOldReading(s, checkedAt));
   return (
     <LayerLegend
@@ -312,7 +342,7 @@ export function AirQualityLayer() {
       <p className="air-note">
         <span className="air-coverage">
           {t("airHourlyNote")}
-          {newest ? " · " : ""}
+          {latest ? " · " : ""}
         </span>
         {latest ? t("airLatest", { time: latest }) : null}
       </p>

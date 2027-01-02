@@ -17,6 +17,8 @@ export interface Place {
   lngLat: LngLat;
   /** One-line address / context, e.g. "Hauptstraße 5, 10115 Berlin". */
   address?: string;
+  /** The coordinates are only a rough hint, even if the file also supplied an address. */
+  approximate?: boolean;
   /** The geocoder's address in parts (the card puts a better one in its place, see place/address.ts). */
   addr?: { street?: string; housenumber?: string; postcode?: string; city?: string };
   /** An address's street in the other languages: the name on the sign, when the app's is another. */
@@ -226,6 +228,25 @@ function wholeWord(text: string, q: string): boolean {
   for (let at = text.indexOf(q); at >= 0; at = text.indexOf(q, at + 1))
     if (boundary(text[at - 1]) && boundary(text[at + q.length])) return true;
   return false;
+}
+
+/** Allow one spelling difference ("Cruyff" / "Cruijff"). Keep short qualifiers and numbers exact. */
+function closeSpelling(typed: string[], name: string[]): boolean {
+  if (!typed.length || typed.length !== name.length) return false;
+  let changed = false;
+  for (const [i, a] of typed.entries()) {
+    const b = name[i] ?? "";
+    if (a === b) continue;
+    const n = Math.min(a.length, b.length);
+    if (changed || n < 5 || /\p{N}/u.test(a + b)) return false;
+    let start = 0;
+    while (start < n && a[start] === b[start]) start++;
+    let end = 0;
+    while (start + end < n && a.at(-1 - end) === b.at(-1 - end)) end++;
+    if (Math.max(a.length, b.length) - start - end > 2) return false;
+    changed = true;
+  }
+  return true;
 }
 
 /**
@@ -577,11 +598,12 @@ export async function placesAlong(
   withinM: number,
   query: AlongQuery,
   signal?: AbortSignal,
+  limit = 40,
 ): Promise<{ places: Place[]; total: number; complete: boolean } | undefined> {
   const params = new URLSearchParams({
     line,
     within: String(withinM),
-    limit: "40",
+    limit: String(limit),
     lang: photonLang,
   });
   for (const tag of query.osmTags ?? []) params.append("osm_tag", tag);
@@ -674,16 +696,27 @@ export function mergeResults(
   kind = false,
 ): Place[] {
   const q = normalize(query.trim());
-  const near = (p: Place) => !view || distanceM(p.lngLat, view.center) <= view.radiusKm * 1000;
-  const around = (p: Place) =>
-    near(p) || (!!view && distanceM(p.lngLat, view.center) <= AROUND_KM * 1000);
+  const near = (p: Place, minKm = 0) =>
+    !view || distanceM(p.lngLat, view.center) <= Math.max(view.radiusKm, minKm) * 1000;
+  const around = (p: Place) => near(p, AROUND_KM);
+  function closest(places: Place[], center: LngLat, max = Infinity) {
+    let best: Place | undefined;
+    for (const p of places) {
+      const m = distanceM(p.lngLat, center);
+      if (m < max) {
+        best = p;
+        max = m;
+      }
+    }
+    return best;
+  }
   // our country: that of the nearest place found
   const home =
     kind && view
-      ? biased
-          .filter((p) => p.country && around(p))
-          .map((p) => ({ country: p.country, m: distanceM(p.lngLat, view.center) }))
-          .sort((a, b) => a.m - b.m)[0]?.country
+      ? closest(
+          biased.filter((p) => p.country && around(p)),
+          view.center,
+        )?.country
       : undefined;
   // of a kind of place only a town of exactly that name in the view leads (Photon calls a village a
   // "city" too: with a pool in Piscina, that is what is meant)
@@ -721,12 +754,16 @@ export function mergeResults(
     )
     .slice(0, 2);
   const others = global
-    .filter((p) => SETTLEMENT_KINDS.has(p.kind ?? "") && !exact.includes(p) && !lead.includes(p))
+    .filter((p) => isSettlement(p) && !exact.includes(p) && !lead.includes(p))
     .slice(0, 1);
   const isStreet = (p: Place) => p.category?.startsWith("highway=") ?? false;
   // every typed word as a whole word, in any order ("Munich airport" → "Munich
   // International Airport")
   const words = q.split(/\s+/).filter(Boolean);
+  // "Notre-Dame" can be written "Notre Dame". Only relax a full name, so a
+  // hyphenated word can't match scattered parts of a longer airport name.
+  const spaced = (s: string) => s.replace(/(\p{L})[-\u2010](?=\p{L})/gu, "$1 ");
+  const fullName = spaced(q);
   // … in the name as shown or in its own language: near Brussels "Grote Markt" is the
   // Grand-Place ("Grand-Place - Grote Markt"), shown in English as "Grand Place"
   const nativeName = new Map(native.map((p) => [p.id, normalize(p.name)]));
@@ -735,8 +772,9 @@ export function mergeResults(
   const abbreviation = q.length > 4 || !/\p{Ll}/u.test(query);
   const hasWord = (p: Place) =>
     q.length >= 2 &&
-    ([normalize(p.name), nativeName.get(p.id) ?? ""].some((name) =>
-      words.every((w) => wholeWord(name, w)),
+    ([normalize(p.name), nativeName.get(p.id) ?? ""].some(
+      (name) =>
+        words.every((w) => wholeWord(name, w)) || (fullName !== q && spaced(name) === fullName),
     ) ||
       (abbreviation && !!p.otherNames?.some((name) => normalize(name) === q)));
   const wellKnown = (p: Place) => !!p.tags?.wikidata && !isStreet(p);
@@ -815,7 +853,34 @@ export function mergeResults(
     : ranked;
   const first = ofBrand(landmark) ? undefined : landmark;
   const after = ofBrand(fallback) ? undefined : fallback;
-  const local = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  const merged = first ? [first, ...chain] : after ? [...chain, after] : chain;
+  // On a city map the geocoder's first hit can be a landmark whose spelling differs
+  // or whose town is part of the query. A literal match far away needn't be better.
+  function keepsLead(here: Place, away: Place): boolean {
+    if (here.id === away.id || !view || view.radiusKm > AROUND_KM || kind || brand.length)
+      return false;
+    if (!here.tags?.wikidata || part(here) || isSettlement(here) || !near(here) || near(away))
+      return false;
+    // A street can be a sight too, but only by its exact name and with no other global winner.
+    if (isStreet(here))
+      return normalize(here.name) === q && (!global.length || global[0]?.id === here.id);
+    // Keep an explicit request for another landmark. A shared word or town alone isn't enough.
+    if (away.tags?.wikidata && hasWord(away)) return false;
+    const matches = (name: string, city?: string) => {
+      const label = brandWords(name);
+      return (
+        closeSpelling(chainWords, label) ||
+        (!!city && closeSpelling(chainWords, [...label, ...brandWords(city)]))
+      );
+    };
+    const own = native.find((p) => p.id === here.id);
+    return (
+      matches(here.name, here.city) ||
+      matches(own?.name ?? here.localName ?? here.name, own?.city ?? here.city)
+    );
+  }
+  const here = biased[0];
+  const local = here && merged[0] && keepsLead(here, merged[0]) ? [here, ...merged] : merged;
   // The station itself instead of its building, heritage listing or a single stop of the same
   // name (Hamburg Hauptbahnhof, Utrecht Centraal, Rotterdam Centraal): its card has the
   // departures, and it is what people searching a station name mean. A landmark beside the
@@ -837,12 +902,7 @@ export function mergeResults(
     ? [...candidates, ...airports].filter((p) => p.category === "aeroway=aerodrome")
     : [];
   const asAirport = (p: Place) =>
-    p.category !== "aeroway=terminal"
-      ? p
-      : (airfields
-          .map((a) => ({ a, m: distanceM(a.lngLat, p.lngLat) }))
-          .filter(({ m }) => m < TERMINAL_M)
-          .sort((a, b) => a.m - b.m)[0]?.a ?? p);
+    p.category === "aeroway=terminal" ? (closest(airfields, p.lngLat, TERMINAL_M) ?? p) : p;
   // dedupe by id and by what the user sees: OSM often has a city as node *and* boundary,
   // and long streets as several ways ("Amsterdamer Straße, 13347 Berlin" twice)
   const seen = new Set<string>();
@@ -855,10 +915,7 @@ export function mergeResults(
   const aName =
     !!code &&
     query.trim() !== code &&
-    [...biased, ...global, ...native].some(
-      (p) =>
-        (SETTLEMENT_KINDS.has(p.kind ?? "") || wellKnown(p)) && normalize(p.name).startsWith(q),
-    );
+    candidates.some((p) => (isSettlement(p) || wellKnown(p)) && normalize(p.name).startsWith(q));
   const byCode = (p: Place) =>
     !!code && !aName && [p.tags?.iata, p.tags?.icao].some((c) => c?.trim().toUpperCase() === code);
   // a 3–4 letter word of an airport's name only where a place is called just that ("Bonn",
@@ -884,7 +941,7 @@ export function mergeResults(
       index === 0 &&
       !wellKnown(airport) &&
       !around(airport) &&
-      normalize(airport.name) !== q &&
+      spaced(normalize(airport.name)) !== fullName &&
       best &&
       wellKnown(best) &&
       around(best) &&

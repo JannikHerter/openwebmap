@@ -2297,7 +2297,7 @@ class RouterTest {
         open(ok(summary))
         open(ok(broken.toString()))
         open(HttpResponse(200, ride, local = true))
-        open(PhoneRouteResponse(ok(ride), trace = { null }) { error("the phone has no names for the server's ride") })
+        open(PhoneRouteResponse(ok(ride), graph = PhoneGraph("region") { null }) { error("the phone has no names for the server's ride") })
         open(HttpResponse(503, "{}"))
     }
 
@@ -2466,8 +2466,6 @@ class RouterTest {
         assertEquals(2, route.via.size)
     }
 
-    // ---- no route ----
-
     // ---- heights along the way ----
 
     @Test
@@ -2517,6 +2515,8 @@ class RouterTest {
         assertEquals(0 to 0, climb(listOf(10.0, 11.0, 10.0, 11.5, 10.0, 12.0)))
         assertEquals(30 to 10, climb(listOf(0.0, 10.0, 20.0, 30.0, 20.0)))
     }
+
+    // ---- no route ----
 
     @Test
     fun `an answer without a line is no route`() = runTest {
@@ -2714,7 +2714,9 @@ class RouterTest {
         assertEquals(7_736.0, route.lengthM, 1e-6)
         // and says so: the previews warn, and navigation never switches to such a route by itself
         assertTrue(route.timeRestricted)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.timeRestricted })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.timeRestricted })
     }
 
     @Test
@@ -2837,7 +2839,9 @@ class RouterTest {
         // RoutingHttp marks its own answers (no server in reach): no live traffic in those
         http.on("/api/route/route") { HttpResponse(200, fixture("route/koeln-car.json"), local = true) }
         assertTrue(router.liveRoute(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions(), "x").onPhone)
-        assertTrue(router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()).all { it.onPhone })
+        val previews = router.routes(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions())
+        assertTrue(previews.isNotEmpty())
+        assertTrue(previews.all { it.onPhone })
         // … and its time for a stretch is none "with the traffic of now"
         http.on("/api/route/trace_route") { HttpResponse(200, fixture("trace/koeln-car-time.json"), local = true) }
         assertNull(router.liveTimeS(listOf(ehrenfeld, messe), TravelMode.CAR, RouteOptions()))
@@ -3098,6 +3102,20 @@ class RouterTest {
         // a span ends where the next begins
         assertEquals(SpeedLimit(known = true, kph = 120), speedLimitAt(spans, 1600.0))
         assertEquals(SpeedLimit(known = false, kph = null), speedLimitAt(spans, 4600.0))
+    }
+
+    @Test
+    fun `a crossing can keep the earlier unit, with no sign when both sides or neither match`() {
+        val admins = listOf(VAdmin("IE"), VAdmin("GB"))
+        fun crossing(limit: Int, after: Int): SpeedLimit {
+            val edges = listOf(50, limit, after).mapIndexed { i, kph ->
+                VEdge(length = 0.111, speed_limit = JsonPrimitive(kph), end_node = VEndNode(if (i == 0) 0 else 1))
+            }
+            return speedLimitAt(speedLimitSpans(edges, 0.0, admins), 170.0)
+        }
+        assertEquals(SpeedLimit(known = true, kph = 50, mph = false), crossing(50, 48))
+        assertFalse(crossing(60, 48).known)
+        assertFalse(crossing(50, 50).known)
     }
 
     @Test

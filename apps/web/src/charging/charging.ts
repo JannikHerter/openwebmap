@@ -4,6 +4,7 @@ import { distanceM, type LngLat } from "../lib/geo.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, t } from "../lib/i18n.ts";
 import type { Place } from "../search/photon.ts";
+import { type ChargerFilter, FAST_CHARGING_KW } from "./filters.ts";
 import { SOURCES_PARAM } from "./sources.ts";
 
 /** Live charging locations in a bbox (our places service: docs/data-sources/charging.md). */
@@ -194,13 +195,25 @@ export function listLocationFor(locations: ChargeLocation[]) {
     byId.get(place.id) ?? nearestLocation(locations, place.lngLat, 60, place.name);
 }
 
-/** Free / total connectors over all plugs, if the location has live data. */
-export function availability(loc: ChargeLocation): { free: number; total: number } | undefined {
-  if (loc.connectors.some((c) => c.available === undefined)) return undefined;
-  return {
-    free: loc.connectors.reduce((n, c) => n + (c.available ?? 0), 0),
-    total: loc.connectors.reduce((n, c) => n + c.total, 0),
-  };
+/** Show a count only if every matching group reports availability. */
+export function availability(loc: ChargeLocation, filters: ReadonlySet<ChargerFilter> = new Set()) {
+  const fast = filters.has("fast");
+  const anyPlug = filters.size === (fast ? 1 : 0);
+  let free = 0;
+  let total = 0;
+  for (const c of loc.connectors) {
+    if (!anyPlug && (c.plug === "type1" || c.plug === "other" || !filters.has(c.plug))) continue;
+    // As in the list filters, a DC plug counts as fast when power is unknown.
+    if (fast) {
+      const isFast =
+        c.powerKw > 0 ? c.powerKw >= FAST_CHARGING_KW : c.plug === "ccs" || c.plug === "chademo";
+      if (!isFast) continue;
+    }
+    if (c.available === undefined) return undefined;
+    free += c.available;
+    total += c.total;
+  }
+  return total ? { free, total } : undefined;
 }
 
 /** A status this old (a station that stopped reporting) is no "free" in a list. */

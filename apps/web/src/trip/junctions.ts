@@ -1,3 +1,4 @@
+import { MAX_JUNCTIONS } from "../directions/trackParts.ts";
 import { distanceM, type LngLat } from "../lib/geo.ts";
 import { inCountries } from "../lib/region.ts";
 
@@ -11,25 +12,30 @@ import { inCountries } from "../lib/region.ts";
 export type JunctionNetwork = "cycling" | "hiking";
 export type Junction = [lon: number, lat: number, ref: string];
 
-/** At most this many junctions in one trip (a long day's ride). */
-export const MAX_JUNCTIONS = 40;
+export { MAX_JUNCTIONS };
+
 /** The first junction: within this of the start. */
 const FIRST_MAX_M = 30_000;
 /** Junctions of a network are a few km apart; one further away is another place's. */
 const HOP_MAX_M = 15_000;
 
+const validRef = /^[0-9A-Za-z]{1,4}$/;
+
 /**
  * "12 - 45, 7 > 033" → ["12", "45", "7", "33"] (signposts and maps write "05" or "5"). Arabic
  * and Persian digits (an Arabic keyboard: "٤٥") count as the digits they are.
+ * Allow a final full stop in a message. Return null on an unreadable ref: skipping it
+ * would silently change the route or even its destination.
  */
-export function parseJunctionNumbers(text: string): string[] {
-  return text
+export function parseJunctionNumbers(text: string): string[] | null {
+  const refs = text
+    .trimEnd()
+    .replace(/\.$/, "")
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf))
-    .split(/[\s,;>→–-]+/)
-    .map((n) => n.trim())
-    .filter((n) => /^[0-9A-Za-z]{1,4}$/.test(n))
-    .map(normalizeRef)
+    .split(/[\s,;،؛/>→–—-]+/)
+    .filter(Boolean)
     .slice(0, MAX_JUNCTIONS + 1);
+  return refs.every((ref) => validRef.test(ref)) ? refs.map(normalizeRef) : null;
 }
 
 const normalizeRef = (ref: string) => ref.replace(/^0+(?=.)/, "").toUpperCase();
@@ -113,7 +119,7 @@ function isJunction(p: Junction) {
     Number.isFinite(p[1]) &&
     Math.abs(p[1]) <= 90 &&
     typeof p[2] === "string" &&
-    /^[0-9A-Za-z]{1,4}$/.test(p[2])
+    validRef.test(p[2])
   );
 }
 

@@ -89,6 +89,15 @@ open class NavigationSessionTest {
     /** The rules of the drive: `SharedNavigationSessionTest` runs all of this with those in Rust. */
     protected open val rules: (Route, List<Place>) -> DriveRules = ::OldDrive
 
+    private class StationTrip {
+        val route = routeFixture("route/koeln-car-stop.json")
+        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val shape = route.shape
+        val along by lazy { cumulative(shape) }
+        val stopM by lazy { snapToLine(shape, station.lngLat)!!.alongM }
+        fun at(m: Double) = pointAlong(shape, along, m).point
+    }
+
     private val http = FakeHttp()
     private val voice = FakeVoice()
     private val strings = EnglishStrings()
@@ -333,6 +342,14 @@ open class NavigationSessionTest {
     }
 
     @Test
+    fun `a simulated drive never parks the car, even when ended near the destination`() = navTest {
+        session.start(route, trip, RouteOptions(), simulation = Simulation())
+        val states = drive(320)
+        assertNull(parkedOnArrival(states.first { it.arrived }, 42))
+        assertNull(parkedOnEnd(states.last { !it.arrived }, 42))
+    }
+
+    @Test
     fun `after the arrival nothing more is said or asked`() = navTest {
         session.start(route, trip, RouteOptions(), simulation = Simulation())
         val states = drive(320)
@@ -434,11 +451,38 @@ open class NavigationSessionTest {
         assertEquals("9 Std. 20 Min.", formatDuration(state.remainingS, german))
         for (i in 1..6) {
             session.onFix(fix(shape[i]))
-            session.onFix(fix(shape[i]))
+            session.onFix(fix(onRoute(line[i] + 100, drive)))
             assertEquals(minutes.drop(i).sum() * 60.0, state.remainingS - state.progress!!.remainingS, 0.01)
         }
         session.start(drive, points, RouteOptions())
         assertEquals(drive.timeS, state.remainingS, 0.01)
+    }
+
+    @Test
+    fun `a reached charger stays in the forecast until the break ends or the car leaves`() = navTest {
+        val charger = start.copy(name = "Charger", lngLat = onRoute(1_500.0), plannedChargingMinutes = 10)
+        session.start(route, listOf(start, charger, goal), RouteOptions(evRangeKm = 4))
+        fun checkCharge(seconds: Int) {
+            val driving = state.progress!!.remainingS
+            assertEquals(driving + seconds, state.remainingAt(now()), 0.01)
+            assertEquals(driving + seconds, (state.arrivesAt(now()) - now()) / 1000.0, 0.01)
+        }
+        session.onFix(fix(onRoute(1_470.0)))
+        assertEquals(0, state.stopsAhead)
+        checkCharge(600)
+        advance(5_000)
+        val parked = fix(charger.lngLat).copy(speedMps = 0.0)
+        session.onFix(parked)
+        checkCharge(600)
+        advance(300_000)
+        checkCharge(300) // no new fix while parked
+        session.onFix(parked)
+        http.on("/api/route/route") { ok(fixture("route/koeln-car-stop.json")) }
+        assertTrue(session.addStop(start.copy(name = "Shop", lngLat = onRoute(5_000.0))))
+        checkCharge(300)
+        advance(301_000)
+        session.onFix(parked.copy(accuracyM = 100.0))
+        checkCharge(0)
     }
 
     @Test
@@ -459,7 +503,9 @@ open class NavigationSessionTest {
         session.onFix(fix(onRoute(3_000.0)))
         assertEquals(300.0, state.remainingS - state.progress!!.remainingS, 0.01)
         session.onFix(fix(onRoute(5_000.0)))
-        session.onFix(fix(onRoute(4_900.0)))
+        assertEquals(300.0, state.remainingS - state.progress!!.remainingS, 0.01)
+        session.onFix(fix(onRoute(5_100.0)))
+        session.onFix(fix(onRoute(5_000.0)))
         assertEquals(state.progress!!.remainingS, state.remainingS, 0.01)
     }
 
@@ -498,9 +544,8 @@ open class NavigationSessionTest {
 
     @Test
     fun `a stop on the way is announced when it is reached, and the trip goes on`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
-        session.start(withStop, listOf(start, station, goal), RouteOptions(), simulation = Simulation())
+        val via = StationTrip()
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions(), simulation = Simulation())
         val states = drive(460)
 
         val said = voice.texts
@@ -548,6 +593,41 @@ open class NavigationSessionTest {
         assertTrue(state.arrived)
         assertEquals("You have arrived", voice.texts.last())
         assertEquals(1, voice.texts.count { it == "You have arrived" })
+    }
+
+    @Test
+    fun `joining a GPX walk and missing a turn both keep the loop to follow`() = navTest {
+        val origin = LngLat(6.96, 50.94)
+        val shape = listOf(origin, LngLat(6.945, 50.94), LngLat(6.945, 50.95), LngLat(6.96, 50.95), origin)
+        http.on("/api/route/trace_route") {
+            ok("""{"trip":{"summary":{"length":4.32,"time":3300},"legs":[{
+                "shape":${JsonPrimitive(encodePolyline(shape, 6))},"maneuvers":[
+                {"type":1,"instruction":"Head west.","begin_shape_index":0,"end_shape_index":1,"length":1.05,"time":800},
+                {"type":10,"instruction":"Turn right.","begin_shape_index":1,"end_shape_index":4,"length":3.27,"time":2500},
+                {"type":4,"instruction":"Arrive.","begin_shape_index":4,"end_shape_index":4,"length":0,"time":0}]}]}}""")
+        }
+        val walk = router.trackRoute(shape, TravelMode.WALK, RouteOptions())
+        session.start(walk, listOf(start.copy(lngLat = origin), goal.copy(lngLat = origin)), RouteOptions())
+        fun walkTo(lon: Double, lat: Double, accuracyM: Double = 5.0) =
+            session.onFix(Fix(LngLat(lon, lat), speedMps = 1.3, accuracyM = accuracyM))
+        fun offTrack(lon: Double, lat: Double) {
+            // A vague fix in the middle should not repeat the prompt.
+            repeat(7) { walkTo(lon - it * 0.00002, lat, if (it == 3) 80.0 else 5.0) }
+            settle()
+            assertTrue(routeRequests().isEmpty())
+            assertSame(walk, state.route)
+            assertEquals(TurnShown.TO_ROUTE, state.turnShown)
+        }
+        offTrack(6.96, 50.9393)
+        walkTo(6.959, 50.94)
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        walkTo(6.9455, 50.94)
+        offTrack(6.944, 50.94)
+        walkTo(6.9455, 50.94)
+        assertEquals(listOf(strings.toRoute, "Turn right.", strings.toRoute, "Turn right."), voice.texts)
+        walkTo(6.945, 50.941)
+        assertEquals(TurnShown.LIVE, state.turnShown)
+        assertTrue(state.progress!!.remainingM > 3_000)
     }
 
     @Test
@@ -733,7 +813,7 @@ open class NavigationSessionTest {
         settle()
         assertEquals(RouteStatus.READY, state.status)
         assertTrue(state.route.timeRestricted)
-        assertEquals("Part of this route is closed to cars at this time.", voice.said.last().text)
+        assertEquals(strings.routeTimeRestricted, voice.said.last().text)
         assertFalse(voice.said.last().interrupt)
     }
 
@@ -750,7 +830,7 @@ open class NavigationSessionTest {
         assertEquals(RouteStatus.READY, state.status)
         assertTrue(state.route.passesClosure)
         assertFalse(state.route.timeRestricted)
-        assertEquals("There is no way round a road closure: this route passes it.", voice.said.single().text)
+        assertEquals(strings.routePassesClosure, voice.said.single().text)
         assertFalse(voice.said.last().interrupt)
     }
 
@@ -840,9 +920,8 @@ open class NavigationSessionTest {
 
     @Test
     fun `alerts only keeps the whole trip through a stop and arrival silent without traffic`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
-        session.start(withStop, listOf(start, station, goal), RouteOptions(), simulation = Simulation(), voiceMode = VoiceMode.ALERTS_ONLY)
+        val via = StationTrip()
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions(), simulation = Simulation(), voiceMode = VoiceMode.ALERTS_ONLY)
         drive(460)
         assertTrue(state.arrived)
         assertEquals(emptyList<String>(), voice.texts)
@@ -860,7 +939,7 @@ open class NavigationSessionTest {
         assertEquals(emptyList<String>(), voice.texts)
         session.setVoiceMode(VoiceMode.ALERTS_ONLY)
         session.onFix(fix(onRoute(cum.first { it >= 5_000.0 } - 1_000)))
-        assertEquals(listOf("Traffic report ahead in 1 kilometres: A57 – Stau."), voice.texts)
+        assertEquals(listOf("Traffic report ahead in 1 kilometre: A57 – Stau."), voice.texts)
     }
 
     @Test
@@ -929,6 +1008,31 @@ open class NavigationSessionTest {
     }
 
     // ---- what the route says about itself ----
+
+    @Test
+    fun `the sign and speed switch together when a new limit starts on the crossing edge`() = navTest {
+        // Strabane to Lifford, laid along the test route. The country changes at the far node.
+        http.on("/api/route/trace_attributes") { request ->
+            val attributes = request.json.at("filters", "attributes")!!.jsonArray.map { it.text }
+            if ("edge.speed_limit" !in attributes) return@on null
+            assertTrue("node.admin_index" in attributes)
+            assertTrue("admin.country_code" in attributes)
+            ok(
+                """{"admins":[{"country_code":"GB"},{"country_code":"IE"}],"edges":[
+                    {"length":1.463,"speed_limit":48,"end_node":{"admin_index":0}},
+                    {"length":0.067,"speed_limit":50,"end_node":{"admin_index":1}},
+                    {"length":0.615,"speed_limit":50,"end_node":{"admin_index":1}}]}""",
+            )
+        }
+        session.start(route.copy(mph = listOf(0 until cum.indexOfFirst { it >= 1525 })), trip, RouteOptions())
+        settle()
+        session.onFix(fix(onRoute(1430.0)))
+        assertTrue(state.mph)
+        assertEquals(48, state.speedLimit?.kph)
+        session.onFix(fix(onRoute(1490.0)))
+        assertFalse(state.mph)
+        assertEquals(50, state.speedLimit?.kph)
+    }
 
     @Test
     fun `a speed limit arriving after a fix uses the latest position without waiting for another fix`() = navTest {
@@ -1432,6 +1536,19 @@ open class NavigationSessionTest {
     private fun assertSameLine(expected: List<LngLat>, actual: List<LngLat>) {
         assertEquals(expected.size, actual.size)
         expected.zip(actual).forEach { (e, a) -> assertSamePlace(e, a) }
+    }
+
+    @Test
+    fun `neither a faster way nor turning round replaces a followed car track`() = navTest {
+        val track = route.copy(id = "track")
+        session.start(track, trip, RouteOptions())
+        session.onFix(fix(onRoute(600.0)))
+        driveOn(180_000)
+        val back = (state.progress!!.bearingDeg + 180) % 360
+        repeat(5) { session.onFix(fix(onRoute(590.0 - it * 10)).copy(bearingDeg = back)) }
+        settle()
+        assertTrue(routeRequests().isEmpty())
+        assertSame(track, state.route)
     }
 
     @Test
@@ -2454,24 +2571,20 @@ open class NavigationSessionTest {
 
     @Test
     fun `a stop that was reached stays behind when the car turns round after it`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
         // up to 15 m short of the stop: reached (someone gets out)
-        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(at(m)))
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(via.at(m)))
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
         // turned round in a driveway, and back the way the car came: 60 m and more before
         // the stop again, against the route
         repeat(5) {
             val m = stopM - 60 - it * 10
             // against the direction the route has there
-            val back = (bearingDeg(at(m), at(m + 5)) + 180) % 360
-            session.onFix(fix(at(m)).copy(bearingDeg = back))
+            val back = (bearingDeg(via.at(m), via.at(m + 5)) + 180) % 360
+            session.onFix(fix(via.at(m)).copy(bearingDeg = back))
         }
         settle()
         // the route itself goes on from the stop back along this road (round a block north of
@@ -2730,21 +2843,17 @@ open class NavigationSessionTest {
 
     @Test
     fun `without a bearing from the device, the direction comes from where the car was`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
         // slow (the device gives no direction at walking pace) to 15 m short of the stop …
-        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(at(m)).copy(speedMps = 1.0))
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 40, stopM - 15)) session.onFix(fix(via.at(m)).copy(speedMps = 1.0))
         // … turned round there, and on the way the route itself takes back from the stop (it
         // goes round a block north of it first; the way back is the other carriageway, beside
         // the one the car came on), with no position at the turn
-        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
-        for (m in listOf(190.0, 205.0, 222.0, 235.0, 250.0)) session.onFix(fix(at(legEnd + m)).copy(speedMps = 1.0))
+        val legEnd = stopPositions(via.route, listOf(start, via.station, goal)).single()!!
+        for (m in listOf(190.0, 205.0, 222.0, 235.0, 250.0)) session.onFix(fix(via.at(legEnd + m)).copy(speedMps = 1.0))
         settle()
         assertEquals(emptyList<Request>(), routeRequests())
         assertTrue(state.progress!!.snap.alongM > legEnd + 200)
@@ -2779,19 +2888,15 @@ open class NavigationSessionTest {
 
     @Test
     fun `a vague fix does not move the spot along the route the next precise one is matched from`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        val legEnd = stopPositions(withStop, listOf(start, station, goal)).single()!!
-        fun at(m: Double) = pointAlong(shape, along, m).point
-        for (m in listOf(stopM - 300, stopM - 200, stopM - 150)) session.onFix(fix(at(m)))
+        val via = StationTrip()
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
+        val legEnd = stopPositions(via.route, listOf(start, via.station, goal)).single()!!
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 150)) session.onFix(fix(via.at(m)))
         // 100 m of error, on the way back from the stop (the carriageway beside the approach)
-        session.onFix(fix(at(legEnd + 230), accuracyM = 100.0))
+        session.onFix(fix(via.at(legEnd + 230), accuracyM = 100.0))
         // the next precise fix, 110 m short of the stop: on the approach, the stop still ahead
-        session.onFix(fix(at(stopM - 110)))
+        session.onFix(fix(via.at(stopM - 110)))
         assertEquals(stopM - 110, state.progress!!.snap.alongM, 3.0)
         assertFalse(voice.texts.contains("Stop reached: Hauptbahnhof"))
     }
@@ -2858,18 +2963,14 @@ open class NavigationSessionTest {
 
     @Test
     fun `turned into the stop's car park short of its road point, the stop is reached and not driven back to`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
         // on the road up to 30 m short of the stop's road point (told as reached from 40 m)
-        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 30)) session.onFix(fix(at(m)))
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 100, stopM - 30)) session.onFix(fix(via.at(m)))
         // then into its car park, away from the road (on the side where no other part of the route is)
-        repeat(5) { session.onFix(fix(beside(shape, along, stopM - 30, -(60.0 + it * 5)))) }
+        repeat(5) { session.onFix(fix(beside(via.shape, via.along, stopM - 30, -(60.0 + it * 5)))) }
         settle()
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
         // queued behind whatever this position also said (a turn prompt), not cutting it off
@@ -2882,47 +2983,39 @@ open class NavigationSessionTest {
 
     @Test
     fun `on a road beside the route past the stop, the stop is still ahead`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         http.on("/api/route/route") { ok(fixture("route/koeln-car-reroute.json")) }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
-        for (m in listOf(stopM - 300, stopM - 200, stopM - 120)) session.onFix(fix(at(m)))
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
+        for (m in listOf(stopM - 300, stopM - 200, stopM - 120)) session.onFix(fix(via.at(m)))
         // off the route 60 m before the stop, onto a road 70 m beside it: its positions lie
         // level with points past the stop, but the car never came to the stop
-        repeat(5) { session.onFix(fix(beside(shape, along, stopM + 35 + it * 5, 70.0))) }
+        repeat(5) { session.onFix(fix(beside(via.shape, via.along, stopM + 35 + it * 5, 70.0))) }
         settle()
         assertEquals(0, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
         val asked = locations(routeRequests().single())
         assertEquals(3, asked.size)
-        assertSamePlace(station.lngLat, asked[1])
+        assertSamePlace(via.station.lngLat, asked[1])
     }
 
     @Test
     fun `back on the old route beyond a stop not reached, the reroute is not called off`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         val answer = CompletableDeferred<Unit>()
         http.on("/api/route/route") {
             answer.await()
             ok(fixture("route/koeln-car-reroute.json"))
         }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
-        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(via.at(m)))
         // off the route before the stop (the side where no other part of the route is)
-        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        repeat(4) { session.onFix(fix(beside(via.shape, via.along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
         assertEquals(RouteStatus.REROUTING, state.status)
         // back on the old route well past the stop (and away from it), driving along it
         for (k in 0 until 8) {
             val m = stopM + 400 + k * 15
-            session.onFix(fix(at(m)).copy(bearingDeg = bearingDeg(at(m), at(m + 5))))
+            session.onFix(fix(via.at(m)).copy(bearingDeg = bearingDeg(via.at(m), via.at(m + 5))))
         }
         // the stop was skipped: the new route (with it) is still awaited
         assertEquals(RouteStatus.REROUTING, state.status)
@@ -2933,56 +3026,48 @@ open class NavigationSessionTest {
 
     @Test
     fun `back on the old route before a stop reached on the detour, the reroute is not called off`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         val answer = CompletableDeferred<Unit>()
         http.on("/api/route/route") {
             answer.await()
             ok(fixture("route/koeln-car-reroute.json"))
         }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
-        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
-        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(via.at(m)))
+        repeat(4) { session.onFix(fix(beside(via.shape, via.along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
         assertEquals(RouteStatus.REROUTING, state.status)
         // on the detour, at the stop itself
-        session.onFix(fix(station.lngLat))
+        session.onFix(fix(via.station.lngLat))
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
         // then back on the old route 95 m before the stop, driving along it: the old route
         // would lead back to the stop, so the new one is still waited for
         for (k in 0 until 6) {
             val m = stopM - 95 + k * 12
-            session.onFix(fix(at(m)).copy(bearingDeg = bearingDeg(at(m), at(m + 5))))
+            session.onFix(fix(via.at(m)).copy(bearingDeg = bearingDeg(via.at(m), via.at(m + 5))))
         }
         assertEquals(RouteStatus.REROUTING, state.status)
         answer.complete(Unit)
         settle()
-        assertTrue(state.route !== withStop)
+        assertTrue(state.route !== via.route)
     }
 
     @Test
     fun `a stop reached on the detour while the router works is not driven back to`() = navTest {
-        val withStop = routeFixture("route/koeln-car-stop.json")
-        val station = Place(id = "N3", name = "Hauptbahnhof", lngLat = LngLat(6.9573, 50.9430))
+        val via = StationTrip()
         val first = CompletableDeferred<Unit>()
         var asked = 0
         http.on("/api/route/route") {
             if (++asked == 1) first.await()
             ok(fixture("route/koeln-car-reroute.json"))
         }
-        session.start(withStop, listOf(start, station, goal), RouteOptions())
-        val shape = withStop.shape
-        val along = cumulative(shape)
-        val stopM = snapToLine(shape, station.lngLat)!!.alongM
-        fun at(m: Double) = pointAlong(shape, along, m).point
-        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(at(m)))
-        repeat(4) { session.onFix(fix(beside(shape, along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
+        session.start(via.route, listOf(start, via.station, goal), RouteOptions())
+        val stopM = via.stopM
+        for (m in listOf(stopM - 400, stopM - 300)) session.onFix(fix(via.at(m)))
+        repeat(4) { session.onFix(fix(beside(via.shape, via.along, stopM - 280 + it * 10, -(80.0 + it * 5)))) }
         assertEquals(RouteStatus.REROUTING, state.status)
         // on the detour, at the stop itself
-        session.onFix(fix(station.lngLat))
+        session.onFix(fix(via.station.lngLat))
         assertEquals(1, voice.texts.count { it == "Stop reached: Hauptbahnhof" })
         // the answer (with the stop) comes: asked again without it
         first.complete(Unit)

@@ -44,13 +44,16 @@ private val leadingZeros = Regex("^0+(?=.)")
 private val validRef = Regex("^[0-9A-Za-z]{1,4}$")
 private fun normalizeRef(ref: String) = ref.replace(leadingZeros, "").uppercase(Locale.ROOT)
 
-/** "12 - 45, 7 > 033" → ["12", "45", "7", "33"] (signposts and maps write "05" or "5"). */
-fun parseJunctionNumbers(text: String): List<String> =
-    text.split(Regex("[\\s,;>→–-]+"))
-        .map { it.trim() }
-        .filter(validRef::matches)
-        .map(::normalizeRef)
+/** Allow a final full stop in a message. Never skip an unreadable ref: it could be the destination. */
+fun parseJunctionNumbers(text: String): List<String>? {
+    val refs = text.trimEnd().removeSuffix(".")
+        .replace(Regex("[٠-٩۰-۹]")) { it.value.single().digitToInt().toString() }
+        .splitToSequence(Regex("[\\s\\p{Z},;،؛/>→–—-]+"))
+        .filter(String::isNotEmpty)
         .take(MAX_JUNCTIONS + 1)
+        .toList()
+    return if (refs.all(validRef::matches)) refs.map(::normalizeRef) else null
+}
 
 sealed interface JunctionsResolved {
     data class Found(val points: List<LngLat>) : JunctionsResolved

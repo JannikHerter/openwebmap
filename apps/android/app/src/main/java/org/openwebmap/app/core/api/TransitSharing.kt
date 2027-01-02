@@ -1,11 +1,11 @@
 package org.openwebmap.app.core.api
 
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
-// Trips first, those with shared bikes and scooters after them, in a list of their own (web:
+// Two searches, the first usable answer stays above the other (web:
 // transit/motis.ts `planInSteps`, state.tsx `sharing`; docs/data-sources/transit.md, "Trips in
 // two steps").
 
@@ -18,33 +18,42 @@ val TransitQuery.asksForSharing get() = sharing && !wheelchair && !bike
 val TransitItinerary.usesSharing get() = legs.any { it.kind == LegKind.RENTAL }
 
 /**
- * [TransitApi.plan] for a list. Finding shared vehicles takes the service seconds, so the trips
- * without them are asked for too and go to [onFirst], if there are any, before the whole plan is
- * there. That plan starts a little later: both at once would wait for the same Valhalla, and the
- * first list with them. When the first answer has only the walk, that is what is left if the whole
- * plan fails or has none (it looks for shorter ones). [onFirst] is over, or never called, when this returns or throws.
+ * The ordinary plan gets a head start. If the plan with rentals still wins, show it at once
+ * and keep the ordinary search running: MOTIS can replace every walk to a train with a ride.
+ * After [onFirst] this returns the other answer. Without it this returns the only list.
  */
 suspend fun TransitApi.planInSteps(q: TransitQuery, onFirst: suspend (TransitPlan) -> Unit): TransitPlan {
     if (!q.asksForSharing) return plan(q)
     return coroutineScope {
-        var onFoot: TransitPlan? = null
-        val first = launch {
-            val trips = try {
-                planOnce(q.copy(sharing = false))
-            } catch (_: TransitException) {
-                return@launch // (the whole plan says what is wrong)
+        // A failed search must leave the other running. Cancellation still ends both.
+        fun request(ask: suspend () -> TransitPlan) = async {
+            try {
+                Result.success(ask())
+            } catch (e: TransitException) {
+                Result.failure(e)
             }
-            if (trips.itineraries.isNotEmpty()) onFirst(trips) else if (trips.walk != null) onFoot = trips
         }
-        withTimeoutOrNull(HEAD_START_MS) { first.join() }
-        try {
-            val whole = plan(q)
-            first.cancelAndJoin()
-            whole.copy(walk = whole.walk ?: onFoot?.walk)
-        } catch (e: TransitException) {
-            first.join()
-            onFoot ?: throw e
+        val ordinary = request { planOnce(q.copy(sharing = false)) }
+        withTimeoutOrNull(HEAD_START_MS) { ordinary.join() }
+        val whole = request { plan(q) }
+        val early = select<TransitPlan?> {
+            ordinary.onJoin { null }
+            whole.onAwait { it.getOrNull() }
         }
+        if (early != null) {
+            if (early.itineraries.none { it.usesSharing }) {
+                ordinary.cancel()
+                return@coroutineScope early
+            }
+            onFirst(early)
+            return@coroutineScope ordinary.await().getOrThrow()
+        }
+        val trips = ordinary.await().getOrNull()
+        if (trips != null && trips.itineraries.isNotEmpty()) onFirst(trips)
+        // The whole plan looks for shorter walks. Keep a walk found first as a fallback.
+        val onFoot = trips?.takeIf { it.itineraries.isEmpty() && it.walk != null }
+        val result = whole.await().getOrElse { return@coroutineScope onFoot ?: throw it }
+        result.copy(walk = result.walk ?: onFoot?.walk)
     }
 }
 
@@ -55,23 +64,30 @@ data class TransitPage(val earlier: Boolean, val status: PageStatus)
 
 enum class PageStatus { LOADING, EMPTY, BUSY, TOO_MANY, ERROR }
 
-/** The second list: [plan] has only trips with a shared vehicle, and pages of its own. */
+/** The second list, with pages of its own. */
 data class SharedTrips(
     val load: SharingLoad = SharingLoad.LOADING,
     val plan: TransitPlan = TransitPlan(emptyList()),
     val page: TransitPage? = null,
     /** Went to this list from the line above the first one, with the panel scrolled so far (px) past that line: Back returns there. */
     val from: Int? = null,
+    /** The first list is the mixed plan. This one adds trips without rentals. */
+    val rentalsFirst: Boolean = false,
 )
 
 /**
- * The trips with shared vehicles of the whole answer. Its others are left out: the planner drops
- * a walk to a stop when a bike gets there sooner, so they are fewer than the first list has.
+ * Usually the second list adds only rentals. In the other order the mixed list may already
+ * include some ordinary trips. Leave each in the list where it first appeared, also on paging.
  */
-fun sharedTripsOf(plan: TransitPlan): TransitPlan {
-    val trips = plan.itineraries.filter { it.usesSharing }
-    // (without any nobody asks how sure they are)
-    return TransitPlan(trips, earlierCursor = plan.earlierCursor, laterCursor = plan.laterCursor, chances = plan.chances.takeIf { trips.isNotEmpty() })
+fun TransitSearch.forList(answer: TransitPlan, second: Boolean): TransitPlan {
+    val other = sharing ?: return answer
+    val trips = if (other.rentalsFirst) {
+        val shown = if (second) plan else other.plan
+        val known = shown.itineraries.map { it.id }.toSet()
+        answer.itineraries.filterNot { it.id in known }
+    } else if (second) answer.itineraries.filter { it.usesSharing } else return answer
+    // The service needs the original trip order for the chances, but no request for an empty list.
+    return answer.copy(itineraries = trips, walk = null, chances = answer.chances.takeIf { trips.isNotEmpty() })
 }
 
 fun TransitPlan.cursor(earlier: Boolean) = if (earlier) earlierCursor else laterCursor

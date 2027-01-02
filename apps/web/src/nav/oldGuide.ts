@@ -362,7 +362,17 @@ export function useOldGuide({
         });
       }
     }
-    if (progress.snap.distanceM > OFF_ROUTE_M && (fix.accuracyM ?? 0) < OFF_ROUTE_M) {
+    // A matched track has only its ends as pins. Rerouting would discard the path.
+    if (route?.id === "track") {
+      if (!precise) return;
+      if (progress.snap.distanceM <= OFF_ROUTE_M) offRouteCount.current = 0;
+      else if (++offRouteCount.current === OFF_ROUTE_FIXES) {
+        spoken.current.clear();
+        speak(tSpeech("rejoinTrack"), speech.current);
+      }
+      return;
+    }
+    if (progress.snap.distanceM > OFF_ROUTE_M && precise) {
       // Asked from this spot already, and this route was the answer: it begins on the nearest
       // road, and the car stands beside that (a square, a field, a large car park). Asking
       // again would bring it again, every few seconds.
@@ -414,10 +424,10 @@ export function useOldGuide({
       offRouteCount.current = 0;
       if (progress.snap.distanceM <= OFF_ROUTE_M) {
         reroutedFrom.current = undefined;
-        if ((fix.accuracyM ?? 0) < OFF_ROUTE_M) beenOnRoute.current = true;
+        if (precise) beenOnRoute.current = true;
       }
     }
-  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind, held]);
+  }, [progress, fix, routeStatus, dispatch, route, waypoints, arrivedOn, behind, held, precise]);
 
   const answerStop = (visited: boolean) => {
     if (!fix) return;
@@ -498,7 +508,7 @@ export function useOldGuide({
   const gpsProblemRef = useRef(gpsProblem);
   gpsProblemRef.current = gpsProblem;
   useEffect(() => {
-    if (!route || !motorised || route.departAt !== undefined) return;
+    if (!route || route.id === "track" || !motorised || route.departAt !== undefined) return;
     const controller = new AbortController();
     let soon: ReturnType<typeof setTimeout> | undefined;
     // one check at a time: the recheck after a closure and the regular one must not both ask
@@ -671,7 +681,7 @@ export function useOldGuide({
     const timer = setTimeout(() => {
       retries.current += 1;
       const here = fixRef.current;
-      if (here) {
+      if (here && route?.id !== "track") {
         rerouted.current = true;
         dispatch({
           type: "reroute",
@@ -684,7 +694,7 @@ export function useOldGuide({
       dispatch({ type: "retryRoutes" });
     }, delay);
     return () => clearTimeout(timer);
-  }, [routeStatus, dispatch, waypoints]);
+  }, [routeStatus, dispatch, waypoints, route?.id]);
 
   // Not only along the route: an off-route fix snaps to the end too (300 m past the
   // destination is "0 m to go" on the route). The fix must really be there, and be precise.

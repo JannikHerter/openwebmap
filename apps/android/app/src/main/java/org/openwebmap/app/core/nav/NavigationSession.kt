@@ -186,6 +186,11 @@ internal fun tunnelRide(edges: List<TunnelEdge>, alongM: Double, speedMps: Doubl
     return if (exitM > alongM && speed.isFinite()) TunnelRide(exitM, speed) else null
 }
 
+/** An automatic charge can outlast the route it was planned on (adding a stop while parked). */
+data class ChargingBreak(val at: LngLat, val ms: Long, val until: Long? = null) {
+    fun leftMs(now: Long): Long = until?.let { (it - now).coerceIn(0, ms) } ?: ms
+}
+
 data class NavState(
     val route: Route,
     val waypoints: List<Place>,
@@ -223,6 +228,7 @@ data class NavState(
     val toTrip: Boolean = false,
     /** How many of the stops are still to come. */
     val stopsAhead: Int = max(0, waypoints.size - 2),
+    val charge: ChargingBreak? = null,
     /** The steps shown and spoken. Keep the route itself for the lookups tied to it. */
     val maneuvers: List<Maneuver> = route.maneuvers,
     /**
@@ -250,14 +256,16 @@ data class NavState(
 
     internal val stopsBehind: Int get() = max(0, waypoints.size - 2) - stopsAhead
 
-    private val electric: Boolean get() = route.mode.motorised && options.electric
+    internal val electric: Boolean get() = route.mode.motorised && options.electric
 
-    /** As planned, also after a reroute: it starts partway through the trip with an unknown battery level. */
+    /** Future stops only. A reroute starts partway through the trip with an unknown battery level. */
     val chargingMinutesLeft: Int
         get() = if (electric) waypoints.dropLast(1).takeLast(stopsAhead).sumOf { it.chargingMinutes } else 0
 
-    val remainingS: Double
-        get() = if (arrived) 0.0 else drivingS + chargingMinutesLeft * 60
+    val remainingS: Double get() = remainingAt(System.currentTimeMillis())
+
+    fun remainingAt(now: Long): Double =
+        if (arrived) 0.0 else drivingS + chargingMinutesLeft * 60 + (charge?.leftMs(now) ?: 0L) / 1000.0
 
     /** What the trip does at each of these waypoints. */
     fun visitsAt(places: List<Place>): List<Visit?> = visitsOf(places, electric)
@@ -266,10 +274,11 @@ data class NavState(
     fun timesAhead(now: Long): List<StopTime> = timesAhead(drivingS, route.legTimesS, visitsAt(waypoints), stopsAhead, now)
 
     /** When it arrives: what is left to drive and to charge, and the stays at the stops ahead. */
-    fun arrivesAt(now: Long): Long = if (arrived) now else timesAhead(now).last().arrive
+    fun arrivesAt(now: Long): Long =
+        if (arrived) now else timesAhead(now + (charge?.leftMs(now) ?: 0L)).last().arrive
 
     /** The signs here say miles per hour. */
-    val mph: Boolean get() = progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true
+    val mph: Boolean get() = speedLimit?.mph ?: (progress?.snap?.let { snap -> route.mph.any { snap.index in it } } == true)
 
     /** Typing on the phone requires a current, stationary fix. Unknown speed is not zero. */
     val canSearchStops: Boolean
@@ -683,6 +692,7 @@ class NavigationSession(
         s = s.copy(
             stopsAhead = max(0, s.stopsAhead - (reachedStops + rules.doubt.held - reachedBefore - heldBefore)),
             question = stopInDoubt(trip),
+            charge = chargingBreak(s, trip, reachedBefore, progress, fix),
         )
         if (DriveEvent.Arrived in answer.events) {
             s = s.copy(arrived = true, ahead = null, notice = null, oldRoute = null)
@@ -764,6 +774,7 @@ class NavigationSession(
                 } ?: strings.arrived
                 say(message, interrupt = false)
             }
+            DriveEvent.RejoinTrack -> say(strings.toRoute)
             is DriveEvent.LostRoute -> {
                 val fix = s.fix ?: return
                 val toTrip = event.why == Lost.TO_TRIP
@@ -785,6 +796,26 @@ class NavigationSession(
                 _state.value = back.copy(speedLimit = back.limitAt(back.progress))
             }
         }
+    }
+
+    /**
+     * A charger can count as reached before the last turn. Keep the break in the
+     * forecast until the car leaves, without putting the stop back in a reroute.
+     */
+    private fun chargingBreak(s: NavState, trip: List<Place>, before: Int, progress: Progress?, fix: Fix): ChargingBreak? {
+        if (!s.electric || progress == null || (fix.accuracyM ?: 0.0) >= OFF_ROUTE_M) return s.charge
+        val charge = if (reachedStops > before) {
+            val stop = trip[reachedStops]
+            if (stop.chargingMinutes == 0) return null
+            ChargingBreak(stop.lngLat, stop.chargingMinutes * 60_000L)
+        } else s.charge ?: return null
+
+        val toStop = rules?.stops?.getOrNull(reachedStops - 1)?.minus(progress.snap.alongM)
+        val approaching = progress.onRoute && toStop != null && toStop in -STOP_REACHED_M..STOP_APPROACH_M
+        if (!approaching && distanceM(fix.lngLat, charge.at) > STOP_NEAR_M) return null
+
+        // From the first slow fix (web: STANDING_MPS), or on reaching it if speed is unknown.
+        return if (charge.until == null && (fix.speedMps ?: 0.0) < 2.0) charge.copy(until = known.now() + charge.ms) else charge
     }
 
     private fun here(at: LngLat) = Place(id = "my-location", name = strings.myLocation, lngLat = at, isMyLocation = true)

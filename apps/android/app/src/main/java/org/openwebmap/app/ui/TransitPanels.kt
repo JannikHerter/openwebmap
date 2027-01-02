@@ -3,6 +3,7 @@ package org.openwebmap.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -22,6 +23,7 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import org.openwebmap.app.core.api.SharedTrips
 import org.openwebmap.app.core.api.SharingLoad
 import org.openwebmap.app.core.api.PageStatus
 import org.openwebmap.app.core.api.TransitPage
@@ -58,6 +60,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -118,6 +121,7 @@ import org.openwebmap.app.core.api.TripStops
 import org.openwebmap.app.core.api.VehicleKind
 import org.openwebmap.app.core.api.failureOf
 import org.openwebmap.app.core.api.isOtherTime
+import org.openwebmap.app.core.geo.countryAt
 import org.openwebmap.app.core.geo.zoneAt
 import org.openwebmap.app.core.text.formatDuration
 import java.text.NumberFormat
@@ -212,8 +216,8 @@ internal fun RentalsPanel(vm: AppViewModel, ui: UiState) {
 }
 
 /**
- * The connections found, with earlier and later ones a tap away. Those with shared vehicles come
- * later, in a list of their own below the others. [scroll]: of the panel they are in, for the way
+ * The connections found, with earlier and later ones a tap away. The second answer adds a list
+ * below the first. [scroll]: of the panel they are in, for the way
  * from the line above the connections to that list and back. [actions]: below the first list, where
  * the later one doesn't push them away.
  */
@@ -225,15 +229,16 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
     val search = ui.transitSearch?.takeIf { !rentals }
     val sharing = search?.sharing
     val shared = search?.sharedResults?.takeIf { it.itineraries.isNotEmpty() }
-    Column(Modifier.testTag("transitResults")) {
+    val title = stringResource(if (sharing?.rentalsFirst == true) R.string.moreWithoutRentals else R.string.useSharing)
+    Column((scroll?.results ?: Modifier).testTag("transitResults")) {
         if (sharing != null) {
             val raise = LocalRaiseSheet.current
             val scope = rememberCoroutineScope()
-            SharingLine(vm, search, sharing.load, scroll?.line ?: Modifier) {
+            SharingLine(vm, search, sharing, title, scroll?.line ?: Modifier) {
                 raise()
                 // (scrolled up by hand meanwhile: there once more, and one Back)
                 if (sharing.from != null) scope.launch { scroll?.toShared(animate = true) }
-                else scroll?.let { vm.showShared(it.fromLine()) }
+                else scroll?.let { vm.showShared(it.fromResults()) }
             }
         }
         // also next to a walk that is all there is: a bus may run later
@@ -255,7 +260,7 @@ internal fun TransitResults(vm: AppViewModel, ui: UiState, scroll: PanelScroll? 
         actions()
         if (shared != null) {
             Text(
-                stringResource(R.string.useSharing),
+                title,
                 Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp).testTag("sharingTitle")
                     .then(scroll?.heading ?: Modifier).semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
@@ -313,12 +318,12 @@ private fun PageButton(tag: String, earlier: Boolean, cursor: String?, page: Tra
 }
 
 /**
- * Above the connections: what there is with shared vehicles, whose list comes later and below
- * them. As high while they are looked for as after it, and it stays when there are none: nothing
+ * Above the connections: what there is in the second list. As high while the search runs as
+ * after it, and it stays when there are none: nothing
  * under it moves while someone reads or taps (web: TransitPanel.tsx `SharingLine`).
  */
 @Composable
-private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLoad, modifier: Modifier, open: () -> Unit) {
+private fun SharingLine(vm: AppViewModel, search: TransitSearch, sharing: SharedTrips, title: String, modifier: Modifier, open: () -> Unit) {
     val summary = remember(search) { search.sharingSummary() }
     // On a narrow phone the text can take two lines. The room for the longest ones is there from the
     // start, and stays the same for as long as the search does.
@@ -330,11 +335,11 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     ).joinToString(" · ")
     val others = listOf(R.string.sharingGone, R.string.sharingSearching, R.string.sharingUnknown, R.string.sharingNone).map { stringResource(it) }
     val (gone, searching, unknown, none) = others
-    val page = search.sharing?.page?.status
+    val page = sharing.page?.status
     val text = when {
         summary != null -> if (summary.trips > 0) found(summary) else gone
-        load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
-        load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
+        sharing.load == SharingLoad.LOADING || page == PageStatus.LOADING -> searching
+        sharing.load == SharingLoad.ERROR || (page != null && page != PageStatus.EMPTY) -> unknown
         else -> none
     }
     val rooms = others + longest.map { found(it) }
@@ -352,9 +357,10 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            OwmIcon(R.drawable.ic_bike, null, size = 20.dp, tint = if (summary != null) scheme.primary else scheme.onSurfaceVariant)
+            val icon = if (sharing.rentalsFirst) R.drawable.ic_train else R.drawable.ic_bike
+            OwmIcon(icon, null, size = 20.dp, tint = if (summary != null) scheme.primary else scheme.onSurfaceVariant)
             Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.useSharing), fontWeight = FontWeight.SemiBold)
+                Text(title, fontWeight = FontWeight.SemiBold)
                 Box {
                     for (room in rooms) Text(room, Modifier.alpha(0f).clearAndSetSemantics {}, style = MaterialTheme.typography.bodyMedium)
                     Text(text, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
@@ -368,10 +374,15 @@ private fun SharingLine(vm: AppViewModel, search: TransitSearch, load: SharingLo
     }
 }
 
+/** Offset from the results, since an open options card above them closes when a trip opens. */
+internal class TransitListPosition {
+    var offset: Int? = null
+}
+
 /** The scrolling of the panel with the connections, and where in it the line above them and the list with shared vehicles are. */
 internal class PanelScroll(val state: ScrollState) {
     private var topPx = 0f
-    private val linePx = mutableFloatStateOf(Float.NaN)
+    private val resultsPx = mutableFloatStateOf(Float.NaN)
     private val headingPx = mutableFloatStateOf(Float.NaN)
     private val focus = FocusRequester()
 
@@ -384,17 +395,24 @@ internal class PanelScroll(val state: ScrollState) {
     private suspend fun MutableFloatState.known() = snapshotFlow { floatValue }.first { !it.isNaN() }
 
     private var lineHeight = 0
-    val line = Modifier.at(linePx).onSizeChanged { lineHeight = it.height }
+    val results = Modifier.at(resultsPx)
+    val line = Modifier.onSizeChanged { lineHeight = it.height }
 
     /** For the list's heading: a screen reader goes on from here. */
     val heading = Modifier.at(headingPx).focusRequester(focus).focusable()
 
-    /** How far the panel is scrolled past the line: what is above that can have another height with Back (an open card). */
-    fun fromLine() = state.value - linePx.floatValue.roundToInt()
+    /** The line for shared trips, when present, is the first thing in the results. */
+    fun fromResults() = state.value - resultsPx.floatValue.roundToInt()
+
+    fun save(position: TransitListPosition) {
+        if (!resultsPx.floatValue.isNaN()) position.offset = fromResults()
+    }
+
+    suspend fun restore(offset: Int) = state.scrollTo(resultsPx.known().roundToInt() + offset)
 
     /** The line where it was, or in the middle if the panel got too low for that (a turned phone). */
     suspend fun toLine(from: Int) {
-        val at = linePx.known().roundToInt()
+        val at = resultsPx.known().roundToInt()
         val room = (state.viewportSize - lineHeight).coerceAtLeast(0)
         state.animateScrollTo((at - (if (-from > room) room / 2 else -from)).coerceAtLeast(0))
     }
@@ -407,13 +425,19 @@ internal class PanelScroll(val state: ScrollState) {
 }
 
 /**
- * Follows [from] ([SharedTrips.from]): to the list with shared vehicles when it is set, also when
+ * Follows [from] ([SharedTrips.from]): to the second list when it is set, also when
  * the panel comes back from one of its trips, and to where the panel was with Back.
+ * Otherwise Back from a connection restores [position] once, when Directions reopens.
  */
 @Composable
-internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
+internal fun rememberPanelScroll(position: TransitListPosition?, from: Int?, listed: Boolean): PanelScroll {
     val state = rememberScrollState()
     val scroll = remember(state) { PanelScroll(state) }
+    if (position != null) {
+        DisposableEffect(position) {
+            onDispose { scroll.save(position) }
+        }
+    }
     val raise = LocalRaiseSheet.current
     var before by remember { mutableStateOf(from) }
     var entered by remember { mutableStateOf(false) }
@@ -423,6 +447,7 @@ internal fun rememberPanelScroll(from: Int?, listed: Boolean): PanelScroll {
         before = from
         entered = true
         if (from != null) scroll.toShared(animate)
+        else if (!animate) position?.offset?.let { scroll.restore(it) }
         // (not in the list of another search)
         else if (back != null && listed) {
             // (at the sheet's middle stop the line could be below its edge)
@@ -549,19 +574,7 @@ private fun ItineraryCard(
                     Text(stringResource(R.string.liveTimes), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 }
             }
-            val booking = when {
-                itinerary.legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
-                itinerary.legs.any { it.possibleOnCall } -> R.string.checkBooking
-                else -> null
-            }
-            if (booking != null) {
-                Text(
-                    stringResource(booking),
-                    Modifier.padding(top = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-            }
+            BookingNote(itinerary.legs)
             Arrival(itinerary)
             RiskyChange(itinerary, ::duration)
             // (a ride's own are with it: here only what may keep one from boarding or getting off)
@@ -584,6 +597,22 @@ private fun ItineraryCard(
     }
 }
 
+/** That a bus only comes for who has booked it. */
+@Composable
+internal fun BookingNote(legs: List<TransitLeg>) {
+    val booking = when {
+        legs.any { it.mode == "ODM" || it.mode == "FLEX" } -> R.string.onCallBooking
+        legs.any { it.possibleOnCall } -> R.string.checkBooking
+        else -> return
+    }
+    Text(
+        stringResource(booking),
+        Modifier.padding(top = 6.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.tertiary,
+    )
+}
+
 /** Say which end of the trip is affected, or just describe the walk when it is the whole trip. */
 @Composable
 private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modifier) {
@@ -604,7 +633,7 @@ private fun WalkWarnings(itinerary: TransitItinerary, modifier: Modifier = Modif
 /** Whether its start has passed, for who wants to leave now: then it is no recommendation any more. */
 @Composable
 private fun AppViewModel.isPast(ui: UiState, trip: TransitItinerary) =
-    ui.tripTime == null && ui.panel != Panel.RENTALS && trip.start < openingTime()
+    ui.tripTime == null && ui.panel != Panel.RENTALS && trip.start < currentMinute()
 
 /** Times here are for boarding, not for starting the walk. Keep the selected trip in view
  * when switching again, even after paging through several hours of connections. */
@@ -746,6 +775,9 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             itinerary.legs.filter { it.kind == LegKind.TRANSIT }
                 .flatMap { listOf(it.start to zoneAt(it.from.lngLat), it.end to zoneAt(it.to.lngLat)) },
         )
+        vm.followable(itinerary)?.let { follow ->
+            Button(onClick = follow, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("followTrip")) { Text(stringResource(R.string.followStart)) }
+        }
         ArrivalNote(itinerary)
         val fare = remember(itinerary) { itineraryFare(itinerary) }
         fare?.let {
@@ -761,20 +793,7 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
             Box(Modifier.padding(horizontal = 16.dp)) { DeparturePicker(vm, ui, group, found) }
         }
         val localTicket = regionalOnly && deutschlandticketCovers(fare)
-        itinerary.legs.forEachIndexed { i, leg ->
-            HorizontalDivider(Modifier.padding(top = 12.dp))
-            val fails = failure?.takeIf { it.index == i }
-            if (fails?.why == FailureKind.MISSED) {
-                Text(
-                    stringResource(R.string.tripNoTimeToChange),
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("noTimeToChange"),
-                    color = MaterialTheme.colorScheme.error,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            IfMissedRow(itinerary, leg, i, localTicket, fails) { formatDuration(it, strings) }
-            if (leg.kind == LegKind.TRANSIT) RideLeg(leg, found.legs.getOrElse(i) { leg }, i) else StreetLeg(leg, strings.let { { s: Double -> formatDuration(s, it) } }, locale)
-        }
+        TripLegs(vm, itinerary, found, failure, localTicket)
         HorizontalDivider(Modifier.padding(top = 12.dp))
         itinerary.legs.firstOrNull()?.let { first ->
             val notices = itinerary.legs.flatMap { it.notices + it.from.notices + it.to.notices }
@@ -783,6 +802,47 @@ internal fun TransitTripPanel(vm: AppViewModel, found: TransitItinerary, ui: UiS
         val shared = itinerary.legs.any { it.kind == LegKind.RENTAL }
         TransitAttribution(sharing = listOf(itinerary), timetable = !shared || itinerary.legs.any { it.kind == LegKind.TRANSIT })
         Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Leg by leg, with what to do when a change fails. [found]: the trip as the search found it. */
+@Composable
+internal fun TripLegs(vm: AppViewModel, itinerary: TransitItinerary, found: TransitItinerary, failure: TripFailure?, localTicket: Boolean) {
+    val strings = vm.strings
+    val duration = { s: Double -> formatDuration(s, strings) }
+    itinerary.legs.forEachIndexed { i, leg ->
+        HorizontalDivider(Modifier.padding(top = 12.dp))
+        val fails = failure?.takeIf { it.index == i }
+        if (fails?.why == FailureKind.MISSED) {
+            Text(
+                stringResource(R.string.tripNoTimeToChange),
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp).testTag("noTimeToChange"),
+                color = MaterialTheme.colorScheme.error,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        IfMissedRow(itinerary, leg, i, localTicket, fails, duration)
+        if (leg.kind == LegKind.TRANSIT) RideLeg(leg, found.legs.getOrElse(i) { leg }, i) else StreetLeg(leg, duration, Locale.forLanguageTag(strings.locale))
+    }
+}
+
+/** A trip's rides, a line each: when, which, from where to where. */
+@Composable
+internal fun TripRides(trip: TransitItinerary, now: Long, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    trip.legs.filter { it.kind == LegKind.TRANSIT }.forEach { ride ->
+        Row(modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(clockSpan(context, ride.start, zoneAt(ride.from.lngLat), now = now), style = MaterialTheme.typography.bodyMedium)
+            LineBadge(ride.vehicle, ride.line, ride.color, ride.textColor)
+            Text(
+                listOfNotNull(
+                    ride.from.name.forDisplay(40),
+                    ride.from.track?.let { platformText(ride.vehicle, it, ride.from.trackChanged) },
+                ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${dayTime(context, ride.end, zoneAt(ride.to.lngLat), now = ride.start)}",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
     }
 }
 
@@ -995,20 +1055,7 @@ private fun IfMissedRow(itinerary: TransitItinerary, leg: TransitLeg, index: Int
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (open) trip?.legs?.filter { it.kind == LegKind.TRANSIT }?.forEach { ride ->
-            Row(Modifier.padding(start = 26.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(clockSpan(context, ride.start, zoneAt(ride.from.lngLat), now = itinerary.end), style = MaterialTheme.typography.bodyMedium)
-                LineBadge(ride.vehicle, ride.line, ride.color, ride.textColor)
-                Text(
-                    listOfNotNull(
-                        ride.from.name.forDisplay(40),
-                        ride.from.track?.let { platformText(ride.vehicle, it, ride.from.trackChanged) },
-                    ).joinToString(" · ") + " → ${ride.to.name.forDisplay(40)} ${clockTime(context, ride.end, zoneAt(ride.to.lngLat))}",
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-        }
+        if (open && trip != null) TripRides(trip, now = itinerary.end, Modifier.padding(start = 26.dp))
     }
 }
 
@@ -1152,6 +1199,11 @@ internal fun TripStopsDialog(vm: AppViewModel, departure: Departure, zone: ZoneI
 
 @Composable
 private fun TripStopList(trip: TripStops, departure: Departure, zone: ZoneId) {
+    // A timetable can stop at the first station across the border. The headsign
+    // alone can't tell us whether this particular list is complete.
+    val internationalTrain = remember(trip, departure.vehicle) {
+        departure.vehicle == VehicleKind.TRAIN && trip.calls.mapNotNull { countryAt(it.stop.lngLat) }.toSet().size > 1
+    }
     // of an arrival the stops before this one are what is left of the trip
     var earlier by remember { mutableStateOf(departure.arrival) }
     LazyColumn(Modifier.testTag("tripStops")) {
@@ -1168,6 +1220,15 @@ private fun TripStopList(trip: TripStops, departure: Departure, zone: ZoneId) {
         items(trip.calls.size - first) { offset ->
             val index = first + offset
             TripStopRow(trip.calls[index], stringResource(if (departure.arrival) R.string.arrivalStop else R.string.boardingStop).takeIf { index == trip.boarding }, departure.vehicle)
+        }
+        if (internationalTrain) {
+            item {
+                Text(
+                    stringResource(R.string.internationalTrainStops),
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
         item { TransitAttribution() }
     }
@@ -1212,7 +1273,14 @@ private fun TripTimes(label: String, arrival: Long?, departure: Long?, zone: Zon
 
 /** Where it leaves: a bus from its stand ("Steig 3"), a train from its platform ("Gleis 3"). */
 @Composable
-internal fun platformText(vehicle: VehicleKind?, track: String, changed: Boolean): String = when (vehicle) {
-    VehicleKind.BUS -> stringResource(if (changed) R.string.busBayChanged else R.string.busBay, track.forDisplay(8))
-    else -> stringResource(if (changed) R.string.platformChanged else R.string.platform, track.forDisplay(8))
-}.replace(' ', '\u00A0') // ("Steig 1" kept on one line)
+internal fun platformText(vehicle: VehicleKind?, track: String, changed: Boolean): String =
+    stringResource(platformWords(vehicle, changed), track.forDisplay(8)).replace(' ', '\u00A0') // ("Steig 1" kept on one line)
+
+/** The same outside of the screen: in a notification. */
+internal fun platformName(context: android.content.Context, vehicle: VehicleKind?, track: String, changed: Boolean): String =
+    context.getString(platformWords(vehicle, changed), track.forDisplay(8)).replace(' ', '\u00A0')
+
+private fun platformWords(vehicle: VehicleKind?, changed: Boolean): Int = when (vehicle) {
+    VehicleKind.BUS -> if (changed) R.string.busBayChanged else R.string.busBay
+    else -> if (changed) R.string.platformChanged else R.string.platform
+}

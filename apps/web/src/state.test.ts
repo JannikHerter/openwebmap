@@ -7,7 +7,6 @@ import {
   type AppState,
   activeTrack,
   initialState,
-  isLoop,
   reducer,
   rememberTrack,
   restoredTrack,
@@ -17,6 +16,7 @@ import {
 } from "./state.tsx";
 import connections from "./transit/fixtures/plan-koeln-duesseldorf.json";
 import { type MotisPlanResponse, parsePlan } from "./transit/motis.ts";
+import { isLoop } from "./trip/roundTrip.ts";
 
 const place = (lon: number, name = `p${lon}`): Place => ({ id: name, name, lngLat: [lon, 51] });
 
@@ -720,7 +720,12 @@ describe("GPX tracks", () => {
   });
 
   it("is followed while the trip runs between its ends", () => {
-    expect(activeTrack(withTrack)).toBe(track);
+    expect(activeTrack(withTrack)?.points).toBe(track);
+  });
+  it("keeps numbered junctions as junctions when reversing the trip", () => {
+    const trip = { ...withTrack, track: { points: track, junctions: true as const } };
+    const swapped = reducer(trip, { type: "swapWaypoints" });
+    expect(activeTrack(swapped)).toEqual({ points: track.toReversed(), junctions: true });
   });
   it("stops counting once the trip changes", () => {
     const changed = reducer(withTrack, { type: "setWaypoint", index: 1, place: place(8) });
@@ -950,10 +955,16 @@ describe("preferred transit modes", () => {
   it("selects a trip with a shared vehicle only when no other uses the modes", () => {
     const rental = { ...ride, kind: "rental" } as unknown as (typeof metro.legs)[number];
     const byBike = { ...metro, legs: [...metro.legs, rental] };
-    const chosen = (...trips: AppState["itineraries"]) =>
-      prefer({ sharing: { status: "ready" }, selectedRoute: 1, itineraries: trips }).selectedRoute;
-    expect(chosen(direct, byBike)).toBe(1);
-    expect(chosen(direct, byBike, bus)).toBe(2);
+    const chosen = (...trips: AppState["itineraries"]) => {
+      const state = prefer({
+        sharing: { status: "ready", firstCount: trips.length, rentalsFirst: false },
+        selectedRoute: trips.length,
+        itineraries: [...trips, byBike],
+      });
+      return state.itineraries[state.selectedRoute];
+    };
+    expect(chosen(direct)).toBe(byBike);
+    expect(chosen(direct, bus)).toBe(bus);
   });
 });
 
@@ -1120,7 +1131,10 @@ describe("how sure the arrivals are", () => {
     const first = reducer(search, answer(chancesId, [0.97, 0.99, 0.4]));
     expect(reducer(first, answer("of an older search", [0.5]))).toBe(first);
     const both = reducer(
-      { ...first, sharing: { status: "loading" } },
+      {
+        ...first,
+        sharing: { status: "loading", firstCount: first.itineraries.length, rentalsFirst: false },
+      },
       { type: "sharingLoaded", plan: { itineraries: bikes } },
     );
     const now = reducer(both, answer("with bikes", []));

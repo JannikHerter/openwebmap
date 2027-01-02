@@ -78,6 +78,18 @@ internal fun placeNamed(name: String, hint: LngLat, found: List<Place>, errorM: 
     val sights = near.filter(::isSight)
     val places = sights.ifEmpty { near }
     val best = places.firstOrNull() ?: return null
+    // A short title may mean a higher-ranked landmark with a longer name. Don't silently
+    // substitute a namesake (e.g. the taxi stand outside a museum).
+    val wanted = words(name)
+    for (p in found) {
+        if (p === best) break
+        if ("wikidata" !in p.tags || !isSight(p) || awayFrom(hint, p) > errorM) continue
+        val longer = listOfNotNull(p.name, p.localName, p.tags["name"]).any { n ->
+            val own = words(n)
+            own.size > wanted.size && own.containsAll(wanted)
+        }
+        if (wanted.isNotEmpty() && longer) return null
+    }
     fun elsewhere(a: Place, b: Place) = distanceM(a.lngLat, b.lngLat) > if (a.category == b.category) ONE_PLACE_M else ONE_SPOT_M
     // the hint can be so far off that any branch in reach may be meant; a famous one stands out
     fun rivals(p: Place) = when {

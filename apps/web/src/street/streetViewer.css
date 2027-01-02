@@ -11,7 +11,8 @@
   padding: 0;
   width: auto;
   max-width: none;
-  max-height: calc(100dvh - 24px);
+  /* Leave room for the marker and credits, up to a quarter of a short landscape screen. */
+  max-height: calc(100dvh - 12px - min(96px, 25dvh));
   overflow: hidden;
 }
 
@@ -37,10 +38,9 @@
 .street-ring {
   position: absolute;
   left: 50%;
-  bottom: 8px;
-  width: 150px;
-  height: 150px;
-  margin-left: -75px;
+  /* The tilted arrows reach 36px above and 50px below the origin. Centre them
+     in a short picture, otherwise keep them near the ground. */
+  inset-block-start: max(50% - 7px, 100% - 83px);
   transform: perspective(420px) rotateX(58deg);
   pointer-events: none;
 }
@@ -132,6 +132,7 @@
   align-items: center;
   justify-content: center;
   height: min(56dvh, 640px);
+  min-height: 0;
   background: #111;
 }
 
@@ -176,7 +177,7 @@
   color: #7dd3fc;
 }
 
-.street-stage .photo-nav:disabled {
+.street-stage .photo-nav[aria-disabled="true"] {
   opacity: 0.35;
   cursor: default;
 }
@@ -209,6 +210,36 @@
   .street-stage {
     flex: 1;
     height: auto;
-    min-height: 0;
+  }
+}
+
+.street-dialog:has(.street-ring) {
+  .street-stage {
+    min-height: 92px;
+  }
+
+  .street-footer {
+    overflow-y: auto;
+  }
+
+  /* Put Close on the picture so the date and credits can wrap below it. */
+  @media (width < 768px) and (height < 420px) {
+    .street-header {
+      position: absolute;
+      inset-block-start: 6px;
+      inset-inline-end: 8px;
+      z-index: 1;
+      padding: 0;
+      background: var(--bg-elevated);
+      border-radius: 50%;
+    }
+
+    .street-header h2 {
+      display: none;
+    }
+
+    .street-footer {
+      padding: 2px 8px;
+    }
   }
 }

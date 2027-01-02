@@ -42,9 +42,16 @@ fun roundTripPoints(start: LngLat, distanceM: Double, bearing: Double, mode: Tra
     return listOf(90.0, 180.0, 270.0).map { step -> offset(radius, bearing + 180 + step, centre) }
 }
 
-/** True for a round trip: back at the start, with stops in between (web: state.tsx `isLoop`). */
+/** True for a round trip: back at the start, with stops in between (web: trip/roundTrip.ts `isLoop`). */
 fun isLoop(stops: List<LngLat?>): Boolean {
     val first = stops.firstOrNull()
     val last = stops.lastOrNull()
     return stops.size >= 4 && first != null && last != null && first.lon == last.lon && first.lat == last.lat
+}
+
+/** A big detour on the generated drive, never on a loop the user has since edited. */
+fun longDriveLoop(stops: List<LngLat?>, km: Int, bearing: Double, lengthM: Double): Boolean {
+    if (lengthM < 1.5 * km * 1000 || !isLoop(stops)) return false
+    val start = stops.first() ?: return false
+    return stops == listOf(start) + roundTripPoints(start, km * 1000.0, bearing, TravelMode.CAR) + start
 }
