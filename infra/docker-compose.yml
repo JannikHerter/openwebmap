@@ -317,6 +317,10 @@ services:
     pull_policy: missing
     user: "${UID:-1000}:${GID:-1000}"
     command: ["/motis", "server", "-d", "/transit/live"]
+    environment:
+      # Threads that help a long search (docs/hosting.md#a-new-motis). Without a value on purpose:
+      # not set in infra/.env, MOTIS doesn't get it and takes half of the processors. An empty one is 0
+      NIGIRI_HELPERS:
     volumes:
       - ../data/transit:/transit:ro
     ports:
