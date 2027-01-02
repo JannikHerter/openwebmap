@@ -721,6 +721,17 @@ describe("link preview endpoints", () => {
     expect(html).toContain('content="https://openwebmap.org/api/places/v1/preview/map.png?');
   });
 
+  it("keeps a rough location in the preview link without claiming a nearby street", async () => {
+    const res = await app(async () => Buffer.from([])).request(
+      "/v1/preview/page?place=9.6,47.7&name=Cafe&approx=1",
+      { headers: { "x-forwarded-host": "openwebmap.org" } },
+    );
+    const html = await res.text();
+    expect(html).toContain("name=Cafe&amp;approx=1");
+    expect(html).toContain("Approximate position");
+    expect(html).not.toContain("Schützenstraße");
+  });
+
   it("answers 404 without a place or a sensible host", async () => {
     const a = app(async () => Buffer.from([]));
     expect((await a.request("/v1/preview/page?dir=1,2")).status).toBe(404);

@@ -308,7 +308,9 @@ export function createApp(
         c.req.header("x-forwarded-host") ?? c.req.header("host"),
       );
     if (!origin) return c.text("Not found", 404);
-    const address = await deps.previews.address(link, previewLang(c.req.header("accept-language")));
+    const address = link.approximate
+      ? undefined
+      : await deps.previews.address(link, previewLang(c.req.header("accept-language")));
     const html = previewPage({
       link,
       address,

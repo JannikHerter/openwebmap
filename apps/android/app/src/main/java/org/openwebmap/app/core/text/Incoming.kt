@@ -131,6 +131,7 @@ fun placeLinkIn(text: String): Incoming.Open? {
             osmType = osmType.takeIf { osmId != null },
             osmId = osmId.takeIf { osmType != null },
             isPin = osmId == null && name == null,
+            approximate = params["approx"] == "1",
             tags = overture.orEmpty(),
         ),
     )
@@ -171,6 +172,7 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
     val params = queryParams(link.substringBefore('#').substringAfter('?', ""))
     val parts = params["dir"]?.split(';')?.takeIf { it.size in 2..MAX_STOPS } ?: return null
     val names = tripNamesFrom(params, parts.size)
+    val approximate = params["approx"].orEmpty().split(',')
     // chgKw follows chg, including empty slots. Match both before dropping broken waypoints.
     val powers = params["chgKw"].orEmpty().split(',')
     val charging = mutableMapOf<Int, Charger?>()
@@ -191,6 +193,7 @@ fun directionsLinkIn(text: String): Incoming.Directions? {
             isPin = true,
             category = "amenity=charging_station".takeIf { i in charging },
             charger = charging[i],
+            approximate = i.toString() in approximate,
             visit = visitFrom(params, i).takeIf { i > 0 },
         )
     }

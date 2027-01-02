@@ -26,7 +26,7 @@ export interface EmbedWaypoint {
 
 export type EmbedContent =
   | { kind: "view" }
-  | { kind: "place"; lngLat: LngLat; name?: string }
+  | { kind: "place"; lngLat: LngLat; name?: string; approximate?: boolean }
   | { kind: "route"; waypoints: EmbedWaypoint[]; shape: LngLat[] };
 
 export interface EmbedParams {
@@ -69,7 +69,15 @@ export function parseEmbed(search: string): EmbedParams {
   const place = parseLngLat(params.get("place") ?? "");
   if (place) {
     const name = params.get("name")?.trim();
-    return { ...base, content: { kind: "place", lngLat: place, ...(name ? { name } : {}) } };
+    return {
+      ...base,
+      content: {
+        kind: "place",
+        lngLat: place,
+        ...(name ? { name } : {}),
+        ...(params.get("approx") === "1" ? { approximate: true } : {}),
+      },
+    };
   }
   const dir = params.get("dir");
   if (dir) {
@@ -186,9 +194,14 @@ export function hashOfView(view: EmbedView): string {
 }
 
 /** Directions to the place in the app, the start left for the visitor to fill in. */
-export function directionsQuery(lngLat: LngLat, name: string | undefined): string {
+export function directionsQuery(
+  lngLat: LngLat,
+  name: string | undefined,
+  approximate = false,
+): string {
   const q = new URLSearchParams();
   q.set("dir", `;${lngLat[0].toFixed(6)},${lngLat[1].toFixed(6)}`);
   if (name) setTripNames(q, ["", name]);
+  if (approximate) q.set("approx", "1");
   return q.toString();
 }

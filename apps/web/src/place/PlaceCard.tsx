@@ -156,6 +156,7 @@ export function shareUrl(place: Place): string {
   url.search = "";
   url.searchParams.set("place", `${place.lngLat[0].toFixed(6)},${place.lngLat[1].toFixed(6)}`);
   url.searchParams.set("name", place.name);
+  if (isApproximate(place)) url.searchParams.set("approx", "1");
   if (place.osm) url.searchParams.set("osm", `${place.osm.type[0]}${place.osm.id}`);
   for (const [key, value] of overtureParams(place)) url.searchParams.set(key, value);
   if (place.category) url.searchParams.set("cat", place.category);

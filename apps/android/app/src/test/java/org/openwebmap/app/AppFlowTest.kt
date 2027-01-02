@@ -3607,6 +3607,18 @@ open class AppFlowTest : AppTest() {
     }
 
     @Test
+    fun aRoughPlaceLinkWarnsOnTheCardAndInDirections() {
+        val link = "http://localhost:8080/?place=6.939900%2C50.936200&name=Rudolfplatz&approx=1"
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(link)).setClass(app, MainActivity::class.java))
+        val warning = app.getString(R.string.importRoughAddress)
+        waitForTag("placePanel")
+        waitForText(warning)
+        tap("directionsButton")
+        waitForTag("directionsPanel")
+        scrollToInSheet("toField").assert(hasText("Rudolfplatz") and hasText(warning))
+    }
+
+    @Test
     fun aTransferLinkAsksAndAddsThePlacesWithTheirListAndNote() {
         // made by the web app's transferLink: "Kölner Dom" (home, list "Trip", note "Tower") and a pin
         val value = "vVC7CgIxEOzvK5YUViKKD_SwU0SwsbATi6jrGUiyx96KiPhb_oA_Jhf1iFoKpghhZnZnMucEQMkpR5WCmqCWA-OIrMWNGPKqXtK7B1yoFJYJAMA53N-DQR6IDMmh8EmllTiSz8l4qcQAakPEW-O1RCaP02sMuv16BHSbjUGnVQGr5-tSWedMObKYsCoy99oF89ntaj0yjMnFEahwJetbMehJwsyCjsgxYU0hgWCTv-F6jbYk9uRQvbIlUcL_dvfZ3A-9Tckh1CDTvEUPw_bH75Jy5-UO"
