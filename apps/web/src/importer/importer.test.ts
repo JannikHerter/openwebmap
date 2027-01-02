@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { crc32, deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { mergePlaces, toGeoJSON, toGPX } from "../lib/exchange.ts";
+import { mergePlaces, toGeoJSON } from "../lib/exchange.ts";
+import { toGPX } from "../lib/exportGpx.ts";
 import type { SavedPlace } from "../place/saved.ts";
 import { readRows } from "./csv.ts";
 import { cellCenter, isMapsLink, readLink } from "./google.ts";
@@ -192,7 +193,13 @@ describe("our own export", () => {
       moreLists: ["Food", "user"],
       label: "work",
     },
-    { id: "pin:6.750000,50.250000", name: "Garden", lngLat: [6.75, 50.25], ownLabel: "👵 Granny" },
+    {
+      id: "pin:6.750000,50.250000",
+      name: "Garden",
+      lngLat: [6.75, 50.25],
+      approximate: true,
+      ownLabel: "👵 Granny",
+    },
     {
       id: "overture:a1",
       name: "Zahnarzt",

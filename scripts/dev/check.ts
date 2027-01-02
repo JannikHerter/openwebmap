@@ -96,6 +96,9 @@ if (
     "apps/android/scripts/host-bench-verdict.ts",
     "apps/android/scripts/host-bench-compare.ts",
     "apps/web/scripts/bench-verdict.ts",
+    // The waits benchmark asks for the charging sources credited by this build.
+    "apps/web/src/charging/sources.ts",
+    "apps/geocoder/eval",
     // download-addresses.sh runs the real converter and its register parsers.
     "apps/geocoder/addresses/convert.ts",
     "apps/geocoder/addresses/registers.ts",

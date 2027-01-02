@@ -3,7 +3,7 @@ import { PbfReader } from "pbf";
 import { distanceM, type LngLat, snapToLine } from "../lib/geo.ts";
 import { pmtilesArchive } from "../map/pmtiles.ts";
 import type { Place } from "../search/photon.ts";
-import { SKY_ZOOM, type SkyTable } from "./sky.ts";
+import { SKY_ZOOM, type SkyTable, tileAt } from "./sky.ts";
 import { hiddenAt } from "./sun.ts";
 
 /** A stretch of street of the tiles: its kinds of sky, and which part of the street it is. */
@@ -117,13 +117,8 @@ export function sunOutside(
 }
 
 /** The tile a place is in. */
-export function tileOf([lon, lat]: LngLat): [x: number, y: number] {
-  const n = 2 ** SKY_ZOOM;
-  const phi = lat * (Math.PI / 180);
-  return [
-    Math.floor(((lon + 180) / 360) * n),
-    Math.floor(((1 - Math.asinh(Math.tan(phi)) / Math.PI) / 2) * n),
-  ];
+export function tileOf(place: LngLat): [x: number, y: number] {
+  return tileAt(place, SKY_ZOOM);
 }
 
 /** The streets of one of the archive's tiles (with a rim of ~30 m around it). */

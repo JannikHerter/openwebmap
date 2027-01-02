@@ -11,6 +11,7 @@ import org.openwebmap.app.core.geo.distanceM
 import org.openwebmap.app.core.geo.pointAlong
 import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.snapToLine
+import org.openwebmap.app.core.nav.TunnelRide
 import java.util.Random
 import kotlin.math.abs
 import kotlin.math.min
@@ -105,6 +106,32 @@ class RidePathTest {
         for ((a, b) in seen.zipWithNext()) assertTrue(((checkNotNull(b.bearing) - checkNotNull(a.bearing) + 180).mod(360.0) - 180) in -0.1..2.0)
         // half of the turn is done at the corner
         assertEquals(45.0, checkNotNull(seen.minBy { distanceM(it.at, road[1]) }.bearing), 15.0)
+    }
+
+    @Test
+    fun `in a tunnel the map follows the bend at the estimated speed until GPS or the exit`() {
+        // With regular fixes, even a portal half a second ahead must not stop the car.
+        val live = RidePath(on(0.0, 0), road, 0.0)
+        for (i in 1..10) {
+            live.at(i * 1000.0)
+            live.fix(on(i * 20.0, i * 1000L).copy(tunnel = TunnelRide(210.0, 10.0)), road, i * 1000.0)
+        }
+        assertEquals(220.0, live.at(11_000.0).along, 0.5)
+
+        val start = on(500.0, 0, 10.0).copy(tunnel = TunnelRide(900.0, 10.0))
+        val path = RidePath(start, road, 0.0)
+        for (ms in 16..20_000 step 16) path.at(ms.toDouble())
+        val inside = path.at(20_000.0)
+        assertEquals(700.0, inside.along, 0.5)
+        assertEquals(90.0, inside.bearing!!, 0.5)
+        // The driver stopped sooner than expected.
+        path.fix(on(660.0, 20_000, 0.0), road, 20_000.0)
+        assertEquals(660.0, path.at(30_000.0).along, 0.5)
+
+        val gap = RidePath(start, road, 0.0)
+        for (ms in 16..50_000 step 16) assertTrue(gap.at(ms.toDouble()).along <= 900.0)
+        assertEquals(900.0, gap.at(50_000.0).along, 0.1)
+        assertFalse(gap.moving)
     }
 
     @Test

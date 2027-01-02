@@ -6,6 +6,7 @@ import type { StopTime } from "./departures.ts";
 import { boxAround, distanceM, type LatLon } from "./geo.ts";
 import { routerUrl } from "./router-url.ts";
 import { checkTransfers, type ShortTransfers } from "./short-transfers.ts";
+import { delaysForMotis } from "./strategy/delays.ts";
 
 /** The parts of MOTIS' API (v2.11, /api/v6) this service reads and writes. */
 export interface MotisPlace {
@@ -43,6 +44,49 @@ export interface MotisLeg {
   legGeometry: { points: string; precision: number; length: number };
   rental?: Record<string, unknown>;
   [k: string]: unknown;
+}
+
+/** A vehicle's whole way ({@link Motis.vehicle}). */
+export interface MotisVehicle extends MotisLeg {
+  /** The trip ids under which it runs, one after the other. */
+  numbers: string[];
+}
+
+/** One way of the parts of a vehicle's, with the name of the one that is `tripId`. */
+export function joined(legs: MotisLeg[], tripId: string): MotisVehicle | undefined {
+  // (when one number of it is cancelled the rest still runs)
+  const gone = (leg: MotisLeg, stop: MotisPlace) =>
+    leg.cancelled === true ? { ...stop, cancelled: true } : stop;
+  const parts = legs.map((leg) => ({
+    ...{ from: gone(leg, leg.from), to: gone(leg, leg.to), tripId: leg.tripId },
+    ...{ startTime: leg.startTime, endTime: leg.endTime },
+    between: (leg.intermediateStops ?? []).map((stop) => gone(leg, stop)),
+  }));
+  const [first, last] = [parts[0], parts.at(-1)];
+  const named = legs.find((l) => l.tripId === tripId) ?? legs[0];
+  if (!first || !last || !named) return undefined;
+  const between = parts.flatMap((leg, i): MotisPlace[] => {
+    const next = parts[i + 1];
+    // (it is at the same stop when its number changes: there with one, gone with the other)
+    const change = next && {
+      ...next.from,
+      arrival: leg.to.arrival,
+      scheduledArrival: leg.to.scheduledArrival,
+      arrivalTimestampReason: leg.to.arrivalTimestampReason,
+      dropoffType: leg.to.dropoffType,
+      cancelled: leg.to.cancelled === true && next.from.cancelled === true,
+    };
+    return [...leg.between, ...(change ? [change] : [])];
+  });
+  return {
+    ...named,
+    from: first.from,
+    to: last.to,
+    intermediateStops: between,
+    startTime: first.startTime,
+    endTime: last.endTime,
+    numbers: parts.flatMap((l) => (typeof l.tripId === "string" ? [l.tripId] : [])),
+  };
 }
 
 export interface MotisItinerary {
@@ -176,6 +220,9 @@ export interface PlanOffset {
   mode: "WALK" | "BIKE" | "CAR";
 }
 
+/** Seconds MOTIS may look for the chances of a plan's trips: without an answer there are none. */
+export const STRATEGY_S = 8;
+
 /** What is left of a time limit for MOTIS' answer to get here, once its search is over. */
 const ANSWER_MS = 300;
 
@@ -185,6 +232,38 @@ export interface Departure {
   /** Minutes. Without: MOTIS' longest, five days. */
   maxTravelTime?: number | undefined;
   fromOffsets: PlanOffset[];
+}
+
+/** What is asked of Motis.strategy, besides the plan's query. */
+export interface StrategyQuestion {
+  /** As of when the delays are, not after the query's time. */
+  now: string;
+  /** Nothing that arrives later is looked at. */
+  until: string;
+  trips: Array<{
+    /** By the timetable. */
+    rides: Array<{
+      tripId: string;
+      fromStopId: string;
+      departure: string;
+      toStopId: string;
+      arrival: string;
+    }>;
+    /** Seconds from the last stop to the destination. */
+    egress: number;
+    /** One already sits in the first of them. */
+    aboard?: true;
+  }>;
+}
+
+/** When one is there, with a trip and with what is best when it doesn't work out. */
+export interface ArrivalChances {
+  /** The chance of each minute, ascending; none: nothing can be said. */
+  arrivals: Array<{ time: string; chance: number }>;
+  /** Of not being there by `until`. */
+  never: number;
+  /** The delays of one of its vehicles aren't measured. */
+  guessed: boolean;
 }
 
 export class MotisError extends Error {
@@ -229,6 +308,14 @@ export const httpFetch = (async (input: string, init: RequestInit = {}) => {
  * as that ends, also while MOTIS is still at it.
  */
 export type Turn = <T>(ask: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
+
+/** For who sits in a vehicle when a trip starts: MOTIS doesn't know that its first change is out of that. */
+export interface ChangeFirst {
+  /** The trip with the ride they are on. */
+  withRide(it: MotisItinerary): MotisItinerary;
+  /** Seconds for that change that the offsets have. */
+  changeS: number;
+}
 
 export class Motis {
   private readonly base: string;
@@ -302,6 +389,21 @@ export class Motis {
 
   async stopTimes(query: string, signal?: AbortSignal): Promise<{ stopTimes: StopTime[] }> {
     return (await this.get(`/api/v6/stoptimes${query}`, signal)) as { stopTimes: StopTime[] };
+  }
+
+  /** A vehicle's whole way with its live times; undefined: MOTIS doesn't have it (any more). */
+  async vehicle(tripId: string, signal?: AbortSignal): Promise<MotisVehicle | undefined> {
+    // (one that goes on under another number comes in parts, as in a plan)
+    const query = new URLSearchParams({
+      ...{ tripId, detailedLegs: "false", joinInterlinedLegs: "false" },
+    });
+    try {
+      const { legs } = (await this.get(`/api/v6/trip?${query}`, signal)) as MotisItinerary;
+      return joined(legs, tripId);
+    } catch (e) {
+      if (e instanceof MotisError && e.status < 500) return undefined;
+      throw e;
+    }
   }
 
   /**
@@ -420,6 +522,28 @@ export class Motis {
   private takesDepartures = true;
 
   /**
+   * The chances of `question.trips`, in the same order, with every vehicle there is for when one of
+   * theirs is late, missed or doesn't run (our build's `strategy`, scripts/data/transit-motis).
+   * `undefined`: a build that doesn't know it, which answers with ordinary trips.
+   */
+  async strategy(
+    query: URLSearchParams,
+    question: StrategyQuestion,
+    fromOffsets: PlanOffset[],
+    toOffsets: PlanOffset[],
+    signal?: AbortSignal,
+    turn?: Turn,
+  ): Promise<ArrivalChances[] | undefined> {
+    const q = new URLSearchParams(query);
+    q.set("timeout", String(STRATEGY_S));
+    const body = () => {
+      return { fromOffsets, toOffsets, strategy: { ...question, delays: delaysForMotis() } };
+    };
+    const answer = await this.postPlan(q, body, signal, turn);
+    return (answer.strategy as { trips: ArrivalChances[] } | undefined)?.trips;
+  }
+
+  /**
    * The trips of each departure, in the same order. `undefined`: not searched within `limitMs`.
    * MOTIS is told about the limit: it doesn't notice when nobody waits for its answer any more.
    */
@@ -500,13 +624,23 @@ export class Motis {
     toOffsets: PlanOffset[],
     signal?: AbortSignal,
     turn?: Turn,
+    aboard?: ChangeFirst,
   ): Promise<MotisPlan> {
-    const search = (q: URLSearchParams) =>
-      this.postPlan(q, () => ({ fromOffsets, toOffsets }), signal, turn);
+    const search = (q: URLSearchParams, offsets = fromOffsets) =>
+      this.postPlan(q, () => ({ fromOffsets: offsets, toOffsets }), signal, turn);
     const plan = await search(query);
-    return this.shortTransfers
-      ? checkTransfers(this.shortTransfers, query, plan, search, signal)
-      : plan;
+    const check = this.shortTransfers;
+    if (!check) return plan;
+    if (!aboard) return checkTransfers(check, query, plan, (q) => search(q), signal);
+    // (its time for a change is for those that it knows)
+    const again = (q: URLSearchParams) => {
+      const more = Math.max(0, Number(q.get("minTransferTime")) * 60 - aboard.changeS);
+      return search(
+        q,
+        fromOffsets.map((o) => ({ ...o, duration: o.duration + more })),
+      );
+    };
+    return checkTransfers((it, q) => check(aboard.withRide(it), q), query, plan, again, signal);
   }
 
   private postPlan(

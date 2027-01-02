@@ -1,4 +1,5 @@
 /** Build time only: the layers of the map's style that the start map can draw. */
+import { FIRST_MAX_ZOOM } from "../map/defaultView.ts";
 import { buildStyle } from "../map/style.ts";
 import type { FirstLayer } from "./draw.ts";
 
@@ -39,16 +40,11 @@ export function firstStyle(dark: boolean): FirstLayer[] {
     base: "map",
     terrain: false,
     tilted: false,
-    lite: false,
-    hiking: false,
-    cycling: false,
-    indoor: false,
-    transit: false,
-    globe: false,
     origin: "",
-  } as Parameters<typeof buildStyle>[0]);
+  });
   const layers: FirstLayer[] = [];
   for (const layer of style.layers) {
+    if ((layer.minzoom ?? 0) > FIRST_MAX_ZOOM) continue;
     const { type } = layer;
     if (!(type === "background" || type === "fill" || type === "line" || NAMES.has(layer.id)))
       continue;

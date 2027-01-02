@@ -2,9 +2,9 @@
 // which lines, and how lines over the same ways are bundled.
 import { describe, expect, it } from "vitest";
 import {
-  buildChains,
   bundleOffsets,
-  type Chain,
+  chainCoords,
+  chainDirections,
   darkVariant,
   isLongDistance,
   isPathRole,
@@ -14,12 +14,11 @@ import {
   modeOf,
   normalizeColour,
   normalizeRef,
-  orientChains,
   parseOplTags,
+  planChains,
   refList,
   stopOf,
   textColourOn,
-  type Way,
   withSiblingColour,
 } from "../../../../scripts/data/transit-lines.ts";
 
@@ -121,56 +120,33 @@ describe("relations → lines", () => {
   });
 });
 
-/** A way along y = 0 from x = a to x = b (node ids are the x values). */
-const way = (a: number, b: number, lines: number[]): Way => ({
-  first: a,
-  last: b,
-  coords: [a, 0, b, 0],
-  lines,
-});
-
 describe("bundling", () => {
-  it("joins ways with the same lines end to end, turning ways that run backwards", () => {
-    const chains = buildChains([way(0, 1, [1, 2]), way(2, 1, [1, 2]), way(2, 3, [1, 2])]);
-    expect(chains).toHaveLength(1);
-    const [c] = chains as [Chain];
-    const xs = c.coords.filter((_, i) => i % 2 === 0);
-    expect(xs[0] === 0 ? xs : xs.reverse()).toEqual([0, 1, 2, 3]);
-  });
+  // Along y = 0, with node ids as x coordinates.
+  function chains(...ways: [number, number][]) {
+    const ends = ways.map(([first, last], i) => ({ id: i + 1, first, last }));
+    const points = (id: number) => {
+      const [from, to] = ways[id - 1] as [number, number];
+      return [from, 0, to, 0];
+    };
+    return [...planChains(ends)].map(({ path, seed }) => chainCoords(path, seed, points));
+  }
 
-  it("joins through a node where a branch with other lines leaves", () => {
-    // 0–1–2 carries lines 1, 2; at 1 a branch with line 3 only leaves
-    const chains = buildChains([way(0, 1, [1, 2]), way(1, 2, [1, 2]), way(1, 9, [3])]);
-    expect(chains).toHaveLength(2);
-    expect(chains.find((c) => c.lines.join() === "1,2")?.coords).toHaveLength(6);
+  it("joins ways end to end, turning ways that run backwards", () => {
+    expect(chains([0, 1], [2, 1], [2, 3])).toEqual([[0, 0, 1, 0, 2, 0, 3, 0]]);
   });
 
   it("stops where a third way with the same lines meets", () => {
-    const chains = buildChains([way(0, 1, [1]), way(1, 2, [1]), way(1, 3, [1])]);
-    expect(chains).toHaveLength(3);
+    expect(chains([0, 1], [1, 2], [1, 3])).toHaveLength(3);
   });
 
   it("joins a chain found from its middle in both directions", () => {
-    const chains = buildChains([way(1, 2, [1]), way(0, 1, [1]), way(2, 3, [1])].reverse());
-    expect(chains).toHaveLength(1);
-    const xs = (chains[0] as Chain).coords.filter((_, i) => i % 2 === 0);
-    expect(xs[0] === 0 ? xs : xs.reverse()).toEqual([0, 1, 2, 3]);
+    expect(chains([1, 2], [0, 1], [2, 3])).toEqual([[0, 0, 1, 0, 2, 0, 3, 0]]);
   });
 
   it("turns neighbouring chains of a line the same way, so its offset keeps its side", () => {
-    const chains: Chain[] = [
-      { from: 0, to: 1, coords: [0, 0, 1, 0], lines: [1, 2] },
-      // drawn against the first
-      { from: 2, to: 1, coords: [2, 0, 1, 0], lines: [1, 2, 3] },
-      { from: 3, to: 2, coords: [3, 0, 2, 0], lines: [1] },
-    ];
-    orientChains(chains);
-    expect(chains.map((c) => [c.from, c.to])).toEqual([
-      [0, 1],
-      [1, 2],
-      [2, 3],
-    ]);
-    expect((chains[1] as Chain).coords).toEqual([1, 0, 2, 0]);
+    const lines = [[1, 2], [1, 2, 3], [1]];
+    const ends = new Float64Array([0, 1, 2, 1, 3, 2]);
+    expect([...chainDirections(ends, (i) => lines[i] as number[])]).toEqual([0, 1, 1]);
   });
 
   it("spreads a bundle evenly around the middle", () => {

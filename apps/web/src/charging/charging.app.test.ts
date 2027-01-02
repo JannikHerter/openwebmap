@@ -45,6 +45,17 @@ test("a station's live counts are in the list and on its card, with their publis
   await waitFor(() => expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free"));
   expect($(".category .charging-source")?.textContent).toContain("Source: NDW (DOT-NL)");
 
+  await click(button("CCS"));
+  expect($(".category .charging-badge.busy")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("CCS"));
+  expect($(".category .charging-badge")?.textContent).toBe("none of 1 free");
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 4 free");
+  await click(button("Type 2"));
+  expect($(".category .charging-badge")?.textContent).toBe("2 of 3 free");
+
   await click($(".category .list-item"));
   const card = await screen.findByRole("region", { name: "Charging points" });
   expect(card.textContent).toContain("11 kW2 of 3 free");
@@ -99,6 +110,24 @@ test.each([
     expect(card.querySelector('a[href$="charging.md#indigo"]')?.textContent).toBe("INDIGO Group");
     expect(card.querySelector('a[href$="/odbl/1-0/"]')?.textContent).toBe("ODbL 1.0");
   }
+});
+
+test("Fast requires a fast connector for one of the selected plugs", async () => {
+  const { $ } = await openList(
+    location({
+      source: "ocpdb",
+      connectors: [
+        { plug: "type2", powerKw: 22, dc: false, total: 3 },
+        { plug: "ccs", powerKw: 50, dc: true, total: 1 },
+      ],
+    }),
+  );
+  await click(button("Type 2"));
+  expect($(".category .list-item")).not.toBeNull();
+  await click(button("Fast (50 kW+)"));
+  expect($(".category .list-item")).toBeNull();
+  await click(button("CCS"));
+  expect($(".category .list-item")).not.toBeNull();
 });
 
 test("the charging list filters by plug", async () => {

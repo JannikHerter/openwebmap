@@ -7,7 +7,7 @@ import {
   fitPadding,
   fitWhenTaller,
   mapPadding,
-  questionOpen,
+  sheetDownForPhotoOrSign,
   underPanel,
   useSheetHeight,
 } from "../ui/layout.ts";
@@ -173,6 +173,7 @@ export function Markers() {
       recentreTimer.current = setTimeout(() => {
         const { view: v, lngLat } = shownPlace.current;
         if (!map || (v !== "place" && v !== "addPlace") || !lngLat || sentElsewhere.current) return;
+        if (sheetDownForPhotoOrSign()) return;
         // Changing the padding with easeTo interrupts a flight to the selected place.
         // Let the zoom finish before checking whether the pin needs to move.
         if (map.isMoving()) {
@@ -190,7 +191,7 @@ export function Markers() {
     [map],
   );
   const onSheetChange = useCallback(() => {
-    if (questionOpen()) return;
+    if (sheetDownForPhotoOrSign()) return;
     if (!map?.isMoving()) sentElsewhere.current = false;
     showPin();
   }, [map, showPin]);

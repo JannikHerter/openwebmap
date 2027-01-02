@@ -1,101 +1,24 @@
 import coreUrl from "./core.wasm?url";
-import { Reader } from "./wire.ts";
+import { Module } from "./module.ts";
+import navUrl from "./nav.wasm?url";
+import planUrl from "./plan.wasm?url";
 
-/**
- * The logic the apps share, in Rust (engine/crates/owm-core): pure functions that take a
- * request and give an answer at once. Compiled to WebAssembly, 20 kB, and loaded by the first view
- * that needs it.
- */
-interface Exports {
-  memory: WebAssembly.Memory;
-  owm_alloc(length: number): number;
-  owm_dealloc(at: number, length: number): void;
-  owm_call(kind: number, kindLength: number, request: number, length: number, out: number): number;
-}
+export type { Core, Kept } from "./module.ts";
 
-export interface Core {
-  /** `kind`: the function, as `call` in engine/crates/owm-ffi/src/call.rs names it. */
-  call(kind: string, request: Uint8Array): Reader;
-}
-
-const utf8 = new TextEncoder();
-/** A download that takes longer won't come: whoever waits for it goes on without. */
-const LOAD_MS = 20_000;
-let loading: Promise<Core> | undefined;
-let loaded: Core | undefined;
-
+const core = new Module(coreUrl);
+/** Opening hours and other pure functions. */
+export const loadCore = () => core.load();
 /** Undefined until `loadCore` has finished. */
-export const loadedCore = () => loaded;
+export const loadedCore = () => core.loaded;
 
-/** Rejects when it can't be downloaded; the next call tries again. */
-export function loadCore(): Promise<Core> {
-  loading ??= load().then(
-    (core) => {
-      loaded = core;
-      return core;
-    },
-    (error) => {
-      loading = undefined;
-      throw error;
-    },
-  );
-  return loading;
-}
+const plan = new Module(planUrl);
+/** Planning a trip: alternatives to a route, what a connection costs. */
+export const loadPlan = () => plan.load();
+/** Undefined until `loadPlan` has finished. */
+export const loadedPlan = () => plan.loaded;
 
-async function load(): Promise<Core> {
-  const response = await fetch(coreUrl, { signal: AbortSignal.timeout(LOAD_MS) });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
-  const wasm = instance.exports as unknown as Exports;
-
-  /** The names of the questions as bytes. */
-  const kinds = new Map<string, Uint8Array>();
-  const nameOf = (kind: string) => {
-    const name = kinds.get(kind) ?? utf8.encode(kind);
-    kinds.set(kind, name);
-    return name;
-  };
-
-  let bytes = new Uint8Array(wasm.memory.buffer);
-  let view = new DataView(wasm.memory.buffer);
-  /** After a call: memory that grew is a new buffer, and the old one is empty. */
-  const look = () => {
-    if (bytes.length) return;
-    bytes = new Uint8Array(wasm.memory.buffer);
-    view = new DataView(wasm.memory.buffer);
-  };
-
-  return {
-    call(kind, request) {
-      try {
-        const name = nameOf(kind);
-        // One piece of memory for all: where the answer is (two numbers), the name, the request. None is
-        // kept for the next call: engine/crates/owm-ffi/src/arena.rs starts over when all is given back.
-        const at = 8 + name.length;
-        const length = at + request.length;
-        const desk = wasm.owm_alloc(length);
-        if (!desk) throw new Error("no memory left for the shared code");
-        look();
-        bytes.set(name, desk + 8);
-        bytes.set(request, desk + at);
-        if (!wasm.owm_call(desk + 8, name.length, desk + at, request.length, desk)) {
-          // (whoever still has this module can go on with it)
-          wasm.owm_dealloc(desk, length);
-          throw new Error("the shared code doesn't understand the request");
-        }
-        look();
-        const answer = view.getUint32(desk, true);
-        const size = view.getUint32(desk + 4, true);
-        const copy = wasm.memory.buffer.slice(answer, answer + size);
-        wasm.owm_dealloc(answer, size);
-        wasm.owm_dealloc(desk, length);
-        return new Reader(new DataView(copy));
-      } catch (error) {
-        // A panic leaves its memory as it was: start over with a fresh one.
-        loading = undefined;
-        loaded = undefined;
-        throw error;
-      }
-    },
-  };
-}
+const nav = new Module(navUrl);
+/** A trip being driven. */
+export const loadNav = () => nav.load();
+/** Undefined until `loadNav` has finished. */
+export const loadedNav = () => nav.loaded;

@@ -5,6 +5,7 @@ import org.openwebmap.app.core.geo.Snap
 import org.openwebmap.app.core.geo.angleDiff
 import org.openwebmap.app.core.geo.bearingDeg
 import org.openwebmap.app.core.geo.distanceM
+import org.openwebmap.app.core.nav.TunnelRide
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -30,6 +31,7 @@ data class RideView(
     val speedMps: Double?,
     /** Which way it moves, as the device says: off the route it goes on there. */
     val course: Double?,
+    val tunnel: TunnelRide? = null,
 )
 
 /**
@@ -183,6 +185,12 @@ internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs:
             zoom.step(fix.zoom, fix.zoom, passed, LOOK_PULL)
             tilt.step(fix.tilt, fix.tilt, passed, LOOK_PULL)
         }
+        // The spring can coast a few metres past its goal.
+        val exit = fix.tunnel?.exitM
+        if (exit != null && to == exit && ms - fix.takenMs > AHEAD_S * 1000 && along.x > exit) {
+            along.x = exit
+            along.v = 0.0
+        }
         val last = shown
         val way = if (fix.snap != null) roadAhead() ?: fix.heading else fix.course
         if (way != null) {
@@ -192,16 +200,24 @@ internal class RidePath(start: RideView, shape: List<LngLat>, private var nowMs:
         shown = frame()
         vx = (shown.at.lon - last.at.lon) * cos(last.at.lat * PI / 180) * M_PER_DEG / passed * 1000
         vy = (shown.at.lat - last.at.lat) * M_PER_DEG / passed * 1000
-        moving = to != from || hypot(vx, vy) > 0.05 || abs(turn.v) > 0.1 || abs(zoom.v) > 0.002 || abs(tilt.v) > 0.05
+        // With no measured speed the first motion can be the tunnel estimate.
+        moving = (exit != null && ms - fix.takenMs <= AHEAD_S * 1000) ||
+            to != from || hypot(vx, vy) > 0.05 || abs(turn.v) > 0.1 || abs(zoom.v) > 0.002 || abs(tilt.v) > 0.05
         return shown
     }
 
     /** Where along [line] the vehicle should be. */
     private fun goal(ms: Double): Double {
-        var s = ((ms - fix.takenMs) / 1000).coerceIn(-1.0, AHEAD_S)
+        val elapsed = (ms - fix.takenMs) / 1000
+        var s = elapsed.coerceIn(-1.0, AHEAD_S)
         // (once it stands it doesn't go backwards)
         if (gain * speed < 0) s = min(s, -speed / gain)
-        return base.alongM + speed * s + gain * s * s / 2
+        val normal = base.alongM + speed * s + gain * s * s / 2
+        // Regular fixes must carry on through short underpasses. Only extend
+        // the usual prediction when it would stop inside the tunnel.
+        val tunnel = fix.tunnel ?: return normal
+        if (elapsed <= AHEAD_S || speed < 0 || normal >= tunnel.exitM) return normal
+        return min(tunnel.exitM, normal + tunnel.speedMps * (elapsed - AHEAD_S))
     }
 
     private fun frame(): RideFrame {

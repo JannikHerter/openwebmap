@@ -123,10 +123,11 @@ private fun carRules(o: JsonObject): LezCarRules? {
     return LezCarRules(diesel, petrol, edited)
 }
 
-/** The zones of /tiles/lez.geojson; empty for anything else. */
-fun parseLez(text: String): List<LezZone> = runCatching {
+/** The zones of /tiles/lez.geojson; null if the file could not be read, so a later route can try again. */
+fun parseLez(text: String): List<LezZone>? = runCatching {
     val root = Json.parseToJsonElement(text) as JsonObject
-    (root["features"] as? JsonArray).orEmpty().mapNotNull { f ->
+    val features = root["features"] as? JsonArray ?: return null
+    features.mapNotNull { f ->
         val o = f as? JsonObject ?: return@mapNotNull null
         val p = o["properties"] as? JsonObject ?: return@mapNotNull null
         val g = o["geometry"] as? JsonObject ?: return@mapNotNull null
@@ -148,7 +149,7 @@ fun parseLez(text: String): List<LezZone> = runCatching {
             polygons = polygons,
         )
     }
-}.getOrDefault(emptyList())
+}.getOrNull()
 
 /** The current gateway's zones, loaded once when a car route first needs them (web: `loadZones`). */
 class LezZones(private val http: Http, private val serverOf: () -> String) {
@@ -167,7 +168,7 @@ class LezZones(private val http: Http, private val serverOf: () -> String) {
             }
             // Try again on failure. A reply from the previous gateway mustn't warn on this route.
             if (res?.ok != true || server != serverOf()) return@withLock emptyList()
-            parseLez(res.body).also { cached = Cached(server, it) }
+            parseLez(res.body)?.also { cached = Cached(server, it) }.orEmpty()
         }
     }
 }

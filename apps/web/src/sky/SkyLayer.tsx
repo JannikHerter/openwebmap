@@ -15,7 +15,7 @@ import { useTraffic } from "../traffic/shown.ts";
 import { LayerLegend, type LayerState } from "../ui/LayerLegend.tsx";
 import { LegendKey } from "../ui/LegendKey.tsx";
 import { LicensedText } from "../ui/LicensedText.tsx";
-import { inLeaf, SKY_ZOOM } from "./sky.ts";
+import { creditIn, inLeaf, SKY_ZOOM } from "./sky.ts";
 import { type Hidden, hiddenAt } from "./sun.ts";
 import "./skyLayer.css";
 import { askForSky, useSky } from "./table.ts";
@@ -130,7 +130,12 @@ export function SkyLayer() {
   const dark = useDark() || layers.base === "satellite";
   const [now, setNow] = useState(() => Math.floor(Date.now() / STEP_MS) * STEP_MS);
   const [step, setStep] = useState(0);
-  const [view, setView] = useState<{ center: LngLat; zoom: number }>();
+  const [view, setView] = useState<{
+    center: LngLat;
+    zoom: number;
+    /** Whose heights are in view: nobody's is empty, undefined is not known yet. */
+    credit: string | undefined;
+  }>();
   const zoneAt = useZoneAt();
   const { hiddenBySky } = useTraffic();
   const time = now + step * STEP_MS;
@@ -152,9 +157,13 @@ export function SkyLayer() {
       setView((was) => {
         const center: LngLat = [Math.round(lng * 10) / 10, Math.round(lat * 10) / 10];
         const zoom = map.getZoom();
-        const same = was && was.center.join() === center.join();
+        // (the whole view: tilted, it reaches much further than the centre says)
+        const box = map.getBounds();
+        const credit =
+          table && creditIn(table, [box.getWest(), box.getSouth(), box.getEast(), box.getNorth()]);
+        const same = was && was.center.join() === center.join() && was.credit === credit;
         if (same && was.zoom >= SKY_ZOOM === zoom >= SKY_ZOOM) return was;
-        return { center, zoom };
+        return { center, zoom, credit };
       });
     };
     update();
@@ -162,7 +171,7 @@ export function SkyLayer() {
     return () => {
       map.off("moveend", update);
     };
-  }, [map, on]);
+  }, [map, on, table]);
 
   const center = view?.center;
   const hidden = useMemo(
@@ -198,14 +207,13 @@ export function SkyLayer() {
   }, [map, on]);
 
   if (!on) return null;
-  const [w, s, e, n] = table?.bounds ?? [-180, -90, 180, 90];
-  const outside =
-    center &&
-    (center[0] < w - 0.1 || center[0] > e + 0.1 || center[1] < s - 0.1 || center[1] > n + 0.1);
+  const credit = view?.credit;
+  // further out no street is drawn, and half of Germany would be a long list
+  const credited = credit && view.zoom >= SKY_ZOOM;
   const state: LayerState | undefined =
     sky === "failed"
       ? "failed"
-      : sky === "none" || outside
+      : sky === "none" || credit === ""
         ? "notHere"
         : !table || !view
           ? "loading"
@@ -226,10 +234,14 @@ export function SkyLayer() {
       state={state}
       onRetry={table ? retry : askForSky}
       note={
-        table ? (
+        table && (hiddenBySky || credited) ? (
           <p className="air-note">
             {hiddenBySky ? `${t("skyTraffic")} ` : null}
-            {t("skyNote")} <LicensedText text={table.credit} />
+            {credited ? (
+              <>
+                {t("skyNote")} <LicensedText text={credit} />
+              </>
+            ) : null}
           </p>
         ) : null
       }

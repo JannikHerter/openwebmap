@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { baseId, parseBwSituation } from "../src/sources/bw-roadworks.ts";
 import { closureEdges, type NdwClosure } from "../src/sources/ndw-closures.ts";
 import type { MatchedEdge } from "../src/valhalla.ts";
-import { streamRecords, type XmlNode } from "../src/xml.ts";
+import { descendants, streamRecords, type XmlNode } from "../src/xml.ts";
 
 async function situations(): Promise<XmlNode[]> {
   const out: XmlNode[] = [];
@@ -77,6 +77,21 @@ describe("BW roadworks (MobiData BW, DATEX II v2)", () => {
     const [forward, reverse] = side.lines as [Position[], Position[]];
     expect(near(reverse[0], forward[forward.length - 1])).toBe(true);
     expect(side.event.road).toBeUndefined();
+  });
+
+  it("does so for a closure of a few metres too", async () => {
+    const all = await situations();
+    const lines = all
+      .flatMap((s) => s.children.filter((r) => r.attrs.id?.includes("171629978-171629983")))
+      .flatMap((r) => descendants(r, "posList"));
+    for (const line of lines) line.text = "47.926560 8.589159 47.926600 8.589300";
+    const now = Date.parse("2026-12-01T12:00:00+01:00");
+    const side = byId(
+      all.flatMap((s) => parseBwSituation(s, now)),
+      "171629978-171629983",
+    );
+    const [forward, reverse] = side.lines as [Position[], Position[]];
+    expect(reverse).toEqual(forward.toReversed());
   });
 
   it("reopens the road after the closure ends", async () => {

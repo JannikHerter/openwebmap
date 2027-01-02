@@ -250,9 +250,10 @@ describe("OCPDB locations", () => {
   });
 
   it("has no live count where the operator reports no state, and skips removed points", () => {
-    const unknown = parseOcpdbLocation(byId("332989"), enbw);
-    expect(shown(unknown)?.connectors[0]?.available).toBeUndefined();
-    expect(shown(unknown)?.updated).toBeUndefined();
+    const unknown = shown(parseOcpdbLocation(byId("332989"), enbw));
+    expect(unknown?.connectors).toMatchObject([{ plug: "type2", total: 4 }]);
+    expect(unknown?.connectors[0]?.available).toBeUndefined();
+    expect(unknown?.updated).toBeUndefined();
     expect(parseOcpdbLocation(byId("360410"), enbw)).toBeUndefined();
   });
 
@@ -303,7 +304,9 @@ describe("OCPDB locations", () => {
     for (const e of site.evses) e.status = "CHARGING";
     const first = site.evses[0];
     if (first) delete first.status;
-    expect(shown(site)?.connectors[0]?.available).toBeUndefined();
+    const group = shown(site)?.connectors[0];
+    expect(group?.total).toBe(4);
+    expect(group?.available).toBeUndefined();
   });
 
   it("counts each charge point once: two same sockets, listed twice, UNKNOWN keeps its time", () => {
@@ -327,8 +330,10 @@ describe("OCPDB locations", () => {
     expect(unknown?.status).toBeUndefined();
     expect(unknown?.at).toBe("2026-12-09T11:00:00Z");
     // and with a point unknown, no count and no "reported …" time
-    expect(shown(site)?.connectors[0]?.available).toBeUndefined();
-    expect(shown(site)?.updated).toBeUndefined();
+    const loc = shown(site);
+    expect(loc?.connectors[0]?.total).toBe(4);
+    expect(loc?.connectors[0]?.available).toBeUndefined();
+    expect(loc?.updated).toBeUndefined();
   });
 
   it("keeps the newer of two records of one charge point, even with other plugs", () => {
@@ -377,10 +382,12 @@ describe("OCPDB locations", () => {
       },
       { ...a, uid: "t2b", evse_id: "DE*EBW*E9*2", status: "UNKNOWN", connectors: [type2] },
     );
-    const site = parseOcpdbLocation(raw, enbw);
-    expect(shown(site)?.connectors.find((c) => c.plug === "type2")?.available).toBeUndefined();
-    expect(shown(site)?.updated).toBeDefined();
-    expect(shown(site)?.updated).not.toBe("2099-01-01T00:00:00Z");
+    const loc = shown(parseOcpdbLocation(raw, enbw));
+    const group = loc?.connectors.find((c) => c.plug === "type2");
+    expect(group?.total).toBe(2);
+    expect(group?.available).toBeUndefined();
+    expect(loc?.updated).toBeDefined();
+    expect(loc?.updated).not.toBe("2099-01-01T00:00:00Z");
   });
 
   it("gives no price where a connector's ad-hoc tariffs disagree", () => {

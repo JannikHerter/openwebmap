@@ -106,7 +106,11 @@ internal fun VenueDirectoryPanel(vm: AppViewModel, directory: VenueDirectory) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         floor.level?.let { level ->
-                            TextButton(onClick = { vm.showIndoorFloor(level, floor.places) }, Modifier.testTag("floorPlan")) {
+                            TextButton(onClick = {
+                                focus.clearFocus()
+                                vm.setCollapsed(true)
+                                vm.showIndoorFloor(level, floor.places)
+                            }, Modifier.testTag("floorPlan")) {
                                 Text(stringResource(R.string.floorPlan))
                             }
                         }

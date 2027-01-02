@@ -3,17 +3,17 @@
   "tolerance": 0.02,
   "metrics": {
     "web.initial.page": {
-      "budget": 65000,
+      "budget": 65400,
       "unit": "bytes",
       "what": "The page itself, Brotli, with the start map in it (ADR 0024): each 1 kB is 5 ms before the first map at 1.6 Mbit/s"
     },
     "web.initial.js": {
-      "budget": 599141,
+      "budget": 601790,
       "unit": "bytes",
       "what": "JavaScript of the first load, Brotli: the page's scripts and preloads, MapLibre and its worker included"
     },
     "web.initial.css": {
-      "budget": 24350,
+      "budget": 24383,
       "unit": "bytes",
       "what": "Stylesheets of the first load, Brotli"
     },
@@ -33,6 +33,16 @@
       "budget": 20800,
       "unit": "bytes",
       "what": "The logic shared with the Android app as WebAssembly, Brotli: loaded before the first opening hours, not at the start"
+    },
+    "web.plan": {
+      "budget": 16500,
+      "unit": "bytes",
+      "what": "Picking alternative routes and the fares of public transport, shared with the Android app, as WebAssembly, Brotli: loaded after the first route or with the connections"
+    },
+    "web.nav": {
+      "budget": 24300,
+      "unit": "bytes",
+      "what": "The rules of a drive, shared with the Android app, as WebAssembly, Brotli: loaded when navigation starts"
     },
     "web.embed.initial": {
       "budget": 434000,

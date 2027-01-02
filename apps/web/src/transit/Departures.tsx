@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatDate, formatTime, sameDay } from "../lib/format.ts";
 import type { LngLat } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { useCountryAt } from "../lib/region.ts";
 import { useZoneAt } from "../lib/zone.ts";
 import { namesOnePlace } from "../place/saved.ts";
 import type { Place } from "../search/photon.ts";
@@ -13,23 +14,18 @@ import {
   boardRows,
   FIRST_ROWS,
   fetchBoard,
+  fetchTripStops,
   isLine,
   kindsOf,
   nextLimit,
   rowsToAsk,
   withLines,
 } from "./board.ts";
-import { type Departure, fetchTripStops } from "./motis.ts";
+import type { Departure } from "./motis.ts";
 import { GeneralNotices, NoticeLine, Notices } from "./Notices.tsx";
-import {
-  LineChip,
-  LocalTimesNote,
-  roundedNow,
-  TransitAttribution,
-  trackLabel,
-  VEHICLE_ICON,
-} from "./TransitPanel.tsx";
-import { fromLocalInput, toLocalInput } from "./time.ts";
+import { TransitAttribution } from "./TransitAttribution.tsx";
+import { LineChip, LocalTimesNote, trackLabel } from "./TransitLabels.tsx";
+import { fromLocalInput, roundedNow, toLocalInput } from "./time.ts";
 import "./tripStops.css";
 
 const REFRESH_MS = 60_000;
@@ -220,7 +216,7 @@ export function Departures({ place }: { place: Place }) {
                 aria-pressed={kind === k}
                 onClick={() => choose({ time, kind: kind === k ? undefined : k })}
               >
-                <Icon name={VEHICLE_ICON[k]} size={16} />
+                <Icon name={k} size={16} />
                 {t(KIND_LABEL[k])}
               </button>
             ))
@@ -341,6 +337,15 @@ function TripStops({
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const zoneAt = useZoneAt();
+  // A timetable can stop at the first station across the border. The headsign
+  // alone can't tell us whether this particular list is complete.
+  const train = departure.vehicle === "train";
+  const countryAt = useCountryAt(train);
+  const internationalTrain =
+    train &&
+    trip &&
+    countryAt &&
+    new Set(trip.calls.map((call) => countryAt(call.lngLat)).filter(Boolean)).size > 1;
   // of an arrival the stops before this one are what is left of the trip
   const [earlier, setEarlier] = useState(departure.arrival);
   useEffect(() => {
@@ -474,6 +479,7 @@ function TripStops({
                 );
               })}
             </ol>
+            {internationalTrain ? <p className="small">{t("internationalTrainStops")}</p> : null}
             <TransitAttribution />
           </>
         ) : failed ? null : (

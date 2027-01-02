@@ -17,11 +17,7 @@ test("a request grows at any value", () => {
       expect(filler.map(() => r.u8())).toEqual(filler);
       if (last === "u8") expect(r.u8()).toBe(7);
       if (last === "i32") expect(r.i32()).toBe(7);
-      if (last === "f64") {
-        expect(new DataView(bytes.buffer).getFloat64(before, true)).toBe(7);
-        r.i32();
-        r.i32();
-      }
+      if (last === "f64") expect(r.f64()).toBe(7);
       if (last === "text")
         expect(new TextDecoder().decode(new Uint8Array(r.list(() => r.u8())))).toBe("Straße");
       expect(r.i32()).toBe(-5);

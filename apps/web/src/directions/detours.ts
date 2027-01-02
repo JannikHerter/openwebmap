@@ -12,9 +12,8 @@ import {
 
 /**
  * How much longer the trip gets with a stop: the way from a point of the route before the place
- * to it and on to a point after it, minus the way between the two points. Only that part of the
- * route changes, so this needs no route for the whole trip, and one small question to the router
- * answers for several places near each other.
+ * to it and on to a point after it, minus the way between the two points. One matrix answers
+ * for several places near each other.
  */
 
 /** How far before and after the places their part of the route begins and ends: by car room for
@@ -31,7 +30,7 @@ const AT_ONCE = 2;
  * little differently. */
 const SLOWER_S = 180;
 
-type Line = Pick<Route, "shape" | "maneuvers">;
+type Line = Pick<Route, "shape" | "maneuvers"> & { alternative: boolean };
 
 /**
  * Places in route order, together while they are near each other and no stop is between them:
@@ -70,6 +69,11 @@ export async function findDetours(
 ): Promise<void> {
   const { leadM, spanM } = REACH[mode];
   const cum = cumulative(route.shape);
+  const lengthM = cum.at(-1) ?? 0;
+  // On a short walk a stop can change the street all the way to the destination.
+  // Use the real ends (or intervening stops) when the walk fits in one group span.
+  const shortWalk = mode === "pedestrian" && lengthM <= spanM;
+  const marginM = shortWalk ? lengthM : leadM;
   const stopsM = route.maneuvers.flatMap((m) =>
     m.stop === undefined ? [] : [cum[m.beginShapeIndex] ?? 0],
   );
@@ -80,8 +84,8 @@ export async function findDetours(
   const work = async () => {
     for (let group = left.shift(); group && !signal.aborted; group = left.shift()) {
       const [first, last] = [group[0]?.alongM ?? 0, group.at(-1)?.alongM ?? 0];
-      const from = Math.max(first - leadM, 0, ...stopsM.filter((stop) => stop <= first));
-      const to = Math.min(last + leadM, cum.at(-1) ?? 0, ...stopsM.filter((stop) => stop > last));
+      const from = Math.max(first - marginM, 0, ...stopsM.filter((stop) => stop <= first));
+      const to = Math.min(last + marginM, lengthM, ...stopsM.filter((stop) => stop > last));
       const [before, after] = [from, to].map((m) => pointAlong(route.shape, cum, m).point);
       if (!before || !after) return;
       const stops = group.map((p) => p.lngLat);
@@ -98,7 +102,9 @@ export async function findDetours(
       const quickest = times[0]?.[stops.length] ?? null;
       const chosen = timeTo(route, cum, to) - timeTo(route, cum, from);
       const slower = quickest === null || chosen > quickest + SLOWER_S;
-      const straight = slower && !own ? chosen : quickest;
+      // The matrix ignores route selection. On a short walk we know the full time
+      // of a selected alternative, so its extra minutes don't count against the stop.
+      const straight = (shortWalk && route.alternative) || (slower && !own) ? chosen : quickest;
       for (const [i, { id, lngLat }] of group.entries()) {
         const [there, on] = [times[0]?.[i], times[i + 1]?.[stops.length]];
         let through = there != null && on != null ? there + on : null;

@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { firstFiles, splitEnglish } from "./first-texts.ts";
-import { englishFor, fitsEnglish, isFollowing } from "./src/lib/languages.ts";
+import { fitsEnglish, isFollowing, isLabel } from "./src/lib/languages.ts";
 
 type Texts = Record<string, string>;
 
@@ -13,10 +13,7 @@ type Texts = Record<string, string>;
  */
 export function usableTexts(en: Texts, texts: Texts): Texts {
   return Object.fromEntries(
-    Object.entries(texts).filter(
-      // (not in English: a label of a place type, which has no placeholders)
-      ([key, text]) => englishFor(en, key) === undefined || fitsEnglish(en, key, text),
-    ),
+    Object.entries(texts).filter(([key, text]) => isLabel(key) || fitsEnglish(en, key, text)),
   );
 }
 

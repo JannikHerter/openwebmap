@@ -2,7 +2,8 @@ import { getEventListeners } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveShares, type LiveSnapshot } from "../src/live.ts";
 import { NoteLimiter } from "../src/notes.ts";
-import { clientKey, createApp } from "../src/server.ts";
+import { createApp } from "../src/server.ts";
+import { mediaDeps } from "./media.ts";
 
 const blob = { iv: "A".repeat(16), data: "B".repeat(40) };
 
@@ -51,9 +52,7 @@ describe("LiveShares", () => {
 
 function relay(shares: LiveShares) {
   return createApp({
-    userAgent: "test",
-    secret: "s",
-    publicPrefix: "/api/places",
+    ...mediaDeps,
     images: {} as never,
     live: { shares, limiter: new NoteLimiter(2, 100) },
   });
@@ -216,22 +215,6 @@ describe("waiting for a live position", () => {
     await live.waitForChange(other.id, other.version, AbortSignal.abort());
     expect(vi.getTimerCount()).toBe(0);
     expect(live.get(other.id)?.version).toBe(other.version);
-  });
-});
-
-describe("clientKey", () => {
-  it("keeps IPv4 addresses and groups IPv6 by /64", () => {
-    expect(clientKey("203.0.113.9")).toBe("203.0.113.9");
-    expect(clientKey("2001:db8:aa:bb:1:2:3:4")).toBe("2001:db8:aa:bb::/64");
-    expect(clientKey("2001:db8:aa:bb::9")).toBe(clientKey("2001:db8:aa:bb:ffff::1"));
-    expect(clientKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
-    expect(clientKey(undefined)).toBe("unknown");
-  });
-  it("believes the gateway's X-Client-IP only from the gateway's network", () => {
-    expect(clientKey("198.51.100.7", "172.18.0.5")).toBe("198.51.100.7");
-    expect(clientKey("198.51.100.7", "::ffff:127.0.0.1")).toBe("198.51.100.7");
-    // straight from the internet: its own address, whatever the header says
-    expect(clientKey("198.51.100.7", "203.0.113.20")).toBe("203.0.113.20");
   });
 });
 

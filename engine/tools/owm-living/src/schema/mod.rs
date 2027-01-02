@@ -34,10 +34,11 @@ use crate::model::{Kind, Tags};
 const MAX_ZOOM: i32 = 15;
 
 /// Data from outside OSM that the schema reads. It is static: a new version of it means new tiles.
+#[derive(Clone, Copy)]
 pub struct Context<'a> {
     /// How often a Wikidata item's Wikipedia pages are viewed (QRank), 0 if it isn't known.
     /// The argument is the item's number: 90 for Q90.
-    pub qrank: &'a dyn Fn(u64) -> u64,
+    pub qrank: &'a (dyn Fn(u64) -> u64 + Sync),
 }
 
 /// The features of one object, in the order of the layers below. A feature's attributes are sorted by key.

@@ -445,7 +445,7 @@ describe("transit-feeds.py download", { timeout: 60_000 }, () => {
         "trips.txt": "route_id,service_id,trip_id\nr,d,t0\nr,d,t1\nd,d,t2\n",
         "stops.txt":
           "stop_id,stop_name,stop_lat,stop_lon\ns1,A,50,8\ns2,B,50.1,8\ns3,C (a demanda),50.2,8\n",
-        "stop_times.txt": times(["s2", "s3", "s2"]) + "t0,8:15:00,8:15:00,s3,3,0\n",
+        "stop_times.txt": `${times(["s2", "s3", "s2"])}t0,8:15:00,8:15:00,s3,3,0\n`,
       }),
     };
     files["/pl-polregio.zip"] = {
@@ -764,22 +764,16 @@ print(s.getsockname()[1], flush=True); sys.stdin.read()`,
     const out = python(
       `import runpy, socket, sys
 connects = runpy.run_path(sys.argv[1])["connects"]
-takes = socket.create_server(("127.0.0.1", 0))
-good = takes.getsockname()
-full = socket.create_server(("127.0.0.1", 0), backlog=0)
-silent = full.getsockname()
-first = socket.create_connection(silent)
-# Refuse just this address ourselves. A real connection to an unrelated service
-# makes the entire file depend on what is listening on this machine.
-none = ("127.0.0.1", 1)
-connect = socket.socket.connect
-def dial(self, address):
-    if address == none:
-        raise ConnectionRefusedError()
-    return connect(self, address)
-socket.socket.connect = dial
-socket.create_connection(good).close()  # (it does)
-for found in ([silent], [silent, good], [silent, none], [none, silent], [silent, silent]):
+# The download tests use real sockets. Here even a refusal counts as an answer.
+good, silent, refused = [("127.0.0.1", port) for port in (1, 2, 3)]
+def connect(self, address):
+    if address == silent:
+        raise TimeoutError
+    if address == refused:
+        raise ConnectionRefusedError
+    assert address == good
+socket.socket.connect = connect
+for found in ([silent], [silent, good], [silent, refused], [refused, silent], [silent, silent]):
     socket.getaddrinfo = lambda *a, **k: [(socket.AF_INET, 0, 0, "", address) for address in found]
     print(connects("http://two.example/", 1))`,
       join(SCRIPTS, "transit-feeds.py"),
@@ -928,6 +922,8 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
   const state = () =>
     JSON.parse(readFileSync(join(root, "data/transit/feeds/state.json"), "utf8")).a;
 
+  const load = async (day = "2026-12-28") => (await run(["download"], { OWM_TODAY: day })).out;
+
   it("takes the last one to start of those with a day in them, and joins what comes after today", async () => {
     list(feed());
     page(
@@ -967,7 +963,6 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     list(feed());
     const [now, next] = [put("20261227", "20261229"), put("20261230", "20270103")];
     page(now, next);
-    const load = async () => (await run(["download"], { OWM_TODAY: "2026-12-28" })).out;
     const today = files[`/get?file=${now}`];
     if (today) today.date = "2026-12-24";
     const good = files[`/get?file=${next}`];
@@ -1016,7 +1011,6 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
   it("falls back to today's file when the joined one breaks the import", async () => {
     list(feed());
     page(put("20261227", "20261229", undefined, 20), put("20261230", "20270103", undefined, 100));
-    const load = async (day = "2026-12-28") => (await run(["download"], { OWM_TODAY: day })).out;
     expect(await load()).toContain("2 files joined: 100 trips");
     // (the same again a day later, after an import that worked)
     await run(["imported"]);
@@ -1089,49 +1083,62 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     expect(state().single).toBeUndefined();
   });
 
-  it("accepts what it would without the later files, and no less", async () => {
+  async function update(
+    signal: AbortSignal,
+    first: string[],
+    next: () => string[],
+    day = "2026-12-29",
+  ) {
     list(feed());
-    /** Loads these on the 28th and the 29th; what it says of today's file, and its trips from the 29th on. */
-    const second = async (first: () => string[], then: () => string[], day = "2026-12-29") => {
-      rmSync(feedDir(), { recursive: true, force: true });
-      page(...first());
-      await run(["download"], { OWM_TODAY: "2026-12-28" });
-      await run(["imported"]);
-      page(...then());
-      return (await run(["download"], { OWM_TODAY: day })).out;
-    };
-    // a file that shrinks and ends earlier under its name
-    const cut = () => {
-      const name = put("20261228", "20261231", undefined, 100);
+    page(...first);
+    await load();
+    signal.throwIfAborted();
+    await run(["imported"]);
+    signal.throwIfAborted();
+    expect(state().imported).toBe(true);
+    page(...next());
+    return load(day);
+  }
+
+  it("rejects a file that shrinks and ends earlier under the same name", async ({ signal }) => {
+    const name = put("20261228", "20261231", undefined, 100);
+    const out = await update(signal, [name], () => {
       files[`/get?file=${name}`] = { body: gtfs(40, "20261228", "20261229", stops(40)) };
       return [name];
-    };
-    expect(await second(() => [put("20261228", "20261231", undefined, 100)], cut)).toContain(
-      "collapsed: 40 trips",
-    );
-    // a new name for the file of some days inside a longer one
-    const long = () => put("20261220", "20270105", undefined, 58);
-    expect(
-      await second(
-        () => [long(), put("20261227", "20261230", undefined, 30)],
-        () => [long(), put("20261227", "20261231", undefined, 28)],
-      ),
-    ).toContain("a: new,");
-    // the later file had few already, and has fewer on its first day
-    const now = () => put("20261227", "20270103", undefined, 100);
-    const later = (trips: number) => () => [now(), put("20261230", "20270103", undefined, trips)];
-    expect(await second(later(55), later(29), "2026-12-30")).toContain(
-      "collapsed: 29 trips on its busiest day of the next 14, 100 before",
-    );
-    expect(await second(later(55), later(54), "2026-12-30")).toContain("a: new,");
+    });
+    expect(out).toContain("collapsed: 40 trips");
   });
 
-  it("remembers a failed file by itself apart from one that was joined", async () => {
+  it("accepts a renamed file that covers some days inside a longer one", async ({ signal }) => {
+    const long = put("20261220", "20270105", undefined, 58);
+    const out = await update(signal, [long, put("20261227", "20261230", undefined, 30)], () => [
+      long,
+      put("20261227", "20261231", undefined, 28),
+    ]);
+    expect(out).toContain("a: new,");
+  });
+
+  it.for([
+    [29, "collapsed: 29 trips on its busiest day of the next 14, 100 before"],
+    [54, "a: new,"],
+  ] as const)(
+    "checks a later file with %i trips on its first day",
+    async ([trips, expected], { signal }) => {
+      const now = put("20261227", "20270103", undefined, 100);
+      const later = (n: number) => put("20261230", "20270103", undefined, n);
+      const out = await update(signal, [now, later(55)], () => [now, later(trips)], "2026-12-30");
+      expect(out).toContain(expected);
+    },
+  );
+
+  const fails = (day: string) => run(["broken", "a", "no idea"], { OWM_TODAY: day });
+  const overlapping = () => {
     list(feed());
-    const load = async (day: string) => (await run(["download"], { OWM_TODAY: day })).out;
-    const fails = (day: string) => run(["broken", "a", "no idea"], { OWM_TODAY: day });
-    // today's file fails, the next day's is good, and joined with a later one that comes then
-    const [good, bad] = [put("20261220", "20261228"), put("20261227", "20261229", undefined, 31)];
+    return [put("20261220", "20261228"), put("20261227", "20261229", undefined, 31)] as const;
+  };
+
+  it("remembers a failed file even after a joined file worked", async () => {
+    const [good, bad] = overlapping();
     page(good);
     await load("2026-12-26");
     await run(["imported"]);
@@ -1146,8 +1153,10 @@ describe("a feed whose files have their days in the name", { timeout: 60_000 }, 
     // back again: still the one that failed
     page(good, bad);
     expect(await load("2026-12-28")).toContain("FAILED: still the file that broke the import");
-    // a joined file that failed says nothing about its files
-    rmSync(feedDir(), { recursive: true });
+  });
+
+  it("doesn't mark individual files as broken when their joined import failed", async () => {
+    const [good, bad] = overlapping();
     page(good, bad);
     await load("2026-12-26");
     await fails("2026-12-26");

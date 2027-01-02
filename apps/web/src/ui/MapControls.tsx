@@ -14,6 +14,7 @@ import { lastPosition, notePosition } from "../search/pivot.ts";
 import { useAppState } from "../state.tsx";
 import { useTraffic } from "../traffic/shown.ts";
 import { Icon } from "./Icon.tsx";
+import { InLayerStack } from "./LayerLegend.tsx";
 import { LayersPanel } from "./LayersPanel.tsx";
 import { LocationDialog } from "./LocationDialog.tsx";
 import { mapPadding } from "./layout.ts";
@@ -42,7 +43,7 @@ export function MapControls({
   /** A tap on the map picks a spot: the dot must not take it. */
   const selecting = measure || picking !== undefined || view === "addPlace" || movingParked;
   const navigating = !!navigation;
-  const [accuracy, setAccuracy] = useState<number>();
+  const [accuracy, setAccuracy] = useState<number | "denied">();
   const [dot, setDot] = useState<HTMLElement | null>(null);
   const [snapshot, setSnapshot] = useState<LngLat | "locating" | "stale">();
   const geolocate = useRef<maplibregl.GeolocateControl | null>(null);
@@ -117,7 +118,12 @@ export function MapControls({
     });
     control.on("outofmaxbounds", () => setAccuracy(undefined));
     control.on("error", (error) => {
-      if (error.code === 1) setAccuracy(undefined); // permission revoked: the dot is gone
+      if (error.code !== 1) return;
+      // MapLibre still counts the denied watch. Reset it so a retry uses our high accuracy
+      // options instead of accepting a ten-minute-old position with a zero timeout.
+      map.removeControl(control);
+      map.addControl(control, "bottom-right");
+      setAccuracy("denied");
     });
     geolocate.current = control;
     return () => {
@@ -149,7 +155,7 @@ export function MapControls({
 
   return (
     <div className={`map-controls${layersOpen ? " layers-open" : ""}`}>
-      {dot && accuracy !== undefined && !selecting
+      {dot && typeof accuracy === "number" && !selecting
         ? createPortal(
             <button
               type="button"
@@ -166,6 +172,23 @@ export function MapControls({
           )
         : null}
       {snapshot ? <LocationDialog at={snapshot} onClose={() => setSnapshot(undefined)} /> : null}
+      {accuracy === "denied" ? (
+        <InLayerStack alert>
+          <div className="radar-bar layer-legend">
+            <span role="alert" style={{ flex: 1 }}>
+              {t("locateDenied")}
+            </span>
+            <button
+              type="button"
+              className="icon-button small"
+              aria-label={t("close")}
+              onClick={() => setAccuracy(undefined)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        </InLayerStack>
+      ) : null}
       {layersOpen ? (
         <LayersPanel onClose={closeLayers} tilted={tilted} onToggle3d={toggle3d} />
       ) : null}
@@ -214,7 +237,7 @@ export function MapControls({
           }}
         >
           <Icon name="locate" />
-          {accuracy !== undefined && accuracy > GUIDANCE_MAX_ACCURACY_M ? (
+          {typeof accuracy === "number" && accuracy > GUIDANCE_MAX_ACCURACY_M ? (
             <span className="location-accuracy" role="status">
               ±{formatDistance(accuracy)}
             </span>

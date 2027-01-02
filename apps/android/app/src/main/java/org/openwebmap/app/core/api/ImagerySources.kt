@@ -62,7 +62,7 @@ data class CreditLine(val named: Set<String> = emptySet(), val shown: Boolean = 
 /** Below this map zoom the style has no imagery, the normal map shows (web: map/style.ts `IMAGERY_FROM`). */
 const val IMAGERY_FROM = 5.0
 
-/** Local colour under the vector map. Its 2048 px source stretches a coarser tile over the view. */
+/** Local colour under the vector map. Include the coarsest tiles near the horizon. */
 const val GROUND_FROM = 16.5
 private const val GROUND_MIN_ZOOM = 15
 

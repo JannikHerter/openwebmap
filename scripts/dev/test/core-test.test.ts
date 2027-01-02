@@ -95,9 +95,9 @@ it("a temporary checkout change during compilation cannot enter the shared class
   expect(cached).toContain("@Test fun second()");
 });
 
-it("continues from the classes that differ least, and leaves those as they were", () => {
+function incrementalCheckout() {
   // A line per source as its class, new ones only for the changed sources when it continues.
-  const { root, write, run } = checkout(`case "$*" in
+  const workspace = checkout(`case "$*" in
     *JUnitCore*)
       while [[ $1 != -cp ]]; do shift; done
       sort "\${2%%:*}" ;;
@@ -110,47 +110,62 @@ it("continues from the classes that differ least, and leaves those as they were"
         list=changed
         grep -vFf <(cat changed removed) seed/classes.jar > classes || true
       fi
-      while read -r f; do sed "s|^|./$f:|" "$f"; done < $list >> classes
+      # A class ends at the newline even when the source has none.
+      while read -r f; do awk -v file="./$f:" '{ print file $0 }' "$f"; done < $list >> classes
       mv classes state/classes.jar
       : > state/ic.zip
       [[ \${BROKEN:-} != 1 || ! -d seed ]] || exit 2
       ! grep -rq "syntax error" app || exit 1 ;;
     *) exit 1 ;;
   esac`);
-  const env = { CI: "" };
   const filler = "// a line that makes this file the bigger one\n".repeat(100);
-  write(`${main}/Filler.kt`, filler);
-  const first = run(env);
+  workspace.write(`${main}/Filler.kt`, filler);
+  const run = (extra = {}) => workspace.run({ CI: "", ...extra });
+  const first = run();
+  const expectOriginal = () => {
+    workspace.write(`${main}/Example.kt`, "class Example");
+    const back = run();
+    expect(back).toContain("reusing compiled Kotlin");
+    expect(back.slice(back.indexOf("./"))).toBe(first.slice(first.indexOf("./")));
+  };
+  return { ...workspace, filler, first, run, expectOriginal };
+}
+
+it("continues from the closest classes when adding, editing and removing files", () => {
+  const { root, write, run, filler, first, expectOriginal } = incrementalCheckout();
   expect(first).toContain("compiling 2 files of core/");
 
   // another version of the big file: far from what follows
   write(`${main}/Filler.kt`, `${filler}// other\n`);
-  run(env);
+  run();
   write(`${main}/Filler.kt`, filler);
 
   // an edit, a new and a removed file
   write(`${main}/Example.kt`, `class Edited ${"// long".repeat(300)}`);
   write(`${main}/New.kt`, "class New");
-  const edited = run(env);
+  const edited = run();
   expect(edited).toContain("compiling 2 changed and 0 removed files");
   expect(edited).toContain("Example.kt:class Edited");
+  expect(edited).not.toContain("// other");
   unlinkSync(join(root, main, "New.kt"));
-  const removed = run(env);
+  const removed = run();
   expect(removed).toContain("compiling 0 changed and 1 removed files");
   expect(removed).not.toContain("class New");
+  expect(removed).toContain("Example.kt:class Edited");
+  expectOriginal();
+});
 
-  // errors keep nothing, and the first classes are still what they were
+it("discards syntax errors and compiles from scratch if the incremental compiler breaks", () => {
+  const { write, run, expectOriginal } = incrementalCheckout();
   write(`${main}/Example.kt`, "syntax error");
-  expect(() => run(env)).toThrow(/compile failed/);
-  expect(() => run(env)).toThrow(/compile failed/);
-  write(`${main}/Example.kt`, "class Example");
-  const back = run(env);
-  expect(back).toContain("reusing compiled Kotlin");
-  expect(back.slice(back.indexOf("./"))).toBe(first.slice(first.indexOf("./")));
+  expect(() => run()).toThrow(/compile failed/);
+  expect(() => run()).toThrow(/compile failed/);
+  expectOriginal();
 
   // an incremental compiler that breaks (not: finds errors) is followed by a full compile
   write(`${main}/Example.kt`, "class Last");
-  const broken = run({ ...env, BROKEN: "1" });
+  const broken = run({ BROKEN: "1" });
+  expect(broken).toContain("compiling 1 changed and 0 removed files");
   expect(broken).toContain("compiling 2 files of core/");
   expect(broken).toContain("Example.kt:class Last");
 });

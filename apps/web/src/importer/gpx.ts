@@ -1,3 +1,4 @@
+import { MAX_TRACK_M } from "../directions/trackParts.ts";
 import { distanceM, type LngLat, lineLength } from "../lib/geo.ts";
 import {
   type Contents,
@@ -59,7 +60,7 @@ export function readGpx(xml: string): Contents {
                 list: group,
                 moreLists: fields.get("owm:moreLists"),
                 ...Object.fromEntries(
-                  ["category", "osm", "overture", "label", "ownLabel"].map((k) => [
+                  ["category", "osm", "overture", "approximate", "label", "ownLabel"].map((k) => [
                     k,
                     get(`owm:${k}`),
                   ]),
@@ -88,8 +89,7 @@ export interface GpxTrack {
   distanceM: number;
 }
 
-/** Valhalla's limit for matching a track to the roads (service_limits.trace). */
-export const MAX_TRACK_M = 195_000;
+export { MAX_TRACK_M };
 
 const JOIN_M = 100;
 

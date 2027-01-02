@@ -13,13 +13,13 @@ import {
   snapWithin,
 } from "../lib/geo.ts";
 import { t } from "../lib/i18n.ts";
+import { fetchFacilities, withFacilities } from "../place/facilities.ts";
 import { type AlongQuery, nearbyStep, type Place, placesAlong, search } from "../search/photon.ts";
 import { chunkShape } from "./trace.ts";
 
 /**
  * "Search along the route" (fuel, charging, food, a chain …): one question to the geocoder for
- * the whole route (`/along`), and the places it answers in the order they come. Charging adds
- * stations from the public feeds.
+ * the whole route (`/along`), and the places it answers in the order they come. Public feeds add charging stations and toilets.
  */
 
 export interface AlongPlace extends Place {
@@ -100,21 +100,43 @@ export async function searchAlongRoute(
   signal?: AbortSignal,
 ): Promise<AlongAnswer> {
   const whole = lineToSend(shape);
-  const fromIndex = async () => {
+  const fromIndex = async (limit = MAX_ALONG) => {
     const withinM = MAX_OFF_ROUTE_M + whole.offM;
-    const found = await placesAlong(whole.line, withinM, query, signal);
+    const found = await placesAlong(whole.line, withinM, query, signal, limit);
     if (!found) return searchAroundPoints(shape, query, signal);
     // The line sent may be off to one side of the route, and the place to the other.
     return { ...found, places: alongTheLine(shape, found.places, withinM + whole.offM) };
   };
-  // The feed doesn't know names or OSM filters. A chip and a typed kind ask the same question.
-  if (
-    query.name ||
-    query.extra?.length ||
-    query.osmTags?.length !== 1 ||
-    query.osmTags[0] !== "amenity:charging_station"
-  )
-    return fromIndex();
+  // Registers don't know names or OSM filters. A chip and a typed kind ask the same question.
+  if (query.name || query.extra?.length || query.osmTags?.length !== 1) return fromIndex();
+  if (query.osmTags[0] === "amenity:toilets") {
+    // One circle covers the whole corridor up to the facilities service's 25 km limit.
+    const metres = cumulative(shape);
+    const length = metres.at(-1) ?? 0;
+    const km = (length / 2 + MAX_OFF_ROUTE_M) / 1000;
+    if (km > 25) return fromIndex();
+    const center = pointAlong(shape, metres, length / 2).point;
+    // Match against up to 100 OSM hits before choosing the 40 to show.
+    const [known, rows] = await Promise.all([
+      fromIndex(100),
+      fetchFacilities(center, km, signal).catch(() => []),
+    ]);
+    signal?.throwIfAborted();
+    const toilets = rows.filter((f) => f.kind === "toilets");
+    const near = snapWithin(shape, MAX_OFF_ROUTE_M);
+    const all = withFacilities(known.places, toilets, center, km, (p) => {
+      const snap = near(p.lngLat);
+      return snap && { ...p, alongM: snap.alongM, offRouteM: snap.distanceM };
+    });
+    const added = all.length - known.places.length;
+    return {
+      places: spreadPlaces(all, length),
+      total: known.total + added,
+      complete:
+        known.complete && toilets.length < 100 && (!added || known.total <= known.places.length),
+    };
+  }
+  if (query.osmTags[0] !== "amenity:charging_station") return fromIndex();
 
   // Cities can fill the 300-site reply before the stations between them get a chance.
   // Start with 25 km. On long trips allow 17 pieces plus one for rounding at vertices,
@@ -164,7 +186,7 @@ export async function searchAlongRoute(
     return { ...known, complete };
   }
   const all = [...known.places, ...near];
-  const places = spreadChargers(all, length);
+  const places = spreadPlaces(all, length);
   return {
     places,
     charging: places.flatMap((p) => sites.get(p.id) ?? []),
@@ -175,7 +197,7 @@ export async function searchAlongRoute(
 }
 
 /** As in the geocoder's along.rs: the nearest per stretch, then the next nearest, in route order. */
-function spreadChargers(places: AlongPlace[], length: number): AlongPlace[] {
+function spreadPlaces(places: AlongPlace[], length: number): AlongPlace[] {
   if (places.length > MAX_ALONG) {
     const taken = new Uint32Array(MAX_ALONG);
     places = places

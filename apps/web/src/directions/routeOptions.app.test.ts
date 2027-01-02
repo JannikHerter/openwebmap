@@ -9,6 +9,7 @@ import {
   click,
   fill,
   goBack,
+  later,
   openApp,
   option,
   screen,
@@ -330,6 +331,36 @@ test("optimise stop order takes the order the router found", async () => {
     expect((await askedRouter(app)).at(-1).locations[1]).toMatchObject({ lon: 6.7735 }),
   );
   await planned(app);
+});
+
+test("changing mode and then fixing a visit time discards both late stop order replies", async () => {
+  const driving = later();
+  const walking = later();
+  const app = await openApp(
+    "/?dir=6.9732,50.9409;6.974,50.958;6.940605,50.936596;6.9583,50.9413&names=Deutz|Zoo|Rudolfplatz|Dom&mode=auto",
+    {
+      routes: {
+        ...routes,
+        "/api/route/optimized_route": async (request) =>
+          (await bodyOf(request)).costing === "auto" ? driving.promise : walking.promise,
+      },
+    },
+  );
+  await click(button("Optimise stop order"));
+  await click(app.$("[data-mode=pedestrian]"));
+  await click(button("Optimise stop order"));
+  await driving.resolve(new Response(null, { status: 503 }));
+  expect(screen.queryByText("Couldn't optimise the stops.")).toBeNull();
+  expect(button("Optimising…").hasAttribute("disabled")).toBe(true);
+
+  // A walking route takes the same time, but the order now matters.
+  await click(button(/Times at Zoo/));
+  await click(screen.getByRole("checkbox", { name: "Be there by" }));
+  await click(button("Done"));
+  await walking.resolve({
+    trip: { locations: [0, 2, 1, 3].map((original_index) => ({ original_index })) },
+  });
+  expect(param("names")).toBe("Deutz|Zoo|Rudolfplatz|Dom");
 });
 
 test("optimising to an inaccessible destination keeps the place and approaches only it by a nearby road", async () => {

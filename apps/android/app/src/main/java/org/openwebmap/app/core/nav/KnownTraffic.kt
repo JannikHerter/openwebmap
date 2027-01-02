@@ -93,7 +93,7 @@ internal fun holds(event: TrafficEvent, heardAtMs: Long, nowMs: Long): Boolean {
     return nowMs - heardAtMs <= keep
 }
 
-private fun timeMs(iso: String): Long? = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
+internal fun timeMs(iso: String): Long? = runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
 
 /**
  * Where the phone's router must not go: spots on the closures nearest `from`, at most `max` of

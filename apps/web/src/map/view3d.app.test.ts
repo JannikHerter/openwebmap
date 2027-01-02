@@ -27,6 +27,8 @@ test("the first tilt loads label checks once, even if the map has already settle
     await ready.promise;
     return { trackLabelOcclusion: track };
   });
+  // The previous map can still be importing the real module when this test starts.
+  await vi.dynamicImportSettled();
   vi.doMock("./labelOcclusion.ts", load);
   onTestFinished(() => void vi.doUnmock("./labelOcclusion.ts"));
   const { map } = await openApp("/#map=16/50.9413/6.9583");

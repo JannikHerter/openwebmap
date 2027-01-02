@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { formatDecimal } from "../lib/format.ts";
 import { withTimeout } from "../lib/http.ts";
 import { locale, type MessageKey, t, tn } from "../lib/i18n.ts";
-import { useStored } from "../lib/storage.ts";
+import { readStored, writeStored } from "../lib/storage.ts";
 import { normalize } from "../search/intent.ts";
 import { nativeName, type Place } from "../search/photon.ts";
 import { ConfirmDialog } from "../ui/ConfirmDialog.tsx";
@@ -126,6 +126,7 @@ export function PlaceReviews({ place }: { place: Place }) {
             ...review,
             ...(place.osm ? { osm: osmRef(place) } : {}),
           });
+          writeStored("review-nickname", review.nickname.trim());
           changed("reviewThanks");
         }}
       />
@@ -373,9 +374,10 @@ function ReviewForm({
   );
   const [opinion, setOpinion] = useState(original?.opinion ?? "");
   // the name last used, for a new review; an edit keeps the one the review has
-  const [lastName, setLastName] = useStored("review-nickname", "");
-  const [ownName, setOwnName] = useState(String(original?.metadata.nickname ?? ""));
-  const [nickname, setNickname] = original ? [ownName, setOwnName] : [lastName, setLastName];
+  const originalName = String(original?.metadata.nickname ?? "");
+  const [nickname, setNickname] = useState(() =>
+    original ? originalName : readStored("review-nickname", ""),
+  );
   const [state, setState] = useState<"idle" | "sending" | "failed" | "empty">("idle");
 
   const submit = (e: FormEvent) => {
@@ -423,7 +425,7 @@ function ReviewForm({
         <input
           type="text"
           value={nickname}
-          maxLength={Math.max(MAX_NICKNAME, ownName.length)}
+          maxLength={Math.max(MAX_NICKNAME, originalName.length)}
           autoComplete="nickname"
           onChange={(e) => setNickname(e.target.value)}
         />

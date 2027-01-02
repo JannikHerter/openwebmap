@@ -1,5 +1,6 @@
 import type { Position, TrafficEvent } from "@openwebmap/shared";
 import { type Crs, type Datex3Record, parseDatex3Record } from "../datex3.ts";
+import { addSpeed } from "../edge-speeds.ts";
 import type { MatchRequest } from "../matcher.ts";
 import { lineLengthM, thinLine } from "../polyline.ts";
 import type { NamedRoad } from "../road-names.ts";
@@ -125,20 +126,13 @@ export async function applyItems(
         if (item.closure) {
           const result = await closureEdges(item, ctx.matcher, matchOptions(item));
           errors += result.errors;
-          for (const [id, speed] of result.edges) {
-            if (snapshot.edgeSpeeds.get(id)?.closed) continue;
-            snapshot.edgeSpeeds.set(id, speed);
-          }
+          for (const [id, speed] of result.edges) addSpeed(snapshot.edgeSpeeds, id, speed);
           if (result.applied) snapshot.matchedCount++;
           else snapshot.unmatched.push(item.event.id);
           return;
         }
         const edges = await jamEdges(item, ctx.matcher);
-        for (const [id, speed] of edges) {
-          const prev = snapshot.edgeSpeeds.get(id);
-          if (prev && (prev.closed || prev.speedKph <= speed.speedKph)) continue;
-          snapshot.edgeSpeeds.set(id, speed);
-        }
+        for (const [id, speed] of edges) addSpeed(snapshot.edgeSpeeds, id, speed);
         if (edges.size) snapshot.matchedCount++;
         else snapshot.unmatched.push(item.event.id);
       } catch {

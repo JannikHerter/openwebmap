@@ -40,15 +40,21 @@ private const val API_NOTICES = 5
 private const val NOTICE_ALERT_ID = 1
 private const val NOTICE_ALERT_MS = 10_000L
 
+/** With a choice in it: also time to hear what is said, and to decide. */
+private const val CHOICE_ALERT_MS = 20_000L
+
 /** What the trip decided for the driver ("Faster route found: 6 min quicker"), as a short notice over the map. */
-fun noticeAlert(carContext: CarContext, notice: NavNotice): Alert {
+fun noticeAlert(carContext: CarContext, notice: NavNotice, onBack: (() -> Unit)? = null): Alert {
     val text = when (notice) {
         is NavNotice.Faster -> carContext.getString(R.string.fasterRoute, (notice.savingS / 60).roundToInt().toString())
         NavNotice.ClosedAhead -> carContext.getString(R.string.closedAhead)
     }
-    return Alert.Builder(NOTICE_ALERT_ID, CarText.create(text), NOTICE_ALERT_MS)
+    val alert = Alert.Builder(NOTICE_ALERT_ID, CarText.create(text), if (onBack != null) CHOICE_ALERT_MS else NOTICE_ALERT_MS)
         .setIcon(carContext.icon(R.drawable.ic_directions))
-        .build()
+    if (onBack != null) alert.addAction(
+        Action.Builder().setTitle(carContext.getString(R.string.backToOldRoute)).setOnClickListener { onBack() }.build(),
+    )
+    return alert.build()
 }
 
 /**
@@ -62,14 +68,18 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     /** The notice an alert was shown for, so each is shown once. */
     private var alerted: NavNotice? = null
 
+    /** Its alert offers the way back to the old route. */
+    private var offersBack = false
+
     init {
         marker = NAVIGATION_MARKER
         lifecycleScope.launch {
             env.drives.collect { state ->
                 if (state == null) {
+                    announce(null, back = false)
                     finish()
                 } else {
-                    announce(state.notice.takeUnless { state.arrived })
+                    announce(state.notice.takeUnless { state.arrived }, back = state.wayBack != null)
                     invalidate()
                 }
             }
@@ -80,15 +90,19 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
     }
 
     /** "Faster route found": a decision the app took for the driver, said over the map for a moment. */
-    private fun announce(notice: NavNotice?) {
-        if (notice == alerted || carContext.carAppApiLevel < API_NOTICES) return
+    private fun announce(notice: NavNotice?, back: Boolean) {
+        if (carContext.carAppApiLevel < API_NOTICES) return
+        if (notice == alerted && back == offersBack) return
+        // past the last place to stay on the old route (or no position for a moment): nothing to choose
+        val withdrawn = notice == alerted && !back
         alerted = notice
+        offersBack = back
         val app = carContext.getCarService(AppManager::class.java)
-        if (notice == null) {
+        if (notice == null || withdrawn) {
             app.dismissAlert(NOTICE_ALERT_ID)
             return
         }
-        app.showAlert(noticeAlert(carContext, notice))
+        app.showAlert(noticeAlert(carContext, notice, if (back) ({ navigation.backToOldRoute() }) else null))
     }
 
     override fun onGetTemplate(): Template {
@@ -219,8 +233,6 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     .setOnClickListener { screenManager.push(AlongRouteScreen(env)) }
                     .build(),
             )
-        }
-        if (state != null && !state.arrived) {
             strip.addAction(
                 Action.Builder()
                     .setIcon(carContext.icon(voiceIcon(state.voiceMode)))

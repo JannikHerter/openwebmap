@@ -87,6 +87,21 @@ class LocateTest {
     }
 
     @Test
+    fun `keeps a short title uncertain when a landmark outranks an exact namesake`() {
+        val basilica = at(1200, "Basilica of the Holy Family", "amenity=place_of_worship", famous, localName = "Basílica de la Sagrada Família")
+        val name = "Sagrada Família"
+        val stop = at(1150, name, "railway=station", mapOf("wikidata" to "Q2"))
+        val device = at(1151, name, "emergency=defibrillator", stop.tags)
+        assertNull(named(name, basilica, stop, device))
+
+        val museum = at(200, "Louvre Museum", "tourism=museum", famous)
+        val taxi = at(50, "Louvre", "amenity=taxi")
+        assertNull(named("Louvre", museum, taxi))
+        assertEquals(taxi, named("Louvre", taxi, museum))
+        assertEquals(taxi, named("Louvre", basilica, taxi))
+    }
+
+    @Test
     fun `isn't guessed between a quarter and what it is called after`() {
         val quarter = at(100, "Volksgarten", "place=quarter", famous)
         val stop = at(100, "Volksgarten", "highway=bus_stop")

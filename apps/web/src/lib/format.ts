@@ -168,21 +168,6 @@ export function formatDateTimeAt(iso: string | number, timeZone?: string): strin
   return timeZone && isElsewhere(new Date(iso), timeZone) ? t("localTime", { time }) : time;
 }
 
-/**
- * From a departure to an arrival, each on the clock of its place: "09:00–18:40 local time".
- * `dated`: with the day of the departure.
- */
-export function formatSpan(
-  [start, from]: [at: number, timeZone: string],
-  [end, to]: [at: number, timeZone: string],
-  dash = " – ",
-  dated = false,
-): string {
-  const departure = dated ? formatDateTime(start, undefined, from) : formatTime(start, from);
-  const time = `${departure}${dash}${formatTime(end, to)}`;
-  return isElsewhere(start, from) || isElsewhere(end, to) ? t("localTime", { time }) : time;
-}
-
 /** Whether two moments, each on the clock of its place, fall on the same date. */
 export function sameDay(
   [a, zoneA]: [at: number, timeZone?: string],

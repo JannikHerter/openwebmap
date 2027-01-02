@@ -12,9 +12,11 @@ import {
   truckDimension,
   type Vehicle,
 } from "../directions/valhalla.ts";
-import { anyVehicle } from "../directions/vehicles.ts";
+import { anyVehicle } from "../directions/vehicleDefaults.ts";
 import { visitFrom, visitParam } from "../directions/visits.ts";
+import type { OutingSettings } from "../outing/outing.ts";
 import { PARKED_ID, parkedPlace, readParked } from "../parking/parked.ts";
+import { isApproximate } from "../place/approximate.ts";
 import { OVERTURE_ID, overtureParams, overtureTagsFrom } from "../place/overture.ts";
 import type { Place } from "../search/photon.ts";
 import { type AppState, initialState, reachChoice, type TransitTime } from "../state.tsx";
@@ -27,8 +29,10 @@ import { setTripNames, tripNamesFrom } from "./tripNames.ts";
  * Shareable URLs. The map view lives in the hash (`#map=zoom/lat/lon`, handled by MapLibre),
  * what is shown in the panel lives in the query string:
  *   ?place=lon,lat&name=...&osm=n123&cat=railway=station   (cat: OSM category, optional)
+ *       (approx=1 for a rough position, e.g. from a Takeout list)
  *       (from the start page's search with &extent=west,north,east,south, read once)
  *   ?dir=lon,lat;lon,lat&mode=auto&names=A|B
+ *       (approx=0,2 for rough stops, indexed like chg)
  *       (with nameEsc=1, "|" and "%" inside names are escaped before joining, see tripNames.ts)
  *   ?dir=…&mode=transit&at=2026-11-20T08:15:00.000Z&arrive=1   (transit and car: depart
  *                                       at / arrive by; without `at` = leave now)
@@ -55,16 +59,18 @@ function outingFrom(params: URLSearchParams, mode: TravelMode): Pick<AppState, "
     (mode !== "pedestrian" && mode !== "bicycle")
   )
     return {};
-  const at = parseLngLat(params.get("ofrom") ?? "");
-  const from: Place | undefined = at
-    ? {
-        id: `pin:${params.get("ofrom")}`,
-        name: params.get("oname") || t("outingFrom"),
-        lngLat: at,
-        isPin: true,
-      }
-    : undefined;
-  return { outing: { approach, ...(from ? { from } : {}) } };
+  const outing: OutingSettings = { approach };
+  const from = params.get("ofrom") ?? "";
+  const lngLat = parseLngLat(from);
+  if (lngLat) {
+    outing.from = {
+      id: `pin:${from}`,
+      name: params.get("oname") || t("outingFrom"),
+      lngLat,
+      isPin: true,
+    };
+  }
+  return { outing };
 }
 
 function transitTimeFrom(params: URLSearchParams): TransitTime {
@@ -132,6 +138,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
       const name = params.get("name") ?? `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`;
       const osm = /^([nwr])(\d+)$/.exec(params.get("osm") ?? "");
       const p: Place = { id: osm ? `${osm[1]}${osm[2]}` : `pin:${place}`, name, lngLat };
+      if (params.get("approx") === "1") p.approximate = true;
       if (osm) {
         p.osm = {
           type: osm[1] === "n" ? "node" : osm[1] === "w" ? "way" : "relation",
@@ -160,6 +167,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
   if (dir) {
     const parts = dir.split(";");
     const names = tripNamesFrom(params, parts.length);
+    const approximate = new Set(params.get("approx")?.split(","));
     // stops that are charging stations (an electric car charges there: `chg=1,2`)
     // Keep chg compatible with older links and Android. chgKw follows the same order,
     // with an empty entry for a manual stop whose power we don't know.
@@ -185,6 +193,7 @@ export function stateFromUrl(search: string, options = initialState.options): Ap
         name: names[i] || `${lngLat[1].toFixed(5)}, ${lngLat[0].toFixed(5)}`,
         lngLat,
         isPin: true,
+        ...(approximate.has(String(i)) ? { approximate: true } : {}),
         ...(charging.has(i)
           ? { category: "amenity=charging_station", charger: charging.get(i) }
           : {}),
@@ -346,6 +355,7 @@ export function urlFromState(state: AppState): string {
     "parked",
     "place",
     "name",
+    "approx",
     "osm",
     "ov",
     "ovid",
@@ -385,6 +395,7 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
     const key = state.view === "reach" ? "reach" : "place";
     params.set(key, `${state.place.lngLat[0].toFixed(6)},${state.place.lngLat[1].toFixed(6)}`);
     if (!state.place.isPin) params.set("name", state.place.name);
+    if (isApproximate(state.place)) params.set("approx", "1");
     if (state.place.osm) params.set("osm", `${state.place.osm.type[0]}${state.place.osm.id}`);
     for (const [key, value] of overtureParams(state.place)) params.set(key, value);
     if (state.place.category && state.view === "place") params.set("cat", state.place.category);
@@ -412,6 +423,8 @@ export function queryFromState(state: AppState, params = new URLSearchParams()):
       params,
       trip.map((w) => (w && !w.isMyLocation ? w.name : "")),
     );
+    const approximate = trip.flatMap((w, i) => (w && isApproximate(w) ? [i] : []));
+    if (approximate.length) params.set("approx", approximate.join(","));
     const charging = trip.flatMap((w, i) =>
       w?.category === "amenity=charging_station" && i > 0 && i < trip.length - 1 ? [i] : [],
     );
@@ -473,6 +486,8 @@ export interface HistorySnapshot {
   reachMinutes?: number;
   transitTime?: TransitTime;
   outing?: AppState["outing"];
+  /** Over the trip somebody is on: which one, the device keeps (transit/followed.ts). */
+  following?: true;
   /** Going Back to a shared or pinned trip or a Tour must keep its options on that trip. */
   beforeTour?: AppState["beforeTour"];
   /** Only the key: a draft is private and a request may finish after we leave this entry. */
@@ -509,6 +524,7 @@ export function snapshotOf(state: AppState): HistorySnapshot {
   if (state.areaFrom) snap.areaFrom = state.areaFrom;
   if (state.nearbyIntent) snap.nearbyIntent = state.nearbyIntent;
   if (state.outing) snap.outing = state.outing;
+  if (state.following) snap.following = true;
   if (state.atSharing !== undefined) snap.atSharing = state.atSharing;
   if (state.beforeTour) snap.beforeTour = state.beforeTour;
   if (state.view === "addPlace" && state.addPlace) {
@@ -535,16 +551,18 @@ export function pageKey(state: AppState): string {
   if (state.view === "saved") return state.savedList === undefined ? "saved" : "saved:list";
   // a page of its own: a phone's back gesture returns to the trip underneath
   if (state.view === "directions" && state.rentals) return "directions:rentals";
+  if (state.view === "directions" && state.following) return "directions:following";
   if (state.view === "directions" && state.atSharing !== undefined) return SHARING_PAGE;
   return state.view;
 }
 
 /**
  * This page's address for sharing: without a live-location share someone is watching
- * (`live`, its id) or a test drive (`simulate`), which aren't the sender's to pass on.
+ * (`live`, its id), a test drive (`simulate`) or the navigation rules being tried out (`rules`),
+ * which aren't the sender's to pass on.
  */
 export function shareableUrl(href: string = window.location.href): string {
   const url = new URL(href);
-  for (const key of ["live", "simulate"]) url.searchParams.delete(key);
+  for (const key of ["live", "simulate", "rules"]) url.searchParams.delete(key);
   return url.toString();
 }

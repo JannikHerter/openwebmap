@@ -15,9 +15,16 @@ class FooterWarningTest {
         reports: Int = 0,
         zone: Boolean = false,
         passesClosure: Boolean = false,
+        trafficIncomplete: Boolean = false,
         crossesBorder: Boolean = false,
         wheelchair: Boolean = false,
-    ) = pickFooterWarning(timeRestricted, passesClosure, steps, plannedImpossible, closure, evLoad, evStops, reports, zone, crossesBorder, wheelchair)
+        motorway: Boolean = false,
+        localDrive: Boolean = false,
+        mountainPath: Boolean = false,
+    ) = pickFooterWarning(
+        timeRestricted, passesClosure, trafficIncomplete, steps, plannedImpossible, closure,
+        evLoad, evStops, reports, zone, crossesBorder, wheelchair, motorway, localDrive, mountainPath,
+    )
 
     @Test
     fun `nothing to say`() {
@@ -33,6 +40,13 @@ class FooterWarningTest {
         assertEquals(FooterKind.STEPS, pick(steps = true, plannedImpossible = true, closure = true))
         assertEquals(FooterKind.PLANNED_IMPOSSIBLE, pick(plannedImpossible = true, closure = true, reports = 2))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, evLoad = Load.DONE, reports = 2))
+    }
+
+    @Test
+    fun `missing traffic gives way to known closures and charging needs`() {
+        assertEquals(FooterKind.CLOSURE, pick(trafficIncomplete = true, closure = true))
+        assertEquals(FooterKind.EV_SUGGESTED, pick(trafficIncomplete = true, evLoad = Load.DONE, evStops = 1))
+        assertEquals(FooterKind.TRAFFIC_INCOMPLETE, pick(trafficIncomplete = true, crossesBorder = true, reports = 1))
     }
 
     @Test
@@ -65,6 +79,13 @@ class FooterWarningTest {
         assertEquals(FooterKind.BORDER, pick(crossesBorder = true))
         assertEquals(FooterKind.BORDER, pick(reports = 1, crossesBorder = true))
         assertEquals(FooterKind.CLOSURE, pick(closure = true, crossesBorder = true))
+        assertEquals(FooterKind.MOUNTAIN_PATH, pick(mountainPath = true, crossesBorder = true))
+    }
+
+    @Test
+    fun `a motorway despite the preference comes before routine reports but after closures`() {
+        assertEquals(FooterKind.MOTORWAY, pick(motorway = true, reports = 1))
+        assertEquals(FooterKind.CLOSURE, pick(motorway = true, closure = true))
     }
 
     @Test
@@ -73,6 +94,15 @@ class FooterWarningTest {
         assertEquals(FooterKind.WHEELCHAIR_UNCHECKED, pick(wheelchair = true, crossesBorder = true, reports = 2, zone = true))
         assertEquals(FooterKind.STEPS, pick(wheelchair = true, steps = true))
         assertEquals(FooterKind.CLOSURE, pick(wheelchair = true, closure = true))
+    }
+
+    @Test
+    fun `a local drive warns before routine reports but yields to a closure or charging stop`() {
+        assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, reports = 1, zone = true))
+        assertEquals(FooterKind.ON_PHONE, pick(localDrive = true, crossesBorder = true))
+        assertEquals(FooterKind.PASSES_CLOSURE, pick(localDrive = true, passesClosure = true))
+        assertEquals(FooterKind.CLOSURE, pick(localDrive = true, closure = true))
+        assertEquals(FooterKind.EV_SUGGESTED, pick(localDrive = true, evLoad = Load.DONE, evStops = 1))
     }
 
     @Test

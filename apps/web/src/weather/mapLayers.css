@@ -36,6 +36,103 @@
   line-height: 1.2;
 }
 
+/* Give playback its own row above the turn. The first two rows hold the
+   optional traffic and street photo warnings on small landscape screens. */
+.view-navigating:has(.radar-scale) {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+}
+
+.view-navigating:has(.radar-scale) .navigation {
+  grid-row: 4 / 5;
+}
+
+.view-navigating .radar-bar:has(.radar-scale) {
+  position: static;
+  grid-row: 3;
+  justify-self: center;
+  width: min(420px, 100% - 16px);
+  margin-top: max(4px, env(safe-area-inset-top));
+  transform: none;
+  padding: 4px;
+  gap: 4px;
+  line-height: 1.15;
+}
+
+/* Wrap the loading text within the time. The slider must keep its width
+   under the finger as each new frame loads. */
+.view-navigating .radar-time {
+  flex: 0 1 10em;
+  min-width: 0;
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
+
+/* On small landscape screens the map buttons share the turn's row, just
+   as they do with traffic and street photo warnings alone. */
+@media (max-height: 480px) and (orientation: landscape) and (max-width: 540px) {
+  .view-navigating:has(.radar-scale) .map-controls {
+    grid-row: 4 / 5;
+    bottom: 100px;
+    max-height: calc(100% - 104px);
+  }
+
+  .view-navigating:has(.radar-scale) .nav-banner {
+    padding-block: 3px;
+    font-size: 13px;
+  }
+}
+
+/* On wider landscape phones the turn and playback share the first column.
+   The street photo warning, when present, stays below navigation. */
+@media (max-height: 480px) and (orientation: landscape) and (width > 540px) {
+  .view-navigating:has(.radar-scale) {
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .view-navigating .radar-bar:has(.radar-scale) {
+    grid-row: 1;
+    justify-self: start;
+    margin-inline-start: 8px;
+    width: min(420px, 50% - 36px);
+  }
+
+  .view-navigating:has(.radar-scale) .navigation {
+    grid-row: 2 / 3;
+  }
+
+  .view-navigating:has(.radar-scale) .street-alert {
+    grid-row: 3;
+  }
+}
+
+/* The stepped scale in the air quality and weather warning legends. */
+.air-scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.72em;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.air-scale li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.air-swatch {
+  height: 8px;
+  border-radius: 4px;
+  /* the light levels need an edge on a light bar, very poor on a dark one */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 25%, transparent);
+}
+
 /* Leave the route and radar slider visible together. Keep the reading time and stale
    reading warning, even when the general coverage explanation gives way. */
 @media (width < 768px) {

@@ -332,6 +332,70 @@ describe("mergeResults (search bias)", () => {
   });
   const cologne = { center: [6.9583, 50.9413] as [number, number], radiusKm: 10 };
 
+  it("keeps the stadium on the city map when neither name uses the spelling typed", () => {
+    const view = { center: [4.895, 52.37] as LngLat, radiusKm: 10 };
+    const stadium = { category: "leisure=stadium", tags: { wikidata: "Q1" } };
+    const arena = at("ams", "Johan Cruijff ArenA", [4.943, 52.314], stadium);
+    const estadi = at("bcn", "Estadi Johan Cruyff", [2.05, 41.374], {
+      ...stadium,
+      tags: { wikidata: "Q2" },
+    });
+    const ids = (q: string, radiusKm = 10) =>
+      mergeResults([arena], [estadi, arena], q, 8, { ...view, radiusKm }).map((p) => p.id);
+    expect(ids("Johan Cruyff Arena")).toEqual(["ams", "bcn"]);
+    expect(ids("Estadi Johan Cruyff")[0]).toBe("bcn");
+    expect(ids("Johan Cruyff Arena", 160)[0]).toBe("bcn");
+  });
+
+  it("keeps the belfry before a distant replica named for the tower and its town", () => {
+    const view = { center: [3.225, 51.212] as LngLat, radiusKm: 10 };
+    const tower = at("tower", "Belfry", [3.225, 51.208], {
+      localName: "Belfort",
+      city: "Bruges",
+      category: "man_made=tower",
+      tags: { wikidata: "Q1" },
+    });
+    const model = at("model", "Belfort Brugge", [4.339, 50.894], {
+      category: "building=miniature",
+    });
+    const native = [{ ...tower, name: "Belfort", city: "Brugge" }, model];
+    const ids = (global: Place[], own: Place[]) =>
+      mergeResults([tower, model], global, "belfort brugge", 8, view, own).map((p) => p.id);
+    expect(ids([model, tower], native)).toEqual(["tower", "model"]);
+    expect(ids([], [])).toEqual(["tower", "model"]);
+  });
+
+  it("keeps a landmark mapped as a street when both searches put it first", () => {
+    const view = { center: [4.301, 52.07] as LngLat, radiusKm: 10 };
+    const court = at("court", "Binnenhof", [4.312, 52.079], {
+      kind: "street",
+      category: "highway=construction",
+      tags: { wikidata: "Q1" },
+    });
+    const station = at("station", "Binnenhof", [4.536, 51.96], {
+      category: "railway=station",
+      tags: { wikidata: "Q2" },
+    });
+    const local = [court, station];
+    const ids = (global: Place[]) =>
+      mergeResults(local, global, "Binnenhof", 8, view, local).map((p) => p.id);
+    expect(ids(local)).toEqual(["court", "station"]);
+    expect(ids([])).toEqual(["court", "station"]);
+    expect(ids([station, court])[0]).toBe("station");
+  });
+
+  it("keeps a distant match when the local name differs by a qualifier or a number", () => {
+    const view = { center: [-0.13, 51.51] as LngLat, radiusKm: 10 };
+    const here = at("west", "Olympic Park West", [-0.14, 51.515], {
+      category: "leisure=park",
+      tags: { wikidata: "Q1" },
+    });
+    for (const q of ["Olympic Village", "Olympic Park East", "Olympic Park West 2"]) {
+      const away = at("park", q, [2.35, 48.86], { category: "leisure=park" });
+      expect(mergeResults([here, away], [away], q, 8, view)[0]).toBe(away);
+    }
+  });
+
   it("near Cologne, 'Zoo' is Cologne's zoo, not a far district called Zoo", () => {
     const biased = [
       at("bridge", "Zoobrücke", [6.976, 50.954], {
@@ -890,6 +954,23 @@ describe("station names", () => {
     expect(ids({ ...field, lngLat: [2.55, 49.01] })[0]).toBe("N2");
     expect(ids({ ...field, name: "Notre Dame" })[0]).toBe("N2");
     expect(ids({ ...field, tags: { wikidata: "Q2" } })[0]).toBe("N2");
+  });
+
+  it("recognises the full name across a hyphen when ranking a landmark and an airfield", () => {
+    const view = { center: [6.92, 45.01] as LngLat, radiusKm: 10 };
+    const church = at("W1", "Notre Dame des Neiges", [6.922, 45.007], {
+      category: "amenity=place_of_worship",
+      tags: { wikidata: "Q1" },
+    });
+    const field = at("N2", "Altisurface Notre-Dame-des-Neiges-Abbaye", [3.928, 44.601], {
+      category: "aeroway=aerodrome",
+    });
+    const sign = at("N3", "Notre-Dame des Neiges", [6.59, 44.897]);
+    const ids = (airport: Place) =>
+      mergeResults([church, sign], [], sign.name, 8, view, [], [airport]).map((p) => p.id);
+    expect(ids(field)).toEqual(["W1", "N2", "N3"]);
+    expect(ids({ ...field, name: church.name })[0]).toBe("N2");
+    expect(ids({ ...field, name: "Altisurface Notre Dame des Neiges" })).toEqual(["W1", "N3"]);
   });
 
   it("'Schiphol' is the airport; 'Frankfurt' the city, then its airport", () => {

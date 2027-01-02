@@ -1,6 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import {
+  countriesFile,
+  offlineCountries,
+} from "../../../apps/android/scripts/offline-countries.ts";
 import { parseRegion } from "../../../packages/shared/src/served-region.ts";
 import {
   type Box,
@@ -250,6 +255,10 @@ describe("regions.sh", () => {
 
 describe("offline-regions.tsv", () => {
   const rows = offlineRegions();
+
+  it("keeps the Android country downloads in sync with the region table", () => {
+    expect(readFileSync(countriesFile, "utf8")).toBe(offlineCountries());
+  });
 
   it("offers every country, a small one whole", () => {
     for (const { code, box, islands } of table) {

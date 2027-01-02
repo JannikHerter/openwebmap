@@ -60,14 +60,14 @@ class LezTest {
             {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[3.7,51.0],[3.8,51.0],[3.8,51.1],[3.7,51.0]]]},
              "properties":{"name":"Lage-emissiezone Gent","kind":"environmental","vehicles":"all","car":{"diesel":5,"petrol":2,"edited":"2024-01-22"},"source":"osm"}},
             {"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"name":"not a zone"}}]}"""
-        val zones = parseLez(text)
+        val zones = requireNotNull(parseLez(text))
         assertEquals(listOf("Umweltzone Köln", "ZE Amsterdam", "Lage-emissiezone Gent"), zones.map { it.name })
         assertEquals(null, zones[0].url)
         assertEquals("https://example.nl", zones[1].url)
         assertEquals("green", zones[0].sticker)
         assertEquals(listOf(null, null, LezCarRules(5, 2, LocalDate.of(2024, 1, 22))), zones.map { it.car })
         assertEquals(1, zones[0].polygons.size)
-        assertEquals(emptyList<LezZone>(), parseLez("not json"))
+        assertEquals(null, parseLez("not json"))
     }
 
     private val http = FakeHttp()
@@ -78,6 +78,17 @@ class LezTest {
         {"type":"Feature","properties":{"name":"$name"},"geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}}]}""")
 
     private suspend fun warnings() = zonesOnRoute(route, lez.all(), Vehicle.CAR, "2026-11-20").map { it.name }
+
+    @Test
+    fun `a failed or unreadable reply doesn't hide zones on later routes`() = runTest {
+        val replies = listOf(HttpResponse(503, ""), ok("<html>Unavailable</html>"), ok("{}"), onRoute("Centre"))
+        var requests = 0
+        http.on("/tiles/lez.geojson") { replies[requests++] }
+        repeat(3) { assertEquals(emptyList<String>(), warnings()) }
+        assertEquals(listOf("Centre"), warnings())
+        assertEquals(listOf("Centre"), warnings())
+        assertEquals(4, requests)
+    }
 
     @Test
     fun `the same car route uses the new gateway's zones after an origin or path change`() = runTest {

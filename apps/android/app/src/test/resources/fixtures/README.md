@@ -100,6 +100,10 @@ the geocoder's test `addresses_with_a_village_the_address_does_not_have`: villag
 towns and the next ones with made-up streets; box 2,50,8,52), and `offline/near-village-2.search.sqlite`
 from the same dump: the region next to it (box 8,50,10,52).
 
+`offline/postcode-halves.search.sqlite` is made the same way from `offline/postcode-halves.jsonl` (the dump of
+the geocoder's test `a_postcode_in_two_halves_before_the_houses_of_its_numbers`: five postcodes and five
+made-up houses, most in Czech towns; box 14,50,15,51).
+
 `offline/canton-letters.search.sqlite` is made the same way from `offline/canton-letters.jsonl` (the dump of
 the geocoder's test `letters_of_the_canton_behind_a_town`: streets of Swiss towns, Mauren and a made-up
 German town, numbers made up; box 7,47,12,49).

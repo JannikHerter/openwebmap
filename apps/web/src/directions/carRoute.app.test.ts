@@ -59,6 +59,28 @@ test("car routes offer the fastest and shortest choices using the trip estimates
   expect(hint()).not.toBeNull();
 });
 
+test("choosing a motorway route warns only about that route when a faster one avoids it", async () => {
+  const from: LngLat = [7, 51];
+  const to: LngLat = [7.2, 51];
+  const trip = straightTrip([from, to], { summary: { time: 1200, has_highway: false } });
+  const motorway = straightTrip([from, to], {
+    lines: [[from, [7.1, 51.03], to]],
+    summary: { time: 1300, has_highway: true },
+  });
+  const { $$ } = await openApp("/?dir=7,51;7.2,51&mode=auto&avoid=highways", {
+    routes: straightRoutes(() => ({ trip, alternates: [{ trip: motorway }] })),
+  });
+  const cards = () => $$(".route-option");
+  await waitFor(() => expect(cards()).toHaveLength(2));
+  expect(cards()[0]?.textContent).toContain("Fastest");
+  const notice = () => screen.queryByText(/uses a motorway/);
+  expect(notice()).toBeNull();
+  await click(cards()[1]);
+  expect(notice()?.textContent).toBe("This route uses a motorway.");
+  await click(cards()[0]);
+  expect(notice()).toBeNull();
+});
+
 test.each(["primary", "late alternative"])(
   "a failed motorway match on the %s leaves the first route selected without a fastest claim",
   async (partial) => {

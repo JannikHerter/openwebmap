@@ -21,7 +21,7 @@ import org.openwebmap.app.core.text.liveIn
 import org.openwebmap.app.testing.FakeHttp
 import org.openwebmap.app.testing.ok
 
-/** Live links (web: `liveLinkFrom` in LiveShare.tsx) and what the viewer makes of the relay's answer. */
+/** Live links (same format as LiveShare.tsx) and what the viewer makes of the relay's answer. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveViewTest {
     private val id = "AbCdEfGhIjKlMnOp"
