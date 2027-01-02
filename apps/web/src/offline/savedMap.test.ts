@@ -1,5 +1,6 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DEM_SOURCE } from "../map/style.ts";
 
 /** The version the map has read, by address. */
 const read = new Map<string, string>();
@@ -107,6 +108,24 @@ it("reads the archive anew when the server no longer offers its tiles by address
   expect(source.setUrl).toHaveBeenCalledExactlyOnceWith(
     expect.stringMatching(`^pmtiles://${ARCHIVE}\\?v=\\d+$`),
   );
+});
+
+it("drops terrain tiles first, as MapLibre would keep parts of the old ones", async () => {
+  const { map } = fakeMap();
+  const done: string[] = [];
+  const terrain = {
+    type: "raster-dem",
+    url: "pmtiles://https://owm.test/tiles/terrain.pmtiles",
+    setUrl: () => done.push("address"),
+  };
+  Object.assign(map, {
+    getSource: (id: string) => (id === DEM_SOURCE ? terrain : undefined),
+    style: { tileManagers: { [DEM_SOURCE]: { clearTiles: () => done.push("cleared") } } },
+  });
+  savedMap.trackSavedMap(map);
+  savedMap.reopenChanged({ terrain: { path: "/tiles/terrain/old", minzoom: 0, maxzoom: 12 } }, {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(done).toEqual(["cleared", "address"]);
 });
 
 it("leaves the map alone when the server has the same version", async () => {

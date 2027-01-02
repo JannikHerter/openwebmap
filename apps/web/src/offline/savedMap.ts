@@ -1,5 +1,10 @@
 import type { ServedRegion } from "@openwebmap/shared/served-region";
-import type { AddProtocolAction, Map as MapLibreMap, VectorTileSource } from "maplibre-gl";
+import type {
+  AddProtocolAction,
+  Map as MapLibreMap,
+  RasterDEMTileSource,
+  VectorTileSource,
+} from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
 import { namedTiles, pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
 import { replaced, STYLE_SOURCES } from "../map/style.ts";
@@ -92,8 +97,11 @@ async function replace(archive: string) {
     });
     if (map !== instance) return;
     for (const id of STYLE_SOURCES) {
-      const source = instance.getSource<VectorTileSource>(id);
+      const source = instance.getSource<VectorTileSource | RasterDEMTileSource>(id);
       if (source?.url?.startsWith(`pmtiles://${archive}`)) {
+        // A terrain tile that is loaded again keeps its neighbours' old edges, and all of its old
+        // heights if the new version has none there: start with new ones.
+        if (source.type === "raster-dem") instance.style.tileManagers[id]?.clearTiles();
         source.setUrl(`pmtiles://${url}`);
         refreshing.add(url);
         setTimeout(() => refreshing.delete(url), CHECK_EVERY_MS);
