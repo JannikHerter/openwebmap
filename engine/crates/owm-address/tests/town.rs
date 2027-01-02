@@ -219,6 +219,43 @@ fn a_city_that_is_a_county_or_a_state_is_a_municipality() {
 }
 
 #[test]
+fn a_long_river_is_in_no_town_but_in_a_city_state() {
+    let river = |metres: f64, more: &str| {
+        let line = vec![at(-metres / 2.0, 10.0), at(metres / 2.0, 10.0)];
+        let tags = tags(&format!("waterway=river, name=Ache{more}"));
+        Thing { id: Id::Way(60), tags, shape: Shape::Lines(vec![line]) }
+    };
+    let is_in = |level, river: &Thing| {
+        let answer = ask("de", &city(level, "city", 150.0), &[], river);
+        assert_eq!(answer.kind, Kind::Other);
+        (answer.town.is_some(), answer.postcode.is_some())
+    };
+    assert_eq!(is_in(8, &river(8_000.0, "")), (true, true));
+    assert_eq!(is_in(8, &river(12_000.0, "")), (false, false));
+    assert_eq!(is_in(8, &river(12_000.0, ", addr:city=Trier")), (true, false));
+    assert_eq!(is_in(4, &river(12_000.0, "")), (true, false));
+
+    // nor in a municipality around the town
+    let municipality = |river| {
+        let answer = ask("be", &city(8, "village", 150.0), &[], &river);
+        answer.parts.iter().any(|(role, _)| *role == Role::Municipality)
+    };
+    assert_eq!((municipality(river(8_000.0, "")), municipality(river(12_000.0, ""))), (true, false));
+
+    // a part of the city that is longer than its border here says; the line between two cities; an island
+    let long = |what| area(Id::Relation(7), (-6_000.0, -50.0), (6_000.0, 50.0), what);
+    assert_eq!(is_in(8, &long("boundary=administrative, admin_level=11, name=Au")), (true, true));
+    let mut line = river(12_000.0, "");
+    line.tags = tags("boundary=administrative, admin_level=8, name=Trier - Konz");
+    assert_eq!(is_in(8, &line), (false, false));
+    assert_eq!(is_in(8, &long("place=island, name=Werth")), (false, false));
+
+    let postal = long("boundary=postal_code, ref=54290");
+    let answer = ask("de", std::slice::from_ref(&postal), &[], &postal);
+    assert_eq!(postcode(&answer), Some("54290"));
+}
+
+#[test]
 fn a_shop_far_from_the_middle_of_a_large_building_is_in_it() {
     let mall = "building=retail, addr:housenumber=7, addr:street=Ring";
     let town = [
