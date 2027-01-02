@@ -692,9 +692,7 @@ export function TrafficLayer({ visible, driving3d }: { visible: boolean; driving
         };
         const showEvents = async () => {
           const data =
-            atZoom < EVENTS_MIN_ZOOM
-              ? undefined
-              : await fetchEvents(bbox, signal, atZoom, undefined, true);
+            atZoom < EVENTS_MIN_ZOOM ? undefined : await fetchEvents(bbox, signal, atZoom);
           if (!signal.aborted) drawEvents(data);
           return data;
         };

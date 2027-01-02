@@ -301,9 +301,11 @@ export function LiveViewer({ sheet }: { sheet: HTMLElement | null }) {
   // Off while watching, back on after (MapLibre's own hash; remove() also clears it).
   useEffect(() => {
     if (!map || !opened || closed) return;
-    const hash = (map as unknown as { _hash?: { remove(): void; addTo(m: unknown): void } })._hash;
+    const hash = map._hash;
     hash?.remove();
-    return () => hash?.addTo(map);
+    return () => {
+      hash?.addTo(map);
+    };
   }, [map, closed]);
 
   useEffect(() => {

@@ -235,7 +235,7 @@ function codes(row: ShieldRow, t: E): E {
         for (const c of fresh) seen.add(c);
         if (fresh.length) out.push(fresh, keyCode(zoom, look));
       }
-      return ["match", DETAIL, ...out, rest] as unknown as E;
+      return ["match", DETAIL, ...out, rest] as E;
     }
     const cases: unknown[] = [];
     for (const [, look, zoom, when = {}] of some) {
@@ -245,7 +245,7 @@ function codes(row: ShieldRow, t: E): E {
       if (when.road) only.push(["in", DETAIL, ["literal", classes(when.road)]]);
       cases.push(only.length === 1 ? only[0] : ["all", ...only], keyCode(zoom, look));
     }
-    return ["case", ...cases, rest] as unknown as E;
+    return ["case", ...cases, rest] as E;
   };
   // letters with the same rules share a branch; "0" stands for a number without letters
   const others = JSON.stringify(first("*"));
@@ -600,7 +600,7 @@ function offset(list: E, slot: number): E {
   const half = (...slots: number[]): E => {
     const lengths = slots.map((i): E => ["length", key(i)]);
     const sum = lengths.length === 1 ? lengths[0] : ["+", ...lengths];
-    return ["*", CHAR_EM / 2, ["-", sum, 2 * slots.length]] as unknown as E;
+    return ["*", CHAR_EM / 2, ["-", sum, 2 * slots.length]] as E;
   };
   const count: E = ["case", ["==", key(1), ""], 1, ["==", key(2), ""], 2, 3];
   const x: Record<number, E> = {
@@ -737,10 +737,7 @@ export function shieldLayers(
         ] as FilterSpecification,
         layout: shieldLayout(
           groupSide(row, slot),
-          shield(
-            (shown) =>
-              ["format", ["slice", shown, 2], { "text-color": textColor(row) }] as unknown as E,
-          ),
+          shield((shown) => ["format", ["slice", shown, 2], { "text-color": textColor(row) }] as E),
           single ? undefined : shield((_, list) => offset(list, slot)),
           shield(() => image(row)),
         ),

@@ -306,9 +306,6 @@ export function currentView(): {
   return { center: INITIAL_VIEW.center, zoom: INITIAL_VIEW.zoom, bounds: null };
 }
 
-/** Icons the basemap style asks for that its sprite lacks → a sprite icon that fits. */
-const SIMILAR_ICONS: Record<string, string> = { townhall: "building" };
-
 /**
  * Browsers open only six HTTP/1.1 connections per host. Slow aerial tiles would take all of
  * them, and search, routing and traffic requests would wait behind the whole tile queue.
@@ -371,7 +368,7 @@ function collapseAttributionOnPhones(map: MapLibreMap) {
  */
 function addWithoutValidation(map: MapLibreMap) {
   type Options = { validate?: boolean };
-  const current = (map as unknown as { style?: object }).style;
+  const current = map.style;
   if (!current) return;
   const style = Object.getPrototypeOf(current) as {
     addLayer(layer: unknown, before?: string, options?: Options): unknown;
@@ -589,7 +586,7 @@ export function MapView({
     collapseAttributionOnPhones(instance);
     retryBusyImagery(instance);
     trackSavedMap(instance);
-    // the basemap style names a few icons its sprite doesn't have: a similar one, or nothing
+    // Draw the dynamic badges here. Leave a transparent pixel for unknown sprite ids.
     instance.setMissingStyleImageResolver((id) => {
       if (instance.hasImage(id)) return;
       if (id === TRANSIT_BADGE) {
@@ -602,13 +599,7 @@ export function MapView({
         addPill(instance, id, junction);
         return;
       }
-      const similar = SIMILAR_ICONS[id] ? instance.getImage(SIMILAR_ICONS[id]) : undefined;
-      if (similar)
-        instance.addImage(id, similar.data, {
-          pixelRatio: similar.pixelRatio,
-          ...(similar.sdf ? { sdf: true } : {}),
-        });
-      else instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
+      instance.addImage(id, { width: 1, height: 1, data: new Uint8Array(4) });
     });
     const onPitch = () => {
       const haze = Math.max(0, Math.min(1, (instance.getPitch() - 57) / 10));

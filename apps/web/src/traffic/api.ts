@@ -62,23 +62,17 @@ export async function refreshFlow(
   return { shapes, speeds: fresh };
 }
 
+/** Only what the map draws. See fetchEvent for the full text. */
 export function fetchEvents(
-  bbox?: [number, number, number, number],
-  signal?: AbortSignal,
-  zoom?: number,
-  /** Roadworks and closures scheduled for this time (epoch ms) instead of the current view. */
-  at?: number,
-  /** Only what the map draws (no texts, thinned lines): see `fetchEvent` for the rest. */
-  brief = false,
+  bbox: [number, number, number, number],
+  signal: AbortSignal,
+  zoom: number,
 ): Promise<TrafficReply> {
   const params = new URLSearchParams();
-  if (bbox) params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
-  if (zoom !== undefined) params.set("zoom", String(Math.floor(zoom)));
-  if (brief) params.set("brief", "1");
-  // to the minute, so that trips planned for the same time share the HTTP cache
-  if (at !== undefined) params.set("at", new Date(Math.floor(at / 60_000) * 60_000).toISOString());
-  const query = params.size ? `?${params}` : "";
-  return trafficReply(`/events${query}`, signal);
+  params.set("bbox", bbox.map((n) => n.toFixed(4)).join(","));
+  params.set("zoom", String(Math.floor(zoom)));
+  params.set("brief", "1");
+  return trafficReply(`/events?${params}`, signal);
 }
 
 /** One event in full (title, texts, times), e.g. for the popup of a brief one. */

@@ -64,7 +64,7 @@ function useReachLayer(data: FeatureCollection | undefined, at: LngLat | undefin
               ...["interpolate", ["linear"], ["zoom"]],
               ...[7, ["match", ["get", "step"], "inner", 0.25, 0.75]],
               ...[11, ["match", ["get", "step"], "inner", 1, 2]],
-            ] as unknown as ExpressionSpecification,
+            ] as ExpressionSpecification,
             "line-opacity": ["match", ["get", "step"], "inner", 0.6, 0.8],
           },
         },

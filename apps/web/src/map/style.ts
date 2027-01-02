@@ -738,7 +738,7 @@ function untilImagery(
     }
     if (Object.keys(out).length > 0) merged[part] = out;
   }
-  return merged as unknown as LayerSpecification;
+  return merged as LayerSpecification;
 }
 
 /**

@@ -139,32 +139,24 @@ function addRoute(map: MapLibreMap, shape: LngLat[]) {
     data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: shape } },
   });
   const before = map.getLayer(LABELS_START_LAYER) ? LABELS_START_LAYER : undefined;
-  const width = (from: number, to: number) =>
-    ["interpolate", ["linear"], ["zoom"], 6, from, 14, to] as never;
-  map.addLayer(
-    {
-      id: "embed-route-casing",
-      type: "line",
-      // stays below the labels when the colour scheme changes (carryOverOverlays)
-      metadata: { "owm:below-labels": true },
-      source: ROUTE_SOURCE,
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#1e40af", "line-width": width(6, 11) },
-    },
-    before,
-  );
-  map.addLayer(
-    {
-      id: "embed-route-line",
-      type: "line",
-      // stays below the labels when the colour scheme changes (carryOverOverlays)
-      metadata: { "owm:below-labels": true },
-      source: ROUTE_SOURCE,
-      layout: { "line-join": "round", "line-cap": "round" },
-      paint: { "line-color": "#3b82f6", "line-width": width(4, 8) },
-    },
-    before,
-  );
+  const stroke = (id: string, color: string, from: number, to: number) =>
+    map.addLayer(
+      {
+        id,
+        type: "line",
+        // stays below the labels when the colour scheme changes (carryOverOverlays)
+        metadata: { "owm:below-labels": true },
+        source: ROUTE_SOURCE,
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": color,
+          "line-width": ["interpolate", ["linear"], ["zoom"], 6, from, 14, to],
+        },
+      },
+      before,
+    );
+  stroke("embed-route-casing", "#1e40af", 6, 11);
+  stroke("embed-route-line", "#3b82f6", 4, 8);
   // for tests and anyone inspecting the page (production builds have no window.__owmMap)
   container.dataset.route = "drawn";
 }

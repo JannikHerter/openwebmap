@@ -134,7 +134,7 @@ export async function stretchesIn(
   return Array.from({ length: layer?.length ?? 0 }, (_, i) => layer?.feature(i)).flatMap((f) => {
     if (!f) return [];
     const { geometry } = f.toGeoJSON(x, y, SKY_ZOOM);
-    const kinds = f.properties as unknown as Omit<Stretch, "line">;
+    const kinds = f.properties as Omit<Stretch, "line">;
     if (geometry.type === "LineString")
       return [{ ...kinds, line: geometry.coordinates as LngLat[] }];
     if (geometry.type === "MultiLineString")

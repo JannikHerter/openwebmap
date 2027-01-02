@@ -269,15 +269,20 @@ style layers, first zoom, key) and its icon and title in `map/MapLegends.tsx`. T
 colours from the constants the style draws with, and `legend.test.ts` compares the two in the
 light, dark and satellite look. A key lists what is drawn at the current zoom only.
 
-**A new layer with a component of its own**, all of it:
+**A new layer with a component of its own** keeps its layer list outside the component so
+that a render leaves the map listeners in place.
 
 ```tsx
-const [state, retry] = useDrawnState(map, { source: "owm-pistes", layers: ["owm-pistes"], from: 9 });
-return (
-  <LayerLegend id="pistes" icon="ski" title={t("layerPistes")} state={state} onRetry={retry}>
-    <LegendKey items={PISTE_KEY} />
-  </LayerLegend>
-);
+const PISTES = { source: "owm-pistes", layers: ["owm-pistes"], from: 9 };
+
+function PisteLegend({ map }: { map: MapLibreMap }) {
+  const [state, retry] = useDrawnState(map, PISTES);
+  return (
+    <LayerLegend id="pistes" icon="ski" title={t("layerPistes")} state={state} onRetry={retry}>
+      <LegendKey items={PISTE_KEY} />
+    </LayerLegend>
+  );
+}
 ```
 
 On purpose without one: live traffic has its legend in the traffic panel, and only its failure is

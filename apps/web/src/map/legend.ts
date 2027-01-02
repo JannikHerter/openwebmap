@@ -1,5 +1,6 @@
 import type { KeyItem } from "../ui/LegendKey.tsx";
 import { CONTOUR_STEPS } from "./contourSteps.ts";
+import type { DrawnLayer } from "./layerState.ts";
 import {
   CONTOUR_SOURCE,
   contourColor,
@@ -12,12 +13,7 @@ import { TRANSIT_COLORS, TRANSIT_SOURCE } from "./transitLayer.ts";
 /** The look of the map: its own light or dark one, or drawn over aerial photos. */
 export type MapLook = "light" | "dark" | "satellite";
 
-export interface LegendLayer {
-  source: string;
-  /** Style layers that show whether there is anything in view. */
-  layers: string[];
-  /** Nothing is drawn below this zoom. */
-  from: number;
+export interface LegendLayer extends DrawnLayer {
   key: (look: MapLook) => KeyItem[];
 }
 
