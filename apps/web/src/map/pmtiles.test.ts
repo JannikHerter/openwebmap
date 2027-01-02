@@ -714,6 +714,8 @@ describe("tiles with an address each", () => {
     vi.unstubAllGlobals();
   });
 
+  const EVERYWHERE = [-180, -85.051129, 180, 85.051129];
+
   it("come from there, without the archive's header and directories", async () => {
     const bounds = [5, 45, 15, 55] as const;
     const tiles = ["https://elsewhere.org/{z}/{x}/{y}"]; // (never into the style)
@@ -727,6 +729,7 @@ describe("tiles with an address each", () => {
       tiles: [`pmtiles://${archive}/{z}/{x}/{y}`],
       minzoom: 0,
       maxzoom: 15,
+      bounds: EVERYWHERE,
       sparse: true,
     });
     await prepareDirectory(archive, [6, 50], 5);
@@ -773,8 +776,9 @@ describe("tiles with an address each", () => {
       "/tiles/basemap/large/6/32/20": () => new Response(new Uint8Array([8])),
       "/tiles/basemap/large/6/35/20": () => new Response(new Uint8Array([8])),
     });
-    // MapLibre keeps what it hears first, so it must not hear where the layer ends
-    expect(await load(archive, "json")).not.toHaveProperty("bounds");
+    // MapLibre keeps the box it has until it hears another one: it must not hear where the layer
+    // ends, and must forget where a saved archive did
+    expect(await load(archive, "json")).toMatchObject({ bounds: EVERYWHERE });
     expect(await load(`${archive}/6/32/20`)).toEqual(ROAD);
     expect(await load(`${archive}/6/35/20`)).toEqual(new Uint8Array());
 

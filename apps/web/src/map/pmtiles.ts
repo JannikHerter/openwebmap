@@ -637,9 +637,13 @@ export const pmtilesTile: AddProtocolAction = async (params, abort) => {
     const archive = params.url.slice("pmtiles://".length);
     const named = namedTiles(archive);
     if (named) {
-      // (not where the layer ends: liveTile knows, also when the server's region has grown since)
+      // Everywhere: liveTile knows where the layer ends, also when the server's region has grown
+      // since. Said outright, as MapLibre keeps the box it has (of a saved archive) without one.
+      const bounds = [-180, -85.051129, 180, 85.051129];
       const { minzoom, maxzoom } = named;
-      return { data: { tiles: [`${params.url}/{z}/{x}/{y}`], minzoom, maxzoom, sparse: true } };
+      return {
+        data: { tiles: [`${params.url}/{z}/{x}/{y}`], minzoom, maxzoom, bounds, sparse: true },
+      };
     }
     pmtilesArchive(archive);
     const json = await pmtilesProtocol.tilev4({ url: params.url, type: "json" }, abort);

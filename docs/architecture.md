@@ -1184,7 +1184,7 @@ might return the following JSON.
   gone back to archives only, and the app does the same (`namedTiles` in `src/map/pmtiles.ts`). It starts with the build it
   remembers. When region.json names another one, the open map reopens that layer (`reopenChanged` in `src/offline/savedMap.ts`),
   as the browser can still have the old tiles. Contour lines already drawn stay until the next start. The embed reads the
-  archives until it has the answer.
+  archives until it has the answer. A map that was without a connection asks again before it reads tiles by address.
 
 **Areas without routes:** no route enters, leaves or crosses the areas in `CLOSED_AREAS` or the enclaves of `CLOSED_BORDERS`
 ([hosting.md](hosting.md#closed-areas-and-borders)). The graph has no road over their outlines, and the apps know them

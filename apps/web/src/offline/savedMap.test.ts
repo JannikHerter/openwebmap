@@ -1,5 +1,5 @@
 import type { Map as MapLibreMap } from "maplibre-gl";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { DEM_SOURCE } from "../map/style.ts";
 
 /** The version the map has read, by address. */
@@ -109,6 +109,53 @@ it("reads the archive anew when the server no longer offers its tiles by address
     expect.stringMatching(`^pmtiles://${ARCHIVE}\\?v=\\d+$`),
   );
 });
+
+it("asks which build of the tiles by address it is before it leaves the saved map", async () => {
+  const region = (build: string) =>
+    JSON.stringify({
+      countries: ["de"],
+      bounds: [5, 45, 15, 55],
+      roadLimitM: 1,
+      tiles: { basemap: { path: `/tiles/basemap/${build}`, minzoom: 0, maxzoom: 15 } },
+    });
+  let stored: string | null = region("old");
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => (key === "owm:region" ? stored : null),
+    setItem: (_: string, value: string) => (stored = value),
+  });
+  vi.resetModules();
+  savedMap = await import("./savedMap.ts");
+  const { servedTiles } = await import("../lib/servedRegion.ts");
+  const { setNamedTiles } = await import("../map/pmtiles.ts");
+  setNamedTiles(servedTiles);
+  onTestFinished(() => setNamedTiles(() => ({})));
+  let answer = () => new Response("", { status: 503 });
+  vi.mocked(fetch).mockImplementation(async (url) =>
+    url === "/tiles/region.json" ? answer() : server(),
+  );
+  const { map, source } = fakeMap();
+  savedMap.trackSavedMap(map);
+  // the page started without a connection
+  expect(await savedMap.refreshTiles()).toBe(false);
+  tell({ archive: ARCHIVE, saved: '"a"' });
+  await vi.advanceTimersByTimeAsync(10_000);
+  // the archive is back, but which build is it?
+  expect(savedMap.showsSavedMap()).toBe(true);
+  expect(source.setUrl).not.toHaveBeenCalled();
+  // and another one while the map was without a connection
+  for (const [build, saved] of [
+    ["new", '"a"'],
+    ["newer", '"b"'],
+  ] as const) {
+    answer = () => new Response(region(build));
+    tell({ archive: ARCHIVE, saved });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(servedTiles().basemap?.path).toBe(`/tiles/basemap/${build}`);
+    expect(source.setUrl).toHaveBeenCalledOnce();
+    expect(savedMap.showsSavedMap()).toBe(false);
+    source.setUrl.mockClear();
+  }
+}, 60_000);
 
 it("drops terrain tiles first, as MapLibre would keep parts of the old ones", async () => {
   const { map } = fakeMap();

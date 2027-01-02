@@ -6,6 +6,7 @@ import type {
   VectorTileSource,
 } from "maplibre-gl";
 import { withTimeout } from "../lib/http.ts";
+import { refreshRegion, servedTiles } from "../lib/servedRegion.ts";
 import { namedTiles, pmtilesArchive, rangeUrl, STALL_MS, setSavedTiles } from "../map/pmtiles.ts";
 import { replaced, STYLE_SOURCES } from "../map/style.ts";
 import { archives, areasKey, cacheName, rangeKey, readAreas } from "./offline.ts";
@@ -51,8 +52,12 @@ async function check(archive: string) {
     cache: "no-store",
     signal: withTimeout(),
   }).catch(() => undefined);
+  if (response?.status !== 206 || !shown.has(archive)) return;
+  // Tiles by address: which build is it now? Those of the one from before can still be in the
+  // browser's cache. Without an answer the next check tries again.
+  if (namedTiles(archive) && !(await refreshTiles(true))) return;
   const version = shown.get(archive);
-  if (response?.status !== 206 || version === undefined) return;
+  if (version === undefined) return;
   if (version && response.headers.get("etag") === version) show(archive);
   else await replace(archive);
 }
@@ -116,6 +121,14 @@ async function replace(archive: string) {
   }
 }
 const replacing = new Set<string>();
+
+/** Asks what the server has now (`refreshRegion`), and moves the map on to it. */
+export async function refreshTiles(again = false) {
+  const before = servedTiles();
+  const answered = await refreshRegion({ again });
+  if (answered) reopenChanged(before, servedTiles());
+  return answered;
+}
 
 /**
  * The map began with the tiles the app remembered (servedRegion.ts), and the server has others by
@@ -195,7 +208,10 @@ if (typeof window !== "undefined") {
         show(archive, null);
     },
   });
-  window.addEventListener("online", checkAll);
+  window.addEventListener("online", () => {
+    checkAll();
+    if (map) void refreshTiles(); // if the server was out of reach before
+  });
   const changed = (key: string | null) => {
     if (key === areasKey) void areasChanged().catch(() => {});
   };
