@@ -87,6 +87,10 @@ it("knows which workflows a change starts", () => {
     touches(["scripts/data/build-offline.sh", "scripts/data/a.test.ts"], read("region-data.yml")),
   ).toBe(false);
   expect(touches(["scripts/data/regions.sh"], read("transit-import.yml"))).toBe(true);
+  // A later match can include a file again, and each file starts afresh.
+  const paths = ["apps/**", "!apps/*.ts", "apps/build.ts"];
+  expect(touches(["apps/test.ts", "docs/build.ts"], paths)).toBe(false);
+  expect(touches(["apps/test.ts", "apps/build.ts"], paths)).toBe(true);
 });
 
 // ---- the whole script ----

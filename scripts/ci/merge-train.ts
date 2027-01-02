@@ -107,22 +107,21 @@ export function workflowPaths(yaml: string): string[] {
 
 /** Whether a workflow with these `paths:` runs for a change of these files. */
 export function touches(files: string[], paths: string[]): boolean {
+  const rules = paths.map((path) => {
+    const not = path.startsWith("!");
+    const glob = not ? path.slice(1) : path;
+    const source = glob
+      .split(/(\*\*|\*)/)
+      .map((part) =>
+        part === "**" ? ".*" : part === "*" ? "[^/]*" : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
+      )
+      .join("");
+    return { pattern: new RegExp(`^${source}$`), include: !not };
+  });
   return files.some((file) => {
     let hit = false;
-    for (const path of paths) {
-      const not = path.startsWith("!");
-      const glob = not ? path.slice(1) : path;
-      const source = glob
-        .split(/(\*\*|\*)/)
-        .map((part) =>
-          part === "**"
-            ? ".*"
-            : part === "*"
-              ? "[^/]*"
-              : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"),
-        )
-        .join("");
-      if (new RegExp(`^${source}$`).test(file)) hit = !not;
+    for (const { pattern, include } of rules) {
+      if (pattern.test(file)) hit = include;
     }
     return hit;
   });
@@ -223,12 +222,9 @@ const runsOf = (sha: string) =>
 
 /** The tests of a train: the required ones, and those whose `paths:` it touches. */
 function testsFor(files: string[]): string[] {
-  const read = (name: string) => readFileSync(`.github/workflows/${name}`, "utf8");
   return [
     "ci.yml",
-    ...["web-e2e.yml", "android-ui.yml"].filter((name) =>
-      touches(files, workflowPaths(read(name))),
-    ),
+    ...["web-e2e.yml", "android-ui.yml"].filter((name) => touches(files, pathsOf(name))),
   ];
 }
 
