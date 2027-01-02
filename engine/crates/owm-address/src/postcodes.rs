@@ -8,7 +8,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
-use crate::answer::{Answer, Named};
+use crate::answer::{Answer, Kind, Named};
 use crate::country::{self, Role};
 use crate::evidence::middle;
 use crate::geo::Spot;
@@ -84,6 +84,18 @@ impl Postcodes {
         }
     }
 
+    /// The postcode of every town that has one, for [`fill`].
+    pub fn of_towns(&self) -> Towns {
+        let mut towns: BTreeMap<(String, Named), BTreeMap<&str, u64>> = BTreeMap::new();
+        for ((country, code), sum) in &self.0 {
+            for (home, n) in &sum.homes {
+                let Some(town) = &home.town else { continue };
+                *towns.entry((country.clone(), town.clone())).or_default().entry(code).or_default() += n;
+            }
+        }
+        towns.into_iter().filter_map(|(town, codes)| Some((town, town_code(&codes)?.to_string()))).collect()
+    }
+
     /// All of them by country and postcode: the middle of the objects that have it, and the answer for the postcode itself.
     /// It has the town most of them are in, and of the places around only the municipality and larger ones: a postcode is
     /// seldom that of one village. (Not what `Evidence::ask` says at the middle, which can be in the next municipality.)
@@ -97,6 +109,29 @@ impl Postcodes {
             (at, answer(country, code, &sum.homes, &name))
         })
     }
+}
+
+/// The postcode of each town where nearly everybody has the same, by country and [`Home::town`].
+pub type Towns = BTreeMap<(String, Named), String>;
+
+/// The postcode that at least 9 of 10 objects of a town have, given how many have which.
+pub fn town_code<'a>(codes: &BTreeMap<&'a str, u64>) -> Option<&'a str> {
+    let (code, most) = codes.iter().max_by_key(|(code, n)| (**n, Reverse(**code)))?;
+    (most * 10 >= codes.values().sum::<u64>() * 9).then_some(*code)
+}
+
+/// Gives a house or a road that has no postcode, because nobody near it says one, the postcode of its town.
+///
+/// That is no part of [`crate::evidence::Evidence::ask`], since a town's houses can be far away: an answer there depends only on what is near.
+/// So whoever keeps answers fills them at the end, and after an edit those of every town whose [`town_code`] is another one now. What is
+/// filled in here isn't [`counted`].
+pub fn fill(answer: &mut Answer, towns: &Towns) {
+    let on_a_letter = matches!(answer.kind, Kind::House | Kind::Street);
+    if answer.postcode.is_some() || !on_a_letter || towns.is_empty() {
+        return;
+    }
+    let code = Home::of(answer).town.and_then(|town| towns.get(&(answer.country.clone(), town)));
+    answer.postcode = code.map(|code| (code.clone(), "town's"));
 }
 
 /// The answer for a postcode with houses here and there, as [`Postcodes::iter`] gives it.
@@ -193,6 +228,36 @@ mod tests {
 
     fn list(all: &Postcodes) -> Vec<(String, u32)> {
         all.iter(|_| None).map(|(at, a)| (a.postcode.unwrap().0, at.x)).collect()
+    }
+
+    #[test]
+    fn a_house_that_nobody_near_knows_has_its_towns_postcode() {
+        let (village, city) = (Named::Object(Id::Node(1)), Named::Object(Id::Node(2)));
+        let mut all = Postcodes::default();
+        for n in 0..20 {
+            // (one in the village has a typo, the city has two)
+            add(&mut all, if n == 0 { "6831" } else { "6830" }, &within("be", village.clone(), 8));
+            add(&mut all, if n < 10 { "1000" } else { "1020" }, &within("be", city.clone(), 9));
+        }
+        let towns = all.of_towns();
+        let filled = |answer: Answer| {
+            let mut answer = answer;
+            fill(&mut answer, &towns);
+            answer.postcode.map(|p| p.0)
+        };
+        let of = |country, town, id| Answer { kind: Kind::House, ..within(country, town, id) };
+        let silent = of("be", village.clone(), 8);
+        assert_eq!(filled(silent.clone()).as_deref(), Some("6830"));
+        assert_eq!(filled(of("be", city, 9)), None);
+        assert_eq!(filled(of("lu", village, 8)), None);
+        assert_eq!(filled(Answer { kind: Kind::City, ..silent.clone() }), None);
+        // what it knows itself stays, and what it was given counts for nobody
+        assert_eq!(filled(with(&house(1, "6840"), &silent)).as_deref(), Some("6840"));
+        let mut given = silent;
+        fill(&mut given, &towns);
+        let before = all.clone();
+        all.add(&house(1, ""), &given);
+        assert_eq!(all, before);
     }
 
     #[test]

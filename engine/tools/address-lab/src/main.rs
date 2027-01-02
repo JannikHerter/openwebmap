@@ -17,7 +17,7 @@ use owm_address::evidence::{Settlement, Size, centre, middle};
 use owm_address::geo::{Bounds, Spot, distance2, length, metres_per_unit, units};
 use owm_address::importance::importance;
 use owm_address::names::{key, titled};
-use owm_address::postcodes::Postcodes;
+use owm_address::postcodes::{self, Postcodes};
 use owm_address::thing::{Id, Shape, Tags, Thing, uses};
 use owm_address::{Answer, Evidence, Named};
 use serde_json::Value;
@@ -358,12 +358,7 @@ fn list_postcodes(store: &str, country: &str, register: Option<&str>) -> io::Res
     let (things, groups) = osm::read(Path::new(store), |_, t| uses(t).any())?;
     let (evidence, rules) = (Evidence::new(&things, &groups), Rules::default());
     let by_id: HashMap<Id, &Tags> = things.iter().map(|t| (t.id, &t.tags)).collect();
-    let asked: Vec<_> = things.iter().filter(|t| uses(&t.tags).witness || uses(&t.tags).area).collect();
-    let mut all = Postcodes::default();
-    for batch in asked.chunks(BATCH) {
-        let answers = in_parallel(batch, |t| evidence.ask(&rules, t, country));
-        batch.iter().zip(answers).for_each(|(t, a)| a.iter().for_each(|a| all.add(t, a)));
-    }
+    let all = count_postcodes(&things, &evidence, &rules, country);
     let names = |n: &Named| match n {
         Named::Object(id) => row::shown(by_id[id]),
         Named::Text(text) => vec![text.clone()],
@@ -806,6 +801,17 @@ fn fit(register: &str, store: &str, country: &str, dump: &str, set: &[&str]) -> 
     Ok(())
 }
 
+/// The postcodes of everything on the map.
+fn count_postcodes(things: &[Thing], evidence: &Evidence, rules: &Rules, country: &str) -> Postcodes {
+    let asked: Vec<_> = things.iter().filter(|t| uses(&t.tags).witness || uses(&t.tags).area).collect();
+    let mut all = Postcodes::default();
+    for batch in asked.chunks(BATCH) {
+        let answers = in_parallel(batch, |t| evidence.ask(rules, t, country));
+        batch.iter().zip(answers).for_each(|(t, a)| a.iter().for_each(|a| all.add(t, a)));
+    }
+    all
+}
+
 /// Asks our rules about every object of the dump the register knows something about, and scores both.
 fn compare(
     register: &str,
@@ -824,6 +830,7 @@ fn compare(
     for rule in set.iter().filter(|r| !r.starts_with("counts=") && !r.starts_with("places=")) {
         change(&mut rules, rule)?;
     }
+    let towns = count_postcodes(&things, &evidence, &rules, country).of_towns();
     let mut misses = BufWriter::new(File::create(misses)?);
     let [road, area] = widest(&things);
     let widest = [road, area, elsewhere(&rows, &by_id)];
@@ -834,7 +841,8 @@ fn compare(
     let judged = list.chunks(BATCH).flat_map(|batch| {
         in_parallel(batch, |(id, theirs)| {
             let thing = by_id[id];
-            let answer = evidence.ask(&rules, thing, country).unwrap_or_default();
+            let mut answer = evidence.ask(&rules, thing, country).unwrap_or_default();
+            postcodes::fill(&mut answer, &towns);
             let ours = row::ours(theirs, thing, &answer, &by_id);
             let witnesses = speak(&register, theirs, thing);
             // (whatever it is found by, it is found: the dump is right if one of its rows is)

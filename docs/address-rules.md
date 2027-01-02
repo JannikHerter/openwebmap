@@ -72,7 +72,7 @@ here, only those in the same country, or without its border in the state or prov
 
 Where no border is a municipality, the smallest larger one with a city or town of its name in it is: Berlin and Prague are states, Trier is a
 county. Source: wiki ([table of levels](https://wiki.openstreetmap.org/wiki/Template:Admin_level): in Germany level 6 is "Landkreis /
-kreisfreie Stadt"). The city's middle can be 40 km away: **assumed**, enough for Berlin, which is 45 km wide.
+kreisfreie Stadt"). In Slovakia the table has a level for Bratislava and Košice alone, 5, larger than their own districts (6): that is a municipality too. The city's middle can be 40 km away: **assumed**, enough for Berlin, which is 45 km wide.
 
 ### Postcode
 
@@ -86,6 +86,7 @@ street say (where houses have a hamlet and no street: in the same hamlet), the r
 | 5 are asked | experiment | LU, streets with 1, 3, **5**, 9: 97.4, 97.7, **97.8**, 97.8 %; POIs 92.8, 92.7, **92.6**, 92.3 % |
 | a near one counts more: 1 ÷ (metres + 10) | assumed | |
 | nobody farther than 500 m is asked | experiment | Around Split 3 % of the houses and 11 % of the streets have no postcode then. A house of the same settlement up to 1 km away is right for 82 %, up to 2 km for 64 %, up to 5 km for 21 % of the houses, though nearly every settlement there has one postcode: in OSM some state another one than the register. And with 1 km an edited house would be felt in four times the area, everywhere. In the 26 regions nearly every house has a postcode |
+| a house or road that then has none gets its town's, if at least 9 of 10 objects of the town that state one state the same (`postcodes::fill`) | experiment | In Croatia every fifth house has nobody near who says it. Around Split, held back: houses 66.0 → 76.3 %, roads 53.9 → 66.7 %; filled in are 282 houses, 76 % of them right (from neighbours: 82 %). If at least 3 have to state one, it gets worse (houses 67.5 %), with 7 of 10 as with 9. With whatever comes most often it is the same for houses, but fewer of the new ones are right (72 %). No change in Namur, Tirol, Vysočina and Cottbus |
 | a text that can't be a postcode of the country is no postcode | wiki, [Key:addr:postcode](https://wiki.openstreetmap.org/wiki/Key:addr:postcode) | shapes per country: see below |
 
 ### Town
@@ -131,28 +132,6 @@ post doesn't care for municipalities. `addr:village` is never the town there, bu
 | there, the municipality's name with a title before it ("Hansestadt Kyritz") means the municipality, if no place has the whole name | data | 3,409 houses in Kyritz, 256 in Havelberg |
 | what is shown is `name` and `name:<language>`, whole | data | "Zlín - centrum" isn't Zlín, though " - " divides two languages in "Rue Neuve - Nieuwstraat" |
 
-### Houses along a line
-
-Some houses are on the map only as a line from one number to another, with
-[`addr:interpolation`](https://wiki.openstreetmap.org/wiki/Addresses#Interpolation). `Evidence::houses_along` gives the houses between as
-objects that can be asked about like any other. There are few: about 470 lines in all the open regions together, 79 of them in Sachsen-Anhalt.
-
-| Rule | Source | Evidence |
-|---|---|---|
-| the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
-| what the line says itself (`addr:street`, `addr:postcode`, …) is about its houses, whatever its ends say | **assumed**: the wiki wants no such tags on a line, but where they are, they can't mean anything else | data: 9 of 45 lines around Vienna have both, none of the 87 in the other samples |
-| nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
-| nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
-| not a number that is on the map itself (7b is 7B) on that street, or without a street where the number would be | wiki: a mapped house wins | |
-| not a number that comes twice on the same street, as around a yard from 1 to 9 and back | meaning of the words | |
-| nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
-
-Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
-of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
-with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
-number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
-searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
-
 #### The town in countries without a measurement
 
 For these only documents about writing an address were read, and no map: they are the test of how well the rules do in a country nobody has looked at.
@@ -180,6 +159,28 @@ Nothing that decides it was found for Albania, Bosnia and Herzegovina, Greece, K
 
 In Ireland, Portugal and the United Kingdom a postcode is that of a street or a single house, so hardly a neighbour has the same. Only the part that
 stands for the post office is compared (`country::post_office`): "T37" of T37 F8HK, "2725" of 2725-079, "OX14" of OX14 4PG. Source: the sheets ("routing key", "mail delivery centre", "postal district").
+
+### Houses along a line
+
+Some houses are on the map only as a line from one number to another, with
+[`addr:interpolation`](https://wiki.openstreetmap.org/wiki/Addresses#Interpolation). `Evidence::houses_along` gives the houses between as
+objects that can be asked about like any other. There are few: about 470 lines in all the open regions together, 79 of them in Sachsen-Anhalt.
+
+| Rule | Source | Evidence |
+|---|---|---|
+| the numbers of the row (`odd`, `even`, `all`, `alphabetic`, or a step) lie evenly between two corners that are houses | wiki | see below |
+| what the line says itself (`addr:street`, `addr:postcode`, …) is about its houses, whatever its ends say | **assumed**: the wiki wants no such tags on a line, but where they are, they can't mean anything else | data: 9 of 45 lines around Vienna have both, none of the 87 in the other samples |
+| nothing if the ends name two streets, two hamlets without a street, or one of each | **assumed**: nobody knows where one ends | |
+| nothing with `addr:inclusion=potential`: such houses may not exist. With `estimate` they stay, though some may not exist either | wiki | |
+| not a number that is on the map itself (7b is 7B) on that street, or without a street where the number would be | wiki: a mapped house wins | |
+| not a number that comes twice on the same street, as around a yard from 1 to 9 and back | meaning of the words | |
+| nothing if the houses would be less than 3 m apart: one number is wrong | register | of the neighbours in Belgium's register 1 in 100 are closer |
+
+Do these houses exist? Asked of the registers where they know the street: 324 of 369 in Sachsen-Anhalt, 44 of 57 in Vienna, 30 of 30 in Tirol, 4
+of 12 around Namur, in sum **402 of 468**. Of Sachsen-Anhalt's lines `odd`, `even` and `alphabetic` all 143 do; the missing ones are on lines
+with `all`. Outside of Namur half are within 3 to 5 m of the register's point, nine of ten within 5 to 37 m (Namur: 26 and 80 m, of 4 houses). That is worse than what we accept for a shop's
+number ([below](#results)), and still in: a shop shows its number to everybody, but a house between two others is only found by who
+searches for it, and that number exists. The dump has such rows too: 396 of our 416 in Sachsen-Anhalt, Tirol and around Namur.
 
 ### Parts of a town
 
@@ -294,6 +295,10 @@ It only finds the road (for its name in other languages); using it to choose str
 
 `postcodes.rs`: each postcode at the middle of the houses that state it or are in an area with it. Counted in whole numbers, so pieces and edits add up to the same
 list. Luxembourg: 4,129 of the register's 4,200, the same as the dump; the middle is 4 m (median) from the register's.
+
+The list also says which postcode a town has, for those of its houses that nobody near can tell ([above](#postcode)). A town can be large, so
+such an answer depends on more than what is near, and isn't one of `Evidence::ask`: whoever keeps the answers fills it in at the end, and again for a town whose
+postcode has changed after an edit. What was filled in isn't counted in the list.
 
 An area with a postcode of its own ([boundary=postal_code](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dpostal_code)) counts like one
 more house, at its middle. Mappers leave the postcode out at the houses where such an area says it: in Brussels no house states 1080 or
@@ -582,3 +587,20 @@ buildings without a name or an address.
 
 What the rules can't know: in Finistère's countryside a house's number is its distance along a road ("Route de Quimper 2400"), and where OSM
 has no address nobody can guess the road.
+
+### Croatia and Slovakia
+
+Two countries added on 29 December 2026 (OSM of 27 December, the dump of 20 December), against their registers. Two thirds of their maps were looked at for three rules: the settlement is the town in
+Croatia, a house can have its [town's postcode](#the-list-of-postcodes), and level 5 is Bratislava's and Košice's. Only the third that nobody looked at, 82,527 and 551,032 houses, dump → ours:
+
+| | POI, street | POI, number | POI, place | House, place | House, postcode | Street, postcode | House, town shown | House, no false place |
+|---|---|---|---|---|---|---|---|---|
+| Croatia | 60.8 → 69.8 | 6.7 → 11.6 | 90.5 → 94.0 | 93.9 → 95.2 | 73.2 → 73.6 | 65.1 → 74.5 | 67.4 → 92.0 | 61.5 → 94.0 |
+| Slovakia | 58.2 → 93.3 | 22.3 → 73.7 | 91.7 → 98.9 | 98.8 → 99.2 | 99.2 → 99.5 | 89.0 → 98.9 | 99.99 → 99.99 | 95.6 → 99.6 |
+
+The dump is better in 1 of 33 numbers, the town shown for Slovakia's houses, by less than 0.01. In the other two thirds of the maps it is better in the street of Croatia's houses (95.21 → 95.03).
+
+What the three rules changed there: the town shown for Croatia's houses 31.6 → 92.0 % and for its roads 0.1 → 98.7 %; the postcode of its houses 65.6 → 73.6 % and of its roads 65.0 → 74.5 %; the town
+shown for Slovakia's POIs 92.3 → 99.9 % and for its roads 91.5 → 99.7 %. On the whole maps, 87 % of the postcodes that houses in Croatia have from their town are right, and 97 % in Slovakia.
+
+Croatia's postcodes stay low: of those that houses state themselves in OSM, the register has the same for 91 %.
