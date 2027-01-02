@@ -17,9 +17,10 @@ import { flowPrecision, type TrafficState } from "./state.ts";
 /**
  * The zoom used to decide what to send: the client's zoom, but never more than the bbox
  * width plausibly allows (a padded browser view at zoom z is ~360/2^(z-4) degrees wide).
- * Stops "whole country at zoom 14" requests from pulling every segment.
+ * Stops "whole country at zoom 14" requests from pulling every segment. `headroom` raises
+ * what the size allows, never above the client's zoom.
  */
-export function effectiveZoom(requested: number, bbox: BBox | undefined): number {
+export function effectiveZoom(requested: number, bbox: BBox | undefined, headroom = 0): number {
   const zoom = Number.isFinite(requested) ? requested : 14;
   if (!bbox) return Math.min(zoom, 5); // motorways only
   // the larger side (a tall box is as much data as a wide one), against a wide screen with
@@ -28,10 +29,17 @@ export function effectiveZoom(requested: number, bbox: BBox | undefined): number
   const height = bbox[3] - bbox[1];
   const span = Math.max(1e-6, width, height * 1.6);
   // more than a browser shows at street level (~0.7 square degrees at zoom 12, padded):
-  // no minor roads, whatever zoom is asked for
+  // zoom 9 at most (plus `headroom`), whatever zoom is asked for
   const cap = width * height > 2 ? 9 : Number.POSITIVE_INFINITY;
-  return Math.min(zoom, Math.log2(360 / span) + 4, cap);
+  return Math.min(zoom, Math.min(Math.log2(360 / span) + 4, cap) + headroom);
 }
+
+/**
+ * A tilted view reaches far past the screen's width: at 70° on a 4K screen its size alone
+ * suggests 2.3 zoom levels less than the client's. Road classes get that room, so tilting the
+ * map takes no road's colour away.
+ */
+const TILT_HEADROOM = 3;
 
 /** Drop line vertices closer than ~1 screen pixel at this zoom (metres). */
 const simplifyFor = (zoom: number) =>
@@ -259,9 +267,10 @@ export function createApp(deps: {
   /** What to send for a view: the roads the map draws there, thinner lines when zoomed out. */
   const flowView = (c: { req: { query: (k: string) => string | undefined } }) => {
     const bbox = parseBBox(c.req.query("bbox"));
-    const zoom = effectiveZoom(Number(c.req.query("zoom") ?? 14), bbox);
-    const maxRoadClassRank = maxRoadClassRankFor(zoom);
-    return { bbox, opts: { maxRoadClassRank, simplifyM: simplifyFor(zoom) } };
+    const requested = Number(c.req.query("zoom") ?? 14);
+    const maxRoadClassRank = maxRoadClassRankFor(effectiveZoom(requested, bbox, TILT_HEADROOM));
+    const simplifyM = simplifyFor(effectiveZoom(requested, bbox));
+    return { bbox, opts: { maxRoadClassRank, simplifyM } };
   };
 
   // Shapes and speeds are separate: the shapes are most of the bytes and hardly change, so a

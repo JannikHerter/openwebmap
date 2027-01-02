@@ -555,7 +555,8 @@ describe("Autobahn: a closure and jams on the same stretch", () => {
         matcher: {
           match: ({ coords }: MatchRequest) =>
             new Promise((resolve) => {
-              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, use: "road" };
+              const road = { use: "road", roadClass: "motorway" };
+              const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, ...road };
               matches.set(coords[0]?.[0], () =>
                 resolve({
                   edges: [{ ...edge, beginShapeIndex: 0, endShapeIndex: 1 }],
@@ -571,43 +572,15 @@ describe("Autobahn: a closure and jams on the same stretch", () => {
       } as never);
       await Promise.race([allAsked, poll]);
       for (const i of answered) matches.get(i.geometry?.coordinates[0]?.[0])?.();
-      const { edgeSpeeds, matchedCount } = await poll;
+      const { edgeSpeeds, matchedCount, flow } = await poll;
       expect(matchedCount).toBe(answered.length);
+      // a jam is drawn as the road it is on, so it shows as long as that road
+      expect(new Set(flow.map((f) => f.roadClass))).toEqual(new Set(["motorway"]));
       return edgeSpeeds.get(1);
     } finally {
       vi.unstubAllGlobals();
     }
   }
-
-  it("draws a jam as the road it is on, so it shows as long as that road", async () => {
-    const { vi } = await import("vitest");
-    const { createAutobahnSource } = await import("../src/sources/autobahn.ts");
-    vi.stubGlobal("fetch", async (url: string) => {
-      if (url.endsWith("/autobahn/")) return Response.json({ roads: ["A1"] });
-      return Response.json({ items: url.endsWith("/warning") ? [jam68] : [] });
-    });
-    try {
-      const { flow } = await createAutobahnSource().poll({
-        userAgent: "test",
-        matcher: {
-          match: async ({ coords }: MatchRequest) => {
-            const edge = { id: 1, wayId: 1, lengthM: 1000, speedKph: 110, use: "road" };
-            const span = { beginShapeIndex: 0, endShapeIndex: 1 };
-            return {
-              edges: [{ ...edge, ...span, roadClass: "motorway" }],
-              shape: coords,
-              lengthM: 1000,
-            };
-          },
-        },
-        log: () => {},
-        now: () => Date.parse("2026-12-28T16:36:00Z"),
-      } as never);
-      expect(flow.map((f) => f.roadClass)).toEqual(["motorway"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
 
   it("stays closed, whichever match is answered last", async () => {
     const closed = { speedKph: 0, closed: true, origin: "autobahn:closure" };

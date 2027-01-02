@@ -77,6 +77,15 @@ describe("flow of a view", () => {
       expect(body.features ?? body.speeds).toHaveLength(roads);
     }
   });
+
+  // what a tilted map asks for reaches to the horizon
+  it.each([
+    ["-8,44,18,60", 9, 5],
+    ["4,49,8,51", 12, 6],
+  ])("keeps them in a tilted view (%s at zoom %i)", async (bbox, zoom, roads) => {
+    const res = await app.request(`/v1/flow/speeds?bbox=${bbox}&zoom=${zoom}`);
+    expect(((await res.json()) as { speeds: unknown[] }).speeds).toHaveLength(roads);
+  });
 });
 
 describe("plannedAt", () => {
