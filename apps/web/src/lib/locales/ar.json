@@ -435,6 +435,7 @@
   "routeSunNote": "الشمس والظل في منتصف الشارع، لسماء بلا غيوم. الارتفاعات:",
   "transferTooLong": "عدد الأماكن كبير جدًا لرمز QR. استخدم التصدير إلى ملف بدلًا من ذلك.",
   "stopReached": "وصلت إلى محطة التوقف: {name}",
+  "stopVisited": "هل توقفت عند {name}؟",
   "landmarkAt": "عند {name}",
   "landmarkSpoken": "بالقرب من {name}.",
   "destinationRight": "على اليمين",

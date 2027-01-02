@@ -5824,6 +5824,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setVoiceMode(mode: VoiceMode) = c.navigation.setVoiceMode(mode)
+    fun answerStop(stop: Place, visited: Boolean) = c.navigation.answerStop(stop, visited)
 
     fun backToOldRoute() {
         c.navigation.backToOldRoute()

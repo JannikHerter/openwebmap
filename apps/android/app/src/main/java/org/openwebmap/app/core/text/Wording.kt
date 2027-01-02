@@ -54,6 +54,9 @@ interface AppStrings {
     fun inDistance(distance: String, text: String): String
     fun spokenDistance(distance: DistanceReading): String
     fun stopReached(name: String): String
+
+    /** "Were you at the bakery?" (web: `stopVisited`) */
+    fun stopVisited(name: String): String
     fun trafficAhead(what: String, distance: String): String
     fun roadClosedAhead(distance: String): String
     fun roadClosedAheadOn(road: String, distance: String): String

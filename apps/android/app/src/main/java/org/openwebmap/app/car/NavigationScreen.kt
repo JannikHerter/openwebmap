@@ -7,6 +7,7 @@ import androidx.car.app.Screen
 import androidx.car.app.model.Action
 import androidx.car.app.model.ActionStrip
 import androidx.car.app.model.Alert
+import androidx.car.app.model.AlertCallback
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
 import androidx.car.app.model.CarText
@@ -14,10 +15,13 @@ import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.openwebmap.app.R
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
@@ -38,6 +42,7 @@ private val BANNER = CarColor.createCustom(0xFF14532D.toInt(), 0xFF14532D.toInt(
 /** Trip texts and alerts (a line on the arrival card, a notice over the map) came with car API 5. */
 private const val API_NOTICES = 5
 private const val NOTICE_ALERT_ID = 1
+private const val FIRST_QUESTION_ALERT_ID = 2
 private const val NOTICE_ALERT_MS = 10_000L
 
 /** With a choice in it: also time to hear what is said, and to decide. */
@@ -58,6 +63,30 @@ fun noticeAlert(carContext: CarContext, notice: NavNotice, onBack: (() -> Unit)?
 }
 
 /**
+ * "Were you at the bakery?": it stays until the driver answers or closes it (the phone keeps asking).
+ * [refused]: the car still shows a list, no alert goes over that.
+ */
+fun questionAlert(carContext: CarContext, id: Int, stop: Place, refused: () -> Unit, answer: (Boolean) -> Unit): Alert {
+    fun action(text: Int, visited: Boolean) =
+        Action.Builder().setTitle(carContext.getString(text)).setOnClickListener { answer(visited) }.build()
+    return Alert.Builder(
+        id,
+        CarText.create(carContext.getString(R.string.stopVisited, stop.name.forCar())),
+        Alert.DURATION_SHOW_INDEFINITELY.toLong(),
+    )
+        .addAction(action(R.string.stopVisitedYes, true))
+        .addAction(action(R.string.stopVisitedNo, false))
+        .setCallback(object : AlertCallback {
+            override fun onCancel(reason: Int) {
+                if (reason == AlertCallback.REASON_NOT_SUPPORTED) refused()
+            }
+
+            override fun onDismiss() = Unit
+        })
+        .build()
+}
+
+/**
  * Turn-by-turn navigation: the maneuver coming up, the arrival, mute and "End". It shows the
  * one trip shared with the phone and leaves when that trip ends, wherever it was ended.
  */
@@ -67,6 +96,12 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
 
     /** The notice an alert was shown for, so each is shown once. */
     private var alerted: NavNotice? = null
+
+    /** A new one each time it asks: the car ignores an alert whose id it is showing. */
+    private var questionId = FIRST_QUESTION_ALERT_ID
+
+    /** The stop the car shows the question about. */
+    private var askedAbout: Place? = null
 
     /** Its alert offers the way back to the old route. */
     private var offersBack = false
@@ -79,9 +114,18 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
                     announce(null, back = false)
                     finish()
                 } else {
-                    announce(state.notice.takeUnless { state.arrived }, back = state.wayBack != null)
+                    // (one alert at a time: the question goes first)
+                    announce(state.notice.takeUnless { state.arrived || state.question != null }, back = state.wayBack != null)
                     invalidate()
                 }
+            }
+        }
+        // Only while this screen is in front, and again when it comes back: the car drops an alert over
+        // a list (a search along the route).
+        lifecycleScope.launch {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                askedAbout = null
+                env.drives.collect { ask(it?.question) }
             }
         }
         // what the line beside the arrival says can change while the car stands still
@@ -103,6 +147,18 @@ class NavigationScreen(private val env: CarEnv) : Screen(env.carContext) {
             return
         }
         app.showAlert(noticeAlert(carContext, notice, if (back) ({ navigation.backToOldRoute() }) else null))
+    }
+
+    private fun ask(stop: Place?) {
+        if (stop == askedAbout || carContext.carAppApiLevel < API_NOTICES) return
+        askedAbout = stop
+        val app = carContext.getCarService(AppManager::class.java)
+        if (questionId > FIRST_QUESTION_ALERT_ID) app.dismissAlert(questionId)
+        if (stop == null) return
+        val id = ++questionId
+        // Back from a list, the car may not have this screen yet: again with the next position.
+        val refused = { if (id == questionId) askedAbout = null }
+        app.showAlert(questionAlert(carContext, id, stop, refused) { navigation.answerStop(stop, it) })
     }
 
     override fun onGetTemplate(): Template {

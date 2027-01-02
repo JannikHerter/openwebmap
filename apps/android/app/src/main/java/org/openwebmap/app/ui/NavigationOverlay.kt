@@ -1,5 +1,6 @@
 package org.openwebmap.app.ui
 
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -90,6 +91,7 @@ import org.openwebmap.app.core.model.Lane
 import org.openwebmap.app.core.model.Maneuver
 import org.openwebmap.app.core.model.ManeuverSign
 import org.openwebmap.app.core.model.TrafficEvent
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.nav.GpsProblem
 import org.openwebmap.app.core.nav.NavNotice
 import org.openwebmap.app.core.nav.NavState
@@ -131,6 +133,8 @@ fun BoxScope.NavigationOverlay(
     onTopHeight: (Int) -> Unit,
     onBottomHeight: (Int) -> Unit,
     onSearch: () -> Unit = {},
+    /** The answer to "Were you at the bakery?" (`NavState.question`). */
+    onAnswerStop: (Place, Boolean) -> Unit = { _, _ -> },
     onBackToOldRoute: () -> Unit = {},
     /** Over the map above the controls: a closure tapped on the map (NavEventCard), if any. */
     card: (@Composable (Modifier) -> Unit)? = null,
@@ -178,7 +182,7 @@ fun BoxScope.NavigationOverlay(
     val clock = DateFormat.getTimeInstance(DateFormat.SHORT, locale).apply { timeZone = TimeZone.getTimeZone(arrivalZone) }.format(Date(arrivalAt))
     val elsewhere = isElsewhere(arrivalAt, arrivalZone)
     val eta = if (elsewhere) stringResource(R.string.localTime, clock) else clock
-    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onBackToOldRoute, arrival) }
+    val banner: @Composable (Modifier) -> Unit = { modifier -> Banner(state, voiceUnavailable, strings, locale, eta, modifier, compact, onAnswerStop, onBackToOldRoute, arrival) }
     val footer: @Composable (Modifier) -> Unit = { modifier ->
         val label = if (compact && elsewhere) stringResource(R.string.navLocalTime, clock) else eta
         Footer(state, strings, locale, label, state.remainingAt(now), onVoiceMode, onStop, modifier, compact)
@@ -283,7 +287,7 @@ fun BoxScope.NavigationOverlay(
 }
 
 @Composable
-private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onBackToOldRoute: () -> Unit, arrival: @Composable () -> Unit) {
+private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrings, locale: Locale, eta: String, modifier: Modifier, compact: Boolean, onAnswerStop: (Place, Boolean) -> Unit, onBackToOldRoute: () -> Unit, arrival: @Composable () -> Unit) {
     val progress = state.progress
     val next = progress?.next
     Surface(modifier.testTag("navBanner"), shape = RoundedCornerShape(20.dp), color = BannerColor, contentColor = Color.White, shadowElevation = 8.dp) {
@@ -323,6 +327,7 @@ private fun Banner(state: NavState, voiceUnavailable: Boolean, strings: AppStrin
                     color = Color(0xFFFDE68A),
                 )
             }
+            state.question?.let { stop -> StopQuestion(stop.name) { onAnswerStop(stop, it) } }
             when {
                 state.arrived -> Column {
                     val gap = state.destinationGapM
@@ -529,6 +534,25 @@ private fun SignLine(sign: ManeuverSign) {
     }
     if (parts.isNotEmpty()) {
         Text(parts.joinToString(" · "), Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyMedium, color = Color(0xFFBBF7D0), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** "Were you at the bakery?", with buttons to hit while driving. */
+@Composable
+private fun StopQuestion(name: String, onAnswer: (Boolean) -> Unit) {
+    Column(Modifier.padding(bottom = 8.dp).testTag("navQuestion")) {
+        Text(
+            stringResource(R.string.stopVisited, name),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((visited, text) in listOf(true to R.string.stopVisitedYes, false to R.string.stopVisitedNo)) {
+                FilledTonalButton({ onAnswer(visited) }, Modifier.weight(1f).heightIn(min = 48.dp)) { Text(stringResource(text)) }
+            }
+        }
     }
 }
 

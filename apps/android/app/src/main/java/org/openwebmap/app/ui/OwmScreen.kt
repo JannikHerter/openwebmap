@@ -970,6 +970,7 @@ private fun BoxScope.TripOverlay(
         onStop = vm::stopNavigation,
         onBackToOldRoute = vm::backToOldRoute,
         onSearch = { searching = true },
+        onAnswerStop = vm::answerStop,
         onTopHeight = onTopHeight,
         onBottomHeight = onBottomHeight,
         card = ui.navEvent?.let { event ->

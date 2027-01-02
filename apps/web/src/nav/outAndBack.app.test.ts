@@ -1,7 +1,18 @@
 // @vitest-environment page
 import { encodePolyline } from "@openwebmap/shared/polyline";
 import { expect, test } from "vitest";
-import { type App, type AppOptions, click, openApp, screen, tick, waitFor } from "../test/app.tsx";
+import {
+  type App,
+  type AppOptions,
+  button,
+  click,
+  fill,
+  openApp,
+  screen,
+  tick,
+  waitFor,
+  within,
+} from "../test/app.tsx";
 import { breakRules, driveRoutes } from "../test/drive.ts";
 import { askedRouter, stopsOf, straightRoutes } from "../test/router.ts";
 
@@ -127,11 +138,160 @@ test("after kilometres without a position the car is still on the way out", asyn
   expect(app.speech.said.join()).not.toContain("Bakery");
 });
 
-test("a stop visited without a position counts once the car drives back", async () => {
-  const app = await startAt(0, { bakery: 12_000 });
-  for (const m of [20, 40, 9000, 8980, 8960]) await app.device.move(at(m), { accuracy: 8 });
+const question = "Were you at Bakery?";
+const reachedBakery = "Stop reached: Bakery";
+const asksNothing = () => expect(screen.queryByText(question)).toBeNull();
+
+/** Seen 40 m from home, then 9 km out on the way back: it may have turned round before the bakery. */
+async function backWithoutPosition(given: AppOptions = {}) {
+  const app = await startAt(0, { bakery: 12_000, ...given });
+  for (const m of [20, 40, 9000]) await app.device.move(at(m), { accuracy: 8 });
+  asksNothing();
+  for (const m of [8980, 8960]) await app.device.move(at(m), { accuracy: 8 });
   expect(left(app)).toBe("9 km");
-  expect(app.speech.said.join()).toContain("Bakery");
+  screen.getByText(question);
+  expect(app.speech.said).toContain(question);
+  expect(app.speech.said).not.toContain(reachedBakery);
+  return { ...app, routesAsked: (await askedRouter(app)).length };
+}
+const stopsAskedLast = async (app: App) => stopsOf((await askedRouter(app)).at(-1));
+
+test("a stop on the way out, passed without a position, counts when the driver was there", async () => {
+  const app = await backWithoutPosition();
+  await click(screen.getByRole("button", { name: "Yes" }));
+  asksNothing();
+  for (const m of [8940, 8920]) await app.device.move(at(m), { accuracy: 8 });
+  expect(left(app)).toBe("8.9 km");
+  asksNothing();
+  expect(await askedRouter(app)).toHaveLength(app.routesAsked);
+  // and it stays behind when the car leaves the route
+  for (const m of [8900, 8880, 8860]) await app.device.move(at(m, 100), { accuracy: 8 });
+  const stops = await stopsAskedLast(app);
+  expect(stops).toHaveLength(2);
+  expect(stops[1]?.[0]).toBeCloseTo(at(-10)[0], 5);
+});
+
+test("the question stays when the shared rules fail on the way", async () => {
+  const app = await backWithoutPosition({ stored: { sharedNavigationRules: true } });
+  const failed = await breakRules();
+  await app.device.move(at(8940), { accuracy: 8 });
+  expect(failed).toHaveBeenCalledOnce();
+  // (not said again, and answered without waiting for the next position)
+  expect(app.speech.said.filter((line) => line === question)).toHaveLength(1);
+  await click(screen.getByRole("button", { name: "Yes" }));
+  asksNothing();
+  await app.device.move(at(8920), { accuracy: 8 });
+  expect(left(app)).toBe("8.9 km");
+  expect(await askedRouter(app)).toHaveLength(app.routesAsked);
+});
+
+test("a stop the driver was not at yet gets a new route", async () => {
+  const app = await backWithoutPosition();
+  await click(screen.getByRole("button", { name: "No" }));
+  asksNothing();
+  const stops = await stopsAskedLast(app);
+  expect(stops).toHaveLength(3);
+  expect(stops[0]?.[0]).toBeCloseTo(at(8960)[0], 5);
+  expect(stops[1]?.[0]).toBeCloseTo(at(12_000)[0], 5);
+});
+
+test("without an answer a stop stays in the trip, and the question stays once", async () => {
+  const app = await backWithoutPosition();
+  for (const m of [8900, 8880, 8860]) await app.device.move(at(m, 100), { accuracy: 8 });
+  expect(await stopsAskedLast(app)).toHaveLength(3);
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  screen.getByText(question);
+  expect(app.speech.said.filter((line) => line === question)).toHaveLength(1);
+});
+
+test("at the stop after all, there is nothing to ask any more", async () => {
+  const app = await backWithoutPosition();
+  await app.device.move(at(12_000), { accuracy: 8 });
+  asksNothing();
+  expect(app.speech.said).toContain(reachedBakery);
+});
+
+/** To the bakery 12 km away and back, where the router has a route from everywhere. */
+async function startAnywhere(routes: AppOptions["routes"] = {}) {
+  const dir = [0, 12_000, -10].map((stop) => at(stop).join(",")).join(";");
+  const app = await openApp(`/?dir=${dir}&names=Home|Bakery|Home&mode=auto`, {
+    now: "2026-11-20T17:40:00Z",
+    position: at(0),
+    routes: { ...straightRoutes({}), ...routes },
+  });
+  await click(await screen.findByRole("button", { name: "Start" }));
+  await waitFor(() => expect(app.$(".nav-eta")).not.toBeNull());
+  return app;
+}
+
+test("a gap the driver has answered for is not asked about again", async () => {
+  const app = await startAnywhere();
+  for (const m of [20, 40]) await app.device.move(at(m), { accuracy: 8 });
+  await tick(12 * 60_000);
+  for (const m of [9000, 8980, 8960]) await app.device.move(at(m), { accuracy: 8 });
+  await click(screen.getByRole("button", { name: "No" }));
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  const before = (await askedRouter(app)).length;
+  for (const m of [9020, 9040, 9060]) await app.device.move(at(m, 100), { accuracy: 8 });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  expect((await askedRouter(app)).length).toBeGreaterThan(before);
+  asksNothing();
+});
+
+/** On the way out at 5 km, `minutes` without a position, then back at 3 km on another street. */
+async function offTheRouteAfter(minutes: number) {
+  const app = await startAnywhere();
+  for (const m of [20, 40, 1500, 3000, 5000]) await app.device.move(at(m), { speed: 20 });
+  await tick(minutes * 60_000);
+  for (const m of [3000, 2980, 2960]) await app.device.move(at(m, 200), { speed: 20 });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  expect(await stopsAskedLast(app)).toHaveLength(3);
+  return app;
+}
+
+test("a new route after a long gap asks about the stop, and goes on without it", async () => {
+  const app = await offTheRouteAfter(12);
+  expect(app.speech.said.slice(-2)).toEqual(["Recalculating…", question]);
+  await click(screen.getByRole("button", { name: "Yes" }));
+  const stops = await stopsAskedLast(app);
+  expect(stops).toHaveLength(2);
+  expect(stops[1]?.[0]).toBeCloseTo(at(-10)[0], 5);
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  asksNothing();
+});
+
+test("the new route goes to the stop already when the driver was not there", async () => {
+  const app = await offTheRouteAfter(12);
+  const asked = (await askedRouter(app)).length;
+  await click(screen.getByRole("button", { name: "No" }));
+  asksNothing();
+  expect(await askedRouter(app)).toHaveLength(asked);
+});
+
+test("a gap too short to have been at the stop asks nothing", async () => {
+  await offTheRouteAfter(2);
+  asksNothing();
+});
+
+test("a stop added in a gap is not asked about", async () => {
+  const properties = { name: "Cafe Roma", osm_type: "N", osm_id: 1, city: "Cologne" };
+  const cafe = {
+    features: [{ geometry: { type: "Point", coordinates: at(2500) }, properties }],
+  };
+  const app = await startAnywhere({ "/api/search/api": cafe, "/api/search/brand": cafe });
+  for (const m of [20, 1000, 2000]) await app.device.move(at(m), { speed: 0 });
+  await click(button("Search along route"));
+  const search = within(app.$("dialog.drive-search[open]") as HTMLElement);
+  await fill(search.getByRole("searchbox"), "Cafe Roma");
+  await click(search.getByRole("button", { name: "Search along route" }));
+  await tick(70_000);
+  await click(await screen.findByRole("button", { name: "Add stop" }));
+  await waitFor(async () => expect(await stopsAskedLast(app)).toHaveLength(4));
+  for (const m of [2100, 2120, 2140]) await app.device.move(at(m, 100), { speed: 20 });
+  await waitFor(() => expect(app.$(".nav-status")).toBeNull());
+  // (the new route was asked for from here)
+  expect((await stopsAskedLast(app))[0]?.[1]).toBeCloseTo(at(0, 100)[1], 5);
+  expect(app.speech.said.join()).not.toContain("Were you at");
 });
 
 test("with few positions the car goes on from the stop it was at", async () => {

@@ -106,6 +106,7 @@ class AndroidStrings(private val context: Context, private val settings: Setting
     fun minutesShort(minutes: Int): String = context.getString(R.string.minutesShort, minutes.toString())
 
     override fun stopReached(name: String): String = context.getString(R.string.stopReached, name)
+    override fun stopVisited(name: String): String = context.getString(R.string.stopVisited, name)
 
     override fun trafficAhead(what: String, distance: String): String =
         context.getString(R.string.trafficAhead, distance, what)

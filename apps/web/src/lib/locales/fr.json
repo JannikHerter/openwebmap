@@ -399,6 +399,7 @@
   "routeSunNote": "Soleil et ombre au milieu de la rue, par ciel sans nuages. Hauteurs :",
   "transferTooLong": "Trop de lieux pour un code QR. Utilisez plutôt l'export de fichier.",
   "stopReached": "Étape atteinte : {name}",
+  "stopVisited": "Êtes-vous déjà passé par {name} ?",
   "landmarkAt": "au niveau de {name}",
   "landmarkSpoken": "Près de {name}.",
   "destinationRight": "sur la droite",

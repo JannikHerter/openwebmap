@@ -1,5 +1,8 @@
 package org.openwebmap.app.car
 
+import androidx.car.app.OnDoneCallback
+import androidx.car.app.model.Alert
+import androidx.car.app.model.AlertCallback
 import androidx.car.app.navigation.model.MessageInfo
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.car.app.navigation.model.RoutingInfo
@@ -13,6 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.openwebmap.app.core.geo.LngLat
 import org.openwebmap.app.core.model.EventGeometry
+import org.openwebmap.app.core.model.Place
 import org.openwebmap.app.core.model.TrafficEvent
 import org.openwebmap.app.core.model.TrafficEventKind
 import org.openwebmap.app.core.nav.EventAhead
@@ -257,6 +261,27 @@ class NavigationScreenTest : CarTest() {
         assertEquals("Back to the old route", choice.title.toString())
         choice.click()
         assertEquals(1, back)
+    }
+
+    @Test
+    fun `the car asks about a stop until the driver answers`() {
+        val answers = mutableListOf<Boolean>()
+        val stop = Place(id = "N8", name = "Bäckerei", lngLat = LngLat(6.95, 50.94))
+        var refused = 0
+        val alert = questionAlert(carContext, 2, stop, { refused++ }) { answers += it }
+        assertEquals("Were you at Bäckerei?", alert.title.toString())
+        assertEquals(Alert.DURATION_SHOW_INDEFINITELY.toLong(), alert.durationMillis)
+        assertEquals(listOf("Yes", "No"), alert.actions.map { it.title.toString() })
+        alert.actions.forEach { it.click() }
+        idle()
+        assertEquals(listOf(true, false), answers)
+
+        // closed by the driver, or there was no map to show it over
+        for (reason in listOf(AlertCallback.REASON_USER_ACTION, AlertCallback.REASON_NOT_SUPPORTED)) {
+            alert.callbackDelegate!!.sendCancel(reason, object : OnDoneCallback {})
+        }
+        idle()
+        assertEquals(1, refused)
     }
 
     @Test

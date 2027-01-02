@@ -231,6 +231,11 @@ data class NavState(
     val charge: ChargingBreak? = null,
     /** The steps shown and spoken. Keep the route itself for the lookups tied to it. */
     val maneuvers: List<Maneuver> = route.maneuvers,
+    /**
+     * "Were you at the bakery?": a stop the car may have been at without a position. It stays in
+     * the trip until the driver answers (`NavigationSession.answerStop`; web: guide.ts `question`).
+     */
+    val question: Place? = null,
 ) {
     val muted: Boolean get() = voiceMode == VoiceMode.MUTED
 
@@ -239,9 +244,12 @@ data class NavState(
 
     private val drivingS: Double get() = progress?.remainingS ?: route.timeS
 
-    /** What is left of the old route, while the car can simply stay on it: see `backToOldRoute`. */
+    /**
+     * What is left of the old route, while the car can simply stay on it: see `backToOldRoute`. Not
+     * while a stop is in doubt: that rest may not lead there.
+     */
     val wayBack: Route? by lazy {
-        val p = progress?.takeIf { it.onRoute && !arrived && status == RouteStatus.READY && gps == null }
+        val p = progress?.takeIf { it.onRoute && !arrived && status == RouteStatus.READY && gps == null && question == null }
         if (oldRoute == null || p == null) null
         else wayBack(oldRoute, route, p.snap.alongM, p.remainingS, stopsBehind, fix?.speedMps)
     }
@@ -416,6 +424,9 @@ class NavigationSession(
      */
     private var reachedStops = 0
 
+    /** The stop last asked about: asked aloud once. */
+    private var askedAbout: LngLat? = null
+
     /** A turn prompt is queued behind what is being said (see NOTICE_SPEECH_MS). */
     private var queueTurns = false
 
@@ -459,6 +470,7 @@ class NavigationSession(
         chosenGapS = fastestTimeS?.let { max(0.0, route.timeS - it) } ?: 0.0
         choseAlternative = fastestTimeS != null
         retries = 0
+        askedAbout = null
         val state = NavState(
             route, waypoints, options, voiceMode = voiceMode, simulated = simulation != null,
             maneuvers = route.guidanceSteps(waypoints.lastOrNull(), strings),
@@ -658,7 +670,9 @@ class NavigationSession(
                 s = s.copy(congestion = emptyList())
             }
         }
-        val answer = rules?.moved(fix, asking = s.status != RouteStatus.READY, Speech(s.voiceMode, voice.isSpeaking, known.now())) ?: return
+        val rules = rules ?: return
+        val heldBefore = rules.doubt.held
+        val answer = rules.moved(fix, asking = s.status != RouteStatus.READY, Speech(s.voiceMode, voice.isSpeaking, known.now()))
         val progress = answer.progress
         // Guidance belongs to the road the car is on: beside the route, and while a new one
         // is asked for, the progress is only the nearest spot on a road it may not be on.
@@ -676,7 +690,8 @@ class NavigationSession(
         val reachedBefore = reachedStops
         reachedStops = answer.reached
         s = s.copy(
-            stopsAhead = max(0, s.stopsAhead - (reachedStops - reachedBefore)),
+            stopsAhead = max(0, s.stopsAhead - (reachedStops + rules.doubt.held - reachedBefore - heldBefore)),
+            question = stopInDoubt(trip),
             charge = chargingBreak(s, trip, reachedBefore, progress, fix),
         )
         if (DriveEvent.Arrived in answer.events) {
@@ -686,6 +701,40 @@ class NavigationSession(
         }
         _state.value = s
         for (event in answer.events) act(event, s, trip, answer.events)
+        askAboutStop()
+    }
+
+    /** The stop to ask the driver about: the next one of this trip, if the car may have been there. */
+    private fun stopInDoubt(trip: List<Place>): Place? =
+        if (rules?.doubt?.any == true) trip.dropLast(1).getOrNull(1 + reachedStops) else null
+
+    /** "Were you at the bakery?", said once per stop. */
+    private fun askAboutStop() {
+        val stop = _state.value?.question ?: return
+        if (stop.lngLat == askedAbout) return
+        askedAbout = stop.lngLat
+        say(strings.stopVisited(stop.name), interrupt = false)
+    }
+
+    /** The answer to `NavState.question` (nothing when that is about another stop by now). */
+    fun answerStop(stop: Place, visited: Boolean) {
+        val s = _state.value ?: return
+        val fix = s.fix ?: return
+        val rules = rules ?: return
+        if (s.question != stop) return
+        val trip = plannedWaypoints ?: s.waypoints
+        val behindBefore = reachedStops + rules.doubt.held
+        val another = rules.answered(visited, asking = s.status != RouteStatus.READY)
+        if (visited) reachedStops++
+        _state.value = s.copy(
+            stopsAhead = max(0, s.stopsAhead - (reachedStops + rules.doubt.held - behindBefore)),
+            question = stopInDoubt(trip),
+        )
+        askAboutStop()
+        if (!another) return
+        plannedWaypoints = trip
+        _state.update { it?.copy(toTrip = false) }
+        reroute(tripFrom(here(fix.lngLat), trip, reachedStops), fix.heading())
     }
 
     private fun act(event: DriveEvent, s: NavState, trip: List<Place>, all: List<DriveEvent>) {
@@ -920,7 +969,7 @@ class NavigationSession(
         // where we are on the new route, without waiting for the next fix
         val progress = rules?.route(next.guidance, waypoints, s.fix)
         beginRoute()
-        _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress)) }
+        _state.update { it?.copy(progress = progress, speedLimit = it.limitAt(progress), question = stopInDoubt(waypoints)) }
     }
 
     /**

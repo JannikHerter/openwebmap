@@ -1638,6 +1638,8 @@ open class NavigationSessionTest {
         // they part 600 m on; from 150 m before it there is no time left to change one's mind
         session.onFix(fix(onRoute(430.0)))
         assertNotNull(state.wayBack)
+        // (nor while a stop is in doubt)
+        assertNull(state.copy(question = goal).wayBack)
         session.onFix(fix(onRoute(530.0)))
         assertNull(state.wayBack)
         val faster = state.route
@@ -2653,16 +2655,145 @@ open class NavigationSessionTest {
         assertEquals(750.0, state.progress!!.remainingM, 5.0)
     }
 
-    @Test
-    fun `a stop visited without a position counts once the car drives back`() = navTest {
+    private val question = "Were you at Bäckerei?"
+    private val reachedBakery = "Stop reached: Bäckerei"
+
+    /** Answers every route with straight lines between its stops. */
+    private fun answerStraight() = http.on("/api/route/route") { request ->
+        val at = locations(request)
+        val legs = at.zipWithNext().joinToString(",") { (a, b) ->
+            """{"shape":${JsonPrimitive(encodePolyline(listOf(a, b), 6))},"maneuvers":[
+                {"type":1,"instruction":"Go.","length":1,"time":60,"begin_shape_index":0,"end_shape_index":1},
+                {"type":4,"instruction":"Arrive.","length":0,"time":0,"begin_shape_index":1,"end_shape_index":1}]}"""
+        }
+        ok("""{"trip":{"legs":[$legs],"summary":{"length":9,"time":600}}}""")
+    }
+
+    /** Seen 40 m from home, then 9 km out on the way back: it may have turned round before the bakery. */
+    private fun Nav.backWithoutPosition() {
         startOutAndBack(this, bakeryM = 12_000.0)
+        answerStraight()
         for (m in listOf(0.0, 20.0, 40.0, 9000.0)) session.onFix(fix(street(m), accuracyM = 8.0))
         // it may still be on the way out (`street` is some 10 m off after so many kilometres)
         assertEquals(15_010.0, state.progress!!.remainingM, 20.0)
-        assertEquals(emptyList<String>(), voice.texts.filter { it.startsWith("Stop reached") })
+        assertNull(state.question)
         for (m in listOf(8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
         assertEquals(8970.0, state.progress!!.remainingM, 20.0)
-        assertEquals(1, voice.texts.count { it == "Stop reached: Bäckerei" })
+        assertEquals("Bäckerei", state.question?.name)
+        assertEquals(1, voice.texts.count { it == question })
+        assertFalse(reachedBakery in voice.texts)
+    }
+
+    /** Three positions 100 m beside the way home. */
+    private fun Nav.leaveRoute() {
+        for (m in listOf(8900.0, 8880.0, 8860.0)) session.onFix(fix(street(m).copy(lat = 50.943 + 100 / 111_195.0), accuracyM = 8.0))
+        settle()
+    }
+
+    @Test
+    fun `a stop on the way out, passed without a position, counts when the driver was there`() = navTest {
+        backWithoutPosition()
+        session.answerStop(state.question!!, visited = true)
+        for (m in listOf(8940.0, 8920.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        settle()
+        assertNull(state.question)
+        assertEquals(0, state.stopsAhead)
+        assertEquals(8930.0, state.progress!!.remainingM, 20.0)
+        assertEquals(emptyList<Request>(), routeRequests())
+        // and it stays behind when the car leaves the route
+        leaveRoute()
+        assertEquals(2, locations(routeRequests().single()).size)
+    }
+
+    @Test
+    fun `a stop the driver was not at yet gets a new route`() = navTest {
+        backWithoutPosition()
+        session.answerStop(state.question!!, visited = false)
+        settle()
+        val asked = locations(routeRequests().single())
+        assertSamePlace(street(8960.0), asked[0])
+        assertSamePlace(street(12_000.0), asked[1])
+        assertEquals(3, asked.size)
+        assertEquals(RouteStatus.READY, state.status)
+        assertNull(state.question)
+        assertEquals(1, state.stopsAhead)
+    }
+
+    @Test
+    fun `without an answer a stop stays in the trip, and the question stays once`() = navTest {
+        backWithoutPosition()
+        leaveRoute()
+        assertEquals(3, locations(routeRequests().single()).size)
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals("Bäckerei", state.question?.name)
+        assertEquals(1, voice.texts.count { it == question })
+        session.answerStop(state.question!!, visited = true)
+        settle()
+        assertEquals(2, locations(routeRequests().last()).size)
+        assertNull(state.question)
+    }
+
+    @Test
+    fun `at the stop after all, there is nothing to ask any more`() = navTest {
+        backWithoutPosition()
+        session.onFix(fix(street(12_000.0), accuracyM = 8.0))
+        assertNull(state.question)
+        assertEquals(1, voice.texts.count { it == reachedBakery })
+    }
+
+    /** On the way out at 5 km, `minutes` without a position, then back at 3 km on another street. */
+    private fun Nav.offTheRouteAfter(minutes: Int) {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        answerStraight()
+        for (m in listOf(0.0, 20.0, 1500.0, 3000.0, 5000.0)) session.onFix(fix(street(m)))
+        advance(minutes * 60_000L)
+        for (m in listOf(3000.0, 2980.0, 2960.0)) session.onFix(fix(street(m).copy(lat = 50.943 + 200 / 111_195.0)))
+        settle()
+        assertEquals(RouteStatus.READY, state.status)
+        assertEquals(3, locations(routeRequests().single()).size)
+    }
+
+    @Test
+    fun `a new route after a long gap asks about the stop, and goes on without it`() = navTest {
+        offTheRouteAfter(minutes = 12)
+        assertEquals("Bäckerei", state.question?.name)
+        assertEquals(listOf("Recalculating…", question), voice.texts.takeLast(2))
+        session.answerStop(state.question!!, visited = true)
+        settle()
+        assertEquals(2, locations(routeRequests().last()).size)
+        assertEquals(RouteStatus.READY, state.status)
+        assertNull(state.question)
+    }
+
+    @Test
+    fun `the new route goes to the stop already when the driver was not there`() = navTest {
+        offTheRouteAfter(minutes = 12)
+        session.answerStop(state.question!!, visited = false)
+        settle()
+        assertNull(state.question)
+        assertEquals(1, routeRequests().size)
+    }
+
+    @Test
+    fun `a gap the driver has answered for is not asked about again`() = navTest {
+        startOutAndBack(this, bakeryM = 12_000.0)
+        answerStraight()
+        for (m in listOf(0.0, 20.0, 40.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        advance(12 * 60_000L)
+        for (m in listOf(9000.0, 8980.0, 8960.0)) session.onFix(fix(street(m), accuracyM = 8.0))
+        session.answerStop(state.question!!, visited = false)
+        settle()
+        for (m in listOf(9020.0, 9040.0, 9060.0)) session.onFix(fix(street(m).copy(lat = 50.943 + 100 / 111_195.0), accuracyM = 8.0))
+        settle()
+        assertEquals(2, routeRequests().size)
+        assertNull(state.question)
+    }
+
+    @Test
+    fun `a gap too short to have been at the stop asks nothing`() = navTest {
+        offTheRouteAfter(minutes = 2)
+        assertNull(state.question)
+        assertFalse(question in voice.texts)
     }
 
     @Test

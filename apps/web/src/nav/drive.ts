@@ -58,6 +58,10 @@ export type DriveEvent =
 export interface DriveAnswer {
   /** How many of the stops are behind. */
   reached: number;
+  /** How many after them the route has behind it, though the car may not have been there. */
+  held: number;
+  /** How many after them are ahead, though the car may have been there without a position. */
+  maybe: number;
   /** Where along the route the car was last for sure: not where out and back look the same. */
   lastM?: number;
   progress?: {
@@ -205,6 +209,19 @@ export class Drive {
     return kind === "faster" ? { kind, savingS: r.f64() } : { kind };
   }
 
+  /**
+   * The driver says whether the car was at the next stop, one held or maybe visited. `another`: a
+   * new route is needed from here.
+   */
+  answered(visited: boolean, asking: boolean): DriveAnswer & { another: boolean } {
+    const r = this.ask(7, undefined, (w) => {
+      w.u8(visited ? 1 : 0);
+      w.u8(asking ? 1 : 0);
+    });
+    const another = r.u8() === 1;
+    return { ...answer(r), another };
+  }
+
   /** Where along the route each stop on the way is. */
   stops(): Array<number | undefined> {
     const r = this.ask(6, undefined, () => {});
@@ -227,11 +244,13 @@ function writeRoute(w: Writer, route: DriveRoute, waypoints: Array<LngLat | unde
 }
 
 function answer(r: Reader): DriveAnswer {
-  const reached = r.i32();
+  const [reached, held, maybe] = [r.i32(), r.i32(), r.i32()];
   const lastM = r.f64();
   const progress = r.u8() ? progressOf(r) : undefined;
   return {
     reached,
+    held,
+    maybe,
     ...(Number.isNaN(lastM) ? {} : { lastM }),
     ...(progress ? { progress } : {}),
     events: r.list(() => event(r)),

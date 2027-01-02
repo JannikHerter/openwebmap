@@ -318,7 +318,7 @@ fn it_does_not_go_back_to_a_street_the_route_used_before_a_stop_it_has_reached()
 }
 
 #[test]
-fn a_stop_visited_without_a_position_counts_once_the_car_drives_back() {
+fn a_stop_passed_without_a_position_is_asked_about_once_the_car_drives_back() {
     let bakery = || {
         let legs = vec![maneuver(0, None), maneuver(1, Some(1)), maneuver(1, None), maneuver(2, None)];
         trip(&[0.0, 12_000.0, -10.0], legs, &[0.0, 12_000.0, -10.0])
@@ -332,9 +332,11 @@ fn a_stop_visited_without_a_position_counts_once_the_car_drives_back() {
     assert!(!precise(&mut d, &[0.0, 20.0, 40.0, 9000.0]).contains(&Event::Stop(1)));
     // it may still be on the way out
     near(left(&d), 15_010.0);
+    assert_eq!(doubt(&d), (0, 0, 0));
     let said = precise(&mut d, &[8980.0, 8960.0]);
     near(left(&d), 8970.0);
-    assert_eq!(said.iter().filter(|&&e| e == Event::Stop(1)).count(), 1);
+    assert!(!said.contains(&Event::Stop(1)));
+    assert_eq!(doubt(&d), (0, 1, 0));
     // with few positions the car goes on from the stop it was at
     let mut d = bakery();
     let said = precise(&mut d, &[9800.0, 9820.0, 12_000.0, 11_700.0, 11_680.0]);
@@ -1063,7 +1065,148 @@ fn another_way_is_asked_for_and_judged() {
     d.ask_for_other(false);
     d.on.reached = 1;
     assert_eq!(judge(&mut d, None), Verdict::AskSoon);
+    // or one in doubt: the answer would go back to it
+    let mut d = start(3010.0);
+    d.on.reports = on(&line, &[(closure, BLOCKING)]);
+    d.ask_for_other(false);
+    d.on.held = 1;
+    assert_eq!(judge(&mut d, None), Verdict::AskSoon);
+    d.on.held = 0;
     // in the closure already: there is no way round it
     go(&mut d, [7050.0], 0.0);
     assert_eq!(d.ask_for_other(false), 1);
+}
+
+// ---- stops in doubt ----
+
+/// How many stops are reached, behind on the route only, and ahead on it though maybe visited.
+fn doubt(d: &Drive) -> (usize, usize, usize) {
+    (d.on.reached, d.on.held, d.on.maybe)
+}
+
+/// Home, a bakery 12 km down the road, a shop a kilometre before home again.
+fn errands() -> Drive {
+    trip(&[0.0, 12_000.0, 0.0], vec![], &[0.0, 12_000.0, 1000.0, 0.0])
+}
+
+/// … seen 40 m from home, then 9 km out on the way back: it may have turned before the bakery.
+fn back_unseen() -> Drive {
+    let mut d = errands();
+    assert_eq!(go(&mut d, [0.0, 20.0, 40.0, 9000.0, 8980.0, 8960.0], 0.0), []);
+    assert_eq!(doubt(&d), (0, 1, 0));
+    d
+}
+
+#[test]
+fn a_stop_the_route_says_is_behind_stays_in_doubt_until_the_answer() {
+    let mut d = back_unseen();
+    go(&mut d, [8940.0, 8920.0], 0.0);
+    assert_eq!(doubt(&d), (0, 1, 0));
+    // no way that would lead back to it, and "yes" needs no new route
+    assert_eq!(d.ask_for_other(false), 0);
+    assert!(!d.answered(true, false));
+    assert_eq!(doubt(&d), (1, 0, 0));
+    assert_eq!(d.ask_for_other(false), 1);
+    // nothing more to answer
+    assert!(!d.answered(true, false));
+    assert_eq!(doubt(&d), (1, 0, 0));
+    // "no": a new route to it, asked from here once
+    let mut d = back_unseen();
+    assert!(d.answered(false, false));
+    assert_eq!((doubt(&d), d.asked_from), ((0, 0, 0), Some(at(8960.0, 0.0))));
+    // at the bakery after all, or at the shop already
+    for (m, reached) in [(12_000.0, 1), (1000.0, 2)] {
+        let mut d = back_unseen();
+        go(&mut d, [m], 0.0);
+        assert_eq!(doubt(&d), (reached, 0, 0));
+    }
+}
+
+#[test]
+fn the_doubt_goes_on_on_a_new_route_to_the_same_stops() {
+    let mut d = back_unseen();
+    assert_eq!(go(&mut d, [8900.0, 8880.0, 8860.0], 100.0), [Event::Lost(Lost::OffRoute)]);
+    let to = |waypoints: &[f64]| trip(&[8860.0, 12_000.0, 0.0], vec![], waypoints).on;
+    d.take(to(&[8860.0, 12_000.0, 1000.0, 0.0]), true);
+    assert_eq!(doubt(&d), (0, 0, 1));
+    // it goes there already; or it has to be another one
+    assert!(!d.answered(false, false));
+    d.on.maybe = 1;
+    assert!(d.answered(true, false));
+    assert_eq!(doubt(&d), (1, 0, 0));
+    // of two in doubt the first one still is when another stop comes between them
+    let mut d = back_unseen();
+    (d.on.held, d.on.maybe) = (0, 2);
+    d.take(to(&[8860.0, 12_000.0, 5000.0, 1000.0, 0.0]), true);
+    assert_eq!(doubt(&d), (0, 0, 1));
+    // a route without that stop, or with another one before it
+    for waypoints in [&[8860.0, 1000.0, 0.0][..], &[8860.0, 9500.0, 12_000.0, 1000.0, 0.0]] {
+        let mut d = back_unseen();
+        d.take(to(waypoints), true);
+        assert_eq!(doubt(&d), (0, 0, 0));
+    }
+}
+
+#[test]
+fn while_a_new_route_is_asked_for_only_yes_asks_again() {
+    let mut d = back_unseen();
+    assert!(d.answered(true, true));
+    assert_eq!(doubt(&d), (1, 0, 0));
+    let mut d = back_unseen();
+    assert!(!d.answered(false, true));
+    assert_eq!(doubt(&d), (0, 0, 0));
+}
+
+#[test]
+fn a_new_route_after_a_long_gap_asks_about_the_stops_there_was_time_for() {
+    for (minutes, maybe) in [(2.0, 0), (6.0, 1), (12.0, 2)] {
+        let mut d = errands();
+        go(&mut d, [0.0, 20.0, 1500.0, 3000.0, 5000.0], 0.0);
+        let later = Speech { now_ms: minutes * 60_000.0, ..FULL };
+        let said: Vec<Event> = [3000.0, 2980.0, 2960.0]
+            .iter()
+            .flat_map(|&m| d.moved_to(fix(at(m, 200.0)), false, later))
+            .collect();
+        assert_eq!(said, [Event::Lost(Lost::OffRoute)]);
+        assert_eq!(doubt(&d), (0, 0, maybe), "{minutes}");
+    }
+}
+
+#[test]
+fn a_stop_the_car_is_really_at_counts_also_with_a_later_one_in_doubt() {
+    let mut d = trip(&[0.0, 12_000.0, 0.0], vec![], &[0.0, 9000.0, 12_000.0, 0.0]);
+    let to = Snap { index: 1, point: at(9000.0, 0.0), distance_m: 0.0, along_m: 15_000.0 };
+    d.on.count_stops(2, 1, Some(40.0), &to);
+    assert_eq!(doubt(&d), (1, 1, 0));
+}
+
+#[test]
+fn a_gap_that_was_answered_for_is_not_asked_about_again() {
+    let after = Speech { now_ms: 720_000.0, ..FULL };
+    let mut d = errands();
+    go(&mut d, [0.0, 20.0, 40.0], 0.0);
+    for m in [9000.0, 8980.0, 8960.0] {
+        d.moved_to(fix(at(m, 0.0)), false, after);
+    }
+    assert_eq!(doubt(&d), (0, 1, 0));
+    assert!(d.answered(false, false));
+    d.take(trip(&[8960.0, 12_000.0, 0.0], vec![], &[8960.0, 12_000.0, 1000.0, 0.0]).on, true);
+    let off = [9020.0, 9040.0, 9060.0].map(|m| d.moved_to(fix(at(m, 100.0)), false, after));
+    assert_eq!(off.concat(), [Event::Lost(Lost::OffRoute)]);
+    assert_eq!(doubt(&d), (0, 0, 0));
+}
+
+#[test]
+fn at_the_end_nothing_is_asked_any_more() {
+    let mut d = trip(&[0.0, 12_000.0, 0.0], vec![], &[0.0, 12_000.0, 0.0]);
+    go(&mut d, [0.0, 20.0, 40.0, 9000.0, 8980.0], 0.0);
+    let counts = |d: &Drive| {
+        let mut w = Writer::default();
+        d.answer(&[], &mut w);
+        let mut r = Reader(&w.0);
+        (r.count().unwrap(), r.count().unwrap(), r.count().unwrap())
+    };
+    assert_eq!(counts(&d), (0, 1, 0));
+    assert!(go(&mut d, [5000.0, 0.0], 0.0).contains(&Event::Arrived));
+    assert_eq!(counts(&d), (0, 0, 0));
 }

@@ -399,6 +399,7 @@
   "routeSunNote": "Sonne und Schatten in der Mitte der Straße, bei wolkenlosem Himmel. Höhen:",
   "transferTooLong": "Zu viele Orte für einen QR-Code. Nutzen Sie stattdessen den Datei-Export.",
   "stopReached": "Zwischenziel erreicht: {name}",
+  "stopVisited": "Waren Sie schon bei {name}?",
   "landmarkAt": "bei {name}",
   "landmarkSpoken": "Bei {name}.",
   "destinationRight": "rechts",

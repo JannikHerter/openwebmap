@@ -146,15 +146,25 @@ OwmApp.kt      AppContainer: everything that lives as long as the process
   from the last one as the stop is, it counts only if it is more than 100 m away and the
   car is heading along that street in the right direction. A shorter move could just be
   a driver correcting a wrong start. If the match is rejected, the car stays on the way
-  out or goes off the route and gets a new route to the stop. That can send a driver
-  back to a stop visited entirely without a position, on a loop or on a shared road.
-  The same in the web app.
+  out or goes off the route and gets a new route to the stop. The same in the web app.
 - **After kilometres without a position** (more than 2 km along the route: a tunnel, the
   browser in the background) several parts of the route can fit about equally well. The car is
   on the first one ahead of its last spot, so not beyond a stop it may not have got to, unless
-  it drives along a later one: then it was at the stop meanwhile, and the stop counts as
-  reached. Until its direction shows which one, that is a guess, and the next position is
+  it drives along a later one, beyond the stop. Until its direction shows which one, that is a guess, and the next position is
   matched from the last spot before the gap again. The same in the web app.
+- **"Were you at the bakery?"** Without a position the app can't always tell whether the car was at
+  a stop, so it asks, on the phone, aloud and in Android Auto (from car API 5), and keeps the stop in
+  the trip until the driver answers, is at the stop or at a later one, or arrives
+  (`core/nav/StopsInDoubt.kt`; the same in the web app's `nav/stopsInDoubt.ts` and the shared rules'
+  `owm-core/src/nav/doubt.rs`). It asks in two cases:
+  - The route has the stop behind it, but no position was within 100 m of it along the route, and the
+    car may have got there directly: the way there passes the same spot (within 40 m), or the way by
+    the stop is at least 1.5 times as long as the straight line. On a route that leads on past the
+    stop the stop just counts. "Yes" goes on, "No" asks for a new route to the stop. Until the answer
+    no faster way is looked for: it would lead back to the stop.
+  - The car needs a new route within 500 m of where a gap of at least a minute ended, and in that time
+    it could have been at the next stop (at 180 km/h in a straight line). The new route goes to the
+    stop, "Yes" asks for one without it.
 - **A street the route used before a stop the car has reached** is not on the route any more: a
   wrong turn onto it after the stop, or turning round and driving back on it, gets a new route,
   not the way to that stop again. The same in the web app.

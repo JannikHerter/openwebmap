@@ -57,6 +57,16 @@ class DriveAnswer(
 /** Not the departure nor a stop. */
 internal val Maneuver.isTurn: Boolean get() = beginShapeIndex > 0 && stop == null
 
+/** Stops after the reached ones that the driver is asked about, as the car may have been there without a position. */
+data class Doubt(
+    /** The route has these behind it. */
+    val held: Int = 0,
+    /** These are still ahead on it. */
+    val maybe: Int = 0,
+) {
+    val any: Boolean get() = held + maybe > 0
+}
+
 enum class OtherWay { NO, FASTER, CLOSURE }
 
 sealed interface Verdict {
@@ -75,6 +85,11 @@ sealed interface Verdict {
 interface DriveRules {
     /** Where along the route each stop on the way is. */
     val stops: List<Double?>
+
+    val doubt: Doubt
+
+    /** The driver says whether the car was at the next stop, one in [doubt]. Whether a new route is needed from here. */
+    fun answered(visited: Boolean, asking: Boolean): Boolean
 
     /** Another route, asked from where the car is; what `fix` means on it. */
     fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress?
@@ -137,6 +152,9 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
     override var stops: List<Double?> = askStops()
         private set
 
+    override var doubt = Doubt()
+        private set
+
     /** `op`: as `Drive::ask` in the core numbers them. Null: ask [old]. */
     private fun ask(op: Int, write: Writer.() -> Unit): Reader? {
         kept?.ask(Writer().apply { u8(op); write() })?.let { return it }
@@ -146,7 +164,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     private fun old() = old ?: OldDrive(route, waypoints).also {
         old = it
-        it.goOn(reached, fromHere, alongM, reports)
+        it.goOn(reached, doubt, fromHere, alongM, reports)
         stops = it.stops
     }
 
@@ -154,6 +172,13 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         ask(6) {}?.let { r -> r.list { r.f64().takeUnless(Double::isNaN) } }.orEmpty()
 
     override fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress? {
+        val answer = ask(3) {
+            silent()
+            u8(1)
+            route(route, waypoints)
+        }
+        // (they begin with the route before this one: what is in doubt are stops of that trip)
+        val rules = if (answer == null) old() else null
         this.route = route
         this.waypoints = waypoints
         reports = emptyList()
@@ -161,11 +186,12 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
         turnOf = -1
         fromHere = true
         alongM = 0.0
-        val answer = ask(3) {
-            silent()
-            u8(1)
-            route(route, waypoints)
-        } ?: return old().let { rules -> rules.route(route, waypoints, fix).also { stops = rules.stops } }
+        if (answer == null) return rules!!.let {
+            val progress = it.route(route, waypoints, fix)
+            stops = it.stops
+            doubt = it.doubt
+            progress
+        }
         stops = askStops()
         return answer(answer).progress
     }
@@ -178,7 +204,17 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
             point(fix.lngLat)
             for (value in listOf(fix.accuracyM, fix.speedMps, fix.bearingDeg)) f64(value ?: Double.NaN)
         }
-        return answer?.let(::answer) ?: old().moved(fix, asking, speech)
+        return answer?.let(::answer) ?: old().let { rules -> rules.moved(fix, asking, speech).also { doubt = rules.doubt } }
+    }
+
+    override fun answered(visited: Boolean, asking: Boolean): Boolean {
+        val answer = ask(7) {
+            u8(if (visited) 1 else 0)
+            u8(if (asking) 1 else 0)
+        } ?: return old().let { rules -> rules.answered(visited, asking).also { doubt = rules.doubt } }
+        val another = answer.u8() == 1
+        answer(answer)
+        return another
     }
 
     override fun reports(reports: List<TrafficEvent>) {
@@ -241,6 +277,7 @@ class CoreDrive(private var route: Route, private var waypoints: List<Place>) : 
 
     private fun answer(r: Reader): DriveAnswer {
         reached = r.i32()
+        doubt = Doubt(held = r.i32(), maybe = r.i32())
         alongM = r.f64().takeUnless(Double::isNaN)
         var ahead: EventAhead? = null
         val progress = if (r.u8() == 0) null else {

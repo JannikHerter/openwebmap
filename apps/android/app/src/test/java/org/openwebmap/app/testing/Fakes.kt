@@ -188,6 +188,7 @@ open class EnglishStrings(override val distanceUnits: DistanceUnits = DistanceUn
         return "${distance.number(java.util.Locale.ENGLISH)} $unit"
     }
     override fun stopReached(name: String) = "Stop reached: $name"
+    override fun stopVisited(name: String) = "Were you at $name?"
     override fun trafficAhead(what: String, distance: String) = "Traffic report ahead in $distance: $what."
     override fun roadClosedAhead(distance: String) = "In $distance the road is closed."
     override fun roadClosedAheadOn(road: String, distance: String) = "In $distance the road is closed: $road."

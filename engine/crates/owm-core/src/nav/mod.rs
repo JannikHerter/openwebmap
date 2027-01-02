@@ -8,6 +8,7 @@
 //! The rules come from the web app's nav/progress.ts, traffic.ts and Navigation.tsx, and the
 //! Android app's core/nav (Progress.kt, TrafficAhead.kt, NavigationSession.kt).
 
+mod doubt;
 pub mod drive;
 mod other;
 mod reports;

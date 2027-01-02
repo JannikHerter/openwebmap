@@ -1,5 +1,6 @@
 //! A trip being driven: keeps its route and what happened so far between two positions.
 
+use super::doubt::{Signal, surely_reached, visitable};
 use super::other::{avoids, can_still_follow, rest, saving_s};
 use super::reports::{self, Report};
 use super::route::{Car, Route, SNAP_BACK_M, point, reach_m};
@@ -199,7 +200,13 @@ struct OnRoute {
     /// How many of the stops are reached. Reached stays reached, also after turning round, and a stop
     /// told as reached is not driven back to.
     reached: usize,
-    /// … and how many it has surely driven on from, not only been counted early at.
+    /// … and how many after them the route has behind it, without a sign that the car was there. The
+    /// driver is asked, and until the answer a new route still goes to them.
+    held: usize,
+    /// How many after the reached ones are still ahead, but the car may have been there without a
+    /// position: the driver is asked too.
+    maybe: usize,
+    /// How many it has surely driven on from, not only been counted early at.
     left: usize,
     arrived: bool,
     track: bool,
@@ -221,6 +228,8 @@ pub struct Drive {
     /// The route is one asked from where the car was, not the planned trip's.
     from_here: bool,
     been_on_route: bool,
+    /// The last precise position, and the gap before it.
+    signal: Option<Signal>,
     /// The reports announced (the same jam once).
     announced: Vec<String>,
 }
@@ -255,6 +264,8 @@ impl OnRoute {
             moved: None,
             progress: None,
             reached: 0,
+            held: 0,
+            maybe: 0,
             arrived: false,
             track,
             off_route: 0,
@@ -344,6 +355,34 @@ impl OnRoute {
         n
     }
 
+    /// Counts the stops with this position. A stop that only the route says is behind (`found`) is held,
+    /// unless the car must have come by it. `close`: those the car is really at. `last_m`: along the
+    /// route, the last spot before this position.
+    fn count_stops(&mut self, found: usize, close: usize, last_m: Option<f64>, to: &Snap) {
+        let before = self.reached;
+        let counted = before + self.held;
+        let there = found.min(close);
+        if found <= counted || there == found {
+            self.reached = there;
+            self.held = counted.saturating_sub(there);
+        } else {
+            let from = counted.max(there);
+            let sure = surely_reached(&self.route.line, &self.stops, from, found, last_m, to);
+            // (really at a later stop: the ones before it need no answer any more)
+            self.reached = if sure > from { sure } else { there };
+            self.held = found - self.reached;
+        }
+        if self.reached > before || self.held > 0 {
+            self.maybe = 0;
+        }
+    }
+
+    /// The stops still to come, as far as the rules know: after the trip's reached ones.
+    fn to_come(&self) -> &[Option<LngLat>] {
+        let end = self.waypoints.len().saturating_sub(1);
+        self.waypoints.get(self.reached + 1..end).unwrap_or(&[])
+    }
+
     /// Metres of a position to the right (positive) or left of the route's line.
     fn side_m(&self, fix: &Fix, snap: &Snap) -> f64 {
         let (a, b) = (self.route.line.shape[snap.index], self.route.line.shape[snap.index + 1]);
@@ -388,7 +427,7 @@ impl OnRoute {
             && count.right - count.left <= REJOIN_DRIFT_M
             // no stop left out on the way back: none behind here that was not reached, and none ahead
             // that was reached on the detour (the route would lead back to it)
-            && behind(&self.stops, along_m, 0.0).last().unwrap_or(0) == self.reached;
+            && behind(&self.stops, along_m, 0.0).last().unwrap_or(0) == self.reached + self.held;
         if !on_line {
             return false;
         }
@@ -426,6 +465,7 @@ impl Drive {
             from_here: false,
             // (planned from here: leaving it is always a detour)
             been_on_route: my_location,
+            signal: None,
             announced: Vec::new(),
         }
     }
@@ -463,14 +503,8 @@ impl Drive {
             // another route
             3 => {
                 let speech = speech(&mut r)?;
-                self.from_here = r.u8()? != 0;
-                self.on = OnRoute::read(&mut r)?;
-                // Asked from where the car is, it begins there: not at the nearest spot, which may be
-                // on the way back beyond a stop when the car drove on away from it meanwhile.
-                self.on.last_m = self.from_here.then_some(0.0);
-                if let Some(fix) = self.fix {
-                    self.on.progress(&fix);
-                }
+                let from_here = r.u8()? != 0;
+                self.take(OnRoute::read(&mut r)?, from_here);
                 let events = self.due(speech);
                 self.answer(&events, &mut w);
             }
@@ -500,14 +534,40 @@ impl Drive {
                     w.f64(stop.unwrap_or(f64::NAN));
                 }
             }
+            // was the car at the stop asked about? Answers first whether a new route is needed.
+            7 => {
+                let (visited, asking) = (r.u8()? != 0, r.u8()? != 0);
+                w.u8(self.answered(visited, asking) as u8);
+                self.answer(&[], &mut w);
+            }
             _ => return None,
         }
         Some(w.0)
     }
 
+    /// Goes on with another route.
+    fn take(&mut self, on: OnRoute, from_here: bool) {
+        let before = std::mem::replace(&mut self.on, on);
+        // the stops asked about, as far as this route goes to them next
+        let asked = before.to_come().iter().take(before.held + before.maybe);
+        self.on.maybe = asked.zip(self.on.to_come()).take_while(|(asked, next)| asked == next).count();
+        // (the time before this route says nothing of a stop added with it)
+        self.signal = None;
+        self.from_here = from_here;
+        // Asked from where the car is, it begins there: not at the nearest spot, which may be
+        // on the way back beyond a stop when the car drove on away from it meanwhile.
+        self.on.last_m = from_here.then_some(0.0);
+        if let Some(fix) = self.fix {
+            self.on.progress(&fix);
+        }
+    }
+
     fn answer(&self, events: &[Event], w: &mut Writer) {
         let on = &self.on;
         w.count(on.reached);
+        // (nothing to ask any more at the end)
+        w.count(if on.arrived { 0 } else { on.held });
+        w.count(if on.arrived { 0 } else { on.maybe });
         w.f64(on.last_m.unwrap_or(f64::NAN));
         w.u8(on.progress.is_some() as u8);
         if let Some(p) = &on.progress {
@@ -555,13 +615,19 @@ impl Drive {
     /// `asking`: a new route is asked for (or the asking failed).
     pub fn moved_to(&mut self, fix: Fix, asking: bool, speech: Speech) -> Vec<Event> {
         self.fix = Some(fix);
+        if fix.precise() {
+            self.signal = Some(Signal::next(self.signal.take(), fix.at, speech.now_ms));
+        }
+        let last_m = self.on.last_m;
         let mut events = Vec::new();
         let Some(p) = self.on.progress(&fix) else { return events };
         if self.on.arrived {
             return events;
         }
         let reached_before = self.on.reached;
-        self.on.reached = self.on.stops_reached(&fix, &p, p.on_route() && !asking, self.from_here);
+        let found = |follows| self.on.stops_reached(&fix, &p, follows, self.from_here);
+        let (found, close) = (found(p.on_route() && !asking), found(false));
+        self.on.count_stops(found, close, last_m, &p.snap);
         let on_from = |stop: f64| p.snap.along_m - stop > SNAP_BACK_M;
         if p.on_route() && fix.precise() && self.on.last_stop_m().is_some_and(on_from) {
             self.on.left = self.on.reached;
@@ -605,9 +671,50 @@ impl Drive {
             self.on.wrong_way = 0;
             self.on.rejoin = None;
             self.asked_from = Some(fix.at);
+            self.ask_after_gap();
             events.push(Event::Lost(why));
         }
         events
+    }
+
+    /// A new route is needed after a gap in the positions: was the car at the next stops meanwhile?
+    fn ask_after_gap(&mut self) {
+        let gap = self.signal.as_mut().and_then(|signal| signal.gap.take());
+        if let Some(gap) = gap.filter(|_| self.on.held == 0) {
+            let visited = visitable(&gap, self.on.to_come());
+            if visited > 0 {
+                self.on.maybe = visited;
+            }
+        }
+    }
+
+    /// The driver's answer about the next stop: whether the route has to be another one now. Not when
+    /// it goes on past the stop already, or still goes there.
+    fn answered(&mut self, visited: bool, asking: bool) -> bool {
+        let on = &mut self.on;
+        let passed = on.held > 0;
+        if on.held + on.maybe == 0 {
+            return false;
+        }
+        // (the gap is talked about: the next new route doesn't ask again)
+        if let Some(signal) = &mut self.signal {
+            signal.gap = None;
+        }
+        if visited {
+            on.reached += 1;
+            if passed { on.held -= 1 } else { on.maybe -= 1 }
+        } else {
+            on.held = 0;
+            on.maybe = 0;
+        }
+        let another = visited != (passed && !asking);
+        if another {
+            on.off_route = 0;
+            on.wrong_way = 0;
+            on.rejoin = None;
+            self.asked_from = self.fix.map(|fix| fix.at);
+        }
+        another
     }
 
     fn lost(&mut self, fix: &Fix, p: &Progress) -> Option<Lost> {
@@ -691,7 +798,8 @@ impl Drive {
     /// router would answer. It goes round the long closures where it can and knows no jams.
     fn ask_for_other(&mut self, on_phone: bool) -> u8 {
         self.on.asked = None;
-        if self.on.track {
+        // a new route would go back to a stop this one has behind it: not before the answer
+        if self.on.track || self.on.held > 0 {
             return 0;
         }
         let Some(p) = self.on.progress.filter(|p| p.on_route() && !self.on.arrived) else { return 0 };
@@ -729,7 +837,7 @@ impl Drive {
         };
         let soon = if asked.closures.is_empty() { Verdict::Keep } else { Verdict::AskSoon };
         // a stop reached meanwhile: the answer goes to it again
-        if on.reached != asked.reached {
+        if on.reached != asked.reached || on.held > 0 {
             return soon;
         }
         if on.arrived || !p.on_route() {

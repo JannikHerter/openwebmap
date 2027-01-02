@@ -139,6 +139,7 @@ class NavigationBannerTest {
     }
 
     private var state by mutableStateOf(driving)
+    private var answer: Boolean? = null
     private var units by mutableStateOf(DistanceUnits.KILOMETRES)
 
     private val deviceZone = TimeZone.getDefault()
@@ -169,6 +170,7 @@ class NavigationBannerTest {
                         onToggleCamera = {},
                         onVoiceMode = { state = state.copy(voiceMode = it) },
                         onStop = {},
+                        onAnswerStop = { _, visited -> answer = visited; state = state.copy(question = null) },
                         onTopHeight = {},
                         onBottomHeight = {},
                         onBackToOldRoute = { wentBack++ },
@@ -254,6 +256,20 @@ class NavigationBannerTest {
         list.assertDoesNotExist()
         compose.onNodeWithTag("navSteps").assertDoesNotExist()
         compose.onNodeWithTag("navStatus").assertIsDisplayed()
+    }
+
+    @Test
+    fun aStopTheCarMayHaveBeenAtIsAskedAboutAboveTheTurn() {
+        show()
+        for ((text, visited) in listOf(R.string.stopVisitedYes to true, R.string.stopVisitedNo to false)) {
+            state = driving.copy(question = goal)
+            compose.onNodeWithText(app.getString(R.string.stopVisited, goal.name)).assertIsDisplayed()
+            compose.onNodeWithTag("navInstruction").assertIsDisplayed()
+            if (visited) compose.onNodeWithTag("navBanner").keepPicture("NavigationBannerTest/stop-question")
+            compose.onNodeWithText(app.getString(text)).performTouchInput { click() }
+            compose.onNodeWithTag("navQuestion").assertDoesNotExist()
+            assertEquals(visited, answer)
+        }
     }
 
     @Test

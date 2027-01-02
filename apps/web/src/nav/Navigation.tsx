@@ -658,6 +658,7 @@ interface NavigationProps {
 export function Navigation(props: NavigationProps) {
   const [shared, setShared] = useState(() => sharedRules() && !!loadedNav());
   const [handover, setHandover] = useState<Handover>();
+  const askedAbout = useRef<string>(undefined);
   // The break can outlast a route change or a switch to the old rules.
   const forecast = useRef<ChargeForecast>({ shape: undefined, reached: 0 });
   return (
@@ -667,6 +668,7 @@ export function Navigation(props: NavigationProps) {
       useRules={shared ? useGuide : useOldGuide}
       forecast={forecast}
       handover={handover}
+      askedAbout={askedAbout}
       onBroken={(at) => {
         setHandover(at);
         setShared(false);
@@ -680,10 +682,13 @@ function Drive({
   useRules,
   forecast,
   handover,
+  askedAbout,
   onBroken,
 }: NavigationProps &
   Pick<GuideInput, "handover" | "onBroken"> & {
     useRules: typeof useGuide;
+    /** The stop asked about aloud, also by the rules before these. */
+    askedAbout: RefObject<string | undefined>;
     forecast: RefObject<ChargeForecast>;
   }) {
   const { formatDistance } = useDistances();
@@ -703,7 +708,7 @@ function Drive({
     [],
   );
   const simulate = simulateParam !== null;
-  const [fix, setFix] = useState<Fix | undefined>();
+  const [fix, setFix] = useState<Fix | undefined>(handover?.fix);
   const fixRef = useRef<Fix | undefined>(undefined);
   fixRef.current = fix;
   const [voiceMode, setVoiceMode] = useVoiceMode();
@@ -813,11 +818,12 @@ function Drive({
   });
   const guideRef = useRef<Guide>(undefined);
   guideRef.current = guide;
-  const { progress, stops, ahead, arrived, toTrip, faster } = guide;
+  const { progress, stops, ahead, arrived, toTrip, faster, question } = guide;
   // the route driven before the faster one, for as long as the car can simply stay on it
-  // (asked again at the tap: a stop may have been reached since this was drawn)
+  // (asked again at the tap: a stop may have been reached since this was drawn), but not while a
+  // stop is in doubt: what is left of the old route may not lead there
   const findBack = () =>
-    faster?.old && selected && progress && progress.snap.distanceM <= OFF_ROUTE_M
+    faster?.old && !question && selected && progress && progress.snap.distanceM <= OFF_ROUTE_M
       ? wayBack(faster.old, faster.savingS, {
           route: selected,
           alongM: progress.snap.alongM,
@@ -1037,6 +1043,15 @@ function Drive({
     writeStored("parking", { lngLat: fix.lngLat, at: new Date().toISOString() });
   }, [arrived]);
 
+  // once per stop: a new route takes the question away for a moment
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said when it is asked
+  useEffect(() => {
+    const stop = question?.lngLat.join();
+    if (!question || stop === askedAbout.current) return;
+    askedAbout.current = stop;
+    speak(tSpeech("stopVisited", { name: question.name }), { mode, voice }, { interrupt: false });
+  }, [question?.lngLat.join()]);
+
   const next = progress?.next;
   const zoneAt = useZoneAt();
   // A charger can count as reached before the last turn. Keep the break in the
@@ -1082,7 +1097,13 @@ function Drive({
   // The trip continues after this charge. A later stop may have a fixed departure.
   const estimating = !arrived && progress !== undefined;
   const times = estimating
-    ? timesAhead(progress.remainingS, route?.legTimesS ?? [], visits, behind, now + hereMs)
+    ? timesAhead(
+        progress.remainingS,
+        route?.legTimesS ?? [],
+        visits,
+        behind + guide.held,
+        now + hereMs,
+      )
     : [];
   const etaMs = times.at(-1)?.arrive ?? 0;
   // As on Android, the duration includes automatic charges. Manual stays affect only the clock.
@@ -1211,6 +1232,17 @@ function Drive({
                 ? t("routeFromHere")
                 : t("rerouting")}
           </div>
+        ) : null}
+        {question ? (
+          <fieldset className="nav-question">
+            <legend>{t("stopVisited", { name: question.name })}</legend>
+            <button type="button" className="action" onClick={() => guide.answerStop(true)}>
+              {t("signYes")}
+            </button>
+            <button type="button" className="action" onClick={() => guide.answerStop(false)}>
+              {t("signNo")}
+            </button>
+          </fieldset>
         ) : null}
         {!route ? (
           routeStatus === "ready" ? (

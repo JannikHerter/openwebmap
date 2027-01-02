@@ -399,6 +399,7 @@
   "routeSunNote": "Sun and shade in the middle of the street, for a sky without clouds. Heights:",
   "transferTooLong": "Too many places for a QR code. Use the file export instead.",
   "stopReached": "Stop reached: {name}",
+  "stopVisited": "Were you at {name}?",
   "landmarkAt": "at {name}",
   "landmarkSpoken": "Near {name}.",
   "destinationRight": "on the right",

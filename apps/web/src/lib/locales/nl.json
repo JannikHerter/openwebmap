@@ -399,6 +399,7 @@
   "routeSunNote": "Zon en schaduw in het midden van de straat, bij een wolkeloze hemel. Hoogtes:",
   "transferTooLong": "Te veel plekken voor een QR-code. Gebruik de bestandsexport.",
   "stopReached": "Tussenstop bereikt: {name}",
+  "stopVisited": "Ben je al bij {name} geweest?",
   "landmarkAt": "bij {name}",
   "landmarkSpoken": "Bij {name}.",
   "destinationRight": "rechts",

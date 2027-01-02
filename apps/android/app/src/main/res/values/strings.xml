@@ -522,6 +522,9 @@
     <string name="closedOnArrival">%1$s is closed when you arrive at %2$s</string>
     <string name="closesDuringStay">%1$s closes during your stay, at %2$s.</string>
     <string name="stopReached">Stop reached: %1$s</string>
+    <string name="stopVisited">Were you at %1$s?</string>
+    <string name="stopVisitedYes">Yes</string>
+    <string name="stopVisitedNo">No</string>
     <string name="stopsBetween">%1$s stops</string>
     <string name="stopsBetweenOne">1 stop</string>
     <string name="transitManySeats">2nd class · Expect many free seats at departure</string>

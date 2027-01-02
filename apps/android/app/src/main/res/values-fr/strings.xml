@@ -508,6 +508,9 @@
     <string name="closedOnArrival">%1$s est fermé à votre arrivée à %2$s</string>
     <string name="closesDuringStay">%1$s ferme pendant votre visite, à %2$s.</string>
     <string name="stopReached">Étape atteinte : %1$s</string>
+    <string name="stopVisited">Êtes-vous déjà passé par %1$s ?</string>
+    <string name="stopVisitedYes">Oui</string>
+    <string name="stopVisitedNo">Non</string>
     <string name="stopsBetween">%1$s arrêts</string>
     <string name="stopsBetweenOne">1 arrêt</string>
     <string name="transitManySeats">2ᵉ classe au départ · Nombreuses places assises prévues</string>

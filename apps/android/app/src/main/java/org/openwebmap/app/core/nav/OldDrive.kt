@@ -112,6 +112,12 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
      */
     private var reachedStops = 0
 
+    override var doubt = Doubt()
+        private set
+
+    /** The last position, and the gap before it (`signalAt`). */
+    private var signal: Signal? = null
+
     /** The route is one asked from where the car was (a reroute, a faster way), not the planned trip's. */
     private var routeFromHere = false
 
@@ -150,6 +156,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         arrived = false
         offRouteCount = 0
         reachedStops = 0
+        doubt = Doubt()
         wrongWayCount = 0
         rejoinCount = 0
         lastAlong = null
@@ -165,10 +172,15 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
     }
 
     override fun route(route: Route, waypoints: List<Place>, fix: Fix?): Progress? {
+        // the stops asked about, as far as this route goes to them next
+        val doubted = toCome().take(doubt.held + doubt.maybe)
         this.route = route
         this.waypoints = waypoints
         routeFromHere = true
         begin()
+        // (the time before this route says nothing of a stop added with it)
+        signal = null
+        doubt = Doubt(maybe = doubted.zip(toCome()).takeWhile { (asked, next) -> asked == next }.size)
         // Asked from where the car is, it begins there: not at the nearest spot, which may be on
         // the way back beyond a stop when the car drove on away from it meanwhile.
         lastAlong = 0.0
@@ -177,8 +189,9 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
     }
 
     /** Takes over a drive with so many stops of the route behind, last seen [alongM] along it. */
-    fun goOn(reached: Int, fromHere: Boolean, alongM: Double?, reports: List<TrafficEvent>) {
+    fun goOn(reached: Int, doubt: Doubt, fromHere: Boolean, alongM: Double?, reports: List<TrafficEvent>) {
         reachedStops = reached
+        this.doubt = doubt
         lastAlong = alongM
         routeFromHere = fromHere
         reports(reports)
@@ -192,10 +205,46 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
 
     override fun close() = Unit
 
+    /** The stops after the reached ones. */
+    private fun toCome(): List<LngLat> = waypoints.dropLast(1).drop(1 + reachedStops).map { it.lngLat }
+
+    override fun answered(visited: Boolean, asking: Boolean): Boolean {
+        if (!doubt.any) return false
+        // (the gap is talked about: the next new route doesn't ask again)
+        signal = signal?.copy(gap = null)
+        val passed = doubt.held > 0
+        if (visited) reachedStops++
+        doubt = when {
+            !visited -> Doubt()
+            passed -> doubt.copy(held = doubt.held - 1)
+            else -> doubt.copy(maybe = doubt.maybe - 1)
+        }
+        // (not when the route goes on past the stop already, or still goes there)
+        val another = visited != (passed && !asking)
+        if (another) {
+            offRouteCount = 0
+            wrongWayCount = 0
+            rejoinCount = 0
+            reroutedFrom = fix?.lngLat
+        }
+        return another
+    }
+
+    /** Before a new route after a gap in the positions: was the car at the next stops meanwhile? */
+    private fun askAfterGap() {
+        val gap = signal?.gap ?: return
+        signal = signal?.copy(gap = null)
+        if (doubt.held > 0) return
+        val visited = visitable(gap, toCome())
+        if (visited > 0) doubt = Doubt(maybe = visited)
+    }
+
     override fun moved(fix: Fix, asking: Boolean, speech: Speech): DriveAnswer {
         this.fix = fix
         val events = ArrayList<DriveEvent>()
+        val lastAlongM = lastAlong
         val progress = progressAt(route, fix)
+        if ((fix.accuracyM ?: 0.0) < OFF_ROUTE_M) signal = signalAt(signal, fix.lngLat, speech.nowMs)
         this.progress = progress
         allAhead = progress?.let { eventsAhead(placed, it.snap.alongM) } ?: emptyList()
         val shown = shownAhead(allAhead, route.shape)
@@ -204,11 +253,9 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
 
         val accuracy = fix.accuracyM ?: 0.0
         val reachedBefore = reachedStops
-        reachedStops = stopsReached(
+        fun found(alongM: Double?) = stopsReached(
             route, waypoints, reachedStops,
-            // (a fix as vague as the route is wide says nothing of either: 100 m of error can
-            // put it beyond a stop the car is still short of)
-            progress.snap.alongM.takeIf { progress.onRoute && !asking && accuracy < OFF_ROUTE_M },
+            alongM,
             fix.lngLat.takeIf { accuracy < OFF_ROUTE_M },
             fromHere = routeFromHere,
             // on a stretch of the route (also while a new one is asked): close to a stop counts
@@ -216,6 +263,16 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
             onRouteM = progress.snap.alongM.takeIf { progress.onRoute },
             positions = stops,
         )
+        val count = countStops(
+            StopCount(reachedStops, doubt.held),
+            // (a fix as vague as the route is wide says nothing of either: 100 m of error can
+            // put it beyond a stop the car is still short of)
+            found(progress.snap.alongM.takeIf { progress.onRoute && !asking && accuracy < OFF_ROUTE_M }),
+            found(null),
+            route.shape, cum, stops, lastAlongM, progress.snap,
+        )
+        reachedStops = count.n
+        doubt = Doubt(count.held, doubt.maybe.takeIf { count.n == reachedBefore && count.held == 0 } ?: 0)
         val stopsNow = (reachedBefore + 1..reachedStops).map(DriveEvent::Stop)
 
         // Not only along the route: an off-route fix snaps to the end too (300 m past the
@@ -225,6 +282,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
             accuracy <= ARRIVAL_MAX_ACCURACY_M && fromEndM <= max(ARRIVAL_RADIUS_M, accuracy)
         ) {
             arrived = true
+            doubt = Doubt()
             events += stopsNow
             events += DriveEvent.Arrived
             return answer()
@@ -259,6 +317,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
                 offRouteCount = 0
                 rejoinCount = 0
                 reroutedFrom = fix.lngLat
+                askAfterGap()
                 events += DriveEvent.LostRoute(Lost.WRONG_WAY)
                 return answer()
             }
@@ -274,6 +333,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
                     offRouteCount = 0
                     rejoinCount = 0
                     reroutedFrom = fix.lngLat
+                    askAfterGap()
                     val toTrip = !routeFromHere && !beenOnRoute && waypoints.firstOrNull()?.isMyLocation == false
                     events += DriveEvent.LostRoute(if (toTrip) Lost.TO_TRIP else Lost.OFF_ROUTE)
                 }
@@ -330,7 +390,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         // no stop left out on the way back: none behind the point of rejoining that was not
         // reached (before leaving, or on the detour); and none ahead of it that was reached on
         // the detour (the old route would lead back to it)
-        return lastStopBehind(route, waypoints, progress.snap.alongM) == reachedStops
+        return lastStopBehind(route, waypoints, progress.snap.alongM) == reachedStops + doubt.held
     }
 
     /**
@@ -423,6 +483,8 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
     override fun wantsOther(onPhone: Boolean): OtherWay {
         asked = null
         if (route.id == "track") return OtherWay.NO
+        // a new route would go back to a stop this one has behind it: not before the answer
+        if (doubt.held > 0) return OtherWay.NO
         val p = progress?.takeIf { it.onRoute && !arrived } ?: return OtherWay.NO
         // a closure on the way ahead: any way round it, whatever the times say; also close
         // to the end. Offline the phone's router avoids the long ones too (the server only
@@ -439,7 +501,7 @@ class OldDrive(private var route: Route, private var waypoints: List<Place>) : D
         val soon = if (asked.closures.isEmpty()) Verdict.Keep else Verdict.AskSoon
         // a stop reached while asking: the answer goes to it again (asked anew, soon if a
         // closure waits ahead)
-        if (reachedStops != asked.reached) return soon
+        if (reachedStops != asked.reached || doubt.held > 0) return soon
         val at = progress?.takeIf { it.onRoute && !arrived }?.snap?.point ?: return Verdict.Keep
         // the car must be on the stretch both share, onwards from here, with the turn-off as
         // far ahead as a turn is first told: time to hear of the change and to change
